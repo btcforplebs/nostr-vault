@@ -109,3 +109,14 @@
   display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--s2);
   color: var(--text-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
+
+/* A video's still until it is tapped (EngineVideo.jsx VideoStill): poster or a plain 16:9 tile, the play mark, the size. */
+.video-still { position: relative; display: block; cursor: pointer; }
+.video-still img { display: block; width: 100%; max-height: 400px; object-fit: cover; }
+.video-still-blank { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 400px; background: var(--s2, rgb(0 0 0 / .2)); }
+.video-still-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / .6)); pointer-events: none; }
+.video-still-size { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / .6);
+  color: #fff; font: var(--t-foot); pointer-events: none; }
+.group-media .video-still img, .group-media .video-still-blank { max-height: 360px; }
+.group-media.many .video-still, .group-media.many .video-still img, .group-media.many .video-still-blank { aspect-ratio: 1; height: 100%; }

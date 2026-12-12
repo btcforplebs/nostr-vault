@@ -7,7 +7,7 @@
 //                                            of PAGES_HERE
 //   napplet:settings/go { to }            -> a row id, "key" (only with a key in this browser), "box" (box mode), "list", "close",
 //                                            "learn", "docs", "privacy-policy" or "commit"
-//   napplet:settings/set { key, value }   -> sendDelay (a choice), uploadQuality ("standard"/"original"), autoplay (true/false), notify (true/false),
+//   napplet:settings/set { key, value }   -> sendDelay (a choice), uploadQuality ("standard"/"original"), notify (true/false),
 //                                            alert { id, on } (an alert type)
 //   napplet:settings/copy { what: "support" } -> the support npub to the clipboard (the shell's)
 // A change comes as inc nv.settings.changed.
@@ -28,8 +28,8 @@ const info = topic => { const t = helpTopic(topic); return t ? { title: String(t
 const choiceLabel = s => (s === 0 ? "Off" : `${s}s`)
 
 /**
- * `page`: "" or one of PAGES_HERE. `x`: what the shell read now: { keyPage, box, events, kept, sendDelay, autoplay,
- * notify: { on, why }, types, copied }. `w`: the pages' own words { feedRelaysNote, feedNote, autoplayNote(on),
+ * `page`: "" or one of PAGES_HERE. `x`: what the shell read now: { keyPage, box, events, kept, sendDelay,
+ * notify: { on, why }, types, copied }. `w`: the pages' own words { feedRelaysNote, feedNote,
  * cacheNote, privacy: { sections, note }, notifyNote, storageLine, version, commit, hasCommitLink }.
  */
 export function settingsAnswer(page, x, w) {
@@ -54,7 +54,7 @@ export function settingsAnswer(page, x, w) {
     return { page: p, title, relaysNote: w.feedRelaysNote, relaysInfo: info("feed.relays"), note: w.feedNote,
       sendDelay: { seconds: x.sendDelay, choices: SEND_DELAY_CHOICES.map(s => ({ value: s, label: choiceLabel(s) })), note: sendDelayNote(x.sendDelay), info: info("post.sendDelay") } }
   }
-  if (p === "media") return { page: p, title, autoplay: { on: !!x.autoplay, note: w.autoplayNote(!!x.autoplay), info: info("media.autoplay") },
+  if (p === "media") return { page: p, title,
     uploadQuality: { value: x.uploadQuality, choices: UPLOAD_QUALITY_CHOICES, note: `${uploadQualityNote(x.uploadQuality)} ${UPLOAD_QUALITY_FOOTER}` }, cacheNote: w.cacheNote }
   if (p === "privacy") return { page: p, title, sections: w.privacy.sections.map(s => ({ label: s.label, note: s.note, title: s.title, info: info(s.info), ...(s.key ? { key: s.key, on: !!x[s.key], can: true } : { on: false, can: false }) })), note: w.privacy.note }
   return { page: p, title, on: !!x.notify.on, info: info("notify.enable"), alertsInfo: info("notify.perAccount"),
@@ -91,7 +91,7 @@ export function settingsHandlers(pipe) {
     h("set", p => {
       if (p.key === "sendDelay" && SEND_DELAY_CHOICES.includes(p.value)) { pipe.ctl.set("sendDelay", p.value); return ok }
       if (p.key === "uploadQuality" && UPLOAD_QUALITY_CHOICES.some(c => c.value === p.value)) { pipe.ctl.set("uploadQuality", p.value); return ok }
-      if ((p.key === "autoplay" || p.key === "notify" || p.key === "vertex" || p.key === "linkPreviews") && typeof p.value === "boolean") { pipe.ctl.set(p.key, p.value); return ok }
+      if ((p.key === "notify" || p.key === "vertex" || p.key === "linkPreviews") && typeof p.value === "boolean") { pipe.ctl.set(p.key, p.value); return ok }
       if (p.key === "alert" && TYPES.some(t => t.id === p.value?.id) && typeof p.value?.on === "boolean") { pipe.ctl.set("alert", { id: p.value.id, on: p.value.on }); return ok }
       return { ok: false, error: "not a setting this page changes" }
     }),

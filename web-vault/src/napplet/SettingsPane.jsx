@@ -1,13 +1,12 @@
 // Settings as a napplet (plan NV_WEB_ONE_PLAN.md step 10a): the Settings list and the plain preference pages (Feed,
 // Media & Cache, Privacy, Notifications) on the desktop while napplets are on. The shell reads and writes each
-// preference with the page's own module (send-delay.js, media-prefs.js, notify-watch.js, notify-prefs.js) and hands the
+// preference with the page's own module (send-delay.js, notify-watch.js, notify-prefs.js) and hands the
 // napplet words and values only (settings-answer.js). Every other Settings page stays the shell's own screen.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { usePaneNapplet } from "./usePaneNapplet.js"
 import { SETTINGS_DTAG } from "./first-party.js"
 import { settingsAnswer, settingsHandlers, SETTINGS_TOPIC } from "./settings-answer.js"
 import { sendDelaySeconds, setSendDelaySeconds } from "../net/send-delay.js"
-import { autoplayOn, setAutoplay } from "../net/media-prefs.js"
 import { setVertexLookups, vertexLookups } from "../net/vertex.js"
 import { linkPreviews, setLinkPreviews } from "../components/link-preview.js"
 import { setUploadQuality, uploadQuality } from "../net/upload-quality.js"
@@ -20,13 +19,12 @@ import { hasKeyPage } from "../screens/SettingsScreen.jsx"
 import { FEED_RELAYS_NOTE, FEED_NOTE } from "../screens/settings/FeedSettingsPage.jsx"
 import { CACHE_NOTE } from "../screens/settings/MediaCachePage.jsx"
 import { PRIVACY_SECTIONS, WEB_NOTE } from "../screens/settings/PrivacyPage.jsx"
-import { autoplayNote } from "../components/AutoplaySwitch.jsx"
 import { NOTIFY_NOTE, NOT_ALLOWED, WHY } from "../components/NotifySwitch.jsx"
 import "./napplet.css"
 
 const STORAGE_LINE = "This browser keeps a copy of your notes, and the browser can clear it. Your phone's vault is the real one."
 const WORDS = {
-  feedRelaysNote: FEED_RELAYS_NOTE, feedNote: FEED_NOTE, autoplayNote, cacheNote: CACHE_NOTE, privacy: { sections: PRIVACY_SECTIONS, note: WEB_NOTE },
+  feedRelaysNote: FEED_RELAYS_NOTE, feedNote: FEED_NOTE, cacheNote: CACHE_NOTE, privacy: { sections: PRIVACY_SECTIONS, note: WEB_NOTE },
   notifyNote: NOTIFY_NOTE, storageLine: STORAGE_LINE, version: APP_VERSION, commit: APP_COMMIT, hasCommitLink: !!commitUrl(APP_COMMIT),
 }
 
@@ -43,7 +41,7 @@ export function SettingsPane({ ctx, page = "" }) {
     ctx.vault.outbox.count({ authors: [ctx.session.pubkey] }).then(setEvents).catch(() => {})
   }, [ctx.session.pubkey])
   useEffect(() => { const a = onNotifyPref(bump), b = onTypes(bump); return () => { a(); b() } }, [])
-  const read = () => ({ keyPage: hasKeyPage(ctx), box: !!BOX, events, kept, sendDelay: sendDelaySeconds(), autoplay: autoplayOn(), vertex: vertexLookups(), linkPreviews: linkPreviews(), uploadQuality: uploadQuality(),
+  const read = () => ({ keyPage: hasKeyPage(ctx), box: !!BOX, events, kept, sendDelay: sendDelaySeconds(), vertex: vertexLookups(), linkPreviews: linkPreviews(), uploadQuality: uploadQuality(),
     notify: { on: notifyOn() && permission() === "granted", why }, types: readTypes(), copied })
   const latest = useRef(read)
   latest.current = read
@@ -57,7 +55,6 @@ export function SettingsPane({ ctx, page = "" }) {
     copy: () => { navigator.clipboard?.writeText(SUPPORT_NPUB).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) },
     set: async (key, value) => {
       if (key === "sendDelay") setSendDelaySeconds(value)
-      else if (key === "autoplay") setAutoplay(value)
       else if (key === "vertex") setVertexLookups(value)
       else if (key === "linkPreviews") setLinkPreviews(value)
       else if (key === "uploadQuality") setUploadQuality(value)

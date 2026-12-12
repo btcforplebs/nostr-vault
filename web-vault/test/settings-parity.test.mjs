@@ -69,7 +69,7 @@ test("Media & Cache doesn't offer cache switches the web can't honour", () => {
 })
 
 test("help buttons sit on the rows that have iPhone words", () => {
-  for (const [file, topic] of [["components/AutoplaySwitch.jsx", "media.autoplay"], ["components/SendDelayPicker.jsx", "post.sendDelay"],
+  for (const [file, topic] of [["components/SendDelayPicker.jsx", "post.sendDelay"],
     ["components/NotifySwitch.jsx", "notify.enable"], ["components/NotifySwitch.jsx", "notify.perAccount"], ["screens/settings/FeedSettingsPage.jsx", "feed.relays"],
     ["screens/settings/BlockSomeone.jsx", "account.blocked"]])
     assert.match(src(file), new RegExp(`<SettingInfo topic="${topic.replace(".", "\\.")}" />`), `${file} ${topic}`)

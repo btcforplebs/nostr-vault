@@ -4,13 +4,14 @@
 // on the empty space beside a lone photo (`.media-one`), which is the post's.
 import { useRef, useState } from "preact/hooks"
 import { MediaLightbox } from "./MediaLightbox.jsx"
-import { Chevron, InlineVideo } from "./MediaParts.jsx"
+import { Chevron } from "./MediaParts.jsx"
+import { EngineVideo } from "./EngineVideo.jsx"
 import { MediaImage } from "./MediaImage.jsx"
 import { pageOf, scrollToPage } from "./pager.js"
 import { PHOTO_CAP_BYTES, useSmallSrc } from "./small-image.js"
 import { BigPhotoTile } from "./BigPhotoTile.jsx"
 import { imetaPreview, photoThumb } from "./grid-thumb.js"
-import { LitePicture, LiteVideo } from "./LiteMedia.jsx"
+import { LitePicture } from "./LiteMedia.jsx"
 import { inGuide, liteMedia } from "../net/lite-media.js"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
@@ -38,10 +39,11 @@ const MAX_H = 400
 const slot = el => ({ w: el?.parentElement?.clientWidth || el?.clientWidth || 0, h: MAX_H })
 
 function MediaItem({ item, author, tags, onOpen, fit = "contain" }) {
-  // Thumbnails only and no autoplay during the guide (net/lite-media.js, Logen go ee12548d); Low data videos too.
+  // A video: its still until a tap, loaded ahead only when small (EngineVideo.jsx, Low data included). Thumbnails only
+  // during the guide (net/lite-media.js, Logen go ee12548d).
+  if (item.type === "video") return <EngineVideo url={item.url} tags={tags} minimize={{ meta: { author } }} />
   const lite = liteMedia()
-  if (lite && (inGuide() || item.type === "video")) return item.type === "video" ? <LiteVideo item={item} tags={tags} /> : <LitePicture item={item} tags={tags} author={author} onOpen={onOpen} />
-  if (item.type === "video") return <InlineVideo src={item.url} minimize={{ meta: { author } }} />
+  if (lite && inGuide()) return <LitePicture item={item} tags={tags} author={author} onOpen={onOpen} />
   // Low data: the small copy when there is one (imeta thumb, the host's own), else the capped original as always.
   const small = lite ? photoThumb(item.url, tags) : undefined
   if (small) return <SmallFirst small={small} item={item} author={author} tags={tags} onOpen={onOpen} fit={fit} />
