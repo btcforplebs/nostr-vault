@@ -207,6 +207,9 @@ private fun ProfilePage(navController: NavHostController, pubkey: String, isTab:
         onOpenLightning = {
             navController.navigate(Screen.Wallet.route)
         },
+        onOpenMesh = {
+            navController.navigate(Screen.Devices.route) { launchSingleTop = true }
+        },
         // Profile "Message": the composer with the recipient locked, as on iOS.
         onNavigateToDMThread = { pk ->
             navController.navigate(Screen.NewMessage.createRoute(pk))

@@ -1,4 +1,4 @@
-// Your devices › More options (plan §2.2), folded by default: Connect to my devices (the link's on/off, which turns
+// Vault Mesh › More options (plan §2.2), folded by default: Connect to my devices (the link's on/off, which turns
 // itself on with your first device), this browser's Device ID, and Add by ID for a device that can't scan. The link's
 // own status lines sit under Connection details for when something needs checking.
 //
@@ -61,7 +61,7 @@ export function DevicesMoreOptions({ id, panel, account }) {
   )
 }
 
-/** A device that can't scan: paste its Device ID (from its own Your devices › More options). The page reloads to add it. */
+/** A device that can't scan: paste its Device ID (from its own Vault Mesh › More options). The page reloads to add it. */
 function AddById({ edit, account, own }) {
   const [text, setText] = useState("")
   const [error, setError] = useState("")
@@ -83,7 +83,7 @@ function AddById({ edit, account, own }) {
           <button type="submit" class="small" disabled={!text.trim()}>Add</button>
         </div>
       </form>
-      <p class={`settings-note small ${error ? "error" : "muted"}`} role={error ? "alert" : undefined}>{error || "Use the Device ID from the other device's Your devices › More options. It's that device's own key, never your account."}</p>
+      <p class={`settings-note small ${error ? "error" : "muted"}`} role={error ? "alert" : undefined}>{error || "Use the Device ID from the other device's Vault Mesh › More options. It's that device's own key, never your account."}</p>
     </section>
   )
 }

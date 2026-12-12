@@ -52,7 +52,7 @@ test("texts read as on the apps", () => {
     else if (c.kind === "short") assert.equal(P.shortAddress(c.npub), c.expect)
     // The web's Your devices page has no Mesh settings (plan NV_V35_DEVICES_DASHBOARD_FLOW §3): that one line points
     // there until the apps' own Devices pages change the shared words.
-    else assert.equal(P.refusalText(c.code, { accountName: c.account_name ?? "", role: c.role ?? "" }), c.expect.replace("Remove it in Mesh settings first.", "Remove it under Your devices first."), c.code)
+    else assert.equal(P.refusalText(c.code, { accountName: c.account_name ?? "", role: c.role ?? "" }), c.expect.replace("Remove it in Mesh settings first.", "Remove it under Vault Mesh first."), c.code)
   }
 })
 

@@ -61,6 +61,8 @@ fun ProfileScreen(
     /** Opens a DM with a pubkey, its box prefilled (Message seller). */
     onMessageUser: (pubkey: String, draft: String) -> Unit = { pk, _ -> onNavigateToDMThread(pk) },
     onNavigateToSettings: () -> Unit = {},
+    /** Opens Vault Mesh: the Profile tab's mesh button beside Settings, as on iOS (#3572). */
+    onOpenMesh: () -> Unit = {},
     /** Opens the Lightning wallet (own profile's bolt button, as on iOS). */
     onOpenLightning: () -> Unit = {},
     /** Opens the Sell composer (own profile, Shop tab). */
@@ -262,6 +264,15 @@ fun ProfileScreen(
                 // Messages moved to the Vault tab's right pill. Your own
                 // profile opened from a note has nothing here (iOS isYou).
                 if (isMyTab) {
+                    // Vault Mesh beside Settings, owner account only (iOS MyProfileToolbar isOwner).
+                    if (isOwnerAccount) {
+                        GlassPill(opaque = true) {
+                            IconButton(onClick = onOpenMesh, modifier = Modifier.size(40.dp)) {
+                                Icon(NostrVaultIcons.Mesh, "Vault Mesh", tint = SecondaryText, modifier = Modifier.size(25.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
                     GlassPill(opaque = true) {
                         IconButton(onClick = onNavigateToSettings, modifier = Modifier.size(40.dp)) {
                             Icon(NostrVaultIcons.Settings, "Settings", tint = PrimaryText, modifier = Modifier.size(25.dp))

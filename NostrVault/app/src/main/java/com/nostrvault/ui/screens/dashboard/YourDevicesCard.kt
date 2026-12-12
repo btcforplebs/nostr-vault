@@ -64,7 +64,7 @@ internal fun YourDevicesCard(
         }
     }
     DashSection(
-        title = "Your devices",
+        title = "Vault Mesh",
         detail = DashboardDeviceWords.meshCount(devices),
     ) {
         val titles = DashboardDeviceWords.titles(devices)
@@ -73,7 +73,7 @@ internal fun YourDevicesCard(
             DeviceRow(device, titles[device.npub] ?: device.title, onClick = onOpenDevices)
         }
         if (devices.isNotEmpty()) DashDivider()
-        SettingLink(Icons.Filled.Devices, if (devices.isEmpty()) "Add your other devices" else "Your devices", null, onClick = onOpenDevices)
+        SettingLink(Icons.Filled.Devices, if (devices.isEmpty()) "Add your other devices" else "Vault Mesh", null, onClick = onOpenDevices)
     }
 }
 

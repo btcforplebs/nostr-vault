@@ -26,6 +26,15 @@ import "../styles/person.css"
 import { ShareProfileButton } from "../components/ShareProfile.jsx"
 
 const GEAR = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+// Vault Mesh: three filled dots on a triangle joined by dotted lines (Apple point.3.filled.connected.trianglepath.dotted, #3572).
+const MeshIcon = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+    <path d="M10.6 6.9L6 15.3M13.4 6.9L18 15.3M7.4 18.5h9.2" stroke-dasharray="0.1 2.8" stroke-width="2.2" />
+    <circle cx="12" cy="4.8" r="2.9" fill="currentColor" stroke="none" />
+    <circle cx="4.8" cy="18.4" r="2.9" fill="currentColor" stroke="none" />
+    <circle cx="19.2" cy="18.4" r="2.9" fill="currentColor" stroke="none" />
+  </svg>
+)
 const PERSON = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
 const Icon = ({ d, fill }) => <svg viewBox="0 0 24 24" width="18" height="18" fill={fill ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
 // The opening load, as deep as syncOwn's notes; older pages go PERSON_PAGE at a time.
@@ -110,11 +119,12 @@ export function ProfileScreen({ ctx }) {
   return (
     <OutsideWeb.Provider value={outside}>
     <main class="screen" ref={screen}>
-      {/* The phone's Profile toolbar: the Wallet on the left, Settings on the right, over the banner. */}
+      {/* The phone's Profile toolbar: the Wallet on the left, Vault Mesh and Settings on the right, over the banner (iOS #3572). */}
       <header class="screen-head profile-hud">
         <a class="vault-pill-btn hud-accent" href="#/wallet" aria-label="Wallet" title="Wallet"><Icon d="M13 2L4 14h7l-1 8 9-12h-7z" fill /></a>
         <span class="hud-title" aria-hidden="true">Profile</span>
         <div class="vault-right">
+          <a class="vault-pill-btn hud-mesh" href="#/devices" aria-label="Vault Mesh" title="Vault Mesh"><MeshIcon /></a>
           <a class="vault-pill-btn" href="#/settings" aria-label="Settings" title="Settings"><Icon d={GEAR} /></a>
         </div>
       </header>

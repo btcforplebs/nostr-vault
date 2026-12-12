@@ -1,4 +1,4 @@
-// Your devices › On your box: your devices the box knows, Remove on each, and Add a device (PairDeviceSection.jsx).
+// Vault Mesh › On your box: your devices the box knows, Remove on each, and Add a device (PairDeviceSection.jsx).
 // `state`: the devices call's { value } | { error }. `api`: a boxApi, for adding and Remove; without one the list is
 // read-only. `onChanged`: reload the devices after one is added or removed. The box's own ID is at the page's bottom.
 import { useState } from "preact/hooks"
@@ -32,7 +32,7 @@ function Devices({ devices, api, onChanged }) {
     <div class="settings-rows">
       {paired
         ? <p class="muted small box-pad">Devices you add here reach the box, and the box keeps a copy of your posts from them. The box has no key of yours; it only keeps and passes on what you sign.</p>
-        : <p class="muted small box-pad">To add it, open Your devices on your phone or computer and add this box there. The box has no key of yours; it only keeps and passes on what you sign.</p>}
+        : <p class="muted small box-pad">To add it, open Vault Mesh on your phone or computer and add this box there. The box has no key of yours; it only keeps and passes on what you sign.</p>}
       {list.length === 0 && <p class="muted small box-pad">{paired ? "No devices added yet." : "None of your devices has reached the box yet."}</p>}
       {list.map(d => {
         const w = boxDeviceWords(d, ago)

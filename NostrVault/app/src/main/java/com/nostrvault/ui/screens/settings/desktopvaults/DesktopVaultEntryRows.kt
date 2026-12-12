@@ -60,6 +60,6 @@ internal fun DesktopVaultEntryRows(entries: List<DesktopVaultEntry>, onOpen: (St
                 }
             }
         }
-        DesktopVaultNote("Set on each computer's page under Your devices. Saving here keeps them as they are.")
+        DesktopVaultNote("Set on each computer's page under Vault Mesh. Saving here keeps them as they are.")
     }
 }
