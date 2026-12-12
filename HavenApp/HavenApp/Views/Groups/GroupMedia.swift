@@ -2,7 +2,10 @@ import SwiftUI
 
 /// A lone photo or GIF in a group bubble, at its own shape (Logen 12-06: no
 /// square crop). The shape is the imeta `dim` when the message has one,
-/// then the loaded image's size; a GIF plays.
+/// then the loaded image's size; a GIF plays. A photo, and in Low data a GIF
+/// too (its first frame), goes through the media engine (NV 3.5, E5): the
+/// copy at the bubble's size, the small copy or a tap over 5 MB in Low data,
+/// retries, and its download stops when the bubble scrolls away.
 struct GroupMediaPhoto: View {
     let url: URL
     let width: CGFloat
@@ -10,6 +13,32 @@ struct GroupMediaPhoto: View {
     /// width / height from the message's imeta `dim`.
     let hint: Double?
     let animates: Bool
+
+    @ObservedObject private var light = LightMediaMode.shared
+    @State private var loaded: Double?
+
+    var body: some View {
+        if animates && !light.lowData {
+            GroupAnimatedPhoto(url: url, width: width, maxHeight: maxHeight, hint: hint)
+        } else {
+            let size = ChatMediaTypes.bubbleSize(aspect: loaded ?? hint, width: width, maxHeight: maxHeight)
+            RetryableAsyncImage(url: url, contentMode: .fit, targetSize: CGSize(width: width, height: maxHeight),
+                                retriesOnFailure: true,
+                                onLoad: { s in if s.width > 0, s.height > 0 { loaded = s.width / s.height } })
+                .frame(width: size.width, height: size.height)
+                .accessibilityLabel(animates ? "GIF" : "Photo")
+        }
+    }
+}
+
+/// A GIF that plays in a group bubble (AnimatedImage decodes its frames).
+private struct GroupAnimatedPhoto: View {
+    let url: URL
+    let width: CGFloat
+    let maxHeight: CGFloat
+    /// width / height from the message's imeta `dim`.
+    let hint: Double?
+    private let animates = true
 
     @State private var loaded: Double?
     @State private var isLoading = true
@@ -174,10 +203,12 @@ struct GroupMediaGridCell: View {
     let url: URL
     let side: CGFloat
     let animates: Bool
+    @ObservedObject private var light = LightMediaMode.shared
 
     var body: some View {
         Group {
-            if animates {
+            // In Low data a GIF is its first frame, through the engine like a photo.
+            if animates && !light.lowData {
                 AnimatedImage(url: url, contentMode: .fill, shouldAnimate: true,
                               targetSize: CGSize(width: side, height: side))
             } else {
