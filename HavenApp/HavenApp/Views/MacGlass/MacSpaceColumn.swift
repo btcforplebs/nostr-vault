@@ -142,7 +142,7 @@ struct MacSpaceColumn: View {
     // MARK: My devices
 
     private var devices: some View {
-        MacSpacePanel(title: "My devices", systemImage: "point.3.connected.trianglepath.dotted", action: ("Manage", openMesh)) {
+        MacSpacePanel(title: "Vault Mesh", systemImage: "point.3.connected.trianglepath.dotted", action: ("Manage", openMesh)) {
             let list = configService.config.meshDevices
             if !mesh.enabled {
                 line("Mesh is off. Turn it on to reach your vault from your other devices.")

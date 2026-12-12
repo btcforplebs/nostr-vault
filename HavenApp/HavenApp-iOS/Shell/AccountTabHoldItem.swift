@@ -98,7 +98,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .app: "App settings"
-        case .mesh: "Your devices"
+        case .mesh: "Vault Mesh"
         case .relays: "Relay settings"
         }
     }
@@ -106,7 +106,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .app: "gearshape"
-        case .mesh: "laptopcomputer.and.iphone"
+        case .mesh: "point.3.filled.connected.trianglepath.dotted"
         case .relays: "antenna.radiowaves.left.and.right"
         }
     }

@@ -47,7 +47,7 @@ struct AddDesktopVaultSheet: View {
                 } header: {
                     Text("Directly")
                 } footer: {
-                    Text("A computer you add with two scans shows up in Your devices by itself. Drafts and private files only go directly.")
+                    Text("A computer you add with two scans shows up in Vault Mesh by itself. Drafts and private files only go directly.")
                 }
                 Section {
                     TextField("https://vault.example.com", text: $address)
