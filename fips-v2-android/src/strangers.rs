@@ -15,7 +15,8 @@
 //!
 //! Past the door a stranger reaches only Haven's mesh door (mesh_door.go):
 //! blob reads, owner-signed uploads checked before Haven allocates, and
-//! owner-signed EVENTs, with no queries and its own connection cap. The
+//! owner-signed EVENTs, outbox queries with the mesh caps
+//! (mesh_query_caps.go), and its own connection cap. The
 //! relay port's other routes (/feed, blossom DELETE, the loopback rate
 //! limiter bypass) are never in reach. Strangers reach this node through the public seeds;
 //! traversal offers stay own-devices-only, so they never learn its address.
