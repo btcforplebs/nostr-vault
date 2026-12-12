@@ -23,6 +23,15 @@ extension FipsMeshService {
         stopEngine()
     }
 
+    /// FIPS Node's fd door spent today's strangers budget (FipsNodeListen).
+    /// The kiosk engine keeps the limit it started with, so the owner's
+    /// kiosk starts a new session: it takes today's spent budget and pauses
+    /// strangers until tomorrow. My Devices keep full access.
+    func fdDoorSpentBudget() {
+        guard kioskActive, pausedUntil == nil else { return }
+        shareAgain()
+    }
+
     /// FIPS Node stopped: start again what the engine did before.
     func fipsNodeLeft() {
         guard UIApplication.shared.applicationState == .active, !kioskActive, !starting else { return }

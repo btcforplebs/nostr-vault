@@ -69,7 +69,7 @@ final class FipsMeshService: ObservableObject {
     /// (KioskCapPause, KioskDailyBudget).
     @Published private(set) var pausedUntil: Date?
     /// What strangers pulled today, across sessions and launches.
-    private var budget = FipsMeshService.loadBudget()
+    var budget = FipsMeshService.loadBudget() // + FipsNodeListen charges the fd door
     /// The day the running kiosk session started, and took its limit from.
     private var sessionDay = ""
     private static let budgetKey = "fipsMesh.kioskDailyBudget"
@@ -732,7 +732,7 @@ final class FipsMeshService: ObservableObject {
     /// Strangers may be served again: a new session, which takes its limit
     /// from the budget at start, so this is a fresh start rather than the
     /// engine's share-again (that would keep the old session's limit).
-    private func shareAgain() {
+    func shareAgain() {
         print("FipsMesh: kiosk starting a new session for strangers")
         let forCopy = copyShareUntil != nil
         let whileOpen = sharingWhileOpen
@@ -751,7 +751,7 @@ final class FipsMeshService: ObservableObject {
         return KioskDailyBudget(day: KioskDailyBudget.dayKey(Date()))
     }
 
-    private func saveBudget() {
+    func saveBudget() {
         guard let data = try? JSONEncoder().encode(budget) else { return }
         UserDefaults.standard.set(data, forKey: Self.budgetKey)
     }

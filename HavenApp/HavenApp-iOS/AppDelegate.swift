@@ -151,6 +151,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             FipsNodeProbe.shared.start()
             FipsNodeBindings.shared.start()
             FipsNodeSwitch.shared.start()
+            // While this phone serves, FIPS Node's listen lets anyone reach the
+            // fd port; haven-go gives strangers the capped door (§5.4 PR 2).
+            FipsNodeListen.shared.start()
             // The built-in wallet's Vault copy: restore at launch, publish
             // after payments. (The Mac starts it from App/HavenApp.swift.)
             CashuVaultSyncer.start()

@@ -21,6 +21,7 @@
 		016518F704F4606FBA12DC78 /* RelayActivityBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 797BE98DE5E15BC89A516724 /* RelayActivityBanner.swift */; };
 		0171628A378595AE2A1C48CD /* SourceIndicatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AB8C04FD43E0DE0F8BA520 /* SourceIndicatorView.swift */; };
 		0187825E75EB359DC64021CB /* NostrContentFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF76B5373E734C5934402DBD /* NostrContentFormatter.swift */; };
+		018F4B1FB4EDDF2E6B9168B6 /* FipsNodeListen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B3F08E51133895A78008E52 /* FipsNodeListen.swift */; };
 		01AC5391FFC889403B3472FC /* ChromeMorphCapsule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2B3366EB807139F9BCD79B3 /* ChromeMorphCapsule.swift */; };
 		01B2A5D9CE30DC1819360466 /* DevicesPageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FDB61CDAC8B4F56F2275B48 /* DevicesPageLogic.swift */; };
 		01B37CD90AF3FABC3A4638E2 /* MeshKeyAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE245B1EAB0D95B313A96D6B /* MeshKeyAuth.swift */; };
@@ -1120,6 +1121,7 @@
 		5384D881E60795935AD9044E /* DMService+ExternalFetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288BA92372A8506F03AF9217 /* DMService+ExternalFetch.swift */; };
 		538E81BF9631C8A4EE260577 /* ComposerDraftsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C46E8F1322A7D41B684A36 /* ComposerDraftsSheet.swift */; };
 		539D3D6266E27423491DEBF1 /* LocalRelaySearchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE7BC31C983DC50BC5885B2 /* LocalRelaySearchSession.swift */; };
+		53A9F098F43EFD14B687EAC1 /* FipsNodeListenLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9F2F53C0983E569BAB6E4D /* FipsNodeListenLogic.swift */; };
 		53B2199466FCCC3F4840B386 /* GlobeChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC3BAE9627F788A5FA3D30DE /* GlobeChain.swift */; };
 		53C50B31CC64B7088D4C6A9B /* VideoCaptionsMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E0BBB952FD78929353F558 /* VideoCaptionsMenu.swift */; };
 		53D20A98943D467A4CA6030B /* PlatformCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EADF0099992A209CBBEFFB2 /* PlatformCompat.swift */; };
@@ -1481,6 +1483,7 @@
 		6DA4DEC18EB584B409F4955D /* PriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83A89942B12FE776468EDB8C /* PriceService.swift */; };
 		6DCC887966E76402C4A29E22 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032FB98745404C41FF8B8FFF /* AvatarView.swift */; };
 		6DD1F7C4AE25A8D7151A6F84 /* RelaysSimpleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE88654EB895FAB96C3D608 /* RelaysSimpleView.swift */; };
+		6DF7CE947D19F13880D7520E /* FipsNodeListenLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9F2F53C0983E569BAB6E4D /* FipsNodeListenLogic.swift */; };
 		6DF862C85F1C1A6087708B59 /* MessageMentions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50ADDEAD15A0369917F0248 /* MessageMentions.swift */; };
 		6E0D83D7F3C2D14EEC0012EE /* FeedView+Toolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3530A78B65463AB53A515D98 /* FeedView+Toolbar.swift */; };
 		6E12FC42061787C6756DF120 /* EditProfileStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94873E2F645BFBA16F48C1E7 /* EditProfileStep.swift */; };
@@ -2998,6 +3001,7 @@
 		DDF88C90EED2AAB24C40E13E /* MediaCacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B294C3B4DE4C63104876789 /* MediaCacheService.swift */; };
 		DDFD2975F1FA777E8A3932D1 /* FeedNavPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EE1871FADE18FDE171C2C5 /* FeedNavPath.swift */; };
 		DE45D29B4F841008DF0A1137 /* ViewerMediaTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F8A25F100DD9000FDD59863 /* ViewerMediaTransfer.swift */; };
+		DE4A5C7959775F5CF1CD0C80 /* FipsNodeListen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B3F08E51133895A78008E52 /* FipsNodeListen.swift */; };
 		DE4A655B7563CECA32087F73 /* PodcastPublishedShowsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA754C2FDA43481D9273A0A /* PodcastPublishedShowsSection.swift */; };
 		DE57A19134F6118ED22022E4 /* VaultTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF21CF6914CD51F0FB36D7B3 /* VaultTopics.swift */; };
 		DE5C4F2C33A18D97E2C73CF5 /* OrderedMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB431D810E209891157D10ED /* OrderedMerge.swift */; };
@@ -3924,6 +3928,7 @@
 		3AD80330016DED50092F7286 /* GroupFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupFrames.swift; sourceTree = "<group>"; };
 		3B08087E3193F1E2261DAAD6 /* ShowKeyCopyStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowKeyCopyStep.swift; sourceTree = "<group>"; };
 		3B372B39BC49ABA2ADD10179 /* CopySaving.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopySaving.swift; sourceTree = "<group>"; };
+		3B3F08E51133895A78008E52 /* FipsNodeListen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeListen.swift; sourceTree = "<group>"; };
 		3B4857FC94202B69BA4D27F1 /* AudioCommentsButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCommentsButton.swift; sourceTree = "<group>"; };
 		3B4DF0719395EC36D9C17AA3 /* RelayListAge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayListAge.swift; sourceTree = "<group>"; };
 		3B617FFD5AD4CF201C13C67D /* MacVaultLockBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacVaultLockBanner.swift; sourceTree = "<group>"; };
@@ -5042,6 +5047,7 @@
 		DA7C28CF4FEF54D4C0FE1E90 /* FeedService+Follow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+Follow.swift"; sourceTree = "<group>"; };
 		DA7FC30313CE5F282844D1B1 /* AudioPlaybackRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackRules.swift; sourceTree = "<group>"; };
 		DA8EC80FB31CC3B6EB777D12 /* libhaven_ios.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libhaven_ios.a; path = build/ios/libhaven_ios.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		DA9F2F53C0983E569BAB6E4D /* FipsNodeListenLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FipsNodeListenLogic.swift; sourceTree = "<group>"; };
 		DAA728904A7FCC83C21D5998 /* CustomEmojiImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomEmojiImage.swift; sourceTree = "<group>"; };
 		DACFD0E68C8B9DD5BE9E6A9B /* SearchChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchChip.swift; sourceTree = "<group>"; };
 		DB3DB4EA7F999077F84735E5 /* TabTapCounter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabTapCounter.swift; sourceTree = "<group>"; };
@@ -5778,6 +5784,8 @@
 			children = (
 				89E9B9595B9661E1BB8962E0 /* FipsNodeBindingLogic.swift */,
 				C0094C85BE8072F6F7F7894A /* FipsNodeBindings.swift */,
+				3B3F08E51133895A78008E52 /* FipsNodeListen.swift */,
+				DA9F2F53C0983E569BAB6E4D /* FipsNodeListenLogic.swift */,
 				4FEF9726DEBE7CDB49B25589 /* FipsNodeProbe.swift */,
 				9BBAF5CB02DDC4385CF273DA /* FipsNodeProbeLogic.swift */,
 				DD40B8F1B678458CE6A5398B /* FipsNodeRelayPusher.swift */,
@@ -8623,6 +8631,8 @@
 				EDEA6EB9D559B7293786AEFC /* FipsMeshSettings.swift in Sources */,
 				2BE19365716F282138989AEE /* FipsNodeBindingLogic.swift in Sources */,
 				6C17B18BA1EAAC0A26B86147 /* FipsNodeBindings.swift in Sources */,
+				DE4A5C7959775F5CF1CD0C80 /* FipsNodeListen.swift in Sources */,
+				53A9F098F43EFD14B687EAC1 /* FipsNodeListenLogic.swift in Sources */,
 				3EE12588F4EC0449172BA06A /* FipsNodeProbe.swift in Sources */,
 				B4B7E44AF6ADCEAA309A8813 /* FipsNodeProbeLogic.swift in Sources */,
 				55B54706577DD8816AF54EF9 /* FipsNodeRelayPusher.swift in Sources */,
@@ -10370,6 +10380,8 @@
 				AC7E886EAA0973AFA8D85BBD /* FipsMeshSettings.swift in Sources */,
 				28764E008F9857DED7C0143F /* FipsNodeBindingLogic.swift in Sources */,
 				96F6171653F6AE8646B0A582 /* FipsNodeBindings.swift in Sources */,
+				018F4B1FB4EDDF2E6B9168B6 /* FipsNodeListen.swift in Sources */,
+				6DF7CE947D19F13880D7520E /* FipsNodeListenLogic.swift in Sources */,
 				9CF8F0BCEC0F88761B6283A2 /* FipsNodeProbe.swift in Sources */,
 				7D35728A350B0FD54107AA71 /* FipsNodeProbeLogic.swift in Sources */,
 				ACA1FB9B519A3758F0F472AB /* FipsNodeRelayPusher.swift in Sources */,

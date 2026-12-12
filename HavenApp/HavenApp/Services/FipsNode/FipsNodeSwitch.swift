@@ -8,8 +8,9 @@ import Foundation
 /// are FipsNodeSwitchLogic; this applies them to the app.
 ///
 /// While FIPS Node runs: reads of other vaults go to their fd address
-/// (`ingressBase`), haven-go listens on this device's fd /128 for paired
-/// devices only (SetMeshFdListenC), Nearby is off (FIPS Node has its own
+/// (`ingressBase`), haven-go listens on this device's fd /128
+/// (SetMeshFdListenC: paired devices get the relay; strangers the capped
+/// mesh door, and only while this phone serves, FipsNodeListen), Nearby is off (FIPS Node has its own
 /// links), and on iOS NV's engine is stopped unless the owner's kiosk holds
 /// it for strangers. The Mac keeps its engine: it is the strangers' door
 /// (Logen's decision 3).
@@ -124,6 +125,9 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
             SetMeshFdListenC(UnsafeMutablePointer(mutating: $0), Int32(address == nil ? 0 : FipsNodeRouteLogic.meshPort))
         }
         if rc != 0 { print("FipsNode: fd listener refused the address (\(rc))") }
+        #if os(iOS)
+        FipsNodeListen.shared.fdPortChanged(open: address != nil && rc == 0)
+        #endif
     }
 
     func restartRelay() {
