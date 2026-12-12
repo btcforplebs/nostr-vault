@@ -148,7 +148,7 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
         // opened like a quoted note.
         let highlightSource = kind == Self.highlightKind ? FeedHighlight.sourceReference(tags: resolvedTags) : nil
         self.quotedEventIds = Self.parseQuotedEventIds(from: resolvedContent) + [highlightSource].compactMap { $0 }
-        MediaHints.shared.register(tags: resolvedTags)
+        MediaHints.shared.register(tags: resolvedTags, mediaURLs: self.mediaURLs, author: resolvedPubkey)
         BlossomURIFetcher.register(self.mediaURLs, author: resolvedPubkey)
         HtreeFetcher.register(self.mediaURLs, author: resolvedPubkey)
     }
@@ -260,7 +260,7 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
         self.quotedEventIds = try c.decode([String].self, forKey: .quotedEventIds)
         self.repostedEventId = try c.decodeIfPresent(String.self, forKey: .repostedEventId)
         self.originalCreatedAt = try c.decodeIfPresent(Date.self, forKey: .originalCreatedAt)
-        MediaHints.shared.register(tags: tags)
+        MediaHints.shared.register(tags: tags, mediaURLs: mediaURLs, author: pubkey)
     }
 
     func encode(to encoder: Encoder) throws {

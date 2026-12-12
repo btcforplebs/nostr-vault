@@ -71,10 +71,12 @@ final class MediaSettingsTrimTests: XCTestCase {
         XCTAssertFalse(settings.contains("MediaSettingsView"))
     }
 
-    func testAutoplayLivesOnFeed() throws {
+    /// Nothing autoplays (Logen 84f52f3e): the Autoplay switch is gone and
+    /// Low Data lives on Feed in its place.
+    func testLowDataLivesOnFeed() throws {
         let feed = try source("HavenApp/Views/Settings/FeedSettingsView.swift")
-        XCTAssertTrue(feed.contains("$configService.config.autoplayVideos"))
-        XCTAssertTrue(feed.contains(".settingInfo(.mediaAutoplay)"))
+        XCTAssertFalse(feed.contains("autoplayVideos"))
+        XCTAssertTrue(feed.contains("LowDataSettingsSection()"))
     }
 
     func testCutSwitchesHaveNoHelpTopics() throws {

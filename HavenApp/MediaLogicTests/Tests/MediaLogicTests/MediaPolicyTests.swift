@@ -32,6 +32,8 @@ final class MediaPolicyTests: XCTestCase {
         XCTAssertEqual(MediaPolicy.photoSource(purpose: .chat, bytes: nil, hasSmall: false, lowData: true), .original)
         XCTAssertEqual(MediaPolicy.photoReadCap(source: .original, lowData: true), MediaPolicy.lowDataPhotoCap)
         XCTAssertEqual(MediaPolicy.photoReadCap(source: .small, lowData: true), 0)
+        // A tap reads the whole original, whatever its size (Tron #3598 review 1).
+        XCTAssertEqual(MediaPolicy.photoReadCap(source: .original, lowData: true, tapped: true), 0)
         // A tap or a full-size view always loads the original.
         XCTAssertEqual(MediaPolicy.photoSource(purpose: .feed, bytes: 9_000_000, hasSmall: false, lowData: true, tapped: true), .original)
         XCTAssertEqual(MediaPolicy.photoSource(purpose: .full, bytes: 9_000_000, hasSmall: true, lowData: true), .original)
