@@ -48,6 +48,7 @@ final class LightMediaMode: ObservableObject {
         let mode = MediaPolicy.LowDataMode.normalized(ConfigService.shared.config.lowDataMode)
         let low = MediaPolicy.lowDataOn(mode: mode, constrained: constrained)
         if low != lowData { lowData = low }
+        LowDataNow.set(low)
         let on = LightMediaRule.isOn(guidePhase: guide.phase, follows: guide.meter.count, lowDataMode: low)
         if on != isOn { isOn = on }
         let slots = LightMediaRule.downloadSlots(light: on)

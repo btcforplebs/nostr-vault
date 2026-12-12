@@ -65,7 +65,7 @@ struct YouTubeLinkCard: View {
         Color.platformSecondaryGroupedBackground
             .aspectRatio(16 / 9, contentMode: .fit)
             .overlay(
-                CachedAsyncImage(url: metadata?.imageURL ?? YouTubeLink.thumbnailURL(videoId: videoId)) { image in
+                CachedAsyncImage(url: metadata?.imageURL ?? YouTubeLink.thumbnailURL(videoId: videoId), decor: true) { image in
                     image.resizable().aspectRatio(contentMode: .fill)
                 } placeholder: {
                     Color.platformSecondaryGroupedBackground

@@ -510,7 +510,9 @@ enum RelayConfiguration {
             "INBOX_RELAY_NPUB": config.ownerNpub,
             "INBOX_RELAY_DESCRIPTION": config.inboxRelayDescription,
             "INBOX_RELAY_ICON": config.inboxRelayIcon,
-            "INBOX_PULL_INTERVAL_SECONDS": String(config.inboxPullIntervalSeconds),
+            // Low data: at least an hour between pulls (NV 3.5 media engine E7).
+            "INBOX_PULL_INTERVAL_SECONDS": String(MediaPolicy.inboxPullSeconds(configured: config.inboxPullIntervalSeconds,
+                                                                              lowData: LowDataNow.isOn)),
             "NOTIFY_KINDS": notifyKinds(config: config).map(String.init).joined(separator: ","),
             "INBOX_RELAY_EVENT_IP_LIMITER_TOKENS_PER_INTERVAL": "10",
             "INBOX_RELAY_EVENT_IP_LIMITER_INTERVAL": "1",
