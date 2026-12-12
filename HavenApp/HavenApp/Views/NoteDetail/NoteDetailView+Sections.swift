@@ -218,21 +218,18 @@ extension NoteDetailView {
     }
 
     func repliesSection(proxy: ScrollViewProxy) -> some View {
-        // One pass over everything in memory per redraw; this used to run
-        // four times, each a full scan of up to 10,000 notes, every time the
-        // live feed changed.
-        let all = allThreadNotes
-        let split = threadReplySplit(in: all)
+        // Read from the pool built outside body (`ThreadReplyPool`): a redraw
+        // (each keystroke in the reply sheet was one) no longer scans memory.
+        let split = currentReplyPool
         // With the fold rows switched off, replies from outside your web are
         // only in the Vault's Outside list: no row, and never opened.
         let folds = configService.config.showsOutsideUnderPosts
         let open = showsOutsideReplies && folds
         let replies = open ? split.inside + split.outside : split.inside
         let outsideCount = open || !folds ? 0 : split.outside.count
-        let context = contextNoteIds
         // What the views draw from: the opened note, the notes above it, and
         // the replies under it that pass `threadReplies`.
-        let pool = all.filter { context.contains($0.id) } + replies
+        let pool = split.context + replies
         let targetId = replyTargetId
         let currentReplies = pool.filter { $0.parentEventId == targetId }
             .sorted(by: { $0.createdAt < $1.createdAt })
@@ -310,11 +307,12 @@ extension NoteDetailView {
     private func repliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
         if condensedReplies {
             let tree = FeedThreadGrouping.replyTree(under: repliesParentId, in: pool)
+            let replyCounts = ThreadReplyCounts.byParent(pool, parentId: \.parentEventId)
             // Lazy, like the full list below: only the lines on screen are
             // built when the page opens.
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(tree) { entry in
-                    condensedLine(for: entry.note, depth: entry.depth, pool: pool, proxy: proxy)
+                    condensedLine(for: entry.note, depth: entry.depth, replyCounts: replyCounts, proxy: proxy)
                 }
             }
             .threadCard()
@@ -332,11 +330,11 @@ extension NoteDetailView {
 
     /// One condensed line, as the threaded feed draws it: a bare repost shows
     /// the note it carries, credited to its author.
-    private func condensedLine(for note: FeedNote, depth: Int, pool: [FeedNote] = [], proxy: ScrollViewProxy) -> some View {
+    private func condensedLine(for note: FeedNote, depth: Int, replyCounts: [String: Int] = [:], proxy: ScrollViewProxy) -> some View {
         let rowData = FeedNoteRowData.resolve(for: note, feedService: feedService, nostrService: nostrService)
         let original = (note.kind == 6 && note.content.isEmpty) ? rowData.resolvedOriginal : nil
         let shown = original ?? note
-        let replyCount = pool.reduce(0) { $0 + ($1.parentEventId == note.id ? 1 : 0) }
+        let replyCount = replyCounts[note.id] ?? 0
         let override = original.map { $0.condensedTitle ?? $0.content }
         let live = LiveNoteCleanup.cleaned(content: override ?? shown.content, mediaURLs: shown.mediaURLs,
                                            find: { feedService.findNote(id: $0) })
