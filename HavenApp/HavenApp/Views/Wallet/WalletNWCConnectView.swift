@@ -105,6 +105,7 @@ struct WalletNWCConnectView: View {
                 Button(action: connectTapped) {
                     HStack(spacing: 6) {
                         if testing { ProgressView().controlSize(.small) }
+                        // Short here: the note under the button names Minibits.
                         Text(testing ? "Checking…" : "Connect")
                             .font(.appSystem(size: 15, weight: .semibold))
                     }
@@ -114,6 +115,7 @@ struct WalletNWCConnectView: View {
                 .tint(.havenPurple)
                 .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || testing)
             }
+            wakingNote
             if let connectError {
                 Text(connectError)
                     .font(.appCaption)
@@ -172,7 +174,7 @@ struct WalletNWCConnectView: View {
             }
 
             stepRow(2, "Connect Minibits") {
-                Text("In Minibits, open Settings › Nostr Wallet Connect › Add connection. Name it Nostr Vault, set a daily limit, then copy the connection link and come back.")
+                Text("In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save. On the new row, tap the QR icon, then the copy icon, and come back.")
                     .font(.appSystem(size: 13))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -180,8 +182,11 @@ struct WalletNWCConnectView: View {
                     Button(action: pasteAndConnect) {
                         HStack(spacing: 6) {
                             if testing { ProgressView().controlSize(.small) }
-                            Label(testing ? "Checking…" : "Paste & connect", systemImage: "doc.on.clipboard")
+                            Label(testing ? MinibitsRules.checkingLabel(input) : "Paste link from Minibits",
+                                  systemImage: testing ? "bolt.horizontal" : "doc.on.clipboard")
                                 .font(.appSystem(size: 15, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -199,6 +204,7 @@ struct WalletNWCConnectView: View {
                     .accessibilityLabel("Scan QR code")
                     #endif
                 }
+                if !showingOther { wakingNote }
                 if !showingOther, let connectError {
                     Text(connectError)
                         .font(.appCaption)
@@ -206,6 +212,17 @@ struct WalletNWCConnectView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    /// While a Minibits link is tested: the wait is long on purpose.
+    @ViewBuilder
+    private var wakingNote: some View {
+        if testing, MinibitsRules.isMinibits(input) {
+            Text("Minibits can take up to 45 seconds to wake up. Keep this screen open.")
+                .font(.appSystem(size: 12))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -228,7 +245,11 @@ struct WalletNWCConnectView: View {
 
     private func pasteAndConnect() {
         guard let text = PlatformClipboard.getString()?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            connectError = "Nothing copied yet. In Minibits, copy the connection link, then tap Paste & connect."
+            connectError = "Nothing copied yet. In Minibits, copy the connection link, then tap Paste link from Minibits."
+            return
+        }
+        guard WalletRules.looksLikeNWC(text) else {
+            connectError = "What you copied isn't a Minibits connection link. In Minibits, tap the QR icon on the Nostr Vault row, then the copy icon."
             return
         }
         input = text
@@ -247,7 +268,9 @@ struct WalletNWCConnectView: View {
             do {
                 // Kept only once the wallet answers: a link that can't pay is
                 // worse than none (bolts would show and every zap would fail).
-                let msat = try await NWCService.getBalance(uri: uri)
+                // Logen 2026-12-11 kept this rule; the wait is long enough for a
+                // sleeping Minibits to be woken by its push (MinibitsRules).
+                let msat = try await NWCService.getBalance(uri: uri, timeout: MinibitsRules.connectTestWait)
                 onConnected(msat / 1000, uri)
                 wallet.connectNWC(uri)
                 input = ""
@@ -258,6 +281,8 @@ struct WalletNWCConnectView: View {
                 // Android's connectNwc (Tron, D-W1 review).
                 wallet.connectNWC(uri)
                 input = ""
+            } catch NWCService.NWCError.timedOut {
+                connectError = MinibitsRules.connectTimedOut(uri)
             } catch {
                 connectError = "The wallet didn't answer: \(error.localizedDescription) Check the link and that the wallet is online."
             }

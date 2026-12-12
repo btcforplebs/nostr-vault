@@ -10,13 +10,16 @@ enum ZapPayer {
     /// pins one wallet regardless of the choice: the NWC wallet screen pays
     /// from the wallet whose balance it shows. `maxFeeShare` refuses a
     /// built-in wallet melt whose fee reserve is over that share (boosts).
+    /// `zapRequestJSON` (a zap's 9734, as sent to the LNURL callback) goes
+    /// to an NWC wallet with the payment, so it can show the note.
     static func pay(bolt11: String, accountHex: String? = nil, using pinned: ZapWallet? = nil,
-                    maxFeeShare: Double? = nil) async throws -> String {
+                    maxFeeShare: Double? = nil, zapRequestJSON: String? = nil) async throws -> String {
         let account: String
         if let accountHex { account = accountHex } else { account = await activeAccountHex() }
         switch pinned ?? PayZapsWith.choice(accountHex: account) {
         case .nwc:
-            return try await NWCService.payInvoice(bolt11: bolt11)
+            return try await NWCService.payInvoice(bolt11: bolt11,
+                                                   metadata: MinibitsRules.payMetadata(zapRequestJSON: zapRequestJSON))
         case .cashu:
             // A chosen built-in wallet that isn't on this device fails closed:
             // never fall back to NWC and pay from a wallet the user didn't pick.
