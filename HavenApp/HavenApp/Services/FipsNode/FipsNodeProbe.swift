@@ -87,6 +87,12 @@ final class FipsNodeProbe: ObservableObject {
 
     /// One `status` datagram to the bridge; nil when nothing answers in 1 s.
     nonisolated static func bridgeStatus(timeout: TimeInterval = 1) -> Data? {
+        bridgeAsk(FipsNodeProbeLogic.statusRequest, timeout: timeout)
+    }
+
+    /// One request datagram to the bridge (`status`, `listen`, `unlisten`);
+    /// nil when nothing answers within `timeout`.
+    nonisolated static func bridgeAsk(_ request: String, timeout: TimeInterval = 1) -> Data? {
         let s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard s >= 0 else { return nil }
         defer { close(s) }
@@ -97,7 +103,7 @@ final class FipsNodeProbe: ObservableObject {
         to.sin_family = sa_family_t(AF_INET)
         to.sin_port = FipsNodeProbeLogic.bridgePort.bigEndian
         to.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
-        let out = Array(FipsNodeProbeLogic.statusRequest.utf8)
+        let out = Array(request.utf8)
         let sent = withUnsafePointer(to: &to) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 sendto(s, out, out.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
