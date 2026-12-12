@@ -3,15 +3,19 @@ import Combine
 import Network
 
 /// Whether feed media is in light mode now (LightMediaRule): the guide is
-/// running below 5, or the link is in Low Data Mode. Media views read
-/// `isOn`; the download queues follow it.
+/// running below 5, or Low data is on. Media views read `isOn`; the download
+/// queues follow it. `lowData` alone is the user's Low data (Settings › Feed ›
+/// Low Data: Auto follows the system's Low Data Mode, or On / Off), which the
+/// media engine's size rules read (MediaPolicy).
 @MainActor
 final class LightMediaMode: ObservableObject {
     static let shared = LightMediaMode()
 
     @Published private(set) var isOn = false
+    /// Low data is on: the switch says On, or Auto on a constrained link.
+    @Published private(set) var lowData = false
 
-    private var lowDataMode = false
+    private var constrained = false
     private let pathMonitor = NWPathMonitor()
     private var cancellables = Set<AnyCancellable>()
 
@@ -19,7 +23,7 @@ final class LightMediaMode: ObservableObject {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let constrained = path.isConstrained
             Task { @MainActor [weak self] in
-                self?.lowDataMode = constrained
+                self?.constrained = constrained
                 self?.update()
             }
         }
@@ -30,12 +34,21 @@ final class LightMediaMode: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.update() }
             .store(in: &cancellables)
+        ConfigService.shared.$config
+            .map(\.lowDataMode)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.update() }
+            .store(in: &cancellables)
         update()
     }
 
     private func update() {
         let guide = FillYourVaultCoordinator.shared
-        let on = LightMediaRule.isOn(guidePhase: guide.phase, follows: guide.meter.count, lowDataMode: lowDataMode)
+        let mode = MediaPolicy.LowDataMode.normalized(ConfigService.shared.config.lowDataMode)
+        let low = MediaPolicy.lowDataOn(mode: mode, constrained: constrained)
+        if low != lowData { lowData = low }
+        let on = LightMediaRule.isOn(guidePhase: guide.phase, follows: guide.meter.count, lowDataMode: low)
         if on != isOn { isOn = on }
         let slots = LightMediaRule.downloadSlots(light: on)
         let media = MediaCacheService.shared
