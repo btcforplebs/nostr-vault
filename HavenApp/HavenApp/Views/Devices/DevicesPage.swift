@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Your devices: the one page for your own devices (RESEARCH
+/// Vault Mesh (was Your devices): the one page for your own devices (RESEARCH
 /// NV_V35_DEVICES_DASHBOARD_FLOW §2.2). One list, where a desktop Vault is
 /// just a computer; every row opens that device's page (DevicePage); one Add
 /// a device; "This phone" / "This computer"; the plumbing under More

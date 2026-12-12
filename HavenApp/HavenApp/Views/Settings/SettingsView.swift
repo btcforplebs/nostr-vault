@@ -80,12 +80,12 @@ struct SettingsView: View {
         var title: String {
             switch self {
             case .wallet: return "Wallet & Zaps"
-            case .devices, .fipsMesh: return "Your devices"
+            case .devices, .fipsMesh: return "Vault Mesh"
             case .desktopVaults:
                 #if os(macOS)
                 return "Public on the web"
                 #else
-                return "Your devices"
+                return "Vault Mesh"
                 #endif
             default:
                 return rawValue
