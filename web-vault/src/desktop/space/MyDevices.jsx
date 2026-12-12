@@ -1,4 +1,4 @@
-// Your devices: a "Your space" panel. The same rows, names and words as the Your devices page (screens/devices/):
+// Vault Mesh: a "Your space" panel. The same rows, names and words as the Vault Mesh page (screens/devices/):
 // each of your devices with Connected or when it was last seen, read again every REFRESH_MS while the page is in front
 // and not while it is hidden (useDevices.js). Twin of the iPad's MyDevicesPanel.swift. Reads only; each row opens
 // that device's page.
@@ -20,19 +20,19 @@ export function MyDevices({ ctx, open: shown = true, tools = null }) {
   const rows = data ? pageRows(data.devices, paired).map(r => ({ ...r, s: deviceStatus(data.adverts.get(r.hex), now, { checked: data.checked }) })) : []
   const count = connectedCount(rows.map(r => r.s))
   return (
-    <section class={shown ? "sp-panel my-devices devices-page" : "sp-panel my-devices devices-page closed"} aria-label="Your devices">
+    <section class={shown ? "sp-panel my-devices devices-page" : "sp-panel my-devices devices-page closed"} aria-label="Vault Mesh">
       <header class="sp-head">
         <span class="sp-icon" aria-hidden="true">📱</span>
-        <h3>Your devices</h3>
+        <h3>Vault Mesh</h3>
         {rows.length > 0 && <span class="md-count" role="img" aria-label={count}>{count.replace(/ of /, "/").replace(/ connected$/, "")}</span>}
         {tools}
       </header>
       <div class="sp-rows">
         {!data ? <p class="sp-empty">Checking…</p>
-          : !rows.length ? <p class="sp-empty">No devices yet. Add one under Your devices.</p>
+          : !rows.length ? <p class="sp-empty">No devices yet. Add one under Vault Mesh.</p>
           : rows.map(r => <DeviceRow key={r.hex} r={r} now={now} />)}
       </div>
-      <a class="sp-foot" href={DEVICES_HASH}>Your devices ›</a>
+      <a class="sp-foot" href={DEVICES_HASH}>Vault Mesh ›</a>
     </section>
   )
 }

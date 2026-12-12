@@ -1,5 +1,5 @@
-// Your devices on a box (#/devices; #/relay comes here): the same page as in a browser tab, with the box's "On your box"
-// part instead of this browser's list (plan §3, web table). Your devices the box knows, with Remove and Add a device (the
+// Vault Mesh on a box (#/devices; #/relay comes here): the same page as in a browser tab, with the box's "On your box"
+// part instead of this browser's list (plan §3, web table). Vault Mesh the box knows, with Remove and Add a device (the
 // box shows the code, DevicesSection.jsx and PairDeviceSection.jsx), then how it copies from each (Copy now,
 // SyncRows.jsx), then the box's own Device ID. The box links with its own key, never your account's.
 // `api` / `sync`: a boxApi and a syncApi (tests pass mocks); built from ctx.signer when not given.
@@ -21,7 +21,7 @@ export function BoxDevicesPage({ ctx, api: givenApi, sync: givenSync }) {
   useEffect(() => { load() }, [api])
   return (
     <main class="screen settings devices-page">
-      <header class="screen-head"><h2>Your devices</h2></header>
+      <header class="screen-head"><h2>Vault Mesh</h2></header>
       <div class="box-fold">
         <DevicesSection state={devices} api={api} onChanged={load} />
         <SyncRows ctx={{}} api={sync} names={deviceNames(devices)} />

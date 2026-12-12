@@ -19,12 +19,13 @@ class DevicesPlainWordsTest {
             .flatMap { line -> Regex("\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(line).map { it.groupValues[1] }.toList() }
 
     @Test
+    /** The page's own name, Vault Mesh (Logen, #3572), is the one allowed use of the word. */
     fun `no jargon in the device pages' words`() {
         val banned = listOf("Mesh", "mesh", "npub", "FIPS", "Mobile vault", "Desktop Vault", "desktop Vault", "Sync now", "In reach", "seed", "Finder", "Middle server", "NIP-")
         val files = main("ui/screens/devices/DevicesScreen.kt").parentFile.listFiles()!!.filter { it.name.endsWith(".kt") }
         assertTrue(files.size >= 10)
         val hits = files.flatMap { f ->
-            literals(f).filter { lit -> banned.any { lit.contains(it) } && !lit.startsWith("wss://") && !lit.contains("\$") }
+            literals(f).filter { lit -> banned.any { lit.replace("Vault Mesh", "").contains(it) } && !lit.startsWith("wss://") && !lit.contains("\$") }
                 .map { "${f.name}: $it" }
         }
         assertEquals(emptyList<String>(), hits)

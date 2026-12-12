@@ -1,4 +1,4 @@
-// "Your devices" on the dashboard: for now one link to the Your devices page (#/devices, screens/devices/DevicesPage.jsx),
+// "Vault Mesh" on the dashboard: for now one link to the Vault Mesh page (#/devices, screens/devices/DevicesPage.jsx),
 // with how many of your devices are connected. The list, Add a device and everything else live on that page (plan
 // NV_V35_DEVICES_DASHBOARD_FLOW_2026_12_11.md §2.1); the dashboard's Devices tile comes with the dashboard redesign.
 import { Section, SettingRow } from "./parts.jsx"
@@ -20,8 +20,8 @@ export function YourDevicesSection({ ctx, load = loadMyDevices }) {
  *  the line instead (a box counts its devices). `error`: why the devices couldn't be read (a box's refusal). */
 export function YourDevicesView({ statuses, value = devicesLinkValue(statuses), error }) {
   return (
-    <Section title="Your devices">
-      <SettingRow icon="antenna" title="Your devices" value={value} href={DEVICES_HASH} />
+    <Section title="Vault Mesh">
+      <SettingRow icon="antenna" title="Vault Mesh" value={value} href={DEVICES_HASH} />
       {error && <div class="dash-row"><span class="dash-sub" role="alert">{error}</span></div>}
     </Section>
   )

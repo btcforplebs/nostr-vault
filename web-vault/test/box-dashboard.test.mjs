@@ -92,7 +92,7 @@ async function mount(fetchImpl = mockBox()) {
 test("status, storage, Your devices and Update all show from the box", async () => {
   const el = await mount()
   const t = el.textContent
-  for (const s of ["Status", "Storage", "Your devices", "Update"]) assert.ok(t.includes(s), s)
+  for (const s of ["Status", "Storage", "Vault Mesh", "Update"]) assert.ok(t.includes(s), s)
   assert.match(t, /Your box is running/)
   assert.match(t, /Up 3d 4h · version 1\.0\.0 · 2 connections/)
   assert.ok(!/Closing the tab stops it/.test(t), "no browser-tab wording on a box")

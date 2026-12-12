@@ -111,7 +111,7 @@ async function mount(fetchImpl = mockBox()) {
 test("on a box: Your devices lists the box's devices with Remove, Add a device shows the code, and the box's ID at the bottom", async () => {
   const el = await mount()
   const t = el.textContent
-  assert.match(t, /Your devices/)
+  assert.match(t, /Vault Mesh/)
   assert.match(t, /On your box/)
   assert.match(t, /Phone/)
   assert.match(t, /Phone or tablet · Last seen 2 min ago/)
@@ -123,7 +123,7 @@ test("on a box: Your devices lists the box's devices with Remove, Add a device s
   // Add a device: the box shows its code.
   fire(buttons(el, "Add a device")[0], "click"); await tick(30)
   assert.match(el.textContent, /Scan this code with your phone/)
-  assert.match(el.textContent, /Your devices › Add a device/)
+  assert.match(el.textContent, /Vault Mesh › Add a device/)
   // Remove takes one off and the list reloads.
   fire(buttons(el, "Remove")[0], "click"); await tick(30)
   assert.equal(buttons(el, "Remove").length, 1)

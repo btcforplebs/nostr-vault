@@ -34,7 +34,7 @@ export function pairView(status, nowMs = Date.now()) {
   switch (s.state) {
     case "waiting":
       return { ...base, step: "waiting", title: "Scan this code with your phone",
-        text: "On your phone: Your devices › Add a device, then scan. Only show it to your own device.",
+        text: "On your phone: Vault Mesh › Add a device, then scan. Only show it to your own device.",
         code: s.code, secondsLeft: secondsLeft(s.expiresAt, nowMs), canCancel: true, refusal }
     case "hello": {
       const d = s.device ?? {}
