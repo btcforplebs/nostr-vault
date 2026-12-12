@@ -29,7 +29,7 @@ struct MacRail: View {
                 extraItems: [
                     ("View Profile", { selectedTab = .profile }),
                     ("App settings", { selectedTab = .settings }),
-                    ("Your devices", {
+                    ("Vault Mesh", {
                         settingsPaneRequest = .devices
                         selectedTab = .settings
                     }),

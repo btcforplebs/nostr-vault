@@ -1,7 +1,8 @@
 import SwiftUI
 
 #if os(iOS)
-/// Your devices as a sheet, opened from the profile picture's hold menu.
+/// Vault Mesh as a sheet, opened from the Profile tab's mesh button and
+/// the profile picture's hold menu.
 struct DevicesSheet: View {
     @EnvironmentObject var configService: ConfigService
     let onClose: () -> Void
@@ -10,7 +11,7 @@ struct DevicesSheet: View {
         NavigationStack {
             DevicesPage()
                 .environmentObject(configService)
-                .settingsPage("Your devices")
+                .settingsPage("Vault Mesh")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close", action: onClose)

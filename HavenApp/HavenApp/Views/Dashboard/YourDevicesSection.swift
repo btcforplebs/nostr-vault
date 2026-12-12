@@ -26,12 +26,12 @@ struct YourDevicesSection: View {
     var body: some View {
         let devices = devices
         let connected = devices.filter { DeviceLive.connected($0.npub) == true }.count
-        DashboardSection(title: "Your devices") {
-            DashboardRowLink(icon: "laptopcomputer.and.iphone", title: "Your devices",
+        DashboardSection(title: "Vault Mesh") {
+            DashboardRowLink(icon: "laptopcomputer.and.iphone", title: "Vault Mesh",
                              detail: devices.isEmpty ? "Add your computer or your other phones. Two scans."
                                  : "\(devices.count) linked · \(connected) connected",
                              state: connected > 0 ? .done : .info) {
-                DevicesPage().settingsPage("Your devices")
+                DevicesPage().settingsPage("Vault Mesh")
             }
         }
     }
