@@ -1,4 +1,4 @@
-// Your devices (#/devices; #/relay comes here), the one page for the devices linked to this browser (RESEARCH
+// Vault Mesh (#/devices; #/relay comes here), the one page for the devices linked to this browser (RESEARCH
 // NV_V35_DEVICES_DASHBOARD_FLOW_2026_12_11.md §2, web table in §3). It replaces Who Can Reach You (the old Relay screen):
 // one list where every row opens that device's page (DevicePage.jsx, #/devices/<hex>), one Add a device button
 // (PairDevice.jsx: one shows a code, the other scans it), and More options with the rest (DevicesMoreOptions.jsx).
@@ -75,8 +75,8 @@ function DeviceList({ data, rows, now, onAdd }) {
   const count = connectedCount(rows.map(r => r.s))
   return (
     <>
-      <header class="screen-head"><h2>Your devices</h2>{count && <span class="muted small devices-count">{count}</span>}</header>
-      <section class="settings-group" aria-label="Your devices">
+      <header class="screen-head"><h2>Vault Mesh</h2>{count && <span class="muted small devices-count">{count}</span>}</header>
+      <section class="settings-group" aria-label="Vault Mesh">
         {!data ? <p class="settings-note muted small">Checking…</p>
           : !rows.length ? <p class="settings-note muted small">No devices yet. Add your phone, tablet or computer, and they keep copies of each other.</p>
           : <div class="settings-rows">
@@ -94,7 +94,7 @@ function DeviceList({ data, rows, now, onAdd }) {
 function AddDevice({ ctx, mode, onMode, onDone }) {
   return (
     <>
-      <header class="screen-head"><a class="button small" href="#/devices" onClick={e => { e.preventDefault(); onDone() }}>‹ Your devices</a><h2>Add a device</h2><span /></header>
+      <header class="screen-head"><a class="button small" href="#/devices" onClick={e => { e.preventDefault(); onDone() }}>‹ Vault Mesh</a><h2>Add a device</h2><span /></header>
       <section class="settings-group devices-pair">
         <PairDevice key={mode} ctx={ctx} mode={mode} onMode={onMode} onClose={onDone} />
         <p class="settings-note muted small">
@@ -110,7 +110,7 @@ function AddDevice({ ctx, mode, onMode, onDone }) {
 function DeviceGone() {
   return (
     <>
-      <header class="screen-head"><a class="button small" href="#/devices">‹ Your devices</a><h2>Device</h2><span /></header>
+      <header class="screen-head"><a class="button small" href="#/devices">‹ Vault Mesh</a><h2>Device</h2><span /></header>
       <p class="settings-note muted small">This device isn't one of yours here any more, or it's still loading.</p>
     </>
   )

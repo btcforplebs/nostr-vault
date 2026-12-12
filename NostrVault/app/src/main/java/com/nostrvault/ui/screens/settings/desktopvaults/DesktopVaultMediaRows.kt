@@ -56,7 +56,7 @@ internal fun DesktopVaultMediaRows(vaults: List<DesktopVault>, onOpen: (String) 
                 }
                 health(url)
             }
-            DesktopVaultNote("Uploads also go to each of these. Whether others see one is the Photo storage switch on its page under Your devices.")
+            DesktopVaultNote("Uploads also go to each of these. Whether others see one is the Photo storage switch on its page under Vault Mesh.")
         }
     }
 }

@@ -73,6 +73,7 @@ button.small { min-height: 34px; padding: 0 14px; font: var(--t-foot); font-weig
 .profile-hud { margin-bottom: calc(-48px - max(8px, env(safe-area-inset-top))); pointer-events: none; }
 .profile-hud a { pointer-events: auto; }
 .vault-pill-btn.hud-accent { color: var(--accent-text); }
+.vault-pill-btn.hud-mesh { color: var(--text-2); }
 .profile-header { margin-top: calc(-1 * max(12px, env(safe-area-inset-top))); }
 .profile-hud + .profile-header { margin-top: 0; }
 .profile-header .banner { position: relative; height: 200px; background: linear-gradient(135deg, var(--accent-dark), var(--s1)); overflow: hidden; }

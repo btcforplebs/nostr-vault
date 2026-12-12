@@ -398,7 +398,7 @@ private fun MediaServersSaveBar(changes: Int, accent: androidx.compose.ui.graphi
  * Your own mesh lives in Settings → FIPS Mesh: one link to it here.
  */
 internal const val FIPS_SERVERS_TEXT =
-    "To load photos from a .fips server, turn on Connect to my devices under Your devices › More options, then add the server's .fips address under Additional Blossom Servers above."
+    "To load photos from a .fips server, turn on Connect to my devices under Vault Mesh › More options, then add the server's .fips address under Additional Blossom Servers above."
 
 @Composable
 private fun FipsSection(onOpenFipsMesh: () -> Unit) {
@@ -421,7 +421,7 @@ private fun FipsSection(onOpenFipsMesh: () -> Unit) {
                     fontSize = 13.sp,
                 )
                 Text(
-                    "Your own devices: Your devices",
+                    "Your own devices: Vault Mesh",
                     color = LocalNostrVaultColors.current.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -480,7 +480,7 @@ internal const val OFFLINE_COPIES_FOOTER = "To import now, use Import media on t
 
 /** Under Your devices: how a device gets on the list, and that nothing else puts it there. */
 internal const val YOUR_VAULTS_FOOTER = "Readers can load your photos straight from a device you add here. Adding or " +
-    "removing a device under Your devices does not change this list; only your choice here, and Save, does."
+    "removing a device under Vault Mesh does not change this list; only your choice here, and Save, does."
 
 /**
  * "Your Vaults": the owner's mobile and desktop vaults, each with "Add to my media servers" or "Take off"

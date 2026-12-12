@@ -221,9 +221,9 @@
     if (menu) { const l = el("div", "dash-menu-list"); l.setAttribute("role", "menu"); const r = el("button", "", "Restart"); r.setAttribute("role", "menuitem"); r.onclick = () => ask("run", { job: "restart" }); l.append(r); m.append(l) }
     c.append(dot, t, m); return c
   }
-  // One link to Your devices, as the shell's own dashboard: the list and Add a device are on that page.
+  // One link to Vault Mesh, as the shell's own dashboard: the list and Add a device are on that page.
   function devices(d) {
-    return section("Your devices", "", [setting("antenna", "Your devices", d.value, "devices")])
+    return section("Vault Mesh", "", [setting("antenna", "Vault Mesh", d.value, "devices")])
   }
   function wipes(list) {
     if (!list.length) return null

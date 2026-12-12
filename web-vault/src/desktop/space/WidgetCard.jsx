@@ -29,7 +29,7 @@ export const SOURCE_ASK = { "live-vault": "vault", messages: "messages", "my-dev
 export const CARD_FOOT = {
   "live-vault": ["#/vault/activity", "Open the Vault list ›"],
   messages: ["#/messages", "Open Messages ›"],
-  "my-devices": ["#/devices", "Your devices ›"],
+  "my-devices": ["#/devices", "Vault Mesh ›"],
   "wot-mini": ["#/wot", "Open the globe ›"],
 }
 

@@ -185,7 +185,7 @@ object TutorialContent {
         ),
         TutorialStep(
             RELAY_ADDRESS, "Personal vs public",
-            "Public relays are shared servers that anyone can post to. Your vault is personal: only you can use it, from this phone and your own devices in My Devices. Want it always on? Set up a mobile or desktop vault, a computer, box or spare phone that stays on. That part is optional.",
+            "Public relays are shared servers that anyone can post to. Your vault is personal: only you can use it, from this phone and your own devices in Vault Mesh. Want it always on? Set up a mobile or desktop vault, a computer, box or spare phone that stays on. That part is optional.",
         ),
     )
 
@@ -200,7 +200,7 @@ object TutorialContent {
         ),
         TutorialStep(
             null, "A vault on your phone",
-            "Nostr Vault keeps your vault on your phone, with all your notes and media. It sends your posts out to the relays you pick. Only you can use it: this phone, and your own devices in My Devices.",
+            "Nostr Vault keeps your vault on your phone, with all your notes and media. It sends your posts out to the relays you pick. Only you can use it: this phone, and your own devices in Vault Mesh.",
         ),
         TutorialStep(
             null, "Personal vs public relays",

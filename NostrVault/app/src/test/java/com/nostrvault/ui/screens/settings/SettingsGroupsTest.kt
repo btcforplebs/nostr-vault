@@ -19,7 +19,7 @@ class SettingsGroupsTest {
                 "Feed", "Appearance", "Media & Cache",
                 "Notifications",
                 "Relays", "Media Servers",
-                "Your devices", "Who Can Reach You", "Import Notes", "Backup & Restore",
+                "Vault Mesh", "Who Can Reach You", "Import Notes", "Backup & Restore",
                 "Tutorials",
                 "Proof of Work", "Database & Reset", "Bitcoin On-Chain", "Logs",
             ),

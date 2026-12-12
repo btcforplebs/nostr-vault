@@ -43,7 +43,7 @@ test("the words: New to Nostr Vault?, its two answers, Logen's copy wording, and
 test("a refusal that sends you to Your devices is said without it; others pass as they are", async () => {
   const { refusalText } = await import("../src/net/mesh-pairing.js")
   const other = refusalText("refuseOtherRole", { role: "phone" })
-  assert.match(other, /under Your devices first/)
+  assert.match(other, /under Vault Mesh first/)
   assert.equal(setupNotice(other), OTHER_KIND)
   assert.ok(!/mesh|fips|address|role/i.test(OTHER_KIND))
   assert.equal(setupNotice(refusalText("otherOwner")), refusalText("otherOwner"))

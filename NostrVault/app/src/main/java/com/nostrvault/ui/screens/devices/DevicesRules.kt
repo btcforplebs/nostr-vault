@@ -124,7 +124,7 @@ object DevicesRules {
         else -> "Nothing to send yet"
     }
 
-    const val TITLE = "Your devices"
+    const val TITLE = "Vault Mesh"
     const val NO_DEVICES = "No devices yet."
     const val CONNECTED = "Connected"
     const val NOT_CONNECTED = "Not connected"

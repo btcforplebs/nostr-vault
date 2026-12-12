@@ -23,11 +23,11 @@ export const TAP_GRACE_MS = 300
 export const ROW_SIDE_SLOP_PX = 28
 const ROWS = ".account-switch [role=menuitemradio], .account-switch [role=menuitem]"
 
-/** The settings rows, top to bottom (iPhone ProfileMenuSettings, plus Relay settings). Your devices opens the one
+/** The settings rows, top to bottom (iPhone ProfileMenuSettings, plus Relay settings). Vault Mesh opens the one
  *  devices page (#/devices), not Who Can Reach You (the inbox's trust rule). */
 export const MENU_SETTINGS = [
   { id: "app", title: "App settings", href: "#/settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
-  { id: "mesh", title: "Your devices", href: "#/devices", icon: "M5 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.8 9.2l10.4-3.4M6.6 11.4l8.8 5.6" },
+  { id: "mesh", title: "Vault Mesh", href: "#/devices", icon: "M5 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.8 9.2l10.4-3.4M6.6 11.4l8.8 5.6" },
   { id: "relays", title: "Relay settings", href: "#/settings/relays", icon: "M5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.5 6.5L17.5 6.5M6 7l5 10M18 7l-5 10" },
 ]
 

@@ -26,7 +26,7 @@ class AccountTabPickerItemsTest {
 
     @Test fun settingsIdsAreNamedAndNeverAnNpub() {
         assertEquals("App settings", AccountTabPicker.settingsLabel(AccountTabPicker.APP_SETTINGS))
-        assertEquals("Your devices", AccountTabPicker.settingsLabel(AccountTabPicker.MESH_SETTINGS))
+        assertEquals("Vault Mesh", AccountTabPicker.settingsLabel(AccountTabPicker.MESH_SETTINGS))
         assertEquals("Relay settings", AccountTabPicker.settingsLabel(AccountTabPicker.RELAY_SETTINGS))
         assertNull(AccountTabPicker.settingsLabel(a))
         listOf(AccountTabPicker.APP_SETTINGS, AccountTabPicker.MESH_SETTINGS, AccountTabPicker.RELAY_SETTINGS).forEach { assert(!it.startsWith("npub1")) }
