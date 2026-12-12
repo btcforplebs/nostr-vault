@@ -26,7 +26,10 @@ extension GroupService {
         objectWillChange.map { _ in () }
             .merge(with: seen.objectWillChange.map { _ in () },
                    GroupMuteStore.shared.objectWillChange.map { _ in () })
-            .receive(on: DispatchQueue.main)
+            // One all-groups check per burst, not one per group message:
+            // on return a backlog of group messages each ran it on the main
+            // thread (Tidy, nv-bugperf).
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.refreshUnreadBadge() }
             .store(in: &bag)
         refreshUnreadBadge()
