@@ -50,6 +50,8 @@ class AppDelegate: NSObject, ObservableObject {
         // Ignore SIGPIPE so broken pipe writes (e.g. from the Go relay's
         // stdout redirection) don't silently kill the process.
         signal(SIGPIPE, SIG_IGN)
+        // Low data is known before the relay starts (NV 3.5 media engine E7).
+        _ = LightMediaMode.shared
         // Settings › Appearance › Mode: dark unless picked otherwise.
         AppAppearance.apply()
         // Leftovers in tmp/ older than a day that no job holds (TempFileSweep).

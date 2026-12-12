@@ -107,11 +107,35 @@ enum MediaPolicy {
     /// A banner or a link card's picture loads, except in Low data.
     static func loadsDecor(lowData: Bool) -> Bool { !lowData }
 
+    // MARK: Background
+
+    /// The background refresh wait: 15 min, 60 in Low data.
+    static func backgroundRefreshSeconds(lowData: Bool) -> TimeInterval { lowData ? 3600 : 900 }
+
+    /// How often the inbox relay pulls: as configured, at least an hour in Low data.
+    static func inboxPullSeconds(configured: Int, lowData: Bool) -> Int { lowData ? max(configured, 3600) : configured }
+
     // MARK: Labels
 
     /// "6.2 MB" for the tap-to-load box; nil when unknown.
     static func sizeLabel(_ bytes: Int64?) -> String? {
         guard let bytes, bytes > 0 else { return nil }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// Low data as last seen, for code off the main actor (background
+/// scheduling, the relay's launch settings). LightMediaMode keeps it.
+enum LowDataNow {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var value = false
+
+    static var isOn: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return value
+    }
+
+    static func set(_ on: Bool) {
+        lock.lock(); value = on; lock.unlock()
     }
 }
