@@ -45,6 +45,11 @@ class BringItOverTest {
     }
 
     @Test
+    fun scanBodyNamesVaultMeshDevices() {
+        assertEquals("On your other device, open Vault › Vault Mesh Devices › Add, so it shows a code. Then scan it here.", BringItOver.SCAN_BODY)
+    }
+
+    @Test
     fun noMeshWordsOnTheseScreens() {
         val words = listOf(
             BringItOver.COPY, BringItOver.COPY_DETAIL, BringItOver.CANCEL, BringItOver.SCAN_TITLE, BringItOver.SCAN_BODY,
@@ -52,8 +57,9 @@ class BringItOverTest {
             BringItOver.linkedLine("Mac"), BringItOver.copyingLine("Mac"), BringItOver.LOST_DEVICE,
             com.nostrvault.fips.MeshPairing.roleConfirmText(DeviceRole.MAC, "Logen's Mac", setup = true),
         )
+        // The page's name is the one mesh word allowed (Logen 2026-12-12).
         for (w in words) for (banned in listOf("mesh", "fips", "npub", "address", "role")) {
-            assertFalse("\"$banned\" in: $w", w.lowercase().contains(banned))
+            assertFalse("\"$banned\" in: $w", w.replace("Vault Mesh Devices", "").lowercase().contains(banned))
         }
     }
 

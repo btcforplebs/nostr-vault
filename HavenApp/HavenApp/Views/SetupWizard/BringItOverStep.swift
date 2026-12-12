@@ -234,7 +234,7 @@ private struct BringItOverContent: View {
     private var steps: some View {
         switch flow.step {
         case .start:
-            line("On your other device, open Your devices on its dashboard, tap Add and then Show my code.")
+            line(OtherVaultCopy.scanLine)
             if scanning {
                 PairScanView(title: "Point the camera at your other device's code", validate: scanned,
                              onCancel: { scanning = false }) { _ in }

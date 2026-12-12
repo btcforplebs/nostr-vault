@@ -70,7 +70,7 @@ function BringOver({ mode, pubkey, liveOwners, onMode, onDone }) {
 
       {view.step === "scanning" && <>
         <h1>Scan your other device</h1>
-        <p class="muted">In Nostr Vault on your other device, open Your devices and show its code. Then point this camera at it.</p>
+        <p class="muted">In Nostr Vault on your other device, open Vault Mesh Devices and show its code. Then point this camera at it.</p>
         {!view.cameraOff
           ? <QrReader onCode={t => flow.scanned(t)} onUnavailable={() => flow.noCamera()} label="Camera, looking for your other device's code" />
           : <button type="button" class="primary" onClick={() => onMode("show")}>This browser has no camera: show a code instead</button>}
@@ -78,7 +78,7 @@ function BringOver({ mode, pubkey, liveOwners, onMode, onDone }) {
 
       {view.step === "showing" && <>
         <h1>Scan this with your other device</h1>
-        <p class="muted">In Nostr Vault on your other device, open Your devices, choose to scan a code, and point it here.</p>
+        <p class="muted">In Nostr Vault on your other device, open Vault Mesh Devices, choose to scan a code, and point it here.</p>
         <div class="pair-code"><QrCode text={view.qr} label="This browser's code" size={240} /></div>
       </>}
 
