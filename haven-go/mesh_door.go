@@ -347,8 +347,9 @@ func meshOwnerEventsOnly(ctx context.Context, event *nostr.Event) (bool, string)
 	return true, "restricted: the mesh accepts only the owner's own events"
 }
 
-// meshNoQueries: a mesh websocket is for sending. Reading the vault over the
-// mesh is blob GET only.
+// meshNoQueries: refuses a query on a mesh websocket where it is wired, the
+// /lists relay and COUNT. The outbox and /inbox take mesh REQs with the mesh
+// caps instead (mesh_query_caps.go).
 func meshNoQueries(ctx context.Context, _ nostr.Filter) (bool, string) {
 	if isMeshConn(ctx) {
 		return true, "restricted: no queries over the mesh"
