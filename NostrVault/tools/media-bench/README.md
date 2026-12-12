@@ -26,6 +26,7 @@ Nothing is published anywhere:
 | `run.mjs` | One run: setup, then four scenarios from a cold media cache, then a per-phase summary. `--reanalyse <dir>` recomputes a saved run. |
 | `compare.mjs` | Median and range of several runs, with before and after side by side. |
 | `before/` | BEFORE runs on release/v3.5 bbc68a1af: three on Wi-Fi and three with Data Saver on (`compare.md`). |
+| `after/` | AFTER runs on release/v3.5 abb5f4cd2 (media engine P1-P6), same AVD and fixture; `compare-wifi.md` and `compare-datasaver.md` put them beside BEFORE. |
 
 ## Run
 
