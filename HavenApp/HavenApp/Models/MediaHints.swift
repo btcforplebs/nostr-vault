@@ -4,11 +4,26 @@ import CoreGraphics
 // MARK: - NIP-92 media hints
 
 /// What a note's `imeta` tag says about a media URL before any byte of it
-/// downloads: pixel size, MIME type, blurhash.
+/// downloads: pixel size, MIME type, blurhash, byte size, the host's small
+/// copies (`thumb`, `image`) and the sha256 (`x`). The media engine reads
+/// `bytes` for its size rules and `smallCopy` for the small copy
+/// (MediaPolicy; Logen 677c419b: only imeta thumb/image, then the original).
 struct MediaHint: Equatable {
     var size: CGSize?
     var mime: String?
     var blurhash: String?
+    /// imeta `size`: the file's byte count.
+    var bytes: Int64?
+    /// imeta `thumb`: a small copy of the picture (NIP-92/94).
+    var thumb: URL?
+    /// imeta `image`: a preview picture (a video's poster, or a photo's preview).
+    var image: URL?
+    /// imeta `x`: the file's sha256, lowercased.
+    var sha256: String?
+
+    /// The host's small copy of a photo: `thumb`, else `image`. Never a
+    /// resize service (Logen 677c419b).
+    var smallCopy: URL? { thumb ?? image }
 
     /// width / height, when the note published a usable `dim`.
     var aspectRatio: CGFloat? {
@@ -68,11 +83,25 @@ final class MediaHints: @unchecked Sendable {
                 if !value.isEmpty { hint.mime = value }
             case "blurhash":
                 if !value.isEmpty { hint.blurhash = value }
+            case "size":
+                if let n = Int64(value), n > 0 { hint.bytes = n }
+            case "thumb":
+                hint.thumb = webURL(value)
+            case "image":
+                hint.image = webURL(value)
+            case "x":
+                if value.count == 64, value.allSatisfy(\.isHexDigit) { hint.sha256 = value.lowercased() }
             default:
                 continue
             }
         }
         guard let url, hint != MediaHint() else { return nil }
         return (url, hint)
+    }
+
+    /// Only http(s) small copies count; a `thumb` on another scheme is ignored.
+    private static func webURL(_ value: String) -> URL? {
+        guard value.hasPrefix("https://") || value.hasPrefix("http://") else { return nil }
+        return URL(string: value)
     }
 }

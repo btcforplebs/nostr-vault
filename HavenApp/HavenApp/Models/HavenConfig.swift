@@ -99,6 +99,8 @@ struct HavenConfig: Codable, Equatable {
     /// "original" sends them as they are. Location is removed either way. The
     /// Media tab always sends originals. See UploadQuality.
     var uploadQuality: String = UploadQuality.standard
+    /// Settings › Feed › Low Data: "auto" (follows Low Data Mode), "on" or "off" (MediaPolicy.LowDataMode).
+    var lowDataMode: String = MediaPolicy.LowDataMode.auto.rawValue
     /// Settings › Feeds › Discovery reach: the shown score (0-100) Underrated
     /// and Discovery admit from the desktop Vault's rank. nil: the rank
     /// file's own starting bar (`DiscoveryReach.bar`).
@@ -364,7 +366,7 @@ struct HavenConfig: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case ownerNpub, relayURL, relayPort, dbEngine, blossomPath, logLevel
         case launchAtLogin, autoStartRelay, hasCompletedSetup, hasSeenWelcome, hasAcceptedToS, setupMode, hasCompletedInitialImport, autoplayVideos, vertexLookups, fanfaresAutoCheck, ownerNcryptsec, ownerNsec, showReplies, repliesBackOnV1, nwcURI, defaultZapAmount, themeColor, autoLoadNewPosts, showReposts, showBitcoinWallet, followingPublicRelays, followingPublicRelaysOnV1
-        case useOLED, textSizeScale, appearanceMode, feedLayoutModes, defaultReactionEmoji, appIcon, zapsOnlyMode, disableTabBarAnimation, showNewPostsPill, threadedLineLimit, globalFeedLanguages, globalShowsEveryone, showTranslateButton, translateTargetLanguage, hideNostrVaultBadge, feedReach, showsOutsideUnderPosts, discoveryBar, uploadQuality
+        case useOLED, textSizeScale, appearanceMode, feedLayoutModes, defaultReactionEmoji, appIcon, zapsOnlyMode, disableTabBarAnimation, showNewPostsPill, threadedLineLimit, globalFeedLanguages, globalShowsEveryone, showTranslateButton, translateTargetLanguage, hideNostrVaultBadge, feedReach, showsOutsideUnderPosts, discoveryBar, uploadQuality, lowDataMode
         case signingMode, nip46BunkerURI, nip46SignerPubkey, nip46RelayURL, nip46Secret, nip46ClientSecretKey, nip46ClientPubkey
         case enableRemotePushServer, enablePushNotifications, notificationPrefsPerAccount, notificationSoundName, enableFeedNotifications, notifyOwnAccountTags, showDMTextInNotifications
         case macRelayURL, publicOnWeb, keepFullCopy, fullCopyWifiOnly
@@ -493,6 +495,7 @@ struct HavenConfig: Codable, Equatable {
         feedReach = try container.decodeIfPresent([String: String].self, forKey: .feedReach) ?? defaults.feedReach
         showsOutsideUnderPosts = try container.decodeIfPresent(Bool.self, forKey: .showsOutsideUnderPosts) ?? defaults.showsOutsideUnderPosts
         uploadQuality = try container.decodeIfPresent(String.self, forKey: .uploadQuality) ?? defaults.uploadQuality
+        lowDataMode = try container.decodeIfPresent(String.self, forKey: .lowDataMode) ?? defaults.lowDataMode
         discoveryBar = try container.decodeIfPresent(Double.self, forKey: .discoveryBar)
 
         signingMode = try container.decodeIfPresent(String.self, forKey: .signingMode) ?? defaults.signingMode
