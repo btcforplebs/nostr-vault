@@ -24,6 +24,11 @@ import (
 func openStrangerDoor(t *testing.T, maxBytes int64) {
 	t.Helper()
 	setMeshFdStrangers(0)
+	// Tests that call admit by hand never release: start each test with
+	// the door empty (in the app every admit has a connection that releases).
+	meshFdStrangers.mu.Lock()
+	meshFdStrangers.open = 0
+	meshFdStrangers.mu.Unlock()
 	setMeshFdStrangers(maxBytes)
 	t.Cleanup(func() { setMeshFdStrangers(0) })
 }
@@ -262,11 +267,14 @@ func TestFdStrangerBudgets(t *testing.T) {
 	t.Cleanup(func() { d.sleep = nil })
 
 	a, b := fdOf(t, newTestKey(t).pk), fdOf(t, newTestKey(t).pk)
-	if !d.admit(a) || !d.admit(b) {
+	sa, okA := d.admit(a)
+	sb, okB := d.admit(b)
+	if !okA || !okB {
 		t.Fatal("not admitted")
 	}
 	server, client := net.Pipe()
-	sc := &fdStrangerConn{Conn: server, src: a, door: d}
+	sc := newFdStrangerConn(server, a, d, sa)
+	t.Cleanup(func() { sc.Close() })
 	go io.Copy(io.Discard, client)
 	if _, err := sc.Write(make([]byte, 100)); err != nil {
 		t.Fatalf("within budget: %v", err)
@@ -274,13 +282,13 @@ func TestFdStrangerBudgets(t *testing.T) {
 	if _, err := sc.Write([]byte{1}); err == nil {
 		t.Fatal("write past one stranger's budget went through")
 	}
-	if d.admit(a) {
+	if _, ok := d.admit(a); ok {
 		t.Fatal("a stranger past its budget got a new connection")
 	}
-	if _, ok := d.spend(b, 50); !ok {
+	if _, ok := d.spend(b, sb, 50); !ok {
 		t.Fatal("second stranger refused within the session total")
 	}
-	if _, ok := d.spend(b, 1); ok {
+	if _, ok := d.spend(b, sb, 1); ok {
 		t.Fatal("session total (150) not enforced")
 	}
 	if got := meshFdStrangersMoved(); got != 150 {
@@ -289,7 +297,7 @@ func TestFdStrangerBudgets(t *testing.T) {
 	// A new session starts from zero.
 	setMeshFdStrangers(0)
 	setMeshFdStrangers(150)
-	if !d.admit(a) || meshFdStrangersMoved() != 0 {
+	if _, ok := d.admit(a); !ok || meshFdStrangersMoved() != 0 {
 		t.Fatal("a new sharing session kept the old counters")
 	}
 }
@@ -302,19 +310,19 @@ func TestFdStrangerRate(t *testing.T) {
 	d.now = func() time.Time { return now }
 	t.Cleanup(func() { d.now = nil })
 	src := fdOf(t, newTestKey(t).pk)
-	d.admit(src)
+	sess, _ := d.admit(src)
 	rate := int(meshFdStrangerRate)
-	if w, _ := d.spend(src, rate); w != 0 {
+	if w, _ := d.spend(src, sess, rate); w != 0 {
 		t.Fatalf("first second's burst waited %v", w)
 	}
-	if w, _ := d.spend(src, rate/2); w < 400*time.Millisecond || w > 600*time.Millisecond {
+	if w, _ := d.spend(src, sess, rate/2); w < 400*time.Millisecond || w > 600*time.Millisecond {
 		t.Fatalf("half a second over the burst waited %v", w)
 	}
 	now = now.Add(10 * time.Second) // refills to one second's burst, no more
-	if w, _ := d.spend(src, rate/2); w != 0 {
+	if w, _ := d.spend(src, sess, rate/2); w != 0 {
 		t.Fatalf("after a rest: waited %v", w)
 	}
-	if w, _ := d.spend(src, rate); w == 0 {
+	if w, _ := d.spend(src, sess, rate); w == 0 {
 		t.Fatal("burst grew past one second")
 	}
 }
@@ -339,5 +347,117 @@ func TestSetMeshFdStrangersCutsOnlyStrangers(t *testing.T) {
 	_, err := phoneC.Read(make([]byte, 1))
 	if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
 		t.Fatalf("paired phone cut when the door shut: %v", err)
+	}
+}
+
+// shrinkFloor makes the idle floor testable: window w, min bytes n.
+func shrinkFloor(t *testing.T, w time.Duration, n int64) {
+	t.Helper()
+	pw, pn := meshFdStrangerFloorWindow, meshFdStrangerFloorBytes
+	meshFdStrangerFloorWindow, meshFdStrangerFloorBytes = w, n
+	t.Cleanup(func() { meshFdStrangerFloorWindow, meshFdStrangerFloorBytes = pw, pn })
+}
+
+// The idle floor (strangers.rs FLOOR, Tron M1 on #3580): strangers that
+// take nothing fill all 16 slots, then lose them within about two windows,
+// and the 17th stranger gets in.
+func TestFdStrangerIdleFloorFreesTheDoor(t *testing.T) {
+	shrinkFloor(t, 500*time.Millisecond, 64)
+	openStrangerDoor(t, 1<<30)
+	var clients []net.Conn
+	for i := 0; i < meshFdStrangerSlots/meshFdPerStrangerOpen; i++ {
+		src := fdOf(t, newTestKey(t).pk)
+		for j := 0; j < meshFdPerStrangerOpen; j++ {
+			pl := newPipeListener()
+			cl, c := acceptAs(t, meshFdListener{pl}, pl, src)
+			if c == nil {
+				t.Fatalf("idle stranger %d/%d refused while filling the door", i, j)
+			}
+			clients = append(clients, cl)
+		}
+	}
+	pl := newPipeListener()
+	if _, c := acceptAs(t, meshFdListener{pl}, pl, fdOf(t, newTestKey(t).pk)); c != nil {
+		t.Fatal("a 17th stranger got in with the door full")
+	}
+	// Each idle stranger is cut within about two windows.
+	for i, cl := range clients {
+		_ = cl.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, err := cl.Read(make([]byte, 1)); err == nil {
+			t.Fatalf("idle stranger %d read data", i)
+		} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Fatalf("idle stranger %d kept its slot past the floor", i)
+		}
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		pl := newPipeListener()
+		if _, c := acceptAs(t, meshFdListener{pl}, pl, fdOf(t, newTestKey(t).pk)); c != nil {
+			c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the 17th stranger still refused after the idle ones were cut")
+		}
+	}
+}
+
+// A stranger that keeps taking at least the floor keeps its connection; only
+// bytes it took count, not bytes it sent.
+func TestFdStrangerFloorKeepsATakingStranger(t *testing.T) {
+	shrinkFloor(t, 100*time.Millisecond, 64)
+	openStrangerDoor(t, 1<<30)
+	d := meshFdStrangers
+	src := fdOf(t, newTestKey(t).pk)
+	sess, ok := d.admit(src)
+	if !ok {
+		t.Fatal("not admitted")
+	}
+	server, client := net.Pipe()
+	sc := newFdStrangerConn(server, src, d, sess)
+	t.Cleanup(func() { sc.Close(); client.Close() })
+	go io.Copy(io.Discard, client)
+	stop := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(stop) {
+		if _, err := sc.Write(make([]byte, 32)); err != nil {
+			t.Fatalf("a stranger taking past the floor was cut: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// It stops taking: cut.
+	select {
+	case <-sc.done:
+	case <-time.After(time.Second):
+		t.Fatal("a stranger that stopped taking was not cut")
+	}
+}
+
+// A connection from an earlier session (Tron L1 on #3580): it is cut by the
+// gate, it spends nothing in the new session, and its release leaves the new
+// session's per-source count alone.
+func TestFdStrangerStaleSession(t *testing.T) {
+	openStrangerDoor(t, 1<<30)
+	d := meshFdStrangers
+	src := fdOf(t, newTestKey(t).pk)
+	old, ok := d.admit(src)
+	if !ok {
+		t.Fatal("not admitted")
+	}
+	setMeshFdStrangers(0)
+	setMeshFdStrangers(1 << 30)
+	if d.current(old) {
+		t.Fatal("old session still current after a reopen")
+	}
+	if _, ok := d.spend(src, old, 1); ok {
+		t.Fatal("a stale-session connection spent in the new session")
+	}
+	for i := 0; i < meshFdPerStrangerOpen; i++ {
+		if _, ok := d.admit(src); !ok {
+			t.Fatalf("new session admit %d refused", i)
+		}
+	}
+	d.release(src, old) // the stale connection closes now
+	if _, ok := d.admit(src); ok {
+		t.Fatal("a stale release gave the source an extra slot in the new session")
 	}
 }

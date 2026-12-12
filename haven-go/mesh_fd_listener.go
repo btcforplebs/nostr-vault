@@ -162,9 +162,8 @@ func (l meshFdListener) Accept() (net.Conn, error) {
 		var fc *meshFdConn
 		if mesh := meshFdAdmit(src); mesh != "" {
 			fc = &meshFdConn{Conn: c, src: src, mesh: mesh}
-		} else if src.IsValid() && meshFdStrangers.admit(src) {
-			sc := &fdStrangerConn{Conn: c, src: src, door: meshFdStrangers}
-			fc = &meshFdConn{Conn: sc, src: src}
+		} else if sess, ok := meshFdStrangers.admit(src); ok {
+			fc = &meshFdConn{Conn: newFdStrangerConn(c, src, meshFdStrangers, sess), src: src}
 		} else {
 			log.Printf("🛡️ fd port: refused %s (not a paired device; door shut or full)", c.RemoteAddr())
 			c.Close()
@@ -173,6 +172,14 @@ func (l meshFdListener) Accept() (net.Conn, error) {
 		meshFdOpenMu.Lock()
 		meshFdOpen[fc] = struct{}{}
 		meshFdOpenMu.Unlock()
+		// A stranger admitted just before the door shut (or reopened as a
+		// new session) may have missed the shut's sweep: it was not in
+		// meshFdOpen yet. The shut flips the door before it sweeps, so
+		// checking after the add catches every such one.
+		if sc, ok := fc.Conn.(*fdStrangerConn); ok && !sc.door.current(sc.sess) {
+			fc.Close()
+			continue
+		}
 		return fc, nil
 	}
 }
