@@ -4,6 +4,8 @@ import { useSmallSrc } from "./small-image.js"
 import { constellationUrl } from "./constellation.js"
 import { hostSmall } from "./grid-thumb.js"
 import { useLiveRing, openLiveOnClick } from "./useLiveRing.js"
+import { lowDataOn } from "../net/low-data.js"
+import { avatarPlan } from "../net/media-policy.js"
 
 /** Round avatar; `ring` draws the accent ring (profile header, active Profile tab). `load` false: the blank disc
  *  only, so a stranger's picture host (any server they name in their kind 0) learns nothing when it draws. Someone
@@ -23,11 +25,14 @@ export function Avatar({ pubkey, size = 40, ring = false, load = true, stars = f
   const [copyBroken, setCopyBroken] = useState("")
   const style = { width: size, height: size }
   const cls = (ring ? "avatar ring" : "avatar") + (live ? " live-ring" : "")
-  const pic = load && p?.picture && broken !== p.picture ? p.picture : null
-  const copy = pic && copyBroken !== pic ? hostSmall(pic) : undefined
+  // Low data (media-policy.js avatarPlan): the host's small copy only; with none, the constellation, nothing fetched.
+  const want = load && p?.picture && broken !== p.picture ? p.picture : null
+  const copy = want && copyBroken !== want ? hostSmall(want) : undefined
+  const pic = want && avatarPlan({ small: !!copy, lowData: lowDataOn() }) !== "none" ? want : null
   const fail = () => (copy ? setCopyBroken(pic) : setBroken(pic))
-  // Drawn at its own size, not the original's (a GIF as a still that plays on hover): small-image.js.
-  const small = useSmallSrc(copy ?? pic, { box: { w: size, h: size }, fit: "cover" })
+  // Drawn at its own size, not the original's (a GIF as a still that plays on hover): small-image.js. Avatars go
+  // first in the media engine's queue.
+  const small = useSmallSrc(pic ? copy ?? pic : null, { box: { w: size, h: size }, fit: "cover", pri: 0 })
   if (pic && !small.ready) return <div ref={small.ref} class={cls} style={style} {...tap} />
   if (pic) return <img ref={small.ref} class={cls} style={style} src={small.src} alt="" loading="lazy" onError={fail} {...small.hover} {...tap} />
   if ((load || stars) && p && /^[0-9a-f]{64}$/.test(pubkey)) return <img class={cls + " avatar-stars"} style={style} src={constellationUrl(pubkey)} alt="" {...tap} />

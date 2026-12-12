@@ -101,5 +101,5 @@ test("NoteMedia caps feed photos: the imeta size before any fetch, else the serv
   // Avatars get no tile: they load the host's small copy (Avatar.jsx hostSmall), never capped.
   const av = readFileSync(new URL("../src/components/Avatar.jsx", import.meta.url), "utf8")
   assert.doesNotMatch(av, /maxBytes|BigPhoto/)
-  assert.match(av, /hostSmall\(pic\)/)
+  assert.match(av, /hostSmall\(want\)/)
 })
