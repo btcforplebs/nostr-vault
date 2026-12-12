@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { cachedPreview, canPreview, linkPreviews, loadPreview } from "./link-preview.js"
 import { clean } from "../net/clean-mode.js"
+import { liteMedia } from "../net/lite-media.js"
+import { decorPlan } from "../net/media-policy.js" // Low data: no banner / link-card image
 
 /** Whether the card asks the page for its preview: a public https page not yet read, and the note's author trusted. */
 export const mayFetchPreview = (url, load) => !!load && linkPreviews() && cachedPreview(url) === undefined && canPreview(url)
@@ -34,7 +36,7 @@ export function LinkCard({ url, load = true }) {
   if (meta?.title) {
     return (
       <a ref={ref} class={meta.video ? "link-card link-card-rich link-card-video" : "link-card link-card-rich"} href={url} target="_blank" rel="noopener noreferrer" onClick={stop} title={url} aria-label={meta.video ? `${meta.siteName ? `${meta.siteName} video` : "Video"}: ${meta.title}${meta.description ? `, by ${meta.description}` : ""}` : undefined}>
-        {meta.image && !badImage && <img class="link-card-image" src={meta.image} alt="" loading="lazy" referrerpolicy="no-referrer" onError={() => setBadImage(true)} />}
+        {meta.image && !badImage && decorPlan({ lowData: liteMedia() }) !== "none" && <img class="link-card-image" src={meta.image} alt="" loading="lazy" referrerpolicy="no-referrer" onError={() => setBadImage(true)} />}
         <span class="link-card-text">
           {meta.siteName && <span class="link-card-site">{meta.siteName}</span>}
           <span class="link-card-title">{clean(meta.title)}</span>

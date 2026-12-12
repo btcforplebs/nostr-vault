@@ -132,7 +132,7 @@ test("every surface has the text Minimize, and the bar and Now Playing have Back
   assert.match(src("components/MediaLightbox.jsx"), /<InlineVideo src=\{it\.url\} sound=\{!!it\.sound\} at=\{it\.at \?\? 0\} minimize=\{\{ meta: \{ author, \.\.\.it\.meta \}, onDone: onClose \}\}\s/)
   assert.match(src("components/NoteMedia.jsx"), /<EngineVideo url=\{item\.url\} tags=\{tags\} minimize=\{\{ meta: \{ author \} \}\} \/>/)
   assert.match(src("components/EngineVideo.jsx"), /<InlineVideo src=\{url\} poster=\{poster\} preload=\{tapped \? "auto" : plan\.preload\} play=\{tapped\} minimize=\{minimize\}/)
-  assert.match(src("components/NoteText.jsx"), /<TextVideo key=\{i\} src=\{s\} author=\{author\}/)
+  assert.match(src("components/NoteText.jsx"), /<EngineVideo key=\{i\} url=\{s\} minimize=\{\{ meta: \{ author \} \}\} \/>/)
   assert.match(src("screens/BlossomGallery.jsx"), /blob\.kind === "video" && <MinimizeButton video=\{\(\) => ref\.current\?\.querySelector\("\.blossom-view video"\)\} url=\{blob\.url\}/)
   assert.match(src("components/DmPhoto.jsx"), /<MinimizeButton video=\{\(\) => video\.current\} url=\{src\}/)
   assert.match(src("components/DmPhoto.jsx"), /holdBlob\(url\); setSrc\(url\)/)
