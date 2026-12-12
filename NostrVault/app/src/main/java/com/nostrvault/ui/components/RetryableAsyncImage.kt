@@ -38,17 +38,25 @@ fun RetryableAsyncImage(
     onLoaded: ((androidx.compose.ui.geometry.Size) -> Unit)? = null,
     /** Decode to fit this many pixels a side instead of the first layout's box (a box that grows once the picture's shape is known). */
     sizePx: Int? = null,
+    /** Low data's read cap (PhotoLoad.readCap); past it the tile shows a tap box for [tapUrl]. */
+    readCap: Long = 0,
+    /** The photo a tap box loads in full ([TappedPhotos]). */
+    tapUrl: String? = null,
 ) {
-    var retryKey by remember { mutableIntStateOf(0) }
     var loadState by remember { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    // Tries again by itself after 2, 8 and 30 s, then "Try Again" (MediaRetry); not for a photo waiting on a tap.
+    val error = (loadState as? AsyncImagePainter.State.Error)?.result?.throwable
+    val retry = rememberMediaRetry(model, error != null && !error.isOverReadCap() && error !is com.nostrvault.service.DMFileLoader.TooBig)
+    val retryKey = retry.key
     val context = LocalContext.current
     // Built once per picture and retry, not on every recomposition of the tile.
-    val request = remember(context, model, retryKey, meshAuthor, sizePx) {
+    val request = remember(context, model, retryKey, meshAuthor, sizePx, readCap) {
         ImageRequest.Builder(context)
             .data(model)
             .apply { if (sizePx != null) size(sizePx) }
             .setParameter("retry", retryKey, memoryCacheKey = null)
             .meshAuthor(meshAuthor)
+            .withReadCap(readCap)
             .crossfade(false) // Instant rendering from cache
             .build()
     }
@@ -68,7 +76,10 @@ fun RetryableAsyncImage(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (meshPhase != null) {
+        val overCap = (loadState as? AsyncImagePainter.State.Error)?.result?.throwable?.takeIf { it.isOverReadCap() }
+        if (overCap != null && tapUrl != null) {
+            TapToLoadPhoto(tapUrl, com.nostrvault.data.model.MediaPolicy.sizeLabel(overCap.overCapBytes()), Modifier.matchParentSize())
+        } else if (meshPhase != null) {
             MeshMediaStatusOverlay(url = model as? String, compact = true, modifier = Modifier.matchParentSize())
         } else if ((loadState as? AsyncImagePainter.State.Error)?.result?.throwable is com.nostrvault.service.DMFileLoader.TooBig) {
             // A big locked DM photo isn't opened in the thread; tapping the tile opens it in the viewer.
@@ -106,7 +117,7 @@ fun RetryableAsyncImage(
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { retryKey++ }) {
+                OutlinedButton(onClick = retry::tryAgain) {
                     Text("Try Again")
                 }
             }

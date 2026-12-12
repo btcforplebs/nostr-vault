@@ -167,7 +167,7 @@ fun QuotedNoteCard(
                 Row(verticalAlignment = Alignment.Top) {
                     QuotedNoteText(note, profiles, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    CondensedMediaThumbnail(note.mediaURLs)
+                    CondensedMediaThumbnail(note.mediaURLs, tags = note.tags)
                 }
             } else {
                 if (note.content.isNotBlank()) {

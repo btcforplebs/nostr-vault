@@ -81,6 +81,8 @@ internal fun FeedPrefetchEffect(
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect { last ->
+                    // Low data: nothing loads ahead of the screen (media engine rules).
+                    if (com.nostrvault.service.LowData.isOn) return@collect
                     for (row in last + 1..last + ROWS_AHEAD) {
                         for (item in currentItemsForRow(row)) {
                             if (!requested.add(item.key)) continue
@@ -129,7 +131,8 @@ internal fun prefetchItemsForThread(
         profiles[note.pubkey]?.pictureURL?.takeIf { it.isNotBlank() }?.let { add(FeedPrefetchItem.Avatar(it)) }
         val url = note.mediaURLs.firstOrNull() ?: continue
         if (isVideoUrl(url)) continue
-        add(FeedPrefetchItem.Media(url, if (isRoot) 160 else 112))
+        // The same small copy the thumbnail asks for (threadThumbModel).
+        add(FeedPrefetchItem.Media(com.nostrvault.ui.components.threadThumbModel(note.tags, url), if (isRoot) 160 else 112))
     }
 }
 

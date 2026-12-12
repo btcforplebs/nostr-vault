@@ -42,7 +42,7 @@ internal const val MEDIA_UNAVAILABLE_TEXT = "Media unavailable"
 
 /** What a photo shows when it could not be loaded (iOS `MediaFailedPlaceholder`). */
 @Composable
-internal fun MediaFailedPlaceholder(url: String, compact: Boolean = false, modifier: Modifier = Modifier) {
+internal fun MediaFailedPlaceholder(url: String, compact: Boolean = false, modifier: Modifier = Modifier, onTryAgain: (() -> Unit)? = null) {
     val vault = MediaVaultLink.isVault(url)
     // A blossom: link no server had the right bytes for (iOS and web say the same).
     val blossom = com.nostrvault.data.model.BlossomUri.isUri(url)
@@ -64,6 +64,9 @@ internal fun MediaFailedPlaceholder(url: String, compact: Boolean = false, modif
         )
         if ((vault || blossom) && !compact) {
             Text(label, color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
+        if (onTryAgain != null && !compact) {
+            androidx.compose.material3.TextButton(onClick = onTryAgain) { Text("Try again", fontSize = 13.sp) }
         }
     }
 }

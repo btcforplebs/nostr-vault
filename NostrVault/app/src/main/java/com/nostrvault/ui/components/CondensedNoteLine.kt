@@ -365,7 +365,7 @@ fun CondensedNoteLine(
 
                 if (showsMediaThumbnail && mediaURLs.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
-                    CondensedMediaThumbnail(mediaURLs, size = if (isRoot) 80.dp else 56.dp)
+                    CondensedMediaThumbnail(mediaURLs, size = if (isRoot) 80.dp else 56.dp, tags = note.tags)
                 }
             }
             // Under the text, lined up with it; below the thumbnail rather than
@@ -432,9 +432,13 @@ private fun EngagementChip(
  * CondensedMediaThumbnail.
  */
 @Composable
-internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp) {
+internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp, tags: List<List<String>> = emptyList()) {
     val context = LocalContext.current
     val url = mediaURLs.first()
+    // A thumbnail is a grid tile: the host's small copy when there is one; in Low data a big photo waits for a tap.
+    val video = remember(url) { isVideoUrl(url) }
+    val photo = rememberPhotoLoad(url, tags, com.nostrvault.data.model.MediaPolicy.PhotoPurpose.GRID)
+    var overCap by remember(url) { mutableStateOf(false) }
     // The photo's width / height once it loads; a square until then.
     var ratio by remember(url) { mutableStateOf<Float?>(null) }
     val shape = RoundedCornerShape(6.dp)
@@ -442,14 +446,18 @@ internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp) 
     // picture sits in its top right corner.
     Box(Modifier.size(size), contentAlignment = Alignment.TopEnd) {
         Box(Modifier.thumbnailShape(size, ratio)) {
-            AsyncImage(
+            if (!video && (photo.isTap || overCap)) {
+                TapToLoadPhoto(url, photo.sizeLabel, Modifier.fillMaxSize().clip(shape), compact = true)
+            } else AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data(url)
+                    .data(remember(url, tags, photo) { if (video) threadThumbModel(tags, url) else photo.model ?: url })
+                    .withReadCap(if (video) 0 else photo.readCap)
                     .size(if (size > 56.dp) 160 else 112)
                     .crossfade(false)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
+                onError = { if (it.result.throwable.isOverReadCap()) overCap = true },
                 onSuccess = { state ->
                     val d = state.result.drawable
                     if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {

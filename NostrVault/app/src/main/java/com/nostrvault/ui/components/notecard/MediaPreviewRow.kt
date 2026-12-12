@@ -1,5 +1,10 @@
 package com.nostrvault.ui.components
 
+import com.nostrvault.ui.components.TapToLoadPhoto
+import com.nostrvault.ui.components.isOverReadCap
+import com.nostrvault.ui.components.overCapBytes
+import com.nostrvault.ui.components.rememberPhotoLoad
+import com.nostrvault.ui.components.withReadCap
 import com.nostrvault.data.model.MediaHint
 import com.nostrvault.data.model.MediaPolicy
 import com.nostrvault.service.rememberLowData
@@ -125,8 +130,22 @@ private fun SingleMediaPreview(
 ) {
     val context = LocalContext.current
     val isVideo = isVideoUrl(url)
+    // Low data: a photo's small copy, the original up to 5 MB, or a tap box (MediaPolicy).
+    val lowData = rememberLowData()
+    val photo = rememberPhotoLoad(url, tags, MediaPolicy.PhotoPurpose.FEED)
+    val lowDataPhoto = lowData && !isVideo
     // Light: a poster or thumbnail, or nothing for a video without a poster.
-    val model = remember(url, tags, lite) { if (lite) LiteMedia.imageModel(tags, url) else feedImageModel(tags, url) }
+    val model = remember(url, tags, lite, lowDataPhoto, photo) {
+        when {
+            lowDataPhoto -> photo.model
+            lite -> LiteMedia.imageModel(tags, url)
+            else -> feedImageModel(tags, url)
+        }
+    }
+
+    // A failed photo tries again after 2, 8 and 30 s, then offers "Try again" (MediaRetry).
+    var errored by remember(url) { mutableStateOf(false) }
+    val retry = rememberMediaRetry(url, errored)
 
     // Size to the media's natural aspect ratio — capped at 400dp landscape /
     // 600dp portrait. Matches iOS FeedMediaView (Fit, no crop).
@@ -135,9 +154,13 @@ private fun SingleMediaPreview(
             .data(model)
             .meshAuthor(author)
             .size(if (lite) LiteMedia.PHOTO_DECODE_PX else 800)
+            .withReadCap(if (lowDataPhoto) photo.readCap else 0)
+            .setParameter("retry", retry.key, memoryCacheKey = null)
             .crossfade(100)
             .build(),
     )
+    val overCap = lowDataPhoto && (painter.state as? AsyncImagePainter.State.Error)?.result?.throwable.isOverReadCap()
+    val tapBox = lowDataPhoto && (photo.isTap || overCap)
     val decodedRatio = (painter.state as? AsyncImagePainter.State.Success)?.let {
         val size = painter.intrinsicSize
         if (size.width > 0f && size.height > 0f) size.width / size.height else null
@@ -163,8 +186,9 @@ private fun SingleMediaPreview(
     val loaded = painter.state is AsyncImagePainter.State.Success
     // A photo that failed says so (MediaFailedPlaceholder); a video keeps its play icon.
     // A blossom: video whose file no server had says so as well.
-    val failed = model != null && (!isVideo || BlossomUri.isUri(url)) && painter.state is AsyncImagePainter.State.Error
+    val failed = !tapBox && model != null && (!isVideo || BlossomUri.isUri(url)) && painter.state is AsyncImagePainter.State.Error
     val meshPhases by MeshMediaStatus.phases.collectAsState()
+    LaunchedEffect(failed) { errored = failed }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val cap = when {
@@ -216,7 +240,11 @@ private fun SingleMediaPreview(
                 }
                 // A broken photo the mesh isn't answering for (its overlay says so itself).
                 if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
-                    MediaFailedPlaceholder(url = url)
+                    MediaFailedPlaceholder(url = url, onTryAgain = if (retry.gaveUp) retry::tryAgain else null)
+                }
+                if (tapBox) {
+                    val label = photo.sizeLabel ?: MediaPolicy.sizeLabel((painter.state as? AsyncImagePainter.State.Error)?.result?.throwable.overCapBytes())
+                    TapToLoadPhoto(url, label, Modifier.matchParentSize())
                 }
                 if (isVideo && inline && !failed) {
                     InlineFeedVideo(
