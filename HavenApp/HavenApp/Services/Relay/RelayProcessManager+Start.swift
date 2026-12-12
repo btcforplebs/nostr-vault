@@ -189,7 +189,16 @@ extension RelayProcessManager {
               Self.backgroundMeshDial == nil else { return }
         let npubs = config.desktopVaultMeshNpubs
         Self.backgroundMeshDial = Task { @MainActor [weak self] in
-            defer { Self.backgroundMeshDial = nil }
+            defer {
+                Self.backgroundMeshDial = nil
+                // The path moved while this dial ran: dial once more on it.
+                if Self.redialAfterCurrent {
+                    Self.redialAfterCurrent = false
+                    if let self, self.isRunning, let current = self.lastConfig {
+                        self.dialMeshVaultsAfterStart(config: current)
+                    }
+                }
+            }
             guard let self, let found = await self.dialMeshVaults(npubs) else { return }
             // The relay may have stopped, or the list changed, while dialing.
             guard self.isRunning, RelayConfiguration.macMeshRelay == nil,
@@ -207,6 +216,32 @@ extension RelayProcessManager {
     }
 
     private static var backgroundMeshDial: Task<Void, Never>?
+    private static var redialAfterCurrent = false
+
+    /// The mesh path moved (FIPS Node took over or left) while the relay
+    /// holds no mesh Vault. At launch the relay has not dialed the Mac yet,
+    /// and a restart about 4 s after open froze the return (Tidy,
+    /// nv-bugperf), so: dial on the new path and restart only once one
+    /// answers (the background dial does). A dial already running may be
+    /// on the old path, so one more follows it. A mesh-npub slot dials
+    /// before the start: while that start runs it has not dialed yet; once
+    /// up without a Vault only a restart dials again, so that one restarts.
+    func redialMeshVaultsOnNewPath() {
+        guard let config = lastConfig, RelayConfiguration.macMeshRelay == nil else { return }
+        switch Self.meshDial(config) {
+        case .none:
+            return
+        case .beforeStart:
+            guard isRunning, !isBooting else { return }
+            Task { _ = await gracefulRestart() }
+        case .afterStart:
+            if Self.backgroundMeshDial != nil {
+                Self.redialAfterCurrent = true
+            } else if isRunning {
+                dialMeshVaultsAfterStart(config: config)
+            }
+        }
+    }
     #endif
 
     /// True while stdout goes to relay.log (captureOutput .. restoreOutput).
