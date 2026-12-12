@@ -130,11 +130,15 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
         // Only when the relay dials another vault over the mesh: the fd
         // listener itself opens and closes without a restart.
         #if os(iOS)
-        let dials = RelayConfiguration.macMeshRelay != nil || !ConfigService.shared.config.desktopVaultMeshNpubs.isEmpty
+        // Not dialed the Mac yet (at launch, or no answer so far): no
+        // restart, dial on the new path and restart only if one answers.
+        guard RelayConfiguration.macMeshRelay != nil else {
+            RelayProcessManager.shared.redialMeshVaultsOnNewPath()
+            return
+        }
         #else
-        let dials = RelayConfiguration.macMeshRelay != nil
+        guard RelayConfiguration.macMeshRelay != nil else { return }
         #endif
-        guard dials else { return }
         Task { _ = await RelayProcessManager.shared.gracefulRestart() }
     }
 }
