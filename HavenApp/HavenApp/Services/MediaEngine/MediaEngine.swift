@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import CryptoKit
+import os
 #if os(macOS)
 import AppKit
 #else
@@ -34,18 +35,22 @@ final class MediaEngine: @unchecked Sendable {
         case failed
     }
 
-    /// The main screen's scale, read once on the main thread (the first
-    /// view to ask builds its request there); 3 when first read elsewhere.
-    static let screenScale: Double = {
-        guard Thread.isMainThread else { return 3 }
-        return MainActor.assumeIsolated {
+    /// The main screen's scale: read on the main thread, and kept from the
+    /// first main-thread read. Off main before that: 2 (Tron #3598 recheck).
+    static var screenScale: Double {
+        if let known = knownScale.withLock({ $0 }) { return known }
+        guard Thread.isMainThread else { return 2 }
+        let scale = MainActor.assumeIsolated {
             #if os(macOS)
             Double(NSScreen.main?.backingScaleFactor ?? 2)
             #else
             Double(UIScreen.main.scale)
             #endif
         }
-    }()
+        knownScale.withLock { $0 = scale }
+        return scale
+    }
+    private static let knownScale = OSAllocatedUnfairLock<Double?>(initialState: nil)
 
     private let store = MediaPixelStore.shared
     private let fetcher = MediaFetcher.shared

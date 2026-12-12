@@ -27,8 +27,9 @@ Never a resize service (wsrv.nl or any other) for photos, in any mode. Avatars k
 A tap always reads the whole original, with no 5 MB cap. Any download stops at 50 MB.
 
 Any note can name any link in its imeta. So a link's `thumb`, `image`, `x` and `size` count only while
-every note naming that link agrees on them. When two notes disagree, all four are dropped for that link, and
-the original loads by its link. A copy is kept under its `x` only when the bytes hash to it.
+one author's notes name that link (in imeta or as a bare link in the text) and agree on them. When a second
+author names it, or two notes disagree, all four are dropped for that link for good, and the original loads
+by its link. A copy is kept under its `x` only when the bytes hash to it.
 
 ## Vectors
 

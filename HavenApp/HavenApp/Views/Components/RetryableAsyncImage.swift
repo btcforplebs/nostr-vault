@@ -75,10 +75,11 @@ struct RetryableAsyncImage: View {
                                          including: phase.isFailure ? .all : .subviews)
                 }
             }
+            // Runs while the tile is on screen; scrolling away cancels it, and
+            // with it the download unless another view still wants the file.
+            // Asks for the size actually drawn (Tron #3598 recheck).
+            .task(id: attempt) { await load(drawn: Double(max(geo.size.width, geo.size.height))) }
         }
-        // Runs while the tile is on screen; scrolling away cancels it, and with
-        // it the download unless another view still wants the file.
-        .task(id: attempt) { await load() }
     }
 
     private func retry() {
@@ -86,12 +87,12 @@ struct RetryableAsyncImage: View {
         attempt += 1
     }
 
-    private var request: MediaEngine.Request {
+    private func request(drawn: Double) -> MediaEngine.Request {
         MediaEngine.Request(url: url, purpose: Self.purpose(targetSize: targetSize, chat: retriesOnFailure),
-                            points: Self.points(targetSize), tapped: tapped)
+                            points: drawn > 0 ? drawn : Self.points(targetSize), tapped: tapped)
     }
 
-    private func load() async {
+    private func load(drawn: Double) async {
         guard image == nil else { return }
         // A photo read by its note's imeta hash over the mesh is cached under that hash.
         if let blobKey = meshBlobKey, let cached = MediaCacheService.shared.cachedImage(for: blobKey) {
@@ -99,7 +100,7 @@ struct RetryableAsyncImage: View {
             return
         }
         do {
-            let loaded = try await MediaEngine.shared.image(request, lowData: light.lowData)
+            let loaded = try await MediaEngine.shared.image(request(drawn: drawn), lowData: light.lowData)
             image = loaded
         } catch MediaEngine.Failure.needsTap(let bytes) {
             waitsForTap = .some(bytes)
@@ -145,9 +146,10 @@ struct RetryableAsyncImage: View {
         return targetSize == nil ? .feed : .grid
     }
 
-    /// The size asked for: the tile's, else a chat or post photo's 800 points.
+    /// The size asked before layout: the tile's, else a chat or post photo's
+    /// 400 points (a phone's width).
     private static func points(_ targetSize: CGSize?) -> Double {
-        guard let targetSize, targetSize.width > 0 || targetSize.height > 0 else { return 800 }
+        guard let targetSize, targetSize.width > 0 || targetSize.height > 0 else { return 400 }
         return Double(max(targetSize.width, targetSize.height))
     }
 }
