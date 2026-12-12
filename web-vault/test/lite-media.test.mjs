@@ -47,7 +47,8 @@ test("a light video never plays or preloads by itself, and shows its poster", ()
 
 test("NoteMedia and the grid read the light mode; the full photo is never drawn before a tap without a thumb", () => {
   const nm = readFileSync(new URL("../src/components/NoteMedia.jsx", import.meta.url), "utf8")
-  assert.match(nm, /if \(lite && \(inGuide\(\) \|\| item\.type === "video"\)\) return item\.type === "video" \? <LiteVideo/)
+  assert.match(nm, /if \(item\.type === "video"\) return <EngineVideo /) // Low data: its still until a tap (EngineVideo.jsx)
+  assert.match(nm, /if \(lite && inGuide\(\)\) return <LitePicture/)
   assert.match(nm, /const small = lite \? photoThumb\(item\.url, tags\) : undefined/) // Low data: the small copy first
   const grid = readFileSync(new URL("../src/components/MediaGrid.jsx", import.meta.url), "utf8")
   assert.match(grid, /if \(inGuide\(\)\) return null/) // the guide: thumbs only; Low data: the 5 MB rule (media-policy.js)

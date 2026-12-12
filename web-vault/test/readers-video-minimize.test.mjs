@@ -130,7 +130,8 @@ test("Back to the video reopens the clip at the player's time (not the viewer's 
 test("every surface has the text Minimize, and the bar and Now Playing have Back to the video", () => {
   assert.match(src("components/MinimizeVideo.jsx"), />Minimize<\/button>/)
   assert.match(src("components/MediaLightbox.jsx"), /<InlineVideo src=\{it\.url\} sound=\{!!it\.sound\} at=\{it\.at \?\? 0\} minimize=\{\{ meta: \{ author, \.\.\.it\.meta \}, onDone: onClose \}\}\s/)
-  assert.match(src("components/NoteMedia.jsx"), /<InlineVideo src=\{item\.url\} minimize=\{\{ meta: \{ author \} \}\} \/>/)
+  assert.match(src("components/NoteMedia.jsx"), /<EngineVideo url=\{item\.url\} tags=\{tags\} minimize=\{\{ meta: \{ author \} \}\} \/>/)
+  assert.match(src("components/EngineVideo.jsx"), /<InlineVideo src=\{url\} poster=\{poster\} preload=\{tapped \? "auto" : plan\.preload\} play=\{tapped\} minimize=\{minimize\}/)
   assert.match(src("components/NoteText.jsx"), /<TextVideo key=\{i\} src=\{s\} author=\{author\}/)
   assert.match(src("screens/BlossomGallery.jsx"), /blob\.kind === "video" && <MinimizeButton video=\{\(\) => ref\.current\?\.querySelector\("\.blossom-view video"\)\} url=\{blob\.url\}/)
   assert.match(src("components/DmPhoto.jsx"), /<MinimizeButton video=\{\(\) => video\.current\} url=\{src\}/)
@@ -171,5 +172,7 @@ test("Minimize is drawn only while a player bar is mounted: a guest page has non
 })
 
 test("a minimized feed video scrolled back on screen doesn't start a second copy (Tron #2710 point 3)", () => {
-  assert.match(src("components/MediaParts.jsx"), /if \(e\.isIntersecting\) \{ if \(current\(\)\?\.mediaUrl !== src\) v\.play\(\)/)
+  // Since NV 3.5 a feed video never plays by itself (Logen 84f52f3e): only a tap or the player bar starts one.
+  assert.doesNotMatch(src("components/MediaParts.jsx"), /IntersectionObserver/)
+  assert.match(src("components/MediaParts.jsx"), /if \(!v \|\| sound \|\| !play\) return/)
 })
