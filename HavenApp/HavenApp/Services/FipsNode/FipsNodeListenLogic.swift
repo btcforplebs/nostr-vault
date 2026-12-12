@@ -70,10 +70,19 @@ enum FipsNodeListenLogic {
     enum Held: Equatable {
         case none
         case listening
-        /// FIPS Node refused (an older build answers `permission_denied` for
-        /// port 80). Not asked again until the node restarts (maybe updated)
-        /// or serving stops and starts again: no retry storm.
+        /// FIPS Node refused for good (an older build answers
+        /// `permission_denied` for port 80). Not asked again until the node
+        /// restarts (maybe updated) or serving stops and starts again: no
+        /// retry storm.
         case refused(String)
+    }
+
+    /// A refusal that stands until FIPS Node restarts: the port is outside
+    /// its range, or the request is bad. `not_connected`, `out_of_memory`
+    /// and `addr_in_use` can clear by themselves (BRIDGE_CONTRACT.md
+    /// "listen / unlisten"), so they are asked again on the next look.
+    static func refusalStands(_ error: String) -> Bool {
+        error == "permission_denied" || error == "invalid_input"
     }
 
     enum Action: Equatable {
@@ -83,11 +92,13 @@ enum FipsNodeListenLogic {
     }
 
     /// The step for one refresh. `restarted`: FIPS Node's uptime fell since
-    /// the last look, so its listens (and any refusal) are void.
+    /// the last look, so a refusal is void. A held listen is sent again on
+    /// every look: listening on a port already held answers `listening`, and
+    /// a restart the uptime missed (it was under one look's gap) is covered.
     static func step(wants: Bool, held: Held, restarted: Bool) -> Action {
         switch (wants, held) {
         case (true, .none): return .listen
-        case (true, .listening): return restarted ? .listen : .none
+        case (true, .listening): return .listen
         case (true, .refused): return restarted ? .listen : .none
         case (false, .listening): return .unlisten
         case (false, _): return .none
@@ -98,5 +109,12 @@ enum FipsNodeListenLogic {
     /// lower than the last one is a new door session, so all of it is new.
     static func newBytes(moved: Int64, last: Int64) -> Int64 {
         moved >= last ? moved - last : max(0, moved)
+    }
+
+    /// The door's session total after a charge: what strangers already moved
+    /// at it plus what is left of today, so the door never outruns the daily
+    /// budget the kiosk engine spends from too.
+    static func doorTotal(moved: Int64, remaining: Int64) -> Int64 {
+        max(0, moved) + max(0, remaining)
     }
 }

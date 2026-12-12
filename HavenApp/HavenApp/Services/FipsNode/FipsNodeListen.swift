@@ -12,11 +12,16 @@ import UIKit
 /// - Listens when FIPS Node carries the mesh (the fd port is open) and the
 ///   owner's kiosk runs or the phone shares while open; unlistens and shuts
 ///   the door when either stops, or on hand back.
-/// - Listens again when FIPS Node's `uptime_s` falls (a restart clears its
-///   listens), checked every 30 s while it wants to listen.
+/// - Sends `listen` again every 30 s while it wants to listen (a FIPS Node
+///   restart clears its listens; a held port just answers `listening`).
 /// - An older FIPS Node answers `permission_denied` for port 80: logged once,
-///   not asked again until the node restarts or serving starts again.
-/// - Strangers' bytes at the door count against the kiosk's daily budget.
+///   not asked again until the node restarts or serving starts again. A
+///   refusal that can clear (`not_connected`, `out_of_memory`, `addr_in_use`)
+///   is asked again on the next look.
+/// - Strangers' bytes at the door count against the kiosk's daily budget,
+///   every 5 s, and the door's total follows what is left of today. When the
+///   door spends the budget it shuts, and the owner's kiosk pauses strangers
+///   until tomorrow (FipsMeshService.fdDoorSpentBudget).
 @MainActor
 final class FipsNodeListen {
     static let shared = FipsNodeListen()
@@ -27,7 +32,12 @@ final class FipsNodeListen {
     private var lastMoved: Int64 = 0
     private var doorOpen = false
     private var asking = false
+    /// A trigger came while a look was under way: look again after it.
+    private var pending = false
+    /// The last refusal logged, so each one is logged once.
+    private var loggedRefusal: String?
     private var timer: Timer?
+    private var chargeTimer: Timer?
     private var observers: Set<AnyCancellable> = []
 
     /// Call once at launch.
@@ -71,19 +81,23 @@ final class FipsNodeListen {
         return FipsNodeListenLogic.wants(fdPortOpen: fdPortOpen, ownerKiosk: ownerKiosk, sharesWhileOpen: whileOpen)
     }
 
-    /// One look: listen, unlisten or nothing. A look already under way
-    /// covers any trigger that arrives during it.
+    /// One look: listen, unlisten or nothing. A trigger that arrives during
+    /// a look runs another look when it ends: a stop never waits for the
+    /// 30 s timer.
     func refresh() {
-        guard !asking else { return }
+        guard !asking else {
+            pending = true
+            return
+        }
         let wants = wantsNow()
         if !wants, held != .listening {
             held = .none // serving starts again later: ask again then
+            loggedRefusal = nil
             stopTimer()
             return
         }
         asking = true
         Task { @MainActor in
-            defer { asking = false }
             let uptime = wants ? FipsNodeListenLogic.uptime(fromStatusReply: await Self.ask(FipsNodeProbeLogic.statusRequest)) : nil
             let restarted = FipsNodeListenLogic.restarted(last: lastUptime, now: uptime)
             if uptime != nil { lastUptime = uptime }
@@ -92,8 +106,12 @@ final class FipsNodeListen {
             case .listen: await listen(restarted: restarted)
             case .unlisten: await unlisten()
             }
-            chargeDoor()
             if held == .listening || wants { startTimer() } else { stopTimer() }
+            asking = false
+            if pending {
+                pending = false
+                refresh()
+            }
         }
     }
 
@@ -105,11 +123,14 @@ final class FipsNodeListen {
                 print("FipsNode: listening on the mesh port, strangers reach the mesh door while this phone serves")
             }
             held = .listening
+            loggedRefusal = nil
             openDoor()
         case let .refused(error):
-            // Logged once per refusal; not asked again until a restart.
-            if held != .refused(error) { print("FipsNode: listen refused (\(error)); own devices still copy, strangers don't reach this phone") }
-            held = .refused(error)
+            // Logged once per refusal. One that stands is not asked again
+            // until a restart; one that can clear is asked on the next look.
+            if loggedRefusal != error { print("FipsNode: listen refused (\(error)); own devices still copy, strangers don't reach this phone") }
+            loggedRefusal = error
+            held = FipsNodeListenLogic.refusalStands(error) ? .refused(error) : .none
             shutDoor()
         case .unlistened, .none:
             // No answer: FIPS Node went away. The probe hands back; ask again
@@ -126,15 +147,20 @@ final class FipsNodeListen {
         print("FipsNode: stopped listening on the mesh port")
     }
 
-    /// Opens the door once per serving session (a re-listen after a FIPS
-    /// Node restart keeps it): haven-go counts the session from zero.
+    /// Opens the door once per serving session (a re-listen keeps it):
+    /// haven-go counts the session from zero. Never with today's budget
+    /// spent: the next look after midnight opens it.
     private func openDoor() {
         guard !doorOpen else { return }
         let mesh = FipsMeshService.shared
         mesh.budget.roll(to: Date())
+        guard !mesh.budget.spent else { return }
         lastMoved = 0
         doorOpen = true
-        SetMeshFdStrangersC(mesh.budget.sessionLimit)
+        SetMeshFdStrangersC(mesh.budget.remaining)
+        chargeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.chargeAndCap() }
+        }
     }
 
     private func shutDoor() {
@@ -143,6 +169,26 @@ final class FipsNodeListen {
         SetMeshFdStrangersC(0)
         doorOpen = false
         lastMoved = 0
+        chargeTimer?.invalidate()
+        chargeTimer = nil
+    }
+
+    /// Every 5 s while the door is open: charge it, then set its total to
+    /// what it moved plus what is left of today, which the kiosk engine
+    /// spends from too. A spent budget shuts the door and pauses the
+    /// engine's strangers until tomorrow.
+    private func chargeAndCap() {
+        guard doorOpen else { return }
+        chargeDoor()
+        let mesh = FipsMeshService.shared
+        mesh.budget.roll(to: Date())
+        guard !mesh.budget.spent else {
+            print("FipsNode: today's strangers budget is spent, the mesh door shuts until tomorrow")
+            shutDoor()
+            mesh.fdDoorSpentBudget()
+            return
+        }
+        SetMeshFdStrangersC(FipsNodeListenLogic.doorTotal(moved: lastMoved, remaining: mesh.budget.remaining))
     }
 
     /// Adds what strangers moved at the door since the last charge to the

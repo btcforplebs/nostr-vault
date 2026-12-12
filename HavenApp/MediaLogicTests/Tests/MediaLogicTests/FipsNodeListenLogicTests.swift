@@ -47,18 +47,42 @@ final class FipsNodeListenLogicTests: XCTestCase {
         XCTAssertFalse(FipsNodeListenLogic.restarted(last: 300, now: nil), "no answer is not a restart")
     }
 
-    /// Listen once, again only after a restart; a refusal (older FIPS Node)
-    /// is not asked again until a restart: no retry storm.
+    /// A held listen is sent again on every look (a restart the uptime
+    /// missed is covered); a refusal that stands (older FIPS Node) is not
+    /// asked again until a restart: no retry storm.
     func testSteps() {
         typealias L = FipsNodeListenLogic
         XCTAssertEqual(L.step(wants: true, held: .none, restarted: false), .listen)
-        XCTAssertEqual(L.step(wants: true, held: .listening, restarted: false), .none)
+        XCTAssertEqual(L.step(wants: true, held: .listening, restarted: false), .listen, "every look")
         XCTAssertEqual(L.step(wants: true, held: .listening, restarted: true), .listen)
         XCTAssertEqual(L.step(wants: true, held: .refused("permission_denied"), restarted: false), .none)
         XCTAssertEqual(L.step(wants: true, held: .refused("permission_denied"), restarted: true), .listen)
         XCTAssertEqual(L.step(wants: false, held: .listening, restarted: false), .unlisten)
         XCTAssertEqual(L.step(wants: false, held: .none, restarted: true), .none)
         XCTAssertEqual(L.step(wants: false, held: .refused("permission_denied"), restarted: false), .none)
+    }
+
+    /// Only a refusal that cannot clear by itself is kept until a restart.
+    func testRefusalsThatStand() {
+        XCTAssertTrue(FipsNodeListenLogic.refusalStands("permission_denied"))
+        XCTAssertTrue(FipsNodeListenLogic.refusalStands("invalid_input"))
+        for error in ["not_connected", "out_of_memory", "addr_in_use", "something_new"] {
+            XCTAssertFalse(FipsNodeListenLogic.refusalStands(error), error)
+        }
+    }
+
+    /// The door's total follows what is left of today, so the door and the
+    /// kiosk engine together never move more than the daily budget.
+    func testDoorTotalFollowsTheBudget() {
+        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 300, remaining: 700), 1000)
+        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 300, remaining: 0), 300, "spent: no more for the door")
+        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 0, remaining: 0), 0)
+        // The engine spends 400 between charges: the door's room shrinks by it.
+        var b = KioskDailyBudget(day: KioskDailyBudget.dayKey(Date()))
+        b.add(KioskDailyBudget.daily - 1000, now: Date())
+        let before = FipsNodeListenLogic.doorTotal(moved: 100, remaining: b.remaining)
+        b.record(engineTx: 400, now: Date())
+        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 100, remaining: b.remaining), before - 400)
     }
 
     func testDoorBytesAndBudget() {

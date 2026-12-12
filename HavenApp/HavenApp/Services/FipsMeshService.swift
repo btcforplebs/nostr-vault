@@ -732,7 +732,7 @@ final class FipsMeshService: ObservableObject {
     /// Strangers may be served again: a new session, which takes its limit
     /// from the budget at start, so this is a fresh start rather than the
     /// engine's share-again (that would keep the old session's limit).
-    private func shareAgain() {
+    func shareAgain() {
         print("FipsMesh: kiosk starting a new session for strangers")
         let forCopy = copyShareUntil != nil
         let whileOpen = sharingWhileOpen
