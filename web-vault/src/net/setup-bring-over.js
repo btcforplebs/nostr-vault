@@ -2,7 +2,7 @@
 // setup), Import from a backup, or Copy from my other vault. This holds the rules for when the copy's link has worked,
 // when it has failed and setup quietly goes on as today, the backup restore, and the words. The two scans themselves
 // are lane C's pair-flow.js, used as it is (this browser scans the other device's code, or shows its own when it has no
-// camera). Apart from Logen's small print under Copy, these screens never say mesh, FIPS, address or role.
+// camera). Apart from Logen's small print under Copy, these screens never say mesh, FIPS, address or role, except the page name Vault Mesh Devices.
 import { displayName } from "./mesh-pairing.js"
 import { importNotes } from "./backup.js"
 import { parseBackup, restoreBackup } from "./settings.js"
@@ -46,7 +46,7 @@ export const waitingSince = (view, prev, now) => (prev == null && (view?.step ==
 
 /** A pair-flow notice in these screens' words: the one refusal that sends you to Vault Mesh (a device already added
  *  as something else) is said without it. */
-export const OTHER_KIND = "That device is already added here in another way. Import from relays, and link it later from Your devices."
+export const OTHER_KIND = "That device is already added here in another way. Import from relays, and link it later from Vault Mesh Devices."
 export const setupNotice = text => (text && /under Vault Mesh first|mesh/i.test(text) ? OTHER_KIND : text ?? null)
 
 const isZip = b => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4

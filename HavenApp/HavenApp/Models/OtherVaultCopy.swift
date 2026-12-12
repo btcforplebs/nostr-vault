@@ -83,6 +83,9 @@ enum OtherVaultCopy {
     static let fallbackLine = "Your other vault was not reached; getting your notes from your relays instead"
     /// Under the scans, before the copy starts (Logen's plan, 2026-11-05).
     static let lostDevice = "Lost your other device? We'll bring your notes from relays"
+    /// Setup's scan step: where the code is on the other device. The page's
+    /// name is the one mesh word these screens say (Logen 2026-12-12).
+    static let scanLine = "On your other device, open Vault Mesh Devices on its dashboard, tap Add and then Show my code."
 
     static func copyingLine(_ name: String) -> String {
         let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
