@@ -4,12 +4,16 @@
 // - One copy per url: in memory (ORIGINALS_BYTES, originals ≤ ORIGINAL_MAX_BYTES) and on disk in Cache Storage
 //   "nv-media" (CACHE_BYTES in all, each ≤ CACHE_ITEM_BYTES, oldest out first), so a reload doesn't download it again
 //   (the HTTP cache misses on nostr.build's `Vary: Origin`). Cleared on sign-out (Logen Q4: 150 MB, cleared then).
+//   The index is saved right after each store and merged with what other tabs saved; once a session, copies the index
+//   doesn't know are deleted, so nothing on disk goes uncounted. A sign-out (here or in another tab) stops every
+//   download, and one that finishes after it is not kept.
 // - At most ACTIVE downloads at once, avatars first, then feed photos, then grids, so a fast scroll doesn't start 40.
 // - Cancel: a view that wants a url says so (want); when the last one lets go and GRACE_MS passes, an unfinished
 //   download stops. A load nobody marked as wanted (the lightbox, tests) always runs to the end.
-// - Retry: a 5xx/429 or a network drop tries again after 2 s, 8 s, 30 s, then fails until retry(url) (the "Try again"
-//   button) or the browser comes back online. A 404/410 fails at once. A fetch the browser refuses while online is
-//   taken as no CORS: the caller draws a plain <img>, as before.
+// - Retry: a 5xx/408/429, a network drop or a server that goes quiet (no answer in HEADERS_MS, or no bytes for
+//   IDLE_MS) tries again after 2 s, 8 s, 30 s, then fails until retry(url) (the "Try again" button) or the browser
+//   comes back online. Other 4xx fail at once. A fetch refused while online is no CORS only when a no-cors HEAD to the
+//   same url gets through (the caller then draws a plain <img>, as before); otherwise it's a network drop.
 // - sizeOf(url): a HEAD (3 s) for the size before any body is read, once per url per session.
 
 export const ORIGINALS_BYTES = 24 * 1024 * 1024
@@ -20,6 +24,9 @@ export const CACHE_ITEM_BYTES = 8 * 1024 * 1024
 export const ACTIVE = 6
 export const GRACE_MS = 1000
 export const RETRY_MS = [2000, 8000, 30000]
+export const HEADERS_MS = 15000
+export const IDLE_MS = 10000
+export const PROBE_MS = 5000
 const INDEX_KEY = "nv-media.index"
 const FAILED_MAX = 2000
 
@@ -37,6 +44,17 @@ export const engineNet = {
   online: () => globalThis.navigator?.onLine !== false,
   wait: ms => new Promise(r => setTimeout(r, ms)),
   retryMs: RETRY_MS,
+  headersMs: HEADERS_MS,
+  idleMs: IDLE_MS,
+  probeMs: PROBE_MS,
+}
+const controller = () => (typeof AbortController === "function" ? new AbortController() : null)
+/** `signal` aborting aborts `ctl` too. -> stop following */
+function follow(signal, ctl) {
+  if (!signal || !ctl) return () => {}
+  const f = () => ctl.abort()
+  if (signal.aborted) f(); else signal.addEventListener?.("abort", f, { once: true })
+  return () => signal.removeEventListener?.("abort", f)
 }
 
 const originals = new Map() // url -> Blob (memory)
@@ -50,7 +68,8 @@ const changed = new Set() // listeners: (url) => void, on retry / online
 
 export function resetMediaEngine() {
   originals.clear(); originalBytes = 0; jobs.clear(); wants.clear(); failed.clear(); big.clear(); sizes.clear()
-  index = null; queue.length = 0; running = 0
+  if (saveTimer) clearTimeout(saveTimer)
+  index = null; saveTimer = null; dropped.clear(); queue.length = 0; running = 0
 }
 
 function keepInMemory(url, blob) {
@@ -66,19 +85,42 @@ function keepInMemory(url, blob) {
 
 // ---- Disk: Cache Storage + an index (url -> [bytes, last used]) in localStorage, pruned oldest first ----
 let index = null, saveTimer = null
+let gen = 0 // goes up at sign-out: work started before it keeps nothing
+const dropped = new Set() // urls this tab took out since its last save (so the merge doesn't bring them back)
+function readStored() {
+  const m = new Map()
+  try { for (const [u, n, t] of JSON.parse(engineNet.storage()?.getItem(INDEX_KEY) || "[]")) m.set(u, [n, t]) } catch {}
+  return m
+}
 function idx() {
   if (index) return index
-  index = new Map()
-  try { for (const [u, n, t] of JSON.parse(engineNet.storage()?.getItem(INDEX_KEY) || "[]")) index.set(u, [n, t]) } catch {}
-  if (index.size) { const t = setTimeout(() => pruneDisk(), 5000); t?.unref?.() } // once a session (another tab may have added)
+  index = readStored()
+  const t = setTimeout(() => tidyDisk(), 5000); t?.unref?.() // once a session
   return index
 }
+/** Save now: merged with what other tabs saved since, so neither drops the other's copies. */
+function writeIndex() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  const mine = idx()
+  for (const [u, e] of readStored()) {
+    if (dropped.has(u)) continue
+    const m = mine.get(u)
+    if (!m) mine.set(u, e); else if (e[1] > m[1]) m[1] = e[1]
+  }
+  dropped.clear()
+  try { engineNet.storage()?.setItem(INDEX_KEY, JSON.stringify([...mine].map(([u, [n, t]]) => [u, n, t]))) } catch {}
+}
+/** Save soon (last-used times). */
 function saveIndex() {
   if (saveTimer) return
-  saveTimer = setTimeout(() => {
-    saveTimer = null
-    try { engineNet.storage()?.setItem(INDEX_KEY, JSON.stringify([...idx()].map(([u, [n, t]]) => [u, n, t]))) } catch {}
-  }, 2000)
+  const g = gen
+  saveTimer = setTimeout(() => { saveTimer = null; if (g === gen) writeIndex() }, 2000)
+}
+function forget(url) { idx().delete(url); dropped.add(url) }
+if (typeof globalThis.addEventListener === "function") {
+  globalThis.addEventListener("pagehide", () => { if (saveTimer) writeIndex() })
+  // Another tab signed out (it removes the index): stop here too.
+  globalThis.addEventListener("storage", e => { if (e.key === null || (e.key === INDEX_KEY && e.newValue === null)) stopAll() })
 }
 async function openCache() {
   const c = engineNet.caches()
@@ -89,19 +131,41 @@ async function fromDisk(url) {
   if (!idx().has(url)) return null
   const c = await openCache()
   const res = c && await c.match(url).catch(() => null)
-  if (!res) { idx().delete(url); saveIndex(); return null }
-  idx().get(url)[1] = Date.now(); saveIndex()
+  if (!res) { forget(url); saveIndex(); return null }
+  const e = idx().get(url)
+  if (e) e[1] = Date.now()
+  saveIndex()
   return res.blob()
 }
-async function toDisk(url, blob) {
-  if (blob.size > CACHE_ITEM_BYTES) return
+async function toDisk(url, blob, g) {
+  if (blob.size > CACHE_ITEM_BYTES || g !== gen) return
   const c = await openCache()
-  if (!c) return
+  if (!c || g !== gen) return
+  idx().set(url, [blob.size, Date.now()]); dropped.delete(url) // before the put: a tidy running meanwhile keeps it
   try {
     await c.put(url, new Response(blob, { headers: { "content-type": blob.type || "application/octet-stream" } }))
-    idx().set(url, [blob.size, Date.now()]); saveIndex()
-    await pruneDisk(c)
-  } catch {}
+  } catch { if (g === gen) { forget(url); writeIndex() } return }
+  if (g !== gen) { await c.delete(url).catch(() => {}); return } // signed out while it was being written
+  writeIndex()
+  await pruneDisk(c).catch(() => {})
+}
+const href = u => { try { return new URL(u).href } catch { return String(u) } }
+/** Once a session: copies on disk the index doesn't know (a reload before a save, an old tab) go, then the prune. */
+export async function tidyDisk() {
+  const g = gen, c0 = engineNet.caches()
+  if (!c0?.open) return
+  try { if (c0.has && !(await c0.has(CACHE_NAME))) return } catch { return }
+  const c = await openCache()
+  if (!c?.keys || g !== gen) return
+  let keys
+  try { keys = await c.keys() } catch { return }
+  if (g !== gen) return
+  const known = new Set([...readStored().keys(), ...idx().keys()].map(href))
+  for (const r of keys) {
+    if (g !== gen) return
+    if (!known.has(href(r?.url ?? r))) await c.delete(r).catch(() => {})
+  }
+  await pruneDisk(c).catch(() => {})
 }
 /** Oldest out until the cache is under CACHE_BYTES. Run after each store and once at boot. */
 export async function pruneDisk(c) {
@@ -109,16 +173,25 @@ export async function pruneDisk(c) {
   if (!c) return
   const all = [...idx()].sort((a, b) => a[1][1] - b[1][1])
   let total = all.reduce((s, [, [n]]) => s + n, 0)
+  if (total <= CACHE_BYTES) return
   for (const [u, [n]] of all) {
     if (total <= CACHE_BYTES) break
     await c.delete(u).catch(() => {})
-    idx().delete(u); total -= n
+    forget(u); total -= n
   }
-  saveIndex()
+  writeIndex()
 }
-/** Sign-out: the disk copies, the index and the memory copies go. */
+/** Stop every download and pending save; nothing started before this keeps a copy. */
+function stopAll() {
+  gen++
+  for (const j of jobs.values()) j.ctl?.abort()
+  jobs.clear()
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  originals.clear(); originalBytes = 0; index = new Map(); dropped.clear()
+}
+/** Sign-out: every download stops, and the disk copies, the index and the memory copies go. */
 export async function clearMediaCache() {
-  originals.clear(); originalBytes = 0; index = new Map()
+  stopAll()
   try { engineNet.storage()?.removeItem(INDEX_KEY) } catch {}
   try { await engineNet.caches()?.delete?.(CACHE_NAME) } catch {}
 }
@@ -126,9 +199,16 @@ export async function clearMediaCache() {
 // ---- The queue: ACTIVE at once, lower priority number first ----
 const queue = [] // { pri, go }
 let running = 0
-function slot(pri) {
+/** A download slot; a job stopped while it waits leaves the queue (rejects AbortError). */
+function slot(pri, signal) {
+  if (signal?.aborted) return Promise.reject(aborted())
   if (running < ACTIVE) { running++; return Promise.resolve() }
-  return new Promise(go => { queue.push({ pri, go }); queue.sort((a, b) => a.pri - b.pri) })
+  return new Promise((go, no) => {
+    const off = () => { const i = queue.indexOf(e); if (i >= 0) queue.splice(i, 1); no(aborted()) }
+    const e = { pri, go: () => { signal?.removeEventListener?.("abort", off); go() } }
+    signal?.addEventListener?.("abort", off, { once: true })
+    queue.push(e); queue.sort((a, b) => a.pri - b.pri)
+  })
 }
 function free() {
   const next = queue.shift()
@@ -162,7 +242,7 @@ export function retry(url) {
 export function onRetry(f) { changed.add(f); return () => changed.delete(f) }
 if (typeof globalThis.addEventListener === "function") {
   globalThis.addEventListener("online", () => {
-    for (const [u, why] of failed) if (why === "down") failed.delete(u)
+    for (const [u, why] of failed) if (why === "down" || why === "nocors") failed.delete(u) // a new network: ask again
     for (const f of [...changed]) { try { f(null) } catch {} }
   })
 }
@@ -176,48 +256,70 @@ const sleepOrStop = (ms, signal) => new Promise((res, rej) => {
   signal?.addEventListener?.("abort", () => rej(aborted()), { once: true })
 })
 
-/** The body as it comes; over `cap` bytes (0 = none) the read stops. */
-async function capped(res, cap, stop) {
-  if (!cap || !res.body?.getReader) return res.blob()
+/** The body as it comes; over `cap` bytes (0 = none) the read stops. `tick()` before each read (the idle timer). */
+async function capped(res, cap, stop, tick) {
+  tick()
+  if (!res.body?.getReader) return res.blob()
   const reader = res.body.getReader(), parts = []
   let n = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    tick()
     n += value.byteLength
-    if (n > cap) { stop(); try { await reader.cancel() } catch {} return null }
+    if (cap && n > cap) { stop(); try { await reader.cancel() } catch {} return null }
     parts.push(value)
   }
   return new Blob(parts, { type: res.headers.get("content-type") ?? "" })
 }
 
+/** After a TypeError while online: does a no-cors HEAD get through? Yes = the server is there but refuses CORS. */
+async function reachable(url, signal) {
+  const c = controller(), unfollow = follow(signal, c)
+  const t = setTimeout(() => c?.abort(), engineNet.probeMs)
+  try {
+    await engineNet.fetch(url, { method: "HEAD", mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", signal: c?.signal })
+    return !signal?.aborted
+  } catch { return false } finally { clearTimeout(t); unfollow() }
+}
+
 async function download(url, maxBytes, pri, ctl) {
+  const g = gen
   const disk = await fromDisk(url).catch(() => null)
-  if (disk && (!maxBytes || disk.size <= maxBytes)) { keepInMemory(url, disk); return disk }
+  if (disk && maxBytes && disk.size > maxBytes) throw new TooBig(disk.size)
+  if (disk) { if (g === gen) keepInMemory(url, disk); return disk }
   for (let attempt = 0; ; attempt++) {
     if (ctl?.signal.aborted) throw aborted()
-    await slot(pri)
-    let res
+    await slot(pri, ctl?.signal)
+    // This attempt's own stop: the job's stop, or the server going quiet (then it counts as down and is retried).
+    const att = controller(), unfollow = follow(ctl?.signal, att)
+    let timer, quiet = false, res
+    const arm = ms => { clearTimeout(timer); timer = setTimeout(() => { quiet = true; att?.abort() }, ms) }
     try {
-      res = await engineNet.fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", signal: ctl?.signal })
+      arm(engineNet.headersMs)
+      res = await engineNet.fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", signal: att?.signal ?? ctl?.signal })
       if (res.ok) {
         const length = Number(res.headers?.get?.("content-length"))
-        if (maxBytes && length > maxBytes) { ctl?.abort(); throw new TooBig(length) }
-        const blob = await capped(res, maxBytes, () => ctl?.abort())
+        if (maxBytes && length > maxBytes) { att?.abort(); throw new TooBig(length) }
+        const blob = await capped(res, maxBytes, () => att?.abort(), () => arm(engineNet.idleMs))
         if (!blob) throw new TooBig(-1)
-        keepInMemory(url, blob)
-        toDisk(url, blob)
+        if (quiet || ctl?.signal.aborted) throw aborted()
+        if (g === gen) { keepInMemory(url, blob); toDisk(url, blob, g) }
         return blob
       }
     } catch (err) {
-      if (err instanceof TooBig || err?.name === "AbortError") throw err
-      // Refused while online: no CORS (a retry would be refused again). Offline: wait and try again.
-      if (engineNet.online()) throw new NoCors()
-      res = null
-    } finally { free() }
+      if (err instanceof TooBig) throw err
+      if (ctl?.signal.aborted) throw aborted()
+      if (quiet) res = null // went quiet: down, try again
+      else if (err?.name === "AbortError") throw err
+      else {
+        // A refused CORS read and a network drop both come as a TypeError; only a no-cors probe tells them apart.
+        if (engineNet.online() && await reachable(url, ctl?.signal)) throw new NoCors()
+        res = null
+      }
+    } finally { clearTimeout(timer); unfollow(); free() }
     const status = res?.status ?? 0
-    if (status === 404 || status === 410) throw Object.assign(new Error(`HTTP ${status}`), { why: "gone" })
-    if (status && status < 500 && status !== 429) throw Object.assign(new Error(`HTTP ${status}`), { why: "gone" })
+    if (status && status < 500 && status !== 429 && status !== 408) throw Object.assign(new Error(`HTTP ${status}`), { why: "gone" })
     if (attempt >= engineNet.retryMs.length) throw Object.assign(new Error(status ? `HTTP ${status}` : "offline"), { why: "down" })
     await sleepOrStop(engineNet.retryMs[attempt], ctl?.signal)
   }
@@ -237,8 +339,9 @@ export function loadOriginal(url, { maxBytes = 0, pri = 1 } = {}) {
   if (maxBytes && big.has(url)) { const n = big.get(url); if (n < 0 || n > maxBytes) return Promise.reject(new TooBig(n)) }
   const key = maxBytes ? `${maxBytes}|${url}` : url
   let job = jobs.get(key)
+  if (job?.ctl?.signal.aborted) { jobs.delete(key); job = null } // stopping: a view that came back starts afresh
   if (!job) {
-    const ctl = typeof AbortController === "function" ? new AbortController() : null
+    const ctl = controller()
     job = { url, ctl, wanted: (wants.get(url) ?? 0) > 0 }
     job.promise = download(url, maxBytes, pri, ctl).catch(err => {
       if (err instanceof TooBig) { if (big.size >= FAILED_MAX) big.clear(); big.set(url, err.size) }
