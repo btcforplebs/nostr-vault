@@ -44,10 +44,10 @@ test("refused while online is no CORS only when a no-cors HEAD gets through; a d
   engineNet.online = () => true
   engineNet.fetch = async (u, init) => { n++; if (init.mode === "no-cors") return { ok: false, status: 0, type: "opaque" }; throw new TypeError("Failed to fetch") }
   await assert.rejects(loadOriginal("https://h/cors.png"), NoCors); assert.equal(n, 2); assert.equal(failedWhy("https://h/cors.png"), "nocors")
-  // A drop mid-body (or reset, DNS, captive Wi-Fi): the probe fails too, so it is down and goes down the retry steps.
+  // A drop mid-body from a server that's up (headers came, so CORS passed): down, retried, never probed.
   n = 0
-  engineNet.fetch = async (u, init) => { n++; if (init.mode === "no-cors") throw new TypeError("network"); return { ...res(200), blob: async () => { throw new TypeError("network error") } } }
-  await assert.rejects(loadOriginal("https://h/flaky.png"), e => !(e instanceof NoCors)); assert.equal(n, 8)
+  engineNet.fetch = async (u, init) => { n++; if (init.mode === "no-cors") return { ok: false, status: 0, type: "opaque" }; return { ...res(200), blob: async () => { throw new TypeError("network error") } } }
+  await assert.rejects(loadOriginal("https://h/flaky.png"), e => !(e instanceof NoCors)); assert.equal(n, 4) // the server is up: no probe, just retried
   assert.equal(failedWhy("https://h/flaky.png"), "down")
   let online = false
   engineNet.online = () => online

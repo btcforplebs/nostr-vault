@@ -314,7 +314,8 @@ async function download(url, maxBytes, pri, ctl) {
       else if (err?.name === "AbortError") throw err
       else {
         // A refused CORS read and a network drop both come as a TypeError; only a no-cors probe tells them apart.
-        if (engineNet.online() && await reachable(url, ctl?.signal)) throw new NoCors()
+        // Once the headers came back (res set), CORS has passed: a failure while the body comes is the network.
+        if (!res && engineNet.online() && await reachable(url, ctl?.signal)) throw new NoCors()
         res = null
       }
     } finally { clearTimeout(timer); unfollow(); free() }
