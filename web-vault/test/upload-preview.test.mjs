@@ -48,9 +48,10 @@ test("a photo's thumb goes up with it under the same authorisation: one signer p
 
 test("the small copy goes to the server that took the file, not the one that refused it", async () => {
   const calls = []
-  const up = await uploadPhoto(file(MAIN, "image/jpeg"), { ctx: ctxFor(), servers: ["https://down.example", "https://b.example"], fetch: server("https://b.example", { calls }), preview: thumbOf })
+  const up = await uploadPhoto(file(MAIN, "image/jpeg"), { ctx: ctxFor(), servers: ["https://down.example", "https://b.example"], fetch: server("https://b.example", { calls }), preview: thumbOf, wait: async () => {} })
   assert.match(up.thumb, /^https:\/\/b\.example\//)
-  assert.equal(calls.filter(c => c.init.method === "PUT" && c.url.startsWith("https://down.example")).length, 1) // the file only
+  // The file only: once, and once more after its 5xx (upload.js again); never the small copy.
+  assert.equal(calls.filter(c => c.init.method === "PUT" && c.url.startsWith("https://down.example")).length, 2)
 })
 
 test("a video's poster is published as `image`", async () => {
@@ -121,4 +122,17 @@ test("a video's poster is one frame at 640 px; a video the browser can't play ge
   assert.deepEqual(drawn[0], { type: "image/jpeg", maxEdge: POSTER_EDGE, quality: 0.8 })
   assert.equal(still.closed, 1)
   assert.equal(await previewOf(file([1], "video/x-matroska"), { frame: async () => { throw new Error("can't play") }, draw }), null)
+})
+
+test("uploads retry once per server on 5xx or a dropped connection, and never past UPLOAD_MAX_TRIES in all", async () => {
+  const { UPLOAD_MAX_TRIES } = await import("../src/net/upload.js")
+  let puts = 0
+  const always503 = async (url, init) => (init?.method === "PUT" ? (puts++, fail(503)) : fail(404))
+  const servers = ["https://a.example", "https://b.example", "https://c.example", "https://d.example", "https://e.example"]
+  await assert.rejects(uploadPhoto(file(MAIN, "image/jpeg"), { ctx: ctxFor(), servers, fetch: always503, wait: async () => {} }), /No media server took it/)
+  assert.equal(puts, UPLOAD_MAX_TRIES)
+  puts = 0
+  const refuse413 = async (url, init) => (init?.method === "PUT" ? (puts++, fail(413)) : fail(404))
+  await assert.rejects(uploadPhoto(file(MAIN, "image/jpeg"), { ctx: ctxFor(), servers: servers.slice(0, 2), fetch: refuse413, wait: async () => {} }))
+  assert.equal(puts, 2, "a refusal is not retried")
 })
