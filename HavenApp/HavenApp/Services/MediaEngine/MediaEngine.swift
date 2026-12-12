@@ -26,6 +26,8 @@ final class MediaEngine: @unchecked Sendable {
         let points: Double
         /// The user tapped "load": the original, whatever its size.
         var tapped: Bool = false
+        /// Feed prefetch: behind what is on screen.
+        var background: Bool = false
     }
 
     enum Failure: Error, Equatable {
@@ -95,14 +97,16 @@ final class MediaEngine: @unchecked Sendable {
             throw Failure.needsTap(bytes: MediaHints.shared.hint(for: request.url)?.bytes)
         }
         do {
-            return try await download(p.url, key: p.key, bucket: p.bucket, cap: p.cap, keepsOriginal: p.source == .original)
+            return try await download(p.url, key: p.key, bucket: p.bucket, cap: p.cap, keepsOriginal: p.source == .original,
+                                      background: request.background)
         } catch Failure.failed where p.source == .small {
             // The small copy is gone: the original, by the same rules.
             try Task.checkCancellation()
             let original = Request(url: request.url, purpose: .full, points: request.points, tapped: request.tapped)
             let o = plan(original, lowData: lowData)
             let cap = MediaPolicy.photoReadCap(source: .original, lowData: lowData, tapped: request.tapped)
-            return try await download(o.url, key: o.key, bucket: o.bucket, cap: cap, keepsOriginal: true)
+            return try await download(o.url, key: o.key, bucket: o.bucket, cap: cap, keepsOriginal: true,
+                                      background: request.background)
         }
     }
 
@@ -123,11 +127,12 @@ final class MediaEngine: @unchecked Sendable {
         return key == "x-" + actual ? key : MediaEngineRules.storeKey(url: url, sha256: nil)
     }
 
-    private func download(_ url: URL, key: String, bucket: Int, cap: Int64, keepsOriginal: Bool) async throws -> PlatformImage {
+    private func download(_ url: URL, key: String, bucket: Int, cap: Int64, keepsOriginal: Bool,
+                          background: Bool = false) async throws -> PlatformImage {
         let media = MediaCacheService.shared
         guard MediaEngineRules.fetchesItself(url, isLocal: media.isLocalURL(url), isMeshOnly: MediaCacheService.isMeshOnly(url)) else {
             // Local relay, mesh, blossom:, htree:, files: their own loader.
-            guard let data = await media.fetchData(url: url) else { throw Failure.failed }
+            guard let data = await media.fetchData(url: url, priority: background ? .low : .normal) else { throw Failure.failed }
             try Task.checkCancellation()
             guard let image = await store.store(original: data, key: Self.verifiedKey(key, data: data, url: url),
                                                 bucket: bucket) else { throw Failure.failed }
@@ -136,7 +141,7 @@ final class MediaEngine: @unchecked Sendable {
         var failures = 0
         while true {
             do {
-                let data = try await fetcher.data(from: url, cap: cap)
+                let data = try await fetcher.data(from: url, cap: cap, background: background)
                 guard let image = await store.store(original: data, key: Self.verifiedKey(key, data: data, url: url),
                                                     bucket: bucket) else { throw Failure.failed }
                 // The original stays where the full-size viewer looks for it.
