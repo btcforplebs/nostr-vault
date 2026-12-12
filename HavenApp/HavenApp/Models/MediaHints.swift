@@ -23,6 +23,17 @@ struct MediaHint: Equatable {
     /// Two notes named different small copies, hashes or sizes for this
     /// link: none of them is trusted (MediaHints.merge).
     var disputed = false
+    /// The note author whose imeta this is (MediaHints.register).
+    var author: String?
+
+    /// Drops what only the link's own author may say (MediaHints.merge).
+    mutating func dropTrustedFields() {
+        thumb = nil
+        image = nil
+        sha256 = nil
+        bytes = nil
+        disputed = true
+    }
 
     /// The host's small copy of a photo: `thumb`, else `image`. Never a
     /// resize service (Logen 677c419b).
@@ -54,36 +65,63 @@ final class MediaHints: @unchecked Sendable {
         return cache
     }()
 
+    /// Links whose notes disagreed (MediaHints.merge). Kept apart from the
+    /// evicting cache so a dispute isn't forgotten and a later single note
+    /// can't win again (Tron #3598 recheck).
+    private let lock = NSLock()
+    private var disputedLinks = Set<String>()
+    private static let maxDisputed = 20_000
+
     func hint(for url: URL) -> MediaHint? {
-        cache.object(forKey: url as NSURL)?.hint
+        guard var hint = cache.object(forKey: url as NSURL)?.hint else { return nil }
+        if isDisputed(url) { hint.dropTrustedFields() }
+        return hint
     }
 
-    func register(tags: [[String]]) {
+    private func isDisputed(_ url: URL) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return disputedLinks.contains(url.absoluteString)
+    }
+
+    private func markDisputed(_ url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        if disputedLinks.count >= Self.maxDisputed { disputedLinks.removeAll() }
+        disputedLinks.insert(url.absoluteString)
+    }
+
+    /// One note's media: `tags` (its imeta), `mediaURLs` (every photo or
+    /// video it shows, bare links in its text too) and its `author`. A bare
+    /// link is registered with no hint, so a stranger's imeta naming it later
+    /// is a dispute rather than the only word.
+    func register(tags: [[String]], mediaURLs: [URL], author: String) {
+        var hints: [URL: MediaHint] = [:]
         for tag in tags where tag.first == "imeta" {
             guard let (url, hint) = Self.parse(imeta: tag) else { continue }
+            hints[url] = hint
+        }
+        for url in mediaURLs where hints[url] == nil { hints[url] = MediaHint() }
+        for (url, var hint) in hints {
+            hint.author = author
             let merged = Self.merge(cache.object(forKey: url as NSURL)?.hint, hint)
+            if merged.disputed { markDisputed(url) }
             cache.setObject(Box(merged), forKey: url as NSURL)
         }
     }
 
     /// Any note can name any link in its imeta, so the fields that pick
     /// which bytes are shown (`thumb`, `image`, `x`) or whether a tap is
-    /// needed (`size`) only count while every note agrees on them. When two
-    /// notes disagree, they are dropped for that link and stay dropped: the
-    /// original loads by its link, as if no note had said anything (Tron
-    /// #3598 review). Layout-only fields keep the first note's value.
+    /// needed (`size`) count only while one author's notes name that link
+    /// and agree on them. A second author, or a disagreement, drops them for
+    /// that link for good: the original loads by its link, as if no note had
+    /// said anything (Tron #3598 review). Layout-only fields keep the first
+    /// note's value.
     static func merge(_ old: MediaHint?, _ new: MediaHint) -> MediaHint {
         guard var hint = old else { return new }
         if hint.disputed { return hint }
-        let agrees = hint.thumb == new.thumb && hint.image == new.image
+        let agrees = hint.author == new.author
+            && hint.thumb == new.thumb && hint.image == new.image
             && hint.sha256 == new.sha256 && hint.bytes == new.bytes
-        if !agrees {
-            hint.thumb = nil
-            hint.image = nil
-            hint.sha256 = nil
-            hint.bytes = nil
-            hint.disputed = true
-        }
+        if !agrees { hint.dropTrustedFields() }
         hint.size = hint.size ?? new.size
         hint.mime = hint.mime ?? new.mime
         hint.blurhash = hint.blurhash ?? new.blurhash
