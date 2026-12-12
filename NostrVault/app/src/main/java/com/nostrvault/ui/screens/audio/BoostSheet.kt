@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 /**
  * Boost (F4 design §4e): pick an amount, write a message, see who gets what and the fee, then send. Each recipient is
  * zapped when its LNURL takes zaps, else paid with a `"Boost @12:34 · …"` comment ([BoostPlan], [BoostSender]). Paid
- * with "Pay zaps with" (NWC or the built-in wallet). Apple twin `Views/Audio/BoostSheet.swift`.
+ * with the linked NWC wallet. Apple twin `Views/Audio/BoostSheet.swift`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +69,6 @@ fun BoostSheet(
     var results by remember { mutableStateOf<Map<String, BoostSender.Result>?>(null) }
     val amount = custom.trim().toLongOrNull()?.takeIf { it > 0 }?.coerceAtMost(BoostPlan.MAX_SATS) ?: sats
     val payments = BoostPlan.payments(amount, recipients)
-    val cashu = remember { model.sender.paysWithCashu() }
     val locked = sending || results != null
 
     fun name(r: ValueStreamLedger.Recipient): String =
@@ -131,7 +130,7 @@ fun BoostSheet(
                     Text(if (r.payable) "share under 1 sat" else "needs keysend", color = SecondaryText, fontSize = 14.sp)
                 }
             }
-            Text(BoostPlan.feeLine(cashu), color = SecondaryText, fontSize = 12.sp)
+            Text(BoostPlan.FEE_LINE, color = SecondaryText, fontSize = 12.sp)
             if (results == null) {
                 Button(
                     enabled = payments.isNotEmpty() && !sending,

@@ -55,11 +55,7 @@ object BoostPlan {
     }
 
     /** The fee line under the split. */
-    fun feeLine(cashu: Boolean): String = if (cashu) {
-        "Paid from your built-in wallet. The mint's fee is added on top and each payment is refused if it is over 10%."
-    } else {
-        "Paid with your NWC wallet, which adds its own routing fee."
-    }
+    const val FEE_LINE = "Paid with your NWC wallet, which adds its own routing fee."
 
     /** Who gets nothing, for the line under the split. */
     fun skipped(recipients: List<ValueStreamLedger.Recipient>, payments: List<Payment>): List<ValueStreamLedger.Recipient> {

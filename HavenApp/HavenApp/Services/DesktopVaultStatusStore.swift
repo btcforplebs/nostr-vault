@@ -16,43 +16,48 @@ final class DesktopVaultStatusStore: ObservableObject {
         var json: Data
     }
 
-    /// The last good answer from `peer`.
-    @Published private(set) var status: VaultStatus?
-    @Published private(set) var fetchedAt: Int64 = 0
-    /// The last try failed (out of reach, not paired yet, an older desktop).
-    @Published private(set) var lastError: String?
-    @Published private(set) var checking = false
+    /// One computer's last good answer, when it came, and the last try's
+    /// error (out of reach, not paired yet, an older desktop).
+    struct Reading {
+        var status: VaultStatus?
+        var fetchedAt: Int64 = 0
+        var lastError: String?
+        var checking = false
+    }
+
+    /// Keyed by the computer's mesh address: the dashboard card and a
+    /// computer's page can be on screen at once, each reading its own
+    /// computer (Tron should-fix 1 on #3546).
+    @Published private(set) var readings: [String: Reading] = [:]
 
     private static let key = "desktopVaultStatus.kept"
+    private static let keyByPeer = "desktopVaultStatus.keptByPeer"
     static let every: TimeInterval = 60
-    private var peer: String?
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.key),
-           let kept = try? JSONDecoder().decode(Kept.self, from: data) {
-            peer = kept.peer
-            status = VaultStatus.decode(kept.json)
-            fetchedAt = kept.fetchedAt
+        let defaults = UserDefaults.standard
+        var kept: [Kept] = []
+        if let data = defaults.data(forKey: Self.keyByPeer),
+           let all = try? JSONDecoder().decode([Kept].self, from: data) {
+            kept = all
+        } else if let data = defaults.data(forKey: Self.key),
+                  let one = try? JSONDecoder().decode(Kept.self, from: data) {
+            kept = [one]
+        }
+        for k in kept {
+            readings[k.peer] = Reading(status: VaultStatus.decode(k.json), fetchedAt: k.fetchedAt)
         }
     }
 
-    /// Shown for `peer`: drop what was kept for another desktop.
-    func show(peer next: String) {
-        guard next != peer else { return }
-        peer = next
-        status = nil
-        fetchedAt = 0
-        lastError = nil
-        UserDefaults.standard.removeObject(forKey: Self.key)
-    }
+    func reading(_ peer: String) -> Reading { readings[peer] ?? Reading() }
 
-    /// One read now. Not while one is running.
-    func refresh() async {
-        guard let peer, !checking else { return }
-        checking = true
-        defer { checking = false }
+    /// One read of `peer` now. Not while one for it is running.
+    func refresh(_ peer: String) async {
+        guard !reading(peer).checking else { return }
+        readings[peer, default: Reading()].checking = true
+        defer { readings[peer, default: Reading()].checking = false }
         guard let base = await MeshCopyV2Service.base(peer) else {
-            lastError = "unreachable"
+            readings[peer, default: Reading()].lastError = "unreachable"
             return
         }
         let raw: Data = await Task.detached(priority: .utility) {
@@ -62,17 +67,30 @@ final class DesktopVaultStatusStore: ObservableObject {
             defer { free(pointer) }
             return Data(String(cString: pointer).utf8)
         }.value
-        guard peer == self.peer else { return }
         let answer = Self.answer(raw)
         if let (status, json) = answer.status {
-            self.status = status
-            fetchedAt = Int64(Date().timeIntervalSince1970)
-            lastError = nil
-            if let data = try? JSONEncoder().encode(Kept(peer: peer, fetchedAt: fetchedAt, json: json)) {
-                UserDefaults.standard.set(data, forKey: Self.key)
-            }
+            let now = Int64(Date().timeIntervalSince1970)
+            readings[peer, default: Reading()].status = status
+            readings[peer, default: Reading()].fetchedAt = now
+            readings[peer, default: Reading()].lastError = nil
+            keep(Kept(peer: peer, fetchedAt: now, json: json))
         } else {
-            lastError = answer.error ?? "bad_answer"
+            readings[peer, default: Reading()].lastError = answer.error ?? "bad_answer"
+        }
+    }
+
+    /// The last good answer per computer, for the next launch. Only
+    /// computers still in My Devices are worth keeping; a handful at most.
+    private func keep(_ one: Kept) {
+        let defaults = UserDefaults.standard
+        var all = (defaults.data(forKey: Self.keyByPeer)
+            .flatMap { try? JSONDecoder().decode([Kept].self, from: $0) }) ?? []
+        all.removeAll { $0.peer == one.peer }
+        all.append(one)
+        if all.count > 8 { all.removeFirst(all.count - 8) }
+        if let data = try? JSONEncoder().encode(all) {
+            defaults.set(data, forKey: Self.keyByPeer)
+            defaults.removeObject(forKey: Self.key)
         }
     }
 

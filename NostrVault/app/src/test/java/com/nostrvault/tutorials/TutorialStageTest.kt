@@ -83,10 +83,12 @@ class TutorialStageTest {
         TutorialCenter.walletLinked = { false }
         assertEquals(TutorialID.POCKET_RELAY, TutorialCenter.nextAfter(TutorialID.VAULT))
         assertEquals(TutorialID.WALLET_CONNECT, TutorialCenter.nextAfter(TutorialID.POCKET_RELAY))
+        assertNull(TutorialCenter.nextAfter(TutorialID.WALLET_CONNECT))
         TutorialCenter.walletLinked = { true }
         assertEquals(TutorialID.POCKET_RELAY, TutorialCenter.nextAfter(TutorialID.VAULT))
         assertEquals(TutorialID.FEEDS, TutorialCenter.nextAfter(TutorialID.FILL_YOUR_VAULT))
         assertNull(TutorialCenter.nextAfter(TutorialID.POCKET_RELAY))
+        TutorialCenter.walletLinked = { false }
     }
 
     @Test fun doneAndSkipDoNotRecheckPagesButQuietFinishDoes() {

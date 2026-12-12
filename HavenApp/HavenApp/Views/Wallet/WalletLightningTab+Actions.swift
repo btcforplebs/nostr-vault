@@ -5,22 +5,7 @@ extension WalletLightningTab {
     // MARK: - Actions
 
     func fetchBalance() {
-        isLoadingBalance = true
-        balanceError = nil
-        Task {
-            do {
-                let msats = try await NWCService.getBalance()
-                await MainActor.run {
-                    balanceSats = msats / 1000
-                    isLoadingBalance = false
-                }
-            } catch {
-                await MainActor.run {
-                    balanceError = error.localizedDescription
-                    isLoadingBalance = false
-                }
-            }
-        }
+        Task { await balanceStore.refresh() }
     }
 
     /// What you are about to spend.

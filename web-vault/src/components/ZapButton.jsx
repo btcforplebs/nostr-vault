@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext, addressOf } from "../net/actions.js"
 import { formatSats } from "../net/notifications.js"
-import { ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
+import { WalletTimeout, ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
+import { beginPending, endPending, isZapPending, pendingKey, waitForReceipt } from "../net/zap-receipt-watch.js"
 import { canZap, onZapButton, zapButtonOn } from "../net/post-buttons.js"
 import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, zap, zapComment, zapTotal } from "../net/zaps.js"
 import { ZappersList } from "./ZappersList.jsx"
@@ -15,29 +16,61 @@ const BOLT = "M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"
 const HOLD_MS = 500
 
 /** A zap's pill (ZapNotificationBanner ZapPill): "Zapping Name" with the sats while it goes, "Zapped Name" for 3 s once
- *  paid, "Zap failed" for 5 s. `name` is the profile's name, else the first 8 of the pubkey (ZapService). */
-export function zapFeedback(status, name, sats) {
+ *  paid, "Zap failed" for 5 s, and "Sent to Name, may still pay" when the wallet didn't answer in time. That last one
+ *  ends: "Zapped" when the receipt turns up, or "missed" when the receipt window closes without it ("Minibits never got
+ *  this zap", fit doc M4). `name` is the profile's name, else the first 8 of the pubkey (ZapService). */
+export function zapFeedback(status, name, sats, { minibits = false } = {}) {
   const amount = `${Number(sats).toLocaleString("en-US")} sats`
-  const label = status === "sending" ? `Zapping ${name}` : status === "sent" ? `Zapped ${name}` : "Zap failed"
+  const label = status === "sending" ? `Zapping ${name}` : status === "sent" ? `Zapped ${name}` : status === "pending" ? `Sent to ${name}, may still pay`
+    : status === "missed" ? missedText(minibits, true) : "Zap failed"
   return {
-    message: `${label} · ${amount}`, label: `${label}, ${amount}`, icon: status === "failed" ? "warn" : "bolt",
-    tone: status === "sending" ? "accent" : status === "sent" ? "success" : "error", seconds: status === "sending" ? 0 : status === "sent" ? 3 : 5,
+    message: `${label} · ${amount}`, label: `${label}, ${amount}`, icon: status === "failed" || status === "missed" ? "warn" : "bolt",
+    tone: status === "sending" || status === "pending" ? "accent" : status === "sent" ? "success" : "error",
+    seconds: status === "sending" ? 0 : status === "sent" ? 3 : status === "missed" ? 8 : 5,
   }
 }
+
+/** What a zap that never got a receipt comes to. Minibits only pays a request it got while awake, and a request it
+ *  missed is gone (ephemeral), so for Minibits it is said plainly; another wallet may just not publish receipts. */
+export const missedText = (minibits, short = false) => minibits
+  ? short ? "Minibits never got this zap" : "Minibits never got this zap. Open Minibits and zap again."
+  : short ? "No receipt for this zap" : "No receipt for this zap. Check your wallet before you zap again."
+
+/** A zap the wallet didn't answer in time may still be paid: never "failed", which invites a second zap of the same
+ *  amount (Tron S1 on #3550, kept when the built-in wallet went). */
+export const zapMayStillPay = e => e instanceof WalletTimeout
+
+/** A second zap to something whose last zap may still pay, that the user chose not to send. Nothing was asked. */
+export class ZapHeld extends Error {}
 let zapsShown = 0
 
 /** zap(), with its pill from "Zapping" to "Zapped" or "Zap failed". Each zap keeps its own pill, as two zaps in a row
- *  each get theirs on the iPhone. Throws what zap() threw. `pay` is for tests. */
-export async function zapWithFeedback(ctx, { recipient, note, sats, name, comment = "", item = null }, pay = zap) {
+ *  each get theirs on the iPhone. Throws what zap() threw; a zap that may still pay carries `settled`, a promise of
+ *  whether its receipt turned up (net/zap-receipt-watch.js). While one waits, a second zap to the same thing asks
+ *  first (ZapPendingGuard) and throws ZapHeld when the answer is no. `pay`, `watch`, `ask` are for tests. */
+export async function zapWithFeedback(ctx, { recipient, note, sats, name, comment = "", item = null }, pay = zap,
+  { watch = waitForReceipt, ask = q => globalThis.confirm?.(q) ?? true } = {}) {
   const key = `zap:${++zapsShown}`, who = name || recipient.slice(0, 8)
+  // An article (any addressable note) is zapped by its address too, so clients counting by address see it.
+  const address = note ? addressOf(note) ?? undefined : undefined
+  const held = pendingKey({ noteId: note?.id ?? item?.commentId, address, recipient })
+  if (isZapPending(held) && !ask("Your last zap here may still pay. Zap again anyway?")) throw new ZapHeld("Not sent: your last zap here may still pay.")
   showToast({ key, ...zapFeedback("sending", who, sats) })
   try {
-    // An article (any addressable note) is zapped by its address too, so clients counting by address see it.
-    const address = note ? addressOf(note) ?? undefined : undefined
     await pay(ctx, { recipient, note, sats, ...(comment ? { comment } : {}), ...(address ? { address } : {}), ...(item ? { item } : {}) })
     showToast({ key, ...zapFeedback("sent", who, sats) })
   } catch (e) {
-    showToast({ key, ...zapFeedback("failed", who, sats) })
+    const pending = zapMayStillPay(e)
+    showToast({ key, ...zapFeedback(pending ? "pending" : "failed", who, sats) })
+    if (pending && e.zap) {
+      beginPending(held)
+      e.settled = Promise.resolve().then(() => watch(e.zap)).catch(() => false).then(found => {
+        endPending(held)
+        if (found) e.zap.found?.()
+        showToast({ key, ...zapFeedback(found ? "sent" : "missed", who, sats, { minibits: e.zap.minibits }) })
+        return found
+      })
+    }
     throw e
   }
 }
@@ -113,13 +146,19 @@ export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
       await zapWithFeedback(ctx, { recipient, note, sats: amount, name: profile?.name, comment, ...(item ? { item } : {}) })
       setState("sent")
     } catch (e) {
-      setState({ error: String(e?.message ?? e) })
+      if (e instanceof ZapHeld) return setState(null)
+      // May still pay: the pill says so, and the bolt doesn't invite a second zap as "didn't go through". Its receipt
+      // decides: zapped, or the wallet never got it.
+      if (!zapMayStillPay(e)) return setState({ error: String(e?.message ?? e) })
+      setState(e.settled ? "pending" : null)
+      e.settled?.then(found => setState(found ? "sent" : { error: missedText(e.zap?.minibits) }))
     }
   }
+  const pending = state === "pending"
   const busy = state === "busy", zapped = state === "sent" || total?.mine, error = state?.error
   const quick = zapDefault(wallet.defaultSats) // a tap never sends 0 sats
   const verb = note ? "Zap" : `Zap ${formatSats(quick)}`
-  const name = error ? `Zap didn't go through: ${error}` : busy ? "Zapping…" : zapped ? `Zapped${sats ? `, ${formatSats(sats)} sats` : ""}`
+  const name = error ? `Zap didn't go through: ${error}` : busy ? "Zapping…" : pending ? "Zap sent, may still pay" : zapped ? `Zapped${sats ? `, ${formatSats(sats)} sats` : ""}`
     : `${verb}${sats ? `, ${formatSats(sats)} sats zapped` : ""}${pickFirst ? ". Choose an amount" : ". Hold to choose an amount"}`
 
   // A hold opens the picker; the click that ends the hold must not also zap.
@@ -133,7 +172,7 @@ export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
 
   return (
     <span class="zap">
-      <button type="button" class={`note-action zap-button${zapped ? " sent" : ""}${error ? " failed" : ""}${!note ? " wide" : ""}${noLightning && !zapped ? " no-lightning" : ""}`}
+      <button type="button" class={`note-action zap-button${zapped ? " sent" : ""}${pending ? " pending" : ""}${error ? " failed" : ""}${!note ? " wide" : ""}${noLightning && !zapped ? " no-lightning" : ""}`}
         aria-label={name} title={name} aria-busy={busy || undefined} aria-haspopup="dialog" aria-expanded={picking}
         onPointerDown={noLightning ? undefined : down} onPointerUp={up} onPointerLeave={up} onClick={click}
         onContextMenu={e => { e.preventDefault(); e.stopPropagation(); up(); if (!busy) setPicking(true) }}>

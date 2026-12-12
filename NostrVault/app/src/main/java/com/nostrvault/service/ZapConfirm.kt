@@ -72,7 +72,7 @@ class PendingZaps(private val now: () -> Long = { System.currentTimeMillis() }) 
     private val asked = ConcurrentHashMap<String, Long>()
     /**
      * Zaps whose wallet hasn't answered yet. They stay pending however long
-     * that takes: a Cashu pay (recover, a quote per mint, melt) can outlast
+     * that takes: a slow NWC wallet can outlast
      * [PENDING_MS], and a second tap then must still be asked first.
      */
     private val paying = ConcurrentHashMap<String, Int>()

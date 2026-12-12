@@ -7,6 +7,8 @@ import com.nostrvault.data.remote.WebSocketClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -23,7 +25,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * again after sign-in. No fixed timer.
  *
  * Every method is called on [scope]'s thread (main); frames are parsed and
- * signature-checked on [parse], then handed back on [scope] via [onFrame].
+ * signature-checked on [parse], then handed back on [scope] via [onFrames],
+ * as many as are queued per hop.
  * Apple twin: Services/Groups/GroupSocket.swift.
  */
 class GroupSocket(
@@ -34,6 +37,8 @@ class GroupSocket(
     private val parse: CoroutineDispatcher,
     private val connect: (String) -> RelayConnection,
     private val verify: (String) -> Boolean,
+    /** How long a frame waits for others to share its Main hop; 0 in tests. */
+    private val batchWindowMs: Long = 0,
 ) {
     sealed class Frame {
         data class Event(val event: GroupWireEvent, val subscription: String) : Frame()
@@ -41,7 +46,8 @@ class GroupSocket(
         data class Answer(val answer: GroupFrames.Answer) : Frame()
     }
 
-    var onFrame: ((Frame) -> Unit)? = null
+    /** Frames in arrival order, several per call when they came in faster than Main took them. */
+    var onFrames: ((List<Frame>) -> Unit)? = null
     var onState: ((WebSocketClient.ConnectionState) -> Unit)? = null
 
     private var conn: RelayConnection? = null
@@ -119,13 +125,23 @@ class GroupSocket(
         val c = connect(url)
         conn = c
         resentAfterSignIn = false
+        // Parsed off Main into a queue; Main takes everything queued in one
+        // hop. A group's history comes as hundreds of frames, and one Main
+        // message per frame held Main for 1-4 s on a cold open (2026-12-11).
+        val frames = Channel<Frame>(Channel.UNLIMITED)
         jobs += scope.launch(parse) {
-            c.messages.collect { text ->
-                val frame = parseFrame(text) ?: return@collect
+            c.messages.collect { text -> parseFrame(text)?.let { frames.trySend(it) } }
+        }
+        jobs += scope.launch(parse) {
+            for (first in frames) {
+                // Frames that come within the window share a hop (a history arrives as a burst).
+                if (batchWindowMs > 0) delay(batchWindowMs)
+                val batch = ArrayList<Frame>().apply { add(first) }
+                while (batch.size < MAX_BATCH) batch += frames.tryReceive().getOrNull() ?: break
                 withContext(main) {
                     if (conn !== c) return@withContext
-                    resendAfterSignIn(c, frame)
-                    onFrame?.invoke(frame)
+                    batch.forEach { resendAfterSignIn(c, it) }
+                    onFrames?.invoke(batch)
                 }
             }
         }
@@ -180,5 +196,10 @@ class GroupSocket(
             "EOSE" -> Frame.Eose(str(1) ?: return null)
             else -> GroupFrames.answer(array)?.let { Frame.Answer(it) }
         }
+    }
+
+    private companion object {
+        /** At most this many frames per Main hop, so one hop stays short. */
+        const val MAX_BATCH = 300
     }
 }

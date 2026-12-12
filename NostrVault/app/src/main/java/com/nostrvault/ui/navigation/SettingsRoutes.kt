@@ -2,7 +2,9 @@ package com.nostrvault.ui.navigation
 
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.screens.settings.AccountSettingsScreen
 import com.nostrvault.ui.screens.settings.AdvancedSettingsScreen
@@ -25,14 +27,8 @@ import com.nostrvault.ui.screens.settings.RelayStatusScreen
 import androidx.compose.runtime.remember
 import com.nostrvault.ui.screens.settings.NotificationSettingsScreen
 import com.nostrvault.ui.screens.settings.PowSettingsScreen
-import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultDetailScreen
-import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultsScreen
 import com.nostrvault.ui.screens.settings.RelaysAdvancedScreen
-import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshAdvancedScreen
-import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshDeviceScreen
-import com.nostrvault.ui.screens.settings.fipsmesh.FipsMeshScreen
 import com.nostrvault.ui.screens.settings.SettingsScreen
-import com.nostrvault.ui.screens.settings.YourDevicesScreen
 
 /** Settings and its pages, lifted from [NostrVaultNavHost]. */
 internal fun NavGraphBuilder.settingsRoutes(
@@ -142,7 +138,7 @@ internal fun NavGraphBuilder.settingsRoutes(
             onOpenAdvanced = { navController.navigate(Screen.RelaysAdvanced.route) },
             onOpenRelay = { url -> navController.navigate(Screen.RelayStatus.createRoute(url)) },
             onOpenFeedSettings = { navController.navigate(Screen.FeedSettings.route) },
-            onOpenVault = { id -> navController.navigate(Screen.DesktopVaultDetail.createRoute(id)) },
+            onOpenVault = { id -> navController.navigate(Screen.Device.forVault(id)) },
         )
     }
 
@@ -169,8 +165,9 @@ internal fun NavGraphBuilder.settingsRoutes(
     composable(Screen.BlossomSettings.route) {
         BlossomSettingsScreen(
             onBack = { navController.popBackStack() },
-            onOpenFipsMesh = { navController.navigate(Screen.MeshSettings.route) },
-            onOpenVault = { id -> navController.navigate(Screen.DesktopVaultDetail.createRoute(id)) },
+            onOpenFipsMesh = { navController.navigate(Screen.Devices.route) },
+            onOpenDevice = { npub -> navController.navigate(Screen.Device.createRoute(npub)) },
+            onOpenVault = { id -> navController.navigate(Screen.Device.forVault(id)) },
         )
     }
 
@@ -198,53 +195,44 @@ internal fun NavGraphBuilder.settingsRoutes(
         )
     }
 
-    composable(Screen.DesktopVaults.route) {
-        DesktopVaultsScreen(
+    composable(Screen.Devices.route) {
+        com.nostrvault.ui.screens.devices.DevicesScreen(
             onBack = { navController.popBackStack() },
-            onOpenVault = { id -> navController.navigate(Screen.DesktopVaultDetail.createRoute(id)) },
+            onOpenDevice = { npub -> navController.navigate(Screen.Device.createRoute(npub)) },
+            onOpenVault = { id -> navController.navigate(Screen.Device.forVault(id)) },
+            onAddDevice = { navController.navigate(Screen.PairDevice.route) },
+            onOpenMoreOptions = { navController.navigate(Screen.DevicesMoreOptions.route) },
+        )
+    }
+
+    composable(
+        Screen.Device.route,
+        arguments = listOf(
+            navArgument("npub") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("vault") { type = NavType.StringType; nullable = true; defaultValue = null },
+        ),
+    ) { entry ->
+        com.nostrvault.ui.screens.devices.DeviceScreen(
+            npub = entry.arguments?.getString("npub"),
+            vaultId = entry.arguments?.getString("vault"),
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(Screen.DevicesMoreOptions.route) {
+        com.nostrvault.ui.screens.devices.DevicesMoreOptions(
+            onBack = { navController.popBackStack() },
             onPair = { navController.navigate(Screen.PairDevice.route) },
         )
     }
 
-    composable(Screen.DesktopVaultDetail.route) { entry ->
-        DesktopVaultDetailScreen(
-            vaultId = entry.arguments?.getString("id").orEmpty(),
-            onBack = { navController.popBackStack() },
-            onPair = { navController.navigate(Screen.PairDevice.route) },
-        )
-    }
-
-    composable(Screen.YourDevices.route) {
-        YourDevicesScreen(
-            onBack = { navController.popBackStack() },
-            onOpenDevice = { npub -> navController.navigate(Screen.FipsMeshDevice.createRoute(npub)) },
-            onLinkDevice = { navController.navigate(Screen.PairDevice.route) },
-            onOpenMesh = { navController.navigate(Screen.MeshSettings.route) },
-            onOpenDesktopByAddress = { navController.navigate(Screen.DesktopVaults.route) },
-        )
-    }
-
-    composable(Screen.MeshSettings.route) {
-        FipsMeshScreen(
-            onBack = { navController.popBackStack() },
-            onOpenDevice = { npub -> navController.navigate(Screen.FipsMeshDevice.createRoute(npub)) },
-            onOpenAdvanced = { navController.navigate(Screen.FipsMeshAdvanced.route) },
-            onLinkDevice = { navController.navigate(Screen.PairDevice.route) },
-        )
-    }
-
-    composable(Screen.FipsMeshDevice.route) { entry ->
-        FipsMeshDeviceScreen(
-            npub = entry.arguments?.getString("npub").orEmpty(),
-            onBack = { navController.popBackStack() },
-        )
-    }
-
-    composable(Screen.FipsMeshAdvanced.route) {
-        FipsMeshAdvancedScreen(
-            onBack = { navController.popBackStack() },
-        )
-    }
+    // The old pages' routes, kept for one release: each opens its new page in its place.
+    redirect(navController, Screen.YourDevices.route) { Screen.Devices.route }
+    redirect(navController, Screen.MeshSettings.route) { Screen.Devices.route }
+    redirect(navController, Screen.DesktopVaults.route) { Screen.Devices.route }
+    redirect(navController, Screen.FipsMeshAdvanced.route) { Screen.DevicesMoreOptions.route }
+    redirect(navController, Screen.FipsMeshDevice.route) { args -> Screen.Device.createRoute(args?.getString("npub").orEmpty()) }
+    redirect(navController, Screen.DesktopVaultDetail.route) { args -> Screen.Device.forVault(args?.getString("id").orEmpty()) }
 
     composable(Screen.PairDevice.route) {
         com.nostrvault.ui.screens.pairing.PairDeviceScreen(

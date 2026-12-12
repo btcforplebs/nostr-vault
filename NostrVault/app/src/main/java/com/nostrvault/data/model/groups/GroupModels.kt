@@ -165,8 +165,11 @@ class GroupTimeline {
     /** Adds [message]; false when it was already there. */
     fun insert(message: GroupMessage): Boolean {
         if (!ids.add(message.id)) return false
-        val index = list.indexOfLast { compare(it, message) <= 0 } + 1
-        list.add(index, message)
+        // A history comes newest first: a scan from the end walked the whole
+        // list for each one (n² on a group's load). Binary search; ids are
+        // unique, so no two messages compare equal.
+        val at = list.binarySearch { compare(it, message) }
+        list.add(if (at >= 0) at + 1 else -(at + 1), message)
         return true
     }
 

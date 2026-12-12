@@ -50,15 +50,21 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
- * Vault Dashboard › Your desktop Vault: what the desktop Vault's trust ranking, distant posts and hand-off are doing,
+ * Your devices › a computer › What it's doing (it left the dashboard, devices flow §3): what the desktop Vault's trust ranking, distant posts and hand-off are doing,
  * read over the mesh with the copy token (never the account key), and how old that read is. Nothing when no desktop
  * is in My Devices. Twin of iOS `DesktopVaultStatusCard.swift`.
  */
 @Composable
-internal fun DesktopVaultStatusCard(viewModel: DesktopVaultStatusViewModel = hiltViewModel()) {
+internal fun DesktopVaultStatusCard(
+    /** Shown only when the desktop it picks is this device (a device's page, devices flow §2.3). */
+    onlyFor: String? = null,
+    title: String = "Your desktop Vault",
+    viewModel: DesktopVaultStatusViewModel = hiltViewModel(),
+) {
     val desktop by viewModel.desktop.collectAsState()
     val shown by viewModel.shown.collectAsState()
     val d = desktop ?: return
+    if (onlyFor != null && d.npub != onlyFor) return
     // On screen: read now, then every minute.
     LaunchedEffect(d.npub) {
         viewModel.show(d.npub)
@@ -73,7 +79,7 @@ internal fun DesktopVaultStatusCard(viewModel: DesktopVaultStatusViewModel = hil
             value = System.currentTimeMillis() / 1000
         }
     }
-    DashSection(title = "Your desktop Vault", detail = age(shown, nowS)) {
+    DashSection(title = title, detail = age(shown, nowS)) {
         Column(
             verticalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},

@@ -39,9 +39,6 @@ struct MyProfileView: View {
     @State private var unsavedDraft: [String: String]?
     @State private var showingCompose = false
     @State private var showingSettings = false
-    /// Mesh settings, beside Settings on the Profile tab (moved from the
-    /// Vault tab's dashboard, Logen 2026-11-05).
-    @State private var showingMesh = false
     @State private var showingLightning = false
     @State private var showingTrustWeb = false
     @State private var showingShare = false
@@ -100,7 +97,6 @@ struct MyProfileView: View {
         }
         #if os(iOS)
         .sheet(isPresented: $showingSettings) { settingsSheet }
-        .sheet(isPresented: $showingMesh) { MeshSettingsSheet(onClose: { showingMesh = false }).environmentObject(configService) }
         .overlay(alignment: .bottomTrailing) { if canSign { postButton } }
         .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
             guard (note.object as? Int) == 2, canSign else { return }
@@ -121,12 +117,12 @@ struct MyProfileView: View {
         // cards are on the wallet. On appear too: the Profile tab may only now be
         // showing.
         .onChange(of: tutorialCenter.active) { _, active in
-            if (active == .walletConnect || active == .builtInWallet) && isOwner { showingLightning = true }
+            if active == .walletConnect && isOwner { showingLightning = true }
             // A replay of Vault in Your Pocket: its cards are on the Vault tab.
             if active == .pocketRelay { showingLightning = false }
         }
         .onAppear {
-            if (tutorialCenter.active == .walletConnect || tutorialCenter.active == .builtInWallet) && isOwner { showingLightning = true }
+            if tutorialCenter.active == .walletConnect && isOwner { showingLightning = true }
             takeWalletRequest()
         }
         .onChange(of: requests.openWallet) { _, _ in takeWalletRequest() }
@@ -208,7 +204,6 @@ struct MyProfileView: View {
         MyProfileToolbar(
             isOwner: isOwner,
             onWallet: { showingLightning = true },
-            onMesh: { showingMesh = true },
             onSettings: {
                 #if os(iOS)
                 if horizontalSizeClass == .regular {
@@ -290,7 +285,6 @@ struct MyProfileView: View {
 private struct MyProfileToolbar: ViewModifier {
     let isOwner: Bool
     let onWallet: () -> Void
-    let onMesh: () -> Void
     let onSettings: () -> Void
     let onRefresh: () -> Void
 
@@ -309,17 +303,8 @@ private struct MyProfileToolbar: ViewModifier {
                 }
             }
             .hidingSharedToolbarBackground()
-            // Mesh: your devices and the mesh, beside Settings.
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if isOwner {
-                    Button(action: onMesh) {
-                        ProfileBarIcon(systemName: "point.3.filled.connected.trianglepath.dotted", color: .secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Mesh")
-                }
-            }
-            .hidingSharedToolbarBackground()
+            // Your devices is in Settings and the dock's hold menu (the Mesh
+            // button here went with the Mesh page).
             // Messages moved to the Vault tab's right pill.
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button(action: onSettings) {

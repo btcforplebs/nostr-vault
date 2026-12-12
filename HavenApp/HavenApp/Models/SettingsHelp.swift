@@ -20,8 +20,6 @@ enum SettingsHelp: String, CaseIterable {
     case walletDefaultZap = "wallet.defaultZap"
     case walletZapButtons = "wallet.zapButtons"
     case walletBitcoin = "wallet.bitcoin"
-    case walletBuiltIn = "wallet.builtIn"
-    case walletMints = "wallet.mints"
 
     // Feed & Display
     case feedReposts = "feed.reposts"
@@ -85,8 +83,6 @@ enum SettingsHelp: String, CaseIterable {
         case .walletDefaultZap: return "Default amount"
         case .walletZapButtons: return "Zap buttons on posts"
         case .walletBitcoin: return "Bitcoin Address"
-        case .walletBuiltIn: return "Built-in Wallet"
-        case .walletMints: return "Mints"
         case .feedReposts: return "Reposts"
         case .feedReplies: return "Replies"
         case .feedAutoLoad: return "Auto-Load"
@@ -139,8 +135,6 @@ enum SettingsHelp: String, CaseIterable {
         case .walletDefaultZap: return "Sets the sats amount used when you zap with one tap."
         case .walletZapButtons: return "Shows a zap button under posts, live streams and articles. Turns on by itself when you connect your first wallet."
         case .walletBitcoin: return "Generates a Bitcoin address from your Nostr key."
-        case .walletBuiltIn: return "Keeps small amounts in the app, held by mints you pick."
-        case .walletMints: return "A mint holds the sats in your built-in wallet. Spread them across more than one you trust."
         case .feedReposts: return "Show reposts in your feed."
         case .feedReplies: return "Show replies in your feed."
         case .feedAutoLoad: return "Adds new posts to your feed as they arrive, instead of waiting for you to tap."

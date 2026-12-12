@@ -17,7 +17,7 @@ export function deskModeFor(width) {
 /** Screens with a list that a note, conversation or person opens over. WoT, the Dashboard (relay) and Settings (with
  *  Accounts and Wallet) are pages of their own. */
 export const SPLIT = new Set(["feed", "profile", "vault", "messages", "notifications", "bookmarks", "emoji"])
-export const FULL = new Set(["wot", "relay", "settings", "accounts", "wallet", "apps", "song", "show", "episode"])
+export const FULL = new Set(["wot", "relay", "devices", "settings", "accounts", "wallet", "apps", "song", "show", "episode"])
 
 import { isPeerId } from "../net/dm-room.js"
 
@@ -83,7 +83,7 @@ export function sideOf(route, otherProfile = false) {
   if (route === "messages" || route === "dm" || route === "group") return "messages"
   if (route === "settings" || route === "accounts" || route === "wallet") return "settings"
   if (route === "notifications") return "notifications" // its own rail row (parity #31)
-  if (route === "relay" || route === "bookmarks" || route === "emoji" || route === "apps") return "vault"
+  if (route === "relay" || route === "devices" || route === "bookmarks" || route === "emoji" || route === "apps") return "vault"
   if (route === "compose" || route === "thread") return null
   return route
 }

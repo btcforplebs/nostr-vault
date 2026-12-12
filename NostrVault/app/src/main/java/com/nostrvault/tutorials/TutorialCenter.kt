@@ -130,7 +130,8 @@ object TutorialCenter {
      *  linked. */
     fun nextAfter(id: TutorialID): TutorialID? {
         val next = id.next ?: return null
-        return if (next == TutorialID.WALLET_CONNECT && walletLinked()) nextAfter(next) else next
+        val passOver = next == TutorialID.WALLET_CONNECT && walletLinked()
+        return if (passOver) nextAfter(next) else next
     }
 
     /** Closes the active tutorial as done and starts the one after it. */

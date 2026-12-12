@@ -5,9 +5,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * "Has a wallet" is WalletStatus's answer (NWC or Cashu, D-W1/D-W2), not a
- * retyped `nwcURI` non-empty check: that check hid zaps from Cashu-only
- * accounts and showed bolts that then failed. Only the files that own or use
+ * "Has a wallet" is WalletStatus's answer (D-W1/D-W2), not a retyped
+ * `nwcURI` non-empty check, so every gate reads the same state. Only the files that own or use
  * the NWC link itself may read it that way.
  */
 class WalletGateGuardTest {
@@ -16,8 +15,7 @@ class WalletGateGuardTest {
         "data/local/",
         "service/WalletStatus.kt",
         "service/NWCService.kt",
-        "service/ZapSendService.kt", // zapPayerFor: the no-status fallback for tests
-        "service/cashu/",
+        "service/ZapSendService.kt", // hasZapWallet: the no-status fallback for tests
         "ui/screens/WalletScreen.kt",
         "ui/screens/wallet/",
         "ui/screens/setupwizard/",
@@ -38,6 +36,6 @@ class WalletGateGuardTest {
                     .map { (i, _) -> "${f.path}:${i + 1}" }
             }
             .toList()
-        assertTrue("Read WalletStatus (hasWallet / hasNWC / payer / canZap) instead of checking nwcURI:\n" + hits.joinToString("\n"), hits.isEmpty())
+        assertTrue("Read WalletStatus (hasWallet / hasNWC / canZap) instead of checking nwcURI:\n" + hits.joinToString("\n"), hits.isEmpty())
     }
 }

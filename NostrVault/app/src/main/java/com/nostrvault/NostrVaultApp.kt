@@ -41,7 +41,7 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var configStore: com.nostrvault.data.local.ConfigStore
 
-    /** Lazy: read only when the tutorial asks whether a wallet (NWC or Cashu) is linked. */
+    /** Lazy: read only when the tutorial asks whether an NWC wallet is linked. */
     @Inject
     lateinit var walletStatus: dagger.Lazy<com.nostrvault.service.WalletStatus>
 

@@ -130,7 +130,7 @@ export function refusalText(code, { accountName = "", role = "" } = {}) {
     const n = accountName.trim() || "that account"
     return `This is ${n}'s device. Switch to ${n} first.`
   }
-  if (code === "refuseOtherRole") return `This device is already added as your ${ROLE_WORD[role] ?? "device"}. Remove it in Mesh settings first.`
+  if (code === "refuseOtherRole") return `This device is already added as your ${ROLE_WORD[role] ?? "device"}. Remove it under Your devices first.`
   return TEXTS[code]
 }
 

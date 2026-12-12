@@ -39,7 +39,7 @@ extension NostrService {
             RelayListsSettled.done(ownPending: ownPending, missing: missing.count, asked: asked.count, engineFiled: filed)
         }
         guard !asked.isEmpty else { done?(settled(false)); return }
-        guard EngineLoads.running else {
+        guard !EngineFallback.active else {
             asked.forEach { fetchRelayList(for: $0) }
             done?(false)
             return

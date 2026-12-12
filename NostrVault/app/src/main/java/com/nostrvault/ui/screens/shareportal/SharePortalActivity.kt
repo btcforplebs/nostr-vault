@@ -33,6 +33,16 @@ class SharePortalActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A wallet link from Minibits' share icon goes straight to the Wallet
+        // screen, which tests it (and asks first when a wallet is linked),
+        // instead of the share portal. Nothing is saved here.
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_SEND) {
+            val text = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
+            if (com.nostrvault.service.SharedWalletLink.offer(text)) {
+                openApp(WALLET_LINK)
+                return
+            }
+        }
         val queue = ShareQueue.forApp(this)
         val model = SharePortalSheetModel(draftId)
         val shared = intent
@@ -48,7 +58,7 @@ class SharePortalActivity : ComponentActivity() {
                             model.sent(ok)
                         }
                     },
-                    onOpenNow = { openApp() },
+                    onOpenNow = { openApp(SHARE_PORTAL_LINK) },
                     onClose = { finish() },
                 )
             }
@@ -72,8 +82,8 @@ class SharePortalActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun openApp() {
-        val open = Intent(Intent.ACTION_VIEW, Uri.parse(SHARE_PORTAL_LINK)).apply {
+    private fun openApp(link: String) {
+        val open = Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
             setPackage(packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -83,5 +93,6 @@ class SharePortalActivity : ComponentActivity() {
 
     companion object {
         const val SHARE_PORTAL_LINK = "nostrvault://shareportal"
+        const val WALLET_LINK = "nostrvault://wallet"
     }
 }

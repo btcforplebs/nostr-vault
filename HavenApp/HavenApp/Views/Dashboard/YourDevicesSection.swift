@@ -1,101 +1,38 @@
 import SwiftUI
 
-/// Vault Dashboard › Your devices: your linked devices, a green dot for one
-/// this device is connected to now, and Add a device (the two-scan pairing).
-/// The Mac's row opens its sync page, as "Second copy on your Mac" did; the
-/// other devices and the Mesh settings row open the Mesh settings screen
-/// (Logen 2026-11-06; Android YourDevicesCard).
+/// Vault Dashboard › Your devices: one row that opens the Your devices page
+/// (DevicesPage), with how many are linked and connected. The rows and the
+/// Mesh link left the dashboard; the Devices tile waits on the dashboard
+/// redesign (NV_V35_DEVICES_DASHBOARD_FLOW §2.1, build step 4).
+/// Android: YourDevicesCard.
 struct YourDevicesSection: View {
     @EnvironmentObject var configService: ConfigService
-    @State private var showPairing = false
     #if os(iOS)
     @ObservedObject private var mesh = FipsMeshService.shared
     #else
     @ObservedObject private var mesh = MacFipsMeshService.shared
     #endif
-    /// The Mac row's second line, from the dashboard (its last sync).
+    /// The dashboard's Mac line; kept for the Devices tile (step 4).
     let macDetail: String
 
     private var devices: [MeshDevice] {
         #if os(iOS)
         FipsMeshDevices.current(configService.config)
         #else
-        configService.config.meshDevices
+        configService.config.meshDevices.filter { $0.npub != mesh.ownNpub }
         #endif
     }
 
     var body: some View {
+        let devices = devices
+        let connected = devices.filter { DeviceLive.connected($0.npub) == true }.count
         DashboardSection(title: "Your devices") {
-            ForEach(devices) { device in
-                // A phone's Mac row opens its Desktop Vault's page. On a Mac that
-                // page is this vault's own address, so another Mac is just a device.
-                if device.role == .mac && opensDesktopSync {
-                    let vault = configService.config.desktopVaultsInEffect.first { $0.meshNpub == device.npub }
-                    DashboardRowLink(icon: device.role.icon, title: device.displayName, detail: macDetail, state: dotState(device)) {
-                        MacSyncSettingsPage(vaultID: vault?.id).settingsPage(vault?.displayName ?? "Desktop Vaults")
-                    }
-                } else {
-                    DashboardRowLink(icon: device.role.icon, title: device.displayName, detail: line(device), state: dotState(device)) {
-                        meshSettings
-                    }
-                }
-                DashboardDivider()
+            DashboardRowLink(icon: "laptopcomputer.and.iphone", title: "Your devices",
+                             detail: devices.isEmpty ? "Add your computer or your other phones. Two scans."
+                                 : "\(devices.count) linked · \(connected) connected",
+                             state: connected > 0 ? .done : .info) {
+                DevicesPage().settingsPage("Your devices")
             }
-            SettingLink(icon: "point.3.filled.connected.trianglepath.dotted", title: "Mesh settings", value: nil) {
-                meshSettings
-            }
-            DashboardDivider()
-            DashboardRow(
-                icon: "plus",
-                title: "Add a device",
-                detail: devices.isEmpty ? "Link your other phones, Mac or mobile vault. Two scans." : "Two scans: one shows a code, the other scans it.",
-                state: .info
-            ) {
-                RowButton(title: "Add", isLoading: false) { showPairing = true }
-            }
-        }
-        .sheet(isPresented: $showPairing) {
-            PairDeviceView()
-                .environmentObject(configService)
-        }
-    }
-
-    private var opensDesktopSync: Bool {
-        #if os(iOS)
-        true
-        #else
-        false
-        #endif
-    }
-
-    /// The existing Mesh settings screen, as Settings › Mesh opens it.
-    @ViewBuilder private var meshSettings: some View {
-        #if os(iOS)
-        FipsMeshSettingsView().settingsPage("Mesh")
-        #else
-        MacFipsMeshSettingsView().settingsPage("Mesh")
-        #endif
-    }
-
-    /// Connected now (the running engine's peers and sessions); nil while
-    /// the engine is off, when the dot only says the device is linked.
-    private func connected(_ device: MeshDevice) -> Bool? {
-        #if os(iOS)
-        return mesh.reach(device.npub)?.reached
-        #else
-        return mesh.running ? mesh.reachedNpubs.contains(device.npub) : nil
-        #endif
-    }
-
-    private func dotState(_ device: MeshDevice) -> RowState {
-        connected(device) == true ? .done : .info
-    }
-
-    private func line(_ device: MeshDevice) -> String {
-        switch connected(device) {
-        case true?: return MyDevicesStatus.line(.init(state: .connected, lastSeen: nil))
-        case false?: return "\(device.role.label) · not in reach now"
-        case nil: return device.role.label
         }
     }
 }

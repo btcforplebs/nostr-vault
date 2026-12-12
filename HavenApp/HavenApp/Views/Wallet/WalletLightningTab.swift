@@ -5,10 +5,8 @@ struct WalletLightningTab: View {
     @EnvironmentObject var nostrService: NostrService
     @EnvironmentObject var configService: ConfigService
 
-    // Balance
-    @State var balanceSats: Int? = nil
-    @State var isLoadingBalance = false
-    @State var balanceError: String? = nil
+    // Balance, shared with the Wallet card (keeps the last one on a failed read)
+    @ObservedObject var balanceStore = NWCBalanceStore.shared
 
     // Send
     @State var invoiceToPay: String = ""
@@ -91,10 +89,19 @@ struct WalletLightningTab: View {
             .padding(.top, 12)
         }
         .onAppear {
+            // One after the other: the first wakes a sleeping Minibits, and
+            // its listener then answers the second in the same window.
             if hasNWC {
-                fetchBalance()
-                loadHistory(reset: true)
+                Task {
+                    await balanceStore.refresh()
+                    loadHistory(reset: true)
+                }
             }
+        }
+        .refreshable {
+            guard hasNWC else { return }
+            await balanceStore.refresh()
+            loadHistory(reset: true)
         }
         .task(id: invoiceToPay) { await resolveLNURLIfNeeded() }
         .navigationDestination(for: FeedNote.self) { note in
@@ -114,7 +121,7 @@ struct WalletLightningTab: View {
                     .font(.appSystem(size: 12, weight: .bold))
                     .foregroundColor(.secondary)
                 Spacer()
-                if isLoadingBalance {
+                if balanceStore.loading {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -130,28 +137,7 @@ struct WalletLightningTab: View {
                 }
             }
 
-            if let error = balanceError {
-                Text(error)
-                    .font(.appCaption)
-                    .foregroundColor(.red)
-            } else if let balance = balanceSats {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(formatSats(balance))
-                        .font(.appSystem(size: 28, weight: .bold, design: .rounded))
-                        .foregroundColor(.primary)
-                    Text("sats")
-                        .font(.appSystem(size: 14, weight: .medium))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                }
-            } else if !isLoadingBalance {
-                HStack {
-                    Text("--")
-                        .font(.appSystem(size: 28, weight: .bold, design: .rounded))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                }
-            }
+            NWCBalanceView(uri: configService.config.nwcURI)
         }
         .padding(16)
         .background(Color.platformControlBackground.opacity(0.6))

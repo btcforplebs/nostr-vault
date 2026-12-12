@@ -2,14 +2,16 @@ import Foundation
 import Combine
 
 extension NWCService {
-    static func payInvoice(bolt11: String) async throws -> String {
+    /// `metadata` rides along unchanged: a zap sends its 9734 so the wallet
+    /// can show the note (MinibitsRules.payMetadata).
+    static func payInvoice(bolt11: String, metadata: [String: String]? = nil) async throws -> String {
         let nwcURI = ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         
         let connData = try parseURI(nwcURI)
         
         // 1. Prepare NWC Request payload
-        let request = NWCRequest(method: "pay_invoice", params: NWCRequest.NWCParams(invoice: bolt11))
+        let request = NWCRequest(method: "pay_invoice", params: NWCRequest.NWCParams(invoice: bolt11, metadata: metadata))
         let requestData = try JSONEncoder().encode(request)
         guard let requestString = String(data: requestData, encoding: .utf8) else {
             throw NWCError.encryptionError

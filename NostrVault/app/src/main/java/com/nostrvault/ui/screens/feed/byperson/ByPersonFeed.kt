@@ -56,7 +56,7 @@ import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
 
 /**
- * The By person feed: one row per person you follow with new notes (avatar,
+ * The By person feed: one row per person you follow who posted this week (avatar,
  * name, new count, a line of their latest), newest activity first. Tap a
  * row for just their notes (threaded when Following is, ByPersonThreads);
  * Back returns to the list. iOS `ByPersonView`.
@@ -140,7 +140,8 @@ private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: ()
             .heightIn(min = 64.dp)
             .clickable(onClickLabel = "Show their notes", onClick = onClick)
             .clearAndSetSemantics {
-                contentDescription = "$name, ${row.newCount} new. ${ByPersonRules.preview(row.latest.content)}"
+                contentDescription = (if (row.newCount > 0) "$name, ${row.newCount} new. " else "$name. ") +
+                    ByPersonRules.preview(row.latest.content)
                 role = Role.Button
             }
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -150,7 +151,9 @@ private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: ()
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    name, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    // Read people stay listed, just not bold (Apple ByPersonView).
+                    name, color = PrimaryText, fontSize = 16.sp,
+                    fontWeight = if (row.newCount > 0) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 // The newest note's time, as Apple and web show it (UX pass 2026-12-09).
@@ -164,15 +167,17 @@ private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: ()
                 color = SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .heightIn(min = 24.dp)
-                .background(colors.primary, RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-        ) {
-            Text(ByPersonRules.countLabel(row.newCount), color = OnAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (row.newCount > 0) {
+            Spacer(Modifier.width(10.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .heightIn(min = 24.dp)
+                    .background(colors.primary, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(ByPersonRules.countLabel(row.newCount), color = OnAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

@@ -1,3 +1,29 @@
+import Foundation
+
+/// Size and scroll rules for the DM and group message box. Plain numbers, so
+/// MediaLogicTests can check them on the Mac (the view itself is iOS only).
+enum ChatBoxSizing {
+    /// One line at least, `maxLines` at most.
+    static func height(fitted: CGFloat, lineHeight: CGFloat, maxLines: Int) -> CGFloat {
+        min(max(fitted, lineHeight), lineHeight * CGFloat(max(maxLines, 1)))
+    }
+
+    /// The scroll position that keeps the caret (`caretMinY...caretMaxY`, in
+    /// content coordinates) inside a box `visibleHeight` tall. Moves only as
+    /// far as needed, and is 0 while the whole text fits.
+    static func offsetY(current: CGFloat, caretMinY: CGFloat, caretMaxY: CGFloat,
+                        visibleHeight: CGFloat, contentHeight: CGFloat) -> CGFloat {
+        guard visibleHeight > 0 else { return 0 }
+        // The caret can sit on a new empty last line before contentSize
+        // catches up, so it counts as content too.
+        let maxOffset = max(0, max(contentHeight, caretMaxY) - visibleHeight)
+        var y = current
+        if caretMaxY > y + visibleHeight { y = caretMaxY - visibleHeight }
+        if caretMinY < y { y = caretMinY }
+        return min(max(y, 0), maxOffset)
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -13,7 +39,10 @@ import UIKit
 /// + menu's Paste Photo does. iPad ⌘V still goes through PastesClipboardImage.
 ///
 /// Grows from one line to `maxLines`, then scrolls, like
-/// `TextField(axis: .vertical).lineLimit(1...5)` did.
+/// `TextField(axis: .vertical).lineLimit(1...5)` did. Scrolling stays on the
+/// whole time (switching it on late, in an async hop, left a long message
+/// unscrollable with the caret below the box), the box is re-measured on
+/// every edit, and the caret is kept in view as you type or move it.
 struct ChatPasteTextView: UIViewRepresentable {
     @Binding var text: String
     var placeholder: String
@@ -33,6 +62,15 @@ struct ChatPasteTextView: UIViewRepresentable {
             (textView as? PasteMediaTextView)?.refreshPlaceholder()
             let now = textView.text ?? ""
             if parent.text != now { parent.text = now }
+            // Ask SwiftUI for a new height now; the caret is put back in view
+            // once the new height is laid out (PasteMediaTextView.layoutSubviews).
+            textView.invalidateIntrinsicContentSize()
+            (textView as? PasteMediaTextView)?.keepCaretVisible()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !applying else { return }
+            (textView as? PasteMediaTextView)?.keepCaretVisible()
         }
     }
 
@@ -46,7 +84,8 @@ struct ChatPasteTextView: UIViewRepresentable {
     func makeUIView(context: Context) -> PasteMediaTextView {
         let view = PasteMediaTextView()
         view.delegate = context.coordinator
-        view.isScrollEnabled = false
+        view.isScrollEnabled = true
+        view.alwaysBounceVertical = false
         view.backgroundColor = .clear
         view.font = font
         // The SwiftUI padding around the box sets the spacing, as for the
@@ -80,6 +119,7 @@ struct ChatPasteTextView: UIViewRepresentable {
             coordinator.applying = false
             view.refreshPlaceholder()
             view.invalidateIntrinsicContentSize()
+            view.keepCaretVisible()
         }
     }
 
@@ -87,17 +127,8 @@ struct ChatPasteTextView: UIViewRepresentable {
         let width = proposal.width ?? 280
         let line = (uiView.font ?? font).lineHeight
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let height = ChatPasteTextView.boxHeight(fitted: fitted, lineHeight: line, maxLines: maxLines)
-        let scrolls = fitted > height + 0.5
-        if uiView.isScrollEnabled != scrolls {
-            DispatchQueue.main.async { uiView.isScrollEnabled = scrolls }
-        }
+        let height = ChatBoxSizing.height(fitted: fitted, lineHeight: line, maxLines: maxLines)
         return CGSize(width: width, height: height)
-    }
-
-    /// One line at least, `maxLines` at most.
-    static func boxHeight(fitted: CGFloat, lineHeight: CGFloat, maxLines: Int) -> CGFloat {
-        min(max(fitted, lineHeight), lineHeight * CGFloat(maxLines))
     }
 }
 
@@ -126,6 +157,39 @@ final class PasteMediaTextView: UITextView {
 
     func refreshPlaceholder() {
         placeholderLabel.isHidden = !(text ?? "").isEmpty
+    }
+
+    /// Scrolls just enough to show the caret; back to the top while the
+    /// whole text fits, so a growing box never shows a half-scrolled line.
+    func keepCaretVisible() {
+        layoutIfNeeded()
+        let visible = bounds.height
+        guard visible > 0 else { return }
+        var caretMinY: CGFloat = 0
+        var caretMaxY: CGFloat = 0
+        if isFirstResponder, let range = selectedTextRange {
+            let caret = caretRect(for: range.end)
+            if !caret.isNull, !caret.isInfinite {
+                caretMinY = caret.minY
+                caretMaxY = caret.maxY
+            }
+        }
+        let y = ChatBoxSizing.offsetY(current: contentOffset.y, caretMinY: caretMinY, caretMaxY: caretMaxY,
+                                      visibleHeight: visible, contentHeight: contentSize.height)
+        if abs(y - contentOffset.y) > 0.5 {
+            setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false)
+        }
+    }
+
+    private var lastLaidOutHeight: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The box just grew or shrank to SwiftUI's new height.
+        if abs(bounds.height - lastLaidOutHeight) > 0.5 {
+            lastLaidOutHeight = bounds.height
+            keepCaretVisible()
+        }
     }
 
     /// Types only: no paste prompt.

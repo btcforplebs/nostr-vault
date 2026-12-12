@@ -37,6 +37,19 @@ enum EngineLoads {
         await call { withCStrings([pubkey]) { LoadProfileC($0[0], until) } }.flatMap(LoadResult.parse)
     }
 
+    /// The next page older than `until` of `authors`' notes of `kinds` (nil:
+    /// the feed kinds), continuing scroll `scroll` (nil: one per author set
+    /// and kinds). The owner's, the vault accounts' and the owner's follows'
+    /// notes go to /feed; every other note comes back in `events`.
+    static func loadPosts(authors: [String], kinds: [Int]?, until: Int64, scroll: String? = nil) async -> LoadResult? {
+        var req: [String: Any] = ["authors": authors, "until": until]
+        if let kinds { req["kinds"] = kinds }
+        if let scroll { req["scroll"] = scroll }
+        guard let data = try? JSONSerialization.data(withJSONObject: req),
+              let arg = String(data: data, encoding: .utf8) else { return nil }
+        return await call { withCStrings([arg]) { LoadPostsC($0[0]) } }.flatMap(LoadResult.parse)
+    }
+
     /// `id`'s replies, reactions, reposts and zaps, and the note itself when
     /// nothing here has it. `author` and `hint` may be nil.
     static func loadThread(id: String, author: String?, hint: String?) async -> LoadResult? {
@@ -80,8 +93,12 @@ struct LoadResult {
     let relays: Int
     /// Authors no usable relay could be asked for.
     let unreached: [String]
-    /// loadThread only: every event found, id- and signature-checked.
+    /// Found but not written to /feed (loadThread: everything found), id- and
+    /// signature-checked.
     let events: [[String: Any]]
+    /// The oldest created_at among the notes this call brought (0: none):
+    /// where the page reached, so the next page asks from there.
+    let oldest: Int64
 
     /// nil for an error answer (engine not running, bad input).
     static func parse(_ text: String) -> LoadResult? {
@@ -95,7 +112,8 @@ struct LoadResult {
             done: o["done"] as? Bool ?? false,
             relays: o["relays"] as? Int ?? 0,
             unreached: o["unreached"] as? [String] ?? [],
-            events: o["events"] as? [[String: Any]] ?? []
+            events: o["events"] as? [[String: Any]] ?? [],
+            oldest: (o["oldest"] as? NSNumber)?.int64Value ?? 0
         )
     }
 }

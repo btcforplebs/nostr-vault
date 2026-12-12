@@ -63,6 +63,11 @@ struct CondensedNoteLine: View, Equatable {
 
     var onProfile: ((String) -> Void)? = nil
     var onTap: (() -> Void)? = nil
+    /// Tints the line on the tap's own frame and runs `onTap` on the next,
+    /// for taps that build something slow (a thread card opening the line
+    /// in place), so the line answers the finger before the build.
+    var pressesFirst = false
+    @State private var pressed = false
 
     /// Everything the line draws. The closures are left out: callers build
     /// them from the note and the screen's own state, so an equal line's old
@@ -75,7 +80,7 @@ struct CondensedNoteLine: View, Equatable {
             && lhs.postedAt == rhs.postedAt && lhs.mediaURLs == rhs.mediaURLs
             && lhs.engagement == rhs.engagement && lhs.showsMediaThumbnail == rhs.showsMediaThumbnail
             && lhs.showsTranslate == rhs.showsTranslate && lhs.quotes == rhs.quotes
-            && (lhs.onTap == nil) == (rhs.onTap == nil)
+            && (lhs.onTap == nil) == (rhs.onTap == nil) && lhs.pressesFirst == rhs.pressesFirst
     }
 
     @EnvironmentObject private var configService: ConfigService
@@ -200,7 +205,7 @@ struct CondensedNoteLine: View, Equatable {
         }
         .padding(.leading, indentWidth)
         .contentShape(Rectangle())
-        .onTapGesture { onTap?() }
+        .onTapGesture { tap() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityAddTraits(onTap == nil ? [] : .isButton)
@@ -429,9 +434,21 @@ struct CondensedNoteLine: View, Equatable {
     private var rowBackground: some View {
         // Inside a thread card the rows share one surface; only the focused
         // line is tinted, so the conversation reads as a block instead of a
-        // stack of boxes.
+        // stack of boxes. A pressed line takes a lighter tint for a moment.
         RoundedRectangle(cornerRadius: 8)
-            .fill(isFocused ? Color.havenPurple.opacity(isOLED ? 0.10 : 0.12) : Color.clear)
+            .fill(isFocused ? Color.havenPurple.opacity(isOLED ? 0.10 : 0.12)
+                  : pressed ? Color.havenPurple.opacity(isOLED ? 0.06 : 0.08) : Color.clear)
+    }
+
+    private func tap() {
+        guard let onTap else { return }
+        guard pressesFirst else { onTap(); return }
+        pressed = true
+        NextFrame.run {
+            onTap()
+            // Opened in place, this line is gone; pushed, it clears behind the page.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { pressed = false }
+        }
     }
 
     @ViewBuilder

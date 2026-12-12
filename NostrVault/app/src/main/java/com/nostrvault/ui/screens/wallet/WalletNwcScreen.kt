@@ -2,6 +2,7 @@ package com.nostrvault.ui.screens.wallet
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -19,6 +20,7 @@ import com.nostrvault.ui.theme.PrimaryText
  * wallet to my Nostr account". Leaves by itself once the link is gone.
  * Apple twin: `WalletSettingsView` (connection + backup) under the sheet.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletNwcScreen(
     onBack: () -> Unit,
@@ -29,8 +31,13 @@ fun WalletNwcScreen(
     val linked = !config.nwcURI.isNullOrBlank()
     LaunchedEffect(linked) { if (!linked) onBack() }
 
+    val refreshing by viewModel.refreshing.collectAsState()
     WalletScaffold("Your NWC wallet", onBack, viewModel) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = viewModel::pullToRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
             WalletLightningTab(viewModel, onNoteClick) {
                 Spacer(Modifier.height(28.dp))
                 ConnectionSection(viewModel)

@@ -51,10 +51,6 @@ struct DMThreadView: View {
 
     private var draftAccount: String { openedAsAccount ?? configService.activeAccountHexPubkey }
 
-    private var canSend: Bool {
-        !isBlocked && !isSending && (!tray.isEmpty || !messageInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-
     /// Someone you blocked: the inbox hides the chat, so it shows no history
     /// and takes no message; a send used to go out and the chat vanished (B3).
     private var isBlocked: Bool {
@@ -279,41 +275,22 @@ struct DMThreadView: View {
                         DMAttachmentRow(items: tray.items, isSending: isSending) { tray.remove($0) }
                     }
 
-                    // Message input
-                    HStack(alignment: .bottom, spacing: 10) {
-                        // One + for photos and videos (up to 10, in pick order, DMMultiAttach;
-                        // NIP-04 takes one), items from your vault, and Paste Photo.
-                        ChatAttachMenu(room: tray.room(nip04: useNIP04), disabled: isSending,
-                                       onPicked: { pickedPhotoItems = $0 },
-                                       onVault: attachFromVault,
-                                       onPaste: pasteClipboardImage)
-
-                        messageField
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Color.platformSecondaryGroupedBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 22))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 22)
-                                    .stroke(Color.borderStrong, lineWidth: 1)
-                            )
-
-                        Button(action: sendMessage) {
-                            if isSending {
-                                ProgressView()
-                                    .frame(width: 34, height: 34)
-                            } else {
-                                DMSendButtonLabel(label: DMMultiAttach.label(items: tray.items.count, failed: tray.failedCount),
-                                                  enabled: canSend)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canSend)
-                        .accessibilityLabel("Send")
-                    }
-                    // @ suggests the people in this chat; a DM mention adds no p tag.
-                    .chatMentionSuggestions(text: $messageInput, tokens: $mentions, members: DMRoom.members(counterpartyPubkey),
-                                            me: dmService.loadedAccountPubkey)
+                    // Message input: its own view, so typing re-renders only the
+                    // row and not every bubble above (perf audit 2026-12-12 item 9).
+                    DMComposerBar(text: $messageInput, mentions: $mentions,
+                                  mayEverSend: !isBlocked && !isSending,
+                                  isSending: isSending,
+                                  trayItems: tray.items.count, failedItems: tray.failedCount,
+                                  attachRoom: tray.room(nip04: useNIP04),
+                                  members: DMRoom.members(counterpartyPubkey),
+                                  me: dmService.loadedAccountPubkey,
+                                  onPicked: { pickedPhotoItems = $0 },
+                                  onVault: attachFromVault,
+                                  onPaste: pasteClipboardImage,
+                                  onSend: sendMessage,
+                                  onTextChange: { text in
+                                      DMDrafts.shared.set(text, account: draftAccount, counterparty: counterpartyPubkey)
+                                  })
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                     .padding(.top, 4)
@@ -430,9 +407,6 @@ struct DMThreadView: View {
             .onReceive(dmService.$conversations) { all in
                 conversation = DMThreadView.resolve(all, counterpartyPubkey)
             }
-            .onChange(of: messageInput) { _, text in
-                DMDrafts.shared.set(text, account: draftAccount, counterparty: counterpartyPubkey)
-            }
             .onDisappear {
                 presence.isOnScreen = false
                 // The words stay as a draft; a picked video's temp file goes (B9).
@@ -541,22 +515,6 @@ struct DMThreadView: View {
             do { try await dmService.removeReaction(reaction.id, in: counterpartyPubkey) }
             catch { sendError = error.localizedDescription }
         }
-    }
-
-    /// iOS: the box whose keyboard Paste also takes a copied photo.
-    @ViewBuilder private var messageField: some View {
-        #if os(iOS)
-        ChatPasteTextView(text: $messageInput, placeholder: "Message...", onPasteMedia: pasteClipboardImage)
-        #else
-        TextField("Message...", text: $messageInput, axis: .vertical)
-            .textFieldStyle(.plain)
-            .lineLimit(1...5)
-            .font(.appSystem(size: 15))
-            // Return sends, the way every desktop chat client does. Nothing is
-            // lost by taking the key: a vertical-axis TextField on macOS ignores
-            // plain Return anyway; Option + Return still inserts a newline.
-            .onSubmit { sendMessage() }
-        #endif
     }
 
     private func sendMessage() {

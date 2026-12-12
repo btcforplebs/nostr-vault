@@ -158,9 +158,14 @@ class TutorialProgressTest {
     /** Every tutorial has cards on Android now (iOS: the iPhone/iPad build). */
     @Test fun everyTutorialIsAvailable() {
         TutorialID.entries.forEach { assertTrue(it.name, it.isAvailable) }
-        listOf(TutorialID.FEEDS, TutorialID.WALLET_CONNECT, TutorialID.POCKET_RELAY).forEach {
+        listOf(TutorialID.FEEDS, TutorialID.POCKET_RELAY).forEach {
             assertEquals(it.name, 3, it.steps.size)
         }
+        // Minibits' setup, card by card, ending on Paste link from Minibits (no test zap).
+        assertEquals(
+            List(4) { TutorialContent.WALLET_EMPTY } + TutorialContent.WALLET_CONNECT_BUTTON,
+            TutorialID.WALLET_CONNECT.steps.map { it.anchor },
+        )
         assertEquals(2, TutorialID.VAULT.steps.size) // the pill and the Vault button
         assertTrue(TutorialID.FILL_YOUR_VAULT.steps.isEmpty()) // its guide is FillYourFeedOverlay
     }

@@ -143,18 +143,24 @@ sealed class Screen(val route: String) {
     data object FollowingBackup : Screen("settings/following_backup")
     data object ListBackup : Screen("settings/list_backup")
     data object NotificationSettings : Screen("settings/notifications")
-    /** Settings › Desktop Vaults (P7): every desktop Vault; replaced the one-slot "Desktop vault sync" page. */
+    /**
+     * Your devices (RESEARCH NV_V35_DEVICES_DASHBOARD_FLOW §2): the one page for your devices, the link and this phone,
+     * one page per device, and More options. Replaced Your Devices, Mesh and Desktop Vaults.
+     */
+    data object Devices : Screen("settings/devices")
+    /** One device: by its device ID, or by its desktop Vault id for a computer reached only at a web address. */
+    data object Device : Screen("settings/devices/device?npub={npub}&vault={vault}") {
+        fun createRoute(npub: String) = "settings/devices/device?npub=${android.net.Uri.encode(npub)}"
+        fun forVault(id: String) = "settings/devices/device?vault=${android.net.Uri.encode(id)}"
+    }
+    data object DevicesMoreOptions : Screen("settings/devices/more")
+
+    // The old routes, kept for one release as redirects to the pages above (deep links, saved back stacks).
     data object DesktopVaults : Screen("settings/desktop_vaults")
-    data object DesktopVaultDetail : Screen("settings/desktop_vaults/vault?id={id}") {
-        fun createRoute(id: String) = "settings/desktop_vaults/vault?id=${android.net.Uri.encode(id)}"
-    }
-    /** Settings › Your Devices: your devices, the two-scan link, this phone as a vault; Mesh and by-address under Advanced. */
+    data object DesktopVaultDetail : Screen("settings/desktop_vaults/vault?id={id}")
     data object YourDevices : Screen("settings/your_devices")
-    /** Settings → Mesh → FIPS Mesh, and its device and Advanced pages. */
     data object MeshSettings : Screen("settings/mesh")
-    data object FipsMeshDevice : Screen("settings/mesh/device/{npub}") {
-        fun createRoute(npub: String) = "settings/mesh/device/$npub"
-    }
+    data object FipsMeshDevice : Screen("settings/mesh/device/{npub}")
     data object FipsMeshAdvanced : Screen("settings/mesh/advanced")
     /** Vault Dashboard › Your devices › Add a device: the two-scan link. */
     data object PairDevice : Screen("vault/pair_device")

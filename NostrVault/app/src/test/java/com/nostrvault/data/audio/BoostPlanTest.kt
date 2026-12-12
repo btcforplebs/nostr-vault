@@ -5,7 +5,6 @@ import com.nostrvault.service.NWCTimeoutException
 import com.nostrvault.service.audio.BoostSender
 import com.nostrvault.service.audio.ValueRecipients
 import com.nostrvault.service.audio.ValueStreamLedger.Recipient
-import com.nostrvault.service.cashu.CashuException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,10 +62,7 @@ class BoostPlanTest {
     /** A wallet error refused before paying is "not paid"; anything else may still settle and is never resent. */
     @Test
     fun walletErrorsSortIntoNotPaidAndMayStillSettle() {
-        assertEquals(BoostSender.Result.Failed("fee over 10%"), BoostSender.outcome(CashuException("fee_too_high", "x")))
-        assertTrue(BoostSender.outcome(CashuException("not_enough", "x")) is BoostSender.Result.Failed)
         assertTrue(BoostSender.outcome(NWCNotSentException("x")) is BoostSender.Result.Failed)
-        assertEquals(BoostSender.Result.MayStillSettle, BoostSender.outcome(CashuException("pending", "x")))
         assertEquals(BoostSender.Result.MayStillSettle, BoostSender.outcome(NWCTimeoutException()))
         assertEquals(BoostSender.Result.MayStillSettle, BoostSender.outcome(IllegalStateException("socket closed")))
     }

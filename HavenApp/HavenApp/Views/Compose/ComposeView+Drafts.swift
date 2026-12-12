@@ -106,7 +106,8 @@ extension ComposeView {
                     replyTo: effectiveReplyTo,
                     quoteTo: effectiveQuoteTo,
                     taggedPubkeys: taggedPubkeys,
-                    authorPubkey: draftAuthorHex
+                    authorPubkey: draftAuthorHex,
+                    durable: false
                 )
             }
         }

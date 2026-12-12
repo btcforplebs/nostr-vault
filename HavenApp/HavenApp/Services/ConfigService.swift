@@ -33,6 +33,8 @@ class ConfigService: ObservableObject {
     /// False after a failed load or a load from the backup, so a recovery
     /// save never deletes config.json.bak.
     private var savedHasKey = false
+    /// The launchAtLogin value last sent to SMAppService (nil: not yet this launch).
+    private var appliedLaunchAtLogin: Bool?
     /// The NIP-46 client keys the keychain holds; see HavenConfig+Secrets.
     var nip46Sync = NIP46SecretSync()
     /// Accounts whose client key the keychain holds now, left out of config.json.
@@ -309,8 +311,8 @@ class ConfigService: ObservableObject {
 
             saveRelayLists()
             
-            // Update launch at login if changed
-            updateLaunchAtLogin()
+            // A synchronous launchd call: only when the setting changed.
+            if appliedLaunchAtLogin != config.launchAtLogin { updateLaunchAtLogin() }
         } catch {
             RelayProcessManager.shared.addLog("Failed to save config: \(error.localizedDescription)", level: "ERROR")
         }
@@ -339,10 +341,7 @@ class ConfigService: ObservableObject {
         
         let encoder = JSONEncoder()
         encoder.outputFormatting = .prettyPrinted
-        if let data = try? encoder.encode(diskConfig) {
-            try? ConfigFileStore(url: configURL).write(data) // Save main config again just in case
-        }
-        
+        // config.json itself was just written by save(); no second copy here.
         RelayConfiguration.writeImportSeedRelays(config: config, under: relayDataDir)
         
         if !config.blastrRelays.isEmpty {
@@ -371,6 +370,7 @@ class ConfigService: ObservableObject {
     }
     
     private func updateLaunchAtLogin() {
+        appliedLaunchAtLogin = config.launchAtLogin
         #if canImport(ServiceManagement)
         if #available(macOS 13.0, *) {
             do {

@@ -7,7 +7,7 @@ import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.di.ApplicationScope
 import com.nostrvault.relay.HavenBridge
-import com.nostrvault.ui.screens.settings.YourDevicesRules
+import com.nostrvault.ui.screens.devices.YourDevicesRules
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

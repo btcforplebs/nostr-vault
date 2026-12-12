@@ -153,23 +153,12 @@ extension DMService {
                         return
                     }
                 }
-
-                conversations[idx].messages.append(message)
-                conversations[idx].messages.sort { $0.timestamp < $1.timestamp }
-                if unread {
-                    conversations[idx].unreadCount += 1
-                }
-            } else {
-                let conversation = DMConversation(
-                    id: counterpartyPubkey,
-                    messages: [message],
-                    unreadCount: unread ? 1 : 0
-                )
-                conversations.append(conversation)
-                adoptParkedReactions(counterpartyPubkey)
             }
-
-            sortConversations()
+            // One write to the published list per message (DMConversationInsert).
+            var list = conversations
+            let isNew = DMConversationInsert.add(message, unread: unread, to: counterpartyPubkey, in: &list)
+            conversations = list
+            if isNew { adoptParkedReactions(counterpartyPubkey) }
             dmUpdateSubject.send()
             saveConversations()
             refusedWraps.answered(event.id)

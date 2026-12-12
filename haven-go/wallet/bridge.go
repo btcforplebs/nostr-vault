@@ -117,25 +117,41 @@ func BridgeOpen(path string) []byte {
 		return cashuJSON(nil, fmt.Errorf("%w: path must be absolute", errCashuArgs))
 	}
 	path = filepath.Clean(path)
+	return bridgeOpen(path, func() Store { return FileStore{Path: path} })
+}
+
+// BridgeOpenStore is BridgeOpen for a wallet whose state the host keeps
+// itself (the browser's IndexedDB, through wasm_entry.go's havenCashuOpen).
+// id names the wallet the way a path does (one per account): the same id
+// gets the same engine. It never shares an id with a file path, since ids
+// are kept under "store:".
+func BridgeOpenStore(id string, s Store) []byte {
+	if id == "" || s == nil {
+		return cashuJSON(nil, fmt.Errorf("%w: id and store", errCashuArgs))
+	}
+	return bridgeOpen("store:"+id, func() Store { return s })
+}
+
+func bridgeOpen(key string, store func() Store) []byte {
 	b := cashuBridge
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if h, ok := b.byPath[path]; ok {
+	if h, ok := b.byPath[key]; ok {
 		b.byHandle[h].refs++
 		return cashuJSON(map[string]int{"handle": h}, nil)
 	}
-	w := b.engines[path]
+	w := b.engines[key]
 	if w == nil {
 		var err error
-		if w, err = Open(FileStore{Path: path}); err != nil {
+		if w, err = Open(store()); err != nil {
 			return cashuJSON(nil, err)
 		}
-		b.engines[path] = w
+		b.engines[key] = w
 	}
 	b.next++
 	h := b.next
-	b.byHandle[h] = &cashuOpenWallet{w: w, path: path, refs: 1}
-	b.byPath[path] = h
+	b.byHandle[h] = &cashuOpenWallet{w: w, path: key, refs: 1}
+	b.byPath[key] = h
 	return cashuJSON(map[string]int{"handle": h}, nil)
 }
 

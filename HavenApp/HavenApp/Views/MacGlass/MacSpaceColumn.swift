@@ -176,7 +176,7 @@ struct MacSpaceColumn: View {
     }
 
     private func openMesh() {
-        settingsPaneRequest = .fipsMesh
+        settingsPaneRequest = .devices
         selectedTab = .settings
     }
 

@@ -88,7 +88,11 @@ extension ProfileFeedLoader {
     /// (`ProfilePagingCursors`), not below the page's: one sparse relay's
     /// 50 posts reach back weeks, and paging from there skipped the days
     /// the other relays held.
-    func loadOlderProfileNotes() {
+    ///
+    /// Engine-down fallback only: while the engine runs it pages
+    /// (`loadOlderFromEngine`).
+    func loadOlderProfileNotes(engine: Bool = true) {
+        if engine, loadOlderFromEngine() { return }
         guard !isLoadingOlderNotes, hasMoreNotes else { return }
         flushPendingNotes()
         // A relay that never answered is asked from the newest post known
