@@ -50,6 +50,8 @@ class DraftService: ObservableObject {
     private var tombstones = DraftTombstones()
 
     private var cancellables = Set<AnyCancellable>()
+    /// One ordered writer for the drafts file, off main.
+    private let diskWriter = DraftDiskWriter()
 
     /// The fetch running now and the account it is for: a second caller
     /// waits for it instead of opening every draft again.
@@ -107,18 +109,12 @@ class DraftService: ObservableObject {
 
     /// Persists the in-memory drafts to disk. Pass `synchronous: true` to block until the
     /// write completes — used right before posting so an in-flight note survives a crash.
+    /// Encoding happens on the writer's queue too: only the copy of the
+    /// array is taken on main.
     private func saveToDisk(synchronous: Bool = false) {
         let snapshot = drafts
-        let url = Self.cacheURL
-        let write: @Sendable () -> Void = {
-            if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
-            }
-        }
-        if synchronous {
-            write()
-        } else {
-            DispatchQueue.global(qos: .utility).async(execute: write)
+        diskWriter.write(to: Self.cacheURL, durable: synchronous) {
+            try? JSONEncoder().encode(snapshot)
         }
     }
 
@@ -211,6 +207,8 @@ class DraftService: ObservableObject {
     /// (blocking until the write completes). Returns the persisted `Draft`. Use this when
     /// the draft MUST be durable before the next step — e.g. right before posting, so a
     /// crash during mining/broadcast can't lose the user's text. No relay sync.
+    /// `durable: false` (the typing autosave) returns before the disk write;
+    /// writes still land in order, so the save before a post never loses to it.
     @discardableResult
     func saveDraftLocally(
         draftId: String,
@@ -218,7 +216,8 @@ class DraftService: ObservableObject {
         replyTo: FeedNote?,
         quoteTo: FeedNote?,
         taggedPubkeys: [String],
-        authorPubkey: String? = nil
+        authorPubkey: String? = nil,
+        durable: Bool = true
     ) -> Draft {
         // Saving again under a deleted id brings that draft back on purpose.
         if tombstones.hides(id: draftId, updatedAt: Date()) {
@@ -287,7 +286,7 @@ class DraftService: ObservableObject {
         } else {
             drafts.insert(draft, at: 0)
         }
-        saveToDisk(synchronous: true)
+        saveToDisk(synchronous: durable)
 
         return draft
     }

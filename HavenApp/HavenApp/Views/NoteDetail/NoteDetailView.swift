@@ -52,6 +52,8 @@ struct NoteDetailView: View {
     /// "Outside your web" opened: replies and quotes from people outside
     /// your Web of Trust show under it (`TrustGate`).
     @State var showsOutsideReplies = false
+    /// Replies and context for the replies section (`ThreadReplyPool`).
+    @State var replyPool = ThreadReplyPool()
     @State var detailedReposts: [NostrEvent] = []
     @State var detailedZaps: [NostrEvent] = []
     
@@ -455,6 +457,8 @@ struct NoteDetailView: View {
             .environmentObject(configService)
         }
         .onAppear {
+            rebuildReplyPool()
+            watchReplyPoolNotes()
             fetchAllThreadEngagement()
             // Coming back to the page keeps what it already showed; the
             // fetch below adds to it (each list skips ids it already has).
@@ -472,6 +476,7 @@ struct NoteDetailView: View {
                 nostrService.fetchMissingProfiles(for: [note.pubkey])
             }
         }
+        .onChange(of: replyPoolInputs) { _, _ in rebuildReplyPool() }
         .onChange(of: configService.config.activeAccountNpub) { _, active in
             openedAs = PostingAccount.resolve(active: active, owner: configService.config.ownerNpub)
         }
