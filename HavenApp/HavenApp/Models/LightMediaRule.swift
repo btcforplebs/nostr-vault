@@ -11,17 +11,6 @@ enum LightMediaRule {
         lowDataMode || GuideTopicOrder.applies(phase: guidePhase, follows: follows)
     }
 
-    /// Feed video plays inline by itself only with the setting on, outside
-    /// a thumbnail, and not in light media.
-    static func autoplaysVideo(isThumbnail: Bool, autoplaySetting: Bool, light: Bool) -> Bool {
-        !isThumbnail && autoplaySetting && !light
-    }
-
-    /// A video still never downloads the whole file in light media.
-    static func avoidsFullVideoDownload(isThumbnail: Bool, light: Bool) -> Bool {
-        isThumbnail || light
-    }
-
     /// Where a feed video's still comes from.
     enum VideoStill: Equatable {
         /// A frame read from the video itself (byte ranges or the whole file).

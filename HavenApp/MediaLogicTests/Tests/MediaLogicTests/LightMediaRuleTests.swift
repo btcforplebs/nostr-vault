@@ -12,15 +12,6 @@ final class LightMediaRuleTests: XCTestCase {
         XCTAssertTrue(LightMediaRule.isOn(guidePhase: .off, follows: 300, lowDataMode: true))
     }
 
-    func testNoAutoplayInLightMedia() {
-        XCTAssertTrue(LightMediaRule.autoplaysVideo(isThumbnail: false, autoplaySetting: true, light: false))
-        XCTAssertFalse(LightMediaRule.autoplaysVideo(isThumbnail: false, autoplaySetting: true, light: true))
-        XCTAssertFalse(LightMediaRule.autoplaysVideo(isThumbnail: false, autoplaySetting: false, light: false))
-        XCTAssertFalse(LightMediaRule.autoplaysVideo(isThumbnail: true, autoplaySetting: true, light: false))
-        XCTAssertTrue(LightMediaRule.avoidsFullVideoDownload(isThumbnail: false, light: true))
-        XCTAssertFalse(LightMediaRule.avoidsFullVideoDownload(isThumbnail: false, light: false))
-    }
-
     func testStillGIFsAndSmallPhotos() {
         XCTAssertTrue(LightMediaRule.animatesGIF(isThumbnail: false, animatesThumbnail: false, light: false))
         XCTAssertFalse(LightMediaRule.animatesGIF(isThumbnail: false, animatesThumbnail: false, light: true))
@@ -41,7 +32,8 @@ final class LightMediaRuleTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("HavenApp/Views/FeedMediaView.swift")
         let src = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(src.contains("LightMediaRule.autoplaysVideo("))
+        XCTAssertTrue(src.contains("MediaPolicy.videoPlan("))
+        XCTAssertFalse(src.contains("autoplayVideos"), "nothing autoplays (Logen 84f52f3e)")
         XCTAssertTrue(src.contains("LightMediaRule.animatesGIF("))
         XCTAssertTrue(src.contains("LightMediaRule.photoMaxDimension("))
     }

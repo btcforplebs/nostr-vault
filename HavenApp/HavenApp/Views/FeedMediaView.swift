@@ -70,13 +70,14 @@ struct FeedMediaView: View {
     /// and threaded feed lines, Logen 11-01).
     var thumbnailFits: Bool = false
 
-    @ObservedObject private var configService = ConfigService.shared
     @ObservedObject private var lightMedia = LightMediaMode.shared
     @Environment(\.mediaZoomNamespace) private var zoomNamespace
     @Environment(\.meshMediaNote) private var meshNote
     @State private var mediaType: FeedMediaType?
     @State private var isDetecting: Bool = false
     @State private var videoAspectRatio: CGFloat?
+    /// The still was tapped: the clip loads and plays.
+    @State private var videoPlayRequested = false
 
     var body: some View {
         Group {
@@ -122,28 +123,35 @@ struct FeedMediaView: View {
 
     private var videoView: some View {
         Group {
-            if !LightMediaRule.autoplaysVideo(isThumbnail: isThumbnail, autoplaySetting: configService.config.autoplayVideos,
-                                              light: lightMedia.isOn) {
-                // In condensed/thumbnail contexts, never autoload the full video just
-                // to make a small still — extract the frame from the remote asset
-                // instead of downloading the whole file.
+            if isThumbnail || (!videoPlayRequested && videoPlan != .preload) {
+                // A still: thumbnails always, and a clip that waits for a tap
+                // (over 10 MB, size unknown, or Low data). It is read by byte
+                // range, or in Low data is the poster or a frame already here
+                // (MediaPolicy.videoPlan); the clip itself is read only after a tap.
                 FeedVideoThumbnailView(
                     url: url,
                     showPlayOverlay: !isThumbnail,
-                    avoidFullDownload: LightMediaRule.avoidsFullVideoDownload(isThumbnail: isThumbnail, light: lightMedia.isOn),
-                    still: LightMediaRule.videoStill(light: lightMedia.isOn, hasPoster: poster != nil),
+                    avoidFullDownload: true,
+                    still: LightMediaRule.videoStill(light: videoPlan == .stillOnly, hasPoster: poster != nil),
                     poster: poster,
                     fills: isThumbnail && !fitsThumbnail,
                     onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
                 )
                 .aspectRatio(thumbnailRatio, contentMode: isThumbnail && !fitsThumbnail ? .fill : .fit)
-                .onTapGestureIfSome(openViewer)
+                .onTapGestureIfSome(isThumbnail ? openViewer : { videoPlayRequested = true })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(isThumbnail ? "Video" : "Play video")
             } else {
-                // Its own body tap opens the viewer (onTap). A container tap here
-                // was high priority and took the taps meant for its mute and PiP
+                // Loaded ahead (up to 10 MB) or tapped: the player, paused on
+                // its first frame until a tap. Its own body tap plays it, then
+                // opens the viewer (onTap). A container tap here was high
+                // priority and took the taps meant for its mute and PiP
                 // buttons, opening the viewer instead (PiP plan lane B).
                 InlineFeedVideoPlayer(
                     url: url,
+                    poster: poster,
+                    startsPlaying: videoPlayRequested,
+                    playsOnTap: true,
                     onTap: openViewer,
                     onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
                 )
@@ -161,6 +169,13 @@ struct FeedMediaView: View {
     /// The note's imeta poster for this video, if it published one.
     private var poster: URL? {
         meshNote?.videoPosters[url.absoluteString].flatMap(URL.init(string:))
+            ?? MediaHints.shared.hint(for: url)?.image
+    }
+
+    /// Load ahead (up to 10 MB), a still until a tap, or in Low data (and
+    /// light media) the still only. Size from the note's imeta `size`.
+    private var videoPlan: MediaPolicy.VideoPlan {
+        MediaPolicy.videoPlan(bytes: MediaHints.shared.hint(for: url)?.bytes, lowData: lightMedia.isOn)
     }
 
     /// The video's own shape once a frame or the player says so; the note's
@@ -511,104 +526,6 @@ private struct FeedGIFView: View {
         if isThumbnail { return .infinity }
         guard let ratio = displayAspectRatio else { return landscapeMaxHeight }
         return ratio < 1 ? portraitMaxHeight : landscapeMaxHeight
-    }
-}
-
-// MARK: - FeedVideoThumbnailView
-
-struct FeedVideoThumbnailView: View {
-    let url: URL
-    var showPlayOverlay: Bool = false
-    /// When true, the preview frame is extracted from the remote asset via
-    /// byte-range requests instead of downloading the entire video first. Used by
-    /// condensed views so scrolling past a video never autoloads it.
-    var avoidFullDownload: Bool = false
-    /// Light media never opens the video for a frame (LightMediaRule.videoStill).
-    var still: LightMediaRule.VideoStill = .frameFromVideo
-    var poster: URL? = nil
-    /// True for a square cropped tile: the frame fills it, cropped, like the
-    /// photo tiles next to it. Otherwise the frame sits whole on black.
-    var fills: Bool = false
-    /// Reports the extracted frame's aspect ratio (width / height) once known,
-    /// so the container can size the video to its natural shape.
-    var onAspectRatio: ((CGFloat) -> Void)? = nil
-    @State private var thumbnail: PlatformImage? = nil
-    @State private var loadFailed = false
-
-    var body: some View {
-        ZStack {
-            // The frame sits whole on black, like the playing clip, unless it
-            // fills a cropped tile.
-            if thumbnail != nil && !fills { Color.black } else { Color.platformTertiaryGroupedBackground }
-
-            if let thumb = thumbnail {
-                Image(platformImage: thumb)
-                    .resizable()
-                    .aspectRatio(contentMode: fills ? .fill : .fit)
-                    .transition(.opacity.animation(Motion.media))
-            } else if loadFailed {
-                // Couldn't extract a frame without a full download — show a video
-                // glyph rather than spinning forever.
-                Image(systemName: "video.fill")
-                    .font(.appSystem(size: 22))
-                    .foregroundColor(Color.accentText.opacity(0.5))
-            } else {
-                ProgressView()
-                    .tint(Color.havenPurple.opacity(0.6))
-            }
-
-            if showPlayOverlay && thumbnail != nil {
-                Image(systemName: "play.circle.fill")
-                    .font(.appSystem(size: 44))
-                    .foregroundColor(.white.opacity(0.85))
-                    .shadow(color: .black.opacity(0.5), radius: 4)
-            }
-        }
-        .onAppear { loadThumbnail() }
-        // Light media ended (or began): fetch the still the new way.
-        .onChange(of: still) { _, _ in
-            loadFailed = false
-            if thumbnail == nil { loadThumbnail() }
-        }
-    }
-
-    private func loadThumbnail() {
-        if let cached = MediaCacheService.shared.memoryThumbnail(for: url) {
-            self.thumbnail = cached
-            reportAspect(cached)
-            return
-        }
-        let still = self.still, poster = self.poster
-        Task {
-            let thumb: PlatformImage?
-            switch still {
-            case .frameFromVideo:
-                thumb = await MediaCacheService.shared.generateThumbnail(for: url, allowFullDownload: !avoidFullDownload)
-            case .poster:
-                if let poster, let data = await MediaCacheService.shared.fetchData(url: poster) {
-                    thumb = await ImageDownsampler.downsample(data: data, maxDimension: 300)
-                } else {
-                    thumb = nil
-                }
-            case .cachedOrGlyph:
-                let url = self.url
-                thumb = await Task.detached(priority: .utility) { MediaCacheService.shared.cachedThumbnail(for: url) }.value
-            }
-            await MainActor.run {
-                if let thumb = thumb {
-                    self.thumbnail = thumb
-                    reportAspect(thumb)
-                } else {
-                    self.loadFailed = true
-                }
-            }
-        }
-    }
-
-    private func reportAspect(_ image: PlatformImage) {
-        let size = image.size
-        guard size.width > 0, size.height > 0 else { return }
-        onAspectRatio?(size.width / size.height)
     }
 }
 
