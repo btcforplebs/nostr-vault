@@ -70,13 +70,14 @@ struct FeedMediaView: View {
     /// and threaded feed lines, Logen 11-01).
     var thumbnailFits: Bool = false
 
-    @ObservedObject private var configService = ConfigService.shared
     @ObservedObject private var lightMedia = LightMediaMode.shared
     @Environment(\.mediaZoomNamespace) private var zoomNamespace
     @Environment(\.meshMediaNote) private var meshNote
     @State private var mediaType: FeedMediaType?
     @State private var isDetecting: Bool = false
     @State private var videoAspectRatio: CGFloat?
+    /// The still was tapped: the clip loads and plays.
+    @State private var videoPlayRequested = false
 
     var body: some View {
         Group {
@@ -122,28 +123,35 @@ struct FeedMediaView: View {
 
     private var videoView: some View {
         Group {
-            if !LightMediaRule.autoplaysVideo(isThumbnail: isThumbnail, autoplaySetting: configService.config.autoplayVideos,
-                                              light: lightMedia.isOn) {
-                // In condensed/thumbnail contexts, never autoload the full video just
-                // to make a small still — extract the frame from the remote asset
-                // instead of downloading the whole file.
+            if isThumbnail || (!videoPlayRequested && videoPlan != .preload) {
+                // A still: thumbnails always, and a clip that waits for a tap
+                // (over 10 MB, size unknown, or Low data). It is read by byte
+                // range, or in Low data is the poster or a frame already here
+                // (MediaPolicy.videoPlan); the clip itself is read only after a tap.
                 FeedVideoThumbnailView(
                     url: url,
                     showPlayOverlay: !isThumbnail,
-                    avoidFullDownload: LightMediaRule.avoidsFullVideoDownload(isThumbnail: isThumbnail, light: lightMedia.isOn),
-                    still: LightMediaRule.videoStill(light: lightMedia.isOn, hasPoster: poster != nil),
+                    avoidFullDownload: true,
+                    still: LightMediaRule.videoStill(light: videoPlan == .stillOnly, hasPoster: poster != nil),
                     poster: poster,
                     fills: isThumbnail && !fitsThumbnail,
                     onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
                 )
                 .aspectRatio(thumbnailRatio, contentMode: isThumbnail && !fitsThumbnail ? .fill : .fit)
-                .onTapGestureIfSome(openViewer)
+                .onTapGestureIfSome(isThumbnail ? openViewer : { videoPlayRequested = true })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(isThumbnail ? "Video" : "Play video")
             } else {
-                // Its own body tap opens the viewer (onTap). A container tap here
-                // was high priority and took the taps meant for its mute and PiP
+                // Loaded ahead (up to 10 MB) or tapped: the player, paused on
+                // its first frame until a tap. Its own body tap plays it, then
+                // opens the viewer (onTap). A container tap here was high
+                // priority and took the taps meant for its mute and PiP
                 // buttons, opening the viewer instead (PiP plan lane B).
                 InlineFeedVideoPlayer(
                     url: url,
+                    poster: poster,
+                    startsPlaying: videoPlayRequested,
+                    playsOnTap: true,
                     onTap: openViewer,
                     onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
                 )
@@ -161,6 +169,13 @@ struct FeedMediaView: View {
     /// The note's imeta poster for this video, if it published one.
     private var poster: URL? {
         meshNote?.videoPosters[url.absoluteString].flatMap(URL.init(string:))
+            ?? MediaHints.shared.hint(for: url)?.image
+    }
+
+    /// Load ahead (up to 10 MB), a still until a tap, or in Low data (and
+    /// light media) the still only. Size from the note's imeta `size`.
+    private var videoPlan: MediaPolicy.VideoPlan {
+        MediaPolicy.videoPlan(bytes: MediaHints.shared.hint(for: url)?.bytes, lowData: lightMedia.isOn)
     }
 
     /// The video's own shape once a frame or the player says so; the note's
