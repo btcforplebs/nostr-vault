@@ -9,9 +9,9 @@ import { MediaImage } from "./MediaImage.jsx"
 import { pageOf, scrollToPage } from "./pager.js"
 import { PHOTO_CAP_BYTES, useSmallSrc } from "./small-image.js"
 import { BigPhotoTile } from "./BigPhotoTile.jsx"
-import { imetaPreview } from "./grid-thumb.js"
+import { imetaPreview, photoThumb } from "./grid-thumb.js"
 import { LitePicture, LiteVideo } from "./LiteMedia.jsx"
-import { liteMedia } from "../net/lite-media.js"
+import { inGuide, liteMedia } from "../net/lite-media.js"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) import("../styles/media.css")
@@ -38,10 +38,23 @@ const MAX_H = 400
 const slot = el => ({ w: el?.parentElement?.clientWidth || el?.clientWidth || 0, h: MAX_H })
 
 function MediaItem({ item, author, tags, onOpen, fit = "contain" }) {
-  // Thumbnails only and no autoplay during the guide and on slow links (net/lite-media.js, Logen go ee12548d).
-  if (liteMedia()) return item.type === "video" ? <LiteVideo item={item} tags={tags} /> : <LitePicture item={item} tags={tags} author={author} onOpen={onOpen} />
+  // Thumbnails only and no autoplay during the guide (net/lite-media.js, Logen go ee12548d); Low data videos too.
+  const lite = liteMedia()
+  if (lite && (inGuide() || item.type === "video")) return item.type === "video" ? <LiteVideo item={item} tags={tags} /> : <LitePicture item={item} tags={tags} author={author} onOpen={onOpen} />
   if (item.type === "video") return <InlineVideo src={item.url} minimize={{ meta: { author } }} />
+  // Low data: the small copy when there is one (imeta thumb, the host's own), else the capped original as always.
+  const small = lite ? photoThumb(item.url, tags) : undefined
+  if (small) return <SmallFirst small={small} item={item} author={author} tags={tags} onOpen={onOpen} fit={fit} />
   return <MediaPicture item={item} author={author} tags={tags} onOpen={onOpen} fit={fit} />
+}
+
+/** Low data: the photo's small copy, the lightbox has the full size; a copy that fails gives way to the photo. */
+function SmallFirst({ small, item, author, tags, onOpen, fit }) {
+  const [ok, setOk] = useState(true)
+  if (!ok) return <MediaPicture item={item} author={author} tags={tags} onOpen={onOpen} fit={fit} />
+  return <button type="button" class="media-tap" aria-label="View image" onClick={onOpen}>
+    <img src={small} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onError={() => setOk(false)} width={item.width} height={item.height} />
+  </button>
 }
 
 /** A photo over PHOTO_CAP_BYTES waits for a tap (BigPhotoTile): known from the note's imeta `size` before anything is
