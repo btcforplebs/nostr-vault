@@ -1,25 +1,31 @@
 import SwiftUI
 
+/// A photo tile or chat photo, loaded through the media engine (NV 3.5, E3):
+/// the copy at its own size, the host's small copy for grid tiles, a tap box
+/// in Low data over 5 MB, a download that stops when the tile scrolls away,
+/// retries 2 s / 8 s / 30 s, then "Try again". A photo whose link fails is
+/// read from the author's vault on the mesh when the note is known.
+/// Before, a stray AsyncImage started its own download on first draw and was
+/// dropped a moment later, so the Media tab cut off and fetched most files
+/// twice (baseline 2026-12-12: 29 of 56 downloads cut off).
 struct RetryableAsyncImage: View {
-    @EnvironmentObject var configService: ConfigService
     /// The note this photo belongs to, when the caller knows it: lets a
     /// photo whose URL fails be read from the author's vault on the mesh.
     @Environment(\.meshMediaNote) private var meshNote
+    @ObservedObject private var light = LightMediaMode.shared
     let url: URL
     let contentMode: ContentMode
     var targetSize: CGSize? = nil
     /// False draws a still tile while loading. A grid of many cells skips a
     /// spinner per cell: each one is a UIKit view of its own to build and lay out.
     var showsSpinner: Bool = true
-    /// True (chat photos): a failed load tries once more by itself, then
-    /// says "Try again" and takes a tap (MediaLoadRetry).
+    /// True (chat photos): says "Try again" with a hint when it gives up.
     var retriesOnFailure: Bool = false
-    @State private var failures = 0
-    @State private var id = UUID()
-    @State private var retryCount = 0
-    @State private var cachedImage: PlatformImage?
-    @State private var isLoading = false
+    @State private var image: PlatformImage?
     @State private var phase: MeshMediaPhase = .loading
+    @State private var waitsForTap: Int64?? = nil
+    @State private var tapped = false
+    @State private var attempt = 0
 
     init(url: URL, contentMode: ContentMode, targetSize: CGSize? = nil, showsSpinner: Bool = true,
          retriesOnFailure: Bool = false) {
@@ -28,25 +34,35 @@ struct RetryableAsyncImage: View {
         self.targetSize = targetSize
         self.showsSpinner = showsSpinner
         self.retriesOnFailure = retriesOnFailure
-        // Seed from in-memory cache for instant rendering
-        _cachedImage = State(initialValue: MediaCacheService.shared.cachedImage(for: url))
-        _isLoading = State(initialValue: false)
+        let request = MediaEngine.Request(url: url, purpose: Self.purpose(targetSize: targetSize, chat: retriesOnFailure),
+                                          points: Self.points(targetSize))
+        // Seed from memory for an instant first frame.
+        _image = State(initialValue: MediaEngine.shared.memoryImage(request, lowData: LightMediaMode.shared.lowData)
+                       ?? MediaCacheService.shared.cachedImage(for: url))
     }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if let image = cachedImage {
+                if let image {
                     Image(platformImage: image)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
-                } else if isLoading || phase != .loading {
+                } else if let bytes = waitsForTap {
+                    MediaTapToLoad(bytes: bytes, compact: min(geo.size.width, geo.size.height) < 120) {
+                        tapped = true
+                        waitsForTap = nil
+                        attempt += 1
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                } else {
                     ZStack {
                         Rectangle().fill(Color.gray.opacity(0.1))
-                        if phase == .loading {
+                        if phase == .loading || phase == .meshLookup {
                             if showsSpinner { ProgressView().controlSize(.small) }
+                            if phase == .meshLookup { MeshMediaStatusView(phase: phase) }
                         } else {
                             MeshMediaStatusView(phase: phase)
                             if retriesOnFailure { MediaRetryHint() }
@@ -55,143 +71,62 @@ struct RetryableAsyncImage: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                     .contentShape(Rectangle())
                     // Ahead of the tap of whatever holds it (a chat bubble opens the viewer).
-                    .highPriorityGesture(TapGesture().onEnded { autoCache() },
-                                         including: retriesOnFailure && phase.isFailure ? .all : .subviews)
-                } else if MediaCacheService.isMeshOnly(url) {
-                    // AsyncImage would resolve the `.fips` host itself.
-                    Rectangle().fill(Color.gray.opacity(0.1))
-                        .frame(width: geo.size.width, height: geo.size.height)
-                } else {
-                    AsyncImage(url: url, transaction: Transaction(animation: .default)) { phase in
-                        switch phase {
-                        case .empty:
-                            ZStack {
-                                Rectangle().fill(Color.gray.opacity(0.1))
-                                if showsSpinner { ProgressView().controlSize(.small) }
-                            }
-                        case .success(let image):
-                            image.resizable()
-                                .aspectRatio(contentMode: contentMode)
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .clipped()
-                                .onAppear {
-                                    // checkCache() will handle caching logic
-                                }
-                        case .failure:
-                             ZStack {
-                                Rectangle().fill(Color.havenPurplePale.opacity(0.3))
-                                VStack(spacing: 6) {
-                                    Image(systemName: "photo.fill.on.rectangle.fill")
-                                        .font(.appSystem(size: 28))
-                                        .foregroundColor(.accentText.opacity(0.8))
-
-                                    VStack(spacing: 2) {
-                                        Text("Media Missing")
-                                            .font(.appSystem(size: 11, weight: .bold))
-                                        Text("Error 404")
-                                            .font(.appSystem(size: 9))
-                                            .textCase(.uppercase)
-                                    }
-                                    .foregroundColor(.accentText)
-
-                                    Button(action: {
-                                        id = UUID()
-                                        retryCount += 1
-                                        checkCache()
-                                    }) {
-                                        Text("Try Again")
-                                            .font(.appSystem(size: 10, weight: .bold))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 4)
-                                            .background(Color.havenPurple)
-                                            .foregroundColor(.onAccent)
-                                            .cornerRadius(4)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.top, 4)
-                                }
-                                .padding(8)
-                            }
-                        @unknown default:
-                            EmptyView()
-                        }
-                    }
+                    .highPriorityGesture(TapGesture().onEnded { retry() },
+                                         including: phase.isFailure ? .all : .subviews)
                 }
             }
         }
-        .id(id)
-        .onAppear {
-            checkCache()
-        }
+        // Runs while the tile is on screen; scrolling away cancels it, and with
+        // it the download unless another view still wants the file.
+        .task(id: attempt) { await load() }
     }
 
-    private func checkCache() {
-        // If we already have it from init (in-memory cache), we're done
-        if cachedImage != nil { return }
+    private func retry() {
+        phase = .loading
+        attempt += 1
+    }
 
-        // A photo read by its note's imeta hash is cached under that hash.
-        if let blobKey = meshBlobKey, let image = MediaCacheService.shared.cachedImage(for: blobKey) {
-            cachedImage = image
+    private var request: MediaEngine.Request {
+        MediaEngine.Request(url: url, purpose: Self.purpose(targetSize: targetSize, chat: retriesOnFailure),
+                            points: Self.points(targetSize), tapped: tapped)
+    }
+
+    private func load() async {
+        guard image == nil else { return }
+        // A photo read by its note's imeta hash over the mesh is cached under that hash.
+        if let blobKey = meshBlobKey, let cached = MediaCacheService.shared.cachedImage(for: blobKey) {
+            image = cached
             return
         }
-
-        // 2. Try the disk cache (general cache or Blossom). Read off the main
-        // thread: it reads the whole file and may hash it.
-        Task {
-            let url = url
-            if let data = await Task.detached(priority: .userInitiated, operation: {
-                MediaCacheService.shared.loadFromCache(url: url)
-            }).value {
-                if let image = await decode(data: data) {
-                    self.cachedImage = image
-                    // Cache in memory for next time
-                    MediaCacheService.shared.cacheImage(image, for: url)
-                    return
-                }
-            }
-            await handleMissedCache()
+        do {
+            let loaded = try await MediaEngine.shared.image(request, lowData: light.lowData)
+            image = loaded
+        } catch MediaEngine.Failure.needsTap(let bytes) {
+            waitsForTap = .some(bytes)
+        } catch is CancellationError {
+            return
+        } catch {
+            if Task.isCancelled { return }
+            await rescueOverMesh()
         }
     }
 
-    private func handleMissedCache() async {
-        // 2. If it's a grid item (targetSize set) or not found, try fetching
-        // Note: For local Blossom, fetchData just pulls from local server but does not re-cache
-        if targetSize != nil || self.cachedImage == nil {
-            autoCache()
+    /// The link gave up: the author's vault on the mesh, when the note is known.
+    private func rescueOverMesh() async {
+        guard let meshNote else {
+            phase = .failed(after: .loading, meshOnly: MediaCacheService.isMeshOnly(url))
+            return
         }
-    }
-
-    private func autoCache() {
-        isLoading = true
-        phase = .loading
-        Task {
-            if let (data, cacheKey) = await MediaCacheService.shared.fetchData(
-                url: url, meshAuthor: meshNote?.author, imetaSha256: meshImetaSha256,
-                onLookup: { phase = .meshLookup }
-            ),
-               let image = await decode(data: data) {
-                await MainActor.run {
-                    self.cachedImage = image
-                    self.isLoading = false
-                    // Cache in memory for next time
-                    MediaCacheService.shared.cacheImage(image, for: cacheKey)
-                }
-            } else {
-                let failedPhase = await MainActor.run { () -> MeshMediaPhase in
-                    self.failures += 1
-                    return .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
-                }
-                // The first failure tries again by itself, the spinner still up.
-                if retriesOnFailure, MediaLoadRetry.retriesItself(afterFailures: failures) {
-                    try? await Task.sleep(nanoseconds: UInt64(MediaLoadRetry.autoRetryDelay * 1_000_000_000))
-                    await MainActor.run { autoCache() }
-                    return
-                }
-                await MainActor.run {
-                    self.isLoading = false
-                    self.phase = failedPhase
-                }
-            }
+        let result = await MediaCacheService.shared.fetchData(
+            url: url, meshAuthor: meshNote.author, imetaSha256: meshImetaSha256,
+            onLookup: { phase = .meshLookup }
+        )
+        if Task.isCancelled { return }
+        if let result, let decoded = await decode(data: result.data) {
+            MediaCacheService.shared.cacheImage(decoded, for: result.cacheKey)
+            image = decoded
+        } else {
+            phase = .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
         }
     }
 
@@ -199,13 +134,20 @@ struct RetryableAsyncImage: View {
 
     private var meshBlobKey: URL? { meshImetaSha256.map { MeshMediaRouter.blobCacheKey(sha256: $0) } }
 
-    nonisolated private func decode(data: Data) async -> PlatformImage? {
-        if let targetSize = targetSize,
-           let downsampled = await ImageDownsampler.downsample(data: data, maxDimension: max(targetSize.width, targetSize.height)) {
-            return downsampled
-        }
-        return await Task.detached(priority: .utility) {
-            PlatformImage(data: data)
-        }.value
+    private func decode(data: Data) async -> PlatformImage? {
+        await ImageDownsampler.downsample(data: data, maxDimension: CGFloat(Self.points(targetSize)))
+    }
+
+    /// A tile with a size is a grid tile; a chat photo says so; anything else
+    /// draws like a feed photo.
+    private static func purpose(targetSize: CGSize?, chat: Bool) -> MediaPolicy.PhotoPurpose {
+        if chat { return .chat }
+        return targetSize == nil ? .feed : .grid
+    }
+
+    /// The size asked for: the tile's, else a chat or post photo's 800 points.
+    private static func points(_ targetSize: CGSize?) -> Double {
+        guard let targetSize, targetSize.width > 0 || targetSize.height > 0 else { return 800 }
+        return Double(max(targetSize.width, targetSize.height))
     }
 }

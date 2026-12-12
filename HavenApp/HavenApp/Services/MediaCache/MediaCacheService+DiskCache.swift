@@ -78,6 +78,7 @@ extension MediaCacheService {
     /// so open views re-read where each file lives.
     @discardableResult
     func clearCache() -> ClearCacheResult {
+        MediaPixelStore.shared.clear()
         let fm = FileManager.default
         let sizeBefore = cacheSizeBytes()
         var removed = 0
