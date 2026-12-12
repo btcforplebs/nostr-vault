@@ -6,8 +6,10 @@
 // - The guide: a new account made in this browser until its tour is closed, or any account still under the Everyone
 //   lock (fewer than 5 follows: global-trust.js everyoneLocked), which is when the screened hashtag page shows.
 //   main.jsx keeps it up to date (setGuide).
-// - A slow link: the browser says so (Network Information API: Save-Data, or an effective type of 3g or slower).
-//   Safari and Firefox don't expose it, so there only the guide turns this on.
+// - Low data (net/low-data.js): Settings › Media & Cache › Low Data, On, or Auto when the browser says the link is slow
+//   or metered (Save-Data, 3g or slower, cellular). Safari and Firefox don't say, so there it is the switch.
+
+import { lowDataOn } from "./low-data.js"
 
 let guide = false
 export const setGuide = on => { guide = !!on }
@@ -21,7 +23,7 @@ export function slowLink(connection = globalThis.navigator?.connection) {
 }
 
 /** Thumbnails only and no autoplay, now? Read as each picture or video mounts (like media-prefs.js autoplayOn). */
-export const liteMedia = (connection) => guide || slowLink(connection)
+export const liteMedia = (connection) => guide || lowDataOn(connection)
 
 /** Is this account in the guide? `tourOpen`: a new account made here whose tour isn't closed yet (main.jsx `tour`);
  *  `locked`: fewer than 5 follows. */
