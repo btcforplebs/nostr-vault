@@ -200,6 +200,8 @@ extension WalletLightningTab {
                 historyUnsupported = false
             } catch let err as NWCService.WalletError where err.isUnsupported {
                 historyUnsupported = true
+            } catch NWCService.NWCError.timedOut {
+                historyError = MinibitsRules.readTimedOut(configService.config.nwcURI)
             } catch {
                 historyError = "Couldn't load history: \(error.localizedDescription)"
             }

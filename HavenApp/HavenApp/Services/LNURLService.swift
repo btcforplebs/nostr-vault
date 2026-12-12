@@ -106,6 +106,13 @@ enum LNURLService {
     }
     
     /// Fetches a Bolt11 invoice by calling the LNURL callback with an amount and optionally a Nostr Zap Request
+    /// The zap request exactly as the LNURL callback gets it. The wallet's
+    /// `pay_invoice` metadata must be this same string (MinibitsRules.payMetadata).
+    static func zapRequestJSON(_ zapRequest: NostrEvent) -> String? {
+        guard let data = try? JSONEncoder().encode(zapRequest) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     static func fetchInvoice(callback: String, amountMsat: Int, zapRequest: NostrEvent?, comment: String? = nil) async throws -> String {
         guard var urlComponents = URLComponents(string: callback) else {
             throw LNURLError.invalidResponse
@@ -117,11 +124,8 @@ enum LNURLService {
             queryItems.append(URLQueryItem(name: "comment", value: comment))
         }
         
-        if let zapRequest = zapRequest {
-            if let eventData = try? JSONEncoder().encode(zapRequest),
-               let eventString = String(data: eventData, encoding: .utf8) {
-                queryItems.append(URLQueryItem(name: "nostr", value: eventString))
-            }
+        if let zapRequest = zapRequest, let eventString = zapRequestJSON(zapRequest) {
+            queryItems.append(URLQueryItem(name: "nostr", value: eventString))
         }
         
         urlComponents.queryItems = queryItems

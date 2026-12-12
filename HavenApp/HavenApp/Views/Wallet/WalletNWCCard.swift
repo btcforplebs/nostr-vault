@@ -8,12 +8,7 @@ struct WalletNWCCard: View {
     @EnvironmentObject var configService: ConfigService
     @EnvironmentObject var nostrService: NostrService
     @ObservedObject private var wallet = WalletState.shared
-
-    @State private var balanceSats: Int?
-    /// The link `balanceSats` was read from.
-    @State private var balanceURI = ""
-    @State private var loadingBalance = false
-    @State private var balanceError: String?
+    @ObservedObject private var store = NWCBalanceStore.shared
 
     var body: some View {
         Group {
@@ -23,17 +18,15 @@ struct WalletNWCCard: View {
                 WalletNWCConnectView { sats, uri in
                     // Connect just read this link's balance: kept, so the
                     // linked card doesn't ask twice.
-                    balanceSats = sats
-                    balanceURI = uri
+                    store.set(sats: sats, uri: uri)
                 }
             }
         }
         .task(id: configService.config.nwcURI) {
             // Connect just read this link's balance: don't ask twice.
-            if balanceURI == configService.config.nwcURI, balanceSats != nil { return }
-            balanceSats = nil
-            balanceError = nil
-            if wallet.hasNWC { await fetchBalance() }
+            if store.uri == configService.config.nwcURI, store.error == nil,
+               let at = store.fetchedAt, Date().timeIntervalSince(at) < 5 { return }
+            if wallet.hasNWC { await store.refresh() }
         }
     }
 
@@ -43,10 +36,10 @@ struct WalletNWCCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 WalletCardHeader(title: "YOUR OWN WALLET", systemImage: "bolt.fill", tint: .havenZapGold)
-                if loadingBalance {
+                if store.loading {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button { Task { await fetchBalance() } } label: {
+                    Button { Task { await store.refresh() } } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.appSystem(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
@@ -89,23 +82,8 @@ struct WalletNWCCard: View {
         .walletCard()
     }
 
-    @ViewBuilder
     private var balance: some View {
-        if let balanceError {
-            Text(balanceError)
-                .font(.appCaption)
-                .foregroundColor(.red)
-        } else {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(balanceSats.map { $0.formatted() } ?? "--")
-                    .font(.appSystem(size: 28, weight: .bold, design: .rounded))
-                    .foregroundColor(balanceSats == nil ? .secondary : .primary)
-                Text("sats")
-                    .font(.appSystem(size: 14, weight: .medium))
-                    .foregroundColor(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-        }
+        NWCBalanceView(uri: configService.config.nwcURI)
     }
 
     /// Send and Receive both open today's Lightning page (balance, receive,
@@ -129,17 +107,5 @@ struct WalletNWCCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-    }
-
-    private func fetchBalance() async {
-        loadingBalance = true
-        balanceError = nil
-        do {
-            balanceSats = try await NWCService.getBalance() / 1000
-            balanceURI = configService.config.nwcURI
-        } catch {
-            balanceError = error.localizedDescription
-        }
-        loadingBalance = false
     }
 }

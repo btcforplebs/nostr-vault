@@ -26,6 +26,10 @@ struct WalletHomeView: View {
             .padding(.top, 12)
         }
         .onAppear { wallet.refresh() }
+        // "Open Minibits, then pull to refresh" (MinibitsRules.readTimedOut).
+        .refreshable {
+            if wallet.hasNWC { await NWCBalanceStore.shared.refresh() }
+        }
     }
 }
 

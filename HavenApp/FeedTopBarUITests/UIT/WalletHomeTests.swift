@@ -111,7 +111,7 @@ final class WalletHomeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Minibits"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["RECOMMENDED"].exists)
         XCTAssertTrue(app.buttons["Get Minibits"].exists || app.links["Get Minibits"].exists)
-        XCTAssertTrue(app.buttons["Paste & connect"].exists)
+        XCTAssertTrue(app.buttons["Paste link from Minibits"].exists)
         XCTAssertTrue(app.buttons["Other wallet"].exists)
         XCTAssertFalse(app.textFields["Wallet Connect link"].exists, "other wallets start folded")
         XCTAssertFalse(app.staticTexts["BUILT-IN WALLET"].exists, "no built-in wallet card or Set up")
@@ -120,7 +120,7 @@ final class WalletHomeTests: XCTestCase {
         app.buttons["Other wallet"].firstMatch.tap(); sleep(1)
         XCTAssertTrue(app.textFields["Wallet Connect link"].waitForExistence(timeout: 5))
         shot("minibits-2-other-open")
-        app.buttons["Paste & connect"].firstMatch.tap(); sleep(1)
+        app.buttons["Paste link from Minibits"].firstMatch.tap(); sleep(1)
         shot("minibits-3-paste-empty")
     }
 

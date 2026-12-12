@@ -182,9 +182,14 @@ class ZapService: ObservableObject {
             case .mayStillSettle(let error, let watch):
                 RelayProcessManager.shared.addLog("Zap: \(error.localizedDescription) Waiting for the receipt.", level: "WARN")
                 ZapNotificationManager.shared.markPending(id: notifId, invoice: invoice)
+                // Only "sent, no reply" means the wallet may never have seen it.
+                let walletReplied: Bool
+                if case NWCService.NWCError.sentNoReply? = error as? NWCService.NWCError { walletReplied = false } else { walletReplied = true }
+                let uri = ConfigService.shared.config.nwcURI
                 Task { @MainActor [weak self] in
                     let found = await watch.value
-                    self?.settlePending(found: found, key: pendingKey, notifId: notifId, noteId: noteId, amountSats: amountSats)
+                    self?.settlePending(found: found, key: pendingKey, notifId: notifId, noteId: noteId, amountSats: amountSats,
+                                        end: MinibitsRules.unansweredZapEnd(walletReplied: walletReplied, uri: uri))
                 }
                 throw ZapError.pending
             case .failed(let error):
@@ -228,7 +233,8 @@ class ZapService: ObservableObject {
             }
             Task { @MainActor in
                 do {
-                    let preimage = try await ZapPayer.pay(bolt11: invoice, accountHex: account)
+                    let preimage = try await ZapPayer.pay(bolt11: invoice, accountHex: account,
+                                                          zapRequestJSON: LNURLService.zapRequestJSON(receipt.zapRequest))
                     once.walletAnswered = true
                     finish(.paid(preimage))
                 } catch where ZapPayer.mayStillSettle(error) {
@@ -247,8 +253,17 @@ class ZapService: ObservableObject {
     /// A zap that was still on its way: the receipt makes it Zapped, bolt lit; no receipt in
     /// `ZapWait.receipt` leaves it "not confirmed", and a second zap keeps asking first until
     /// `ZapPendingGuard.window` passes.
-    private func settlePending(found: Bool, key: String, notifId: UUID, noteId: String, amountSats: Int) {
+    /// A Minibits zap with no reply and no receipt was never received (its request is lost
+    /// once the wake push misses): say so, and let the next zap go without asking.
+    private func settlePending(found: Bool, key: String, notifId: UUID, noteId: String, amountSats: Int,
+                               end: MinibitsRules.UnansweredZapEnd) {
         guard found else {
+            if end == .neverReceived {
+                RelayProcessManager.shared.addLog("Zap: no reply and no receipt in \(Int(ZapWait.receipt))s; Minibits never got it", level: "WARN")
+                pending.end(key)
+                ZapNotificationManager.shared.markNeverReceived(id: notifId)
+                return
+            }
             RelayProcessManager.shared.addLog("Zap: no receipt in \(Int(ZapWait.receipt))s; not confirmed", level: "WARN")
             ZapNotificationManager.shared.markUnconfirmed(id: notifId)
             return

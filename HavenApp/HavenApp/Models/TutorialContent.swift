@@ -197,21 +197,33 @@ enum TutorialContent {
 
     /// Plan: PLANS/NOSTR_VAULT_REPLAYABLE_TUTORIALS.md, "3. Wallet Connect".
     /// Only shown with no wallet linked: its cards point at the empty card.
+    /// Minibits set-up with its real button names (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md
+    /// §5); ends at Connected, no test zap (Logen 2026-12-11).
     static let walletConnect: [TutorialStep] = [
         TutorialStep(
             anchor: walletEmpty,
-            title: "Zaps are bitcoin tips",
-            body: "A zap sends bitcoin straight to the person who posted. Nobody in the middle takes a cut."
+            title: "Zaps need a wallet",
+            body: "Nostr Vault sends zaps from a wallet app you choose. We suggest Minibits: it's free and takes a minute to set up."
         ),
         TutorialStep(
             anchor: walletEmpty,
-            title: "Your money stays in your wallet",
-            body: "With your own wallet, Nostr Vault never holds the money. It connects to a wallet app you already use."
+            title: "Open Minibits",
+            body: "Tick the Terms box and tap Got it, take me to the wallet. When it asks to send notifications, tap Allow. Minibits needs them to answer Nostr Vault while it's closed."
+        ),
+        TutorialStep(
+            anchor: walletEmpty,
+            title: "Add some sats",
+            body: "In Minibits, tap Receive › Bitcoin › Topup and add 100 sats or more."
+        ),
+        TutorialStep(
+            anchor: walletEmpty,
+            title: "Make the connection",
+            body: "In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save. On the new row, tap the QR icon, then the copy icon."
         ),
         TutorialStep(
             anchor: walletConnectButton,
-            title: "Link your wallet",
-            body: "In your wallet app, look for Nostr Wallet Connect (NWC) and copy the connection link. Then tap here and paste it."
+            title: "Paste it here",
+            body: "Tap Paste link from Minibits. Minibits can take up to 45 seconds to wake up, then Nostr Vault says Connected."
         ),
     ]
 
