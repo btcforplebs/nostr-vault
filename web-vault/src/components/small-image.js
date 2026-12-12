@@ -8,6 +8,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { TooBig, engineNet, loadOriginal, resetMediaEngine, want } from "../net/media-engine.js"
 import { FEED_PHOTO_CAP } from "../net/media-policy.js"
+import { paced } from "../net/low-data.js"
 
 /** Done stills per url and size: { src, animated }; src null = draw the original. Oldest dropped past MAX. */
 const done = new Map()
@@ -134,7 +135,7 @@ export function useSmallSrc(url, { box, fit = "cover", lazy = true, maxBytes = 0
     }
     if (!lazy || typeof IntersectionObserver !== "function") go()
     else if (el) {
-      io = new IntersectionObserver(es => { if (es[es.length - 1].isIntersecting) go(); else letGo() }, { rootMargin: "800px" })
+      io = new IntersectionObserver(es => { if (es[es.length - 1].isIntersecting) go(); else letGo() }, { rootMargin: paced("800px", "200px") }) // Low data: no reading far ahead
       io.observe(el)
     }
     return () => { gone = true; io?.disconnect(); letGo() }

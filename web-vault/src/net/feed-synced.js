@@ -2,10 +2,13 @@
 // it outlives a reload, not the tab). Coming back to the Feed within FRESH_MS shows what Haven has and asks nothing:
 // every visit used to ask every relay about every follow again (1,054 follows: ~45 REQs, ~16 s of "Syncing x/1054
 // follows"). The Feed's two-minute background sync keeps it current meanwhile; Refresh always asks.
+import { paced } from "./low-data.js"
 
 const KEY = "nv-feed-synced"
 /** The Feed's background sync interval (FeedScreen BACKGROUND_SYNC_MS): newer than this, a visit asks nothing. */
 export const FRESH_MS = 120_000
+/** In Low data a visit within 10 minutes of the last sync asks nothing (net/low-data.js). */
+export const FRESH_LOW_MS = 600_000
 
 /** The follow list as a short key: a follow or unfollow is a new list, which syncs at once. */
 export function followsKey(follows) {
@@ -19,7 +22,7 @@ const read = storage => { try { return JSON.parse(storage?.getItem(KEY) ?? "{}")
 /** Did a sync of this follow list finish less than FRESH_MS ago? */
 export function syncedRecently(pubkey, follows, { now = Date.now(), storage = globalThis.sessionStorage } = {}) {
   const s = read(storage)[pubkey]
-  return !!s && s.key === followsKey(follows) && now - s.at >= 0 && now - s.at < FRESH_MS
+  return !!s && s.key === followsKey(follows) && now - s.at >= 0 && now - s.at < paced(FRESH_MS, FRESH_LOW_MS)
 }
 
 export function markSynced(pubkey, follows, { now = Date.now(), storage = globalThis.sessionStorage } = {}) {

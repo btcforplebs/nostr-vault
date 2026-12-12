@@ -8,6 +8,7 @@
 // one can't, `privateNote` says why and only the public part applies. People are the `p` entries; muted words
 // (`word`), hashtags (`t`) and threads (`e`) ride on the same Set as `words`, `hashtags` and `threads` (muteSet), so
 // every screen that already hides blocked people's notes hides muted ones too.
+import { paced } from "./low-data.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, relayLists, BROADCAST_RELAYS, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
@@ -192,6 +193,8 @@ export function loadBlocks({ vault, session, signer }, relays, { opener, query, 
 
 /** How often coming back to the tab asks the relays for the list again, at most. */
 export const RECHECK_MS = 3 * 60_000
+/** In Low data, at most every 15 minutes (net/low-data.js). */
+export const RECHECK_LOW_MS = 15 * 60_000
 
 /**
  * Ask every relay for the account's list again, when the tab comes back into view: a word muted on another device
@@ -202,7 +205,7 @@ export const RECHECK_MS = 3 * 60_000
 export function recheckBlocks({ vault, session, signer }, relays, { opener, query, log, now = Date.now } = {}) {
   const pubkey = session?.pubkey
   if (!pubkey || state.pubkey !== pubkey || globalThis.navigator?.onLine === false) return null
-  if (now() - checkedAt < RECHECK_MS) return null
+  if (now() - checkedAt < paced(RECHECK_MS, RECHECK_LOW_MS)) return null
   checkedAt = now()
   const before = loading ?? Promise.resolve()
   loading = before.then(async () => {

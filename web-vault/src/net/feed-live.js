@@ -6,8 +6,11 @@
 // missed.
 import { pool } from "./pool.js"
 import { FEED_KINDS, FEED_AUTHORS_PER_REQ, storeAll } from "./sync.js"
+import { paced } from "./low-data.js"
 
 export const LIVE_BATCH_MS = 1500
+/** In Low data new notes are handed on every 10 s instead (fewer redraws and image loads). */
+export const LIVE_BATCH_LOW_MS = 10_000
 export const LIVE_RETRY_MS = 30_000
 /** Filters carried by one REQ (runtime weight round 3: Following held one REQ per 100 follows on every relay, 12 of the
  *  68 REQs open at the end of a 10-minute visit; 10 filters is 1,000 follows, well under relays' filter caps). */
@@ -26,7 +29,7 @@ const AUTHORS_PER_REQ = FEED_AUTHORS_PER_REQ // 100: big REQs are the ones relay
  * -> close()
  */
 export function watchLive({ filters, relays, keep = () => true, save = null, onNotes, onReopen = () => {}, since = Math.floor(Date.now() / 1000),
-  subscribe = null, subscribeAll = null, batchMs = LIVE_BATCH_MS, retryMs = LIVE_RETRY_MS,
+  subscribe = null, subscribeAll = null, batchMs = paced(LIVE_BATCH_MS, LIVE_BATCH_LOW_MS), retryMs = LIVE_RETRY_MS,
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   // `subscribe(urls, filter, params)`: one filter per REQ; `subscribeAll(urls, filters, params)`: several in one REQ per
   // relay. A caller (a test) that passes only `subscribe` gets one REQ per filter, as before.
