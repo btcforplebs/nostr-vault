@@ -20,10 +20,6 @@ struct FeedSettingsView: View {
                 Toggle(isOn: $configService.config.autoLoadNewPosts) {
                     Text("Auto-Load New Posts").settingInfo(.feedAutoLoad)
                 }
-                // Moved here from Media & Cache, which is gone (2026-11-12).
-                Toggle(isOn: $configService.config.autoplayVideos) {
-                    Text("Autoplay Videos").settingInfo(.mediaAutoplay)
-                }
                 Toggle("Show \u{201C}Outside your web\u{201D} under posts", isOn: $configService.config.showsOutsideUnderPosts)
             } header: {
                 Text("What You See")
