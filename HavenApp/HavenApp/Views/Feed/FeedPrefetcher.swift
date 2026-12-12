@@ -10,8 +10,8 @@ enum FeedPrefetcher {
     /// Rows to warm below the one that just appeared.
     static let lookahead = 8
 
-    /// Matches `FeedPhotoView`'s full-size decode, so a warmed photo is the
-    /// same cache entry the row will ask for.
+    /// Matches `FeedPhotoView`'s full-size ask, so a warmed photo is the
+    /// same pixel-store entry the row will ask for.
     private static let photoMaxDimension: CGFloat = 800
 
     private static var warmedNoteIds = Set<String>()
@@ -37,8 +37,12 @@ enum FeedPrefetcher {
                 feedService.fetchMissingNote(id: quoteId)
             }
 
-            for url in note.mediaURLs {
-                warmMedia(url)
+            // Low data (and light media) warms nothing: no bytes for rows
+            // the user may never see (MediaPolicy, plan E4).
+            if !LightMediaMode.shared.isOn {
+                for url in note.mediaURLs {
+                    warmMedia(url)
+                }
             }
         }
         if !missingProfiles.isEmpty {
@@ -68,12 +72,11 @@ enum FeedPrefetcher {
         switch kind {
         case .image:
             guard MediaCacheService.shared.cachedImage(for: url) == nil else { return }
+            // The same engine ask the row makes, so the row finds this copy.
+            let request = MediaEngine.Request(url: url, purpose: .feed, points: Double(photoMaxDimension), background: true)
+            guard MediaEngine.shared.memoryImage(request, lowData: false) == nil else { return }
             Task(priority: .utility) {
-                guard let data = await MediaCacheService.shared.fetchData(url: url, priority: .low),
-                      MediaCacheService.shared.cachedImage(for: url) == nil,
-                      let image = await ImageDownsampler.downsample(data: data, maxDimension: photoMaxDimension)
-                else { return }
-                MediaCacheService.shared.cacheImage(image, for: url)
+                _ = try? await MediaEngine.shared.image(request, lowData: false)
             }
         case .gif:
             Task(priority: .utility) {
