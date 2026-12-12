@@ -177,7 +177,7 @@ struct GroupMediaVideo: View {
         }
         isLoading = true
         Task {
-            if let image = await MediaCacheService.shared.generateThumbnail(for: url, allowFullDownload: false) {
+            if let image = await MediaVideoStill.still(for: url) {
                 show(image)
                 return
             }
