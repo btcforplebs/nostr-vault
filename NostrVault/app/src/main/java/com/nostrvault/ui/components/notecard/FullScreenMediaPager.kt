@@ -302,7 +302,7 @@ internal fun FullScreenMediaPager(
                                     fileName = url.substringAfterLast('/').substringBefore('?').substringBefore('#'),
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                            } else {
+                            } else LowDataVideoGate(key = url, opened = page == initialIndex) {
                                 VideoPlayer(
                                     uri = url,
                                     modifier = Modifier.fillMaxSize(),

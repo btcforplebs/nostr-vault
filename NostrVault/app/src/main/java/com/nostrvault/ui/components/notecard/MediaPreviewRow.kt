@@ -1,5 +1,8 @@
 package com.nostrvault.ui.components
 
+import com.nostrvault.data.model.MediaHint
+import com.nostrvault.data.model.MediaPolicy
+import com.nostrvault.service.rememberLowData
 import com.nostrvault.ui.components.MeshMediaStatusOverlay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -49,8 +52,12 @@ fun MediaPreviewRow(
     urls: List<String>,
     /** The note's tags, read for NIP-92 `imeta dim` so the box is right first time. */
     tags: List<List<String>> = emptyList(),
-    /** Play videos inline (muted, looping, one at a time) instead of a poster. */
-    autoplayVideos: Boolean = false,
+    /**
+     * Videos play in place after a tap (muted, looping, one at a time), and a
+     * clip up to 10 MB loads ahead; without it a tap opens the viewer. Nothing
+     * plays by itself either way (MediaPolicy.VIDEOS_AUTOPLAY).
+     */
+    inlineVideos: Boolean = false,
     /** The note's author, whose vault may serve this media over the FIPS mesh. */
     author: String? = null,
     modifier: Modifier = Modifier,
@@ -59,11 +66,11 @@ fun MediaPreviewRow(
     // the viewer. iOS: FeedAudioCard.
     val (audio, visual) = remember(urls) { urls.partition(::isAudioUrl) }
     if (audio.isEmpty()) {
-        VisualMediaPreview(visual, tags, autoplayVideos, author, modifier)
+        VisualMediaPreview(visual, tags, inlineVideos, author, modifier)
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (visual.isNotEmpty()) VisualMediaPreview(visual, tags, autoplayVideos, author)
+        if (visual.isNotEmpty()) VisualMediaPreview(visual, tags, inlineVideos, author)
         audio.forEach { com.nostrvault.ui.screens.music.AudioFileCard(it) }
     }
 }
@@ -72,13 +79,13 @@ fun MediaPreviewRow(
 private fun VisualMediaPreview(
     urls: List<String>,
     tags: List<List<String>>,
-    autoplay: Boolean,
+    inline: Boolean,
     author: String?,
     modifier: Modifier = Modifier,
 ) {
     // One id per row, so the viewer can find the photo it opened from.
     val origin = remember { MediaZoomSources.newOrigin() }
-    // During the guide and on a slow link: thumbnails only, no autoplay (LiteMedia).
+    // During the guide, on a slow link and in Low data: thumbnails only (LiteMedia).
     val lite = rememberLiteMedia()
     if (urls.size == 1) {
         SingleMediaPreview(
@@ -86,7 +93,7 @@ private fun VisualMediaPreview(
             tags = tags,
             sourceKey = MediaSourceKey(origin, 0),
             onMediaClick = { FullScreenMediaRouter.open(urls, 0, origin, authors = urls.map { author }) },
-            autoplay = autoplay && !lite,
+            inline = inline,
             lite = lite,
             author = author,
             modifier = modifier,
@@ -97,7 +104,7 @@ private fun VisualMediaPreview(
             tags = tags,
             origin = origin,
             onMediaClick = { index -> FullScreenMediaRouter.open(urls, index, origin, authors = urls.map { author }) },
-            autoplay = autoplay && !lite,
+            inline = inline,
             lite = lite,
             author = author,
             modifier = modifier,
@@ -111,7 +118,7 @@ private fun SingleMediaPreview(
     tags: List<List<String>>,
     sourceKey: MediaSourceKey,
     onMediaClick: (String) -> Unit,
-    autoplay: Boolean = false,
+    inline: Boolean = false,
     lite: Boolean = false,
     author: String? = null,
     modifier: Modifier = Modifier,
@@ -211,9 +218,10 @@ private fun SingleMediaPreview(
                 if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
                     MediaFailedPlaceholder(url = url)
                 }
-                if (isVideo && autoplay && !failed) {
+                if (isVideo && inline && !failed) {
                     InlineFeedVideo(
-                        key = sourceKey, url = url, modifier = Modifier.matchParentSize(),
+                        key = sourceKey, url = url, preload = rememberVideoPreload(tags, url, lite),
+                        onOpen = { onMediaClick(url) }, modifier = Modifier.matchParentSize(),
                         onPiP = { onMediaClick(url) },
                     )
                 } else if (isVideo && !failed) {
@@ -230,6 +238,20 @@ private fun SingleMediaPreview(
                 }
             }
         }
+    }
+}
+
+/**
+ * Whether a feed video may load ahead before a tap: up to 10 MB by its imeta
+ * size, not in Low data and not while media is light (MediaPolicy.videoPlan).
+ * A blossom: link never loads ahead: its loader fetches the whole file, and
+ * the size it would trust is the one the poster wrote.
+ */
+@Composable
+internal fun rememberVideoPreload(tags: List<List<String>>, url: String, lite: Boolean): Boolean {
+    val lowData = rememberLowData()
+    return remember(url, tags, lowData, lite) {
+        !lite && !com.nostrvault.data.model.BlossomUri.isUri(url) && MediaPolicy.videoPlan(MediaHint.of(tags, url)?.bytes, lowData) == MediaPolicy.VideoPlan.PRELOAD
     }
 }
 

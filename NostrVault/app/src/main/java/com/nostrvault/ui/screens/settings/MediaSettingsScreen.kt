@@ -82,7 +82,7 @@ fun MediaSettingsScreen(
                 .padding(16.dp),
         ) {
             SectionLabel("Playback")
-            ToggleRow("Autoplay Videos", config.autoplayVideos, viewModel::setAutoplay, SettingsHelp.MEDIA_AUTOPLAY)
+            // No Autoplay Videos switch: videos never play by themselves (Logen 84f52f3e, MediaPolicy).
             ToggleRow("Prefetch Profile Pictures", config.prefetchAvatars, viewModel::setPrefetch, SettingsHelp.MEDIA_PREFETCH_AVATARS)
 
             Spacer(Modifier.height(20.dp))

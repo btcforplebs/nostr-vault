@@ -30,7 +30,8 @@ internal fun MediaCarousel(
     tags: List<List<String>>,
     origin: Long,
     onMediaClick: (Int) -> Unit,
-    autoplay: Boolean = false,
+    /** Videos play in place after a tap (see MediaPreviewRow `inlineVideos`). */
+    inline: Boolean = false,
     /** Thumbnails only ([LiteMedia]). */
     lite: Boolean = false,
     author: String? = null,
@@ -130,11 +131,13 @@ internal fun MediaCarousel(
                 if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
                     MediaFailedPlaceholder(url = url)
                 }
-                if (isVideoUrl(url) && autoplay && page == pagerState.currentPage) {
+                if (isVideoUrl(url) && inline && page == pagerState.currentPage) {
                     // Only the page in view is a candidate; the others keep a poster.
                     InlineFeedVideo(
                         key = MediaSourceKey(origin, page),
                         url = url,
+                        preload = rememberVideoPreload(tags, url, lite),
+                        onOpen = { onMediaClick(page) },
                         modifier = Modifier.matchParentSize(),
                         onPiP = { onMediaClick(page) },
                     )

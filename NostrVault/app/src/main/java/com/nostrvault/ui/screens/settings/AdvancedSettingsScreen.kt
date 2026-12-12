@@ -53,7 +53,6 @@ class AdvancedSettingsViewModel @Inject constructor(
     /** True while a saved change is restarting the relay onto it. */
     val isRestartingRelay: StateFlow<Boolean> = configStore.relayApplier.isRestarting
 
-    fun setAutoplay(v: Boolean) = save { it.copy(autoplayVideos = v) }
     fun setDisableMediaCache(v: Boolean) = save { it.copy(disableMediaCache = v) }
     fun setPrefetch(v: Boolean) = save { it.copy(prefetchAvatars = v) }
     fun setCacheTTL(v: Int) = save { it.copy(cacheTTLDays = v) }
