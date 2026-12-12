@@ -278,23 +278,12 @@ extension DMService {
                 conversation: counterpartyPubkey, visibleConversation: visibleConversation,
                 appInForeground: LocalNotificationService.shared.appInForeground)
 
-            if let idx = conversations.firstIndex(where: { $0.id == counterpartyPubkey }) {
-                guard !conversations[idx].messages.contains(where: { $0.id == event.id }) else { return }
-                conversations[idx].messages.append(message)
-                conversations[idx].messages.sort { $0.timestamp < $1.timestamp }
-                if unread {
-                    conversations[idx].unreadCount += 1
-                }
-            } else {
-                let conversation = DMConversation(
-                    id: counterpartyPubkey,
-                    messages: [message],
-                    unreadCount: unread ? 1 : 0
-                )
-                conversations.append(conversation)
-            }
-
-            sortConversations()
+            if let idx = conversations.firstIndex(where: { $0.id == counterpartyPubkey }),
+               conversations[idx].messages.contains(where: { $0.id == event.id }) { return }
+            // One write to the published list per message (DMConversationInsert).
+            var list = conversations
+            DMConversationInsert.add(message, unread: unread, to: counterpartyPubkey, in: &list)
+            conversations = list
             dmUpdateSubject.send()
             saveConversations()
         } catch {
