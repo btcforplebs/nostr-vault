@@ -23,6 +23,10 @@ struct FeedPhotoView: View {
     @State private var isLoading = false
     @State private var loadFailed = false
     @State private var phase: MeshMediaPhase = .loading
+    /// Low data, over 5 MB: waits for a tap (the size when known).
+    @State private var waitsForTap: Int64?? = nil
+    @State private var tapped = false
+    @State private var attempt = 0
     @Environment(\.meshMediaNote) private var meshNote
 
     init(url: URL, isThumbnail: Bool, fillsFrame: Bool = false, fits: Bool = false, light: Bool = false,
@@ -38,7 +42,9 @@ struct FeedPhotoView: View {
         // first frame. Set later in onAppear it was an insertion, and the
         // image's fade-in showed the grey placeholder under every carousel
         // page swiped to.
-        if let cached = MediaCacheService.shared.cachedImage(for: url) {
+        let request = Self.request(url: url, isThumbnail: isThumbnail, light: light, tapped: false)
+        if let cached = MediaCacheService.shared.cachedImage(for: url)
+            ?? MediaEngine.shared.memoryImage(request, lowData: LightMediaMode.shared.lowData) {
             _image = State(initialValue: cached)
             _aspectRatio = State(initialValue: Self.ratioFor(cached))
         }
@@ -57,6 +63,12 @@ struct FeedPhotoView: View {
                     .resizable()
                     .aspectRatio(contentMode: (isThumbnail && !fits) || fillsFrame ? .fill : .fit)
                     .transition(.opacity.animation(Motion.media))
+            } else if let bytes = waitsForTap {
+                MediaTapToLoad(bytes: bytes, compact: isThumbnail) {
+                    tapped = true
+                    waitsForTap = nil
+                    attempt += 1
+                }
             } else if loadFailed {
                 MediaFailedPlaceholder(url: url, compact: isThumbnail)
             } else {
@@ -73,14 +85,9 @@ struct FeedPhotoView: View {
         // The box is the picture's own size, not the row's width, so a tap
         // beside a tall photo falls through to the post (see framePicture).
         .fitUnderCap(ratio: isThumbnail || fillsFrame ? nil : displayAspectRatio, cap: heightCap)
-        .onAppear {
-            MediaCacheService.shared.setDownloadPriority(.normal, for: url)
-            loadImage()
-        }
-        .onDisappear {
-            // Scrolled away before it loaded: let on-screen photos go first.
-            if image == nil { MediaCacheService.shared.setDownloadPriority(.low, for: url) }
-        }
+        // Runs while the photo is on screen. Scrolling away cancels it, and
+        // the download with it unless another view still wants the file.
+        .task(id: attempt) { await loadImage() }
     }
 
     /// The decoded image's ratio, or the note's `imeta` `dim` until it lands,
@@ -102,63 +109,70 @@ struct FeedPhotoView: View {
         return ratio < 1 ? portraitMaxHeight : landscapeMaxHeight
     }
 
-    private func loadImage() {
-        guard image == nil, !isLoading else { return }
+    /// What the engine is asked for: a feed photo at 800 pt (300 in light
+    /// media), a thumbnail as a grid tile.
+    private static func request(url: URL, isThumbnail: Bool, light: Bool, tapped: Bool) -> MediaEngine.Request {
+        MediaEngine.Request(url: url, purpose: isThumbnail ? .grid : .feed,
+                            points: LightMediaRule.photoMaxDimension(isThumbnail: isThumbnail, light: light),
+                            tapped: tapped)
+    }
+
+    private func show(_ loaded: PlatformImage) {
+        // No `withAnimation`: the row must take its final height in one
+        // frame. Animating `aspectRatio` grew the row over 0.18s and slid
+        // every post below it mid-scroll. The image's own `.transition`
+        // still fades the pixels in.
+        image = loaded
+        aspectRatio = ratioFor(loaded); Self.knownRatios[url] = aspectRatio
+        isLoading = false
+    }
+
+    /// Through the media engine (NV 3.5, E4): the copy at its own size, the
+    /// host's small copy in Low data, a tap over 5 MB in Low data, retries,
+    /// cancel off screen. A link that gives up is read from the author's
+    /// vault on the mesh, as before.
+    private func loadImage() async {
+        guard image == nil else { return }
         loadFailed = false
 
-        // Fast path: check in-memory decoded image cache (no disk I/O)
         // A photo read by the note's own imeta hash is cached under that hash.
         let imetaSha256 = meshNote?.imetaSha256[url.absoluteString]
         let blobKey = imetaSha256.map { MeshMediaRouter.blobCacheKey(sha256: $0) }
         if let cached = MediaCacheService.shared.cachedImage(for: url)
             ?? blobKey.flatMap({ MediaCacheService.shared.cachedImage(for: $0) }) {
-            self.image = cached
-            self.aspectRatio = ratioFor(cached); Self.knownRatios[url] = self.aspectRatio
+            show(cached)
             return
         }
 
         isLoading = true
         phase = .loading
-
-        Task {
-            if let (data, cacheKey) = await MediaCacheService.shared.fetchData(
-                url: url, meshAuthor: meshNote?.author, imetaSha256: imetaSha256,
-                onLookup: { phase = .meshLookup }
-            ) {
-                let maxDimension = CGFloat(LightMediaRule.photoMaxDimension(isThumbnail: isThumbnail, light: light))
-                if let downsampled = await ImageDownsampler.downsample(data: data, maxDimension: maxDimension) {
-                    if !light || isThumbnail { MediaCacheService.shared.cacheImage(downsampled, for: cacheKey) }
-                    await MainActor.run {
-                        // No `withAnimation`: the row must take its final
-                        // height in one frame. Animating `aspectRatio` grew
-                        // the row over 0.18s and slid every post below it
-                        // mid-scroll. The image's own `.transition` still
-                        // fades the pixels in.
-                        self.image = downsampled
-                        self.aspectRatio = ratioFor(downsampled); Self.knownRatios[url] = self.aspectRatio
-                        self.isLoading = false
-                    }
-                } else if let img = PlatformImage(data: data) {
-                    MediaCacheService.shared.cacheImage(img, for: cacheKey)
-                    await MainActor.run {
-                        self.image = img
-                        self.aspectRatio = ratioFor(img); Self.knownRatios[url] = self.aspectRatio
-                        self.isLoading = false
-                    }
-                } else {
-                    await MainActor.run { self.isLoading = false; self.phase = .notFound; self.loadFailed = true }
-                }
-            } else {
-                // A failed photo draws MediaFailedPlaceholder, which says
-                // "Couldn't reach the owner's vault" only for a `.fips` link,
-                // even after a failed mesh try for an https one (3.0.1 #8).
-                await MainActor.run {
-                    self.isLoading = false
-                    self.phase = .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
-                    self.loadFailed = true
-                }
-            }
+        let request = Self.request(url: url, isThumbnail: isThumbnail, light: light, tapped: tapped)
+        do {
+            show(try await MediaEngine.shared.image(request, lowData: LightMediaMode.shared.lowData))
+            return
+        } catch MediaEngine.Failure.needsTap(let bytes) {
+            isLoading = false
+            waitsForTap = .some(bytes)
+            return
+        } catch {
+            if Task.isCancelled { isLoading = false; return }
         }
+
+        // The link gave up: the author's vault on the mesh, when the note is known.
+        if let meshNote, let rescued = await MediaCacheService.shared.fetchData(
+            url: url, meshAuthor: meshNote.author, imetaSha256: imetaSha256,
+            onLookup: { phase = .meshLookup }
+        ), let decoded = await ImageDownsampler.downsample(data: rescued.data, maxDimension: CGFloat(request.points)) {
+            MediaCacheService.shared.cacheImage(decoded, for: rescued.cacheKey)
+            show(decoded)
+            return
+        }
+        // A failed photo draws MediaFailedPlaceholder, which says "Couldn't
+        // reach the owner's vault" only for a `.fips` link, even after a
+        // failed mesh try for an https one (3.0.1 #8).
+        isLoading = false
+        phase = .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
+        loadFailed = true
     }
 
     private func ratioFor(_ img: PlatformImage) -> CGFloat? { Self.ratioFor(img) }

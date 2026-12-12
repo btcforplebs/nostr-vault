@@ -257,7 +257,9 @@ private final class BannerImageCache: @unchecked Sendable {
         if let cached = image(for: url) { return cached }
         if MediaCacheService.shared.isKnown404(url: url) { return nil }
         var data = MediaCacheService.shared.loadFromCache(url: url)
-        if data == nil,
+        // Low data: a banner already here shows, a new one is never fetched (MediaPolicy.loadsDecor).
+        let fetches = await MainActor.run { MediaPolicy.loadsDecor(lowData: LightMediaMode.shared.lowData) }
+        if data == nil, fetches,
            let (fetched, response) = try? await MediaSessionService.shared.session.data(from: url),
            let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
             MediaCacheService.shared.saveToCache(url: url, data: fetched)
