@@ -75,9 +75,9 @@ enum MediaPolicy {
     }
 
     /// In Low data, an original of unknown size stops reading at the cap and
-    /// turns into a tap (0 = no cap).
-    static func photoReadCap(source: PhotoSource, lowData: Bool) -> Int64 {
-        source == .original && lowData ? lowDataPhotoCap : 0
+    /// turns into a tap (0 = no cap). After a tap it reads the whole file.
+    static func photoReadCap(source: PhotoSource, lowData: Bool, tapped: Bool = false) -> Int64 {
+        source == .original && lowData && !tapped ? lowDataPhotoCap : 0
     }
 
     // MARK: Videos

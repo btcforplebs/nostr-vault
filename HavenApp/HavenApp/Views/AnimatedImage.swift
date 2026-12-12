@@ -18,7 +18,12 @@ struct ImageDownsampler {
         #else
         let scale: CGFloat = await MainActor.run { UIScreen.main.scale }
         #endif
+        return await downsample(data: data, maxPixels: Int(maxDimension * scale))
+    }
 
+    /// Downsamples image data so its longest side is at most `maxPixels`
+    /// pixels (no screen scale applied).
+    static func downsample(data: Data, maxPixels: Int) async -> PlatformImage? {
         return await Task.detached(priority: .utility) {
             // Create an image source from the data
             let options = [kCGImageSourceShouldCache: false] as CFDictionary
@@ -26,8 +31,7 @@ struct ImageDownsampler {
                 return nil
             }
             
-            // Calculate the desired pixel size
-            let maxPixelSize = Int(maxDimension * scale)
+            let maxPixelSize = maxPixels
             
             let downsampleOptions = [
                 kCGImageSourceCreateThumbnailFromImageAlways: kCFBooleanTrue,

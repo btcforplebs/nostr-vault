@@ -22,16 +22,20 @@ final class MediaPixelStore: @unchecked Sendable {
     private let memory: NSCache<NSString, PlatformImage> = {
         let cache = NSCache<NSString, PlatformImage>()
         cache.countLimit = 400
-        cache.totalCostLimit = 64 << 20
+        // About 19 feed photos at 1280 px (Tron #3598 review).
+        cache.totalCostLimit = 96 << 20
         return cache
     }()
-    private let directory: URL
+    /// Where the sized copies live (Settings counts it in the cache size).
+    let directory: URL
     private let io = DispatchQueue(label: "com.haven.media-pixel-store", qos: .utility)
     private var writesSinceTrim = 0
 
     private init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         directory = caches.appendingPathComponent("media_engine", isDirectory: true)
+        // Once per launch too, so a short session still keeps the cap.
+        io.async { [weak self] in self?.trim() }
     }
 
     /// A copy already in memory that covers `bucket`: for a view's first frame.
@@ -53,7 +57,7 @@ final class MediaPixelStore: @unchecked Sendable {
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
             let image = size == bucket
                 ? await Task.detached(priority: .userInitiated) { PlatformImage(data: data) }.value
-                : await ImageDownsampler.downsample(data: data, maxDimension: CGFloat(bucket))
+                : await ImageDownsampler.downsample(data: data, maxPixels: bucket)
             if let image {
                 remember(image, key: key, bucket: bucket)
                 return image
@@ -64,7 +68,7 @@ final class MediaPixelStore: @unchecked Sendable {
 
     /// Shrinks `data` (an original) to `bucket`, keeps it, and returns it.
     func store(original data: Data, key: String, bucket: Int) async -> PlatformImage? {
-        guard let image = await ImageDownsampler.downsample(data: data, maxDimension: CGFloat(bucket)) else { return nil }
+        guard let image = await ImageDownsampler.downsample(data: data, maxPixels: bucket) else { return nil }
         remember(image, key: key, bucket: bucket)
         let file = path(key, bucket)
         io.async { [weak self] in

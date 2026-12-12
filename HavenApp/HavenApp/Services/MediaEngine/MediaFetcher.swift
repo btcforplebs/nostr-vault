@@ -6,7 +6,8 @@ import Foundation
 ///   (scrolled off), instead of running on;
 /// - an optional byte cap: a file that says (or turns out) to be bigger stops
 ///   and reports `tooBig`, so Low data never reads past it;
-/// - 20 s without a byte gives up (MediaLoadRetry.downloadTimeout).
+/// - 20 s without a byte gives up (MediaLoadRetry.downloadTimeout), and no
+///   download runs past 5 min or 50 MB.
 /// Retries are the caller's (MediaEngine), so a cancelled view retries nothing.
 final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let shared = MediaFetcher()
@@ -20,7 +21,15 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         case transport(Int)
         /// Every view that asked went away.
         case cancelled
+        /// Over `maxBytes`, the most any picture may be: not a tap, a failure.
+        case overLimit
     }
+
+    /// The most any picture download may read, capped or not, so a link that
+    /// streams forever can't fill memory (Tron #3598 review).
+    static let maxBytes: Int64 = 50 << 20
+    /// The most one download may take, start to end.
+    static let resourceTimeout: TimeInterval = 300
 
     private final class Transfer {
         let cap: Int64
@@ -37,6 +46,7 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = MediaLoadRetry.downloadTimeout
+        config.timeoutIntervalForResource = Self.resourceTimeout
         config.httpMaximumConnectionsPerHost = 4
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -123,7 +133,10 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
             transfer.failure = .tooBig(bytes: length)
             return completionHandler(.cancel)
         }
-        if length > 0, length < 64 << 20 { transfer.data.reserveCapacity(Int(length)) }
+        if length > Self.maxBytes {
+            transfer.failure = .overLimit
+            return completionHandler(.cancel)
+        }
         completionHandler(.allow)
     }
 
@@ -132,6 +145,10 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         transfer.data.append(data)
         if transfer.cap > 0, Int64(transfer.data.count) > transfer.cap {
             transfer.failure = .tooBig(bytes: nil)
+            dataTask.cancel()
+        } else if Int64(transfer.data.count) > Self.maxBytes {
+            transfer.failure = .overLimit
+            transfer.data = Data()
             dataTask.cancel()
         }
     }

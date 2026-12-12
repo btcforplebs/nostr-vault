@@ -5,15 +5,19 @@ import Foundation
 /// the engine fetches itself. Tested in MediaLogicTests; the engine is
 /// `Services/MediaEngine/`.
 enum MediaEngineRules {
-    /// Longest side, in points, of the copies the pixel store keeps. A view
-    /// asks for its own size and gets the smallest bucket that covers it.
-    static let buckets: [Int] = [160, 400, 800, 1600]
+    /// Longest side, in pixels, of the copies the pixel store keeps. A view
+    /// asks for its own size times the screen scale and gets the smallest
+    /// bucket that covers it: a 120 pt tile at 3x is 480, a 390 pt feed photo
+    /// is 1280 (about 5 MB decoded). In pixels, not points, so a 3x screen
+    /// doesn't keep copies 9x as big as meant (Tron #3598 review).
+    static let buckets: [Int] = [240, 480, 960, 1280, 2048]
 
-    /// The bucket for a view `points` long on its longest side (0 or less =
-    /// the biggest).
-    static func bucket(forPoints points: Double) -> Int {
-        guard points > 0 else { return buckets.last! }
-        return buckets.first { Double($0) >= points } ?? buckets.last!
+    /// The bucket for a view `points` long on its longest side on a `scale`x
+    /// screen (0 or less = the biggest).
+    static func bucket(forPoints points: Double, scale: Double) -> Int {
+        let pixels = points * max(scale, 1)
+        guard pixels > 0 else { return buckets.last! }
+        return buckets.first { Double($0) >= pixels } ?? buckets.last!
     }
 
     /// Buckets that can serve a `bucket` ask: itself, then bigger ones
