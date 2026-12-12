@@ -22,7 +22,7 @@ export function slowLink(connection = globalThis.navigator?.connection) {
   return !!connection.saveData || SLOW.has(connection.effectiveType)
 }
 
-/** Thumbnails only and no autoplay, now? Read as each picture or video mounts (like media-prefs.js autoplayOn). */
+/** Thumbnails only and no autoplay, now? Read as each picture or video mounts (videos: EngineVideo.jsx). */
 export const liteMedia = (connection) => guide || lowDataOn(connection)
 
 /** Is this account in the guide? `tourOpen`: a new account made here whose tour isn't closed yet (main.jsx `tour`);

@@ -45,7 +45,7 @@ export function MediaLightbox({ items, author, start = 0, onClose }) {
         {items.map((it, i) => (
           <div key={it.url} class="lightbox-page" aria-label={`${i + 1} of ${n}`}>
             {it.type === "video" ? <InlineVideo src={it.url} sound={!!it.sound} at={it.at ?? 0} minimize={{ meta: { author, ...it.meta }, onDone: onClose }}
-                extras={{ mode: n > 1 ? "hold" : "swipe", active: i === at }} />
+                extras={{ mode: n > 1 ? "hold" : "swipe", active: i === at }} preload={i === at ? "metadata" : "none"} />
               : <MediaImage item={it} author={author} decoding="async" loading={Math.abs(i - start) > 1 ? "lazy" : undefined} />}
           </div>
         ))}
