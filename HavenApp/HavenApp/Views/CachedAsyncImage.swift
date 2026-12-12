@@ -8,6 +8,9 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     /// Link previews pass PeerCheckedImageFetch so a page-chosen image gets
     /// the connected-peer check.
     let loader: (@Sendable (URL) async -> Data?)?
+    /// A link card's picture: in Low data only one already here shows, a new
+    /// one is not fetched (MediaPolicy.loadsDecor, NV 3.5 media engine E7).
+    let decor: Bool
 
     @State private var cachedImage: PlatformImage? = nil
     @State private var isLoading = false
@@ -15,10 +18,12 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
 
     init(
         url: URL,
+        decor: Bool = false,
         @ViewBuilder content: @escaping (Image) -> Content,
         @ViewBuilder placeholder: @escaping () -> Placeholder,
         loader: (@Sendable (URL) async -> Data?)? = nil
     ) {
+        self.decor = decor
         self.loader = loader
         self.url = url
         self.content = content
@@ -50,6 +55,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
 
         // 2. Check disk cache + download on background queue (off main thread)
         isLoading = true
+        let fetches = !decor || MediaPolicy.loadsDecor(lowData: LightMediaMode.shared.lowData)
 
         let operation = BlockOperation { [url, loader] in
             // Try disk cache first (now off main thread)
@@ -63,8 +69,8 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 return
             }
 
-            // A `.fips` link is reachable only over the mesh.
-            if MediaCacheService.isMeshOnly(url) {
+            // A `.fips` link is reachable only over the mesh; Low data skips a card picture.
+            if MediaCacheService.isMeshOnly(url) || !fetches {
                 DispatchQueue.main.async { self.isLoading = false }
                 return
             }
