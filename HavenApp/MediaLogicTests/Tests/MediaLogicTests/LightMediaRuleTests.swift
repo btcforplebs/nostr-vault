@@ -35,6 +35,8 @@ final class LightMediaRuleTests: XCTestCase {
         XCTAssertTrue(src.contains("MediaPolicy.videoPlan("))
         XCTAssertFalse(src.contains("autoplayVideos"), "nothing autoplays (Logen 84f52f3e)")
         XCTAssertTrue(src.contains("LightMediaRule.animatesGIF("))
-        XCTAssertTrue(src.contains("LightMediaRule.photoMaxDimension("))
+        let photo = try String(contentsOf: file.deletingLastPathComponent().appendingPathComponent("Feed/FeedPhotoView.swift"),
+                               encoding: .utf8)
+        XCTAssertTrue(photo.contains("LightMediaRule.photoMaxDimension("))
     }
 }

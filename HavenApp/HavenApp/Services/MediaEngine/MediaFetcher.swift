@@ -59,7 +59,9 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     /// The file at `url`, at most `cap` bytes (0 = no cap). Joins a transfer
     /// already running for the same link and cap. Cancelling the calling task
     /// lets go of it; the transfer stops when nobody is left.
-    func data(from url: URL, cap: Int64 = 0) async throws -> Data {
+    /// `background` (feed prefetch) goes behind what is on screen; a view
+    /// joining it later lifts it.
+    func data(from url: URL, cap: Int64 = 0, background: Bool = false) async throws -> Data {
         let key = "\(cap)|\(url.absoluteString)"
         let id = UUID()
         return try await withTaskCancellationHandler {
@@ -72,6 +74,7 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
                 }
                 if let transfer = transfers[key] {
                     transfer.listeners[id] = continuation
+                    if !background { transfer.task?.priority = URLSessionTask.defaultPriority }
                     lock.unlock()
                     return
                 }
@@ -80,6 +83,7 @@ final class MediaFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable 
                 var request = URLRequest(url: url)
                 request.timeoutInterval = MediaLoadRetry.downloadTimeout
                 let task = session.dataTask(with: request)
+                task.priority = background ? URLSessionTask.lowPriority : URLSessionTask.defaultPriority
                 transfer.task = task
                 transfers[key] = transfer
                 byTask[task.taskIdentifier] = key
