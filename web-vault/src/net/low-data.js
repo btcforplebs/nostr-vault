@@ -33,6 +33,9 @@ export function lowDataOn(connection = globalThis.navigator?.connection, storage
   return m === "on" || (m === "auto" && meteredLink(connection))
 }
 
+/** Background work slows down in Low data (plan §2.7): `normal` ms, or `low` ms while it is on. Read each time. */
+export const paced = (normal, low) => (lowDataOn() ? low : normal)
+
 // ---- Change listeners (the switch, or the connection changing under Auto) ----
 const listeners = new Set()
 let last = null, hooked = false

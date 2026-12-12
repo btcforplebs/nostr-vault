@@ -107,7 +107,29 @@ export async function precheck(server, { sha256, size, mime, auth, fetch, signal
  * after the file, to the server that took the file, under the same authorisation, and its link comes back as
  * `thumb` / `image`. Any failure of it is dropped: the file's upload never waits on it or fails because of it.
  */
-export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgress, raw = false, linkOk = serverUrl, preview }) {
+// A server that drops the connection or answers 5xx/429 gets one more try after UPLOAD_RETRY_MS (NV 3.5 media engine,
+// plan §2: bounded, never a loop); at most UPLOAD_MAX_TRIES PUTs in all across the servers, then the error as before.
+export const UPLOAD_RETRY_MS = 2000
+export const UPLOAD_MAX_TRIES = 6
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const retryable = res => res.status >= 500 || res.status === 429
+
+/** `put()` once, and once more after a network error or 5xx/429 when tries are left. Counts every PUT in `tries`. */
+async function again(put, tries, signal, wait) {
+  for (let n = 0; ; n++) {
+    tries.left--
+    try {
+      const res = await put()
+      if (n === 0 && tries.left > 0 && retryable(res)) { await wait(UPLOAD_RETRY_MS); continue }
+      return res
+    } catch (e) {
+      if (e?.name === "AbortError" || signal?.aborted || n > 0 || tries.left <= 0) throw e
+      await wait(UPLOAD_RETRY_MS)
+    }
+  }
+}
+
+export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgress, raw = false, linkOk = serverUrl, preview, wait = sleep }) {
   const stopped = () => { if (signal?.aborted) throw abortError() }
   const bytes = raw ? new Uint8Array(await file.arrayBuffer()) : withoutLocation(new Uint8Array(await file.arrayBuffer()))
   const sha256 = await sha256Hex(bytes)
@@ -123,13 +145,15 @@ export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgres
     ? (url, o) => xhrPut(url, { ...o, signal, onProgress })
     : (url, o) => globalThis.fetch(url, { ...o, signal }))
   const errors = []
+  const tries = { left: UPLOAD_MAX_TRIES }
   for (const server of servers) {
     stopped()
+    if (tries.left <= 0) { errors.push(`${hostOf(server)}: not tried (too many tries)`); continue }
     try {
       onProgress?.(0)
       const no = await precheck(server, { sha256, size: bytes.length, mime, auth, signal, fetch: fetch ?? ((u, o) => globalThis.fetch(u, o)) })
       if (no) { errors.push(`${hostOf(server)}: ${no}`); continue }
-      const res = await put(`${server}/upload`, { method: "PUT", headers: { Authorization: auth, "Content-Type": mime }, body: bytes })
+      const res = await again(() => put(`${server}/upload`, { method: "PUT", headers: { Authorization: auth, "Content-Type": mime }, body: bytes }), tries, signal, wait)
       if (!res.ok) { errors.push(`${hostOf(server)}: ${refusal(res, bytes.length)}`); continue }
       const d = await res.json()
       // A BUD-02 blob descriptor always names the hash; no hash is as unproven as a wrong one.
