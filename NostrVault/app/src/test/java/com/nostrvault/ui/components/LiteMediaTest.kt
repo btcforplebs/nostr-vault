@@ -9,15 +9,6 @@ import org.junit.Test
 
 class LiteMediaTest {
     @Test
-    fun slowIsAKnownLowEstimateOrDataSaver() {
-        assertTrue(LiteMedia.isSlow(downKbps = 500, dataSaverOn = false))
-        assertFalse(LiteMedia.isSlow(downKbps = 50_000, dataSaverOn = false))
-        // Unknown (0) is not slow on its own.
-        assertFalse(LiteMedia.isSlow(downKbps = 0, dataSaverOn = false))
-        assertTrue(LiteMedia.isSlow(downKbps = 50_000, dataSaverOn = true))
-    }
-
-    @Test
     fun onDuringTheGuideUnderFiveAndOnSlowLinks() {
         assertTrue(LiteMedia.isOn(FillYourFeedPhase.BROWSING, locked = false, slow = false))
         assertTrue(LiteMedia.isOn(FillYourFeedPhase.OFF, locked = true, slow = false))

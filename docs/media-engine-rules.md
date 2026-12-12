@@ -2,7 +2,9 @@
 
 One table for every app, so a photo or video loads the same way on Apple, Android and web.
 Decided by Logen (84f52f3e, 677c419b). Code: Apple `HavenApp/HavenApp/Models/MediaPolicy.swift`,
-web `web-vault/src/net/media-policy.js`, Android `MediaPolicy.kt`. Each app's tests use the vectors below.
+web `web-vault/src/net/media-policy.js`, Android `NostrVault/app/src/main/java/com/nostrvault/data/model/MediaPolicy.kt`.
+Each app's tests use the vectors below; Android's `MediaPolicyTest` reads them straight from this file, so a row
+added here is tested on Android with no other change.
 
 ## Low data
 

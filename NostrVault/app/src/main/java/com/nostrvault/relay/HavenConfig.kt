@@ -356,6 +356,8 @@ data class HavenConfig(
     val fanfaresAutoCheck: Boolean = false,
 
     // Advanced / media (client-side; not sent to the Go relay)
+    /** Settings › Feed › Low Data: "auto" (metered or Data Saver), "on" or "off" (MediaPolicy.LowDataMode). */
+    val lowDataMode: String = "auto",
     val disableMediaCache: Boolean = false,
     val cacheTTLDays: Int = 3, // 0 = never evict
     /**
