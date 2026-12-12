@@ -16,7 +16,7 @@ struct PairLinkedView: View {
             Text("Linked ✓ \(name)")
                 .font(.appTitle3)
                 .multilineTextAlignment(.center)
-            Text(already ? MeshPairing.alreadyLinkedText : "It shows a green dot under Your devices once both are on the mesh.")
+            Text(already ? MeshPairing.alreadyLinkedText : MeshPairing.linkedDotText)
                 .font(.appCaption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)

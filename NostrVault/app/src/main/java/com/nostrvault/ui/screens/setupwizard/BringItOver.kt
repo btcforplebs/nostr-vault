@@ -7,7 +7,7 @@ import com.nostrvault.service.ImportResult
  * Vault?" (PLANS/NV_FIRST_RUN_ENTRY_PLAN_2026_11_05.md). After the two scans this phone imports from the other
  * device (one more seed relay, read over the link) since [START_DATE]; the normal relay import always runs after it,
  * since the copy reads only the other vault's public notes. A link or copy that fails falls back quietly to the relay
- * import. No mesh, FIPS, address or role words on these screens. Twin of iOS `OtherVaultCopy.swift` (#1720).
+ * import. No mesh, FIPS, address or role words on these screens, except the page name Vault Mesh Devices. Twin of iOS `OtherVaultCopy.swift` (#1720).
  */
 object BringItOver {
     /** Logen-approved wording; the small print matches iOS (#1720). */
@@ -17,7 +17,7 @@ object BringItOver {
     /** The escape while linking: no other device to scan, so the notes come from relays (plan §1). */
     const val LOST_DEVICE = "Lost your other device? We'll bring your notes from relays"
     const val SCAN_TITLE = "Scan your other device"
-    const val SCAN_BODY = "On your other device, open Vault › Your devices › Add, so it shows a code. Then scan it here."
+    const val SCAN_BODY = "On your other device, open Vault › Vault Mesh Devices › Add, so it shows a code. Then scan it here."
     const val FALLBACK_LINE = "Your other vault was not reached; getting your notes from your relays instead"
 
     /** How far back the copy reads: the Mac backfill's epoch (macsync.go), not setup's 2023 relay-import start. */

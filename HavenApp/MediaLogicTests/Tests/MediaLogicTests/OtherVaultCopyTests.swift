@@ -49,12 +49,17 @@ final class OtherVaultCopyTests: XCTestCase {
                      ImportResult.otherVaultNotReachedLine,
                      OtherVaultCopy.copyingLine(""), OtherVaultCopy.copyingLine("Logen's iPhone"),
                      MeshPairing.roleConfirmText(role: .mac, name: "Mac", setup: true),
-                     MeshPairing.roleConfirmText(role: .phone, name: "", setup: true)]
+                     MeshPairing.roleConfirmText(role: .phone, name: "", setup: true),
+                     OtherVaultCopy.scanLine]
         for text in texts {
+            // The page's name is the one mesh word allowed (Logen 2026-12-12).
+            let plain = text.replacingOccurrences(of: "Vault Mesh Devices", with: "")
             for word in ["mesh", "fips", "npub", "address", "home vault", "role"] {
-                XCTAssertFalse(text.lowercased().contains(word), "\(word) in: \(text)")
+                XCTAssertFalse(plain.lowercased().contains(word), "\(word) in: \(text)")
             }
         }
+        XCTAssertEqual(OtherVaultCopy.scanLine, "On your other device, open Vault Mesh Devices on its dashboard, tap Add and then Show my code.")
+        XCTAssertEqual(MeshPairing.linkedDotText, "It shows a green dot under Vault Mesh Devices once both are on the mesh.")
         XCTAssertEqual(OtherVaultCopy.copyingLine(""), "Copying from your other device…")
         XCTAssertEqual(OtherVaultCopy.copyingLine("Logen's iPhone"), "Copying from Logen's iPhone…")
     }

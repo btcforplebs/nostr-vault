@@ -258,6 +258,8 @@ enum MeshPairing {
 
     static let otherOwnerText = "That device belongs to another account. Only your own devices can be linked."
     static let alreadyLinkedText = "Already linked."
+    /// Under "Linked ✓": where the new device shows up (Logen 2026-12-12).
+    static let linkedDotText = "It shows a green dot under Vault Mesh Devices once both are on the mesh."
     static let expiredText = "This code has expired. Show a new one."
     static let abortText = "Another device tried to use this code. Start again, and only show your code to your own device."
 
