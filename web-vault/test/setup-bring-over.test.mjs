@@ -24,28 +24,37 @@ test("the 3 minutes start when this browser scanned the other device or put its 
   assert.equal(waitingSince({ step: "showing" }, null, 9), 9)
 })
 
+// The one mesh word these screens may say: the name of the page you link from (Logen 2026-12-12).
+const PAGE = /Vault Mesh Devices/g
+const plain = w => w.replace(PAGE, "")
+
 test("the words: New to Nostr Vault?, its two answers, Logen's copy wording, and no other mesh, FIPS, address or role words", () => {
   assert.equal(QUESTION, "New to Nostr Vault?")
   assert.deepEqual([RELAYS, COPY], ["Yes, bring my notes from relays", "No, copy from my other vault"])
   assert.equal(COPY_DETAIL, "Links your devices, then brings your notes from your relays", "the web copies nothing over the mesh (import audit)")
   assert.ok(!/mesh|fips|address|role/i.test(COPY_DETAIL))
-  for (const w of [QUESTION, RELAYS, COPY, FALLBACK, OTHER_KIND, LOST_DEVICE]) assert.ok(!/mesh|fips|address|role/i.test(w), w)
+  for (const w of [QUESTION, RELAYS, COPY, FALLBACK, OTHER_KIND, LOST_DEVICE]) assert.ok(!/mesh|fips|address|role/i.test(plain(w)), w)
   assert.equal(FALLBACK, "Couldn't reach your other device; getting your notes from your relays instead.")
   assert.equal(linkedLine("Logen's iPhone"), "Linked with Logen's iPhone. Getting your notes now.")
   const screen = readFileSync(new URL("../src/screens/SetupBringOver.jsx", import.meta.url), "utf8")
   // The text people read: JSX text and string literals, not comments or identifiers.
   const shown = [...screen.matchAll(/>([^<>{}]+)</g), ...screen.matchAll(/`([^`]*)`|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? "")
     .filter(t => !/^\.{1,2}\//.test(t)).join(" ") // not import paths
+  assert.ok(shown.includes("open Vault Mesh Devices and show its code"), "the scan line names the page")
+  assert.ok(shown.includes("open Vault Mesh Devices, choose to scan a code"), "the show line names the page")
+  assert.ok(!/Your devices/.test(shown), "the page is Vault Mesh Devices now")
   assert.ok(shown.includes("Scan your other device"), "positive control: the scan line is read")
-  for (const word of [/\bmesh\b/i, /\bfips\b/i, /\baddress\b/i, /\brole\b/i]) assert.ok(!word.test(shown), String(word))
+  for (const word of [/\bmesh\b/i, /\bfips\b/i, /\baddress\b/i, /\brole\b/i]) assert.ok(!word.test(plain(shown)), String(word))
 })
 
-test("a refusal that sends you to Your devices is said without it; others pass as they are", async () => {
+test("a refusal that sends you to Vault Mesh is said in these screens' words; others pass as they are", async () => {
   const { refusalText } = await import("../src/net/mesh-pairing.js")
   const other = refusalText("refuseOtherRole", { role: "phone" })
   assert.match(other, /under Vault Mesh first/)
   assert.equal(setupNotice(other), OTHER_KIND)
-  assert.ok(!/mesh|fips|address|role/i.test(OTHER_KIND))
+  assert.equal(OTHER_KIND, "That device is already added here in another way. Import from relays, and link it later from Vault Mesh Devices.")
+  assert.ok(!/mesh|fips|address|role/i.test(plain(OTHER_KIND)))
+  assert.equal(setupNotice(OTHER_KIND), OTHER_KIND, "said twice, still the same words")
   assert.equal(setupNotice(refusalText("otherOwner")), refusalText("otherOwner"))
   assert.equal(setupNotice(undefined), null)
 })
