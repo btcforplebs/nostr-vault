@@ -96,6 +96,12 @@ final class MediaEngine: @unchecked Sendable {
         if p.source == .tap {
             throw Failure.needsTap(bytes: MediaHints.shared.hint(for: request.url)?.bytes)
         }
+        // Low data, an original of unknown size: ask the server first (one
+        // HEAD, remembered), so a big file waits for a tap without a byte read.
+        if p.cap > 0, MediaHints.shared.hint(for: request.url)?.bytes == nil,
+           let bytes = await sizeFromServer(request.url), bytes > p.cap {
+            throw Failure.needsTap(bytes: bytes)
+        }
         do {
             return try await download(p.url, key: p.key, bucket: p.bucket, cap: p.cap, keepsOriginal: p.source == .original,
                                       background: request.background)
@@ -108,6 +114,16 @@ final class MediaEngine: @unchecked Sendable {
             return try await download(o.url, key: o.key, bucket: o.bucket, cap: cap, keepsOriginal: true,
                                       background: request.background)
         }
+    }
+
+    /// The file's size by HEAD (MediaSizeLookup), keyed by its sha256 when
+    /// the note or the link gives one, else by the link's own hash.
+    private func sizeFromServer(_ url: URL) async -> Int64? {
+        guard MediaEngineRules.fetchesItself(url, isLocal: MediaCacheService.shared.isLocalURL(url),
+                                             isMeshOnly: MediaCacheService.isMeshOnly(url)) else { return nil }
+        let key = MediaHints.shared.hint(for: url)?.sha256 ?? MediaItemSize.blossomHash(in: url)
+            ?? SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        return await MediaSizeLookup.shared.size(hash: key, url: url)
     }
 
     private func cachedOriginal(_ url: URL, key: String, bucket: Int) async -> PlatformImage? {
