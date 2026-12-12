@@ -4,13 +4,15 @@ import XCTest
 /// NV 3.5 media engine (E3): sizes kept, retries, which links it fetches.
 final class MediaEngineRulesTests: XCTestCase {
     func testBuckets() {
-        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 120), 160)
-        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 160), 160)
-        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 161), 400)
-        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 800), 800)
-        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 3000), 1600)
-        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 0), 1600)
-        XCTAssertEqual(MediaEngineRules.servingBuckets(for: 400), [400, 800, 1600])
+        // Pixels: points times the screen scale.
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 80, scale: 3), 240)
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 120, scale: 3), 480)
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 120, scale: 2), 240)
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 390, scale: 3), 1280)
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 800, scale: 3), 2048)
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 0, scale: 3), 2048)
+        XCTAssertEqual(MediaEngineRules.bucket(forPoints: 300, scale: 0), 480)
+        XCTAssertEqual(MediaEngineRules.servingBuckets(for: 960), [960, 1280, 2048])
     }
 
     func testRetriesTwoEightThirtyThenATap() {

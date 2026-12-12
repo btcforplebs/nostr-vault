@@ -1,5 +1,11 @@
 import Foundation
 import CoreGraphics
+import CryptoKit
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The front door for pictures (NV 3.5 media engine, E3). A view asks for
 /// "this photo, for this purpose, this big"; the engine decides what to read
@@ -28,6 +34,19 @@ final class MediaEngine: @unchecked Sendable {
         case failed
     }
 
+    /// The main screen's scale, read once on the main thread (the first
+    /// view to ask builds its request there); 3 when first read elsewhere.
+    static let screenScale: Double = {
+        guard Thread.isMainThread else { return 3 }
+        return MainActor.assumeIsolated {
+            #if os(macOS)
+            Double(NSScreen.main?.backingScaleFactor ?? 2)
+            #else
+            Double(UIScreen.main.scale)
+            #endif
+        }
+    }()
+
     private let store = MediaPixelStore.shared
     private let fetcher = MediaFetcher.shared
 
@@ -39,8 +58,8 @@ final class MediaEngine: @unchecked Sendable {
         let small = source == .small ? hint?.smallCopy : nil
         let url = small ?? request.url
         let key = MediaEngineRules.storeKey(url: url, sha256: small == nil ? hint?.sha256 : nil)
-        let bucket = MediaEngineRules.bucket(forPoints: request.points)
-        return (source, url, key, bucket, MediaPolicy.photoReadCap(source: source, lowData: lowData))
+        let bucket = MediaEngineRules.bucket(forPoints: request.points, scale: Self.screenScale)
+        return (source, url, key, bucket, MediaPolicy.photoReadCap(source: source, lowData: lowData, tapped: request.tapped))
     }
 
     /// A copy already in memory: for a view's first frame, no waiting.
@@ -50,7 +69,9 @@ final class MediaEngine: @unchecked Sendable {
         // Another copy kept at this size (the small copy when the original is
         // already here, and the other way round).
         let original = plan(Request(url: request.url, purpose: .full, points: request.points), lowData: false)
-        return store.memoryImage(key: original.key, bucket: p.bucket)
+        if let image = store.memoryImage(key: original.key, bucket: p.bucket) { return image }
+        // Kept by its link when the bytes didn't match the note's `x`.
+        return store.memoryImage(key: MediaEngineRules.storeKey(url: request.url, sha256: nil), bucket: p.bucket)
     }
 
     /// The picture, at the size asked. Cancelling the calling task (the view
@@ -58,6 +79,9 @@ final class MediaEngine: @unchecked Sendable {
     func image(_ request: Request, lowData: Bool) async throws -> PlatformImage {
         let p = plan(request, lowData: lowData)
         if let image = await store.image(key: p.key, bucket: p.bucket) { return image }
+        // Kept by its link when the bytes didn't match the note's `x`.
+        let linkKey = MediaEngineRules.storeKey(url: p.url, sha256: nil)
+        if linkKey != p.key, let image = await store.image(key: linkKey, bucket: p.bucket) { return image }
         if p.source != .small {
             // The original already here (pixel store or the old cache): never fetch again.
             if let image = await cachedOriginal(request.url, key: p.key, bucket: p.bucket) { return image }
@@ -72,7 +96,7 @@ final class MediaEngine: @unchecked Sendable {
             try Task.checkCancellation()
             let original = Request(url: request.url, purpose: .full, points: request.points, tapped: request.tapped)
             let o = plan(original, lowData: lowData)
-            let cap = lowData && !request.tapped ? MediaPolicy.lowDataPhotoCap : 0
+            let cap = MediaPolicy.photoReadCap(source: .original, lowData: lowData, tapped: request.tapped)
             return try await download(o.url, key: o.key, bucket: o.bucket, cap: cap, keepsOriginal: true)
         }
     }
@@ -81,7 +105,17 @@ final class MediaEngine: @unchecked Sendable {
         guard let data = await Task.detached(priority: .userInitiated, operation: {
             MediaCacheService.shared.loadFromCache(url: url)
         }).value else { return nil }
-        return await store.store(original: data, key: key, bucket: bucket)
+        return await store.store(original: data, key: Self.verifiedKey(key, data: data, url: url), bucket: bucket)
+    }
+
+    /// The `x-<sha256>` key only when the bytes really hash to it; else the
+    /// link's own key. Any note can claim any `x`, and a copy kept under a
+    /// claimed hash would show for every other note naming that hash, even
+    /// after a relaunch (Tron #3598 review).
+    static func verifiedKey(_ key: String, data: Data, url: URL) -> String {
+        guard key.hasPrefix("x-") else { return key }
+        let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return key == "x-" + actual ? key : MediaEngineRules.storeKey(url: url, sha256: nil)
     }
 
     private func download(_ url: URL, key: String, bucket: Int, cap: Int64, keepsOriginal: Bool) async throws -> PlatformImage {
@@ -90,14 +124,16 @@ final class MediaEngine: @unchecked Sendable {
             // Local relay, mesh, blossom:, htree:, files: their own loader.
             guard let data = await media.fetchData(url: url) else { throw Failure.failed }
             try Task.checkCancellation()
-            guard let image = await store.store(original: data, key: key, bucket: bucket) else { throw Failure.failed }
+            guard let image = await store.store(original: data, key: Self.verifiedKey(key, data: data, url: url),
+                                                bucket: bucket) else { throw Failure.failed }
             return image
         }
         var failures = 0
         while true {
             do {
                 let data = try await fetcher.data(from: url, cap: cap)
-                guard let image = await store.store(original: data, key: key, bucket: bucket) else { throw Failure.failed }
+                guard let image = await store.store(original: data, key: Self.verifiedKey(key, data: data, url: url),
+                                                    bucket: bucket) else { throw Failure.failed }
                 // The original stays where the full-size viewer looks for it.
                 if keepsOriginal {
                     Task.detached(priority: .utility) { media.saveToCache(url: url, data: data) }

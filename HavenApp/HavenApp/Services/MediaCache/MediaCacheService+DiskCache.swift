@@ -61,7 +61,8 @@ extension MediaCacheService {
     /// The vault (Blossom store) is not counted — clearing never touches it.
     func cacheSizeBytes() -> Int64 {
         var total: Int64 = 0
-        for dir in [cacheDirectory, thumbnailDirectory] {
+        // The media engine's sized copies count too (Tron #3598 review).
+        for dir in [cacheDirectory, thumbnailDirectory, MediaPixelStore.shared.directory] {
             guard let walker = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]) else { continue }
             for case let fileURL as URL in walker {
                 guard let values = try? fileURL.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]),

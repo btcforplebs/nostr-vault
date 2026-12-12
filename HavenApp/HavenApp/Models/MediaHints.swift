@@ -20,6 +20,9 @@ struct MediaHint: Equatable {
     var image: URL?
     /// imeta `x`: the file's sha256, lowercased.
     var sha256: String?
+    /// Two notes named different small copies, hashes or sizes for this
+    /// link: none of them is trusted (MediaHints.merge).
+    var disputed = false
 
     /// The host's small copy of a photo: `thumb`, else `image`. Never a
     /// resize service (Logen 677c419b).
@@ -58,8 +61,33 @@ final class MediaHints: @unchecked Sendable {
     func register(tags: [[String]]) {
         for tag in tags where tag.first == "imeta" {
             guard let (url, hint) = Self.parse(imeta: tag) else { continue }
-            cache.setObject(Box(hint), forKey: url as NSURL)
+            let merged = Self.merge(cache.object(forKey: url as NSURL)?.hint, hint)
+            cache.setObject(Box(merged), forKey: url as NSURL)
         }
+    }
+
+    /// Any note can name any link in its imeta, so the fields that pick
+    /// which bytes are shown (`thumb`, `image`, `x`) or whether a tap is
+    /// needed (`size`) only count while every note agrees on them. When two
+    /// notes disagree, they are dropped for that link and stay dropped: the
+    /// original loads by its link, as if no note had said anything (Tron
+    /// #3598 review). Layout-only fields keep the first note's value.
+    static func merge(_ old: MediaHint?, _ new: MediaHint) -> MediaHint {
+        guard var hint = old else { return new }
+        if hint.disputed { return hint }
+        let agrees = hint.thumb == new.thumb && hint.image == new.image
+            && hint.sha256 == new.sha256 && hint.bytes == new.bytes
+        if !agrees {
+            hint.thumb = nil
+            hint.image = nil
+            hint.sha256 = nil
+            hint.bytes = nil
+            hint.disputed = true
+        }
+        hint.size = hint.size ?? new.size
+        hint.mime = hint.mime ?? new.mime
+        hint.blurhash = hint.blurhash ?? new.blurhash
+        return hint
     }
 
     /// Parses one flat NIP-92 tag: `["imeta", "url …", "dim 1920x1080", "m image/jpeg", …]`.
