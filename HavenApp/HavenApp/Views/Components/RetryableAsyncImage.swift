@@ -21,6 +21,8 @@ struct RetryableAsyncImage: View {
     var showsSpinner: Bool = true
     /// True (chat photos): says "Try again" with a hint when it gives up.
     var retriesOnFailure: Bool = false
+    /// Told the picture's size once it shows (a group bubble takes its shape).
+    var onLoad: ((CGSize) -> Void)? = nil
     @State private var image: PlatformImage?
     @State private var phase: MeshMediaPhase = .loading
     @State private var waitsForTap: Int64?? = nil
@@ -28,7 +30,8 @@ struct RetryableAsyncImage: View {
     @State private var attempt = 0
 
     init(url: URL, contentMode: ContentMode, targetSize: CGSize? = nil, showsSpinner: Bool = true,
-         retriesOnFailure: Bool = false) {
+         retriesOnFailure: Bool = false, onLoad: ((CGSize) -> Void)? = nil) {
+        self.onLoad = onLoad
         self.url = url
         self.contentMode = contentMode
         self.targetSize = targetSize
@@ -93,15 +96,20 @@ struct RetryableAsyncImage: View {
     }
 
     private func load(drawn: Double) async {
-        guard image == nil else { return }
+        if let image {
+            onLoad?(image.size)
+            return
+        }
         // A photo read by its note's imeta hash over the mesh is cached under that hash.
         if let blobKey = meshBlobKey, let cached = MediaCacheService.shared.cachedImage(for: blobKey) {
             image = cached
+            onLoad?(cached.size)
             return
         }
         do {
             let loaded = try await MediaEngine.shared.image(request(drawn: drawn), lowData: light.lowData)
             image = loaded
+            onLoad?(loaded.size)
         } catch MediaEngine.Failure.needsTap(let bytes) {
             waitsForTap = .some(bytes)
         } catch is CancellationError {
@@ -126,6 +134,7 @@ struct RetryableAsyncImage: View {
         if let result, let decoded = await decode(data: result.data) {
             MediaCacheService.shared.cacheImage(decoded, for: result.cacheKey)
             image = decoded
+            onLoad?(decoded.size)
         } else {
             phase = .failed(after: phase, meshOnly: MediaCacheService.isMeshOnly(url))
         }

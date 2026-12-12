@@ -97,7 +97,9 @@ struct FeedMediaView: View {
     private func resolvedMediaView(_ type: FeedMediaType) -> some View {
         switch type {
         case .gif:
-            gifView
+            // In Low data a GIF is its first frame, through the engine like
+            // a photo (small copy, or a tap over 5 MB), never the whole file.
+            if lightMedia.lowData { photoView } else { gifView }
         case .video:
             videoView
         case .audio:
