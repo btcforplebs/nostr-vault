@@ -94,7 +94,7 @@ struct VideoThumbnailView: View {
         isLoading = true
 
         Task {
-            let image = await MediaCacheService.shared.generateThumbnail(for: url, mimeType: mimeType, allowFullDownload: false)
+            let image = await MediaVideoStill.still(for: url, mimeType: mimeType)
             await MainActor.run {
                 self.thumbnail = image
                 self.isLoading = false
