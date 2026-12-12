@@ -65,7 +65,8 @@ test("Privacy keeps Fanfares off and says why; Follower Counts from Vertex is a 
 test("Media & Cache doesn't offer cache switches the web can't honour", () => {
   const p = src("screens/settings/MediaCachePage.jsx").split("\n").filter(l => !l.startsWith("//")).join("\n")
   assert.doesNotMatch(p, /Disable Media Cache|Keep Media For|Clear Media Cache/)
-  assert.match(p, /your browser caches them/)
+  assert.match(p, /keeps up to 150 MB of photos in this browser/) // net/media-engine.js CACHE_BYTES
+  assert.match(p, /deletes them when you sign out/)
 })
 
 test("help buttons sit on the rows that have iPhone words", () => {
