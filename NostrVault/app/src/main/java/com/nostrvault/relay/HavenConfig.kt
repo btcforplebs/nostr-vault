@@ -254,6 +254,7 @@ data class HavenConfig(
     val compactLineLimit: Int = 3,
     /** Lines a thread's root shows in Threaded View; replies show one fewer. Mirrors iOS. */
     val threadedLineLimit: Int = 5,
+    /** Retired (NV 3.5 media engine): videos never autoplay and no screen reads it. Kept so old configs parse. */
     val autoplayVideos: Boolean = true,
     /**
      * New posts join the feed on their own while you are at the top, instead

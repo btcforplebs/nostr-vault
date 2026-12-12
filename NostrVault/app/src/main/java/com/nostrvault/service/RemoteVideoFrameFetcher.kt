@@ -32,8 +32,9 @@ import java.io.IOException
  * disk cache so `VideoFrameDecoder` can read one frame from it: tens of MB per
  * row, competing with every photo for the same connections, and cut off by the
  * 25 s call timeout on a slow link, so the video never got a frame at all.
- * `MediaMetadataRetriever` given the URL fetches only the byte ranges it needs,
- * which is what iOS's `AVAssetImageGenerator` does.
+ * `MediaMetadataRetriever` reads it through [RangedVideoSource]: only the byte
+ * ranges it touches, within a byte budget, as iOS's `AVAssetImageGenerator`
+ * does. In Low data nothing is read; only a frame already saved shows.
  *
  * At most [MAX_CONCURRENT] run at once (iOS: 2), so videos cannot take every
  * slot from photos. The frame is saved as a JPEG in Coil's disk cache, so it
@@ -55,6 +56,12 @@ class RemoteVideoFrameFetcher(
             )
         }
 
+        // Low data: only a frame already on the phone (MediaPolicy.VideoPlan.STILL_ONLY).
+        LowData.ensureStarted(options.context)
+        if (LowData.isOn) throw IOException("Low data: no frame read for $url")
+        // A clip that just failed (no Range, over budget, dead host) isn't read again on every scroll.
+        failedAt[url]?.let { if (System.currentTimeMillis() - it < FAILED_RETRY_MS) throw IOException("No frame for $url (failed recently)") }
+
         permits.acquire()
         val frame = try {
             // The retriever's network read is native and ignores cancellation;
@@ -71,7 +78,10 @@ class RemoteVideoFrameFetcher(
             }
         } finally {
             permits.release()
-        } ?: throw IOException("No frame for $url")
+        } ?: run {
+            failedAt[url] = System.currentTimeMillis()
+            throw IOException("No frame for $url")
+        }
 
         diskCache?.openEditor(key)?.let { editor ->
             try {
@@ -108,6 +118,10 @@ class RemoteVideoFrameFetcher(
         /** API 26 full-size decode limit: 1080p. */
         const val MAX_FULL_DECODE_PIXELS = 1920L * 1080L
 
+        /** A failed clip is tried again after this. */
+        const val FAILED_RETRY_MS = 10 * 60_000L
+        val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
         /** Native reads in flight, including ones whose caller already timed out. */
         const val MAX_NATIVE_READS = 4
 
@@ -123,7 +137,8 @@ class RemoteVideoFrameFetcher(
         fun grabFrame(url: String, active: () -> Boolean): Bitmap? {
             val retriever = MediaMetadataRetriever()
             return try {
-                retriever.setDataSource(url, HashMap())
+                // By Range with a byte budget, not the retriever's own HTTP (RangedVideoSource).
+                retriever.setDataSource(RangedVideoSource.forUrl(url, active))
                 if (!active()) return null
                 if (Build.VERSION.SDK_INT >= 27) {
                     // Fits within MAX_SIDE x MAX_SIDE keeping the aspect ratio, so

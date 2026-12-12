@@ -767,11 +767,6 @@ class FeedViewModel @Inject constructor(
     /** After the send-delay countdown, so the banner can undo it. */
     fun repostNote(noteId: String) = pendingPostManager.startRepost(noteId, feedService)
 
-    /** Feed videos play inline, muted, while on screen (Settings > Advanced > Autoplay Videos). */
-    val autoplayVideos: StateFlow<Boolean> = configStore.config
-        .map { it.autoplayVideos }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.autoplayVideos)
-
     /** The bolt only shows when a zap can be sent: an NWC wallet, zap buttons on, a signer. */
     val canZap: StateFlow<Boolean> = walletStatus.state
         .map { it.canZap }

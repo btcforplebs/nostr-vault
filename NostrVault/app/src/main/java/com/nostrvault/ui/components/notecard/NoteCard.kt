@@ -95,8 +95,8 @@ fun NoteCard(
     zapDimmed: Boolean = false,
     /** Asks relays for the parent again after "Could not load original note". */
     onRetryParent: ((String) -> Unit)? = null,
-    /** Videos play inline, muted and looping, while most on screen (Settings > Autoplay Videos). */
-    autoplayVideos: Boolean = false,
+    /** Videos play in place after a tap, and small ones load ahead (MediaPreviewRow `inlineVideos`); nothing autoplays. */
+    inlineVideos: Boolean = false,
     /** With it, an avatar tap opens Follow / Block, and the name opens the profile. */
     avatarMenu: AvatarMenuActions? = null,
     /**
@@ -512,7 +512,7 @@ fun NoteCard(
                 MediaPreviewRow(
                     urls = shownMedia,
                     tags = note.tags,
-                    autoplayVideos = autoplayVideos,
+                    inlineVideos = inlineVideos,
                     author = note.pubkey,
                 )
             }
