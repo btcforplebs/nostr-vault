@@ -581,6 +581,7 @@ fun ProfileScreen(
                             Box(Modifier.weight(1f).aspectRatio(tileAspect)) {
                                 ProfileMediaTile(
                                     url = url,
+                                    tags = note.tags,
                                     onFrameSize = { size -> profileFrameRatios.learned(url, size.width, size.height) },
                                     author = note.pubkey,
                                     viewModel = viewModel,

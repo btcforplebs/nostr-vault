@@ -177,8 +177,13 @@ internal fun MessageBubble(
                         ),
                 ) {
                     parts.images.forEachIndexed { index, url ->
+                        // A chat photo: as today; in Low data read up to 5 MB, then a tap box (MediaPolicy).
+                        val locked = remember(url) { com.nostrvault.service.DMFile.isFileLink(url) }
+                        val photo = com.nostrvault.ui.components.rememberPhotoLoad(url, emptyList(), com.nostrvault.data.model.MediaPolicy.PhotoPurpose.CHAT)
                         RetryableAsyncImage(
                             model = url,
+                            readCap = if (locked) 0 else photo.readCap,
+                            tapUrl = url,
                             contentDescription = "Photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

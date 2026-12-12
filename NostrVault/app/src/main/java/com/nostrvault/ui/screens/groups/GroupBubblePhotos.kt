@@ -31,6 +31,9 @@ import com.nostrvault.ui.components.MediaAspectCache
 import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.RetryableAsyncImage
+import com.nostrvault.ui.components.TapToLoadPhoto
+import com.nostrvault.ui.components.rememberPhotoLoad
+import com.nostrvault.data.model.MediaPolicy
 import com.nostrvault.ui.components.mediaZoomSource
 import com.nostrvault.ui.components.videoBoxRatio
 
@@ -93,8 +96,16 @@ private fun BubbleMedia(url: String, frame: String?, meta: GroupImeta?, maxWidth
             .clickable(onClick = onTap)
             .then(if (video) Modifier.semantics { contentDescription = "Video" } else Modifier),
     ) {
+        // A chat photo: the original as today; in Low data the small copy, a tap over 5 MB, else read up to 5 MB (MediaPolicy).
+        val photo = if (video) null else rememberPhotoLoad(url, meta?.hint, MediaPolicy.PhotoPurpose.CHAT)
+        if (photo != null && photo.isTap) {
+            TapToLoadPhoto(url, photo.sizeLabel, Modifier.matchParentSize())
+            return@Box
+        }
         RetryableAsyncImage(
-            model = frame ?: url,
+            model = frame ?: photo?.model ?: url,
+            readCap = photo?.readCap ?: 0,
+            tapUrl = url,
             contentDescription = if (video) null else "Photo",
             contentScale = ContentScale.Fit,
             modifier = Modifier.matchParentSize(),

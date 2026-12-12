@@ -111,7 +111,16 @@ data class GroupMessage(
  * One NIP-92 `imeta` tag of a message that names a photo or video: its link, whether it is a video, its
  * width ÷ height from `dim` (null when absent or bad) and a video's poster (`image`, or the older `thumb`).
  */
-data class GroupImeta(val url: String, val isVideo: Boolean, val ratio: Float? = null, val poster: String? = null) {
+data class GroupImeta(
+    val url: String,
+    val isVideo: Boolean,
+    val ratio: Float? = null,
+    val poster: String? = null,
+) {
+    /** imeta size and small copy, for the media engine's chat rules (MediaPolicy). Not part of equality. */
+    var hint: com.nostrvault.data.model.MediaHint? = null
+        internal set
+
     companion object {
         private const val MAX = 20
 
@@ -131,7 +140,7 @@ data class GroupImeta(val url: String, val isVideo: Boolean, val ratio: Float? =
                 val poster = (fields.firstOrNull { it.first == "image" } ?: fields.firstOrNull { it.first == "thumb" })
                     ?.second?.takeIf { it.lowercase().startsWith("https://") || it.lowercase().startsWith("http://") }
                 when {
-                    mime.startsWith("image/") -> GroupImeta(url, isVideo = false, ratio = ratio)
+                    mime.startsWith("image/") -> GroupImeta(url, isVideo = false, ratio = ratio).apply { hint = com.nostrvault.data.model.MediaHint.of(listOf(tag), url) }
                     mime.startsWith("video/") -> GroupImeta(url, isVideo = true, ratio = ratio, poster = poster)
                     else -> null
                 }
