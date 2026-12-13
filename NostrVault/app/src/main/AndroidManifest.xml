@@ -77,6 +77,8 @@
         <package android:name="com.greenart7c3.nostrsigner" />
         <!-- Citrine, the relay app: setup offers it instead of the built-in relay. -->
         <package android:name="com.greenart7c3.citrine" />
+        <!-- Zeus, the NWC wallet: the Open Zeus pill shows its button only when it's installed. -->
+        <package android:name="app.zeusln.zeus" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="nostrsigner" />
