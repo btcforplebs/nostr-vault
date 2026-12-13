@@ -10,9 +10,9 @@
   "description": "Switch, hide and reorder Nostr Vault feeds, filter them by your web of trust, tune reposts, replies and languages, and fill an empty feed on a new account.",
   "checked": "3.5.0",
   "labels": {
-    "ios": ["Report", "Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
-    "android": ["Report", "Following", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Threaded View", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block"],
-    "web": ["Following", "By person", "Threaded View", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Discover", "Global", "Popular", "Catch Up", "Underrated", "Media", "diVines", "Polls", "Articles", "Recipes", "Marketplace", "Live", "Audio", "Music", "Podcasts", "Post style", "Carded", "Uncarded", "More feeds", "Reset to Default", "Back to your web", "Reach", "+ a few one hop out", "Outside your web", "Appearance", "Accent", "Dark", "Light", "Auto", "Private block"]
+    "ios": ["Report", "Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block", "Highlight", "Highlighted", "Article unavailable", "Quoted note unavailable"],
+    "android": ["Report", "Following", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Threaded View", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block", "Highlight", "Highlighted", "Article unavailable", "Quoted note unavailable"],
+    "web": ["Following", "By person", "Threaded View", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Discover", "Global", "Popular", "Catch Up", "Underrated", "Media", "diVines", "Polls", "Articles", "Recipes", "Marketplace", "Live", "Audio", "Music", "Podcasts", "Post style", "Carded", "Uncarded", "More feeds", "Reset to Default", "Back to your web", "Reach", "+ a few one hop out", "Outside your web", "Appearance", "Accent", "Dark", "Light", "Auto", "Private block", "Highlight", "Highlighted", "Article unavailable", "Article not found", "Open in YakiHonne", "Quoted note unavailable"]
   }
 }
 -->
@@ -160,6 +160,34 @@
     <span class="path">Settings &rarr; Privacy &rarr; Open Links in Nostr Vault</span>. Signer apps,
     <code>lightning:</code> and email links still open their own apps. (iPhone, iPad, Mac and Android.)</p>
 <p>A note, nevent or naddr in an article shows as a quote card in place.</p>
+</section>
+
+<section id="highlights">
+<h2>Highlights</h2>
+<p>A <strong>highlight</strong> is a passage someone picked out of an article, a note or a web page and posted,
+    sometimes with a few words of their own. To make one, select text in the article reader and tap
+    <span class="ui">Highlight</span> (iPhone, iPad, Mac and Android), or pick <span class="ui">Highlight</span> in
+    the web composer and paste the words.</p>
+<ul>
+    <li><strong>In your feed</strong> a highlight shows what the person said, then <span class="ui">Highlighted</span>,
+        then the passage set off by a bar, then where it came from: the article or note as a quote, or the web page as
+        a link card.</li>
+    <li><strong>On its own page</strong> the passage is drawn the same way, as a quote and not as if the person wrote
+        it. <span class="tag tag-test">3.5</span> on Android.</li>
+    <li><strong>In a shared link.</strong> A <code>nostrvault.app/thread/</code> link to a highlight shows
+        "<em>name</em> highlighted" with the passage, and a link to the article or post it came from.
+        <span class="tag tag-test">3.5</span></li>
+</ul>
+<h3 id="highlights-missing">When the article can't be found</h3>
+<p>Highlights usually point at an article, and sometimes no relay has that article any more.
+    <span class="tag tag-test">3.5</span></p>
+<ul>
+    <li><strong>iPhone, iPad, Mac and Android:</strong> the quote says <span class="ui">Article unavailable</span>
+        (a missing note still says <span class="ui">Quoted note unavailable</span>).</li>
+    <li><strong>Web:</strong> <span class="ui">Article unavailable</span> while it's still looking, then
+        <span class="ui">Article not found</span> &middot; <span class="ui">Open in YakiHonne</span>. The app the
+        article was written in often still has it, so the link tries there.</li>
+</ul>
 </section>
 
 <section id="settings">
