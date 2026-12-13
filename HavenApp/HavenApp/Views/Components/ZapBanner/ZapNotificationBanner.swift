@@ -118,6 +118,7 @@ struct ZapNotificationBanner: View {
                     ZapPill(notification: notification)
                 }
             }
+            ZeusWaitPill()
         }
     }
 }
