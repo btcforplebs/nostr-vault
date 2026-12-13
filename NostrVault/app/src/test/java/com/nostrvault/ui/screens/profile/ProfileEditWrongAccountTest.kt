@@ -61,7 +61,7 @@ class ProfileEditWrongAccountTest {
     private fun viewModel(nostr: NostrService, scope: TestScope): ProfileEditViewModel {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns active
-        return ProfileEditViewModel(nostr, config, mockk<NotificationManager>(relaxed = true), scope, mockk(relaxed = true))
+        return mockk<NotificationManager>(relaxed = true).let { n -> ProfileEditViewModel(nostr, config, n, scope, mockk(relaxed = true), ProfileMetadataPublisher(nostr, n)) }
     }
 
     @Test fun onlyTheEditedAccountMaySignItsProfile() {

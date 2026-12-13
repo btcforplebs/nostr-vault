@@ -64,7 +64,7 @@ class ProfileEditSecretKeyTest {
     private fun viewModel(): ProfileEditViewModel {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns MutableStateFlow("hex-a")
-        return ProfileEditViewModel(nostr, config, notifications, scope, mockk(relaxed = true))
+        return ProfileEditViewModel(nostr, config, notifications, scope, mockk(relaxed = true), ProfileMetadataPublisher(nostr, notifications))
     }
 
     @Test fun aKeyInTheNameIsRefusedAndStaysInTheField() {
