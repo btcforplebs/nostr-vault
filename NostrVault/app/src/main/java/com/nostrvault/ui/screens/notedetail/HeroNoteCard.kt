@@ -253,13 +253,19 @@ internal fun HeroNoteCard(
             }
             val shownMedia = remember(note.mediaURLs, liveHidden) { note.mediaURLs - liveHidden }
             val shownCards = remember(note.cardLinkURLs, liveHidden) { note.cardLinkURLs - liveHidden }
-            val invoices = remember(liveBody) {
-                if (poll == null && note.kind != com.nostrvault.data.model.SnoObject.KIND) NoteInvoices.find(liveBody) else emptyList()
+            val isHighlight = note.displayKind == com.nostrvault.data.model.FeedHighlight.KIND
+            val invoices = remember(liveBody, isHighlight) {
+                if (poll == null && !isHighlight && note.kind != com.nostrvault.data.model.SnoObject.KIND) NoteInvoices.find(liveBody) else emptyList()
             }
             val invoiceBody = remember(liveBody, invoices) { NoteInvoices.textWithout(invoices, liveBody) }
             if (note.kind == com.nostrvault.data.model.SnoObject.KIND) {
                 // A 3D object (SNO): a stage to turn instead of its JSON.
                 com.nostrvault.ui.components.sno.SnoHeroBody(note)
+                Spacer(Modifier.height(12.dp))
+            } else if (isHighlight) {
+                // A NIP-84 highlight: the passage set off as a quote, not as
+                // if the highlighter wrote it (feed cards already do this).
+                HighlightInlineBody(note = note, isFocused = true)
                 Spacer(Modifier.height(12.dp))
             } else if (poll != null) {
                 PollCard(poll = poll, isFocused = true, hiddenURLs = (note.mediaURLs + note.cardLinkURLs).toSet())
@@ -302,7 +308,7 @@ internal fun HeroNoteCard(
             }
 
             // A poll's links get their cards here; a text note draws them inline.
-            if (poll != null || invoiceBody.isBlank()) for (link in shownCards) {
+            if (poll != null || isHighlight || invoiceBody.isBlank()) for (link in shownCards) {
                 LinkPreviewCard(url = link)
                 Spacer(Modifier.height(12.dp))
             }

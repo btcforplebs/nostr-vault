@@ -349,8 +349,11 @@ fun QuotedNotePlaceholder(
     modifier: Modifier = Modifier,
 ) {
     if (rememberPlaceholderTimedOut(identifier)) {
+        // A long-form article (30023) is named as one: a highlight's source
+        // is usually an article, and "note" sent people looking for a post.
+        val isArticle = (QuoteRef.key(identifier) as? QuoteRef.Key.Address)?.coordinate?.kind == 30023
         Text(
-            text = "Quoted note unavailable",
+            text = if (isArticle) "Article unavailable" else "Quoted note unavailable",
             color = SecondaryText,
             fontSize = 12.sp,
             modifier = modifier.fillMaxWidth(),
