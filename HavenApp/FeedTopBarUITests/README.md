@@ -76,3 +76,17 @@ needs a THROWAWAY signing account set in `config.json` (launch once, quit, then 
 No relay answers, so Use it stops at "Couldn't load your current profile"
 and nothing is published. Run with `TEST_RUNNER_TOPBAR_LUD16=1` and
 `-only-testing:UIT/WalletLightningAddressTests`.
+
+## Open Zeus (iPhone)
+
+`OpenZeusTests` (scheme `UIT`) pays a fake 1-sat invoice from Profile › Wallet ›
+Send on a link tagged Zeus whose relay never answers, checks "Waiting for
+Zeus…" with "Open Zeus" after 5 s, then leaves the app and comes back with the
+pill still up. Use a THROWAWAY read-only npub (no key: nothing can be posted),
+every relay list at `wss://127.0.0.1:1`, `nwcURI` =
+`nostr+walletconnect://<wallet hex>?relay=ws://127.0.0.1:7787&secret=<hex>`
+with a local relay on 7787 that answers OK/EOSE and never a 23195, and tag the
+link Zeus: `xcrun simctl spawn $SIM defaults write com.havenapp.relay
+nv.nwcWalletApp -dict wallet <wallet hex> app zeus`. The relay's log should
+show the same 23194 id twice (sent, then re-sent on return). Run with
+`TEST_RUNNER_TOPBAR_ZEUS=1` and `-only-testing:UIT/OpenZeusTests`.
