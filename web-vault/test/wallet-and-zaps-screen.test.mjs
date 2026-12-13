@@ -60,7 +60,7 @@ test("Connect tests the link first: a wallet that answers (even with an error) p
   await assert.rejects(testWalletUri(uri, async () => { throw new Error("Your wallet's relay didn't answer.") }), /Couldn't reach that wallet: /)
   await assert.rejects(testWalletUri("nostr+walletconnect://nope", async () => assert.fail("not asked")), /missing the wallet's key/)
   const s = src("screens/WalletConnect.jsx")
-  assert.match(s, /try \{ await testWalletUri\(link\); await connectWallet\(link\); setUri\(""\) \}/)
+  assert.match(s, /try \{ await testWalletUri\(link, undefined, app\); await connectWallet\(link, \{ app \}\); setUri\(""\) \}/)
 })
 
 test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amount, and who pays; greyed with no wallet", () => {
@@ -75,19 +75,22 @@ test("the Zaps card comes last: the switch, 21 / 100 / 500 / 1K and a custom amo
   assert.doesNotMatch(s, /from "[^"]*cashu/i, "no Cashu on the web")
 })
 
-// Logen 2026-12-11 (Tod 9d21b53c, aaf5e5c6): NWC only, Minibits first and recommended, other wallets below.
-test("adding a wallet: Minibits first, Recommended, Get Minibits from three stores, Connect Minibits; Other wallet below", async () => {
-  const { MINIBITS_STORES } = await vite.ssrLoadModule("/src/screens/WalletConnect.jsx")
-  assert.deepEqual(MINIBITS_STORES.map(s => [s.label, s.href]), [
-    ["App Store", "https://apps.apple.com/us/app/minibits/id6744454479"],
-    ["Google Play", "https://play.google.com/store/apps/details?id=com.minibits_wallet"],
-    ["Zapstore", "https://zapstore.dev/apps/com.minibits_wallet"],
+// Logen 2026-12-11 (Tod 9d21b53c, aaf5e5c6): NWC only. Zeus fit doc (Logen 95ee7fc2): Zeus first and recommended,
+// Minibits only named under Other wallets.
+test("adding a wallet: Zeus first, Recommended, Get Zeus from three stores, Connect Zeus; Other wallets below", async () => {
+  const { ZEUS_STORES } = await vite.ssrLoadModule("/src/screens/WalletConnect.jsx")
+  assert.deepEqual(ZEUS_STORES.map(s => [s.label, s.href]), [
+    ["App Store", "https://apps.apple.com/us/app/zeus-ln/id1456038895"],
+    ["Google Play", "https://play.google.com/store/apps/details?id=app.zeusln.zeus"],
+    ["Zapstore", "https://zapstore.dev/apps/naddr1qvzqqqr7pvpzqdxj75n57x2clnfvkfrrm2l2mhu2y8uy4njzg8dg3qprhuzueqy4qq8kzurs9eax2atnd3hzu7n9w4essgljvy"],
   ])
   const s = src("screens/WalletConnect.jsx")
-  assert.ok(s.indexOf("<Minibits ") > 0 && s.indexOf("<Minibits ") < s.indexOf("Other wallet</h4>"), "Minibits comes before other wallets")
+  assert.ok(s.indexOf("<Zeus ") > 0 && s.indexOf("<Zeus ") < s.indexOf("Other wallets</h4>"), "Zeus comes before other wallets")
   assert.match(s, /<span class="wallet-badge">Recommended<\/span>/)
-  assert.match(s, />Get Minibits</)
-  assert.match(s, /onClick=\{onConnect\}>Connect Minibits<\/button>/)
+  assert.match(s, />Get Zeus</)
+  assert.match(s, /onClick=\{onConnect\}>Connect Zeus<\/button>/)
+  assert.match(s, /Alby Hub, Coinos, Minibits, Primal or any wallet with Nostr Wallet Connect\./)
+  assert.doesNotMatch(s, /Get Minibits|Connect Minibits|Paste link from Minibits/, "Minibits only under Other wallets")
   assert.match(s, /target="_blank" rel="noopener noreferrer"/, "store links open in a new tab without an opener")
   assert.match(src("screens/WalletScreen.jsx"), /: <Connect \/>\}/)
   // The one mint word allowed: why Minibits' Spendable can be below its own total (fit doc M6).
