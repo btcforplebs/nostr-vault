@@ -2,15 +2,20 @@ package com.nostrvault.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -303,10 +309,15 @@ fun CondensedNoteLine(
                         val media = FeedNote.parseMediaURLs(displayContent).toSet() + mediaURLs + note.mediaURLs
                         media to FeedNote.parseLinkURLs(displayContent, media)
                     }
-                    val plainText = remember(note.id, displayContent, profiles, bodyMedia, bodyLinks) {
-                        NostrMentions.squeezeBlankLines(NostrMentions.collapseGaps(
-                            NostrMentions.toPlainText(displayContent, profiles, bodyMedia, bodyLinks.toSet())
-                        )).trim()
+                    val (plainText, mentions) = remember(note.id, displayContent, profiles, bodyMedia, bodyLinks) {
+                        val (text, mentions) = NostrMentions.toPlainTextWithMentions(
+                            displayContent, profiles, bodyMedia, bodyLinks.toSet())
+                        NostrMentions.squeezeBlankLines(NostrMentions.collapseGaps(text)).trim() to mentions
+                    }
+                    // A mention opens its profile; a tap off it still opens the line.
+                    val openProfile by rememberUpdatedState(onProfileClick)
+                    val linkedText = remember(plainText, mentions, themeColor) {
+                        CondensedBodyLinks.build(plainText, mentions, themeColor) { openProfile(it) }
                     }
                     if (plainText.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
@@ -314,7 +325,7 @@ fun CondensedNoteLine(
                             // iOS: full white on the root line, 85% (80% OLED) on
                             // replies; newlines stay inside the line limit.
                             Text(
-                                text = plainText,
+                                text = linkedText,
                                 color = PrimaryText.copy(alpha = if (isRoot) 1f else if (isOled) 0.8f else 0.85f),
                                 fontSize = bodySize,
                                 maxLines = bodyLineLimit,
@@ -384,27 +395,49 @@ fun CondensedNoteLine(
 }
 
 /** The first link's domain, `+N` for the rest: links the line no longer prints. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CondensedLinkChip(links: List<String>, tint: Color) {
     val label = if (links.size == 1) "Link to ${linkDomain(links[0])}" else "${links.size} links"
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
-    ) {
-        Icon(
-            imageVector = NostrVaultIcons.LinkIcon,
-            contentDescription = null,
-            tint = tint.copy(alpha = 0.8f),
-            modifier = Modifier.size(10.dp),
-        )
-        Text(
-            text = linkDomain(links[0]) + if (links.size > 1) " +${links.size - 1}" else "",
-            color = SecondaryText,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val uriHandler = LocalUriHandler.current
+    var showingAll by remember { mutableStateOf(false) }
+    val open = { url: String -> try { uriHandler.openUri(url) } catch (_: Exception) {} }
+    // A tap opens the first link without opening the line; a long press
+    // lists them all when there are several (iOS CondensedLinkChip).
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier
+                .combinedClickable(
+                    onClick = { open(links[0]) },
+                    onLongClick = if (links.size > 1) ({ showingAll = true }) else null,
+                    onClickLabel = "Open link",
+                )
+                .semantics(mergeDescendants = true) { contentDescription = label },
+        ) {
+            Icon(
+                imageVector = NostrVaultIcons.LinkIcon,
+                contentDescription = null,
+                tint = tint.copy(alpha = 0.8f),
+                modifier = Modifier.size(10.dp),
+            )
+            Text(
+                text = linkDomain(links[0]) + if (links.size > 1) " +${links.size - 1}" else "",
+                color = tint.copy(alpha = 0.9f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DropdownMenu(expanded = showingAll, onDismissRequest = { showingAll = false }) {
+            links.forEach { url ->
+                DropdownMenuItem(
+                    text = { Text(url.removePrefix("https://").removePrefix("http://"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = { showingAll = false; open(url) },
+                )
+            }
+        }
     }
 }
 
