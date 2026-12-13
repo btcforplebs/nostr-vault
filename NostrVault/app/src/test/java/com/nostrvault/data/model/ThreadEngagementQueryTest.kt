@@ -48,8 +48,12 @@ class ThreadEngagementQueryTest {
     fun engagementCountsForTheLastThreadNoteItTags() {
         val thread = setOf("root", "reply")
         val tags = listOf(listOf("e", "root"), listOf("e", "reply"), listOf("p", "x"))
-        assertEquals("reply", ThreadEngagementQuery.targetNoteId(tags, thread))
-        assertEquals("root", ThreadEngagementQuery.targetNoteId(listOf(listOf("e", "root"), listOf("e", "elsewhere")), thread))
-        assertNull(ThreadEngagementQuery.targetNoteId(listOf(listOf("e", "elsewhere")), thread))
+        assertEquals("reply", ThreadEngagementQuery.targetNoteId(7, tags, thread))
+        // A reaction to a note outside the thread that copies the root's tag counts on no row.
+        assertNull(ThreadEngagementQuery.targetNoteId(7, listOf(listOf("e", "root"), listOf("e", "elsewhere")), thread))
+        assertNull(ThreadEngagementQuery.targetNoteId(7, listOf(listOf("e", "elsewhere")), thread))
+        // A repost or zap receipt is for its first e tag.
+        assertEquals("root", ThreadEngagementQuery.targetNoteId(6, tags, thread))
+        assertEquals("reply", ThreadEngagementQuery.targetNoteId(9735, listOf(listOf("p", "x"), listOf("e", "reply")), thread))
     }
 }
