@@ -220,6 +220,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // Not on didBecomeActive: Control Center or an alert going away is
         // not a return.
         ReturnPillManager.shared.beginReturn()
+        // Back on screen: the wind-down time is no longer needed, even if an
+        // alert keeps the scene from reaching .active.
+        endBackgroundTask()
 
         // Check the NIP-46 signer session survived the suspension; reconnect
         // only if it no longer answers.
@@ -330,6 +333,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // Request background execution time from iOS.
         // This gives ~30 seconds for the relay goroutines to finish in-flight work
         // (e.g. writing an event to BadgerDB) before the process is suspended.
+        // End one still open first: a return that never reached .active
+        // left it running, and iOS kills the app 30 s into this background
+        // when an expired task is never ended (Tidy's 118 review, item 2).
+        endBackgroundTask()
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "relay-wind-down") { [weak self] in
             // Expiry handler: iOS is about to suspend us. Wrap up.
             self?.endBackgroundTask()
