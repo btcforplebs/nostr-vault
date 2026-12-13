@@ -15,7 +15,7 @@ import com.nostrvault.ui.screens.settings.ValueStreamSettingsSection
 import com.nostrvault.ui.theme.SecondaryGroupedBg
 
 /**
- * The Wallet screen's body: your own NWC wallet (Minibits first, the only way
+ * The Wallet screen's body: your own NWC wallet (Zeus first, the only way
  * to add a wallet since the built-in Cashu wallet was removed, Logen
  * 2026-12-11), streaming sats once one is linked, then Zaps. Each block is one card; one
  * tap goes deeper, nothing nests further.
@@ -25,9 +25,9 @@ import com.nostrvault.ui.theme.SecondaryGroupedBg
 fun WalletHome(viewModel: WalletViewModel, onOpenNwc: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.walletState.collectAsState()
     val refreshing by viewModel.refreshing.collectAsState()
-    // A wallet link shared in from Minibits' share icon.
+    // A wallet link shared in from Zeus' (or Minibits') share icon.
     WalletSharedLinkPrompt(viewModel)
-    // Pull to refresh asks a sleeping wallet again ("Open Minibits, then pull to refresh").
+    // Pull to refresh asks a sleeping wallet again ("Open Zeus, then pull to refresh").
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::pullToRefresh, modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier

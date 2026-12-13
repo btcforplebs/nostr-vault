@@ -22,15 +22,17 @@ import com.nostrvault.ui.theme.SecondaryText
 
 /**
  * The wallet the Wallet screen recommends (NWC is the only way to add one,
- * Logen 2026-12-11): Minibits with a Recommended badge and "Get Minibits" from Google Play or
- * Zapstore (the two Android sources minibits.cash lists).
+ * Logen 2026-12-11): Zeus with a Recommended badge and "Get Zeus" from Google
+ * Play or Zapstore (Logen 2026-12-13, RESEARCH/NV_ZEUS_NWC_FIT_2026_12_13.md §4).
+ * Minibits is listed only under Other wallets. Apple twin: the zeus section of
+ * `WalletNWCConnectView.swift`.
  */
 @Composable
-internal fun WalletMinibitsSection() {
+internal fun WalletZeusSection() {
     val colors = LocalNostrVaultColors.current
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Minibits", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Zeus", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(8.dp))
         Text(
             "Recommended",
@@ -45,35 +47,37 @@ internal fun WalletMinibitsSection() {
     }
     Spacer(Modifier.height(4.dp))
     Text(
-        "A free bitcoin wallet for your phone that works with zaps. Get it, set it up, then connect it here.",
+        "A free bitcoin wallet that works with zaps and grows with you, from a simple ecash wallet to your own node. " +
+            "Get it, set it up, then connect it here.",
         color = SecondaryText,
         fontSize = 13.sp,
     )
     Spacer(Modifier.height(12.dp))
-    Text("Get Minibits", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text("Get Zeus", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            onClick = { openStore(context, Minibits.PLAY_APP, Minibits.GOOGLE_PLAY) },
+            onClick = { openStore(context, Zeus.PLAY_APP, Zeus.GOOGLE_PLAY) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
             modifier = Modifier.weight(1f),
         ) { Text("Google Play") }
         Button(
-            onClick = { openStore(context, null, Minibits.ZAPSTORE) },
+            onClick = { openStore(context, null, Zeus.ZAPSTORE) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
             modifier = Modifier.weight(1f),
         ) { Text("Zapstore") }
     }
 }
 
-/** How to get the connection link out of Minibits. */
+/** How to get the connection link out of Zeus (its own button names, Zeus locales/en.json). */
 @Composable
-internal fun MinibitsConnectSteps() {
+internal fun ZeusConnectSteps() {
     listOf(
-        "Open Minibits and tap Got it, take me to the wallet. When it asks to send notifications, tap Allow.",
-        "In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save.",
-        "On the new row, tap the QR icon, then the copy icon (or the share icon › Nostr Vault).",
-        "Come back and tap Paste link from Minibits.",
+        "Open Zeus, create a wallet and add at least 1,000 sats.",
+        "In Zeus, open Menu › Tools › Nostr Wallet Connect service › +. Name it Nostr Vault, choose Wallet Access, " +
+            "set Budget 1000, Budget Renewal Daily and Connection expiration Never. Tap Create Connection.",
+        "Tap the copy icon (or the share icon › Nostr Vault).",
+        "Come back and tap Paste link from Zeus.",
     ).forEachIndexed { i, step ->
         Row(Modifier.padding(vertical = 2.dp)) {
             Text("${i + 1}.", color = SecondaryText, fontSize = 13.sp, modifier = Modifier.width(18.dp))
@@ -82,24 +86,51 @@ internal fun MinibitsConnectSteps() {
     }
 }
 
-/** Any other wallet that speaks Nostr Wallet Connect. */
+/**
+ * Zeus only answers in the background on Android with Persistent Mode on,
+ * which is off by default and needs a restart (spec §1, Logen default 3).
+ */
+@Composable
+internal fun ZeusPersistentModeCard() {
+    val colors = LocalNostrVaultColors.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.primary.copy(alpha = 0.10f))
+            .padding(12.dp),
+    ) {
+        Text("Keep Zeus listening", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Zeus must have Persistent Mode on to answer Nostr Vault while it's in the background. In Zeus, open " +
+                "Menu › Tools › Nostr Wallet Connect service, turn on Persistent Mode, then restart Zeus. " +
+                "A Zeus notification stays in the bar; that's what keeps zaps working.",
+            color = SecondaryText,
+            fontSize = 13.sp,
+        )
+    }
+}
+
+/** Any other wallet that speaks Nostr Wallet Connect, Minibits among them. */
 @Composable
 internal fun OtherWalletSection() {
-    Text("Other wallet", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text("Other wallets", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
     Text(
-        "Already use another wallet with Nostr Wallet Connect (NWC)? Copy its connection link from that app and " +
-            "paste it in the same box above.",
+        "Already use another wallet with Nostr Wallet Connect (NWC), such as Minibits? Copy its connection link " +
+            "from that app and paste it in the box above.",
         color = SecondaryText,
         fontSize = 13.sp,
     )
 }
 
-/** Minibits, the wallet the Wallet screen recommends (links from minibits.cash). */
-internal object Minibits {
-    const val PLAY_APP = "market://details?id=com.minibits_wallet"
-    const val GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=com.minibits_wallet"
-    const val ZAPSTORE = "https://zapstore.dev/apps/com.minibits_wallet"
+/** Zeus, the wallet the Wallet screen recommends (links from Zeus' README). */
+internal object Zeus {
+    const val PLAY_APP = "market://details?id=app.zeusln.zeus"
+    const val GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=app.zeusln.zeus"
+    const val ZAPSTORE =
+        "https://zapstore.dev/apps/naddr1qvzqqqr7pvpzqdxj75n57x2clnfvkfrrm2l2mhu2y8uy4njzg8dg3qprhuzueqy4qq8kzurs9eax2atnd3hzu7n9w4essgljvy"
 }
 
 /**
