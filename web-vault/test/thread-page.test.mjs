@@ -192,3 +192,21 @@ test("loadThread: an naddr reads the newest version by that author and its repli
   assert.equal(r.post.content, "v2")
   assert.deepEqual(r.events.map(e => e.content), ["nice"])
 })
+
+test("a highlight (9802): drawn as a quote with a link to its article; a share marked mention is not a reply", () => {
+  const coord = `30023:${B}:the-article`
+  const hl = sign(alice, 9802, "the passage <b>", [["a", coord, "", "mention"], ["context", "around it"], ["comment", "so true"]])
+  const html = renderPost({ post: hl, replies: [], profiles: new Map(), code: neventEncode({ id: hl.id }) })
+  assert.match(html, /<div class="hl-label">Highlighted<\/div><blockquote class="hl">the passage &lt;b&gt;<\/blockquote>/)
+  assert.match(html, /so true/)
+  assert.ok(html.includes(`href="/thread/${naddrEncode({ kind: 30023, pubkey: B, identifier: "the-article" })}">From an article</a>`))
+  assert.match(previewMeta(hl, new Map(), "u").description, /the passage/)
+
+  const share = sign(alice, 1, "nostr:nevent1…", [["e", hl.id, "", "mention"], ["a", coord, "", "mention"]])
+  const reply = sign(bob, 1, "nice", [["e", hl.id, "", "root"]])
+  const bare = sign(bob, 1, "old style", [["e", hl.id]])
+  assert.deepEqual(replyList(hl, [share, reply, bare]).map(r => r.event.content), ["nice", "old style"])
+
+  const web = sign(alice, 9802, "words", [["r", "https://blog.example/post"]])
+  assert.match(renderPost({ post: web, replies: [], profiles: new Map(), code: neventEncode({ id: web.id }) }), /href="https:\/\/blog.example\/post" rel="nofollow ugc noopener">From blog.example<\/a>/)
+})
