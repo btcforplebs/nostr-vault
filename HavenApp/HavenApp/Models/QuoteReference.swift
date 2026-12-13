@@ -144,6 +144,13 @@ enum QuoteReference {
         "\(coordinatePrefix)\(kind):\(pubkey):\(dTag)"
     }
 
+    /// What a quote no relay answered for says. A long-form article (30023) is
+    /// named as one: a highlight's source is usually an article, and "note"
+    /// sent people looking for a post.
+    static func unavailableText(for id: String) -> String {
+        parseCoordinate(id)?.kind == 30023 ? "Article unavailable" : "Quoted note unavailable"
+    }
+
     /// Splits a coordinate back into its parts. Returns nil for anything that is
     /// not a coordinate — including a plain 64-hex event id.
     static func parseCoordinate(_ coordinate: String) -> (kind: Int, pubkey: String, dTag: String)? {
