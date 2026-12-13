@@ -149,7 +149,7 @@ class ValueStreamService @Inject constructor(
         if (due.isEmpty()) { save(); return }
         settling = true
         val pay: (suspend (String) -> Unit)? =
-            if (walletStatus.current().hasWallet) { bolt11 -> nwcService.payInvoice(bolt11) } else null
+            if (walletStatus.current().hasWallet) { bolt11 -> nwcService.payInvoice(bolt11, personAsked = false) } else null
         val day = ValueStreamLedger.day(now())
         // In flight before paying: a settle is never paid twice.
         _ledger.value = due.fold(_ledger.value) { l, d -> l.markInFlight(d.address, d.msat) }
