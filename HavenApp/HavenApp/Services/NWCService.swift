@@ -7,7 +7,7 @@ struct NWCService {
         case invalidURI
         case notConnected
         /// Connected and asked, but no answer in time. A sleeping phone wallet
-        /// (Minibits) does this; `MinibitsRules` has the words for it.
+        /// (Minibits) does this; `WalletAppRules` has the words for it.
         case timedOut
         case invalidResponse
         case encryptionError
@@ -56,7 +56,7 @@ struct NWCService {
             var amount: Int?
             var description: String?
             var expiry: Int?
-            /// `pay_invoice` metadata, e.g. `{"nostr": <zap request>}` (MinibitsRules.payMetadata).
+            /// `pay_invoice` metadata, e.g. `{"nostr": <zap request>}` (WalletAppRules.payMetadata).
             var metadata: [String: String]?
 
             enum CodingKeys: String, CodingKey {

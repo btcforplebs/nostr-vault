@@ -57,7 +57,7 @@ final class NWCBalanceStore: ObservableObject {
             let msat = try await NWCService.getBalance()
             if uri == ConfigService.shared.config.nwcURI { record(msat / 1000) }
         } catch NWCService.NWCError.timedOut {
-            error = MinibitsRules.readTimedOut(uri)
+            error = WalletAppRules.readTimedOut(uri)
         } catch {
             self.error = error.localizedDescription
         }
