@@ -28,7 +28,7 @@ registerHooks({ load(url, context, next) {
 } })
 const { currentToasts, hideToast } = await import("../src/components/Toast.jsx")
 const { zapWithFeedback, zapFeedback, missedText, ZapHeld } = await import("../src/components/ZapButton.jsx")
-const { pastedLink, checkingText, MINIBITS_HOW } = await import("../src/screens/WalletConnect.jsx")
+const { pastedLink, checkingText } = await import("../src/screens/WalletConnect.jsx")
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")
 const walletSk = generateSecretKey(), appSk = generateSecretKey()
@@ -236,9 +236,6 @@ test("one tap pastes the link Minibits copied; anything else is said, and the li
   assert.equal(checkingText(link), "Waking up Minibits…")
   assert.equal(checkingText(link.replace("relay.minibits.cash", "relay.example")), "Checking the wallet…")
   assert.equal(checkingText("junk"), "Checking the wallet…")
-  const s = src("screens/WalletConnect.jsx")
-  assert.match(s, /"Paste link from Minibits"/)
-  // Minibits' own button names (its en.json at fd2b7b95, fit doc §5 Card 4).
-  for (const name of ["Settings tab", "Nostr Wallet Connect", "Add", "Save", "QR icon", "copy icon"]) assert.ok(MINIBITS_HOW.includes(name), name)
-  assert.match(s, /Settings tab › App notifications/)
+  // Zeus is recommended now (Zeus fit doc); a Minibits link pasted under Other wallets keeps the Minibits words.
+  assert.equal(checkingText(link, "other"), "Waking up Minibits…")
 })
