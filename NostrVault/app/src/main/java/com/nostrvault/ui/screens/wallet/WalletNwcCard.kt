@@ -84,6 +84,8 @@ private fun LinkedWallet(viewModel: WalletViewModel, onOpenNwc: () -> Unit) {
         TextButton(onClick = viewModel::refreshBalance) { Text("Refresh", color = colors.primaryText) }
     }
     WalletBalanceNote(viewModel)
+    // M10: the link's own lightning address, offered for the profile; only Use it publishes.
+    WalletLightningAddressOffer()
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
