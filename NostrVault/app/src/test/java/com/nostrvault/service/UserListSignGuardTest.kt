@@ -83,7 +83,7 @@ class UserListSignGuardTest {
                 // 10000 Mute / Unmute in Settings › Muted words: one word on the newest list.
                 "com/nostrvault/service/nostr/NostrServiceMutedWords.kt" to setOf(10000),
                 // Save in Edit profile.
-                "com/nostrvault/ui/screens/profile/ProfileEditSheet.kt" to setOf(0),
+                "com/nostrvault/ui/screens/profile/ProfileMetadataPublisher.kt" to setOf(0),
                 // A new account finishing setup (no list exists yet).
                 "com/nostrvault/ui/screens/setupwizard/SetupWizardViewModelCompletion.kt" to setOf(0, 10002),
             ),

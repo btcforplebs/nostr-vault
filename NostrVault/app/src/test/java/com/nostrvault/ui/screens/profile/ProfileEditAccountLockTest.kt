@@ -54,7 +54,7 @@ class ProfileEditAccountLockTest {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns MutableStateFlow("hex-a")
 
-        val vm = ProfileEditViewModel(nostr, config, mockk<NotificationManager>(relaxed = true), scope, mockk(relaxed = true))
+        val vm = mockk<NotificationManager>(relaxed = true).let { n -> ProfileEditViewModel(nostr, config, n, scope, mockk(relaxed = true), ProfileMetadataPublisher(nostr, n)) }
         vm.open()
         vm.setName("a2")
         vm.save()
@@ -91,7 +91,7 @@ class ProfileEditAccountLockTest {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns active
 
-        val vm = ProfileEditViewModel(nostr, config, mockk<NotificationManager>(relaxed = true), scope, mockk(relaxed = true))
+        val vm = mockk<NotificationManager>(relaxed = true).let { n -> ProfileEditViewModel(nostr, config, n, scope, mockk(relaxed = true), ProfileMetadataPublisher(nostr, n)) }
         vm.open()
         vm.setName("a-edited")
         vm.save()
@@ -125,7 +125,7 @@ class ProfileEditAccountLockTest {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns active
 
-        val vm = ProfileEditViewModel(nostr, config, mockk<NotificationManager>(relaxed = true), scope, mockk(relaxed = true))
+        val vm = mockk<NotificationManager>(relaxed = true).let { n -> ProfileEditViewModel(nostr, config, n, scope, mockk(relaxed = true), ProfileMetadataPublisher(nostr, n)) }
         vm.open()
         vm.setName("alice-edited")
         active.value = "hex-b"
