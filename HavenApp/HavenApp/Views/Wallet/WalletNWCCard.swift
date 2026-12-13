@@ -57,6 +57,7 @@ struct WalletNWCCard: View {
                     .foregroundColor(.secondary)
             }
             balance
+            WalletLightningAddressOffer(uri: configService.config.nwcURI)
             HStack(spacing: 8) {
                 lightningLink("Send", systemImage: "arrow.up.circle.fill", tint: .orange)
                 lightningLink("Receive", systemImage: "arrow.down.circle.fill", tint: .green)

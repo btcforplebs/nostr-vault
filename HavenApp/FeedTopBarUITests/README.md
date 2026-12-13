@@ -65,3 +65,14 @@ tabs: Notes, Media and Replies on the bar, a fourth "More" button that lists
 the rest (Reposts, Tagged, …), and that picking one from the list puts it in
 the fourth slot, selected. Pass a throwaway npub as `TEST_RUNNER_TOPBAR_NPUB`.
 Run it alone with `-only-testing:UIT/ProfileTabsTests`.
+
+## Lightning address from the wallet link (iPhone)
+
+`WalletLightningAddressTests` (scheme `UIT`) checks the M10 offer on the
+linked wallet card: "Receive zaps in this wallet?", Use it, and Not now. It
+needs a THROWAWAY signing account set in `config.json` (launch once, quit, then set `ownerNsec`, `ownerNpub`,
+`activeAccountNpub` and the `hasCompleted…`/`hasSeen…`/`hasAccepted…` flags) with every relay list pointed at `wss://127.0.0.1:1` and
+`nwcURI` = `nostr+walletconnect://<random hex>?relay=wss://127.0.0.1:1&secret=<hex>&lud16=me@zeuspay.com`.
+No relay answers, so Use it stops at "Couldn't load your current profile"
+and nothing is published. Run with `TEST_RUNNER_TOPBAR_LUD16=1` and
+`-only-testing:UIT/WalletLightningAddressTests`.
