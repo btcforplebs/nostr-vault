@@ -190,6 +190,33 @@ public struct NostrContentFormatter {
         return text
     }
 
+    /// The condensed line's body: quote references dropped, blank lines
+    /// squeezed, and each mention an `@name` link (`CondensedMentionLinks`)
+    /// so it opens the profile from the collapsed line. Callers strip URLs
+    /// first; the line shows them as its link chip.
+    @MainActor
+    static func condensedBody(_ content: String) -> AttributedString {
+        var text = QuoteReference.prefixBare(content)
+        text = stripQuoteReferences(from: text)
+        text = CondensedText.squeezeBlankLines(text)
+        return CleanMode.shown(CondensedMentionLinks.linked(text, label: mentionLabel))
+    }
+
+    /// `@name` for a mention's bech32, or a short bech32 while the profile is
+    /// fetched. The tap handler resolves the link with the same
+    /// `profilePubkey`, so the name shown and the profile opened cannot disagree.
+    @MainActor
+    private static func mentionLabel(_ bech32: String) -> String {
+        let hexPubkey = QuoteReference.profilePubkey(fromBech32: bech32)
+        if let hex = hexPubkey, let name = NostrService.shared.profiles[hex]?.bestName {
+            return "@\(name)"
+        }
+        if let hex = hexPubkey {
+            NostrService.shared.fetchMissingProfiles(for: [hex])
+        }
+        return "@\(bech32.prefix(12))..."
+    }
+
     private static func stripQuoteReferences(from text: String) -> String {
         var result = text
         for regex in [noteRegex, neventRegex, naddrRegex] {
@@ -213,19 +240,7 @@ public struct NostrContentFormatter {
         for match in matches {
             let fullRange = NSRange(location: match.range.location + offset, length: match.range.length)
             let matchedValue = nsString.substring(with: match.range(at: 1))
-            // The tap handler resolves the link with this same function, so the
-            // name shown and the profile opened cannot disagree.
-            let hexPubkey = QuoteReference.profilePubkey(fromBech32: matchedValue)
-            let displayLabel: String
-            if let hex = hexPubkey, let name = NostrService.shared.profiles[hex]?.bestName {
-                displayLabel = "@\(name)"
-            } else {
-                let preview = matchedValue.prefix(12)
-                displayLabel = "@\(preview)..."
-                if let hex = hexPubkey {
-                    NostrService.shared.fetchMissingProfiles(for: [hex])
-                }
-            }
+            let displayLabel = mentionLabel(matchedValue)
             let prevLength = fullRange.length
             result = (result as NSString).replacingCharacters(in: fullRange, with: displayLabel)
             offset += (displayLabel as NSString).length - prevLength

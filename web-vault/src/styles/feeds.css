@@ -67,6 +67,8 @@
 .condensed-mark.quote { color: rgb(10 132 255 / .7); }
 .condensed-link { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-light); font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 1px; }
 .condensed-link b { font: 600 10px var(--mono); }
+a.condensed-link { text-decoration: none; align-self: flex-start; max-width: 100%; }
+a.condensed-link:hover { text-decoration: underline; }
 .condensed-text .mention { pointer-events: auto; }
 .condensed.reply .condensed-head { font-size: 12px; }
 .condensed-head .author-name { font: inherit; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
