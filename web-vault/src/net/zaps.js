@@ -210,7 +210,7 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   if (invoiceMsat(pr) !== amountMsat) throw new Error("Their zap service sent an invoice for a different amount, so nothing was paid.")
   let preimage
   try { preimage = await pay(wallet.conn, pr, { zapRequest: requestJson }) } catch (e) {
-    // No answer in time: what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
+    // No answer in time, or an answer with no preimage yet (WalletPending): what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
     if (e instanceof WalletTimeout) e.zap = {
       request, invoice: pr, recipient, noteId, address, publisher: lnurl.nostrPubkey || null, relays: template.tags.find(t => t[0] === "relays").slice(1),
       minibits: isMinibits(wallet.conn), found: () => { if (note?.id) markZapped(note.id, sats) },

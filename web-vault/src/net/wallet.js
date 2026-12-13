@@ -69,6 +69,11 @@ export class WalletError extends Error {
  *  request that never got out (the relay never got far enough to take it) is a plain Error: nothing was asked. */
 export class WalletTimeout extends Error {}
 
+/** The wallet answered a payment with an empty preimage: it took the invoice but hasn't finished paying (Zeus sends
+ *  `preimage: ""` while a pay is in flight, Zeus fit doc Z2). Like a timeout, the payment may still go through or
+ *  fail, so it is never "paid": a zap waits for its receipt (net/zap-receipt-watch.js), as after a timeout. */
+export class WalletPending extends WalletTimeout {}
+
 /**
  * One NIP-47 request -> its `result`. Opens the link's relay, subscribes for the wallet's answer, sends the request
  * and closes. Only a kind 23195 from the wallet's key that tags this request counts, and the relay checks its
@@ -144,7 +149,8 @@ export function sendCapRefusal(invoice) {
   return invoiceAmountless(invoice) ? "" : "Nostr Vault can't read this invoice's amount, so it won't pay it."
 }
 
-/** Pay a bolt11 invoice (NIP-47 pay_invoice) -> the preimage, or "" when the wallet didn't send one. Nothing is asked
+/** Pay a bolt11 invoice (NIP-47 pay_invoice) -> the preimage. An answer with an empty or missing preimage throws
+ *  WalletPending: the wallet hasn't paid yet (Zeus fit doc Z2), so it may still pay or fail. Nothing is asked
  *  of the wallet when sendCapRefusal refuses the invoice. `zapRequest`: a zap's signed 9734, the exact JSON string
  *  sent to the LNURL callback, sent along as `metadata.nostr` so the wallet's history shows the zap's note (fit doc
  *  M5: Minibits keeps it only when its hash matches the invoice's description_hash, so it must be byte-identical). */
@@ -159,7 +165,9 @@ export async function payInvoice(conn, invoice, { recheckMs = PAID_RECHECK_MS, z
     throw e
   }
   paid()
-  return typeof preimage === "string" ? preimage : ""
+  if (typeof preimage === "string" && preimage) return preimage
+  setTimeout(paid, recheckMs).unref?.()
+  throw new WalletPending("Your wallet hasn't finished paying yet. The payment may still go through: check your wallet before you zap again.")
 }
 
 /**
