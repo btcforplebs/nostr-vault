@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<!-- Built by website/docs/_tools/build.mjs from website/docs/_src/mesh/fips-node.html. Edit the source, then run the build. -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FIPS Node — Nostr Vault Docs</title>
+    <meta name="description" content="How Nostr Vault 3.5 works with the FIPS Node app: it notices the app, tells your other devices about this device's node, and reaches your devices through it while it runs. Who can reach what stays the same.">
+    <link rel="canonical" href="https://nostrvault.app/docs/mesh/fips-node/">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Nostr Vault">
+    <meta property="og:url" content="https://nostrvault.app/docs/mesh/fips-node/">
+    <meta property="og:title" content="FIPS Node — Nostr Vault Docs">
+    <meta property="og:description" content="How Nostr Vault 3.5 works with the FIPS Node app: it notices the app, tells your other devices about this device's node, and reaches your devices through it while it runs. Who can reach what stays the same.">
+    <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="/assets/haven_icon.png">
+    <link rel="apple-touch-icon" href="/assets/haven_icon.png">
+    <link rel="stylesheet" href="/style.css?v=20261101">
+    <link rel="stylesheet" href="/menu.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <script src="/docs/docs.js?v=20261025" defer></script>
+    <script src="/menu.js?v=20261107" defer></script>
+</head>
+
+<body class="docs-body">
+
+    <nav>
+        <a class="logo" href="/" aria-label="Nostr Vault home">
+            <img src="/assets/haven_icon.png" alt="" width="32" height="32">
+            <span>NOSTR VAULT</span>
+        </a>
+        <div class="nav-links">
+            <a href="/#features">Features</a>
+            <a href="/#web">Web</a>
+            <a href="/#platforms">Download</a>
+            <a href="/docs/" aria-current="page">Docs</a>
+        </div>
+        <div class="actions">
+            <a href="/docs/" class="pill pill-docs">Docs</a>
+            <a href="/vault/" class="pill pill-web">Open web app</a>
+            <a href="https://github.com/btcforplebs/nostr-vault" class="pill pill-light">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="docs-layout">
+        <aside class="docs-side" aria-label="Docs">
+            <button class="docs-menu" type="button" aria-expanded="false" aria-controls="docs-nav" hidden>Docs menu</button>
+            <div class="docs-search" hidden>
+                <input type="search" id="docs-q" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+                <ul class="docs-results" id="docs-results" role="listbox" hidden></ul>
+            </div>
+            <div class="docs-nav" id="docs-nav">
+                <p class="docs-nav-home"><a href="/docs/">Docs home</a></p>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Get started</p>
+                <ul>
+                    <li><a href="/docs/start/iphone/">iPhone and iPad</a></li>
+                    <li><a href="/docs/start/android/">Android</a></li>
+                    <li><a href="/docs/start/mac/">Mac</a></li>
+                    <li><a href="/docs/start/web/">Web browser</a></li>
+                    <li><a href="/docs/start/linux/">Linux</a></li>
+                    <li><a href="/docs/start/raspberry-pi/">Raspberry Pi</a></li>
+                    <li><a href="/docs/start/umbrel/">Umbrel</a></li>
+                    <li><a href="/docs/start/start9/">Start9</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Keys and accounts</p>
+                <ul>
+                    <li><a href="/docs/keys/">Keys and accounts</a></li>
+                    <li><a href="/docs/keys/signers/">Signers</a></li>
+                    <li><a href="/docs/wallet/">Wallet</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Using the app</p>
+                <ul>
+                    <li><a href="/docs/feeds/">Feeds</a></li>
+                    <li><a href="/docs/podcasts/">Podcasts and music</a></li>
+                    <li><a href="/docs/messages/">Messages</a></li>
+                    <li><a href="/docs/notifications/">How notifications arrive</a></li>
+                    <li><a href="/docs/relays/">Relays</a></li>
+                    <li><a href="/docs/voice-rooms/">Voice rooms</a></li>
+                    <li><a href="/docs/voice-rooms/apple/">Voice rooms: Apple</a></li>
+                    <li><a href="/docs/voice-rooms/android/">Voice rooms: Android</a></li>
+                    <li><a href="/docs/voice-rooms/web/">Voice rooms: web</a></li>
+                    <li><a href="/docs/web-of-trust/">Web of trust</a></li>
+                    <li><a href="/docs/web-of-trust/follow-distance/">Follow Distance</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Mesh and your devices</p>
+                <ul>
+                    <li><a href="/docs/mesh/">The mesh</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/" aria-current="page">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/browser-relay/">Browser vault</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Your vault</p>
+                <ul>
+                    <li><a href="/docs/vault/">Your vault</a></li>
+                    <li><a href="/docs/vault/who-can-reach-you/">Who Can Reach You</a></li>
+                    <li><a href="/docs/backup/">Backup and restore</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Media and sharing</p>
+                <ul>
+                    <li><a href="/docs/media/">Media servers</a></li>
+                    <li><a href="/docs/share-links/">Share links</a></li>
+                    <li><a href="/docs/share-links/profile/">Share your profile</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Help</p>
+                <ul>
+                    <li><a href="/docs/troubleshooting/">Troubleshooting</a></li>
+                    <li><a href="/docs/faq/">FAQ</a></li>
+                    <li><a href="/docs/whats-new/">What's new</a></li>
+                    <li><a href="/docs/beta/">Beta</a></li>
+                    <li><a href="/docs/roadmap/">Roadmap</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Developers</p>
+                <ul>
+                    <li><a href="/docs/developers/">NIP-F1 and the mesh</a></li>
+                </ul>
+            </div>
+            </div>
+        </aside>
+
+        <main class="docs-main">
+            <p class="eyebrow">Mesh and your devices</p>
+            <h1>FIPS Node</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
+
+            <article class="docs-article">
+                <p><strong>FIPS Node</strong> is a separate app that runs a mesh node for the whole device: the same kind of
+                    encrypted, key-addressed link Nostr Vault's own mesh uses (see <a href="/docs/mesh/">The mesh</a>). Nostr Vault
+                    works without it. When it runs on the same device, Nostr Vault 3.5 uses it to reach your devices instead of its
+                    own mesh engine, and goes back by itself when it stops.</p>
+
+                <h2 id="what-happens">What happens when FIPS Node runs</h2>
+                <ol class="steps">
+                    <li><strong>Nostr Vault notices it.</strong> It asks the app for its status every so often. Nothing is installed or
+                        turned on for you.</li>
+                    <li><strong>It tells your devices about this device's node.</strong> This device signs a small note with its own
+                        device key (never your Nostr key) that names its FIPS Node. Your other devices check the note, then treat that
+                        node as this device.</li>
+                    <li><strong>The link moves over.</strong> On iPhone and iPad, Nostr Vault stops its own mesh engine and reaches
+                        your devices through FIPS Node; copying, photos, your computer's history and the browser page all use it. A copy
+                        that is running finishes first. On the Mac, Nostr Vault keeps its own engine running too, because the Mac still
+                        answers people who aren't your devices.</li>
+                    <li><strong>It moves back when FIPS Node stops.</strong> Nostr Vault starts its own engine again at once and
+                        carries on.</li>
+                </ol>
+                <p>If you turn off <span class="ui">Connect to my devices</span> in Vault Mesh's More options, Nostr Vault stops
+                    listening through FIPS Node too.</p>
+
+                <h2 id="status">Where to see it</h2>
+                <p>Open <a href="/docs/mesh/my-devices/#open">Vault Mesh</a> &rarr; <span class="ui">More options</span>. Under
+                    <span class="ui">Connect to my devices</span> on iPhone, iPad and Mac:</p>
+                <ul>
+                    <li><strong>Using FIPS Node · npub1…</strong> with a green dot: FIPS Node is running and Nostr Vault uses it. The
+                        npub is the node's key.</li>
+                    <li><span class="ui">FIPS Node is installed but not running</span>: open FIPS Node to start it. Until then Nostr
+                        Vault uses its own engine.</li>
+                    <li>No line: FIPS Node isn't on this device.</li>
+                </ul>
+                <p>In FIPS Node's own list of apps using the node, Nostr Vault shows by name.</p>
+
+                <h2 id="who-reaches">Who can reach this device</h2>
+                <p>FIPS Node only carries the traffic. Your vault still decides who gets in, the same way as without it.</p>
+                <ul>
+                    <li><strong>Your own devices</strong> reach the whole vault. A caller gets in only from a device in your Vault Mesh
+                        list, or from the FIPS Node that device named. Remove a device and its node is shut out too.</li>
+                    <li><strong>People who aren't your devices</strong> reach this phone only while it is your mobile vault
+                        (<span class="ui">Use as a spare phone at home</span>). Then they get the same small, capped door as without
+                        FIPS Node: your public posts and the photos in them, messages your inbox lets in, never your private notes,
+                        drafts, chats or keys. The door's data counts against the spare phone's daily limit. An ordinary phone
+                        answers no one but your devices.</li>
+                    <li>On the Mac, people who aren't your devices keep using Nostr Vault's own engine, with its usual limits.</li>
+                </ul>
+
+                <h2 id="platforms">On each platform</h2>
+                <ul>
+                    <li><strong>iPhone and iPad:</strong> everything above.</li>
+                    <li><strong>Mac:</strong> uses FIPS Node to reach your devices, and keeps its own engine for everyone else.</li>
+                    <li><strong>Android:</strong> notices the FIPS app once you let Nostr Vault use it, and tells your devices about
+                        this phone's node, so they can reach it there. It doesn't carry its own copies through the FIPS app yet.</li>
+                    <li><strong>Web:</strong> no FIPS Node, but the browser page recognises your devices' nodes and lets them in as you.</li>
+                </ul>
+
+                <div class="note"><p><strong>Good to know.</strong> FIPS Node never gets your Nostr key. The note naming your node is
+                    signed with this device's own key. Your home IP isn't published.</p></div>
+            </article>
+            <p class="docs-checked">Checked against 3.5.0.</p>
+            <div class="docs-pager" role="navigation" aria-label="Next and previous">
+                <a class="prev" href="/docs/mesh/remove-a-device/"><span>Previous</span>Remove a device</a>
+                <a class="next" href="/docs/mesh/advanced/"><span>Next</span>More options</a>
+            </div>
+        </main>
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Nostr Vault. Built on top of the incredible work by <a href="https://github.com/bitvora/haven">bitvora</a>
+            and <a href="https://github.com/barrydeen/haven">barrydeen</a>.</p>
+        <p class="footer-small">Made by <a href="https://btcforplebs.com">btcforplebs</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/btcforplebs/nostr-vault/blob/master/CHANGELOG.md">Changelog</a></p>
+    </footer>
+
+</body>
+
+</html>

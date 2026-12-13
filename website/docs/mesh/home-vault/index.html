@@ -5,15 +5,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mobile and desktop vaults — Nostr Vault Docs</title>
-    <meta name="description" content="Keep an always-on vault: a Mac or Linux box as a desktop vault, or a spare phone in Mobile vault mode as a mobile vault.">
+    <title>A spare phone at home (mobile vault) — Nostr Vault Docs</title>
+    <meta name="description" content="Turn an old phone on a charger into a mobile vault with Use as a spare phone at home: it keeps your posts and media, sends them on, and serves your public posts to others.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/home-vault/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/home-vault/">
-    <meta property="og:title" content="Mobile and desktop vaults — Nostr Vault Docs">
-    <meta property="og:description" content="Keep an always-on vault: a Mac or Linux box as a desktop vault, or a spare phone in Mobile vault mode as a mobile vault.">
+    <meta property="og:title" content="A spare phone at home (mobile vault) — Nostr Vault Docs">
+    <meta property="og:description" content="Turn an old phone on a charger into a mobile vault with Use as a spare phone at home: it keeps your posts and media, sends them on, and serves your public posts to others.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/" aria-current="page">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/" aria-current="page">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -143,82 +144,74 @@
 
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
-            <h1>Mobile and desktop vaults</h1>
+            <h1>A spare phone at home (mobile vault)</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
-                <p>Your <strong>mobile or desktop vault</strong> stays on, so your notes and media have a home when your phone is off.
-                    A <strong>desktop vault</strong> is a Mac or Linux box. A <strong>mobile vault</strong> is a box or an old phone on a
-                    charger. Your other devices reach it over the mesh.</p>
+                <p>A <strong>mobile vault</strong> is a spare phone on a charger that stays on, so your notes and media have a home
+                    when your everyday phone is off. A <strong>computer</strong> (Mac or Linux box) does the same and keeps your whole
+                    history; see <a href="/docs/mesh/desktop-vaults/">Computers</a>.</p>
 
                 <h2 id="kinds">What each kind does</h2>
                 <ul>
-                    <li><strong>Desktop vault &middot; full history</strong> (Mac or Linux box): keeps all your history and syncs both
-                        ways. Have as many as you like, by mesh, web address or both. See
-                        <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a> and <a href="/docs/mesh/sync/">Your Devices and sync</a>.</li>
-                    <li><strong>Mobile vault &middot; new posts</strong> (spare phone or box): keeps your new posts and media, and every
-                        file (Mobile vault mode keeps <strong>Keep a full copy on this phone</strong> on). Your phone still sends your
-                        notes to your relays itself. Set one up below.</li>
+                    <li><strong>Computer</strong> (Mac or Linux box): keeps all your history and copies both ways. Have as many as you
+                        like.</li>
+                    <li><strong>Spare phone</strong> (mobile vault): keeps your new posts and media, and every file
+                        (<span class="ui">Keep everything on this phone</span> stays on). It sends your notes on to your relays. Your
+                        everyday phone still sends them too and keeps them.</li>
                 </ul>
 
-                <h2 id="kiosk">1. Turn on Mobile vault mode on the spare phone</h2>
+                <h2 id="kiosk">1. Turn the spare phone into a mobile vault</h2>
                 <ol class="steps">
                     <li>Install Nostr Vault on the spare phone and sign in with the same account.</li>
-                    <li>On iPhone, add your everyday phone under My Devices first (step 2). Mobile vault mode won't start with an empty
+                    <li>On iPhone, add your everyday phone in Vault Mesh first (step 2). The spare phone won't start with an empty
                         list.</li>
-                    <li>Open <span class="path">Settings &rarr; Your Devices</span> and, under <span class="ui">This phone</span>,
-                        switch on <span class="ui">Use this phone as an always-on vault</span>. It's the same switch as
-                        <span class="ui">Mobile vault mode</span> under <span class="path">Settings &rarr; Your Devices &rarr;
-                        Mesh</span> &rarr; <span class="ui">Share With Others</span>.</li>
+                    <li>Open <a href="/docs/mesh/my-devices/#open">Vault Mesh</a> and, under <span class="ui">This phone</span>,
+                        switch on <span class="ui">Use as a spare phone at home</span>.</li>
                     <li>Leave it on a charger.</li>
                 </ol>
                 <ul>
-                    <li>iPhone: keeps the screen on, pauses when you leave the app, resumes when you come back. Android: keeps serving in
-                        the background while your vault runs, and after a restart.</li>
-                    <li>Your devices in My Devices reach it in full, never limited.</li>
-                    <li>Anyone else on the mesh can read your public notes and the photos in your posts, slowly: 1 MB/s shared, at most
-                        256 MB each, 1 GB a day in total. After that, Share With Others shows <span class="ui">Sharing paused</span> and
-                        when it resumes. They can't read your messages or private notes, or change anything.</li>
+                    <li>iPhone: keeps the screen on while Nostr Vault is open. Leaving the app pauses it; it starts again when you
+                        come back. Android: keeps running in the background while your vault runs, and after a restart.</li>
+                    <li>Your devices in Vault Mesh reach it in full, never limited.</li>
+                    <li>Anyone else can read your public posts and the photos in them, slowly: 1 MB/s shared, at most 256 MB each,
+                        1 GB a day in total. After that it shows <span class="ui">Sharing paused</span> and when it starts again.
+                        They can't read your messages or private notes, or change anything.</li>
                 </ul>
-                <div class="shots">
-                    <figure><img src="/docs/img/ios/share-kiosk.webp" alt="Share With Others on iPhone" width="900" height="1957" loading="lazy"><figcaption>Share With Others on iPhone</figcaption></figure>
-                    <figure><img src="/docs/img/android/share-kiosk.webp" alt="Share With Others on Android" width="900" height="2000" loading="lazy"><figcaption>Share With Others on Android</figcaption></figure>
-                </div>
 
-                <h2 id="home">2. Add it to My Devices</h2>
-                <p>Quickest: tap <span class="ui">Link a device</span> on both phones and do the two scans
-                    (<a href="/docs/mesh/my-devices/#add">Link a device</a>). Or add it by address:</p>
-                <ol class="steps">
-                    <li>On the spare phone, under <span class="ui">This Device</span>, copy its mesh address.</li>
-                    <li>On your everyday phone, open <span class="path">Settings &rarr; Your Devices &rarr; Mesh</span> and tap
-                        <span class="ui">Add a device</span> under <span class="ui">My Devices</span>. Under
-                        <span class="ui">Paste instead</span>, paste the address, tap <span class="ui">Use</span>, and pick
-                        <span class="ui">Mobile vault &middot; new posts</span>.</li>
-                    <li>Add your everyday phone to the spare phone's My Devices too.</li>
-                </ol>
-                <p>Your new notes and media now also go to the mobile vault as a copy; your phone still sends notes to your
-                    relays and keeps them. Anything that can't reach the mobile vault waits on your phone until the app is open
-                    and the vault is in reach. Out of reach, it retries after 1 minute, then twice as long each time, up to 6 hours,
-                    for 40 tries, and right away when the vault comes back. <span class="ui">Sync now</span> on its card in Your Devices
-                    (<span class="ui">Send now</span> under Mesh &rarr; <strong>Sync</strong>) sends at once.</p>
+                <h2 id="home">2. Add it to Vault Mesh</h2>
+                <p>Quickest: tap <span class="ui">Add a device</span> on both phones and do the two scans
+                    (<a href="/docs/mesh/my-devices/#add">Add a device</a>). It shows as a <span class="ui">Spare phone</span>. Or add it
+                    by its ID: copy the spare phone's ID from <span class="ui">More options</span>, then on your everyday phone tap
+                    <span class="ui">Add a device</span>, paste it under <span class="ui">Paste instead</span> and tap
+                    <span class="ui">Use</span> (Android: <strong>Add by ID</strong> in More options).</p>
+                <p>Your new notes and media now also go to the spare phone as a copy. Anything that can't reach it waits on your phone
+                    until the app is open and the spare phone is connected. Out of reach, it retries after 1 minute, then twice as long
+                    each time, up to 6 hours, for 40 tries, and right away when it comes back. On the spare phone's page,
+                    <strong>Waiting to send</strong> shows what is waiting (or <span class="ui">Nothing waiting</span>), and
+                    <span class="ui">Send now</span> sends at once.</p>
 
                 <div class="note">
-                    <p><strong>What's public.</strong> Linking a vault doesn't list it. Adding it under
-                        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults on the Mesh</span> puts its mesh
-                        address in your public media server list, so other apps can fetch your photos from it (Android:
-                        <strong>Your Vaults</strong>). Whether listed or not, anyone on the mesh can read your public notes and their
-                        photos from it, never your messages, message files or private notes. A desktop Vault's mesh address is listed only by its
-                        <a href="/docs/mesh/desktop-vaults/#mesh-media">Media over the Mesh</a> switch (Beta, off by default).</p>
-                    <p>Media goes to the mobile vault signed with this phone's mesh key, so it needs no tap even with a remote
+                    <p><strong>What's public.</strong> Adding a spare phone doesn't list it anywhere. To show it in your photo storage,
+                        add it under <span class="path">Settings &rarr; Media Servers</span>; the spare phone must let your account add
+                        to it. Listed
+                        or not, anyone can read your public posts and their photos from it, never your messages, message files or
+                        private notes.</p>
+                    <p>Media goes to the spare phone signed with this phone's own device key, so it needs no tap even with a remote
                         signer.</p>
                 </div>
 
                 <h2 id="photos">Where new photos go</h2>
-                <p>New photos are saved on this device first. With a mobile vault, a copy goes to it over the mesh and it uploads to
-                    your public media server for you. If this device has its own media server, it uploads there itself.</p>
+                <p>New photos are saved on this device first. With a spare phone, a copy goes to it and it uploads to your public
+                    media server for you. If this device has its own media server, it uploads there itself.</p>
+
+                <h2 id="fips-node">With FIPS Node</h2>
+                <p>If the FIPS Node app runs on the spare phone, people who aren't your devices reach it through FIPS Node while it
+                    is a spare phone, with the same limits. See <a href="/docs/mesh/fips-node/">FIPS Node</a>.</p>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.2 (iPhone, iPad 92; Android 141), December 2026.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
-                <a class="prev" href="/docs/mesh/desktop-vaults/"><span>Previous</span>Desktop Vaults</a>
+                <a class="prev" href="/docs/mesh/desktop-vaults/"><span>Previous</span>Computers</a>
                 <a class="next" href="/docs/mesh/linux-box/"><span>Next</span>Linux box</a>
             </div>
         </main>

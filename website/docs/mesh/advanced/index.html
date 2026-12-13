@@ -5,15 +5,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mesh settings: finder relays and middle server — Nostr Vault Docs</title>
-    <meta name="description" content="What the finder relays and the middle server do in Nostr Vault's mesh settings, what they can see, and when to change them.">
+    <title>More options: meeting points and helper server — Nostr Vault Docs</title>
+    <meta name="description" content="What Vault Mesh's More options do: Connect to my devices, this device's ID, the meeting points and the helper server, what they can see, and when to change them.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/advanced/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/advanced/">
-    <meta property="og:title" content="Mesh settings: finder relays and middle server — Nostr Vault Docs">
-    <meta property="og:description" content="What the finder relays and the middle server do in Nostr Vault's mesh settings, what they can see, and when to change them.">
+    <meta property="og:title" content="More options: meeting points and helper server — Nostr Vault Docs">
+    <meta property="og:description" content="What Vault Mesh's More options do: Connect to my devices, this device's ID, the meeting points and the helper server, what they can see, and when to change them.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/" aria-current="page">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/" aria-current="page">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -143,34 +144,58 @@
 
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
-            <h1>Mesh settings: finder relays and middle server</h1>
+            <h1>More options: meeting points and helper server</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
-                <p>Open <span class="path">Settings &rarr; Your Devices &rarr; Mesh &rarr; Advanced</span>. Most people never change
-                    these. iPhone applies changes the next time the mesh starts; Android applies them right away.</p>
+                <p>Open <a href="/docs/mesh/my-devices/#open">Vault Mesh</a> and tap <span class="ui">More options</span> at the
+                    bottom. Most people never change these.</p>
 
-                <div class="shots">
-                    <figure><img src="/docs/img/ios/mesh-advanced.webp" alt="Mesh, Advanced" width="900" height="1957" loading="lazy"><figcaption>Mesh, Advanced</figcaption></figure>
-                </div>
+                <h2 id="connect">Connect to my devices</h2>
+                <p>The switch for the whole link to your devices (it used to be the Mesh switch). It turns on by itself when you add
+                    your first device. Off: your devices can't reach this one, and it stops copying with them. Your devices use their own
+                    keys for this, never your Nostr key.</p>
+                <p>On iPhone, iPad and Mac the <a href="/docs/mesh/fips-node/">FIPS Node</a> line shows under this switch when the
+                    FIPS Node app is installed (3.5).</p>
 
-                <h2 id="finder-relays">Finder Relays</h2>
-                <p>Your devices post where they are on these relays so your other devices can find them. Like any relay, they see
-                    this device's IP address. Swipe to remove one (Android: tap Remove). At least one must stay.</p>
+                <h2 id="id">This device's ID</h2>
+                <p><span class="ui">This device's ID</span> is a long key starting with <code>npub</code>, with a copy button
+                    (Android: <span class="ui">Copy ID</span>). Give it to something that can't scan, such as a home box. To add a
+                    device by its ID here, use <span class="ui">Add a device</span> and paste it (Android and web:
+                    <span class="ui">Add by ID</span>).</p>
+                <p><span class="ui">Add a computer by its web address</span> (iPhone, iPad and Android) is for a computer you can only
+                    reach at a web address. See <a href="/docs/mesh/desktop-vaults/#add">Computers</a>.</p>
 
-                <h2 id="middle-server">Middle Server</h2>
-                <p>The middle server links devices that can't reach each other directly, including everyone outside My Devices: your
-                    follows' photos, a browser vault, and visitors to your mobile vault. They never get this phone's address, but the
-                    middle server sees it. You choose whose photos your app loads; who can see yours isn't a setting.</p>
+                <h2 id="finder">Meeting points</h2>
+                <p>Your devices leave a note on these relays saying where they are, so the others can find them. Like any relay,
+                    they see this device's IP address. Swipe to remove one (Android: tap remove). At least one must stay. Type a
+                    <code>wss://</code> address to add one.</p>
+
+                <h2 id="middle">Helper server</h2>
+                <p>How this phone reaches what isn't one of your devices: photos of people you follow, a browser, and visitors to a
+                    spare phone. They never get this phone's address; the helper server does see it. You choose whose photos your app
+                    loads; who can see yours isn't a setting.</p>
                 <ul>
-                    <li><span class="ui">Public (fips1, fips2.iris.to)</span>: the default on iPhone and Android.</li>
-                    <li><span class="ui">None</span>: only devices on the same network connect. Follows' photos load from their web
-                        addresses, a browser vault connects only on the same network, and a mobile vault takes no visitors.</li>
+                    <li><span class="ui">Public helper servers</span> (<code>fips1.iris.to</code> and <code>fips2.iris.to</code>): the
+                        default on iPhone and Android.</li>
+                    <li><span class="ui">None</span>: follows' photos load from their web addresses, a browser only connects on the
+                        same network, and a spare phone takes no visitors.</li>
                 </ul>
-                <p><span class="ui">Reset to defaults</span> puts both lists back.</p>
+                <p><span class="ui">Reset connection settings</span> puts both lists back. On iPhone, changes apply the next time the
+                    connection starts; Android applies them right away.</p>
+
+                <h2 id="nearby">Find phones nearby (Android)</h2>
+                <p><span class="ui">Find phones nearby</span> lets your phones reach each other with no internet: over Wi-Fi Direct,
+                    Bluetooth or a hotspot. Nearby devices can see this device is there.</p>
+
+                <h2 id="mac">On the Mac</h2>
+                <p>The Mac's More options has the connection switch and this device's ID. <span class="ui">Another connection
+                    app</span> is only for an app such as nostr-vpn running on the Mac: it lists the address that app gives the Mac, so
+                    apps that use it can load your photos. Otherwise leave it alone.</p>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.2.2.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
-                <a class="prev" href="/docs/mesh/remove-a-device/"><span>Previous</span>Remove a device</a>
+                <a class="prev" href="/docs/mesh/fips-node/"><span>Previous</span>FIPS Node</a>
                 <a class="next" href="/docs/browser-relay/"><span>Next</span>Browser vault</a>
             </div>
         </main>

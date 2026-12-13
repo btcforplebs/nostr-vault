@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Remove a device, or a lost phone — Nostr Vault Docs</title>
-    <meta name="description" content="Take a device off My Devices so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.">
+    <meta name="description" content="Take a device out of Vault Mesh so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/remove-a-device/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/remove-a-device/">
     <meta property="og:title" content="Remove a device, or a lost phone — Nostr Vault Docs">
-    <meta property="og:description" content="Take a device off My Devices so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.">
+    <meta property="og:description" content="Take a device out of Vault Mesh so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/" aria-current="page">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/" aria-current="page">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -144,36 +145,32 @@
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
             <h1>Remove a device, or a lost phone</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
                 <p>A removed device can no longer reach this device's vault. Remove it on every device that has it on its list.</p>
 
                 <h2 id="remove-a-device">Remove a device</h2>
                 <ol class="steps">
-                    <li>Open <span class="path">Settings &rarr; Your Devices</span> and tap the device.</li>
-                    <li>Tap <span class="ui">Remove from My Devices</span>, then <span class="ui">Remove</span>.</li>
-                    <li>On the Mac: open <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span>, click the minus button on
-                        the device's row under <span class="ui">My Devices</span>, then <span class="ui">Remove</span>.</li>
+                    <li>Open <a href="/docs/mesh/my-devices/#open">Vault Mesh</a> and tap the device.</li>
+                    <li>Tap <span class="ui">Remove this device</span>, then <span class="ui">Remove</span>.</li>
+                    <li>If it was a computer listed in your public lists, it asks once: <span class="ui">Yes, take it out</span> also
+                        removes its addresses from your relays, message inbox and photo storage; <span class="ui">No, leave my lists as
+                        they are</span> leaves them.</li>
                     <li>Repeat on each of your other devices.</li>
                 </ol>
-                <div class="shots">
-                    <figure><img src="/docs/img/android/device.webp" alt="A device on Android, with Remove from My Devices" width="900" height="2000" loading="lazy"><figcaption>A device on Android, with Remove from My Devices</figcaption></figure>
-                </div>
 
                 <p>What changes:</p>
                 <ul>
                     <li>It can't reach this device's vault or learn its address.</li>
-                    <li>New notes and media stop going to it. If it's in your media server list, take it off under
-                        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults on the Mesh</span>
-                        (Android: <strong>Your Vaults</strong>; a removed mobile vault comes off there the next time you save).</li>
-                    <li>It keeps what it already has. Removing doesn't wipe it.</li>
-                    <li>If it was a Mac, it also leaves your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a> (a Vault that
-                        also has a web address keeps that). Your other Macs keep syncing as before; there is no main Mac.</li>
+                    <li>New notes and media stop going to it. It keeps what it already has. Removing doesn't wipe it.</li>
+                    <li>A computer is removed once. In 3.3.4 it had to be deleted from Desktop Vaults as well; in 3.5 there is one
+                        remove. Your other computers keep copying as before; there is no main one.</li>
                 </ul>
 
                 <h2 id="lost">A lost or stolen phone</h2>
                 <ol class="steps">
-                    <li><strong>Remove it from My Devices</strong> on your Mac, mobile vault and other phones.</li>
+                    <li><strong>Remove it from Vault Mesh</strong> on your computers, spare phone and other phones.</li>
                     <li><strong>Signer:</strong> if the phone used a signer app, revoke its connection there. Your key was never on the
                         phone.</li>
                     <li><strong>Local key:</strong> a key on the phone is locked with your key password. If you think someone has the
@@ -181,15 +178,15 @@
                         follow it.</li>
                     <li><strong>Set up the new phone</strong>: sign in with your key or signer
                         (<a href="/docs/start/iphone/#existing">iPhone</a>, <a href="/docs/start/android/#existing">Android</a>), then
-                        add it to My Devices on your other devices. Your notes come back from your relays, Mac or mobile vault.</li>
+                        add it in Vault Mesh on your other devices. Your notes come back from your relays, computer or spare phone.</li>
                 </ol>
                 <div class="note"><p>Your public posts stay on public relays. You lose only what no other device or vault holds a
                     copy of.</p></div>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/mesh/photo-server/"><span>Previous</span>Photo server</a>
-                <a class="next" href="/docs/mesh/advanced/"><span>Next</span>Advanced mesh settings</a>
+                <a class="next" href="/docs/mesh/fips-node/"><span>Next</span>FIPS Node</a>
             </div>
         </main>
     </div>

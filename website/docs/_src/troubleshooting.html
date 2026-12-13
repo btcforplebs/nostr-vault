@@ -9,9 +9,9 @@
   "lede": "Find what you see, then tap the fix.",
   "description": "Fixes for common Nostr Vault problems: an empty feed, a signer that never answers, photo posts that fail, relays down, devices not in reach, and sync that stops early.",
   "labels": {
-    "web": ["Use recommended relays", "No relay for your posts"],
-    "ios": ["Fill Your Feed", "Media Servers", "Reveal Key", "Accounts & Keys", "My Devices", "Not in reach", "Link a device", "This Device", "Desktop vault · full history", "Sync now", "Copy was interrupted", "Mobile vault mode", "Mobile vault mode paused", "Share With Others", "Fixes", "Remove", "Save", "Build your wider network", "Show message text", "Open Links in Nostr Vault"],
-    "android": ["Media Servers", "Start Vault Automatically", "My Devices", "This Device", "Desktop vault · full history", "Mobile vault mode", "Fixes",
+    "web": ["Add recommended relays", "Where your posts go"],
+    "ios": ["Fill Your Feed", "Media Servers", "Reveal Key", "Accounts & Keys", "Vault Mesh", "Not in reach", "Add a device", "This phone", "Desktop vault · full history", "Sync now", "Copy was interrupted", "Mobile vault mode", "Mobile vault mode paused", "Add recommended relays", "Where your posts go", "Remove from all lists", "Save", "Build your wider network", "Show message text", "Open Links in Nostr Vault"],
+    "android": ["Media Servers", "Start Vault Automatically", "Vault Mesh", "Not in reach", "Add a device", "This phone", "Desktop vault · full history", "Add recommended relays", "Where your posts go",
                 "Sync now", "Copy was interrupted", "Build your wider network", "Show message text", "Open Links in Nostr Vault"]
   }
 }
@@ -62,14 +62,13 @@
 
 <section id="relays">
 <h2>A relay isn't answering</h2>
-<p>In <span class="path">Settings &rarr; Relays</span> a relay's dot is red. On the apps it says
-    <span class="ui">down</span>, and <strong>Fixes</strong> lists "<em>relay</em> isn't answering"; on the web it
-    says <span class="ui">Not answering</span>. Relays go down sometimes.</p>
-<p><strong>Fix:</strong> wait a while. If it stays down, remove it (apps: <strong>Remove</strong> in Fixes), then
-    save (nothing changes until you save).</p>
-<p>"No relay for your posts": no relay carries your posts. Turn one on under <strong>Your relays</strong> or tap
-    <strong>Use recommended relays</strong>, then save.
-    <a class="inline" href="/docs/relays/#warnings">All the relay warnings</a>.</p>
+<p>In <span class="path">Settings &rarr; Relays</span> a relay's dot is red and it says
+    <span class="ui">Not answering</span>. Relays go down sometimes.</p>
+<p><strong>Fix:</strong> wait a while. If it stays down, tap its name and <strong>Remove from all lists</strong>,
+    then save (nothing changes until you save).</p>
+<p>"Your posts aren't going anywhere": no relay carries your posts. Add one under <strong>Where your posts
+    go</strong> or tap <strong>Add recommended relays</strong>. See
+    <a class="inline" href="/docs/relays/#simple">Relays</a>.</p>
 </section>
 
 <section id="android-update">
@@ -80,19 +79,19 @@
 </section>
 
 <section id="dot">
-<h2>A device on My Devices is never in reach</h2>
-<p>Under <span class="path">Mesh settings &rarr; My Devices</span> a device stays "Not in
-    reach" (Android shows when it was last seen). A vault only answers devices on its own My Devices list, and a
-    Mac with an empty list doesn't start the mesh.</p>
-<p><strong>Fix:</strong> link the two again with <span class="ui">Link a device</span> (two scans; both add each
-    other). Check Mesh is on on both, and Nostr Vault is open on the Mac. See
-    <a class="inline" href="/docs/mesh/my-devices/#add">Link a device</a>.</p>
+<h2>A device in Vault Mesh is never in reach</h2>
+<p>On the Vault Mesh page (the mesh button beside Settings on your Profile; before 3.5,
+    <span class="path">Mesh settings &rarr; My Devices</span>) a device stays "Not in reach" or shows when it was
+    last seen. A vault only answers devices on its own list, and a Mac with an empty list doesn't start the mesh.</p>
+<p><strong>Fix:</strong> add the two to each other again with <span class="ui">Add a device</span> (one shows a
+    code, the other scans it). Check the mesh is on on both, and Nostr Vault is open on the Mac. See
+    <a class="inline" href="/docs/mesh/my-devices/#add">Add a device</a>.</p>
 </section>
 
 <section id="check-sync">
 <h2>Check sync stops early</h2>
-<p>On iPhone and Android, <strong>Sync now</strong> on your Mac's card in <span class="path">Settings &rarr; Your Devices</span>
-    (it used to be called Check desktop vault sync) ends on "Stopped · N still missing", "Copy didn't
+<p>On iPhone and Android, <strong>Sync now</strong> on your Mac's page in Vault Mesh (before 3.5,
+    <span class="path">Settings &rarr; Your Devices</span>) ends on "Stopped · N still missing", "Copy didn't
     finish" with a reason, or "Copy was interrupted". The button is greyed out while a copy runs or when your vault
     isn't running.</p>
 <p><strong>Fix:</strong> read the reason line. "Copy was interrupted": the app closed mid-copy; it resumes when
@@ -111,7 +110,7 @@
 <h2>Mobile vault mode paused</h2>
 <p>On iPhone you get "Mobile vault mode paused". Leaving the app pauses Mobile vault mode.</p>
 <p><strong>Fix:</strong> tap the notification or open the app; Mobile vault mode turns back on. If it won't start,
-    add your other phone or your Mac under My Devices first. If it says the mesh hit today's limit, others can
+    add your other phone or your Mac in Vault Mesh first. If it says the mesh hit today's limit, others can
     read again at the time shown; your own devices are never limited. See <a class="inline" href="/docs/mesh/#kiosk">Mobile vault mode</a>.</p>
 </section>
 

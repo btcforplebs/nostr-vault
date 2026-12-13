@@ -1,0 +1,74 @@
+<!--page
+{
+  "title": "FIPS Node",
+  "nav": "FIPS Node",
+  "section": "mesh",
+  "order": 6.5,
+  "needs": "3.5",
+  "description": "How Nostr Vault 3.5 works with the FIPS Node app: it notices the app, tells your other devices about this device's node, and reaches your devices through it while it runs. Who can reach what stays the same.",
+  "checked": "3.5.0",
+  "labels": {
+    "ios": ["Vault Mesh", "More options", "Connect to my devices", "Using FIPS Node · ", "FIPS Node is installed but not running", "Use as a spare phone at home"],
+    "mac": ["Vault Mesh", "More options", "Connect to my devices", "Using FIPS Node · ", "FIPS Node is installed but not running"],
+    "android": ["Vault Mesh", "Use as a spare phone at home"]
+  }
+}
+-->
+<p><strong>FIPS Node</strong> is a separate app that runs a mesh node for the whole device: the same kind of
+    encrypted, key-addressed link Nostr Vault's own mesh uses (see <a href="/docs/mesh/">The mesh</a>). Nostr Vault
+    works without it. When it runs on the same device, Nostr Vault 3.5 uses it to reach your devices instead of its
+    own mesh engine, and goes back by itself when it stops.</p>
+
+<h2 id="what-happens">What happens when FIPS Node runs</h2>
+<ol class="steps">
+    <li><strong>Nostr Vault notices it.</strong> It asks the app for its status every so often. Nothing is installed or
+        turned on for you.</li>
+    <li><strong>It tells your devices about this device's node.</strong> This device signs a small note with its own
+        device key (never your Nostr key) that names its FIPS Node. Your other devices check the note, then treat that
+        node as this device.</li>
+    <li><strong>The link moves over.</strong> On iPhone and iPad, Nostr Vault stops its own mesh engine and reaches
+        your devices through FIPS Node; copying, photos, your computer's history and the browser page all use it. A copy
+        that is running finishes first. On the Mac, Nostr Vault keeps its own engine running too, because the Mac still
+        answers people who aren't your devices.</li>
+    <li><strong>It moves back when FIPS Node stops.</strong> Nostr Vault starts its own engine again at once and
+        carries on.</li>
+</ol>
+<p>If you turn off <span class="ui">Connect to my devices</span> in Vault Mesh's More options, Nostr Vault stops
+    listening through FIPS Node too.</p>
+
+<h2 id="status">Where to see it</h2>
+<p>Open <a href="/docs/mesh/my-devices/#open">Vault Mesh</a> &rarr; <span class="ui">More options</span>. Under
+    <span class="ui">Connect to my devices</span> on iPhone, iPad and Mac:</p>
+<ul>
+    <li><strong>Using FIPS Node · npub1…</strong> with a green dot: FIPS Node is running and Nostr Vault uses it. The
+        npub is the node's key.</li>
+    <li><span class="ui">FIPS Node is installed but not running</span>: open FIPS Node to start it. Until then Nostr
+        Vault uses its own engine.</li>
+    <li>No line: FIPS Node isn't on this device.</li>
+</ul>
+<p>In FIPS Node's own list of apps using the node, Nostr Vault shows by name.</p>
+
+<h2 id="who-reaches">Who can reach this device</h2>
+<p>FIPS Node only carries the traffic. Your vault still decides who gets in, the same way as without it.</p>
+<ul>
+    <li><strong>Your own devices</strong> reach the whole vault. A caller gets in only from a device in your Vault Mesh
+        list, or from the FIPS Node that device named. Remove a device and its node is shut out too.</li>
+    <li><strong>People who aren't your devices</strong> reach this phone only while it is your mobile vault
+        (<span class="ui">Use as a spare phone at home</span>). Then they get the same small, capped door as without
+        FIPS Node: your public posts and the photos in them, messages your inbox lets in, never your private notes,
+        drafts, chats or keys. The door's data counts against the spare phone's daily limit. An ordinary phone
+        answers no one but your devices.</li>
+    <li>On the Mac, people who aren't your devices keep using Nostr Vault's own engine, with its usual limits.</li>
+</ul>
+
+<h2 id="platforms">On each platform</h2>
+<ul>
+    <li><strong>iPhone and iPad:</strong> everything above.</li>
+    <li><strong>Mac:</strong> uses FIPS Node to reach your devices, and keeps its own engine for everyone else.</li>
+    <li><strong>Android:</strong> notices the FIPS app once you let Nostr Vault use it, and tells your devices about
+        this phone's node, so they can reach it there. It doesn't carry its own copies through the FIPS app yet.</li>
+    <li><strong>Web:</strong> no FIPS Node, but the browser page recognises your devices' nodes and lets them in as you.</li>
+</ul>
+
+<div class="note"><p><strong>Good to know.</strong> FIPS Node never gets your Nostr key. The note naming your node is
+    signed with this device's own key. Your home IP isn't published.</p></div>

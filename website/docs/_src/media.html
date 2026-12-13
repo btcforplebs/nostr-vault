@@ -7,12 +7,12 @@
   "eyebrow": "Media and sharing",
   "h1": "Where your <span>photos</span> go.",
   "lede": "Choose where your photos are stored, and keep your own copies.",
-  "description": "How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, upload from the share sheet, and use Low Data on the web app.",
-  "checked": "Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026",
+  "description": "How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, upload from the share sheet, and use Low Data on every app.",
+  "checked": "3.5.0",
   "labels": {
-    "ios": ["Import media", "Import", "Keep it full", "Picture or video post", "Keep a private copy", "Follow, mute or add to a list", "Save for later", "Pay or zap", "Send privately", "Add to the upload queue", "Picture in Picture", "Media Servers", "Add to my media servers", "Save", "Waiting to send", "Try sending now", "Auto-Mirror Media", "Offline Copies", "Autoplay Videos", "Feed", "Back up media", "Clear cache", "Added for You", "Your Vaults on the Mesh", "Magic Paste", "Files", "Pick from your media", "Add to the upload queue", "Suggested", "Delete from media servers", "Delete everywhere", "Copy", "Share", "Upload Quality", "Standard", "Original"],
-    "mac": ["Media Servers", "Upload Quality", "Standard", "Original", "Waiting to send", "Try sending now", "Auto-Mirror Media", "Autoplay Videos", "Import media", "Back up media", "Clear cache"],
-    "android": ["Import media", "Import", "Keep it full", "Picture or video post", "Keep a private copy", "Open profile", "Save for later", "Pay", "Send privately", "Picture in picture", "Media Servers", "Media & Cache", "Try sending now", "Auto-Mirror Media", "Your Media", "Test", "Autoplay Videos", "Prefetch Profile Pictures", "Disable Media Cache", "Keep Media For", "Clear Media Cache", "Use Local Blossom Cache", "YOUR VAULTS", "Pick from your media", "Delete from media servers", "Delete everywhere", "Upload Quality", "Standard", "Original"],
+    "ios": ["Import media", "Import", "Keep it full", "Picture or video post", "Keep a private copy", "Follow, mute or add to a list", "Save for later", "Pay or zap", "Send privately", "Add to the upload queue", "Picture in Picture", "Media Servers", "Save", "Waiting to send", "Try sending now", "Auto-Mirror Media", "Offline Copies", "Low Data", "Data Use", "Auto", "On", "Off", "Feed", "Back up media", "Clear cache", "Added for You", "Let people load your public photos from it", "Let people load your public photos from this computer", "Magic Paste", "Files", "Pick from your media", "Add to the upload queue", "Suggested", "Delete from media servers", "Delete everywhere", "Copy", "Share", "Upload Quality", "Standard", "Original"],
+    "mac": ["Media Servers", "Upload Quality", "Standard", "Original", "Waiting to send", "Try sending now", "Auto-Mirror Media", "Low Data", "Import media", "Back up media", "Clear cache"],
+    "android": ["Import media", "Import", "Keep it full", "Picture or video post", "Keep a private copy", "Open profile", "Save for later", "Pay", "Send privately", "Picture in picture", "Media Servers", "Media & Cache", "Try sending now", "Auto-Mirror Media", "Your Media", "Test", "Data Use", "Auto", "On", "Off", "Prefetch Profile Pictures", "Disable Media Cache", "Keep Media For", "Clear Media Cache", "Use Local Blossom Cache", "Pick from your media", "Delete from media servers", "Delete everywhere", "Upload Quality", "Standard", "Original"],
     "web": ["Media Servers", "Add", "Remove", "Save and publish", "Discard changes", "Test", "Load photos over the mesh", "Delete from media servers", "Media & Cache", "Upload Quality", "Standard", "Original", "Low Data", "Auto", "On", "Off", "Photo didn't load", "Try again"]
   }
 }
@@ -93,11 +93,11 @@
     <span class="ui">Added for You</span>; you don't add it. Whether other apps see it is set by that Vault's own
     <span class="ui">Media servers</span> switch, so it shows read-only under <span class="ui">From your desktop
     Vaults</span>.</p>
-<p>A desktop Vault's mesh address is listed only if its <span class="ui">Media over the Mesh</span> switch is on
-    (Beta, off by default; on its page under Desktop Vaults, or on a Mac under Public on the web). To list another
-    vault on the mesh, such as a mobile vault: under <span class="ui">Your Vaults on the Mesh</span> (Android:
-    <span class="ui">YOUR VAULTS</span>), tap <span class="ui">Add to my media servers</span>, then
-    <span class="ui">Save</span>. Linking a device doesn't list it. Leaving with unsaved changes asks first.</p>
+<p>A desktop Vault's mesh address is listed only if you say so on its page in Vault Mesh: <span class="ui">Let
+    people load your public photos from it</span> (on the Mac itself, <span class="ui">Let people load your public
+    photos from this computer</span>). It's off by default and listed after your web servers. Adding a device doesn't
+    list it. Before 3.5 the switch was called <span class="ui">Media over the Mesh</span>, and other vaults on the
+    mesh were listed from the Media Servers page.</p>
 <p><strong>Web app:</strong> <span class="path">Settings &rarr; Media Servers</span>. Use <strong>Add</strong>,
     <strong>Remove</strong> or Suggested, then <strong>Save and publish</strong> or <strong>Discard changes</strong>. Servers are checked when the page opens; <strong>Test</strong> checks again. Uploads go to the
     server marked <em>first</em> first. With no published list, it starts from two default servers. It needs at
@@ -153,16 +153,14 @@
 <h2>Media &amp; Cache</h2>
 <p>The app keeps temporary copies of feed photos and videos so they load faster.</p>
 <p><strong>iPhone, iPad and Mac:</strong> copies are kept 7 days, and profile pictures are fetched ahead once a
-    day on Wi-Fi. <span class="ui">Autoplay Videos</span> is in <span class="path">Settings &rarr; Feed</span>, and
-    <span class="ui">Clear cache</span> is on the Vault dashboard. There's no Media &amp; Cache page.</p>
+    day on Wi-Fi. <span class="ui">Clear cache</span> is on the Vault dashboard. There's no Media &amp; Cache
+    page.</p>
 <p><strong>Web app:</strong> its Media &amp; Cache page has <a class="inline" href="#low-data">Low Data</a> and
     <a class="inline" href="#upload-quality">Upload Quality</a>. It keeps up to 150 MB of photos in your browser so
-    they don't download again, and deletes them when you sign out. Videos never play by themselves: one up to 10 MB
-    loads ahead and plays when you tap it, and a bigger one shows a still until you tap it.</p>
+    they don't download again, and deletes them when you sign out.</p>
 <p><strong>Android:</strong> <span class="path">Settings &rarr; Media &amp; Cache</span>, in the Feed &amp; Display
     group:</p>
 <ul>
-    <li><strong>Autoplay Videos</strong>: plays videos as you scroll.</li>
     <li><strong>Prefetch Profile Pictures</strong>: loads profile pictures ahead for smoother scrolling.</li>
     <li><strong>Disable Media Cache</strong>: stops keeping copies; media downloads every time.</li>
     <li><strong>Keep Media For</strong>: 1, 3, 7, 14 or 30 days, or Never (no expiry). Default 3 days.</li>
@@ -171,24 +169,38 @@
     <li><strong>Use Local Blossom Cache</strong>: loads media through a Blossom cache app on the same phone, when one
         is running. Uploads never go through it.</li>
 </ul>
+
+<h3 id="videos">Videos</h3>
+<p><span class="tag tag-test">3.5</span> Videos never play by themselves, on every app. A video up to 10 MB loads
+    ahead, so it starts at once when you tap it; a bigger one shows a still until you tap it. The
+    <strong>Autoplay Videos</strong> switch is gone (before 3.5 it was in Settings &rarr; Feed on iPhone, iPad and
+    Mac, and in Media &amp; Cache on Android).</p>
+<p>A photo that doesn't load tries again by itself a few times while it's on screen, then shows
+    <span class="ui">Try again</span>. It also tries again when you're back online.</p>
 </section>
 
 <section id="low-data">
-<p class="eyebrow">Web app</p>
-<h2>Low Data</h2>
-<p>Low Data uses less of your data plan. Find it in <span class="path">Settings &rarr; Media &amp; Cache</span> on the
-    web app. Pick one:</p>
+<p class="eyebrow">Every app</p>
+<h2>Low Data <span class="tag tag-test">3.5</span></h2>
+<p>Low Data uses less of your data plan. Find it in:</p>
 <ul>
-    <li><strong>Auto</strong> (the default): on when your browser says the connection is slow, metered or cellular.
-        Safari doesn't say, so on an iPhone or iPad pick <span class="ui">On</span>.</li>
-    <li><strong>On</strong>: profile pictures and photos use small copies when the server has them, a photo over 5 MB
-        waits for a tap and shows its size, videos show a still until you tap them, and profile banners and link
-        pictures aren't loaded. New posts are checked for less often.</li>
+    <li><strong>iPhone, iPad and Mac:</strong> <span class="path">Settings &rarr; Feed</span>, under Data Use.</li>
+    <li><strong>Android:</strong> <span class="path">Settings &rarr; Feed</span>, under Data Use.</li>
+    <li><strong>Web app:</strong> <span class="path">Settings &rarr; Media &amp; Cache</span>.</li>
+</ul>
+<p>Pick one:</p>
+<ul>
+    <li><strong>Auto</strong> (the default): on when the connection is metered or slow. On iPhone, iPad and Mac that
+        means when the system's Low Data Mode is on; on Android, a metered network or Data Saver; on the web, when
+        the browser says the connection is slow, metered or cellular. Safari doesn't say, so in Safari pick
+        <span class="ui">On</span>.</li>
+    <li><strong>On</strong>: photos use small copies when the server has them, and a photo over 5 MB waits for a tap
+        and shows its size. Videos show a still and load nothing until you tap them. Profile banners and link
+        pictures aren't loaded, and the app checks for new posts and syncs in the background less often.</li>
     <li><strong>Off</strong>: photos load in full and videos up to 10 MB load ahead, whatever the connection.</li>
 </ul>
-<p>A photo that doesn't load shows <span class="ui">Photo didn't load</span> with <span class="ui">Try again</span>.
-    It tries again by itself when you're back online.</p>
-<p>This switch is in the web app only.</p>
+<p>On the web a photo that doesn't load shows <span class="ui">Photo didn't load</span> with
+    <span class="ui">Try again</span>.</p>
 </section>
 
 <section id="htree">

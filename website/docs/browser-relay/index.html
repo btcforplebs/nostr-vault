@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/" aria-current="page">Browser vault</a></li>
                 </ul>
             </div>
@@ -172,14 +173,15 @@
                     <li>Tap <strong>Save owners</strong>. The page reloads.</li>
                     <li>Tap <strong>Start mesh</strong>. The first status line shows the page's <em>mesh address</em>. There's no
                         Copy button: select it and copy.</li>
-                    <li>On the iPhone, go to <span class="path">My Devices &rarr; Add a device</span>. Under <strong>Paste
+                    <li>On the iPhone, go to <span class="path">Vault Mesh &rarr; Add a device</span> (before 3.5: My Devices). Under <strong>Paste
                         instead</strong>, paste the page's address, tap <strong>Use</strong>, and pick <strong>Browser
                         vault</strong>.</li>
                 </ol>
-                <p>The phone then connects. If it doesn't, open the page's entry in My Devices and tap <strong>Connect this
-                    phone</strong>. <strong>Copy this phone's mesh address</strong> is there too.</p>
+                <p>The phone then connects. If it doesn't, open the page's entry in Vault Mesh and tap <strong>Connect this
+                    phone</strong>. <strong>Copy this phone's ID</strong> is there too (before 3.5: Copy this phone's mesh
+                    address).</p>
                 <p>A link like <code>nostrvault.app/relay/#owner=npub1&hellip;</code> also adds an owner. That npub is the phone's
-                    mesh address (from <strong>This Device</strong>), not your Nostr account. The page asks you to confirm each one,
+                    mesh address (from <strong>This phone</strong> in Vault Mesh), not your Nostr account. The page asks you to confirm each one,
                     because an owner can write to the page and read everything on it. Only accept your own.</p>
                 </section>
 
@@ -188,7 +190,7 @@
                 <h2 id="what-it-keeps-and-serves">What it keeps and serves</h2>
                 <ul>
                     <li><strong>Your new notes.</strong> While the iPhone app is open, each note you post also goes to the page.
-                        <strong>Send my latest notes</strong> sends your 20 most recent. The result line says how many were kept; in
+                        <strong>Send now</strong> (before 3.5: Send my latest notes) sends your 20 most recent. The result line says how many were kept; in
                         this testing build, check it: 0 kept means the page didn't take them.</li>
                     <li><strong>Checked notes only.</strong> It checks each signature and turns away authors it isn't set up
                         for.</li>
@@ -200,8 +202,9 @@
                         aren't stored on the page.</li>
                 </ul>
                 <p>The page reaches your phone through the public mesh entry points (seeds), then tries a direct link. On the iPhone,
-                    leave the middle server under <strong>Advanced</strong> on its public setting: a browser vault has no
-                    same-network route, so with <strong>None</strong> it most likely can't reach your phone.</p>
+                    leave <strong>Helper server</strong> (under Vault Mesh &rarr; <strong>More options</strong>; before 3.5, the
+                    middle server under Advanced) on <strong>Public helper servers</strong>: with <strong>None</strong> a browser
+                    only connects on the same network.</p>
                 </section>
 
                 <section id="screensaver">
@@ -220,7 +223,7 @@
                 <ul>
                     <li>It only runs while the page is open and the screen on. Closed, locked or in the background, nothing reaches
                         it.</li>
-                    <li>Notes sent while it's down aren't queued. Tap <strong>Send my latest notes</strong> once it's back.</li>
+                    <li>Notes sent while it's down aren't queued. Tap <strong>Send now</strong> once it's back.</li>
                     <li>Stored notes stay in the browser. The page rejoins the mesh by itself after a reload, crash or tab sleep, and
                         when you come back to it. <strong>Stop mesh</strong> keeps it off the mesh, even after reloads, until you tap
                         <strong>Start mesh</strong>.</li>
@@ -232,12 +235,12 @@
 
                 <section id="devices">
                 <p class="eyebrow">Your devices list</p>
-                <h2 id="in-my-devices">In My Devices</h2>
-                <p>The page shows in <strong>My Devices</strong> as a <strong>Browser vault</strong> ("Gets your new notes while this
+                <h2 id="in-vault-mesh">In Vault Mesh</h2>
+                <p>The page shows in <strong>Vault Mesh</strong> as a <strong>Browser vault</strong> ("Gets your new notes while this
                     app is open."). Each phone has one browser vault, whatever account is signed in; adding a new one replaces the
                     old.</p>
-                <p>To stop sending, open its entry and tap <strong>Remove from My Devices</strong>. Notes already on the page stay.</p>
-                <p>Android and Mac add it the same way (<span class="path">My Devices &rarr; Add a device</span>, <strong>Paste
+                <p>To stop sending, open its entry and tap <strong>Remove this device</strong>. Notes already on the page stay.</p>
+                <p>Android and Mac add it the same way (<span class="path">Vault Mesh &rarr; Add a device</span>, <strong>Paste
                     instead</strong>, <strong>Browser vault</strong>), but in this build only the iPhone app sends notes to it.</p>
                 </section>
 
@@ -277,7 +280,7 @@
             </article>
             <p class="docs-checked">Checked against Nostr Vault 3.2.2 and the web app.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
-                <a class="prev" href="/docs/mesh/advanced/"><span>Previous</span>Advanced mesh settings</a>
+                <a class="prev" href="/docs/mesh/advanced/"><span>Previous</span>More options</a>
                 <a class="next" href="/docs/vault/"><span>Next</span>Your vault</a>
             </div>
         </main>

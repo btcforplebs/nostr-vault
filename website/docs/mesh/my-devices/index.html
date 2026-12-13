@@ -5,15 +5,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Devices — Nostr Vault Docs</title>
-    <meta name="description" content="Link your phones, iPad, Mac and vaults over the mesh with two scans so they share your posts and media, and fix a device that shows Offline.">
+    <title>Vault Mesh: your devices — Nostr Vault Docs</title>
+    <meta name="description" content="Vault Mesh is one page for all your own devices: add a phone, iPad, computer, spare phone or browser with two scans, open each device's page, and fix a device that won't connect.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/my-devices/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/my-devices/">
-    <meta property="og:title" content="My Devices — Nostr Vault Docs">
-    <meta property="og:description" content="Link your phones, iPad, Mac and vaults over the mesh with two scans so they share your posts and media, and fix a device that shows Offline.">
+    <meta property="og:title" content="Vault Mesh: your devices — Nostr Vault Docs">
+    <meta property="og:description" content="Vault Mesh is one page for all your own devices: add a phone, iPad, computer, spare phone or browser with two scans, open each device's page, and fix a device that won't connect.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/" aria-current="page">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/" aria-current="page">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -143,115 +144,117 @@
 
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
-            <h1>My Devices</h1>
+            <h1>Vault Mesh: your devices</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
-                <p><strong>My Devices</strong> is your own phones, iPads, Macs, mobile vault and browser vault. They share your posts
-                    and media over the mesh, at home or on mobile data, with no public IP or domain. Anyone not on the list can only
-                    read your public notes and their photos, and message you if your inbox lets them.</p>
+                <p><strong>Vault Mesh</strong> is the one page for your own devices: phones, iPads, computers (Mac or Linux box), a
+                    spare phone at home and the Nostr Vault page in your browser. They copy your posts, photos and files to each other,
+                    at home or on mobile data, with no public IP or domain. Anyone who isn't one of your devices can only read your
+                    public posts and their photos, and message you if your inbox lets them.</p>
+                <div class="note"><p><strong>In 3.3.4</strong> the same things are spread over
+                    <span class="path">Settings &rarr; Your Devices</span>, <strong>Mesh</strong> and <strong>Desktop Vaults</strong>.
+                    3.5 puts them on this one page.</p></div>
 
-                <h2 id="your-devices">Your Devices</h2>
-                <p>Open <span class="path">Settings &rarr; Your Devices</span> (Mac: <span class="path">Settings &rarr; Your Vault
-                    &rarr; Your Devices</span>). Each device has a card; vaults have <span class="ui">Sync now</span>.
-                    <span class="ui">Connect a computer or phone</span> (Mac: <span class="ui">Connect a phone</span>) turns the mesh on
-                    and starts the two scans below. Mesh settings are under <span class="ui">Advanced</span>. See
-                    <a href="/docs/mesh/sync/">Your Devices and sync</a>.</p>
-
-                <h2 id="find-mesh-settings">Find Mesh settings</h2>
+                <h2 id="open">Open Vault Mesh</h2>
                 <ul>
-                    <li><strong>iPhone and iPad:</strong> the Mesh button at the top of the Profile tab, or hold your profile picture in
-                        the tab bar and pick <span class="ui">Mesh settings</span>.</li>
-                    <li><strong>Android:</strong> hold your account picture and pick <span class="ui">Mesh settings</span>, or
-                        <span class="path">Settings &rarr; Your Devices &rarr; Mesh</span>.</li>
-                    <li><strong>Mac:</strong> <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span>, or <span class="ui">Mesh settings</span> in the Your devices card on the Vault dashboard.</li>
-                    <li><strong>Everywhere:</strong> the <strong>Your devices</strong> card on the Vault dashboard has
-                        <span class="ui">Mesh settings</span> and <span class="ui">Add</span>.</li>
+                    <li><strong>iPhone, iPad and Android:</strong> the Vault Mesh button (three joined dots) at the top of your
+                        Profile, or <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span>. Holding your picture in
+                        the tab bar also offers <span class="ui">Vault Mesh</span>.</li>
+                    <li><strong>Mac:</strong> <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span>, or the Vault
+                        Mesh panel in the window's side column.</li>
+                    <li><strong>Web:</strong> the Vault Mesh button on your Profile, or the Vault Mesh card on the Vault dashboard
+                        (<code>#/devices</code>).</li>
+                    <li>During setup the page is called <strong>Vault Mesh Devices</strong>.</li>
                 </ul>
-                <p>Switch on <span class="ui">Mesh</span>. <span class="ui">This Device</span> shows this device's
-                    <span class="ui">Mesh address</span>, a long key starting with <code>npub</code>.</p>
 
-                <div class="shots">
-                    <figure><img src="/docs/img/ios/fips-mesh.webp" alt="Mesh on iPhone" width="900" height="1957" loading="lazy"><figcaption>Mesh on iPhone</figcaption></figure>
-                    <figure><img src="/docs/img/android/fips-mesh.webp" alt="Mesh on Android" width="900" height="2000" loading="lazy"><figcaption>Mesh on Android</figcaption></figure>
-                </div>
+                <h2 id="list">The page</h2>
+                <ul>
+                    <li><strong>One list</strong> of your devices. Each row shows its name, its kind (Computer, Phone or tablet,
+                        Spare phone, Browser, Home box) and <span class="ui">Connected</span> or when it was last seen. A computer also
+                        shows when it last copied; a spare phone shows how much is waiting for it.</li>
+                    <li><span class="ui">Add a device</span>, under the list. One device shows a code, the other scans it. Your Nostr
+                        key never leaves the device.</li>
+                    <li><span class="ui">This phone</span> (Mac: <span class="ui">This computer</span>): the switches about this
+                        device itself. See <a href="/docs/mesh/sync/#this-phone">Copying between your devices</a> and
+                        <a href="/docs/mesh/home-vault/">A spare phone at home</a>.</li>
+                    <li><span class="ui">More options</span>: the connection switch, this device's ID, meeting points and the helper
+                        server. See <a href="/docs/mesh/advanced/">More options</a>.</li>
+                    <li>With more than one computer, drag them to set their order (iPhone and iPad). The first comes first in your
+                        public lists.</li>
+                </ul>
+                <p>The connection turns itself on when you add your first device. You never need to switch it on by hand.</p>
 
-                <h2 id="add">Link a device</h2>
-                <p>You link two devices once; both add each other.</p>
+                <h2 id="device">One device's page</h2>
+                <p>Tap any row. Every device has the same page; parts show only when they apply.</p>
+                <ul>
+                    <li><strong>Name</strong> (change it here), kind, and <strong>Connected</strong> or <strong>Last seen</strong>.</li>
+                    <li><strong>Copying</strong> (computer, home box): when it last copied, and
+                        <strong>Copy now</strong>.</li>
+                    <li><strong>Waiting to send</strong> (spare phone, browser): how much is waiting, and
+                        <strong>Send now</strong>.</li>
+                    <li><strong>What it's doing</strong> (computer): what your desktop vault is working on.</li>
+                    <li><strong>Its web address</strong> and <strong>Show it in your public lists</strong> (computer): see
+                        <a href="/docs/mesh/desktop-vaults/">Computers</a>.</li>
+                    <li><span class="ui">Remove this device</span>: see <a href="/docs/mesh/remove-a-device/">Remove a device</a>.</li>
+                </ul>
+
+                <h2 id="add">Add a device</h2>
+                <p>You add two devices to each other once; both get each other.</p>
                 <ol class="steps">
-                    <li>On one device tap <span class="ui">Connect a computer or phone</span> in Your Devices, or
-                        <span class="ui">Link a device</span> under This Device, or <span class="ui">Add</span> under Your devices. Mesh
-                        must be on, on both.</li>
-                    <li><strong>iPhone, iPad, Mac and web:</strong> tap <span class="ui">Show my code</span> on one device and
+                    <li>On one device, open Vault Mesh and tap <span class="ui">Add a device</span>.</li>
+                    <li><strong>iPhone, iPad and Mac:</strong> tap <span class="ui">Show my code</span> on one device and
                         <span class="ui">Scan a code</span> on the other. <strong>Android</strong> opens on its own code; tap
                         <span class="ui">Scan its code</span> to scan first, or <span class="ui">Show this phone's code instead</span>
-                        to go back.</li>
+                        to go back. <strong>Web</strong> opens on the camera; <span class="ui">Show this browser's code instead</span>
+                        shows its code.</li>
                     <li>Scan back the other way. Each code lasts a few minutes.</li>
                     <li>Both devices show four words. If they match, tap <span class="ui">They match</span> (Android asks
                         <strong>Do these words match?</strong>; tap <span class="ui">They don't match</span> if not). A browser with no
-                        camera links by the words alone.</li>
-                    <li>Tap <span class="ui">Add</span> (Android: <span class="ui">Add it</span>). When it says <strong>Linked ✓</strong>,
-                        tap <span class="ui">Done</span>.</li>
+                        camera adds by the words alone.</li>
+                    <li>Tap <strong>Add</strong> (Android: <span class="ui">Add it</span>). When it says <strong>Linked ✓</strong>, tap
+                        <strong>Done</strong>.</li>
                 </ol>
                 <p><strong>No camera?</strong> On iPhone, iPad and Mac every scan step has <span class="ui">Paste instead</span>, and
-                    every code has <span class="ui">Copy</span>. A Linux box or the browser relay page has only a mesh address: paste
-                    it under <span class="ui">Paste instead</span>. To give them this device's address, copy it from Mesh &rarr;
-                    Advanced (Mac: <span class="ui">Copy mesh address</span>, Android: <span class="ui">Copy address</span>).</p>
+                    every code has <span class="ui">Copy</span>. Something that can't scan at all, such as a home box, has only a device
+                    ID: paste it under <span class="ui">Paste instead</span> (Android and web: <span class="ui">Add by ID</span> in More
+                    options). This device's own ID is in <span class="ui">More options</span>.</p>
                 <p>Went wrong? <span class="ui">Start again</span> shows a fresh code.</p>
-                <div class="shots">
-                    <figure><img src="/docs/img/ios/add-device.webp" alt="Add a Device" width="900" height="1957" loading="lazy"><figcaption>Add a Device</figcaption></figure>
-                    <figure><img src="/docs/img/ios/device.webp" alt="A device on the list" width="900" height="1957" loading="lazy"><figcaption>A device on the list</figcaption></figure>
-                </div>
 
-                <div class="done"><p><strong>You're done when</strong> the other device shows a green dot under Your devices. It can
-                    take a moment.</p></div>
-
-                <div class="shots mac">
-                    <figure><img src="/docs/img/mac/fips-mesh.webp" alt="Mesh on Mac, with a phone in My Devices" width="1200" height="1102" loading="lazy"><figcaption>Mesh on Mac, with a phone in My Devices</figcaption></figure>
-                </div>
+                <div class="done"><p><strong>You're done when</strong> the other device shows as Connected in Vault Mesh. It can take a
+                    moment.</p></div>
 
                 <h2 id="copy">Copy your vault to a new device</h2>
                 <ol class="steps">
-                    <li>On the new phone, iPad or Mac, choose <strong>Copy from my other vault</strong> when setup asks
+                    <li>On the new phone, iPad or Mac, choose <span class="ui">Copy from my other vault</span> when setup asks
                         <strong>New to Nostr Vault?</strong></li>
-                    <li>Link the two devices with the two scans above.</li>
-                    <li>Keep Nostr Vault open on the old device while the new one copies your notes, photos and videos over the mesh
-                        (Wi-Fi or mobile data). Every account on the old device that can sign is offered too.</li>
+                    <li>On the old device, open Vault Mesh Devices and add the new one with the two scans above.</li>
+                    <li>Keep Nostr Vault open on the old device while the new one copies your notes, photos and videos (Wi-Fi or mobile
+                        data). Every account on the old device that can sign is offered too.</li>
                 </ol>
                 <p>If the old device can't be reached, the new one retries every 15 seconds for five minutes, then offers Try again.
                     Full steps: <a href="/docs/start/iphone/#existing">iPhone</a>, <a href="/docs/start/android/#existing">Android</a>.
-                    The web app links the same way but takes your notes from your relays.</p>
+                    The web app adds devices the same way but takes your notes from your relays.</p>
 
-                <h2 id="list">The list</h2>
-                <ul>
-                    <li>Under <span class="ui">My Devices</span>, each device shows its role and whether it's connected, or
-                        <span class="ui">Not in reach</span> (Android: <span class="ui">In reach</span> or when last seen). A Mac is in
-                        reach while Nostr Vault is open; a phone while the app is open or in Mobile vault mode.</li>
-                    <li>A linked Mac is a <span class="ui">Desktop vault &middot; full history</span>: new notes and photos go to it and
-                        your history syncs back. Each linked Mac gets its own copy and is one of your
-                        <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>. See <a href="/docs/mesh/sync/">Your Devices and
-                        sync</a>.</li>
-                    <li>Tap a device to rename it, copy its address, or remove it with <span class="ui">Remove from My Devices</span>.
-                        Android also shows <span class="ui">Last seen</span>.</li>
-                    <li>Only devices on the list learn this device's address. Anyone else on the mesh gets only your public notes and their photos.</li>
-                </ul>
-
-                <h2 id="offline">If your device shows Offline</h2>
-                <p>First check the device is on and Nostr Vault is open on it. If it is, a <strong>firewall blocking the mesh</strong>
-                    is the usual cause. From 3.3.1 the phone says more:</p>
+                <h2 id="offline">If a device won't connect</h2>
+                <p>First check the device is on and Nostr Vault is open on it. A computer is reachable while Nostr Vault is open; a
+                    phone while the app is open or while it is a spare phone. If it is, a <strong>firewall blocking the connection</strong>
+                    is the usual cause. The line under <strong>Connect to my devices</strong> in More options and the device's own
+                    status say more:</p>
                 <ul>
                     <li><span class="ui">On the mesh through a public seed · slower</span>: the direct link is blocked, usually by a
-                        firewall on the vault's side, so it goes through a public seed. It works; opening the port below makes it
+                        firewall on the computer's side, so it goes through a public helper. It works; opening the port below makes it
                         faster.</li>
-                    <li><span class="ui">Your network blocks the mesh (UDP)</span>: your phone's network blocks the mesh entirely. Try
-                        another Wi-Fi or mobile data.</li>
+                    <li><span class="ui">On · this network blocks the connection</span> (Android: <span class="ui">Your network blocks
+                        the mesh (UDP)</span>): your phone's network blocks it entirely. Try another Wi-Fi or mobile data.</li>
                 </ul>
-                <p>A plain <span class="ui">Offline</span> means neither path works. Check both sides:</p>
+                <p>If neither path works, check both sides:</p>
                 <ul>
-                    <li><strong>The mesh runs on UDP.</strong> A firewall that allows web pages but blocks UDP stops the mesh, even if
-                        linking worked.</li>
+                    <li><strong>It runs on UDP.</strong> A firewall that allows web pages but blocks UDP stops it, even if adding the
+                        device worked.</li>
                     <li><strong>The devices must reach each other.</strong> Guest Wi-Fi, networks that keep devices apart (hotel,
                         school, office) or a VPN on either side can block them, even on the same network.</li>
-                    <li><strong>The vault needs going out:</strong> TCP 443 to the mesh relays, and UDP to port 51820 at
+                    <li><strong>Going out:</strong> TCP 443 to the meeting points, and UDP to port 51820 at
                         <code>fips1.iris.to</code> and <code>fips2.iris.to</code>. Most home networks allow both.</li>
                 </ul>
 
@@ -277,11 +280,12 @@
                     Nostr Vault to <strong>Allow incoming connections</strong> (add it with <strong>+</strong> if missing). Firewall
                     apps such as Little Snitch or Lulu must allow Nostr Vault for UDP too.</p>
 
-                <h3>Still Offline?</h3>
+                <h3>Still not connected?</h3>
                 <ul>
-                    <li>Check Mesh is on on both devices, and each lists the other under My Devices.</li>
+                    <li>Check each device lists the other in Vault Mesh, and <strong>Connect to my devices</strong> in More options is
+                        on on both.</li>
                     <li>Turn Wi-Fi off on the phone and try mobile data. If that works, the Wi-Fi is the problem.</li>
-                    <li>Turn off any VPN on the phone or the vault.</li>
+                    <li>Turn off any VPN on the phone or the computer.</li>
                     <li>On a Linux box: <code>systemctl status nostr-vault-mesh</code>; log: <code>journalctl -fu nostr-vault-mesh</code>.</li>
                     <li>Still stuck? Open an issue on <a href="https://github.com/btcforplebs/nostr-vault/issues">GitHub</a> with the
                         devices, network and firewall.</li>
@@ -289,14 +293,15 @@
 
                 <h2 id="next">Next</h2>
                 <ul>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between your devices</a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device, or a lost phone</a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node</a></li>
                 </ul>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/mesh/"><span>Previous</span>The mesh</a>
-                <a class="next" href="/docs/mesh/sync/"><span>Next</span>Your Devices and sync</a>
+                <a class="next" href="/docs/mesh/sync/"><span>Next</span>Copying between devices</a>
             </div>
         </main>
     </div>

@@ -4,12 +4,14 @@
   "nav": "Remove a device",
   "section": "mesh",
   "order": 6,
-  "description": "Take a device off My Devices so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.",
-  "checked": "Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026",
+  "needs": "3.5",
+  "description": "Take a device out of Vault Mesh so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.",
+  "checked": "3.5.0",
   "labels": {
-    "ios": ["My Devices", "Remove from My Devices", "Accounts & Keys", "Disconnect Remote Signer"],
-    "android": ["My Devices", "Remove from My Devices", "Remove"],
-    "mac": ["My Devices", "Your Vault", "Mesh", "Remove"]
+    "ios": ["Vault Mesh", "Remove this device", "Remove", "Yes, take it out", "No, leave my lists as they are", "Accounts & Keys", "Disconnect Remote Signer"],
+    "android": ["Vault Mesh", "Remove this device", "Remove", "Yes, take it out", "No, leave my lists as they are"],
+    "mac": ["Vault Mesh", "Remove this device", "Remove"],
+    "web": ["Vault Mesh", "Remove this device", "Remove"]
   }
 }
 -->
@@ -17,30 +19,25 @@
 
 <h2>Remove a device</h2>
 <ol class="steps">
-    <li>Open <span class="path">Settings &rarr; Your Devices</span> and tap the device.</li>
-    <li>Tap <span class="ui">Remove from My Devices</span>, then <span class="ui">Remove</span>.</li>
-    <li>On the Mac: open <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span>, click the minus button on
-        the device's row under <span class="ui">My Devices</span>, then <span class="ui">Remove</span>.</li>
+    <li>Open <a href="/docs/mesh/my-devices/#open">Vault Mesh</a> and tap the device.</li>
+    <li>Tap <span class="ui">Remove this device</span>, then <span class="ui">Remove</span>.</li>
+    <li>If it was a computer listed in your public lists, it asks once: <span class="ui">Yes, take it out</span> also
+        removes its addresses from your relays, message inbox and photo storage; <span class="ui">No, leave my lists as
+        they are</span> leaves them.</li>
     <li>Repeat on each of your other devices.</li>
 </ol>
-<div class="shots">
-    <figure><img src="/docs/img/android/device.webp" alt="A device on Android, with Remove from My Devices" width="900" height="2000" loading="lazy"><figcaption>A device on Android, with Remove from My Devices</figcaption></figure>
-</div>
 
 <p>What changes:</p>
 <ul>
     <li>It can't reach this device's vault or learn its address.</li>
-    <li>New notes and media stop going to it. If it's in your media server list, take it off under
-        <span class="path">Settings &rarr; Media Servers</span> &rarr; <span class="ui">Your Vaults on the Mesh</span>
-        (Android: <strong>Your Vaults</strong>; a removed mobile vault comes off there the next time you save).</li>
-    <li>It keeps what it already has. Removing doesn't wipe it.</li>
-    <li>If it was a Mac, it also leaves your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a> (a Vault that
-        also has a web address keeps that). Your other Macs keep syncing as before; there is no main Mac.</li>
+    <li>New notes and media stop going to it. It keeps what it already has. Removing doesn't wipe it.</li>
+    <li>A computer is removed once. In 3.3.4 it had to be deleted from Desktop Vaults as well; in 3.5 there is one
+        remove. Your other computers keep copying as before; there is no main one.</li>
 </ul>
 
 <h2 id="lost">A lost or stolen phone</h2>
 <ol class="steps">
-    <li><strong>Remove it from My Devices</strong> on your Mac, mobile vault and other phones.</li>
+    <li><strong>Remove it from Vault Mesh</strong> on your computers, spare phone and other phones.</li>
     <li><strong>Signer:</strong> if the phone used a signer app, revoke its connection there. Your key was never on the
         phone.</li>
     <li><strong>Local key:</strong> a key on the phone is locked with your key password. If you think someone has the
@@ -48,7 +45,7 @@
         follow it.</li>
     <li><strong>Set up the new phone</strong>: sign in with your key or signer
         (<a href="/docs/start/iphone/#existing">iPhone</a>, <a href="/docs/start/android/#existing">Android</a>), then
-        add it to My Devices on your other devices. Your notes come back from your relays, Mac or mobile vault.</li>
+        add it in Vault Mesh on your other devices. Your notes come back from your relays, computer or spare phone.</li>
 </ol>
 <div class="note"><p>Your public posts stay on public relays. You lose only what no other device or vault holds a
     copy of.</p></div>

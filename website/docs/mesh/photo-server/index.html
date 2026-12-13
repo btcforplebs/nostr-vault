@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Your Mac as your photo server — Nostr Vault Docs</title>
-    <meta name="description" content="Let Nostr Vault on your Mac serve your photos over the mesh, listed in your media servers, with no public IP, domain or port forwarding.">
+    <meta name="description" content="Let Nostr Vault on your Mac serve your public photos over the mesh, listed in your photo storage, with no public IP, domain or port forwarding.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/photo-server/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/photo-server/">
     <meta property="og:title" content="Your Mac as your photo server — Nostr Vault Docs">
-    <meta property="og:description" content="Let Nostr Vault on your Mac serve your photos over the mesh, listed in your media servers, with no public IP, domain or port forwarding.">
+    <meta property="og:description" content="Let Nostr Vault on your Mac serve your public photos over the mesh, listed in your photo storage, with no public IP, domain or port forwarding.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/" aria-current="page">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/" aria-current="page">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -144,32 +145,31 @@
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
             <h1>Your Mac as your photo server</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
-                <p>Nostr Vault on your Mac can list itself, by its mesh address, in your profile's list of media servers. Mesh-aware
-                    apps then load your photos straight from your Mac; other apps use your other media servers as before.</p>
+                <p>Nostr Vault on your Mac can list itself, by its mesh address, in your profile's list of media servers (your photo
+                    storage). Apps that can reach it directly then load your photos straight from your Mac; other apps use your other
+                    media servers as before.</p>
 
                 <h2 id="turn-it-on">Turn it on</h2>
                 <ol class="steps">
-                    <li>On the Mac, open <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span> and switch on <span class="ui">Mesh</span>.
-                        Nothing else to install.</li>
-                    <li>Add a phone under <a href="/docs/mesh/my-devices/">My Devices</a>. The mesh starts once one device is on the
-                        list.</li>
-                    <li>Under <span class="ui">Share With Others</span>, switch on <span class="ui">Media over the Mesh</span>
-                        (<span class="ui">Beta</span>, off by default). It lists the Mac's mesh address in your media servers, after
-                        your web ones.</li>
+                    <li>On the Mac, open <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span>.</li>
+                    <li>Add a phone with <a href="/docs/mesh/my-devices/#add">Add a device</a>. The connection starts with your first
+                        device.</li>
+                    <li>Under <span class="ui">This computer</span>, switch on <span class="ui">Let people load your public photos
+                        from this computer</span> (off by default). It lists the Mac in your photo storage after your web servers, and
+                        Auto-Mirror copies there too.</li>
                     <li>Keep Nostr Vault open: in <span class="path">Settings &rarr; Your Vault &rarr; Startup</span>, turn on
                         <span class="ui">Launch at Login</span> and <span class="ui">Start Vault Automatically</span>.</li>
                 </ol>
-
-                <div class="shots mac">
-                    <figure><img src="/docs/img/mac/fips-mesh-2.webp" alt="Share With Others on Mac" width="1200" height="470" loading="lazy"><figcaption>Share With Others on Mac</figcaption></figure>
-                </div>
+                <div class="note"><p><strong>In 3.3.4</strong> the same switch is <strong>Media over the Mesh</strong> under
+                    <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span> &rarr; <strong>Share With Others</strong>.</p></div>
 
                 <h2 id="who-gets-what">Who gets what</h2>
                 <p>This is the same whether or not the Mac is listed.</p>
                 <ul>
-                    <li><strong>Your devices</strong> in My Devices reach the Mac's vault in full.</li>
+                    <li><strong>Your devices</strong> in Vault Mesh reach the Mac's vault in full.</li>
                     <li><strong>Anyone else on the mesh</strong> can read your public notes and the photos in them, at up to 1 MB/s
                         for all of them together, and can send you messages your inbox lets in. They can't read your messages,
                         private notes or private files, or change anything.</li>
@@ -181,15 +181,14 @@
                     <li>Your home IP isn't published; the list holds the Mac's mesh key.</li>
                     <li>Listing it publicly links your npub to the Mac's mesh key. Turning it off later doesn't erase older copies of
                         your list on relays.</li>
-                    <li><span class="ui">List in my media servers</span> (under Share With Others) and
-                        <span class="ui">Address source</span> (under Advanced) are only for an outside FIPS transport such as
-                        nostr-vpn. Otherwise leave them off.</li>
+                    <li><span class="ui">Another connection app</span> (under <span class="ui">More options</span>) is only for an
+                        outside connection app such as nostr-vpn. Otherwise leave it alone.</li>
                 </ul>
-                <p>Mac has its own web address? <span class="ui">Public on the web</span>, also under Your Vault, lists it on the web,
+                <p>Mac has its own web address? <span class="ui">Public on the web</span>, under Your Vault, lists it on the web,
                     separate from the mesh. See <a href="/docs/mesh/sync/#public-web">Public on the web</a>.</p>
                 <p>How photos are checked: <a href="/docs/mesh/">The mesh</a>.</p>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.2 for macOS (92), December 2026.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/mesh/linux-box/"><span>Previous</span>Linux box</a>
                 <a class="next" href="/docs/mesh/remove-a-device/"><span>Next</span>Remove a device</a>

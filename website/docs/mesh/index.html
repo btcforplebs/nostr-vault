@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/" aria-current="page">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -160,61 +161,68 @@
                 <section id="server">
                 <p class="eyebrow">Your own server</p>
                 <h2 id="your-phone-or-mac-as-your-photo-server">Your phone or Mac as your photo server</h2>
-                <p>Your Nostr profile keeps a list of your media servers. You can add your mobile or desktop vault (a spare phone or
-                    your Mac) to it, by its mesh address, under <span class="path">Settings &rarr; Media Servers</span> &rarr;
-                    <span class="ui">Your Vaults</span>. Linking a device doesn't list it, and your everyday phone isn't listed. It goes
-                    after your normal media servers, so apps that don't know the mesh work as before.</p>
+                <p>Your Nostr profile keeps a list of your media servers (your photo storage). You can add your Mac or a spare phone
+                    to it by its mesh address. On a Mac, switch on <span class="ui">Let people load your public photos from this
+                    computer</span> under <span class="ui">This computer</span> in Vault Mesh; a spare phone is added under
+                    <span class="path">Settings &rarr; Media Servers</span>. Adding a device doesn't list it, and your everyday phone
+                    isn't listed. It goes after your normal media servers, so apps that don't know the mesh work as before.</p>
                 <p>Apps that know the mesh can ask your device for a photo by its fingerprint. Your photos still go to your normal
                     servers too.</p>
                 <ul>
                     <li><strong>Mac:</strong> serves while Nostr Vault is open.</li>
-                    <li><strong>Phone:</strong> serves while the app is open, or full-time in
-                        <a class="inline" href="#kiosk">Mobile vault mode</a>.</li>
+                    <li><strong>Phone:</strong> serves while the app is open, or full-time as a
+                        <a class="inline" href="#kiosk">spare phone at home</a>.</li>
                     <li>Steps: <a class="inline" href="/docs/mesh/photo-server/">your Mac as your photo server</a>,
-                        <a class="inline" href="/docs/mesh/home-vault/">mobile or desktop vault</a>.</li>
+                        <a class="inline" href="/docs/mesh/home-vault/">a spare phone at home</a>.</li>
                 </ul>
-                <p>The mesh turns on when you connect your first device from <span class="path">Settings &rarr; Your Devices</span>,
-                    or switch on <strong>Mesh</strong> under <span class="path">Settings &rarr; Your Devices &rarr; Mesh</span> (Mac:
-                    <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span>). Nothing
-                    is served until it is on.</p>
+                <p>The mesh turns on by itself when you add your first device in
+                    <a class="inline" href="/docs/mesh/my-devices/">Vault Mesh</a>. Nothing is served until it is on.</p>
                 </section>
 
                 <section id="devices">
                 <p class="eyebrow">Your devices, together</p>
-                <h2 id="my-devices">My Devices</h2>
-                <p><strong>My Devices</strong> lists your own phones, Macs, mobile vault and browser vault. They sync your notes,
-                    photos and history with each other in full.</p>
+                <h2 id="vault-mesh">Vault Mesh</h2>
+                <p><strong>Vault Mesh</strong> is one page for your own phones, iPads, computers, spare phone and browser. They copy
+                    your notes, photos and history to each other in full. Open it from the Vault Mesh button on your Profile, or
+                    <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span>.</p>
                 <ol>
-                    <li>Open <span class="path">Settings &rarr; Your Devices</span> and tap <strong>Connect a computer or phone</strong>
-                        (Mac: <strong>Connect a phone</strong> under Your Vault). This turns the mesh on. Or open Mesh settings (iPhone
-                        and iPad: the Mesh button on the Profile tab), turn on <strong>Mesh</strong> and tap
-                        <span class="ui">Link a device</span>.</li>
+                    <li>Tap <span class="ui">Add a device</span>. This turns the mesh on.</li>
                     <li>One device shows a code, the other scans it, then they swap. See
-                        <a class="inline" href="/docs/mesh/my-devices/#add">Link a device</a>.</li>
-                    <li>For a device that can't scan, such as a Linux box: tap <strong>Add a device</strong> and paste its mesh address
-                        under <strong>Paste instead</strong>.</li>
+                        <a class="inline" href="/docs/mesh/my-devices/#add">Add a device</a>.</li>
+                    <li>For a device that can't scan, such as a Linux box: tap <span class="ui">Add a device</span> and paste its ID
+                        under <span class="ui">Paste instead</span>.</li>
                 </ol>
-                <p>A dot shows a device is in reach. You can link more than one Mac. New photos and files reach all your devices, and
-                    phones keep a full copy by default. To check everything arrived, tap <span class="ui">Sync now</span> on a vault's
-                    card in <span class="path">Settings &rarr; Your Devices</span>. See
-                    <a class="inline" href="/docs/mesh/sync/">Your Devices and sync</a>.</p>
+                <p>Each device shows Connected or when it was last seen, and has its own page. You can add more than one computer. New
+                    photos and files reach all your devices, and phones keep a full copy by default. To copy at once, tap
+                    <span class="ui">Copy now</span> on a computer's page. See
+                    <a class="inline" href="/docs/mesh/sync/">Copying between your devices</a>.</p>
+                <div class="note"><p><strong>In 3.3.4</strong> these are under <span class="path">Settings &rarr; Your Devices</span>,
+                    <strong>Mesh</strong> and <strong>Desktop Vaults</strong>. 3.5 joins them into Vault Mesh.</p></div>
                 </section>
 
                 <section id="kiosk">
                 <p class="eyebrow">An always-on vault</p>
-                <h2 id="mobile-vault-mode">Mobile vault mode</h2>
-                <p>Put a spare phone on a charger and turn on Mobile vault mode under <strong>Share With Others</strong>. It keeps
-                    serving.</p>
+                <h2 id="a-spare-phone-at-home-mobile-vault">A spare phone at home (mobile vault)</h2>
+                <p>Put a spare phone on a charger and, under <span class="ui">This phone</span> in Vault Mesh, switch on
+                    <span class="ui">Use as a spare phone at home</span>. It keeps serving.</p>
                 <ul>
-                    <li>iPhone: keeps the screen on, pauses when you leave the app, resumes when you come back. Android: keeps serving
-                        in the background while the vault runs.</li>
-                    <li>Your devices in My Devices reach it in full.</li>
+                    <li>iPhone: keeps the screen on, pauses when you leave the app, starts again when you come back. Android: keeps
+                        serving in the background while the vault runs.</li>
+                    <li>Your devices in Vault Mesh reach it in full.</li>
                     <li>Everyone else can read your public notes and the photos in your posts, slowly: 1 MB/s shared by all of them,
                         at most 256 MB each, and 1 GB a day in total on iPhone and Android. They can't read your messages or private
                         notes, or change anything.</li>
                 </ul>
-                <p>Add it on your other phones as <strong>Mobile vault &middot; new posts</strong> and your new notes and photos get
-                    copied to it over the mesh. Your phone still sends your notes to your relays itself.</p>
+                <p>Your new notes and photos get copied to it. Your phone still sends your notes to your relays itself. See
+                    <a class="inline" href="/docs/mesh/home-vault/">A spare phone at home</a>.</p>
+                </section>
+
+                <section id="fips-node">
+                <p class="eyebrow">Coming in 3.5</p>
+                <h2 id="fips-node">FIPS Node</h2>
+                <p>If the FIPS Node app runs on the same iPhone, iPad or Mac, Nostr Vault notices it and reaches your devices through
+                    it instead of its own mesh engine, and goes back when it stops. Nothing changes about who can reach what. See
+                    <a class="inline" href="/docs/mesh/fips-node/">FIPS Node</a>.</p>
                 </section>
 
                 <section id="share">
@@ -238,7 +246,7 @@
                 <ul>
                     <li><strong>Your home IP isn't published.</strong> Your profile lists your device by its mesh key, not its
                         address.</li>
-                    <li><strong>Only public things are served.</strong> To anyone outside My Devices, your device hands out your public
+                    <li><strong>Only public things are served.</strong> To anyone who isn't one of your devices, your device hands out your public
                         notes and the photos in your public posts, like a public relay, and takes direct messages if your inbox lets the
                         sender in. It never serves your messages, private notes or keys.</li>
                     <li><strong>A separate key.</strong> Each device makes its own mesh key and keeps it. Your Nostr key never goes to
@@ -271,9 +279,9 @@
                         <h3>The apps</h3>
                         <ul>
                             <li>Mesh on iPhone, iPad, Android, Mac and a Linux box.</li>
-                            <li>My Devices, Your Devices and Sync now, with more than one Mac.</li>
+                            <li>Your devices, copying and Sync now, with more than one Mac.</li>
                             <li>Full copy of your photos and files on every phone, shown live in Media.</li>
-                            <li>Mobile vault mode, mobile vaults and desktop vaults.</li>
+                            <li>Mobile vaults (spare phones) and desktop vaults (computers).</li>
                             <li>Photos from people you follow.</li>
                         </ul>
                     </div>
@@ -281,6 +289,7 @@
                         <span class="tag tag-next">Next</span>
                         <h3>Coming after</h3>
                         <ul>
+                            <li>3.5: Vault Mesh, one page for all your devices, and FIPS Node.</li>
                             <li>Faster loads after the first visit.</li>
                             <li>Our own seed.</li>
                         </ul>
@@ -288,9 +297,10 @@
                 </div>
                 </section>
             </article>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/web-of-trust/follow-distance/"><span>Previous</span>Follow Distance</a>
-                <a class="next" href="/docs/mesh/my-devices/"><span>Next</span>My Devices</a>
+                <a class="next" href="/docs/mesh/my-devices/"><span>Next</span>Vault Mesh</a>
             </div>
         </main>
     </div>
