@@ -12,6 +12,7 @@ import { readSno, SNO_KIND } from "../src/readers/sno.js"
 
 export const SITE = "https://nostrvault.app"
 const HEX64 = /^[0-9a-f]{64}$/
+const HIGHLIGHT_KIND = 9802 // NIP-84
 const MAX_DEPTH = 4 // replies deeper than this are drawn at this indent
 
 /** The post a /thread/ address names. Takes nevent, note and naddr (with or without "nostr:") and bare 64-hex ids.
@@ -120,8 +121,17 @@ export function replyList(post, events) {
   const seen = new Set()
   return others
     .filter(e => !seen.has(e.id) && seen.add(e.id))
+    .filter(e => !onlyMentions(e, post))
     .sort((a, b) => a.created_at - b.created_at)
     .map(event => ({ event, depth: 1 }))
+}
+
+/** True when every tag tying `ev` to `post` is marked "mention": a note sharing or quoting the post (Primal's share
+ *  of a highlight is one), not a reply to it. A note with no tie to it at all is kept: the relays were asked for it. */
+function onlyMentions(ev, post) {
+  const addr = post.kind >= 30000 && post.kind < 40000 ? `${post.kind}:${post.pubkey}:${post.tags?.find(t => t[0] === "d")?.[1] ?? ""}` : null
+  const ties = (ev.tags ?? []).filter(t => (t[0] === "e" && t[1] === post.id) || (addr && (t[0] === "a" || t[0] === "A") && t[1] === addr))
+  return ties.length > 0 && ties.every(t => t[3] === "mention")
 }
 
 // --- The page
@@ -139,6 +149,14 @@ export function previewMeta(post, profiles, url) {
       image: httpsUrl(meta.image) ?? profiles.get(post.pubkey)?.picture ?? `${SITE}/assets/og-image.jpg`,
       imageIsMedia: !!httpsUrl(meta.image),
       url, type: "article", author,
+    }
+  }
+  if (post.kind === HIGHLIGHT_KIND) {
+    const passage = plainText(String(post.content ?? "").trim(), 280)
+    return {
+      title: `${author} highlighted`,
+      description: passage ? `“${passage}”` : "A highlight on Nostr",
+      image: profiles.get(post.pubkey)?.picture ?? `${SITE}/assets/og-image.jpg`, imageIsMedia: false, url, type: "article", author,
     }
   }
   if (post.kind === SNO_KIND) {
@@ -200,6 +218,31 @@ function noteHtml(ev, profiles) {
   return `${text ? `<div class="text">${text}</div>` : ""}${mediaHtml ? `<div class="media">${mediaHtml}</div>` : ""}`
 }
 
+/** A NIP-84 highlight (kind 9802): what the highlighter said, "Highlighted", the passage as a quote, then a link to
+ *  where it came from (an article or note opens its own /thread/ page; a web page opens itself). As the web app's
+ *  HighlightBody draws it. */
+function highlightHtml(ev) {
+  const tags = ev.tags ?? []
+  const comment = tags.find(t => t[0] === "comment")?.[1]?.trim()
+  const passage = String(ev.content ?? "").trim()
+  let source = ""
+  const a = tags.find(t => t[0] === "a" && t[1])?.[1]
+  const e = tags.find(t => t[0] === "e" && HEX64.test(t[1] ?? ""))?.[1]
+  const r = httpsUrl(tags.find(t => t[0] === "r" && /^https?:\/\//.test(t[1] ?? ""))?.[1])
+  if (a) {
+    const [kind, pubkey, ...d] = a.split(":")
+    if (HEX64.test(pubkey ?? "") && /^\d+$/.test(kind)) {
+      const code = naddrEncode({ kind: Number(kind), pubkey, identifier: d.join(":") })
+      source = `<a class="hl-source" href="/thread/${esc(code)}">${Number(kind) === LONG_FORM_KIND ? "From an article" : "From a post"}</a>`
+    }
+  } else if (e) {
+    source = `<a class="hl-source" href="/thread/${esc(neventEncode({ id: e }))}">From a post</a>`
+  } else if (r) {
+    source = `<a class="hl-source" href="${esc(r)}" rel="nofollow ugc noopener">From ${esc(r.replace(/^https?:\/\//, "").split("/")[0])}</a>`
+  }
+  return `${comment ? `<div class="text">${esc(comment)}</div>` : ""}<div class="hl-label">Highlighted</div><blockquote class="hl">${esc(passage)}</blockquote>${source}`
+}
+
 /** A 3D object (kind 33331): its name and alt text, never its JSON; the web app (where the page sends a browser) draws it. */
 function snoHtml(ev) {
   const o = readSno(ev)
@@ -238,7 +281,7 @@ export function renderPost({ post, replies, profiles, code, hints = [] }) {
 <article class="post">
   ${parent ? `<a class="up" href="/thread/${esc(neventEncode({ id: parent }))}">↑ Replying to an earlier post</a>` : ""}
   ${byline(post, profiles, 48)}
-  ${post.kind === LONG_FORM_KIND ? articleHtml(post) : post.kind === SNO_KIND ? snoHtml(post) : noteHtml(post, profiles)}
+  ${post.kind === LONG_FORM_KIND ? articleHtml(post) : post.kind === SNO_KIND ? snoHtml(post) : post.kind === HIGHLIGHT_KIND ? highlightHtml(post) : noteHtml(post, profiles)}
 </article>
 ${hex ? actionRow(hex) : ""}
 <div class="join">
@@ -347,6 +390,9 @@ time{color:var(--dim);font-size:13px}
 .article p,.article blockquote,.article pre{margin:0 0 14px}.article h2,.article h3,.article h4,.article h5,.article h6{margin:22px 0 10px;line-height:1.25}
 .article img{max-width:100%;border-radius:12px;margin:6px 0 14px}.article hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 .article blockquote{border-left:3px solid var(--accent);padding-left:12px;color:var(--dim)}
+.hl-label{color:var(--dim);font-size:13px;font-weight:600;margin:4px 0 8px}
+blockquote.hl{margin:0 0 12px;border-left:3px solid var(--accent);padding-left:12px;font:italic 19px/1.45 Georgia,serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.hl-source{display:inline-block;margin-bottom:4px}
 pre{overflow-x:auto;background:#111;border-radius:10px;padding:12px}code{font-family:ui-monospace,Menlo,monospace;font-size:.9em}
 .acts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 0}
 .act{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 8px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--dim);font-size:14px;font-weight:600}
