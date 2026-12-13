@@ -197,33 +197,40 @@ enum TutorialContent {
 
     /// Plan: PLANS/NOSTR_VAULT_REPLAYABLE_TUTORIALS.md, "3. Wallet Connect".
     /// Only shown with no wallet linked: its cards point at the empty card.
-    /// Minibits set-up with its real button names (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md
-    /// §5); ends at Connected, no test zap (Logen 2026-12-11).
+    /// Zeus set-up with its real button names (RESEARCH/NV_ZEUS_NWC_FIT_2026_12_13.md
+    /// §5, Logen 2026-12-13); ends at Connected, no test zap (Logen 2026-12-11).
+    /// Same 6 cards on Android and web (TutorialWordingParityTest), so the
+    /// "Keep Zeus listening" card covers iPhone and Android in one.
     static let walletConnect: [TutorialStep] = [
         TutorialStep(
             anchor: walletEmpty,
             title: "Zaps need a wallet",
-            body: "Nostr Vault sends zaps from a wallet app you choose. We suggest Minibits: it's free and takes a minute to set up."
+            body: "Nostr Vault sends zaps from a wallet app you choose. We suggest Zeus: it's free, and it grows with you, from a simple ecash wallet to your own node."
         ),
         TutorialStep(
             anchor: walletEmpty,
-            title: "Open Minibits",
-            body: "Tick the Terms box and tap Got it, take me to the wallet. When it asks to send notifications, tap Allow. Minibits needs them to answer Nostr Vault while it's closed."
+            title: "Set up Zeus",
+            body: "Open Zeus and create a wallet. Write down your recovery words and keep them somewhere safe."
         ),
         TutorialStep(
             anchor: walletEmpty,
             title: "Add some sats",
-            body: "In Minibits, tap Receive › Bitcoin › Topup and add 100 sats or more."
+            body: "Receive at least 1,000 sats in Zeus. The budget you give Nostr Vault can't be more than what's in Zeus."
         ),
         TutorialStep(
             anchor: walletEmpty,
             title: "Make the connection",
-            body: "In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save. On the new row, tap the QR icon, then the copy icon."
+            body: "In Zeus, open Menu › Tools › Nostr Wallet Connect service › +. Name it Nostr Vault, choose Wallet Access, set Budget 1000, Budget Renewal Daily and Connection expiration Never. Tap Create Connection, then the copy icon."
+        ),
+        TutorialStep(
+            anchor: walletEmpty,
+            title: "Keep Zeus listening",
+            body: "On iPhone, Zeus stays reachable in the background by playing a quiet sound and showing a Live Activity on the Lock Screen. Don't swipe it away, and open it once after a restart. On Android, turn on Persistent Mode in Zeus's Nostr Wallet Connect settings, then restart Zeus."
         ),
         TutorialStep(
             anchor: walletConnectButton,
             title: "Paste it here",
-            body: "Tap Paste link from Minibits. Minibits can take up to 45 seconds to wake up, then Nostr Vault says Connected."
+            body: "Tap Paste link from Zeus. Nostr Vault says Connected within a few seconds."
         ),
     ]
 

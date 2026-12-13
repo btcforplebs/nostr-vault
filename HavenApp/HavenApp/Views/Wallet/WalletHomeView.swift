@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The one Wallet screen (plan §2): the Profile wallet button opens it, and
 /// Settings › Wallet & Zaps opens the same screen. NWC only (Logen
-/// 2026-12-11): your own wallet, Minibits first, then Zaps. A built-in Cashu
+/// 2026-12-11): your own wallet, Zeus first (2026-12-13), then Zaps. A built-in Cashu
 /// wallet already on this device shows on top, drain-only, while it holds sats.
 /// Android twin: `ui/screens/wallet/WalletHome.kt` (lane D-W1).
 struct WalletHomeView: View {
@@ -26,7 +26,7 @@ struct WalletHomeView: View {
             .padding(.top, 12)
         }
         .onAppear { wallet.refresh() }
-        // "Open Minibits, then pull to refresh" (MinibitsRules.readTimedOut).
+        // "Open Minibits, then pull to refresh" (WalletAppRules.readTimedOut).
         .refreshable {
             if wallet.hasNWC { await NWCBalanceStore.shared.refresh() }
         }

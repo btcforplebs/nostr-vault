@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The Wallet screen's NWC card with no link yet. NWC is the only way to add
-/// a wallet (Logen 2026-12-11): Minibits first and recommended (Get it, then
-/// Connect it), any other NWC wallet under "Other wallet". Connect tests the
+/// a wallet (Logen 2026-12-11): Zeus first and recommended (Get it, then
+/// Connect it; Logen 2026-12-13), any other NWC wallet, Minibits included,
+/// under "Other wallet". Connect tests the
 /// link (`get_balance`) before keeping it. `WalletNWCCard` shows
 /// it until a link is kept.
 struct WalletNWCConnectView: View {
@@ -17,11 +18,14 @@ struct WalletNWCConnectView: View {
     @State private var connectError: String?
     @State private var showingScanner = false
     @State private var showingOther = false
+    /// The section Connect was started from: "Paste link from Zeus" (and its
+    /// scan button) tags the link as Zeus, since its link can't say so.
+    @State private var pickedApp: WalletApp = .other
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             WalletCardHeader(title: "YOUR OWN WALLET", systemImage: "bolt.fill", tint: .havenZapGold)
-            minibits
+            zeus
             Divider()
             DisclosureGroup(isExpanded: $showingOther) {
                 otherWallet.padding(.top, 8)
@@ -68,7 +72,7 @@ struct WalletNWCConnectView: View {
     /// Alby Hub, Primal, Coinos…: paste or scan its link, Connect tests it.
     private var otherWallet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Any wallet with Nostr Wallet Connect works, such as Alby Hub, Primal or Coinos. Paste its connection link.")
+            Text("Any wallet with Nostr Wallet Connect works, such as Minibits, Alby Hub, Primal or Coinos. Paste its connection link.")
                 .font(.appSystem(size: 13))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -93,7 +97,7 @@ struct WalletNWCConnectView: View {
                 }
                 .buttonStyle(.bordered)
                 #if os(iOS)
-                Button { showingScanner = true } label: {
+                Button { pickedApp = .other; showingScanner = true } label: {
                     Label("Scan", systemImage: "qrcode.viewfinder")
                         .lineLimit(1)
                         .fixedSize()
@@ -102,7 +106,7 @@ struct WalletNWCConnectView: View {
                 .accessibilityLabel("Scan QR code")
                 #endif
                 Spacer()
-                Button(action: connectTapped) {
+                Button { pickedApp = .other; connectTapped() } label: {
                     HStack(spacing: 6) {
                         if testing { ProgressView().controlSize(.small) }
                         // Short here: the note under the button names Minibits.
@@ -125,12 +129,12 @@ struct WalletNWCConnectView: View {
         }
     }
 
-    // MARK: - Minibits first (Logen 2026-12-11)
+    // MARK: - Zeus first (Logen 2026-12-13)
 
-    /// Minibits, recommended: Get it, then Connect it. Minibits has no link
-    /// that makes a connection for another app (its own source, 2026-12-11),
-    /// so Connect is: make one in Minibits, copy it, come back, one tap.
-    private var minibits: some View {
+    /// Zeus, recommended: Get it, then Connect it. Zeus has no link that makes
+    /// a connection for another app (RESEARCH/NV_ZEUS_NWC_FIT_2026_12_13.md §1),
+    /// so Connect is: make one in Zeus, copy it, come back, one tap.
+    private var zeus: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "bolt.circle.fill")
@@ -139,7 +143,7 @@ struct WalletNWCConnectView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text("Minibits")
+                        Text("Zeus")
                             .font(.appSystem(size: 17, weight: .semibold))
                         Text("RECOMMENDED")
                             .font(.appSystem(size: 10, weight: .bold))
@@ -148,7 +152,7 @@ struct WalletNWCConnectView: View {
                             .padding(.vertical, 2)
                             .background(Capsule().fill(Color.havenPurple))
                     }
-                    Text("A free bitcoin wallet for your phone. Your zaps are paid from it.")
+                    Text("A free bitcoin wallet for your phone that grows with you. Your zaps are paid from it.")
                         .font(.appSystem(size: 13))
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -156,25 +160,25 @@ struct WalletNWCConnectView: View {
             }
             .accessibilityElement(children: .combine)
 
-            stepRow(1, "Get Minibits") {
-                Link(destination: WalletRules.minibitsAppStoreURL) {
-                    Label("Get Minibits", systemImage: "arrow.down.app.fill")
+            stepRow(1, "Get Zeus") {
+                Link(destination: WalletRules.zeusAppStoreURL) {
+                    Label("Get Zeus", systemImage: "arrow.down.app.fill")
                         .font(.appSystem(size: 15, weight: .semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
                 .tint(.havenPurple)
-                .accessibilityHint("Opens Minibits on the App Store")
+                .accessibilityHint("Opens Zeus on the App Store")
                 #if os(macOS)
-                Text("Minibits runs on your iPhone. Connect it there, or copy its link to this Mac.")
+                Text("Zeus runs on your iPhone. Connect it there, or copy its link to this Mac.")
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 #endif
             }
 
-            stepRow(2, "Connect Minibits") {
-                Text("In Minibits, open Settings › Nostr Wallet Connect › Add. Name it Nostr Vault, set a daily limit of 1000 and tap Save. On the new row, tap the QR icon, then the copy icon, and come back.")
+            stepRow(2, "Connect Zeus") {
+                Text("In Zeus, open Menu › Tools › Nostr Wallet Connect service › +. Name it Nostr Vault, choose Wallet Access, set Budget 1000, Budget Renewal Daily and Connection expiration Never. Tap Create Connection, then the copy icon, and come back.")
                     .font(.appSystem(size: 13))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -182,7 +186,7 @@ struct WalletNWCConnectView: View {
                     Button(action: pasteAndConnect) {
                         HStack(spacing: 6) {
                             if testing { ProgressView().controlSize(.small) }
-                            Label(testing ? MinibitsRules.checkingLabel(input) : "Paste link from Minibits",
+                            Label(testing ? WalletAppRules.checkingLabel(WalletAppRules.app(uri: input, tag: pickedApp)) : "Paste link from Zeus",
                                   systemImage: testing ? "bolt.horizontal" : "doc.on.clipboard")
                                 .font(.appSystem(size: 15, weight: .semibold))
                                 .lineLimit(1)
@@ -195,7 +199,7 @@ struct WalletNWCConnectView: View {
                     .disabled(testing)
                     .tutorialAnchor(TutorialContent.walletConnectButton)
                     #if os(iOS)
-                    Button { showingScanner = true } label: {
+                    Button { pickedApp = .zeus; showingScanner = true } label: {
                         Image(systemName: "qrcode.viewfinder")
                             .font(.appSystem(size: 17, weight: .semibold))
                             .frame(width: 44, height: 44)
@@ -215,10 +219,11 @@ struct WalletNWCConnectView: View {
         }
     }
 
-    /// While a Minibits link is tested: the wait is long on purpose.
+    /// While a Minibits link is tested: the wait is long on purpose. Zeus
+    /// answers in seconds when it's in the background, so it gets no note.
     @ViewBuilder
     private var wakingNote: some View {
-        if testing, MinibitsRules.isMinibits(input) {
+        if testing, pickedApp != .zeus, WalletAppRules.isMinibits(input) {
             Text("Minibits can take up to 45 seconds to wake up. Keep this screen open.")
                 .font(.appSystem(size: 12))
                 .foregroundColor(.secondary)
@@ -245,13 +250,14 @@ struct WalletNWCConnectView: View {
 
     private func pasteAndConnect() {
         guard let text = PlatformClipboard.getString()?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            connectError = "Nothing copied yet. In Minibits, copy the connection link, then tap Paste link from Minibits."
+            connectError = "Nothing copied yet. In Zeus, copy the connection link, then tap Paste link from Zeus."
             return
         }
         guard WalletRules.looksLikeNWC(text) else {
-            connectError = "What you copied isn't a Minibits connection link. In Minibits, tap the QR icon on the Nostr Vault row, then the copy icon."
+            connectError = "What you copied isn't a Zeus connection link. In Zeus, open the Nostr Vault connection and tap the copy icon."
             return
         }
+        pickedApp = .zeus
         input = text
         connectTapped()
     }
@@ -262,6 +268,7 @@ struct WalletNWCConnectView: View {
             connectError = "That isn't a Wallet Connect link. It starts with nostr+walletconnect://"
             return
         }
+        let app = WalletAppRules.app(uri: uri, tag: pickedApp)
         testing = true
         connectError = nil
         Task {
@@ -269,8 +276,9 @@ struct WalletNWCConnectView: View {
                 // Kept only once the wallet answers: a link that can't pay is
                 // worse than none (bolts would show and every zap would fail).
                 // Logen 2026-12-11 kept this rule; the wait is long enough for a
-                // sleeping Minibits to be woken by its push (MinibitsRules).
-                let msat = try await NWCService.getBalance(uri: uri, timeout: MinibitsRules.connectTestWait)
+                // sleeping Minibits to be woken by its push (WalletAppRules).
+                let msat = try await NWCService.getBalance(uri: uri, timeout: WalletAppRules.connectTestWait)
+                WalletAppTag.set(app, uri: uri)
                 onConnected(msat / 1000, uri)
                 wallet.connectNWC(uri)
                 input = ""
@@ -279,10 +287,11 @@ struct WalletNWCConnectView: View {
                 // may not read the balance, RESTRICTED / NOT_IMPLEMENTED):
                 // it is there and can pay, so the link is kept. Same rule as
                 // Android's connectNwc (Tron, D-W1 review).
+                WalletAppTag.set(app, uri: uri)
                 wallet.connectNWC(uri)
                 input = ""
             } catch NWCService.NWCError.timedOut {
-                connectError = MinibitsRules.connectTimedOut(uri)
+                connectError = WalletAppRules.connectTimedOut(app)
             } catch {
                 connectError = "The wallet didn't answer: \(error.localizedDescription) Check the link and that the wallet is online."
             }

@@ -4,8 +4,8 @@ import Combine
 extension NWCService {
     /// The wallet's balance in msats. `uri` asks a link that isn't saved yet
     /// (the Wallet screen tests a pasted link before keeping it). `timeout`
-    /// gives a sleeping wallet time to wake (MinibitsRules).
-    static func getBalance(uri: String? = nil, timeout: TimeInterval = MinibitsRules.readWait) async throws -> Int {
+    /// gives a sleeping wallet time to wake (WalletAppRules).
+    static func getBalance(uri: String? = nil, timeout: TimeInterval = WalletAppRules.readWait) async throws -> Int {
         let nwcURI = uri ?? ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         
@@ -129,7 +129,7 @@ extension NWCService {
                                     _ = cancellable
                                     if let nwcErr = responseObj.error {
                                         RelayProcessManager.shared.addLog("NWC: Balance error from relay: \(nwcErr.message)", level: "ERROR")
-                                        continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message]))
+                                        continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message, "code": nwcErr.code]))
                                     } else if let balanceVal = responseObj.result?["balance"]?.value {
                                         RelayProcessManager.shared.addLog("NWC: Extracted balance value: \(balanceVal)", level: "INFO")
                                         if let balance = balanceVal as? Int {
