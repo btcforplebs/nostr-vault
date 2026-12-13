@@ -146,8 +146,14 @@ struct CondensedNoteLine: View, Equatable {
     /// links as the chip, and a raw URL would spend the line limit. Blank
     /// lines go too, for the same reason.
     private var bodyPlainText: String {
-        let text = NostrContentFormatter.stripURLs(mediaURLs + linkURLs, from: displayContent)
-        return CleanMode.shown(CondensedText.squeezeBlankLines(NostrContentFormatter.resolveMentionsPlainText(text)))
+        String(bodyLinked.characters)
+    }
+
+    /// The same body with each @mention a link, so a mention opens its
+    /// profile from the collapsed line (`CondensedMentionLinks`).
+    private var bodyLinked: AttributedString {
+        NostrContentFormatter.condensedBody(
+            NostrContentFormatter.stripURLs(mediaURLs + linkURLs, from: displayContent))
     }
 
     var body: some View {
@@ -186,7 +192,7 @@ struct CondensedNoteLine: View, Equatable {
                                                 kind: contentOverride == nil ? note.kind : 1)
                                 .padding(.top, 2)
                         }
-                        linkChip
+                        CondensedLinkChip(links: linkURLs, isOLED: isOLED)
                         engagementRow
                     }
 
@@ -341,37 +347,26 @@ struct CondensedNoteLine: View, Equatable {
 
     @ViewBuilder
     private var bodyText: some View {
-        let text = bodyPlainText
-        if !text.isEmpty {
+        let text = bodyLinked
+        if !text.characters.isEmpty {
             Text(text)
                 .font(.appSystem(size: bodySize))
                 .foregroundColor(.ink.opacity(isRoot ? 1.0 : (isOLED ? 0.8 : 0.85)))
+                .tint(Color.accentText)
                 .lineLimit(bodyLineLimit)
                 .lineSpacing(1)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// A condensed stand-in for link cards: the first link's domain, plus a
-    /// count of the rest. A full card would undo the condensing.
-    @ViewBuilder
-    private var linkChip: some View {
-        let links = linkURLs
-        if let first = links.first {
-            HStack(spacing: 3) {
-                Image(systemName: "link")
-                    .font(.appSystem(size: 9, weight: .semibold))
-                Text(CondensedNoteLine.domain(of: first))
-                    .font(.appSystem(size: 11, weight: .medium))
-                    .lineLimit(1)
-                if links.count > 1 {
-                    Text("+\(links.count - 1)")
-                        .font(.appSystem(size: 10, weight: .semibold, design: .monospaced))
-                }
-            }
-            .foregroundColor(Color.accentText.opacity(isOLED ? 0.85 : 0.9))
-            .padding(.top, 1)
+                // A mention opens its profile; a tap off the link still
+                // expands the line.
+                .environment(\.openURL, OpenURLAction { url in
+                    if url.scheme == "nostr",
+                       let pubkey = QuoteReference.profilePubkey(fromBech32: String(url.absoluteString.dropFirst("nostr:".count))) {
+                        onProfile?(pubkey)
+                        return .handled
+                    }
+                    return InAppBrowser.route(url)
+                })
         }
     }
 

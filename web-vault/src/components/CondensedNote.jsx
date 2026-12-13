@@ -1,5 +1,5 @@
 // One note on one line, as on the iPhone (CondensedNoteLine): avatar, name, time, a few lines of plain text, a link
-// chip, and a thumbnail of its first photo or video. A repost shows the note it carries, with who reposted it.
+// chip that opens its first link without opening the line, and a thumbnail of its first photo or video. A repost shows the note it carries, with who reposted it.
 // `depth` (0 for a root) indents a reply inside a thread card under a rail, and narrows it. With `onOpen` a click
 // opens the line in place, as the iPhone's first tap does; without it a click opens the thread.
 import { decode } from "nostr-tools/nip19"
@@ -123,7 +123,8 @@ function Row({ event, note, placeholder, depth = 0, lines, onOpen }) {
           {parts.map((p, i) => typeof p === "string" ? p : p.pubkey ? <Mention key={i} pubkey={p.pubkey} memoryOnly /> : <span key={i} class="mention">@…</span>)}
         </p>}
         {!parts.length && !media.length && !links.length && <p class="condensed-text muted">(no text)</p>}
-        {links.length > 0 && <span class="condensed-link"><LinkIcon />{domainOf(links[0])}{links.length > 1 && <b>+{links.length - 1}</b>}</span>}
+        {links.length > 0 && <a class="condensed-link" href={links[0]} target="_blank" rel="noopener noreferrer" title={links.join("\n")}
+          onClick={e => e.stopPropagation()}><LinkIcon />{domainOf(links[0])}{links.length > 1 && <b>+{links.length - 1}</b>}</a>}
       </div>
       {media.length > 0 && <Thumb url={media[0]} note={note} more={media.length - 1} big={root} media={media} />}
     </div>
