@@ -11,7 +11,7 @@ import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
-import { WalletTimeout, isMinibits, payInvoice, walletState } from "./wallet.js"
+import { WalletTimeout, isMinibits, payInvoice, walletApp, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
 
 export { invoiceMsat }
@@ -213,7 +213,7 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
     // No answer in time, or an answer with no preimage yet (WalletPending): what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
     if (e instanceof WalletTimeout) e.zap = {
       request, invoice: pr, recipient, noteId, address, publisher: lnurl.nostrPubkey || null, relays: template.tags.find(t => t[0] === "relays").slice(1),
-      minibits: isMinibits(wallet.conn), found: () => { if (note?.id) markZapped(note.id, sats) },
+      minibits: isMinibits(wallet.conn), app: walletApp(wallet.conn), found: () => { if (note?.id) markZapped(note.id, sats) },
     }
     throw e
   }
