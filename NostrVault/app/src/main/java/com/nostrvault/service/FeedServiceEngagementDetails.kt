@@ -69,6 +69,8 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
                             val tags = eventObj["tags"]?.jsonArray?.map { t ->
                                 t.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" }
                             } ?: emptyList()
+                            // `#e` brings anything naming this note; count only what is for it.
+                            if (!EngagementTarget.isFor(noteId, kind, tags)) return@query
 
                             when (kind) {
                                 7 -> {
@@ -157,7 +159,7 @@ import com.nostrvault.service.FeedService.Companion.NOTE_FETCH_TIMEOUT_MS
                                             t.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" }
                                         } ?: emptyList()
 
-                                        val targetNoteId = ThreadEngagementQuery.targetNoteId(tags, noteIdSet) ?: return@query
+                                        val targetNoteId = ThreadEngagementQuery.targetNoteId(kind, tags, noteIdSet) ?: return@query
 
                                         val detail: Any = when (kind) {
                                             7 -> {

@@ -177,6 +177,13 @@ extension NoteDetailView {
             // A deleted post never comes back as a parent or a reply.
             if feedService.isDeleted(id) { return }
 
+            // Reactions, reposts and zaps count only on the note in focus:
+            // `#e` and the engine's thread answer bring the root's too.
+            if [6, 7, 9735].contains(kind),
+               !EngagementTarget.isFor(focusedNoteId.isEmpty ? note.id : focusedNoteId, kind: kind, tags: tags) {
+                return
+            }
+
             if isOtherResponse(kind: kind, tags: tags) {
                 // Shown as "<name> highlighted this": it must really be theirs.
                 if !otherResponses.contains(where: { $0.id == id }),

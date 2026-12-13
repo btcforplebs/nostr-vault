@@ -1060,6 +1060,7 @@
 		4F038CE2543853DF6AB45C80 /* MeshKeyAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE245B1EAB0D95B313A96D6B /* MeshKeyAuth.swift */; };
 		4F12CB28845F57A334AECA84 /* WebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CB15AE080BDC0999543399A /* WebSocketClient.swift */; };
 		4F2352ABF17F8AD31BE2016B /* GreetingCounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316C72DCEDB199C0029315D5 /* GreetingCounts.swift */; };
+		4F2685B7ACCAC0C2F8089F18 /* EngagementTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711646CCB5F7EC4227E359D1 /* EngagementTarget.swift */; };
 		4F2A9323E05607A7BCC8EFCC /* FileNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8B5671ABD01B4F4929AE5BB /* FileNote.swift */; };
 		4F35B26C60E2623398A0EE57 /* PrivateCopyReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 579A1C5EC941EABED1012F88 /* PrivateCopyReviewView.swift */; };
 		4F397B2E4053D9983B9DC4AC /* NostrService+ListVersionSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B027573F0AE2F3612CD925 /* NostrService+ListVersionSave.swift */; };
@@ -1888,6 +1889,7 @@
 		89DECF6C1DA243E5685B49C4 /* NostrSongQuoteCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F3E4218E536D3AD3A87F6A3 /* NostrSongQuoteCard.swift */; };
 		89E3A2C4B263A881A6C1FDFD /* View+SoftTopScrollEdge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA565C1761FBC06F35A11553 /* View+SoftTopScrollEdge.swift */; };
 		89E68678D241ADE8DCCE1C00 /* AdaptiveGridLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FA8251E55F8473F7A55C6E0 /* AdaptiveGridLayout.swift */; };
+		89F6024F0655A95986D203B1 /* EngagementTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 711646CCB5F7EC4227E359D1 /* EngagementTarget.swift */; };
 		8A034824A472A4B51178F9CB /* GenmojiAddCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 062B559615452153EE2E788D /* GenmojiAddCard.swift */; };
 		8A0711773E6BBBD91467D616 /* Constellation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 018126B9DAF160DF4101D230 /* Constellation.swift */; };
 		8A0AFAC2EADEB3C667010B29 /* ProfileOutsideFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D26D283556AAFBAD61780B0 /* ProfileOutsideFold.swift */; };
@@ -4344,6 +4346,7 @@
 		70CE0E2EC47B06E218FF6548 /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
 		70DA1840D967384E7974EF8A /* NpubHexMemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NpubHexMemo.swift; sourceTree = "<group>"; };
 		70F880615FDC71BDC17B8A74 /* PersonProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonProfileView.swift; sourceTree = "<group>"; };
+		711646CCB5F7EC4227E359D1 /* EngagementTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngagementTarget.swift; sourceTree = "<group>"; };
 		7167339BB13F4557E0E0BB77 /* NIP04Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIP04Service.swift; sourceTree = "<group>"; };
 		716C06B7A80E4FAA4A4D3E36 /* PodcastToolbarButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastToolbarButtons.swift; sourceTree = "<group>"; };
 		716EDC59763B44048B40E416 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -6854,6 +6857,7 @@
 				B217E0E9F1229BFCC97EF224 /* EmojiPalette.swift */,
 				94C5B4438C6888188C882EDE /* EmojiSetBrowse.swift */,
 				D389A30791FDF2A96086B17F /* EmojiVaultLogic.swift */,
+				711646CCB5F7EC4227E359D1 /* EngagementTarget.swift */,
 				DE754D297405B0C13943D892 /* EveryoneBanner.swift */,
 				0D1E52DF70BE0757C1CDD664 /* FactoryResetGate.swift */,
 				EE380E2051298A7E673A3A7C /* FeedAccountKey.swift */,
@@ -8565,6 +8569,7 @@
 				D75F71AB50E4174CD0EC6927 /* EmojiVaultLogic.swift in Sources */,
 				4C401889D3A01F4D4775DB85 /* EmojiVaultStore.swift in Sources */,
 				10A88DDF82E2E0FAE8F4BE5C /* EmojiVaultView.swift in Sources */,
+				89F6024F0655A95986D203B1 /* EngagementTarget.swift in Sources */,
 				A4CC418BB19F41A7C051EF00 /* EngagementTracker.swift in Sources */,
 				9BB61BB5412F6E4CFDE36CAF /* EngineFallback.swift in Sources */,
 				3C8731133890143B4A2FC134 /* EngineFollowing.swift in Sources */,
@@ -10328,6 +10333,7 @@
 				8244134527440B2EF08BB01F /* EmojiVaultLogic.swift in Sources */,
 				11CDD537547D62124FECCB9A /* EmojiVaultStore.swift in Sources */,
 				D6C2C65E3BB5872D2DC05C7F /* EmojiVaultView.swift in Sources */,
+				4F2685B7ACCAC0C2F8089F18 /* EngagementTarget.swift in Sources */,
 				489C0CB7897C5D6A6C6EBFD2 /* EngagementTracker.swift in Sources */,
 				FDA2B39A01CE498D555C92A8 /* EngineFallback.swift in Sources */,
 				1EFE7C37773629577C9866AB /* EngineFollowing.swift in Sources */,

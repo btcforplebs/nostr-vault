@@ -34,7 +34,7 @@ object ThreadEngagementQuery {
     fun timeoutMs(requestCount: Int): Long =
         minOf(6_000L + 2_000L * (requestCount - 1).coerceAtLeast(0), 20_000L)
 
-    /** The thread note an engagement event targets: its last `e` tag naming one (NIP-25). */
-    fun targetNoteId(tags: List<List<String>>, threadIds: Set<String>): String? =
-        tags.lastOrNull { it.size >= 2 && it[0] == "e" && it[1] in threadIds }?.get(1)
+    /** The thread note an engagement event is for ([EngagementTarget]); one outside the thread counts on no row. */
+    fun targetNoteId(kind: Int, tags: List<List<String>>, threadIds: Set<String>): String? =
+        EngagementTarget.noteId(kind, tags)?.takeIf { it in threadIds }
 }
