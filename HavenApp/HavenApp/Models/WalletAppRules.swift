@@ -4,7 +4,7 @@ import Foundation
 /// for at most 30 s, and iOS can delay that push. These are the waits and the
 /// words that fit it (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md §3, Logen
 /// 2026-12-11 "3 yes"). Pure, so MediaLogicTests runs it as it is.
-enum MinibitsRules {
+enum WalletAppRules {
     /// Minibits' only NWC relay.
     static let relayHost = "relay.minibits.cash"
 

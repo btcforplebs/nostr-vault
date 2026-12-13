@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The NWC balance as both wallet pages show it: "Spendable", the number,
 /// Minibits' one-mint note, and on a failed read the last balance with its
-/// age and what to do (MinibitsRules).
+/// age and what to do (WalletAppRules).
 struct NWCBalanceView: View {
     @ObservedObject private var store = NWCBalanceStore.shared
     let uri: String
@@ -20,13 +20,13 @@ struct NWCBalanceView: View {
                     .font(.appSystem(size: 14, weight: .medium))
                     .foregroundColor(.secondary)
                 if store.error != nil, store.sats != nil, let at = store.fetchedAt {
-                    Text(MinibitsRules.balanceAge(since: at))
+                    Text(WalletAppRules.balanceAge(since: at))
                         .font(.appSystem(size: 12))
                         .foregroundColor(.secondary)
                 }
             }
             .accessibilityElement(children: .combine)
-            if let note = MinibitsRules.spendableNote(uri) {
+            if let note = WalletAppRules.spendableNote(uri) {
                 Text(note)
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)

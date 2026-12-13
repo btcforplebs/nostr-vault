@@ -63,7 +63,7 @@ class ZapNotificationManager: ObservableObject {
         withAnimation(Motion.fade) { notifications[idx].status = .pending }
     }
 
-    /// Replaces the pending pill with "Minibits never got this zap" (MinibitsRules).
+    /// Replaces the pending pill with "Minibits never got this zap" (WalletAppRules).
     func markNeverReceived(id: UUID) {
         guard let idx = notifications.firstIndex(where: { $0.id == id }) else { return }
         withAnimation(Motion.fade) { notifications[idx].status = .neverReceived }
@@ -157,7 +157,7 @@ struct ZapPill: View {
         .pillCapsule(tone, vertical: payURL == nil ? nil : 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(notification.status == .neverReceived
-                            ? "\(MinibitsRules.neverReceivedMessage) \(notification.amountSats) sats"
+                            ? "\(WalletAppRules.neverReceivedMessage) \(notification.amountSats) sats"
                             : "\(pillLabel), \(notification.amountSats) sats")
         .modifier(PayInWalletAction(url: payURL, open: openURL))
     }

@@ -4,8 +4,8 @@ import Combine
 extension NWCService {
     /// The wallet's balance in msats. `uri` asks a link that isn't saved yet
     /// (the Wallet screen tests a pasted link before keeping it). `timeout`
-    /// gives a sleeping wallet time to wake (MinibitsRules).
-    static func getBalance(uri: String? = nil, timeout: TimeInterval = MinibitsRules.readWait) async throws -> Int {
+    /// gives a sleeping wallet time to wake (WalletAppRules).
+    static func getBalance(uri: String? = nil, timeout: TimeInterval = WalletAppRules.readWait) async throws -> Int {
         let nwcURI = uri ?? ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         

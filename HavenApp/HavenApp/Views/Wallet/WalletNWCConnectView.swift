@@ -182,7 +182,7 @@ struct WalletNWCConnectView: View {
                     Button(action: pasteAndConnect) {
                         HStack(spacing: 6) {
                             if testing { ProgressView().controlSize(.small) }
-                            Label(testing ? MinibitsRules.checkingLabel(input) : "Paste link from Minibits",
+                            Label(testing ? WalletAppRules.checkingLabel(input) : "Paste link from Minibits",
                                   systemImage: testing ? "bolt.horizontal" : "doc.on.clipboard")
                                 .font(.appSystem(size: 15, weight: .semibold))
                                 .lineLimit(1)
@@ -218,7 +218,7 @@ struct WalletNWCConnectView: View {
     /// While a Minibits link is tested: the wait is long on purpose.
     @ViewBuilder
     private var wakingNote: some View {
-        if testing, MinibitsRules.isMinibits(input) {
+        if testing, WalletAppRules.isMinibits(input) {
             Text("Minibits can take up to 45 seconds to wake up. Keep this screen open.")
                 .font(.appSystem(size: 12))
                 .foregroundColor(.secondary)
@@ -269,8 +269,8 @@ struct WalletNWCConnectView: View {
                 // Kept only once the wallet answers: a link that can't pay is
                 // worse than none (bolts would show and every zap would fail).
                 // Logen 2026-12-11 kept this rule; the wait is long enough for a
-                // sleeping Minibits to be woken by its push (MinibitsRules).
-                let msat = try await NWCService.getBalance(uri: uri, timeout: MinibitsRules.connectTestWait)
+                // sleeping Minibits to be woken by its push (WalletAppRules).
+                let msat = try await NWCService.getBalance(uri: uri, timeout: WalletAppRules.connectTestWait)
                 onConnected(msat / 1000, uri)
                 wallet.connectNWC(uri)
                 input = ""
@@ -282,7 +282,7 @@ struct WalletNWCConnectView: View {
                 wallet.connectNWC(uri)
                 input = ""
             } catch NWCService.NWCError.timedOut {
-                connectError = MinibitsRules.connectTimedOut(uri)
+                connectError = WalletAppRules.connectTimedOut(uri)
             } catch {
                 connectError = "The wallet didn't answer: \(error.localizedDescription) Check the link and that the wallet is online."
             }

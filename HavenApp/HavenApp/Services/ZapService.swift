@@ -189,7 +189,7 @@ class ZapService: ObservableObject {
                 Task { @MainActor [weak self] in
                     let found = await watch.value
                     self?.settlePending(found: found, key: pendingKey, notifId: notifId, noteId: noteId, amountSats: amountSats,
-                                        end: MinibitsRules.unansweredZapEnd(walletReplied: walletReplied, uri: uri))
+                                        end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, uri: uri))
                 }
                 throw ZapError.pending
             case .failed(let error):
@@ -256,7 +256,7 @@ class ZapService: ObservableObject {
     /// A Minibits zap with no reply and no receipt was never received (its request is lost
     /// once the wake push misses): say so, and let the next zap go without asking.
     private func settlePending(found: Bool, key: String, notifId: UUID, noteId: String, amountSats: Int,
-                               end: MinibitsRules.UnansweredZapEnd) {
+                               end: WalletAppRules.UnansweredZapEnd) {
         guard found else {
             if end == .neverReceived {
                 RelayProcessManager.shared.addLog("Zap: no reply and no receipt in \(Int(ZapWait.receipt))s; Minibits never got it", level: "WARN")
