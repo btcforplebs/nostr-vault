@@ -23,10 +23,8 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.PostingAccount
-import com.nostrvault.service.BroadcastTally
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.notification.NotificationManager
-import com.nostrvault.ui.notification.ErrorStyle
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.animation.Crossfade
 import com.nostrvault.ui.theme.*
@@ -37,10 +35,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.nostrvault.di.ApplicationScope
-import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 import com.nostrvault.util.SecretKeyLeak
-import com.nostrvault.util.SecretKeyLeakException
 
 /**
  * Edit Profile, opened over your own profile as a sheet by the Edit Profile
@@ -60,6 +56,8 @@ class ProfileEditViewModel @Inject constructor(
     /** Runs the publish, so leaving the profile page right after a save does not cancel it. */
     @ApplicationScope private val appScope: CoroutineScope,
     private val photoUploader: ProfilePhotoUploader,
+    /** Builds and posts the kind 0; Wallet's lightning-address offer uses it too. */
+    private val publisher: ProfileMetadataPublisher,
 ) : ViewModel() {
 
     private val _displayName = MutableStateFlow("")
@@ -257,7 +255,7 @@ class ProfileEditViewModel @Inject constructor(
         }
         appScope.launch(Dispatchers.Main) {
             var keyInProfile = false
-            val published = publish(existing, initial, edited, lock, onRefused = {
+            val published = publisher.publish(existing, initial, edited, lock, onRefused = {
                 appScope.launch(Dispatchers.Main) { rollBack(SAVE_REFUSED) }
             }, onSecretKey = { keyInProfile = true })
             if (published != null) {
@@ -275,61 +273,6 @@ class ProfileEditViewModel @Inject constructor(
         const val SAVE_FAILED = "Profile not saved. Tap Edit Profile to try again."
         /** iOS's words for one that went out and no relay took. */
         const val SAVE_REFUSED = "Profile not saved: no relay accepted it. Edit Profile still has your changes."
-    }
-
-    /** Publishes the changed fields as a new kind 0; the profile it describes, or null if nothing was published. */
-    private suspend fun publish(
-        existing: FeedProfile,
-        initial: Map<String, String>,
-        edited: Map<String, String>,
-        lock: PostingAccount.Lock,
-        /** Runs later if every relay turns the profile down or never answers. */
-        onRefused: () -> Unit,
-        /** Runs when the merged profile holds a secret key, so nothing was signed. */
-        onSecretKey: () -> Unit,
-    ): FeedProfile? {
-        // A kind 0 replaces the whole profile. Start from the newest one on
-        // the relays so lud06 and every key this form doesn't show
-        // survive; if it can't be fetched, publishing would wipe them, so
-        // don't (same rule as the follow list, #180).
-        val pubkey = existing.pubkey
-        val alsoAsk = nostrService.outboxRelays.value[pubkey].orEmpty() +
-            nostrService.relayLists.value[pubkey].orEmpty()
-        val lookup = nostrService.lookupNewestReplaceable(0, pubkey, alsoAsk)
-        if (lookup.event == null && !lookup.confirmedNone) return null
-        // A secret key in a field or tag the form doesn't show is left out, and the user told where.
-        val stripped = ProfileSecretKeyStrip.strip(
-            ProfileMetadataMerge.merge(ProfileMetadataMerge.parseContent(lookup.event?.content), initial, edited),
-            lookup.event?.tags.orEmpty(),
-        )
-        val merged = stripped.content
-        // A bunker timeout, an Amber rejection or a switch away from [lock]
-        // throws; uncaught here it crashed the app.
-        val event = try {
-            // The tags go too: NIP-39 `i` identities and NIP-30 emoji set
-            // in other clients would be dropped by an empty list.
-            nostrService.signEventAsync(kind = 0, content = merged.toString(), tags = stripped.tags, lockedTo = lock)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: SecretKeyLeakException) {
-            onSecretKey()
-            null
-        } catch (e: Exception) {
-            null
-        } ?: return null
-        // The signer's word is not taken for whose key it used: a kind 0
-        // under any other key would replace that account's profile.
-        if (!ProfileEditGuard.maySign(signer = event.pubkey, editedProfile = pubkey, formAccount = lock.hex)) return null
-        nostrService.postEvent(event) { outcome ->
-            if (outcome == BroadcastTally.Outcome.REFUSED) onRefused()
-        }
-        if (stripped.removed.isNotEmpty()) {
-            notificationManager.showError(ProfileSecretKeyStrip.message(stripped.removed), ErrorStyle.WARNING)
-        }
-        return ProfileMetadataMerge.profile(existing, merged).copy(
-            lud06 = (merged["lud06"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
-            createdAt = event.createdAt,
-        )
     }
 }
 
