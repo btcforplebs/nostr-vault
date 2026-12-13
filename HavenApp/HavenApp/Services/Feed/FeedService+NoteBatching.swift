@@ -65,17 +65,9 @@ extension FeedService {
                     let finishing = isPrimaryFeed || self.isLoadingFeed || self.isSyncing
                     if finishing {
                         self.feedLoadingTimeout?.invalidate()
-                        self.drainBackgroundBuffers()
-                        self.flushNoteBuffer()
-                    }
-                    if self.isLoadingFeed { self.isLoadingFeed = false }
-                    if self.isSyncing { self.isSyncing = false }
-                    let status = self.liveOrPendingStatus
-                    if self.connectionStatus != status { self.connectionStatus = status }
-                    if finishing {
-                        self.processingQueue.async { [weak self] in
-                            self?.bgAccumulator.isInitialLoad = false
-                        }
+                        self.finishFeedLoad(totalRelays: totalRelays)
+                    } else {
+                        self.publishFeedLoaded()
                     }
                 }
             }
@@ -262,14 +254,37 @@ extension FeedService {
         }
     }
 
-    /// Force-drain background buffers synchronously (called on main before EOSE flush).
-    private func drainBackgroundBuffers() {
+    /// Ends a feed load once every relay has answered. The buffers are
+    /// drained on processingQueue, behind the frames already queued, then
+    /// applied in one main hop before the loading flags go false. It used
+    /// a sync wait on processingQueue from main, which held main for ~4 of the first
+    /// 5 s after a return while the queue parsed the return burst (Tidy's
+    /// 118 review, item 1).
+    private func finishFeedLoad(totalRelays: Int) {
         let acc = bgAccumulator
-        var snap: BackgroundAccumulator.Snapshot!
-        processingQueue.sync {
-            snap = acc.drain()
+        processingQueue.async { [weak self] in
+            let snap = acc.drain()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.applySnapshot(snap)
+                self.flushNoteBuffer()
+                // A newer load (tab switch, older page) reset the count while
+                // this hop waited: its own last EOSE ends it, not this one.
+                guard self.eoseCount >= totalRelays else { return }
+                self.publishFeedLoaded()
+                self.processingQueue.async { [weak self] in
+                    self?.bgAccumulator.isInitialLoad = false
+                }
+            }
         }
-        applySnapshot(snap)
+    }
+
+    /// The loading flags off and the status line set, after the last EOSE.
+    private func publishFeedLoaded() {
+        if isLoadingFeed { isLoadingFeed = false }
+        if isSyncing { isSyncing = false }
+        let status = liveOrPendingStatus
+        if connectionStatus != status { connectionStatus = status }
     }
 
     /// Apply a drained snapshot to main-actor state.
