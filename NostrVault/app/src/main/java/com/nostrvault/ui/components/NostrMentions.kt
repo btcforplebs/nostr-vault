@@ -91,14 +91,31 @@ object NostrMentions {
         profiles: Map<String, FeedProfile>,
         mediaURLs: Set<String> = emptySet(),
         linkURLs: Set<String> = emptySet(),
-    ): String {
+    ): String = toPlainTextWithMentions(content, profiles, mediaURLs, linkURLs).first
+
+    /**
+     * [toPlainText], plus each mention that resolved to a pubkey as its
+     * `@name` label and hex pubkey, in order, so a condensed line can make
+     * the names tappable without changing the text.
+     */
+    fun toPlainTextWithMentions(
+        content: String,
+        profiles: Map<String, FeedProfile>,
+        mediaURLs: Set<String> = emptySet(),
+        linkURLs: Set<String> = emptySet(),
+    ): Pair<String, List<Pair<String, String>>> {
+        val mentions = mutableListOf<Pair<String, String>>()
         var text = MENTION_REGEX.replace(BareNostrRefs.prefixBare(content)) { match ->
             val identifier = match.groupValues[1]
             val pubkey = resolvePubkey(identifier)
-            if (pubkey != null) "@${displayName(pubkey, profiles)}" else "@${identifier.take(10)}…"
+            if (pubkey != null) {
+                "@${displayName(pubkey, profiles)}".also { mentions += it to pubkey }
+            } else {
+                "@${identifier.take(10)}…"
+            }
         }
         text = QUOTE_REGEX.replace(text, "")
-        return stripUrls(text, mediaURLs + linkURLs)
+        return stripUrls(text, mediaURLs + linkURLs) to mentions
     }
 
     private val SPACE_RUN = Regex("""[ \t]{2,}""")
