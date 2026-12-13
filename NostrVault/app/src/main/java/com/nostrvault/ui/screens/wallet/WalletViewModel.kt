@@ -254,7 +254,7 @@ class WalletViewModel @Inject constructor(
      * saved with the link for the copy; otherwise Minibits is still told by
      * its relay. [onConnected] clears the field.
      */
-    fun connectNwc(input: String, onConnected: () -> Unit = {}, fromApp: WalletApp? = null) {
+    fun connectNwc(input: String, fromApp: WalletApp? = null, onConnected: () -> Unit = {}) {
         val uri = input.trim()
         if (_connecting.value) return
         _connectError.value = null
@@ -310,7 +310,7 @@ class WalletViewModel @Inject constructor(
             _connectError.value = WalletAppText.NOTHING_TO_PASTE
             return
         }
-        connectNwc(clip!!, onConnected, fromApp = WalletApp.ZEUS)
+        connectNwc(clip!!, WalletApp.ZEUS, onConnected)
     }
 
     /**
