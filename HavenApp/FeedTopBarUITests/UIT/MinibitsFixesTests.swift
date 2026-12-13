@@ -1,7 +1,8 @@
 import XCTest
 
-/// Minibits fixes (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md, Logen 2026-12-11):
-/// the 5 tutorial cards, "Paste link from Minibits", "Waking up Minibits…" for
+/// Minibits fixes (RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md, Logen 2026-12-11),
+/// now with Zeus recommended (NV_ZEUS_NWC_FIT_2026_12_13.md): the 6 Zeus tutorial
+/// cards, "Paste link from Zeus", and for an old Minibits link "Waking up Minibits…" for
 /// up to 45 s, and a refused link that never answered. The link names a random
 /// wallet key on relay.minibits.cash, so nothing ever answers and nothing is paid.
 /// Stills go to `TEST_RUNNER_TOPBAR_SHOTS`.
@@ -17,9 +18,9 @@ final class MinibitsFixesTests: XCTestCase {
         finishSetup(app)
         openWallet(app)
 
-        // The Wallet Connect tutorial: 5 cards, ends at Connected (no test zap).
+        // The Wallet Connect tutorial: 6 cards, ends at Connected (no test zap).
         // It shows once per install: a second run goes straight to the card.
-        let titles = ["Zaps need a wallet", "Open Minibits", "Add some sats", "Make the connection", "Paste it here"]
+        let titles = ["Zaps need a wallet", "Set up Zeus", "Add some sats", "Make the connection", "Keep Zeus listening", "Paste it here"]
         let tutorialShown = app.staticTexts[titles[0]].waitForExistence(timeout: 10)
         for (i, title) in titles.enumerated() where tutorialShown {
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 15), "card \(i + 1) \(title)")
@@ -28,7 +29,7 @@ final class MinibitsFixesTests: XCTestCase {
             app.buttons[i == titles.count - 1 ? "Done" : "Next"].firstMatch.tap()
         }
         sleep(1)
-        XCTAssertTrue(app.buttons["Paste link from Minibits"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Paste link from Zeus"].waitForExistence(timeout: 5))
         shot("empty")
 
         // A Minibits link whose wallet never answers (`TEST_RUNNER_TOPBAR_MB_LINK`, a random

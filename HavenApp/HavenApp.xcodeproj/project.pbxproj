@@ -405,6 +405,7 @@
 		1E97879CE12CA92AC83134AB /* WebAudioRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22E38A9FFD553C74F19EF5DF /* WebAudioRules.swift */; };
 		1EA6FB3ED87019DB3BEF8C1D /* ShowPublishFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D27AC721289979D874F76D /* ShowPublishFlow.swift */; };
 		1EB09048429B0E5CE363175F /* ConfigService+Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE409C648E0E33182E082142 /* ConfigService+Secrets.swift */; };
+		1ECB4E44D5A55F0881FFA772 /* WalletAppTag.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0EF5F23D314809B07FE88C /* WalletAppTag.swift */; };
 		1ECE323122137F8F34A19F67 /* PayZapsWith.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406D57425C2501A29C3FC062 /* PayZapsWith.swift */; };
 		1EECC33A8227DE8F3B0F06CF /* IdentityInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54BCCF618B0F0045B3B8C3EB /* IdentityInput.swift */; };
 		1EF0BABFD80641A8F6A25BCE /* AccountsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 251CF8F576FE6FC7D5A2306B /* AccountsSettingsView.swift */; };
@@ -1624,6 +1625,7 @@
 		7752D4E4232FD60ED6D809BE /* VaultHandoffDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C5CCF098D81BC670F5AD77 /* VaultHandoffDecision.swift */; };
 		77598EE9BD5F10ED18B28E9E /* MediaFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15279442E910CCF58D8DEB4 /* MediaFetcher.swift */; };
 		77855339F9179E9A82733592 /* GroupMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0270E2873A582A87CC74C8 /* GroupMedia.swift */; };
+		77921491B08F78931E91F6E6 /* WalletAppTag.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0EF5F23D314809B07FE88C /* WalletAppTag.swift */; };
 		77B0B3690B14A5102B5A66CA /* LocalTLSPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40FE00243820A6D15633BB8 /* LocalTLSPolicy.swift */; };
 		77E9428EA086EE746993A8F5 /* EngineThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1584AED633E6B56A6888B2F6 /* EngineThread.swift */; };
 		77EF823FB3FAEC4AF1A29BA7 /* MeshCopyV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41CF6E91B459C440D659F195 /* MeshCopyV2.swift */; };
@@ -5300,6 +5302,7 @@
 		FEABB1C1B16E4F21ADD3D796 /* NIP04Banner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIP04Banner.swift; sourceTree = "<group>"; };
 		FEAE224EF3A8A96C61DF7CC0 /* MediaServersDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaServersDraft.swift; sourceTree = "<group>"; };
 		FEC8D69A1DD319E0BBC022F1 /* MediaDateGrouping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDateGrouping.swift; sourceTree = "<group>"; };
+		FF0EF5F23D314809B07FE88C /* WalletAppTag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletAppTag.swift; sourceTree = "<group>"; };
 		FF21CF6914CD51F0FB36D7B3 /* VaultTopics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultTopics.swift; sourceTree = "<group>"; };
 		FF788B89ACD8B1FE30E03676 /* ComposerContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerContext.swift; sourceTree = "<group>"; };
 		FF7F774AD38A321B17BED198 /* GroupBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupBubble.swift; sourceTree = "<group>"; };
@@ -6313,6 +6316,7 @@
 				4EC7DCEB33F7289E0020D079 /* NWCService+Call.swift */,
 				D657C19C2BFB504A4167445B /* NWCService+MakeInvoice.swift */,
 				F720A3057EBF19D5EE421C52 /* NWCService+PayInvoice.swift */,
+				FF0EF5F23D314809B07FE88C /* WalletAppTag.swift */,
 			);
 			path = NWC;
 			sourceTree = "<group>";
@@ -9810,6 +9814,7 @@
 				235D949819FB1494455DECFE /* WOTTabView.swift in Sources */,
 				E3CD24904B2827CBFA661476 /* WalletAndZapsPane.swift in Sources */,
 				137E5712CC64787DC6032FC1 /* WalletAppRules.swift in Sources */,
+				1ECB4E44D5A55F0881FFA772 /* WalletAppTag.swift in Sources */,
 				9A06A75E2A86BDF497FFD95D /* WalletCashuSlot.swift in Sources */,
 				D9348C9C2B484352282013BE /* WalletHomeView.swift in Sources */,
 				B87EB86FC886546FE7D3C67B /* WalletLightningTab+Actions.swift in Sources */,
@@ -11526,6 +11531,7 @@
 				87E1AA7CE257791679836FEF /* WOTTabView.swift in Sources */,
 				D703F001CC044D01130E02C6 /* WalletAndZapsPane.swift in Sources */,
 				9EEA2731B4BA7052EF31AA70 /* WalletAppRules.swift in Sources */,
+				77921491B08F78931E91F6E6 /* WalletAppTag.swift in Sources */,
 				7DFC51AB10F1CEA46EC55D73 /* WalletCashuSlot.swift in Sources */,
 				ADBD632E6B30EE5753B53243 /* WalletHomeView.swift in Sources */,
 				94B611BC87589E1E37579081 /* WalletLightningTab+Actions.swift in Sources */,

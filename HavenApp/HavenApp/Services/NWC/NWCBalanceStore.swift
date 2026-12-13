@@ -57,7 +57,11 @@ final class NWCBalanceStore: ObservableObject {
             let msat = try await NWCService.getBalance()
             if uri == ConfigService.shared.config.nwcURI { record(msat / 1000) }
         } catch NWCService.NWCError.timedOut {
-            error = WalletAppRules.readTimedOut(uri)
+            error = WalletAppRules.readTimedOut(WalletAppTag.app(for: uri))
+        } catch let err as NSError where err.domain == "NWC" {
+            // A Zeus connection past its expiry answers RESTRICTED (Z1).
+            self.error = WalletAppRules.expiredConnection(code: err.userInfo["code"] as? String,
+                                                          app: WalletAppTag.app(for: uri)) ?? err.localizedDescription
         } catch {
             self.error = error.localizedDescription
         }
