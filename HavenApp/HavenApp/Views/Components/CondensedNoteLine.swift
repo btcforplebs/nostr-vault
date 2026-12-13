@@ -262,8 +262,8 @@ struct CondensedNoteLine: View, Equatable {
                     case .loading(let id):
                         QuotedNoteSkeleton()
                             .onAppear { onMissingQuote?(id) }
-                    case .unavailable:
-                        Text("Quoted note unavailable")
+                    case .unavailable(let id):
+                        Text(QuoteReference.unavailableText(for: id))
                             .font(.appSystem(size: 12, weight: .regular))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
