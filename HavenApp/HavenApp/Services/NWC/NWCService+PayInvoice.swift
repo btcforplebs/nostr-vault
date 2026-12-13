@@ -58,6 +58,9 @@ extension NWCService {
         }
         
         // 4. Send via WebSocket and await response
+        // A Zeus link may get "Open Zeus" (ZeusWakeRules): Zeus only answers while it runs.
+        let zeus = await MainActor.run { ZeusWakeRules.offers(app: WalletAppTag.app()) }
+        let wakeId = signedEvent.id
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
             wsClient.isTemporary = true
@@ -65,8 +68,43 @@ extension NWCService {
             // Once `pay_invoice` is out the wallet may pay at any time, so no answer from here on
             // is "may still pay" (ZapWaitOutcome), not a failure.
             var requestSent = false
+            // Back from Zeus with no reply: the next connect sends the same request again.
+            var resending = false
+            // Replacing the socket reports the old one closing: not the end of the wait.
+            var reconnecting = false
+            // Only the newest reply timer may end the wait; a re-send arms a new one.
+            var replyGen = 0
+            var cancellable: AnyCancellable? = nil
+            var stateCancellable: AnyCancellable? = nil
             let noAnswer: () -> Error = {
                 ZapWaitOutcome.noAnswer(requestSent: requestSent) == .pending ? NWCError.sentNoReply : NWCError.notConnected
+            }
+            let started = Date()
+            // Main queue only (every caller below runs there).
+            func waitEnds() -> Bool {
+                let away = zeus && MainActor.assumeIsolated { ZeusWake.shared.isAway(wakeId) }
+                return ZeusWakeRules.waitEnds(away: away, waited: Date().timeIntervalSince(started))
+            }
+            func complete(_ result: Result<String, Error>) {
+                guard !isCompleted else { return }
+                isCompleted = true
+                wsClient.disconnect()
+                if zeus { MainActor.assumeIsolated { ZeusWake.shared.finish(wakeId) } }
+                // Dropping the subscriptions breaks the client -> sink -> client cycle.
+                cancellable = nil
+                stateCancellable = nil
+                continuation.resume(with: result)
+            }
+            func armReplyTimer(_ wait: TimeInterval) {
+                replyGen += 1
+                let gen = replyGen
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                    guard gen == replyGen, !isCompleted else { return }
+                    // In Zeus: the return re-sends and arms a new timer; look again meanwhile.
+                    guard waitEnds() else { armReplyTimer(ZeusWakeRules.offerAfter); return }
+                    RelayProcessManager.shared.addLog("NWC: No reply \(Int(wait))s after pay_invoice; the wallet may still pay", level: "WARN")
+                    complete(.failure(NWCError.sentNoReply))
+                }
             }
             
             let reqMsg = ["EVENT", [
@@ -97,8 +135,23 @@ extension NWCService {
                 continuation.resume(throwing: NWCError.invalidResponse)
                 return
             }
+
+            if zeus {
+                MainActor.assumeIsolated {
+                    ZeusWake.shared.register(wakeId) {
+                        guard !isCompleted,
+                              ZeusWakeRules.resendsOnReturn(sent: requestSent, answered: isCompleted) else { return }
+                        // A fresh socket: the old one may have died while the app was away.
+                        RelayProcessManager.shared.addLog("NWC: Back with no reply from Zeus; sending the same request again", level: "INFO")
+                        resending = true
+                        reconnecting = true
+                        // A reconnect that never comes up still ends, as "may still pay".
+                        armReplyTimer(ZeusWakeRules.afterReturn)
+                        wsClient.connect(url: connData.relayURL)
+                    }
+                }
+            }
             
-            var cancellable: Any? = nil
             cancellable = wsClient.messageSubject
                 .receive(on: DispatchQueue.main)
                 .sink { message in
@@ -128,22 +181,13 @@ extension NWCService {
                                 RelayProcessManager.shared.addLog("NWC: Ignored an event that isn't our wallet's reply", level: "WARN")
                                 return
                             case .paid(let preimage):
-                                isCompleted = true
-                                wsClient.disconnect()
-                                _ = cancellable // extend lifetime
-                                continuation.resume(returning: preimage)
+                                complete(.success(preimage))
                             case .walletError(let code, let message):
-                                isCompleted = true
-                                wsClient.disconnect()
-                                _ = cancellable
                                 RelayProcessManager.shared.addLog("NWC: Wallet returned \(code ?? "no code"): \(message)", level: "ERROR")
-                                continuation.resume(throwing: NWCError.walletError(code: code, message: message))
+                                complete(.failure(NWCError.walletError(code: code, message: message)))
                             case .unproven:
-                                isCompleted = true
-                                wsClient.disconnect()
-                                _ = cancellable
                                 RelayProcessManager.shared.addLog("NWC: pay_invoice reply didn't prove payment; waiting for the receipt", level: "WARN")
-                                continuation.resume(throwing: NWCError.noPreimage)
+                                complete(.failure(NWCError.noPreimage))
                             }
                         } else if type == "OK" {
                             RelayProcessManager.shared.addLog("NWC: OK response: \(array.count > 2 ? String(describing: array[2]) : "no message")", level: "INFO")
@@ -167,40 +211,38 @@ extension NWCService {
                     }
                 }
             
-            var stateCancellable: Any? = nil
             stateCancellable = wsClient.$connectionState
                 .removeDuplicates()
                 .dropFirst()
                 .receive(on: DispatchQueue.main)
                 .sink { state in
+                    guard !isCompleted else { return }
                     if state == .connected {
+                        reconnecting = false
                         RelayProcessManager.shared.addLog("NWC: WebSocket connected to \(connData.relayURL.host ?? "relay")", level: "INFO")
                         RelayProcessManager.shared.addLog("NWC: Sending request", level: "DEBUG")
+                        // The same signed event every time: same id, same invoice.
                         wsClient.send(text: subStr)
                         wsClient.send(text: reqStr)
+                        let first = !requestSent
                         requestSent = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + ZapWait.reply) {
-                            if !isCompleted {
-                                isCompleted = true
-                                wsClient.disconnect()
-                                _ = cancellable
-                                _ = stateCancellable
-                                RelayProcessManager.shared.addLog("NWC: No reply \(Int(ZapWait.reply))s after pay_invoice; the wallet may still pay", level: "WARN")
-                                continuation.resume(throwing: NWCError.sentNoReply)
+                        armReplyTimer(resending ? ZeusWakeRules.afterReturn : ZapWait.reply)
+                        if zeus && first {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + ZeusWakeRules.offerAfter) {
+                                guard !isCompleted else { return }
+                                RelayProcessManager.shared.addLog("NWC: No reply from Zeus in \(Int(ZeusWakeRules.offerAfter))s; offering Open Zeus", level: "INFO")
+                                MainActor.assumeIsolated { ZeusWake.shared.show(wakeId) }
                             }
                         }
-                    } else if state == .error {
-                        if !isCompleted {
-                            isCompleted = true
-                            RelayProcessManager.shared.addLog("NWC: Connection error (request sent: \(requestSent))", level: "ERROR")
-                            continuation.resume(throwing: noAnswer())
+                    } else if state == .error || state == .disconnected {
+                        // In Zeus: iOS may close the socket; the return opens a new one.
+                        if reconnecting { return }
+                        guard waitEnds() else {
+                            RelayProcessManager.shared.addLog("NWC: Socket closed while away in Zeus; reconnecting on return", level: "INFO")
+                            return
                         }
-                    } else if state == .disconnected {
-                        if !isCompleted {
-                            isCompleted = true
-                            RelayProcessManager.shared.addLog("NWC: WebSocket disconnected prematurely (request sent: \(requestSent))", level: "ERROR")
-                            continuation.resume(throwing: noAnswer())
-                        }
+                        RelayProcessManager.shared.addLog("NWC: \(state == .error ? "Connection error" : "WebSocket disconnected prematurely") (request sent: \(requestSent))", level: "ERROR")
+                        complete(.failure(noAnswer()))
                     }
                 }
             
@@ -208,15 +250,11 @@ extension NWCService {
             wsClient.connect(url: connData.relayURL)
             
             // Not even sent within ZapWait.connect: nothing reached the wallet. Once sent, the
-            // ZapWait.reply timer above takes over.
+            // reply timer above takes over.
             DispatchQueue.main.asyncAfter(deadline: .now() + ZapWait.connect) {
                 if !isCompleted && !requestSent {
-                    isCompleted = true
-                    wsClient.disconnect()
-                    _ = cancellable
-                    _ = stateCancellable
                     RelayProcessManager.shared.addLog("NWC: Couldn't reach the wallet's relay in \(Int(ZapWait.connect))s; nothing was sent", level: "ERROR")
-                    continuation.resume(throwing: NWCError.notConnected)
+                    complete(.failure(NWCError.notConnected))
                 }
             }
         }
