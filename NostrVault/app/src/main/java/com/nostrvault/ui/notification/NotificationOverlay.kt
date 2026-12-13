@@ -62,6 +62,7 @@ fun NotificationOverlay(
                 postAction()
                 // After the post countdown, as iOS PillLaneStack.
                 SignerWaitPill()
+                ZeusWaitPill()
             }
             // Newest first within a level: the manager's list already is.
             notifications.filter { it.level == level }.forEach { notification ->

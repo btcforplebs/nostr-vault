@@ -143,9 +143,16 @@ class NWCService @Inject constructor(
      *   LNURL callback. It goes along as NIP-47 `metadata.nostr`, so the wallet
      *   keeps the zap's note on the payment (Minibits checks its hash against
      *   the invoice, so it must be byte for byte the same string).
+     * @param personAsked a zap or payment the person made. On a Zeus link it
+     *   shows the Open Zeus pill when Zeus is slow and re-sends on return
+     *   ([ZeusWait]); background streaming payments pass false.
      * @return the preimage; throws when the wallet did not prove the payment ([paidPreimage])
      */
-    suspend fun payInvoice(bolt11: String, zapRequest: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun payInvoice(
+        bolt11: String,
+        zapRequest: String? = null,
+        personAsked: Boolean = true,
+    ): String = withContext(Dispatchers.IO) {
         val request = NWCRequest(
             method = "pay_invoice",
             params = NWCParams(
@@ -155,7 +162,17 @@ class NWCService @Inject constructor(
         )
         // A phone wallet or a slow route can take well over 15 s; the zap's
         // receipt still confirms it after this (ZapConfirm).
-        paidPreimage(sendNWCRequest(request, ZapConfirm.WALLET_WAIT_MS), bolt11)
+        val payload = json.encodeToString(NWCRequest.serializer(), request)
+        val config = configStore.config.value
+        val zeus = ZeusWait.shared.takeIf {
+            personAsked && WalletApp.of(config.nwcURI, config.nwcWalletApp) == WalletApp.ZEUS
+        }
+        val response = if (zeus == null) {
+            sendNWCRequest(payload, ZapConfirm.WALLET_WAIT_MS)
+        } else {
+            zeus.around { sendNWCRequest(payload, ZapConfirm.WALLET_WAIT_MS, zeusWait = zeus) }
+        }
+        paidPreimage(response, bolt11)
     }
 
     /**
@@ -235,8 +252,17 @@ class NWCService @Inject constructor(
     private suspend fun sendNWCRequest(request: NWCRequest, timeoutMs: Long = TIMEOUT_MS): NWCResponse =
         sendNWCRequest(json.encodeToString(NWCRequest.serializer(), request), timeoutMs)
 
-    /** Sends one already-encoded NIP-47 request payload and awaits its reply, for up to [timeoutMs]. */
-    private suspend fun sendNWCRequest(payloadJson: String, timeoutMs: Long = TIMEOUT_MS, uri: String? = null): NWCResponse {
+    /**
+     * Sends one already-encoded NIP-47 request payload and awaits its reply, for up to [timeoutMs].
+     * With [zeusWait], each return to the app re-publishes the same signed
+     * event while no reply has come, and the wait starts over ([ZeusWait]).
+     */
+    private suspend fun sendNWCRequest(
+        payloadJson: String,
+        timeoutMs: Long = TIMEOUT_MS,
+        uri: String? = null,
+        zeusWait: ZeusWait? = null,
+    ): NWCResponse {
         val connectionUri = uri ?: configStore.config.value.nwcURI
             ?: throw NWCNotSentException("No NWC connection configured")
         val connection = parseURI(connectionUri)
@@ -271,6 +297,30 @@ class NWCService @Inject constructor(
             val nwcScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
             val client = WebSocketClient(url = connection.relayURL, scope = nwcScope)
             val subId = "nwc-${eventId.take(8)}"
+            val filter = """{"kinds":[$RESPONSE_KIND],"authors":["${connection.pubkey}"],"#e":["$eventId"],"limit":1}"""
+            val req = "[\"REQ\",\"$subId\",$filter]"
+            val publish = "[\"EVENT\",$signedJson]"
+            // Set once the request went out again: an error reply then waits for a paid one ([ZeusWait.ERROR_HOLD_MS]).
+            val resent = java.util.concurrent.atomic.AtomicBoolean(false)
+            var heldError: Job? = null
+
+            fun finish(response: NWCResponse) {
+                if (completed.compareAndSet(false, true)) {
+                    client.disconnect()
+                    cont.resume(response)
+                    nwcScope.cancel()
+                }
+            }
+
+            fun timeoutAfter(ms: Long): Job = nwcScope.launch {
+                delay(ms)
+                if (completed.compareAndSet(false, true)) {
+                    client.disconnect()
+                    cont.resumeWithException(NWCTimeoutException())
+                    nwcScope.cancel()
+                }
+            }
+
             nwcScope.launch {
                 client.messages.collect { msg ->
                     if (completed.get()) return@collect
@@ -293,10 +343,16 @@ class NWCService @Inject constructor(
                                 ) ?: return@collect
 
                                 val response = json.decodeFromString<NWCResponse>(decrypted)
-                                if (completed.compareAndSet(false, true)) {
-                                    client.disconnect()
-                                    cont.resume(response)
+                                if (resent.get() && response.error != null && response.result == null) {
+                                    // Maybe the copy refused as already paid: give the paid reply a moment.
+                                    if (heldError == null) heldError = nwcScope.launch {
+                                        delay(ZeusWait.ERROR_HOLD_MS)
+                                        finish(response)
+                                    }
+                                    return@collect
                                 }
+                                heldError?.cancel()
+                                finish(response)
                             }
                         }
                     } catch (_: Exception) {}
@@ -305,19 +361,31 @@ class NWCService @Inject constructor(
 
             client.connect()
 
-            // Subscribe to responses
-            val filter = """{"kinds":[$RESPONSE_KIND],"authors":["${connection.pubkey}"],"#e":["$eventId"],"limit":1}"""
-            client.send("[\"REQ\",\"$subId\",$filter]")
+            // Subscribe to responses, then send the request
+            client.send(req)
+            client.send(publish)
 
-            // Send request
-            client.send("[\"EVENT\",$signedJson]")
+            var deadline = System.currentTimeMillis() + timeoutMs
+            var timeout = timeoutAfter(timeoutMs)
 
-            // Timeout
-            nwcScope.launch {
-                delay(timeoutMs)
-                if (completed.compareAndSet(false, true)) {
-                    client.disconnect()
-                    cont.resumeWithException(NWCTimeoutException())
+            // Open Zeus: back in the app with no reply, the same signed event goes out again.
+            if (zeusWait != null) nwcScope.launch {
+                zeusWait.returns.collect {
+                    delay(ZeusWait.RETURN_GRACE_MS)
+                    if (completed.get()) return@collect
+                    // At least [ZeusWait.AFTER_RESEND_MS] more for the answer, never less than was left.
+                    val now = System.currentTimeMillis()
+                    deadline = maxOf(deadline, now + ZeusWait.AFTER_RESEND_MS)
+                    timeout.cancel()
+                    timeout = timeoutAfter(deadline - now)
+                    // The socket may have dropped while the app was away.
+                    if (!client.send(req)) {
+                        client.connect()
+                        client.send(req)
+                    }
+                    resent.set(true)
+                    client.send(publish)
+                    Log.i(TAG, "Zeus: request ${eventId.take(8)} sent again after return")
                 }
             }
 
