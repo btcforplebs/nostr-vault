@@ -7,13 +7,13 @@
   "eyebrow": "Keys and accounts",
   "h1": "Zaps from <span>your own wallet</span>.",
   "lede": "Connect your own Lightning wallet with a Nostr Wallet Connect link and zap from it. Nostr Vault never holds your money.",
-  "description": "Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet & Zaps screen, set your zap amount, turn on zap buttons, disconnect, move sats out of the old built-in wallet, and use the on-chain Bitcoin address under Advanced.",
+  "description": "Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet & Zaps screen, set up Zeus (the recommended wallet), set your zap amount, turn on zap buttons, disconnect, move sats out of the old built-in wallet, and use the on-chain Bitcoin address under Advanced.",
   "checked": "3.5.0",
   "labels": {
-    "ios": ["Account", "Wallet", "Wallet & Zaps", "Your own wallet", "Other wallet", "Paste", "Scan", "Connect", "Send", "Receive", "Connection & backup", "Built-in wallet", "Move your sats out", "Zaps", "Zap buttons on posts", "Default amount", "Other", "Pay zaps from", "Connect a wallet to zap.", "Disconnect", "Save wallet to my Nostr account", "Use saved wallet", "Remove from my account", "Advanced", "Bitcoin On-Chain", "Bitcoin Address", "Copy Address", "Sweep Wallet", "Help", "Tutorials", "Wallet Connect", "Sent, waiting for your wallet", "Pay in wallet app", "Zap again?", "Zapped"],
-    "mac": ["Account", "Wallet", "Wallet & Zaps", "Your own wallet", "Other wallet", "Paste", "Connect", "Send", "Receive", "Connection & backup", "Built-in wallet", "Move your sats out", "Zaps", "Zap buttons on posts", "Default amount", "Other", "Pay zaps from", "Connect a wallet to zap.", "Disconnect", "Save wallet to my Nostr account", "Use saved wallet", "Remove from my account", "Advanced", "Bitcoin On-Chain", "Bitcoin Address", "Copy Address", "Sweep Wallet", "Sent, waiting for your wallet", "Pay in wallet app", "Zap again?", "Zap…"],
-    "android": ["Account", "Wallet", "Wallet & Zaps", "Your own wallet (NWC)", "Other wallet", "Paste", "Scan QR", "Connect", "Default amount", "Custom", "Balance", "Send", "Receive", "History and connection", "Your NWC wallet", "Disconnect", "Disconnect wallet", "Zaps", "Zap buttons on posts", "Connect a wallet to zap.", "Pay zaps from", "Stream sats while listening", "Save wallet to my Nostr account", "Use saved wallet", "Remove from my account", "Advanced", "Bitcoin On-Chain", "Bitcoin Address", "Copy Address", "Sweep Wallet", "Help", "Tutorials", "Wallet Connect", "Sent. Your wallet hasn't confirmed yet, so it may still arrive.", "Zapped"],
-    "web": ["Account", "Wallet", "Wallet & Zaps", "Other wallet", "Connect another wallet", "Connect wallet", "Zaps", "Zap buttons on posts", "Default amount", "Custom", "Pays from", "Connect a wallet to zap.", "Disconnect wallet", "Disconnect"]
+    "ios": ["Account",  "Wallet",  "Wallet & Zaps",  "Your own wallet",  "Other wallet",  "Paste",  "Scan",  "Connect",  "Send",  "Receive",  "Connection & backup",  "Built-in wallet",  "Move your sats out",  "Zaps",  "Zap buttons on posts",  "Default amount",  "Other",  "Pay zaps from",  "Connect a wallet to zap.",  "Disconnect",  "Save wallet to my Nostr account",  "Use saved wallet",  "Remove from my account",  "Advanced",  "Bitcoin On-Chain",  "Bitcoin Address",  "Copy Address",  "Sweep Wallet",  "Help",  "Tutorials",  "Wallet Connect",  "Sent, waiting for your wallet",  "Pay in wallet app",  "Zap again?",  "Zapped",  "Zeus",  "Get Zeus",  "Connect Zeus",  "Paste link from Zeus",  "Checking Zeus…",  "Use it",  "Not now",  "Waiting for Zeus…",  "Open Zeus"],
+    "mac": ["Account",  "Wallet",  "Wallet & Zaps",  "Your own wallet",  "Other wallet",  "Paste",  "Connect",  "Send",  "Receive",  "Connection & backup",  "Built-in wallet",  "Move your sats out",  "Zaps",  "Zap buttons on posts",  "Default amount",  "Other",  "Pay zaps from",  "Connect a wallet to zap.",  "Disconnect",  "Save wallet to my Nostr account",  "Use saved wallet",  "Remove from my account",  "Advanced",  "Bitcoin On-Chain",  "Bitcoin Address",  "Copy Address",  "Sweep Wallet",  "Sent, waiting for your wallet",  "Pay in wallet app",  "Zap again?",  "Zap…",  "Zeus",  "Get Zeus",  "Connect Zeus",  "Paste link from Zeus",  "Checking Zeus…",  "Use it",  "Not now",  "Waiting for Zeus…",  "Open Zeus"],
+    "android": ["Account",  "Wallet",  "Wallet & Zaps",  "Your own wallet (NWC)",  "Other wallet",  "Paste",  "Scan QR",  "Connect",  "Default amount",  "Custom",  "Balance",  "Send",  "Receive",  "History and connection",  "Your NWC wallet",  "Disconnect",  "Disconnect wallet",  "Zaps",  "Zap buttons on posts",  "Connect a wallet to zap.",  "Pay zaps from",  "Stream sats while listening",  "Save wallet to my Nostr account",  "Use saved wallet",  "Remove from my account",  "Advanced",  "Bitcoin On-Chain",  "Bitcoin Address",  "Copy Address",  "Sweep Wallet",  "Help",  "Tutorials",  "Wallet Connect",  "Sent. Your wallet hasn't confirmed yet, so it may still arrive.",  "Zapped",  "Zeus",  "Recommended",  "Get Zeus",  "Google Play",  "Zapstore",  "Connect Zeus",  "Paste link from Zeus",  "Keep Zeus listening",  "Use it",  "Not now",  "Waiting for Zeus…",  "Open Zeus"],
+    "web": ["Account",  "Wallet",  "Wallet & Zaps",  "Other wallet",  "Connect another wallet",  "Connect wallet",  "Zaps",  "Zap buttons on posts",  "Default amount",  "Custom",  "Pays from",  "Connect a wallet to zap.",  "Disconnect wallet",  "Disconnect",  "Zeus",  "Recommended",  "Get Zeus",  "Connect Zeus",  "Paste link from Zeus",  "Checking Zeus…"]
   }
 }
 -->
@@ -47,10 +47,42 @@
     <li>Tap <strong>Connect</strong> (web: <strong>Connect wallet</strong>). Nostr Vault asks your wallet for its
         balance first. If the wallet doesn't answer, the link isn't saved.</li>
 </ol>
-<p><span class="tag tag-test">3.5</span> From 3.5 the screen suggests one wallet app with its own set-up steps.
-    Any wallet that supports NWC works: open <strong>Other wallet</strong> (web: <strong>Connect another
-    wallet</strong>) and paste or scan its link as above. Some phone wallets take up to a minute to wake up the
-    first time, so keep the screen open while it checks.</p>
+<p>Any wallet that supports NWC works: open <strong>Other wallet</strong> (web: <strong>Connect another
+    wallet</strong>) and paste or scan its link as above.</p>
+
+<h3 id="zeus">Zeus, the recommended wallet <span class="tag tag-test">3.5</span></h3>
+<p>From 3.5 the Wallet screen suggests <strong>Zeus</strong>, a free bitcoin wallet for iPhone and Android that
+    grows with you, from a simple ecash wallet to your own node. The Zeus card has <strong>Get Zeus</strong> (App
+    Store on iPhone, iPad and Mac; Google Play or Zapstore on Android; all three on the web) and the set-up steps.
+    On the Mac, Zeus runs on your iPhone: connect it there, or copy its link to the Mac.</p>
+<ol>
+    <li>Open Zeus, create a wallet and write down its recovery words. Receive at least 1,000 sats: the budget you
+        give Nostr Vault can't be more than what's in Zeus.</li>
+    <li>In Zeus, open Menu &rsaquo; Tools &rsaquo; Nostr Wallet Connect service &rsaquo; +.
+        Name it Nostr Vault, choose Wallet Access, and set Budget 1000, Budget Renewal Daily and Connection
+        expiration Never. Tap Create Connection, then the copy icon.</li>
+    <li>Back in Nostr Vault, tap <strong>Paste link from Zeus</strong>. It shows <strong>Checking Zeus…</strong>
+        and then Connected, usually within a few seconds.</li>
+</ol>
+<div class="note">
+    <p><strong>Zeus has to be running to pay.</strong> On iPhone it stays reachable in the background by playing
+        a quiet sound and showing a Live Activity on the Lock Screen: don't swipe it away, and open it once after a
+        restart. On Android, turn on <strong>Persistent Mode</strong> in Zeus's Nostr Wallet Connect service
+        settings, then restart Zeus; the Zeus notification that stays in the bar is what keeps zaps working.</p>
+</div>
+<ul>
+    <li><strong>Expiry.</strong> Zeus connections expire after one week unless you pick Never. When one expires or
+        is deleted, Nostr Vault says <strong>Your Zeus connection expired or was deleted. Make a new one in Zeus and
+        paste it.</strong></li>
+    <li><strong>Balance.</strong> Zeus shares what's left of the budget you gave Nostr Vault, not the whole wallet
+        balance, and the screen says so.</li>
+    <li><strong>Your lightning address</strong> (iPhone, iPad, Mac and Android). A Zeus link usually carries
+        Zeus's lightning address. After you connect, Nostr Vault offers to put it on your profile so zaps to you
+        land in this wallet: <strong>Use it</strong> saves it, <strong>Not now</strong> hides the offer for that
+        address. Nothing changes until you tap Use it.</li>
+</ul>
+<p>Moving to a different wallet inside Zeus means a new connection: make one there and paste it again.</p>
+
 <p>Once connected, the card shows your balance, <strong>Send</strong> and <strong>Receive</strong>. One tap deeper
     (<strong>History and connection</strong> on Android, <strong>Connection &amp; backup</strong> on iPhone, iPad and
     Mac) has your payment history, if your wallet shares it, and the connection.</p>
@@ -103,6 +135,10 @@
         and Mac), so you don't pay twice.</li>
     <li>A real wallet error still shows as a failure.</li>
 </ul>
+<p><span class="tag tag-test">3.5</span> With a Zeus link (iPhone, iPad, Mac and Android), a zap Zeus hasn't
+    answered within a few seconds shows <strong>Waiting for Zeus…</strong> with <strong>Open Zeus</strong>. Zeus
+    only answers while it runs, so this opens it; when you come back, Nostr Vault sends the same request again,
+    only if nothing answered it, so it can't pay twice.</p>
 <p>Zaps go straight from your wallet to the author; Nostr Vault takes no cut. Before your wallet pays, the app checks the
     invoice is for exactly your amount, and refuses one asking for more or naming no amount (Android).</p>
 </section>
@@ -157,5 +193,7 @@
 <p class="eyebrow">Learn in the app</p>
 <h2>The Wallet Connect tutorial</h2>
 <p>On iPhone, iPad and Android, <span class="path">Settings &rarr; Help &rarr; Tutorials</span> has a short
-    <strong>Wallet Connect</strong> tour. It only runs while no wallet is linked.</p>
+    <strong>Wallet Connect</strong> tour. It only runs while no wallet is linked.
+    <span class="tag tag-test">3.5</span> Its cards walk through Zeus: getting it, adding sats, making the
+    connection, keeping Zeus listening and pasting the link.</p>
 </section>
