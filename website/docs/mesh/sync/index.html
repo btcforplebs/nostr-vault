@@ -5,15 +5,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Devices and sync — Nostr Vault Docs</title>
-    <meta name="description" content="See every device you linked in Your Devices, keep a full copy of your photos and files on each, use Sync now, and see how retries and mesh keys work.">
+    <title>Copying between your devices — Nostr Vault Docs</title>
+    <meta name="description" content="How your devices in Vault Mesh copy your notes, photos and files to each other: Keep everything on this phone, Only on Wi-Fi, Copy now, Send now, retries and mesh keys.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/sync/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/sync/">
-    <meta property="og:title" content="Your Devices and sync — Nostr Vault Docs">
-    <meta property="og:description" content="See every device you linked in Your Devices, keep a full copy of your photos and files on each, use Sync now, and see how retries and mesh keys work.">
+    <meta property="og:title" content="Copying between your devices — Nostr Vault Docs">
+    <meta property="og:description" content="How your devices in Vault Mesh copy your notes, photos and files to each other: Keep everything on this phone, Only on Wi-Fi, Copy now, Send now, retries and mesh keys.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/" aria-current="page">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/" aria-current="page">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -143,40 +144,31 @@
 
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
-            <h1>Your Devices and sync</h1>
+            <h1>Copying between your devices</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
-                <p><span class="ui">Your Devices</span> shows a card for each linked device: Macs, Linux box, phones, iPads and mobile
-                    vault. New photos and files reach all of them over the mesh, and your notes and history sync between them. It
-                    replaces the old Desktop vault sync page.</p>
+                <p>Your devices in <a href="/docs/mesh/my-devices/">Vault Mesh</a> copy to each other by themselves: computers, home
+                    box, phones, iPads and your spare phone. New photos and files reach all of them, and your notes and history copy
+                    between them. There is no main device.</p>
 
-                <h2 id="your-devices">Open Your Devices</h2>
+                <h2 id="this-phone">This phone</h2>
+                <p>Under <span class="ui">This phone</span> on the Vault Mesh page (iPhone, iPad and Android):</p>
                 <ul>
-                    <li><strong>iPhone, iPad and Android:</strong> <span class="path">Settings &rarr; Your Devices</span>.</li>
-                    <li><strong>Mac:</strong> <span class="path">Settings &rarr; Your Vault &rarr; Your Devices</span>.</li>
+                    <li><span class="ui">Keep everything on this phone</span>, on by default for everyone. Every photo and file from
+                        your other devices shows up here, and each new file you add goes to every device. Off: the phone keeps your
+                        notes and fetches a file only when you open it.</li>
+                    <li><span class="ui">Only on Wi-Fi</span>: catching up on files waits for Wi-Fi. What you add here still goes out
+                        right away.</li>
+                    <li><span class="ui">Use as a spare phone at home</span>: makes this phone a mobile vault. A spare phone always
+                        keeps everything. See <a href="/docs/mesh/home-vault/">A spare phone at home</a>.</li>
                 </ul>
-                <p>Under <span class="ui">Your devices</span>, each card shows the device's role and whether it's in reach; vaults have
-                    <span class="ui">Sync now</span>. <span class="ui">Connect a computer or phone</span> (Mac:
-                    <span class="ui">Connect a phone</span>) turns the mesh on and starts <a href="/docs/mesh/my-devices/#add">Link a
-                    device</a>.</p>
-                <p>Under <span class="ui">Advanced</span>: <span class="ui">Mesh</span> (rename or remove a device) and
-                    <span class="ui">Desktop Vaults</span> (every Mac and Linux box that keeps your vault, in the order your public
-                    lists use; see <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>).</p>
+                <p>A Mac shows <span class="ui">This computer</span> instead. A computer always keeps everything.</p>
 
-                <h2 id="many-macs">More than one Mac</h2>
-                <p>Link as many Macs and Linux boxes as you like. Each gets its own card, its own copy and its own queue, so one being
-                    off doesn't hold up the others. There is no main one; the order under
-                    <a href="/docs/mesh/desktop-vaults/#order">Desktop Vaults</a> sets which comes first in your public lists.</p>
-
-                <h2 id="full-copy">Full copy, on by default</h2>
-                <p>On iPhone, iPad and Android, <span class="ui">Keep a full copy on this phone</span> under
-                    <span class="ui">This phone</span> is on for everyone, new and existing. Every photo and file from your other devices shows up here,
-                    and each new file you add goes to every linked device.</p>
-                <ul>
-                    <li><strong>Off:</strong> the phone keeps your notes and fetches a file only when you open it.</li>
-                    <li><span class="ui">Wi-Fi only</span>: catching up waits for Wi-Fi. What you add still goes out right away.</li>
-                    <li>With <span class="ui">Use this phone as an always-on vault</span> on, full copy stays on: a mobile vault keeps everything.</li>
-                </ul>
+                <h2 id="many-macs">More than one computer</h2>
+                <p>Add as many Macs and Linux boxes as you like. Each copies on its own, so one being off doesn't hold up the others.
+                    On iPhone and iPad, drag computers in the Vault Mesh list to set which comes first in your public lists (see
+                    <a href="/docs/mesh/desktop-vaults/#order">Computers</a>).</p>
 
                 <h2 id="media-tab">Files show up live</h2>
                 <p>When a file lands on your mobile or desktop vault, the vault posts a small file note signed with its own key (never
@@ -184,24 +176,30 @@
                     everywhere and the tile goes on the others too. This also covers photos saved from the Media tab (picker, Files,
                     pasted link) and uploads from the web app, Android, older app versions or other Blossom apps.</p>
 
-                <h2 id="sync-now">Sync now and waiting items</h2>
-                <p>Anything that can't reach a device yet waits on the phone. The vault card shows how many, or
-                    <span class="ui">Nothing waiting</span>. Tap <span class="ui">Sync now</span> to send at once. On a desktop vault it
-                    also checks everything arrived and reports what was copied and how many are missing, or why it stopped.</p>
-                <p>The first time a new phone links to a desktop vault, it copies your full history from it
+                <h2 id="copy-now">Copy now and Send now</h2>
+                <p>Open a device's page in Vault Mesh:</p>
+                <ul>
+                    <li><strong>Copying</strong> (computer, home box) shows how up to date it is, for example
+                        <strong>Up to date · copied 5 min ago</strong>. Your devices copy on their own every 15 minutes while
+                        Nostr Vault is open; <span class="ui">Copy now</span> does it right away and says what was copied or why it
+                        stopped.</li>
+                    <li><strong>Waiting to send</strong> (spare phone, browser) shows what can't reach it yet, or
+                        <span class="ui">Nothing waiting</span>. <span class="ui">Send now</span> sends at once.</li>
+                </ul>
+                <p>The first time a new phone joins a computer, it copies your full history from it
                     (<em>Copying your full history from your desktop vault…</em>). Leave the app open. If it closes, you see
-                    <span class="ui">Copy was interrupted</span> and the copy resumes next time the vault starts. Anything that didn't
-                    save is retried next time the two meet.</p>
+                    <span class="ui">Copy was interrupted</span> and the copy resumes next time. Anything that didn't save is retried
+                    the next time the two meet.</p>
 
                 <h2 id="retries">When a device is out of reach</h2>
                 <ul>
-                    <li><strong>Mac, Linux box or linked phone out of reach:</strong> retried at least every 2 minutes, and right away
+                    <li><strong>Computer, home box or phone out of reach:</strong> retried at least every 2 minutes, and right away
                         when it comes back. Only very old items give up.</li>
-                    <li><strong>Mobile vault out of reach:</strong> retried after 1 minute, then twice as long each time, up to 6
+                    <li><strong>Spare phone out of reach:</strong> retried after 1 minute, then twice as long each time, up to 6
                         hours, for 40 tries.</li>
                     <li><strong>Device answers but turns an item down:</strong> 1 minute, then longer each time, up to 6 hours, for at
                         most 40 tries.</li>
-                    <li>A Mac is in reach while Nostr Vault is open; a phone while the app is open or in Mobile vault mode.</li>
+                    <li>A computer is reachable while Nostr Vault is open; a phone while the app is open or while it is a spare phone.</li>
                 </ul>
 
                 <h2 id="keys">Your devices sign with mesh keys</h2>
@@ -219,29 +217,27 @@
                 <p>A Mac or Linux box with its own web address can be listed in your relay and media lists so anyone can reach it. On
                     the Mac, open <span class="path">Settings &rarr; Your Vault &rarr; Public on the web</span> and switch on
                     <span class="ui">Make this vault public on the web</span>. A Linux box has the same switch on its own page. It's off
-                    by default; your devices still reach it over the mesh.</p>
+                    by default; your devices still reach it directly.</p>
                 <ul>
-                    <li>Several can be public at once, listed after your other Vaults in your
-                        <a href="/docs/mesh/desktop-vaults/#order">Desktop Vaults order</a>. Nothing turns itself off.</li>
-                    <li>A public Mac shows <span class="ui">Public on the web</span> on its card and tells your devices its web address
-                        over the mesh. Only the switch puts that address in a public list.</li>
-                    <li>Listing a mesh address in your media servers is a separate switch, <span class="ui">Media over the Mesh</span>
-                        (Beta, off by default): on the Mac under <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span> &rarr;
-                        <span class="ui">Share With Others</span>, or on a Vault's page under
-                        <a href="/docs/mesh/desktop-vaults/#mesh-media">Desktop Vaults</a>.</li>
+                    <li>From a phone, a computer's page has <strong>Its web address</strong> and <strong>Show it in your public
+                        lists</strong>. See <a href="/docs/mesh/desktop-vaults/#listed">Computers</a>.</li>
+                    <li>Letting people load your photos from the Mac over the mesh is a separate switch,
+                        <span class="ui">Let people load your public photos from this computer</span>, under This computer. See
+                        <a href="/docs/mesh/photo-server/">Your Mac as your photo server</a>.</li>
                 </ul>
 
                 <h2 id="good-to-know">Good to know</h2>
                 <ul>
-                    <li>Nothing goes through our servers. Your devices talk over the mesh, end to end encrypted.</li>
-                    <li>Posting a photo still needs a public media server. Your vaults get a copy too.</li>
-                    <li>The web app has no Your Devices page; it links from the Your devices card on its Vault tab.</li>
+                    <li>Nothing goes through our servers. Your devices talk directly, end to end encrypted.</li>
+                    <li>Posting a photo still needs a public media server. Your computers and spare phone get a copy too.</li>
+                    <li>The web app has the same Vault Mesh page. It holds what you post from that browser; your phones and computers
+                        keep the full copy.</li>
                 </ul>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
-                <a class="prev" href="/docs/mesh/my-devices/"><span>Previous</span>My Devices</a>
-                <a class="next" href="/docs/mesh/desktop-vaults/"><span>Next</span>Desktop Vaults</a>
+                <a class="prev" href="/docs/mesh/my-devices/"><span>Previous</span>Vault Mesh</a>
+                <a class="next" href="/docs/mesh/desktop-vaults/"><span>Next</span>Computers</a>
             </div>
         </main>
     </div>

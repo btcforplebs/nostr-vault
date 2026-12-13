@@ -10,9 +10,9 @@
   "description": "Your vault is a Nostr relay and media server on your own device. See what it keeps, how accounts share it, and how to import your past notes.",
   "checked": "Nostr Vault 3.2.2 and the web app",
   "labels": {
-    "ios": ["Your Vault", "Your Devices", "Who Can Reach You", "Import Notes", "Backup & Restore", "Start Vault Automatically", "Your vault is running", "Keep it full", "In your vault", "Import notes", "Copy Address", "Start Vault", "Start Date", "Tutorials", "Vault Dashboard", "Is it safe?", "Good mornings", "Relay details", "Make one", "Follow list saved", "List backups", "Backup file", "Desktop Vaults", "Add your other accounts?", "Accounts & Keys"],
+    "ios": ["Your Vault", "Who Can Reach You", "Import Notes", "Backup & Restore", "Start Vault Automatically", "Your vault is running", "Keep it full", "In your vault", "Import notes", "Copy Address", "Start Vault", "Start Date", "Tutorials", "Vault Dashboard", "Is it safe?", "Good mornings", "Relay details", "Make one", "Follow list saved", "List backups", "Backup file", "Vault Mesh", "Add your other accounts?", "Accounts & Keys"],
     "mac": ["Public on the web", "Make this vault public on the web", "Startup", "Launch at Login", "Relay Dashboard"],
-    "android": ["Good mornings", "Your Vault", "Your Devices", "Who Can Reach You", "Import Notes", "Backup & Restore", "Start Vault Automatically", "Vault Dashboard", "Start Date", "Start Import", "Tutorials"],
+    "android": ["Good mornings", "Your Vault", "Vault Mesh", "Who Can Reach You", "Import Notes", "Backup & Restore", "Start Vault Automatically", "Vault Dashboard", "Start Date", "Start Import", "Tutorials"],
     "web": ["Good mornings", "Vault Dashboard", "Keep it full", "Import notes", "Back up media", "Import from my relays", "This browser's copy", "Sign out and delete this browser's copy"]
   }
 }
@@ -89,9 +89,10 @@
     <li><strong>Keep it full</strong>: <strong>Import notes</strong>, import media, back up media, export
         notes.</li>
     <li><strong>Vault settings</strong>: shortcuts to Relays, Who Can Reach You, Media Servers,
-        <strong>Desktop Vaults</strong> (with a count) and Start automatically.</li>
-    <li>Relay activity, then <strong>Advanced</strong> with <strong>Relay details</strong>. Mesh settings are in
-        the Your devices card; media servers are under Vault settings (since 3.2.3).</li>
+        <strong>Desktop Vaults</strong> (with a count; in 3.5 your computers are in Vault Mesh) and Start
+        automatically.</li>
+    <li>Relay activity, then <strong>Advanced</strong> with <strong>Relay details</strong>. Your devices are in the
+        Vault Mesh card; media servers are under Vault settings (since 3.2.3).</li>
 </ul>
 <p>With more than one account, chips over the Vault list switch between All and each account, with each
     account's new count.</p>
@@ -104,8 +105,8 @@
     <strong>Start Vault</strong> button.</p>
 <ul>
     <li><strong>Start Vault Automatically</strong>: start the vault when the app opens. Leave it on.</li>
-    <li><strong>Your Devices</strong>: your linked Macs, Linux boxes and phones. Your media syncs to all of
-        them (see <a class="inline" href="/docs/mesh/">The mesh</a>).</li>
+    <li><strong>Vault Mesh</strong> (Your Devices before 3.5): your computers, phones and spare phone. Your
+        media copies to all of them (see <a class="inline" href="/docs/mesh/my-devices/">Vault Mesh</a>).</li>
     <li><strong>Who Can Reach You</strong>: who may send to your inbox and messages
         (<a class="inline" href="/docs/vault/who-can-reach-you/">more</a>).</li>
     <li><strong>Import Notes</strong>: fill the vault with your past notes (below).</li>
@@ -142,7 +143,7 @@
         own domain in your relay list and DM inbox and shows the domain, port and tunnel settings.
         <strong>Startup</strong> has <strong>Launch at Login</strong>.</td></tr>
     <tr><td>Web</td><td>In your browser's storage</td><td>A Vault Dashboard like the phone's, without Start/Stop,
-        Import media or Desktop Vaults. Import with <span class="path">Keep it full &rarr; Import
+        Import media or computers. Import with <span class="path">Keep it full &rarr; Import
         notes</span> or <strong>Import from my relays</strong> in Settings. While the tab is open, files your
         devices send to this browser show up in Media, marked New. Signing out deletes this browser's copy;
         your phone's vault is untouched.</td></tr>

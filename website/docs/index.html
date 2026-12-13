@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -156,9 +157,11 @@
                     <a href="/docs/start/linux/">Linux and Raspberry Pi<span>Debian, Fedora, Arch, Alpine, Flatpak, NixOS</span></a>
                 </div>
 
+                <p class="note">Coming in 3.5 (in testing): Vault Mesh, FIPS Node, zaps from a wallet you connect over NWC
+                    everywhere, smarter photo and video loading with Low data, and one plain Relays page. See
+                    <a class="inline" href="/docs/whats-new/#v3-5-0">What's coming</a>.</p>
                 <p class="note">New in 3.3.4: a By person view of Following, a tidier feed picker, the Relays feed and Classic
-                    vines, a much faster Mac app, and voice rooms that show who is talking. Android has it now; iPhone, iPad and Mac
-                    once Apple approves it (or in the <a class="inline" href="/docs/beta/">TestFlight beta</a>). See
+                    vines, a much faster Mac app, and voice rooms that show who is talking. See
                     <a class="inline" href="/docs/whats-new/#v3-3-4">What's new</a>.</p>
                 <p class="note">New in 3.3.3: publish your own podcasts and songs, Boost, photos and videos at their own shape in
                     group chats, and Report on profiles. See <a class="inline" href="/docs/whats-new/#v3-3-3">What's new</a>.</p>
@@ -219,7 +222,7 @@
                                     </a>
                                     <a class="docs-card" href="/docs/wallet/">
                                         <h3>Wallet and zaps</h3>
-                                        <p>Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet &amp; Zaps screen, set your zap amount, turn on zap buttons, disconnect, learn how you pick a mint for the built-in Cashu wallet, and use the on-chain Bitcoin address under Advanced.</p>
+                                        <p>Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet &amp; Zaps screen, set your zap amount, turn on zap buttons, disconnect, move sats out of the old built-in wallet, and use the on-chain Bitcoin address under Advanced.</p>
                                     </a>
                                 </div>
                             </section>
@@ -244,7 +247,7 @@
                                     </a>
                                     <a class="docs-card" href="/docs/relays/">
                                         <h3>Relays</h3>
-                                        <p>How to add, remove and save relays in Nostr Vault: Your relays and Messages on every app, the five jobs under Advanced, status dots, a relay's own page, signing in, and the warnings.</p>
+                                        <p>How to add, remove and save relays in Nostr Vault on the one Relays page: where your posts go, where you read, where your messages arrive, Recommended, Advanced, a relay's own page, signing in, and the health line.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/voice-rooms/">
                                         <h3>Voice rooms</h3>
@@ -280,36 +283,40 @@
                                         <p>Nostr Vault's mesh lets your phone or Mac serve your own photos and link your devices, with no public IP, domain or cloud.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/my-devices/">
-                                        <h3>My Devices</h3>
-                                        <p>Link your phones, iPad, Mac and vaults over the mesh with two scans so they share your posts and media, and fix a device that shows Offline.</p>
+                                        <h3>Vault Mesh: your devices <span class="tag tag-test">3.5</span></h3>
+                                        <p>Vault Mesh is one page for all your own devices: add a phone, iPad, computer, spare phone or browser with two scans, open each device's page, and fix a device that won't connect.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/sync/">
-                                        <h3>Your Devices and sync</h3>
-                                        <p>See every device you linked in Your Devices, keep a full copy of your photos and files on each, use Sync now, and see how retries and mesh keys work.</p>
+                                        <h3>Copying between your devices <span class="tag tag-test">3.5</span></h3>
+                                        <p>How your devices in Vault Mesh copy your notes, photos and files to each other: Keep everything on this phone, Only on Wi-Fi, Copy now, Send now, retries and mesh keys.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/desktop-vaults/">
-                                        <h3>Desktop Vaults</h3>
-                                        <p>Add, order, list publicly and delete your desktop Vaults: Macs and Linux boxes reached over the mesh, by web address, or both.</p>
+                                        <h3>Computers (desktop vaults) <span class="tag tag-test">3.5</span></h3>
+                                        <p>Macs and Linux boxes in Vault Mesh: add one with two scans or by its web address, order them, show them in your public lists, and remove one.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/home-vault/">
-                                        <h3>Mobile and desktop vaults</h3>
-                                        <p>Keep an always-on vault: a Mac or Linux box as a desktop vault, or a spare phone in Mobile vault mode as a mobile vault.</p>
+                                        <h3>A spare phone at home (mobile vault) <span class="tag tag-test">3.5</span></h3>
+                                        <p>Turn an old phone on a charger into a mobile vault with Use as a spare phone at home: it keeps your posts and media, sends them on, and serves your public posts to others.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/linux-box/">
-                                        <h3>A Linux box in My Devices</h3>
+                                        <h3>A Linux box in Vault Mesh</h3>
                                         <p>Pair a Nostr Vault Linux box with your phone or Mac, use the box's own page, and see what keys and services run on it.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/photo-server/">
-                                        <h3>Your Mac as your photo server</h3>
-                                        <p>Let Nostr Vault on your Mac serve your photos over the mesh, listed in your media servers, with no public IP, domain or port forwarding.</p>
+                                        <h3>Your Mac as your photo server <span class="tag tag-test">3.5</span></h3>
+                                        <p>Let Nostr Vault on your Mac serve your public photos over the mesh, listed in your photo storage, with no public IP, domain or port forwarding.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/remove-a-device/">
-                                        <h3>Remove a device, or a lost phone</h3>
-                                        <p>Take a device off My Devices so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.</p>
+                                        <h3>Remove a device, or a lost phone <span class="tag tag-test">3.5</span></h3>
+                                        <p>Take a device out of Vault Mesh so it can no longer reach your vault, and what to do if a phone with Nostr Vault is lost or stolen.</p>
+                                    </a>
+                                    <a class="docs-card" href="/docs/mesh/fips-node/">
+                                        <h3>FIPS Node <span class="tag tag-test">3.5</span></h3>
+                                        <p>How Nostr Vault 3.5 works with the FIPS Node app: it notices the app, tells your other devices about this device's node, and reaches your devices through it while it runs. Who can reach what stays the same.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/mesh/advanced/">
-                                        <h3>Mesh settings: finder relays and middle server</h3>
-                                        <p>What the finder relays and the middle server do in Nostr Vault's mesh settings, what they can see, and when to change them.</p>
+                                        <h3>More options: meeting points and helper server <span class="tag tag-test">3.5</span></h3>
+                                        <p>What Vault Mesh's More options do: Connect to my devices, this device's ID, the meeting points and the helper server, what they can see, and when to change them.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/browser-relay/">
                                         <h3>The browser vault</h3>
@@ -339,7 +346,7 @@
                                 <div class="docs-cards">
                                     <a class="docs-card" href="/docs/media/">
                                         <h3>Photos and media servers</h3>
-                                        <p>How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, upload from the share sheet, and use Low Data on the web app.</p>
+                                        <p>How Nostr Vault stores photos on Blossom media servers: add or remove servers, set Upload Quality, keep your own copies with Auto-Mirror and Import media, upload from the share sheet, and use Low Data on every app.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/share-links/">
                                         <h3>Share links</h3>
@@ -364,7 +371,7 @@
                                     </a>
                                     <a class="docs-card" href="/docs/whats-new/">
                                         <h3>What's new</h3>
-                                        <p>Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.3.4 back to the 2.7.2 builds, with what changed on each platform.</p>
+                                        <p>Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5 (in testing) and 3.3.4 back to the 2.7.2 builds, with what changed on each platform.</p>
                                     </a>
                                     <a class="docs-card" href="/docs/beta/">
                                         <h3>Beta: try new features early</h3>

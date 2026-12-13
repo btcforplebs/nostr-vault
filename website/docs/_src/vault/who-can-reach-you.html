@@ -13,7 +13,7 @@
     "ios": ["Who Can Reach You", "Web of Trust", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Every hour", "Every 12 hours", "Every day", "Every week", "Who can reach you", "Trust list not built yet", "Only you", "1 hop"],
     "android": ["Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Changes restart the relay automatically.", "Only you", "1 hop"],
     "mac": ["Your Vault", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List"],
-    "web": ["Who Can Reach You", "Minimum Followers", "Refresh Trust List", "Vault settings", "Who can reach this vault"]
+    "web": ["Who Can Reach You", "Minimum Followers", "Refresh Trust List", "Vault settings"]
   }
 }
 -->
@@ -87,7 +87,7 @@
     <tr><td>Messages</td><td>Yes</td><td>No</td><td>Only people who sign in and are within your Follow Distance</td></tr>
 </table>
 </div>
-<p>Your devices are the ones in <a class="inline" href="/docs/mesh/my-devices/">My Devices</a>. Of your other
+<p>Your devices are the ones in <a class="inline" href="/docs/mesh/my-devices/">Vault Mesh</a>. Of your other
     accounts on this device, only those that can sign here read private notes and messages: see
     <a class="inline" href="/docs/vault/#accounts">Every account on this device</a>.</p>
 </section>
@@ -100,9 +100,9 @@
     <li><strong>Android</strong>: same settings; the vault restarts for you when you change one.</li>
     <li><strong>Web</strong>: no Follow Distance; the trust list is always 2 hops.
         <span class="path">Settings &rarr; Who Can Reach You</span> has Minimum Followers and Refresh Trust
-        List, kept in that browser. On the Vault Dashboard, the <strong>Who Can Reach You</strong> row under
-        <strong>Vault settings</strong> opens the browser vault's mesh page instead, where
-        <strong>Who can reach this vault</strong> lists the mesh addresses of your own vaults that may connect.</li>
+        List, kept in that browser. Your own devices that may connect to the browser's copy are listed in
+        <a class="inline" href="/docs/mesh/my-devices/">Vault Mesh</a> (3.5; before that, the Who Can Reach You row
+        on the Vault Dashboard opened the browser's mesh page).</li>
     <li><strong>Linux box</strong>: no Who Can Reach You page.</li>
 </ul>
 <div class="note">

@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -264,7 +265,7 @@
                         lives</strong>. Click <strong>Start my vault</strong>.</li>
                     <li>Type your password once, to set the vault up as a service. The window opens the vault when it's ready.</li>
                 </ol>
-                <p>The window is the web app, served by your own vault: Feed, Vault, My Devices and Settings, laid out as on the phone
+                <p>The window is the web app, served by your own vault: Feed, Vault, My Devices (Vault Mesh from 3.5) and Settings, laid out as on the phone
                     app and the website. Closing it doesn't stop the vault. The tray icon shows the vault's status (for example
                     <strong>Vault running · 2 devices on the mesh</strong>) and has <strong>Open Nostr Vault</strong>,
                     <strong>New Note</strong>, Feed, Vault, My Devices, Settings and <strong>Copy box npub</strong>. Notes posted from
@@ -304,13 +305,13 @@
                     <li>On a phone or computer on the same network, open the address <code>nostr-vault-setup</code> printed. Sign in
                         with the account whose npub you gave.</li>
                     <li>In Settings, <span class="ui">This Box</span> &rarr; <span class="ui">Status, storage, mesh, devices and
-                        updates</span> shows the box's own page. Copy <strong>This box</strong> under
-                        <span class="ui">My Devices</span>.</li>
-                    <li>Under <span class="ui">My Devices</span> on the box's page, tap <span class="ui">Add a device</span> and scan
-                        the code with your phone. Steps: <a href="/docs/mesh/linux-box/#pair">A Linux box in My Devices</a>.</li>
+                        updates</span> shows the box's own page.</li>
+                    <li>Under <strong>My Devices</strong> on the box's page (<span class="ui">Vault Mesh</span> from 3.5), tap
+                        <span class="ui">Add a device</span> and scan the code with your phone. Steps:
+                        <a href="/docs/mesh/linux-box/#pair">A Linux box in Vault Mesh</a>.</li>
                 </ol>
-                <div class="done"><p><strong>You're done when</strong> your phone shows the box in reach under Your Devices, and the
-                    box's page lists your phone as <strong>Approved</strong>.</p></div>
+                <div class="done"><p><strong>You're done when</strong> your phone shows the box as connected in its device list
+                    (Vault Mesh from 3.5), and the box's page lists your phone.</p></div>
 
                 <h2 id="offline">If your phone shows the box Offline</h2>
                 <p>Linked, but your phone shows <span class="ui">Offline</span> or <span class="ui">Not in reach</span>? The mesh runs
@@ -325,7 +326,7 @@
                         <code>/etc/nostr-vault/vault.env</code>, then run <code>sudo systemctl restart nostr-vault-mesh</code>.</li>
                 </ol>
                 <p>A guest Wi-Fi or a VPN can also keep your phone and the box apart. More checks:
-                    <a href="/docs/mesh/my-devices/#offline">My Devices: If your device shows Offline</a>.</p>
+                    <a href="/docs/mesh/my-devices/#offline">Vault Mesh: If a device won't connect</a>.</p>
 
                 <h2 id="day-to-day">Day to day</h2>
                 <ul>
@@ -346,10 +347,10 @@
                 <h2 id="beta">What works, and what's not there yet</h2>
                 <p><strong>Works now:</strong> the vault as a relay and media server on your network, started on boot, with the web
                     app on <code>http://&lt;machine&gt;:8080/</code>; the mesh in the native packages and on NixOS, so your phones and
-                    Macs reach the box away from home once it's in My Devices (it makes its own mesh key and lets in only your own
+                    Macs reach the box away from home once it's one of your devices (it makes its own mesh key and lets in only your own
                     devices); the desktop window and tray; and the box's page: status, storage and <strong>Move vault to…</strong>, the
                     mesh, your devices, and <a href="/docs/mesh/sync/#public-web">Public on the web</a> for a box with its own web
-                    address. The box is one of your <a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>: pair and remove devices
+                    address. The box is one of your <a href="/docs/mesh/desktop-vaults/">computers</a>: pair and remove devices
                     on its own page (<a href="/docs/mesh/linux-box/#pair">how</a>), and it ranks your far rings for your paired
                     phones.</p>
                 <p><strong>Not yet:</strong></p>

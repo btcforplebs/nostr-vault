@@ -5,15 +5,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Desktop Vaults — Nostr Vault Docs</title>
-    <meta name="description" content="Add, order, list publicly and delete your desktop Vaults: Macs and Linux boxes reached over the mesh, by web address, or both.">
+    <title>Computers (desktop vaults) — Nostr Vault Docs</title>
+    <meta name="description" content="Macs and Linux boxes in Vault Mesh: add one with two scans or by its web address, order them, show them in your public lists, and remove one.">
     <link rel="canonical" href="https://nostrvault.app/docs/mesh/desktop-vaults/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/mesh/desktop-vaults/">
-    <meta property="og:title" content="Desktop Vaults — Nostr Vault Docs">
-    <meta property="og:description" content="Add, order, list publicly and delete your desktop Vaults: Macs and Linux boxes reached over the mesh, by web address, or both.">
+    <meta property="og:title" content="Computers (desktop vaults) — Nostr Vault Docs">
+    <meta property="og:description" content="Macs and Linux boxes in Vault Mesh: add one with two scans or by its web address, order them, show them in your public lists, and remove one.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/" aria-current="page">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/" aria-current="page">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -143,122 +144,97 @@
 
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
-            <h1>Desktop Vaults</h1>
+            <h1>Computers (desktop vaults)</h1>
+            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
 
             <article class="docs-article">
-                <p>A <strong>desktop Vault</strong> is a Mac or Linux box that keeps a copy of your vault and stays on. Have as many
-                    as you like, each reached <strong>over the mesh</strong>, <strong>by its web address</strong>, or
-                    <strong>both</strong>, each with its own sync and status. There is no main one.
-                    <span class="ui">Desktop Vaults</span> replaces the old Desktop vault sync page.</p>
+                <p>A <strong>computer</strong> (Mac or Linux box) is one of your devices that keeps your whole history and stays on.
+                    It used to be called a desktop Vault. Have as many as you like, each reached <strong>directly</strong> (over the
+                    mesh), <strong>by its web address</strong>, or <strong>both</strong>. There is no main one.</p>
+                <div class="note"><p><strong>In 3.3.4</strong> computers have their own list under <span class="path">Settings
+                    &rarr; Desktop Vaults</span>. In 3.5 they are ordinary rows in <a href="/docs/mesh/my-devices/">Vault Mesh</a>, and
+                    one remove takes them off everywhere.</p></div>
 
-                <h2 id="open">Open Desktop Vaults</h2>
+                <h2 id="add">Add a computer</h2>
                 <ul>
-                    <li><strong>iPhone and iPad:</strong> <span class="path">Settings &rarr; Desktop Vaults</span> (under Advanced),
-                        or <span class="path">Settings &rarr; Your Devices &rarr; Advanced &rarr; Desktop Vaults</span>.</li>
-                    <li><strong>Android:</strong> <span class="ui">Desktop Vaults</span> on your Vault page (with how many you have), or
-                        <span class="path">Settings &rarr; Your Devices &rarr; Advanced &rarr; Desktop Vaults</span>.</li>
-                    <li><strong>Mac:</strong> no list; the Mac is a Vault itself. Its page is
-                        <span class="path">Settings &rarr; Your Vault &rarr; Public on the web</span> (<a href="#mac-and-box">below</a>).</li>
-                    <li><strong>Linux box:</strong> also a Vault itself. Its page has <span class="ui">My Devices</span> and
-                        <span class="ui">Public on the web</span> (<a href="#mac-and-box">below</a>).</li>
+                    <li><strong>With two scans</strong> (best): open Vault Mesh, tap <span class="ui">Add a device</span> and follow
+                        <a href="/docs/mesh/my-devices/#add">Add a device</a>. It shows up as a Computer by itself.</li>
+                    <li><strong>By its web address</strong>, for a computer you can only reach at a web address: in Vault Mesh tap
+                        <span class="ui">More options</span> &rarr; <span class="ui">Add a computer by its web address</span> and type
+                        its <code>https://</code> address. Over the web it holds your public posts, photos and messages; drafts and
+                        private files need it added with two scans (<span class="ui">Add it with two scans instead</span>).</li>
+                    <li><strong>Both</strong>: add it with two scans, then type <span class="ui">Its web address</span> on its page.
+                        Your devices try the direct link first and the web address after.</li>
                 </ul>
-
-                <h2 id="add">Add a desktop Vault</h2>
-                <p>Tap <span class="ui">Add a desktop Vault</span> and give it at least one way in:</p>
-                <ul>
-                    <li><span class="ui">Over the Mesh</span>: tap <span class="ui">Pair a new desktop over the Mesh</span> for the two
-                        scans (<a href="/docs/mesh/my-devices/#add">Link a device</a>), or pick one under
-                        <span class="ui">Paired desktop</span>. A desktop you pair joins your Vaults by itself.</li>
-                    <li><span class="ui">Web address</span>: type its <code>https://</code> address.</li>
-                    <li>Both: the mesh is tried first, the web address is the fallback.</li>
-                </ul>
-                <p>Each address or desktop can be listed once. If a paired Mac serves a web address you typed for another Vault, the
-                    two merge into one.</p>
 
                 <h2 id="paths">What goes over which path</h2>
-                <p>Each row shows <span class="ui">Mesh only</span>, <strong>Web only</strong> or <strong>Mesh and web</strong>, with
-                    its address.</p>
                 <table>
-                    <thead><tr><th></th><th>Mesh only</th><th>Web only</th><th>Mesh and web</th></tr></thead>
+                    <thead><tr><th></th><th>Direct only</th><th>Web only</th><th>Both</th></tr></thead>
                     <tbody>
-                        <tr><td>Public posts, reactions, lists, profile</td><td>mesh</td><td>web</td><td>mesh first, web as fallback</td></tr>
-                        <tr><td>Photos and files in public posts</td><td>mesh</td><td>web</td><td>either</td></tr>
-                        <tr><td>Direct messages and their files</td><td>mesh</td><td>web</td><td>mesh first, web as fallback</td></tr>
-                        <tr><td>Drafts, private notes, chats, settings, accounts, private files</td><td>mesh</td><td><strong>never</strong></td><td>mesh only</td></tr>
+                        <tr><td>Public posts, reactions, lists, profile</td><td>direct</td><td>web</td><td>direct first, web after</td></tr>
+                        <tr><td>Photos and files in public posts</td><td>direct</td><td>web</td><td>either</td></tr>
+                        <tr><td>Direct messages and their files</td><td>direct</td><td>web</td><td>direct first, web after</td></tr>
+                        <tr><td>Drafts, private notes, chats, settings, accounts, private files</td><td>direct</td><td><strong>never</strong></td><td>direct only</td></tr>
                     </tbody>
                 </table>
                 <ul>
-                    <li>A web-only Vault says: "Holds your public posts, photos and messages. Drafts and private files need Mesh."</li>
                     <li>Direct messages are encrypted end to end before they leave your phone, so they can go over the web. See
                         <a href="/docs/messages/#relays">Messages</a>.</li>
-                    <li>The mesh never uses your Nostr key, only each device's mesh key
+                    <li>The direct link never uses your Nostr key, only each device's own key
                         (<a href="/docs/mesh/sync/#keys">more</a>).</li>
-                    <li>Each Vault catches up on its own. A new post is handed to the first Vault in your list that answers over the
-                        mesh.</li>
+                    <li>Each computer catches up on its own. A new post is handed to the first computer in your list that answers.</li>
                 </ul>
 
-                <h2 id="order">Several Vaults, and their order</h2>
-                <p>Drag a Vault to reorder (Android: up and down arrows). This is the order they appear in your public lists; other
-                    apps upload your media to the first media server. Moving a Vault republishes only the lists whose order
-                    changes.</p>
+                <h2 id="order">Several computers, and their order</h2>
+                <p>On iPhone and iPad, tap <strong>Edit</strong> in Vault Mesh and drag your computers. This is the order they appear
+                    in your public lists; other apps upload your media to the first media server. Moving one republishes only the lists
+                    whose order changes.</p>
                 <ul>
-                    <li>A newly switched-on Vault goes after your other Vaults and before your own entries. Existing entries never
+                    <li>A computer you newly show goes after your other computers and before your own entries. Existing entries never
                         move.</li>
-                    <li>Several Vaults can be public on the web at once; nothing turns itself off.</li>
-                    <li>Other apps may use only the first few: about 4 relays and 3 DM inboxes. Put the ones you want first.</li>
+                    <li>Other apps may use only the first few: about 4 relays and 3 message inboxes. Put the ones you want first.</li>
                 </ul>
 
-                <h2 id="listed">Listed publicly</h2>
-                <p>Open a Vault to see its name, kind, <span class="ui">How it's reached</span>, <span class="ui">Last copy</span>
-                    and <span class="ui">Listed publicly</span>. These switches put its web address in your public lists:</p>
+                <h2 id="doing">What it's doing</h2>
+                <p>A computer's page shows <span class="ui">What it's doing</span>: finding people, ranking and how far it has got.
+                    <span class="ui">Copy now</span> asks it to copy at once (<a href="/docs/mesh/sync/#copy-now">more</a>).</p>
+
+                <h2 id="listed">Show it in your public lists</h2>
+                <p>A computer with a web address can be listed so anyone can reach it. On its page, under
+                    <span class="ui">Show it in your public lists</span>:</p>
                 <ul>
                     <li><span class="ui">Your relays</span>: others read your posts here.</li>
-                    <li><span class="ui">DM inbox</span>: others send you messages here.</li>
-                    <li><span class="ui">Media servers</span>: others load and upload your media here.</li>
-                    <li><span class="ui">Media over the Mesh</span> <span class="ui">Beta</span>: <a href="#mesh-media">below</a>.</li>
+                    <li><span class="ui">Message inbox</span>: others send you messages here.</li>
+                    <li><span class="ui">Photo storage</span>: others load your photos here.</li>
                 </ul>
                 <p>The switches show what you've published, so every device matches. Each tap fetches your newest list, changes only
-                    this Vault's entry and publishes it. If your lists can't load, nothing is published and the switch flips back.</p>
+                    this computer's entry and publishes it. If your lists can't load, nothing is published and the switch flips
+                    back.</p>
                 <ul>
-                    <li><strong>A bare IP address can't be listed</strong> (it would expose your home address). Use a domain name. The
-                        Vault still syncs over the IP.</li>
+                    <li><strong>A bare IP address can't be listed</strong> (it would expose your home address). Use a domain name. It
+                        still copies over the IP.</li>
                     <li>A switch that would empty a list is refused. Add another relay or media server first.</li>
-                    <li>Turn the list switches off before changing a Vault's web address.</li>
-                    <li>In <span class="path">Settings &rarr; Relays</span> and <span class="path">Media Servers</span>, Vault entries
-                        show under <span class="ui">From your desktop Vaults</span>; Media Servers also lists each web Vault under
-                        <span class="ui">Added for You</span>, and uploads go to each. They're read only there: tap one to edit it on its
-                        Vault's page. Saving those pages leaves them as they are.</li>
+                    <li>Turn the list switches off before changing its web address.</li>
+                    <li>In <span class="path">Settings &rarr; Relays</span> and <span class="path">Media Servers</span>, your computers'
+                        entries are read only: open the computer's page to change them.</li>
                 </ul>
 
-                <h2 id="mesh-media">Media over the Mesh (Beta)</h2>
-                <p><span class="ui">Media over the Mesh</span> lists the Vault's mesh address in your media servers, after the web
-                    ones, so mesh-aware apps load your media from it and Auto-Mirror copies there. It is <strong>off by
-                    default</strong>. <span class="ui">What is this? (NIP-F1)</span> opens <a href="/docs/developers/#nips">NIP-F1</a>,
-                    the draft it follows.</p>
-                <ul>
-                    <li>Your media server list must keep at least one web server.</li>
-                    <li>A Mac that already listed its mesh address before this update shows the switch on. Turn it off to unlist
-                        it.</li>
-                    <li>Listing a Vault as a mesh <em>relay</em> isn't offered yet.</li>
-                </ul>
+                <h2 id="mesh-media">Photos straight from the computer</h2>
+                <p>A Mac can also be listed in your photo storage by its mesh address, so apps that reach it directly load your photos
+                    from it (this was <strong>Media over the Mesh</strong>, following the draft
+                    <a href="/docs/developers/#nips">NIP-F1</a>). On the Mac, switch on <span class="ui">Let people load your public
+                    photos from this computer</span> under This computer. See <a href="/docs/mesh/photo-server/">Photo server</a>.</p>
 
-                <h2 id="delete">Delete a Vault</h2>
-                <p>Tap <span class="ui">Delete this Vault</span>. It asks "Also take &lt;name&gt; out of your public lists?"</p>
+                <h2 id="remove">Remove a computer</h2>
+                <p>On its page tap <span class="ui">Remove this device</span>. If it is listed, it asks once whether to also take it
+                    out of your public lists:</p>
                 <ul>
-                    <li><span class="ui">Yes, take it out</span> (default): removes its addresses, in every spelling, from your relays,
-                        DM inbox and media servers. Nothing else.</li>
+                    <li><span class="ui">Yes, take it out</span>: removes its addresses from your relays, message inbox and photo
+                        storage. Nothing else.</li>
                     <li><span class="ui">No, leave my lists as they are</span>: they stay as ordinary entries.</li>
                 </ul>
-                <p>This phone stops syncing with it. A paired desktop stays in Your Devices until you
-                    <a href="/docs/mesh/remove-a-device/">remove it there</a>. You can unlist a Vault while it is off.</p>
-
-                <h2 id="copy">Your Vault list on your other devices</h2>
-                <p>Your Vault list (names, kinds, addresses, order) copies to your other devices over the mesh with your settings. It
-                    is never posted publicly. Edits from different devices merge per Vault, and deleted ones stay deleted. Up to 32
-                    Vaults are copied, the first 32 in your order.</p>
-                <p><strong>A copied Vault grants nothing.</strong> A device that isn't paired with that desktop doesn't sync with it
-                    until you tap <span class="ui">Pair over the Mesh</span> on the Vault's page. Copying never adds a paired
-                    device.</p>
+                <p>This device stops copying with it. Anything already on it stays there. See
+                    <a href="/docs/mesh/remove-a-device/">Remove a device</a>.</p>
 
                 <h2 id="rankings">Rankings for the far rings</h2>
                 <p>A desktop Vault ranks people three to five hops out and sends the scores to your paired phones over the mesh. This
@@ -266,7 +242,7 @@
                     <a href="/docs/web-of-trust/#far-rings">WoT globe</a>.</p>
                 <ul>
                     <li>A newly paired phone gets the scores straight away, without a first copy of your vault. Pull in My Web asks
-                        every paired desktop, mesh ones first.</li>
+                        every computer, direct ones first.</li>
                     <li>A Mac ranks while Nostr Vault is open.</li>
                     <li>A Linux box ranks for its setup account and each account signed in on it, and sends scores only to devices
                         paired with it. Remove a device on the box and it gets no more. The box can't nudge your phone, so the phone picks up new scores at its hourly
@@ -277,28 +253,18 @@
                 <ul>
                     <li><strong>Mac:</strong> <span class="path">Settings &rarr; Your Vault &rarr; Public on the web</span>. With your own
                         domain and a tunnel, <span class="ui">Make this vault public on the web</span> adds this Mac to your relay list
-                        and DM inbox, after your other Vaults. The Mac's <span class="ui">Media over the Mesh</span> switch (Beta, off by
-                        default) is under <span class="path">Settings &rarr; Your Vault &rarr; Mesh</span> &rarr;
-                        <span class="ui">Share With Others</span>. Mesh must be on with a device added first.</li>
+                        and message inbox, after your other computers. To let people load your photos from the Mac over the mesh, use
+                        <span class="ui">Let people load your public photos from this computer</span> under This computer in Vault Mesh
+                        (<a href="/docs/mesh/photo-server/">Photo server</a>).</li>
                     <li><strong>Linux box:</strong> its page has <span class="ui">Public on the web</span> with the same switch and
-                        rules, and <span class="ui">My Devices</span> to pair and remove devices
-                        (<a href="/docs/mesh/linux-box/">A Linux box in My Devices</a>).</li>
-                    <li>A Mac or box leaves itself out of the copied Vault list.</li>
-                </ul>
-
-                <h2 id="upgrade">After the update</h2>
-                <p>Your old setup becomes Vaults by itself, and nothing is republished:</p>
-                <ul>
-                    <li>A desktop vault you had by mesh address becomes a <span class="ui">Mesh only</span> Vault.</li>
-                    <li>One by web address becomes a web Vault, merged with a paired Mac that serves that address.</li>
-                    <li>Every other Mac paired as <strong>Desktop vault &middot; full history</strong> becomes a mesh Vault, after the
-                        first one.</li>
-                    <li>The switches match what your lists already say. Macs that were each public stay public.</li>
+                        rules, and Vault Mesh to add and remove devices
+                        (<a href="/docs/mesh/linux-box/">A Linux box in Vault Mesh</a>).</li>
                 </ul>
             </article>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
-                <a class="prev" href="/docs/mesh/sync/"><span>Previous</span>Your Devices and sync</a>
-                <a class="next" href="/docs/mesh/home-vault/"><span>Next</span>Mobile and desktop vaults</a>
+                <a class="prev" href="/docs/mesh/sync/"><span>Previous</span>Copying between devices</a>
+                <a class="next" href="/docs/mesh/home-vault/"><span>Next</span>Spare phone (mobile vault)</a>
             </div>
         </main>
     </div>

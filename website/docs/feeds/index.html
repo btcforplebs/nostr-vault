@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -153,6 +154,9 @@
                     slide up.</p>
                 <ul>
                     <li><strong>Following</strong>: people you follow. Always on.</li>
+                    <li><strong>By person</strong> (since 3.3.4): Following grouped by who posted, so you can catch up one person
+                        at a time. <span class="tag tag-test">3.5</span> People you've read stay in the list, shown as read (no
+                        count, name not bold), so you can go back to them; before 3.5 they left the list on Android and the web.</li>
                     <li><strong>Catch Up</strong>: the newest post from each person you follow, one each, from the last two weeks.</li>
                     <li><strong>Discover</strong>: people your follows follow, minus people you already follow and anyone outside
                         your web.</li>
@@ -164,7 +168,9 @@
                     <li><strong>Popular</strong>: most replies, reposts, likes and zaps. On iPhone, iPad, Mac and the web, only
                         your web.</li>
                     <li><strong>Media</strong>: photos and videos.</li>
-                    <li><strong>diVines</strong>: short looping videos.</li>
+                    <li><strong>diVines</strong>: short looping videos, with <strong>Classic vines</strong> from the old Vine
+                        archive (since 3.3.4).</li>
+                    <li><strong>Relays</strong> (since 3.3.4): posts from relays you pick.</li>
                     <li><strong>Articles</strong>: long-form posts. An edited article shows once.</li>
                     <li><strong>Recipes</strong>: recipes posted for zap.cooking.</li>
                     <li><strong>Marketplace</strong>: things for sale.</li>
@@ -249,6 +255,11 @@
                         off and Threaded turns them on; you can still flip <strong>Replies</strong>. Each feed remembers its own,
                         and a new install opens timeline feeds threaded. Compact View is gone: those feeds open as Expanded.</li>
                 </ul>
+
+                <h3 id="threaded">Threaded View</h3>
+                <p>Threaded View shows a reply under the post it answers, with longer threads folded into one line. Tap the
+                    line to open the thread. <span class="tag tag-test">3.5</span> The thread opens at once. A link in a folded line opens without opening the thread: tap the link
+                    chip for the first link (hold it, or on the web hover, to see the rest), or tap an @name for that profile.</p>
                 </section>
 
                 <section id="new-posts">
@@ -368,7 +379,7 @@
                 </ul>
                 </section>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.3 (iPhone, iPad, Mac 97; Android 147) and the web app, December 2026.</p>
+            <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/wallet/"><span>Previous</span>Wallet</a>
                 <a class="next" href="/docs/podcasts/"><span>Next</span>Podcasts and music</a>

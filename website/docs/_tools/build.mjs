@@ -43,6 +43,7 @@ const SECTIONS = [
 
 const BANNERS = {
     '3.0': '<strong>3.0 coming soon.</strong> This page is about Nostr Vault 3.0, which is in testing. The apps you can download today are 2.7.2.',
+    '3.5': '<strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.',
 };
 
 const LABEL_SOURCES = {

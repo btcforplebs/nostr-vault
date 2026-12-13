@@ -95,14 +95,15 @@
                 <p class="docs-nav-title">Mesh and your devices</p>
                 <ul>
                     <li><a href="/docs/mesh/">The mesh</a></li>
-                    <li><a href="/docs/mesh/my-devices/">My Devices</a></li>
-                    <li><a href="/docs/mesh/sync/">Your Devices and sync</a></li>
-                    <li><a href="/docs/mesh/desktop-vaults/">Desktop Vaults</a></li>
-                    <li><a href="/docs/mesh/home-vault/">Mobile and desktop vaults</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
-                    <li><a href="/docs/mesh/photo-server/">Photo server</a></li>
-                    <li><a href="/docs/mesh/remove-a-device/">Remove a device</a></li>
-                    <li><a href="/docs/mesh/advanced/">Advanced mesh settings</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
             </div>
@@ -149,11 +150,10 @@
             <article class="docs-article">
                 <section id="version">
                 <h2 id="which-version-is-current">Which version is current?</h2>
-                <p>3.3.4: Android 3.3.4 (157) on Zapstore and
-                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.4-b157">GitHub</a>. For iPhone, iPad and
-                    Mac, 3.3.4 (105) is waiting for App Store review and is in the
-                    <a class="inline" href="/docs/beta/">TestFlight beta</a>; the App Store has 3.3.3 (97) until Apple approves it.
-                    Linux is on <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.3-linux">v3.3.3-linux</a>.</p>
+                <p>3.3.4: iPhone, iPad and Mac 3.3.4 on the App Store, and Android 3.3.4 (158) on Zapstore and
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.4-b158">GitHub</a>.
+                    Linux is on <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.3-linux">v3.3.3-linux</a>.
+                    3.5 is in testing; pages that describe it carry a <span class="tag tag-test">3.5</span> tag.</p>
                 <ul>
                     <li><strong>3.0</strong>: the mesh, which connects your own devices directly.</li>
                     <li><strong>3.1.0</strong>: new composer, your own choice of relays.</li>
@@ -209,13 +209,13 @@
 
                 <section id="relays">
                 <h2 id="which-relays-do-my-posts-go-to">Which relays do my posts go to?</h2>
-                <p>The relays you give that job in <span class="path">Settings &rarr; Relays</span>: those with the
-                    <strong>Write</strong> dot on (iPhone, iPad, Mac and Android), or <strong>My posts</strong> on (web; in the
-                    simple view, those switched on under <strong>Your relays</strong>). An existing relay list is used as is. A new
-                    account starts with a few well-known relays; you can change them. Your vault always keeps a copy.</p>
-                <p>Relay edits are kept only when you save (apps: <strong>Save</strong>, then <strong>Save and Publish</strong>;
-                    web: <strong>Save and publish</strong>), which also publishes your relay list for other apps.
-                    <a class="inline" href="/docs/relays/">More on relays</a>.</p>
+                <p>The relays under <strong>Where your posts go</strong> in <span class="path">Settings &rarr; Relays</span>. An
+                    existing relay list is used as is. A new account starts with a few well-known relays; you can change them. Your
+                    vault always keeps a copy.</p>
+                <p>Relay edits are kept only when you save (apps: <strong>Save</strong>, then <strong>Publish</strong> on
+                    <strong>Publish your relays?</strong>; web: <strong>Save and publish</strong>), which also publishes your relay
+                    list for other apps. Older apps (before Android 3.3.4 (158) and iPhone, iPad and Mac 3.5) show a grid with a
+                    Write or My posts dot per relay instead. <a class="inline" href="/docs/relays/">More on relays</a>.</p>
                 </section>
 
                 <section id="mac">
@@ -223,7 +223,7 @@
                 <p>No. Your phone runs its own vault. A Mac or <a class="inline" href="/docs/start/linux/">Linux box</a> is
                     optional: as <strong>Desktop vault &middot; full history</strong> it holds a full copy and serves your photos
                     while it's on. You can have several (<a class="inline" href="/docs/mesh/desktop-vaults/">Desktop Vaults</a>).
-                    A spare phone in <strong>Mobile vault mode</strong> can do the same job.</p>
+                    A spare phone can do the same job: on its own page in Vault Mesh (This phone), turn on <strong>Use as a spare phone at home</strong>.</p>
                 </section>
 
                 <section id="server">
@@ -249,8 +249,8 @@
                 <section id="lost-phone">
                 <h2 id="what-if-i-lose-my-phone">What if I lose my phone?</h2>
                 <ol>
-                    <li>On each of your other devices, open the lost phone under My Devices and tap
-                        <strong>Remove from My Devices</strong>. The mesh restarts and the phone is cut off at once. (Its mesh
+                    <li>On each of your other devices, open the lost phone's page in <strong>Vault Mesh</strong> (before 3.5:
+                        My Devices) and tap <strong>Remove this device</strong>. The mesh restarts and the phone is cut off at once. (Its mesh
                         address is its own key, not your Nostr key.)</li>
                 </ol>
                 <p>Your Nostr account is your key. Save a copy before you need it:
