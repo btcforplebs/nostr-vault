@@ -7,9 +7,9 @@ import androidx.compose.runtime.*
 import com.nostrvault.service.SharedWalletLink
 
 /**
- * A wallet link shared into Nostr Vault (Minibits' share icon → Nostr Vault,
+ * A wallet link shared into Nostr Vault (Zeus' share icon → Nostr Vault,
  * RESEARCH/NV_MINIBITS_NWC_FIT_2026_12_11.md §4.2). With no wallet linked it
- * is tested at once, like Paste link from Minibits. With one linked, it asks
+ * is tested at once, like Paste link from Zeus. With one linked, it asks
  * first: the shared link would replace it. Nothing is kept unless the wallet
  * answers the test.
  */

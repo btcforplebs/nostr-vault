@@ -35,14 +35,17 @@ class MinibitsNwcTest {
     }
 
     @Test fun `timeouts name Minibits and what to do`() {
+        val app = WalletApp.of(minibits, null)
+        assertEquals(WalletApp.MINIBITS, app)
         assertEquals(
             "Minibits didn't answer, so the link wasn't saved. Open Minibits and try again.",
-            MinibitsNwc.connectTimeoutText(minibits),
+            WalletAppText.connectTimeout(app),
         )
-        assertEquals("Minibits didn't answer. Open Minibits, then pull to refresh.", MinibitsNwc.readTimeoutText(minibits))
-        assertEquals("Minibits never got this zap. Open Minibits and zap again.", MinibitsNwc.zapNeverArrivedText(minibits))
-        assertFalse(MinibitsNwc.connectTimeoutText(alby).contains("Minibits"))
-        assertFalse(MinibitsNwc.zapNeverArrivedText(alby).contains("Minibits"))
+        assertEquals("Minibits didn't answer. Open Minibits, then pull to refresh.", WalletAppText.readTimeout(app))
+        assertEquals("Minibits never got this zap. Open Minibits and zap again.", WalletAppText.zapNeverArrived(app))
+        val other = WalletApp.of(alby, null)
+        assertFalse(WalletAppText.connectTimeout(other).contains("Minibits"))
+        assertFalse(WalletAppText.zapNeverArrived(other).contains("Minibits"))
     }
 
     @Test fun `only wallet links are taken from a share`() {

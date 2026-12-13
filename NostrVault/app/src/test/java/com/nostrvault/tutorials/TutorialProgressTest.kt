@@ -161,9 +161,9 @@ class TutorialProgressTest {
         listOf(TutorialID.FEEDS, TutorialID.POCKET_RELAY).forEach {
             assertEquals(it.name, 3, it.steps.size)
         }
-        // Minibits' setup, card by card, ending on Paste link from Minibits (no test zap).
+        // Zeus' setup, card by card, ending on Paste link from Zeus (no test zap).
         assertEquals(
-            List(4) { TutorialContent.WALLET_EMPTY } + TutorialContent.WALLET_CONNECT_BUTTON,
+            List(5) { TutorialContent.WALLET_EMPTY } + TutorialContent.WALLET_CONNECT_BUTTON,
             TutorialID.WALLET_CONNECT.steps.map { it.anchor },
         )
         assertEquals(2, TutorialID.VAULT.steps.size) // the pill and the Vault button
