@@ -46,7 +46,7 @@ private struct PendingQuotedEventView: View {
             QuotedNoteView(note: note)
                 .environmentObject(nostrService)
         } else if feedService.unavailableNoteIds.contains(identifier) {
-            Text("Quoted note unavailable")
+            Text(QuoteReference.unavailableText(for: identifier))
                 .font(.appSystem(size: 12, weight: .regular))
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

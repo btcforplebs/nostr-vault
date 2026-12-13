@@ -173,7 +173,7 @@ extension FeedNoteRow {
                         QuotedNoteView(note: quotedNote, opensThread: true)
                             .transition(Self.arrivalTransition)
                     } else if quoteFetchFailed.contains(quoteId) {
-                        Text("Quoted note unavailable")
+                        Text(QuoteReference.unavailableText(for: quoteId))
                             .font(.appSystem(size: 12, weight: .regular))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
