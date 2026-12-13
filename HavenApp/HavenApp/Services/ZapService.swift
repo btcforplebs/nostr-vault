@@ -185,17 +185,21 @@ class ZapService: ObservableObject {
                 // Only "sent, no reply" means the wallet may never have seen it.
                 let walletReplied: Bool
                 if case NWCService.NWCError.sentNoReply? = error as? NWCService.NWCError { walletReplied = false } else { walletReplied = true }
-                let uri = ConfigService.shared.config.nwcURI
+                let app = WalletAppTag.app()
                 Task { @MainActor [weak self] in
                     let found = await watch.value
                     self?.settlePending(found: found, key: pendingKey, notifId: notifId, noteId: noteId, amountSats: amountSats,
-                                        end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, uri: uri))
+                                        end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, app: app))
                 }
                 throw ZapError.pending
             case .failed(let error):
                 pending.end(pendingKey)
                 RelayProcessManager.shared.addLog("Zap: NWC Payment failed: \(error.localizedDescription)", level: "ERROR")
-                throw ZapError.paymentFailed(error.localizedDescription)
+                // An expired or deleted Zeus connection says so (Z1), not just "restricted".
+                var code: String?
+                if case NWCService.NWCError.walletError(let c, _)? = error as? NWCService.NWCError { code = c }
+                throw ZapError.paymentFailed(WalletAppRules.expiredConnection(code: code, app: WalletAppTag.app())
+                                             ?? error.localizedDescription)
             }
         } catch {
             if (error as? ZapError)?.isQuiet != true {
@@ -253,15 +257,15 @@ class ZapService: ObservableObject {
     /// A zap that was still on its way: the receipt makes it Zapped, bolt lit; no receipt in
     /// `ZapWait.receipt` leaves it "not confirmed", and a second zap keeps asking first until
     /// `ZapPendingGuard.window` passes.
-    /// A Minibits zap with no reply and no receipt was never received (its request is lost
+    /// A Zeus or Minibits zap with no reply and no receipt was never received (its request is lost
     /// once the wake push misses): say so, and let the next zap go without asking.
     private func settlePending(found: Bool, key: String, notifId: UUID, noteId: String, amountSats: Int,
                                end: WalletAppRules.UnansweredZapEnd) {
         guard found else {
-            if end == .neverReceived {
-                RelayProcessManager.shared.addLog("Zap: no reply and no receipt in \(Int(ZapWait.receipt))s; Minibits never got it", level: "WARN")
+            if case .neverReceived(let app) = end {
+                RelayProcessManager.shared.addLog("Zap: no reply and no receipt in \(Int(ZapWait.receipt))s; \(app.rawValue) never got it", level: "WARN")
                 pending.end(key)
-                ZapNotificationManager.shared.markNeverReceived(id: notifId)
+                ZapNotificationManager.shared.markNeverReceived(id: notifId, app: app)
                 return
             }
             RelayProcessManager.shared.addLog("Zap: no receipt in \(Int(ZapWait.receipt))s; not confirmed", level: "WARN")

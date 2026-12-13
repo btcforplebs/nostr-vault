@@ -129,7 +129,7 @@ extension NWCService {
                                     _ = cancellable
                                     if let nwcErr = responseObj.error {
                                         RelayProcessManager.shared.addLog("NWC: Balance error from relay: \(nwcErr.message)", level: "ERROR")
-                                        continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message]))
+                                        continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message, "code": nwcErr.code]))
                                     } else if let balanceVal = responseObj.result?["balance"]?.value {
                                         RelayProcessManager.shared.addLog("NWC: Extracted balance value: \(balanceVal)", level: "INFO")
                                         if let balance = balanceVal as? Int {

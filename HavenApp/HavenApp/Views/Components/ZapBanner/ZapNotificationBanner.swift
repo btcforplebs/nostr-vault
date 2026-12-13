@@ -17,8 +17,8 @@ struct ZapNotification: Identifiable {
         case success
         /// No answer and no receipt in time. Not "failed": it may still have paid.
         case unconfirmed
-        /// Minibits never replied and no receipt came: its request was lost, nothing will pay it.
-        case neverReceived
+        /// Zeus or Minibits never replied and no receipt came: its request was lost, nothing will pay it.
+        case neverReceived(WalletApp)
         case failed(String)
     }
 }
@@ -63,10 +63,10 @@ class ZapNotificationManager: ObservableObject {
         withAnimation(Motion.fade) { notifications[idx].status = .pending }
     }
 
-    /// Replaces the pending pill with "Minibits never got this zap" (WalletAppRules).
-    func markNeverReceived(id: UUID) {
+    /// Replaces the pending pill with "Zeus never got this zap" (WalletAppRules).
+    func markNeverReceived(id: UUID, app: WalletApp) {
         guard let idx = notifications.firstIndex(where: { $0.id == id }) else { return }
-        withAnimation(Motion.fade) { notifications[idx].status = .neverReceived }
+        withAnimation(Motion.fade) { notifications[idx].status = .neverReceived(app) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
             withAnimation(Motion.bannerOut) {
                 self?.notifications.removeAll { $0.id == id }
@@ -125,7 +125,7 @@ struct ZapNotificationBanner: View {
 extension ZapNotification {
     var pillLevel: PillLevel {
         if case .failed = status { return .error }
-        if status == .neverReceived { return .error }
+        if case .neverReceived = status { return .error }
         return .result
     }
 }
@@ -156,9 +156,7 @@ struct ZapPill: View {
         // With the button, its 44 pt sets the height (as UnlikePill).
         .pillCapsule(tone, vertical: payURL == nil ? nil : 0)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(notification.status == .neverReceived
-                            ? "\(WalletAppRules.neverReceivedMessage) \(notification.amountSats) sats"
-                            : "\(pillLabel), \(notification.amountSats) sats")
+        .accessibilityLabel(accessibilityText)
         .modifier(PayInWalletAction(url: payURL, open: openURL))
     }
 
@@ -198,13 +196,20 @@ struct ZapPill: View {
         }
     }
 
+    private var accessibilityText: String {
+        if case .neverReceived(let app) = notification.status {
+            return "\(WalletAppRules.neverReceivedMessage(app)) \(notification.amountSats) sats"
+        }
+        return "\(pillLabel), \(notification.amountSats) sats"
+    }
+
     private var pillLabel: String {
         switch notification.status {
         case .sending: return "Zapping \(notification.recipientName)"
         case .pending: return "Sent, waiting for your wallet"
         case .success: return "Zapped \(notification.recipientName)"
         case .unconfirmed: return "Zap not confirmed yet"
-        case .neverReceived: return "Minibits never got this zap"
+        case .neverReceived(let app): return WalletAppRules.neverReceivedTitle(app)
         case .failed:  return "Zap failed"
         }
     }

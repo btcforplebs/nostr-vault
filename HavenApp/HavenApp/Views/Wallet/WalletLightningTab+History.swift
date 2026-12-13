@@ -199,9 +199,14 @@ extension WalletLightningTab {
                 canLoadMoreHistory = page.count >= Self.historyPageSize
                 historyUnsupported = false
             } catch let err as NWCService.WalletError where err.isUnsupported {
-                historyUnsupported = true
+                // Zeus says RESTRICTED once its connection expires (Z1): say that, not "no history".
+                if let expired = WalletAppRules.expiredConnection(code: err.code, app: WalletAppTag.app()) {
+                    historyError = expired
+                } else {
+                    historyUnsupported = true
+                }
             } catch NWCService.NWCError.timedOut {
-                historyError = WalletAppRules.readTimedOut(configService.config.nwcURI)
+                historyError = WalletAppRules.readTimedOut(WalletAppTag.app())
             } catch {
                 historyError = "Couldn't load history: \(error.localizedDescription)"
             }
