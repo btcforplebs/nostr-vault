@@ -351,4 +351,12 @@ extension QuoteReferenceTests {
         XCTAssertFalse(QuoteReference.isEventId(String(repeating: "g", count: 64)))
         XCTAssertFalse(QuoteReference.isEventId("note1" + String(repeating: "q", count: 59)))
     }
+
+    /// A highlight's missing source article says "Article", not "note".
+    func testUnavailableTextNamesAnArticle() {
+        let pk = String(repeating: "ab", count: 32)
+        XCTAssertEqual(QuoteReference.unavailableText(for: QuoteReference.coordinate(kind: 30023, pubkey: pk, dTag: "slug")), "Article unavailable")
+        XCTAssertEqual(QuoteReference.unavailableText(for: QuoteReference.coordinate(kind: 30311, pubkey: pk, dTag: "live")), "Quoted note unavailable")
+        XCTAssertEqual(QuoteReference.unavailableText(for: pk), "Quoted note unavailable")
+    }
 }
