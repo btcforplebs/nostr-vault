@@ -220,6 +220,8 @@ data class HavenConfig(
 
     // NWC (Nostr Wallet Connect)
     val nwcURI: String? = null,
+    /** Which app [nwcURI] came from ("zeus" from Paste link from Zeus), for the copy; null = unknown. */
+    val nwcWalletApp: String? = null,
     val defaultZapAmount: Int = 21, // sats
 
 

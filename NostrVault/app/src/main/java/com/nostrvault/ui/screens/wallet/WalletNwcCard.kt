@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.nostrvault.data.model.NwcBackup
+import com.nostrvault.service.WalletAppText
 import com.nostrvault.tutorials.TutorialCenter
 import com.nostrvault.tutorials.TutorialContent
 import com.nostrvault.tutorials.TutorialID
@@ -29,9 +30,9 @@ import com.nostrvault.ui.theme.*
 
 /**
  * Your own wallet over Nostr Wallet Connect (wallet plan §2b block 2). With
- * no link: Minibits first (Recommended, Get Minibits, Connect Minibits), one
- * field with Paste, Scan QR and Connect, which tests the link before keeping
- * it, then "Other wallet" for any other NWC wallet. With a link: where it talks, the balance, and one tap to
+ * no link: Zeus first (Recommended, Get Zeus, Connect Zeus, Keep Zeus
+ * listening), one field with Paste, Scan QR and Connect, which tests the link
+ * before keeping it, then "Other wallets" for any other NWC wallet. With a link: where it talks, the balance, and one tap to
  * send, receive and the history ([WalletNwcScreen]). Apple twin:
  * `WalletNWCCard.swift`.
  */
@@ -43,13 +44,15 @@ internal fun WalletNwcCard(viewModel: WalletViewModel, onOpenNwc: () -> Unit) {
             WalletSectionLabel("Your own wallet (NWC)", SettingsHelp.WALLET_NWC)
             LinkedWallet(viewModel, onOpenNwc)
         } else {
-            // NWC is the only way to add a wallet: Minibits first, then any other.
+            // NWC is the only way to add a wallet: Zeus first, then any other.
             WalletSectionLabel("Add a wallet", SettingsHelp.WALLET_NWC)
-            WalletMinibitsSection()
+            WalletZeusSection()
             Spacer(Modifier.height(16.dp))
-            Text("Connect Minibits", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Connect Zeus", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            MinibitsConnectSteps()
+            ZeusConnectSteps()
+            Spacer(Modifier.height(12.dp))
+            ZeusPersistentModeCard()
             Spacer(Modifier.height(12.dp))
             ConnectWallet(viewModel)
             Spacer(Modifier.height(16.dp))
@@ -116,24 +119,23 @@ private fun ConnectWallet(viewModel: WalletViewModel) {
         TutorialCenter.startIfEligible(TutorialID.WALLET_CONNECT, viewModel.activeHexPubkey)
     }
 
-    val isMinibitsLink by viewModel.connectingMinibits.collectAsState()
+    val connectingApp by viewModel.connectingApp.collectAsState()
     Button(
         onClick = {
-            // One tap: paste what Minibits' copy icon put on the clipboard and test it.
+            // One tap: paste what Zeus' copy icon put on the clipboard and test it.
             val clip = clipboard.getText()?.text?.trim()
             viewModel.pasteAndConnect(clip) { link = "" }
         },
         enabled = !connecting,
         colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = OnAccent),
         modifier = Modifier.fillMaxWidth().tutorialAnchor(TutorialContent.WALLET_CONNECT_BUTTON),
-    ) { Text("Paste link from Minibits") }
+    ) { Text("Paste link from Zeus") }
     if (connecting) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
             Spacer(Modifier.width(8.dp))
             Text(
-                if (isMinibitsLink) "Waking up Minibits… This can take up to 45 seconds."
-                else "Asking your wallet… This can take up to 45 seconds.",
+                WalletAppText.checking(connectingApp),
                 color = SecondaryText,
                 fontSize = 13.sp,
             )

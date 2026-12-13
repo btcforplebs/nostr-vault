@@ -29,6 +29,8 @@ import com.nostrvault.service.NWCException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NWCTimeoutException
 import com.nostrvault.service.MinibitsNwc
+import com.nostrvault.service.WalletApp
+import com.nostrvault.service.WalletAppText
 import com.nostrvault.service.NwcBalanceCache
 import kotlinx.coroutines.Job
 import com.nostrvault.service.NostrService
@@ -77,9 +79,9 @@ class WalletViewModel @Inject constructor(
     private val _connecting = MutableStateFlow(false)
     val connecting = _connecting.asStateFlow()
 
-    /** True while the link being tested talks through Minibits' relay ("Waking up Minibits…"). */
-    private val _connectingMinibits = MutableStateFlow(false)
-    val connectingMinibits = _connectingMinibits.asStateFlow()
+    /** The app whose link is being tested ("Checking Zeus…", "Waking up Minibits…"). */
+    private val _connectingApp = MutableStateFlow(WalletApp.OTHER)
+    val connectingApp = _connectingApp.asStateFlow()
 
     private val _connectError = MutableStateFlow<String?>(null)
     val connectError = _connectError.asStateFlow()
@@ -93,7 +95,7 @@ class WalletViewModel @Inject constructor(
     private val _balanceAt = MutableStateFlow(NwcBalanceCache.forLink(configStore.config.value.nwcURI)?.atMillis)
     val balanceAt = _balanceAt.asStateFlow()
 
-    /** Why the last balance read failed ("Open Minibits, then pull to refresh"); null once one lands. */
+    /** Why the last balance read failed ("Open Zeus, then pull to refresh"); null once one lands. */
     private val _balanceError = MutableStateFlow<String?>(null)
     val balanceError = _balanceError.asStateFlow()
 
@@ -203,7 +205,8 @@ class WalletViewModel @Inject constructor(
     /** Puts the wallet saved on this account into use. It was tested when it was saved. */
     fun useSavedWallet() {
         val saved = _backupStatus.value as? NwcBackup.Status.Saved ?: return
-        keepNwcLink(saved.uri)
+        // The backup has no app tag: Minibits is still told by its relay, anything else is "your wallet".
+        keepNwcLink(saved.uri, WalletApp.of(saved.uri, null))
     }
 
     /**
@@ -247,9 +250,11 @@ class WalletViewModel @Inject constructor(
      * link), so a typo or a dead relay never gets saved (the old field saved every
      * keystroke). The test waits [MinibitsNwc.CONNECT_TEST_MS] for a phone
      * wallet's push wake; a link that still doesn't answer is not kept (Logen
-     * 2026-12-11). [onConnected] clears the field.
+     * 2026-12-11). [fromApp] is the app whose paste button was used (Zeus),
+     * saved with the link for the copy; otherwise Minibits is still told by
+     * its relay. [onConnected] clears the field.
      */
-    fun connectNwc(input: String, onConnected: () -> Unit = {}) {
+    fun connectNwc(input: String, onConnected: () -> Unit = {}, fromApp: WalletApp? = null) {
         val uri = input.trim()
         if (_connecting.value) return
         _connectError.value = null
@@ -261,25 +266,31 @@ class WalletViewModel @Inject constructor(
         // screen, so progress and errors go to the lane instead.
         val replacing = walletStatus.current().hasNWC
         if (replacing) _message.value = "Testing the shared wallet link… This can take up to 45 seconds."
-        _connectingMinibits.value = MinibitsNwc.isMinibits(uri)
+        val app = fromApp ?: WalletApp.of(uri, null)
+        _connectingApp.value = app
         viewModelScope.launch {
             _connecting.value = true
             try {
                 val msat = nwcService.getBalance(uri, MinibitsNwc.CONNECT_TEST_MS)
-                keepNwcLink(uri, testedSats = msat / 1000)
+                keepNwcLink(uri, app, testedSats = msat / 1000)
                 _message.value = "Connected · Spendable ${"%,d".format(msat / 1000)} sats"
                 onConnected()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NWCWalletException) {
+                if (WalletAppText.isExpired(app, e)) {
+                    // Z1: a Zeus link that can't read the balance has expired or was deleted.
+                    _connectError.value = WalletAppText.ZEUS_EXPIRED
+                    return@launch
+                }
                 // The wallet answered, so the link works; it just won't share
                 // the balance (a pay-only link from a budget app). Keep it.
-                keepNwcLink(uri)
+                keepNwcLink(uri, app)
                 _lightningBalance.value = null
                 _message.value = "Connected"
                 onConnected()
             } catch (e: NWCTimeoutException) {
-                _connectError.value = MinibitsNwc.connectTimeoutText(uri)
+                _connectError.value = WalletAppText.connectTimeout(app)
             } catch (e: Exception) {
                 _connectError.value = "Your wallet didn't answer, so the link wasn't saved. " +
                     "Check it's switched on and try again. (${e.message ?: "no reply"})"
@@ -293,13 +304,13 @@ class WalletViewModel @Inject constructor(
     /** The field changed: an old "didn't answer" no longer describes it. */
     fun clearConnectError() { _connectError.value = null }
 
-    /** "Paste link from Minibits": paste what was copied and test it at once. */
+    /** "Paste link from Zeus": paste what was copied and test it at once; the link is kept as Zeus'. */
     fun pasteAndConnect(clip: String?, onConnected: () -> Unit = {}) {
         if (!MinibitsNwc.isNwcLink(clip)) {
-            _connectError.value = MinibitsNwc.NOTHING_TO_PASTE
+            _connectError.value = WalletAppText.NOTHING_TO_PASTE
             return
         }
-        connectNwc(clip!!, onConnected)
+        connectNwc(clip!!, onConnected, fromApp = WalletApp.ZEUS)
     }
 
     /**
@@ -307,9 +318,9 @@ class WalletViewModel @Inject constructor(
      * is the balance the connect test just read, so it isn't asked twice
      * (a sleeping wallet would be woken again).
      */
-    private fun keepNwcLink(uri: String, testedSats: Long? = null) {
+    private fun keepNwcLink(uri: String, app: WalletApp, testedSats: Long? = null) {
         val first = !walletStatus.current().hasWallet
-        configStore.update { c -> c.copy(nwcURI = uri).let { if (first) it.withWalletConnected() else it } }
+        configStore.update { c -> c.copy(nwcURI = uri, nwcWalletApp = app.tag).let { if (first) it.withWalletConnected() else it } }
         walletStatus.refresh()
         _balanceError.value = null
         if (testedSats != null) {
@@ -323,13 +334,16 @@ class WalletViewModel @Inject constructor(
         }
     }
 
+    /** The app the linked wallet's link came from. */
+    private fun linkedApp(): WalletApp = config.value.let { WalletApp.of(it.nwcURI, it.nwcWalletApp) }
+
     /** Where the linked wallet talks: its relay's host, for the card's title line. */
     fun nwcRelayHost(): String? = config.value.nwcURI?.let(nwcService::parseURI)?.relayURL
         ?.let { runCatching { java.net.URI(it).host }.getOrNull() ?: it }
 
     /** Disconnect: forgets the link on this device. A copy saved on the account stays. */
     fun disconnectNwc() {
-        configStore.update { it.copy(nwcURI = null) }
+        configStore.update { it.copy(nwcURI = null, nwcWalletApp = null) }
         NwcBalanceCache.clear()
         _lightningBalance.value = null
         _balanceAt.value = null
@@ -363,11 +377,12 @@ class WalletViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NWCWalletException) {
-                // Answered, but won't share the balance (a pay-only link).
-                _balanceError.value = null
+                // Answered, but won't share the balance (a pay-only link),
+                // unless it is a Zeus link that expired or was deleted (Z1).
+                _balanceError.value = WalletAppText.ZEUS_EXPIRED.takeIf { WalletAppText.isExpired(linkedApp(), e) }
             } catch (e: NWCTimeoutException) {
                 balanceTimedOut = true
-                _balanceError.value = MinibitsNwc.readTimeoutText(uri)
+                _balanceError.value = WalletAppText.readTimeout(linkedApp())
             } catch (e: Exception) {
                 _balanceError.value = "Couldn't read the balance: ${e.message ?: "no reply"}"
             }
@@ -531,7 +546,7 @@ class WalletViewModel @Inject constructor(
             if (waited && balanceTimedOut) {
                 // The wallet just slept through the balance read; asking again
                 // now would only add another wait. Pull to refresh tries both.
-                _historyError.value = MinibitsNwc.readTimeoutText(config.value.nwcURI)
+                _historyError.value = WalletAppText.readTimeout(linkedApp())
                 _historyLoading.value = false
                 historyRefreshPending = false
                 return@launch
@@ -543,12 +558,13 @@ class WalletViewModel @Inject constructor(
                 _canLoadMoreHistory.value = page.size >= HISTORY_PAGE_SIZE
                 _historyUnsupported.value = false
             } catch (e: NWCWalletException) {
-                if (e.isUnsupported) _historyUnsupported.value = true
+                if (WalletAppText.isExpired(linkedApp(), e)) _historyError.value = WalletAppText.ZEUS_EXPIRED
+                else if (e.isUnsupported) _historyUnsupported.value = true
                 else _historyError.value = "Couldn't load history: ${e.message}"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NWCTimeoutException) {
-                _historyError.value = MinibitsNwc.readTimeoutText(config.value.nwcURI)
+                _historyError.value = WalletAppText.readTimeout(linkedApp())
             } catch (e: Exception) {
                 _historyError.value = "Couldn't load history: ${e.message}"
             } finally { _historyLoading.value = false }

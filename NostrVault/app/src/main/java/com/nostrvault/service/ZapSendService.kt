@@ -220,7 +220,10 @@ class ZapSendService @Inject constructor(
             is Payment.Unconfirmed -> {
                 Log.i(TAG, "Zap sent, wallet unconfirmed; watching for its receipt")
                 if (receipt != null) {
-                    watchLate(receipt, pendingKey, noteId, notePubkey, amountSats, payment.walletSilent, config.nwcURI)
+                    watchLate(
+                        receipt, pendingKey, noteId, notePubkey, amountSats, payment.walletSilent,
+                        WalletApp.of(config.nwcURI, config.nwcWalletApp),
+                    )
                 }
                 Result.failure(ZapError.MayStillArrive())
             }
@@ -284,7 +287,7 @@ class ZapSendService @Inject constructor(
      * The wallet never confirmed: keep looking for the receipt a while longer.
      * Seen, the bolt lights and a "Zapped" pill says so. Not seen, and the
      * wallet never answered at all: the request was lost (a phone wallet like
-     * Minibits that the push never woke), so a pill says so plainly instead of
+     * Minibits that the push never woke, or Zeus swiped away), so a pill says so plainly instead of
      * "may still arrive" for good. A wallet that answered without proof keeps
      * the old quiet ending.
      */
@@ -295,7 +298,7 @@ class ZapSendService @Inject constructor(
         notePubkey: String,
         amountSats: Int,
         walletSilent: Boolean,
-        nwcURI: String?,
+        app: WalletApp,
     ) {
         scope.launch {
             val seen = withTimeoutOrNull(ZapConfirm.RECEIPT_WATCH_MS) {
@@ -307,7 +310,7 @@ class ZapSendService @Inject constructor(
             if (!seen) {
                 if (walletSilent) {
                     Log.i(TAG, "Zap never answered and no receipt: the wallet never got it")
-                    notificationManager.zapNeverArrived(name, amountSats, MinibitsNwc.zapNeverArrivedText(nwcURI))
+                    notificationManager.zapNeverArrived(name, amountSats, WalletAppText.zapNeverArrived(app))
                 }
                 return@launch
             }
