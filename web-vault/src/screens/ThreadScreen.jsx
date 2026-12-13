@@ -16,6 +16,7 @@ import { compose, myReaction, onActionState } from "../net/actions.js"
 import { quotedById } from "../net/quotes.js"
 import { SNO_KIND } from "../readers/sno.js"
 import { landOn, onReaderScroll, tapLine } from "../components/tap-line.js"
+import { engagementTarget } from "../net/engagement-target.js"
 
 if (import.meta.env) import("../styles/thread.css")
 
@@ -253,7 +254,7 @@ export function reactionSummary(events, noteId, mine = null) {
   for (const ev of events) {
     if (!ev?.id || seen.has(ev.id) || !Array.isArray(ev.tags)) continue
     seen.add(ev.id)
-    if (!ev.tags.some(t => t[0] === "e" && t[1] === noteId)) continue // a relay may answer a tag filter loosely
+    if (engagementTarget(ev) !== noteId) continue // a relay answers any `e` tag; count it on its target only
     if (ev.kind === 6) { reposters.add(ev.pubkey); continue }
     if (ev.kind !== 7) continue
     const c = typeof ev.content === "string" ? ev.content.trim() : ""
@@ -301,7 +302,8 @@ function useThreadReactions(ctx, ids, relays) {
               for (const id of batch) if (!next.has(id)) next.set(id, [])
               for (const ev of got) {
                 if (blocked?.has?.(ev.pubkey)) continue
-                for (const t of ev.tags ?? []) if (t[0] === "e" && batch.includes(t[1])) next.get(t[1]).push(ev)
+                const target = engagementTarget(ev)
+                if (batch.includes(target)) next.get(target).push(ev)
               }
               return next
             })
