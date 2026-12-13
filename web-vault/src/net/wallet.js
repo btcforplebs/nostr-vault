@@ -27,10 +27,18 @@ export const WALLET_TEST_TIMEOUT_MS = 45_000
 /** Minibits answers only on its own relay: a link that names it is a Minibits link, and the copy can say so. */
 export const MINIBITS_RELAY_HOST = "relay.minibits.cash"
 export function isMinibits(conn) {
+  if (conn?.app === "minibits") return true
   try { return new URL(conn?.relay).hostname === MINIBITS_RELAY_HOST } catch { return false }
 }
-/** "Minibits" for a Minibits link, else "Your wallet" (the start of a sentence). */
-export const walletName = conn => isMinibits(conn) ? "Minibits" : "Your wallet"
+/** Which wallet app a link is from, so the copy can name it (Zeus fit doc §3 Detection): "zeus", "minibits" or
+ *  "other". A Zeus link can't be told from the link (any relay), so it is the paste button used, saved with the link
+ *  (`conn.app`); a Minibits link is still known by its relay, so links saved before the tag keep their wording. */
+export const WALLET_APPS = ["zeus", "minibits", "other"]
+export const walletApp = conn => conn?.app === "zeus" ? "zeus" : isMinibits(conn) ? "minibits" : "other"
+/** The wallet app's name ("Zeus", "Minibits"), or null for any other wallet. */
+export const appName = conn => ({ zeus: "Zeus", minibits: "Minibits" })[walletApp(conn)] ?? null
+/** The app's name, else "Your wallet" (the start of a sentence). */
+export const walletName = conn => appName(conn) ?? "Your wallet"
 /** A new user's default zap: 21 sats on every platform (plan W-W1, §4 Q5). */
 export const DEFAULT_ZAP_SATS = 21
 /** The default before that (the iPhone's 1,000 msat). Anyone who already has a wallet record and never set an amount
@@ -248,16 +256,21 @@ export async function loadWallet(pubkey, s = idbStore(pubkey)) {
   // No record yet: a new user, 21. A record without an amount (or a junk one): kept on the old 1 sat.
   const defaultSats = rec ? zapDefault(rec.defaultSats, OLD_DEFAULT_ZAP_SATS) : DEFAULT_ZAP_SATS
   let conn = null
-  if (rec?.sealed) try { conn = parseWalletUri(await openUri(rec.sealed)) } catch {}
+  if (rec?.sealed) try { conn = withApp(parseWalletUri(await openUri(rec.sealed)), rec.app) } catch {}
   set(conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats })
 }
 
-/** Check the link, seal it and keep it. Throws (without the link in the message) when it doesn't parse. */
-export async function connectWallet(uri) {
-  const conn = parseWalletUri(uri)
-  const rec = (await store.get().catch(() => null)) ?? {}
+/** A parsed link with its wallet app tag, when the tag is one of WALLET_APPS. */
+const withApp = (conn, app) => WALLET_APPS.includes(app) ? { ...conn, app } : conn
+
+/** Check the link, seal it and keep it, with `app`: which paste button it came from (WALLET_APPS; none for a link
+ *  restored from a backup, read by its relay as before). Throws (without the link in the message) when it doesn't
+ *  parse. */
+export async function connectWallet(uri, { app } = {}) {
+  const conn = withApp(parseWalletUri(uri), app)
+  const { app: _old, ...rec } = (await store.get().catch(() => null)) ?? {}
   // The amount shown is written with the first link, so it reads back the same (a record without one reads as 1).
-  await store.put({ defaultSats: current.defaultSats, ...rec, sealed: await sealUri(uri.trim()) })
+  await store.put({ defaultSats: current.defaultSats, ...rec, sealed: await sealUri(uri.trim()), ...(conn.app ? { app: conn.app } : {}) })
   set({ ...current, status: "ready", conn })
 }
 

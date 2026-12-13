@@ -1,16 +1,16 @@
 // Wallet & Zaps: the one place for the wallet and zaps (plan W-W1, RESEARCH/NV_WALLET_ZAP_SETUP_PLAN_2026_12_10.md §2).
 // The Profile bolt, the desktop sidebar and Settings › "Wallet & Zaps" all open this page. Blocks in Logen's order:
-// the wallet (Nostr Wallet Connect, the only kind on the web: Minibits first, WalletConnect.jsx), then Zaps: the zap-buttons switch, the
+// the wallet (Nostr Wallet Connect, the only kind on the web: Zeus first, WalletConnect.jsx), then Zaps: the zap-buttons switch, the
 // default amount and which wallet pays. The link is a key to the wallet's money: once saved it is never shown again,
 // only which relay it uses and the key the wallet knows this app by (net/wallet.js says how it is kept).
 import { useEffect, useState } from "preact/hooks"
 import { useAutoLook } from "../components/auto-look.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { useWallet } from "../components/ZapButton.jsx"
-import { appKeyOf, disconnectWallet, getBalance, isMinibits, onPaid, rereadWallet, setDefaultZap, zapDefault } from "../net/wallet.js"
+import { appKeyOf, disconnectWallet, getBalance, onPaid, rereadWallet, setDefaultZap, walletApp, zapDefault } from "../net/wallet.js"
 import { PullIndicator, usePullToRefresh } from "../components/FeedExtras.jsx"
 import { whenText } from "./WalletHistory.jsx"
-import { readTimeoutText } from "./wallet-read-text.js"
+import { walletErrorText } from "./wallet-read-text.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
 import { autoOnZapButtons } from "../net/post-buttons.js"
 import { PostButtonsSwitch } from "../components/PostButtonsSwitch.jsx"
@@ -22,7 +22,7 @@ import { WalletBackup } from "./WalletBackup.jsx"
 import { Connect, testWalletUri } from "./WalletConnect.jsx"
 import { Spinner, Waiting } from "../components/Loading.jsx"
 
-// Linking a wallet lives in WalletConnect.jsx (Minibits first); testWalletUri stays importable from here.
+// Linking a wallet lives in WalletConnect.jsx (Zeus first); testWalletUri stays importable from here.
 export { testWalletUri }
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
@@ -62,14 +62,14 @@ export function Connected({ wallet, balanceOf = getBalance }) {
   const got = b => { setBalance(b); setReadAt(Math.floor(Date.now() / 1000)); setErr("") }
   const refresh = async () => {
     setBusy(true); setErr("")
-    try { got(await balanceOf(wallet.conn)) } catch (e) { setErr(readTimeoutText(wallet.conn, e)) } finally { setBusy(false) }
+    try { got(await balanceOf(wallet.conn)) } catch (e) { setErr(walletErrorText(wallet.conn, e)) } finally { setBusy(false) }
   }
   useEffect(() => { setBalance(null); refresh() }, [wallet.conn])
   useEffect(() => onPaid(refresh), [wallet.conn])
   // No Refresh button (Logen 2026-11-04): the balance is read again on its own, quietly (no spinner over the number),
   // and when the page comes back to the front, as it does after the user opens Minibits.
   useAutoLook(async () => { if (!busy) got(await balanceOf(wallet.conn)) }, { every: 60_000 }, [wallet.conn])
-  const minibits = isMinibits(wallet.conn)
+  const app = walletApp(wallet.conn)
   return (
     <section class="card wallet-card wallet-hero" aria-label="Spendable balance">
       <div class="wallet-hero-head">
@@ -81,7 +81,8 @@ export function Connected({ wallet, balanceOf = getBalance }) {
       {err && balance !== null && readAt > 0 && <p class="muted small">Last read {Date.now() / 1000 - readAt < 60 ? "just now" : whenText(readAt)}</p>}
       {err && <p class="error" role="alert">{err}</p>}
       {err && <button type="button" class="small wallet-retry" onClick={rereadWallet} disabled={busy}>Try again</button>}
-      {minibits && !err && <p class="muted small">Minibits shares what one mint can pay.</p>}
+      {app === "minibits" && !err && <p class="muted small">Minibits shares what one mint can pay.</p>}
+      {app === "zeus" && !err && <p class="muted small">Zeus shares what's left of the budget you gave Nostr Vault.</p>}
     </section>
   )
 }

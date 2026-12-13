@@ -8,6 +8,7 @@ import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, za
 import { ZappersList } from "./ZappersList.jsx"
 import { useProfile } from "./useProfile.js"
 import { showToast } from "./Toast.jsx"
+import { walletErrorText } from "../screens/wallet-read-text.js"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) import("../styles/wallet.css")
@@ -17,12 +18,13 @@ const HOLD_MS = 500
 
 /** A zap's pill (ZapNotificationBanner ZapPill): "Zapping Name" with the sats while it goes, "Zapped Name" for 3 s once
  *  paid, "Zap failed" for 5 s, and "Sent to Name, may still pay" when the wallet didn't answer in time. That last one
- *  ends: "Zapped" when the receipt turns up, or "missed" when the receipt window closes without it ("Minibits never got
- *  this zap", fit doc M4). `name` is the profile's name, else the first 8 of the pubkey (ZapService). */
-export function zapFeedback(status, name, sats, { minibits = false } = {}) {
+ *  ends: "Zapped" when the receipt turns up, or "missed" when the receipt window closes without it ("Zeus never got
+ *  this zap", fit doc M4). `name` is the profile's name, else the first 8 of the pubkey (ZapService). `app`: the
+ *  wallet app (net/wallet.js walletApp); `minibits`: the older flag, for a zap begun before the tag. */
+export function zapFeedback(status, name, sats, { minibits = false, app } = {}) {
   const amount = `${Number(sats).toLocaleString("en-US")} sats`
   const label = status === "sending" ? `Zapping ${name}` : status === "sent" ? `Zapped ${name}` : status === "pending" ? `Sent to ${name}, may still pay`
-    : status === "missed" ? missedText(minibits, true) : "Zap failed"
+    : status === "missed" ? missedText(app ?? minibits, true) : "Zap failed"
   return {
     message: `${label} · ${amount}`, label: `${label}, ${amount}`, icon: status === "failed" || status === "missed" ? "warn" : "bolt",
     tone: status === "sending" || status === "pending" ? "accent" : status === "sent" ? "success" : "error",
@@ -30,11 +32,15 @@ export function zapFeedback(status, name, sats, { minibits = false } = {}) {
   }
 }
 
-/** What a zap that never got a receipt comes to. Minibits only pays a request it got while awake, and a request it
- *  missed is gone (ephemeral), so for Minibits it is said plainly; another wallet may just not publish receipts. */
-export const missedText = (minibits, short = false) => minibits
-  ? short ? "Minibits never got this zap" : "Minibits never got this zap. Open Minibits and zap again."
-  : short ? "No receipt for this zap" : "No receipt for this zap. Check your wallet before you zap again."
+/** What a zap that never got a receipt comes to. Zeus and Minibits only pay a request they got while running, and a
+ *  request they missed is gone (ephemeral; Zeus also drops a pay older than 10 minutes), so for them it is said
+ *  plainly; another wallet may just not publish receipts. `app`: "zeus", "minibits" or "other" (net/wallet.js
+ *  walletApp); `true` reads as Minibits, `false` as another wallet. */
+export function missedText(app, short = false) {
+  const name = app === "zeus" ? "Zeus" : app === true || app === "minibits" ? "Minibits" : null
+  if (name) return short ? `${name} never got this zap` : `${name} never got this zap. Open ${name} and zap again.`
+  return short ? "No receipt for this zap" : "No receipt for this zap. Check your wallet before you zap again."
+}
 
 /** A zap the wallet didn't answer in time may still be paid: never "failed", which invites a second zap of the same
  *  amount (Tron S1 on #3550, kept when the built-in wallet went). */
@@ -67,7 +73,7 @@ export async function zapWithFeedback(ctx, { recipient, note, sats, name, commen
       e.settled = Promise.resolve().then(() => watch(e.zap)).catch(() => false).then(found => {
         endPending(held)
         if (found) e.zap.found?.()
-        showToast({ key, ...zapFeedback(found ? "sent" : "missed", who, sats, { minibits: e.zap.minibits }) })
+        showToast({ key, ...zapFeedback(found ? "sent" : "missed", who, sats, { minibits: e.zap.minibits, app: e.zap.app }) })
         return found
       })
     }
@@ -149,9 +155,9 @@ export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
       if (e instanceof ZapHeld) return setState(null)
       // May still pay: the pill says so, and the bolt doesn't invite a second zap as "didn't go through". Its receipt
       // decides: zapped, or the wallet never got it.
-      if (!zapMayStillPay(e)) return setState({ error: String(e?.message ?? e) })
+      if (!zapMayStillPay(e)) return setState({ error: walletErrorText(wallet.conn, e) })
       setState(e.settled ? "pending" : null)
-      e.settled?.then(found => setState(found ? "sent" : { error: missedText(e.zap?.minibits) }))
+      e.settled?.then(found => setState(found ? "sent" : { error: missedText(e.zap?.app ?? e.zap?.minibits) }))
     }
   }
   const pending = state === "pending"

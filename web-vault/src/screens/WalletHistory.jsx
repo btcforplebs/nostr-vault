@@ -7,7 +7,7 @@ import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { actionContext } from "../net/actions.js"
 import { WalletTimeout, onPaid } from "../net/wallet.js"
-import { readTimeoutText } from "./wallet-read-text.js"
+import { ZEUS_EXPIRED_TEXT, readTimeoutText, zeusExpired } from "./wallet-read-text.js"
 import { DEFAULT_RELAYS, pool, uniq } from "../net/pool.js"
 import { lightningAddressOf, resolvePay } from "../net/zaps.js"
 import { lookupZaps } from "../net/wallet-zaps.js"
@@ -73,8 +73,10 @@ export function WalletHistory({ wallet, list = listTransactions, me = actionCont
       setMore(page.length >= HISTORY_PAGE)
       setUnsupported(false)
     } catch (e) {
-      if (isUnsupported(e)) setUnsupported(true)
-      // No answer: Minibits asleep, most likely (fit doc M2); the rows already shown stay.
+      // An expired or deleted Zeus link says so (Zeus fit doc Z1), not "doesn't share history".
+      if (zeusExpired(wallet.conn, e)) setErr(ZEUS_EXPIRED_TEXT)
+      else if (isUnsupported(e)) setUnsupported(true)
+      // No answer: the wallet app closed or asleep, most likely (fit doc M2); the rows already shown stay.
       else setErr(e instanceof WalletTimeout ? readTimeoutText(wallet.conn, e) : `Couldn't load history: ${e?.message ?? e}`)
     } finally {
       running.current = false; setBusy(false)
