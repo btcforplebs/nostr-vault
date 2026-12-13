@@ -3,7 +3,7 @@ import Combine
 
 extension NWCService {
     /// `metadata` rides along unchanged: a zap sends its 9734 so the wallet
-    /// can show the note (MinibitsRules.payMetadata).
+    /// can show the note (WalletAppRules.payMetadata).
     static func payInvoice(bolt11: String, metadata: [String: String]? = nil) async throws -> String {
         let nwcURI = ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }

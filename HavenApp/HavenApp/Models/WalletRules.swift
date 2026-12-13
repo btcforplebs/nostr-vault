@@ -96,8 +96,9 @@ enum WalletRules {
 
     // MARK: - NWC only (Logen 2026-12-11)
 
-    /// Minibits on the App Store, as linked from minibits.cash.
-    static let minibitsAppStoreURL = URL(string: "https://apps.apple.com/us/app/minibits/id6744454479")!
+    /// Zeus on the App Store, as linked from Zeus's README (Logen 2026-12-13:
+    /// Zeus replaces Minibits as the recommended wallet).
+    static let zeusAppStoreURL = URL(string: "https://apps.apple.com/us/app/zeus-ln/id1456038895")!
 
     /// Whether a built-in Cashu wallet already on this device still shows,
     /// drain-only ("Move your sats out"). New ones can't be made any more.

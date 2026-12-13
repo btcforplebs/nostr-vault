@@ -120,9 +120,9 @@ final class WalletRulesTests: XCTestCase {
 
     // MARK: - NWC only: the built-in wallet stays while it holds money
 
-    func testMinibitsLink() {
-        XCTAssertEqual(WalletRules.minibitsAppStoreURL.host, "apps.apple.com")
-        XCTAssertTrue(WalletRules.minibitsAppStoreURL.path.hasSuffix("id6744454479"))
+    func testZeusLink() {
+        XCTAssertEqual(WalletRules.zeusAppStoreURL.host, "apps.apple.com")
+        XCTAssertTrue(WalletRules.zeusAppStoreURL.path.hasSuffix("id1456038895"))
     }
 
     func testBuiltInWalletShowsUntilProvablyEmpty() {

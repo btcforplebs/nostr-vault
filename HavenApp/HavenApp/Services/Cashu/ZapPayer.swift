@@ -19,7 +19,7 @@ enum ZapPayer {
         switch pinned ?? PayZapsWith.choice(accountHex: account) {
         case .nwc:
             return try await NWCService.payInvoice(bolt11: bolt11,
-                                                   metadata: MinibitsRules.payMetadata(zapRequestJSON: zapRequestJSON))
+                                                   metadata: WalletAppRules.payMetadata(zapRequestJSON: zapRequestJSON))
         case .cashu:
             // A chosen built-in wallet that isn't on this device fails closed:
             // never fall back to NWC and pay from a wallet the user didn't pick.

@@ -30,7 +30,7 @@ final class WalletHomeTests: XCTestCase {
         shot("1-empty")
 
         // 2. A link that isn't NWC is refused before any network call.
-        // Any wallet but Minibits sits under "Other wallet".
+        // Any wallet but Zeus sits under "Other wallet".
         app.buttons["Other wallet"].firstMatch.tap(); sleep(1)
         let field = app.textFields["Wallet Connect link"].firstMatch
         field.tap(); field.typeText("lnbc1notawallet")
@@ -100,28 +100,28 @@ final class WalletHomeTests: XCTestCase {
         shot("9-after-relaunch")
     }
 
-    /// NWC only (Logen 2026-12-11): Minibits first with Get + Connect,
-    /// other wallets folded below, no built-in wallet set-up anywhere.
-    func testMinibitsFirstNoBuiltInSetUp() throws {
+    /// NWC only (Logen 2026-12-11): Zeus first with Get + Connect (Logen
+    /// 2026-12-13), other wallets folded below, no built-in wallet set-up anywhere.
+    func testZeusFirstNoBuiltInSetUp() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.havenapp.relay")
         app.launch()
         finishSetup(app)
         openWallet(app)
-        XCTAssertTrue(app.staticTexts["Minibits"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Zeus"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["RECOMMENDED"].exists)
-        XCTAssertTrue(app.buttons["Get Minibits"].exists || app.links["Get Minibits"].exists)
-        XCTAssertTrue(app.buttons["Paste link from Minibits"].exists)
+        XCTAssertTrue(app.buttons["Get Zeus"].exists || app.links["Get Zeus"].exists)
+        XCTAssertTrue(app.buttons["Paste link from Zeus"].exists)
         XCTAssertTrue(app.buttons["Other wallet"].exists)
         XCTAssertFalse(app.textFields["Wallet Connect link"].exists, "other wallets start folded")
         XCTAssertFalse(app.staticTexts["BUILT-IN WALLET"].exists, "no built-in wallet card or Set up")
         XCTAssertFalse(app.buttons["Set up"].exists)
-        shot("minibits-1-wallet")
+        shot("zeus-1-wallet")
         app.buttons["Other wallet"].firstMatch.tap(); sleep(1)
         XCTAssertTrue(app.textFields["Wallet Connect link"].waitForExistence(timeout: 5))
-        shot("minibits-2-other-open")
-        app.buttons["Paste link from Minibits"].firstMatch.tap(); sleep(1)
-        shot("minibits-3-paste-empty")
+        shot("zeus-2-other-open")
+        app.buttons["Paste link from Zeus"].firstMatch.tap(); sleep(1)
+        shot("zeus-3-paste-empty")
     }
 
     /// A built-in wallet made before NWC-only keeps a drain-only card.
