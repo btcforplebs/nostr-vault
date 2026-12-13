@@ -108,9 +108,10 @@ extension NoteDetailView {
            let kind = ev["kind"] as? Int,
            let tags = ev["tags"] as? [[String]] {
 
-            // Find which thread note this engagement targets (last matching e-tag per NIP-25)
-            let eTags = tags.filter { $0.count >= 2 && $0[0] == "e" }
-            guard let targetNoteId = eTags.last(where: { threadIds.contains($0[1]) })?[1] else { return }
+            // The note this engagement is for (last e tag for a reaction,
+            // NIP-25); one outside the thread is not counted on any row.
+            guard let targetNoteId = EngagementTarget.noteId(kind: kind, tags: tags),
+                  threadIds.contains(targetNoteId) else { return }
 
             guard let evData = try? JSONSerialization.data(withJSONObject: ev),
                   let event = try? JSONDecoder().decode(NostrEvent.self, from: evData) else { return }

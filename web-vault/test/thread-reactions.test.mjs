@@ -64,3 +64,13 @@ test("the thread screen draws the focused note, its summary and the REPLIES labe
   assert.match(src, /class="thread-done"/)
   assert.match(src, />Done<\/button>/)
 })
+
+test("a reaction counts on the note it is for, not on a note it only copies an e tag of", () => {
+  const root = "b".repeat(64), reply = "c".repeat(64)
+  const sum = reactionSummary([
+    ev(7, "p1", "🤙", [["e", root], ["e", reply]]), // for the reply: NIP-25's target is the last e tag
+    ev(7, "p2", "🍞", [["e", reply, "", "reply"], ["e", root]]), // for the root, though it names the reply
+    ev(6, "p3", "", [["e", root], ["e", reply]]), // a repost of the root
+  ], reply)
+  assert.deepEqual(sum, { reactions: [{ emoji: "🤙", count: 1 }], reposts: 0 })
+})
