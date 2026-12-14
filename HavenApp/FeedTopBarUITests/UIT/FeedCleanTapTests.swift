@@ -2,7 +2,7 @@ import XCTest
 
 /// A post opens only on a clean tap (Logen 2026-12-13): a touch that lands
 /// while the feed coasts, or one that slides, never opens one; a still tap on
-/// a still list does. Touches are synthesized in one record with the fling,
+/// a still list does, at once, even right after the list stopped (12-14). Touches are synthesized in one record with the fling,
 /// so they land mid-coast (XCUITest's own taps wait for the list to rest).
 /// The app's Debug build logs each touch it judged ("clean tap:" in the
 /// `com.havenapp.relay` / `CleanTap` log) as proof of where it landed.
@@ -21,6 +21,7 @@ final class FeedCleanTapTests: XCTestCase {
         if let feed = env["TOPBAR_FEED"] { _ = FeedUITestDriving.pick(feed, in: app); dismissTips() }
         XCTAssertTrue(waitForLines(8), "feed never filled")
         sleep(3)
+        dismissTips()
         XCTAssertFalse(leftFeed(), "feed screen already shows a navigation bar")
         shot("0-feed")
         let size = app.windows.firstMatch.frame.size
@@ -71,6 +72,8 @@ final class FeedCleanTapTests: XCTestCase {
             let before = openSignature()
             if n == 0 { shot("2-before-still-tap") }
             try TouchSynth.play([finger(line, at: 0, to: line, over: 0.06)])
+            // Straight after the tap: no tinted box on the line (Logen 12-14).
+            if n == 0 { shot("2b-at-tap") }
             sleep(3)
             let pushed = leftFeed()
             let opened = openSignature() != before || pushed
@@ -82,6 +85,52 @@ final class FeedCleanTapTests: XCTestCase {
         print("CLEANTAP still taps opened \(tapOpens)/\(taps), slides opened \(slideOpens)/3")
         XCTAssertGreaterThan(taps, 0, "no closed line to tap")
         XCTAssertEqual(tapOpens, taps, "a clean tap on a still list did not open")
+
+        // 3. No wait (12-14): a tap 0.15 s after a drag stops still opens,
+        // and a line opened in place pushes its thread on the next tap.
+        print("CLEANTAP phase quick \(Date().timeIntervalSince1970)")
+        var quickOpens = 0, quick = 0, pushes = 0
+        for n in 0..<3 {
+            backToFeed()
+            var found: CGPoint?
+            for _ in 0..<4 where found == nil {
+                app.swipeUp(velocity: .slow); sleep(2)
+                found = closedLine()
+            }
+            guard let line = found else { continue }
+            quick += 1
+            let before = bars()
+            // Down 30 pt and back, held still, so the list moves and stops
+            // where it was without a coast.
+            let drag = finger(CGPoint(x: x, y: size.height * 0.4), at: 0,
+                              to: CGPoint(x: x, y: size.height * 0.4 + 30), over: 0.15)
+            drag.movePoints += [NSValue(cgPoint: CGPoint(x: x, y: size.height * 0.4))]
+            drag.moveTimes += [NSNumber(value: 0.3)]
+            drag.liftAt = 0.45
+            try TouchSynth.play([drag])
+            try TouchSynth.play([finger(line, at: 0, to: line, over: 0.06)])
+            sleep(3)
+            // The drag shifts the layout a few points; an open adds an action bar.
+            let pushed = leftFeed()
+            let newBar = bars().first { y in !before.contains { abs($0 - y) < 25 } }
+            let opened = newBar != nil || pushed
+            if opened { quickOpens += 1 }
+            print("CLEANTAP quick tap opened=\(opened)")
+            if pushed { backToFeed(); continue }
+            guard let bar = newBar, n < 2 else { continue }
+            // The opened note's blank right edge, just over its action bar.
+            let body = CGPoint(x: size.width * 0.85, y: bar - 10)
+            try TouchSynth.play([finger(body, at: 0, to: body, over: 0.06)])
+            sleep(3)
+            if n == 0 { shot("4-pushed") }
+            if leftFeed() { pushes += 1 }
+            backToFeed()
+            print("CLEANTAP push tap pushed=\(pushes)")
+        }
+        print("CLEANTAP quick taps opened \(quickOpens)/\(quick), pushes \(pushes)")
+        XCTAssertGreaterThan(quick, 0, "no closed line to tap")
+        XCTAssertEqual(quickOpens, quick, "a tap right after the list stopped did not open")
+        XCTAssertGreaterThan(pushes, 0, "an opened line never pushed its thread")
     }
 
     /// The threaded line's link chip (#3616) still opens its link, not the line.
@@ -143,13 +192,23 @@ final class FeedCleanTapTests: XCTestCase {
         app.buttons.matching(identifier: "Reply").allElementsBoundByIndex.map { Int($0.frame.minY) }
     }
 
+    /// Where the action bars sit. The drag before a quick tap moves them a
+    /// few points; an open adds one (and may scroll the rest).
+    private func bars() -> [CGFloat] {
+        app.buttons.matching(identifier: "Reply").allElementsBoundByIndex.map { $0.frame.minY }
+    }
+
     /// A pushed thread page has a navigation bar with a back button; the
     /// feed draws its own bar (which folds away while scrolled, so the
     /// feed picker can't tell).
     private func leftFeed() -> Bool { app.buttons["Back"].firstMatch.exists }
 
-    /// First-run tips sit over the feed and take touches.
+    /// First-run tips, and the system's notification prompt, sit over the
+    /// feed and take touches.
     private func dismissTips() {
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        if prompt.waitForExistence(timeout: 2) { prompt.tap(); sleep(1) }
         for _ in 0..<6 {
             let skip = app.buttons["Skip"].firstMatch
             guard skip.exists && skip.isHittable else { return }
@@ -160,6 +219,16 @@ final class FeedCleanTapTests: XCTestCase {
     private func backToFeed() {
         let back = app.buttons["Back"].firstMatch
         if back.exists { back.tap(); sleep(2) }
+        // A link's browser or a profile sheet (a stray tap on a name).
+        for name in ["Done", "Close"] where app.buttons[name].firstMatch.exists {
+            app.buttons[name].firstMatch.tap(); sleep(2)
+        }
+        // A post opened as a sheet: pull it down.
+        if !FeedUITestDriving.feedPicker(app).exists {
+            let top = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)))
+            sleep(2)
+        }
     }
 
     /// A closed line near the middle of the screen, away from the bars.
@@ -178,7 +247,8 @@ final class FeedCleanTapTests: XCTestCase {
         }
         walk(snap)
         guard let f = found.first else { return nil }
-        return CGPoint(x: f.midX, y: f.minY + min(f.height / 2, 18))
+        // On the text, under the name (a name tap opens the profile).
+        return CGPoint(x: f.midX, y: f.minY + min(f.height * 0.6, 40))
     }
 
     /// Feed lines: wide buttons with a real label (skeletons have none).
