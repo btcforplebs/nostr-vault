@@ -553,7 +553,7 @@ fun FeedScreen(
                 )
             } else if (feedMode == FeedMode.BY_PERSON) {
                 com.nostrvault.ui.screens.feed.byperson.ByPersonFeed(
-                    viewModel = byPersonViewModel,
+                    viewModel = byPersonViewModel, feed = viewModel, sheets = sheets,
                     contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + listLift),
                     onNoteClick = onNoteClick,
                     onArticleClick = onArticleClick,
@@ -794,7 +794,7 @@ fun FeedScreen(
     FeedScreenSheets(
         sheets = sheets,
         viewModel = viewModel,
-        notes = notes,
+        notes = notes, findNote = byPersonViewModel::findNote,
         allProfiles = allProfiles,
         feedMode = feedMode,
         openProfile = openProfile,
