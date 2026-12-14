@@ -24,17 +24,18 @@ import { useBlocked } from "./QuotedNote.jsx"
 import { WordHidden } from "./WordHidden.jsx"
 import { hiddenOnlyByWord } from "../net/word-hidden.js"
 
-/** `rankOf(id)` -> { rank, score } or null: Popular's rank line above a card (PopularRankLine.jsx). */
-export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = false, fetchRoots, rankOf = null }) {
+/** `rankOf(id)` -> { rank, score } or null: Popular's rank line above a card (PopularRankLine.jsx). `fullBy`: a pubkey
+ *  whose notes a thread card draws as full notes with the action bar, not lines to tap open (By person). */
+export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = false, fetchRoots, rankOf = null, fullBy = null }) {
   // The open post glides to the tap line (feed-tap.js); while one is open, room under the list lets the last ones reach it.
   const [openId, setOpenId] = useFeedTap()
   const room = openId && <div class="tap-room" aria-hidden="true" />
-  if (layout === "threaded") return <><Threads notes={notes} keepFeedOrder={keepFeedOrder} fetchRoots={fetchRoots} memoryOnly={memoryOnly} openId={openId} setOpenId={setOpenId} rankOf={rankOf} />{room}</>
+  if (layout === "threaded") return <><Threads notes={notes} keepFeedOrder={keepFeedOrder} fetchRoots={fetchRoots} memoryOnly={memoryOnly} openId={openId} setOpenId={setOpenId} rankOf={rankOf} fullBy={fullBy} />{room}</>
   // A reply shows the note it answers above it, unless that note is the very next row (the iPhone's parentIsNext).
   return notes.map((n, i) => <Fragment key={n.id}><Ranked id={n.id} rankOf={rankOf}><WordHidden event={n} class="note"><NoteCardMemo event={n} memoryOnly={memoryOnly} showParent={!!threadRefs(n).parent && notes[i + 1]?.id !== threadRefs(n).parent} /></WordHidden></Ranked></Fragment>)
 }
 
-function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpenId, rankOf }) {
+function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpenId, rankOf, fullBy }) {
   // id -> the root event, or null once a fetch came back without it.
   const [fetched, setFetched] = useState(() => new Map())
   // A root is pulled in for its replies, so the feed's filter never saw it: it gets the mute and block check here.
@@ -64,7 +65,7 @@ function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpen
   }, [key])
   // Memo cards (FeedThreadCardMemo): a live note or a wider draw window redraws only the cards it changed, and opening
   // a line redraws the card it is in and the one it left, not every card (Feed perf review 11-27, #2 and #7).
-  return threads.map(t => <Fragment key={t.rootId}><Ranked id={t.rootId} rankOf={rankOf}><FeedThreadCardMemo thread={t} openId={openIn(t, openId)} setOpenId={setOpenId} memoryOnly={memoryOnly}
+  return threads.map(t => <Fragment key={t.rootId}><Ranked id={t.rootId} rankOf={rankOf}><FeedThreadCardMemo thread={t} openId={openIn(t, openId)} setOpenId={setOpenId} memoryOnly={memoryOnly} fullBy={fullBy}
     rootUnavailable={!t.root && fetched.has(t.rootId)} rootHidden={t.root && !hiddenOnlyByWord(t.root, blocked) ? hiddenWhy(t.root, blocked) : null} /></Ranked></Fragment>)
 }
 
