@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.ui.components.AvatarImage
-import com.nostrvault.ui.screens.HashtagNote
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.OnAccent
@@ -64,6 +63,9 @@ import com.nostrvault.ui.theme.SecondaryText
 @Composable
 internal fun ByPersonFeed(
     viewModel: ByPersonViewModel,
+    /** Following's model and sheets: notes here get its row and every action (ByPersonNoteRow). */
+    feed: com.nostrvault.ui.screens.feed.FeedViewModel,
+    sheets: com.nostrvault.ui.screens.feed.FeedSheetState,
     contentPadding: PaddingValues,
     onNoteClick: (String) -> Unit,
     onArticleClick: (String) -> Unit,
@@ -86,7 +88,7 @@ internal fun ByPersonFeed(
         PeopleList(viewModel, rememberLazyListState(), padding, profiles)
     } else {
         BackHandler { viewModel.close() }
-        PersonNotes(viewModel, who, padding, profiles, onNoteClick, onArticleClick, onProfileClick, onReply, onQuote)
+        PersonNotes(viewModel, feed, sheets, who, padding, profiles, onNoteClick, onArticleClick, onProfileClick, onReply, onQuote)
     }
 }
 
@@ -185,6 +187,8 @@ private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: ()
 @Composable
 private fun PersonNotes(
     viewModel: ByPersonViewModel,
+    feed: com.nostrvault.ui.screens.feed.FeedViewModel,
+    sheets: com.nostrvault.ui.screens.feed.FeedSheetState,
     pubkey: String,
     padding: PaddingValues,
     profiles: Map<String, FeedProfile>,
@@ -200,8 +204,6 @@ private fun PersonNotes(
     // Thread card lines open in place first, as in Following.
     var openNoteId by remember(pubkey) { mutableStateOf<String?>(null) }
     val threadFolds = remember(pubkey) { mutableStateMapOf<String, Boolean>() }
-    val likedIds by viewModel.likedEventIds.collectAsState()
-    val repostedIds by viewModel.repostedEventIds.collectAsState()
     val colors = LocalNostrVaultColors.current
     val listState = rememberLazyListState()
     LaunchedEffect(notes) {
@@ -253,7 +255,7 @@ private fun PersonNotes(
         if (threads != null) {
             items(threads, key = { "thread-${it.rootId}" }) { thread ->
                 PersonThreadCard(
-                    thread, viewModel, profiles, likedIds, repostedIds,
+                    thread, viewModel, feed, sheets, profiles,
                     openNoteId = openNoteId,
                     onOpenNoteChange = { openNoteId = it },
                     isExpanded = threadFolds[thread.rootId] ?: false,
@@ -267,8 +269,7 @@ private fun PersonNotes(
             }
         } else {
             items(notes, key = { it.id }) { note ->
-                HashtagNote(note, emptyMap(), profiles, likedIds, repostedIds, viewModel,
-                    openNote, onArticleClick, onProfileClick, reply, quote)
+                ByPersonNoteRow(note, feed, sheets, profiles, openNote, onArticleClick, onProfileClick, reply, quote)
             }
         }
     }
