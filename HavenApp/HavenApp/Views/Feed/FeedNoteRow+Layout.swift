@@ -6,8 +6,11 @@ extension FeedNoteRow {
     @ViewBuilder
     var fullLayout: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // [Existing body content will be extracted here]
-            fullLayoutContent
+            if let lineDepth {
+                openFromLineLayout(depth: lineDepth)
+            } else {
+                fullLayoutContent
+            }
             if let footer { footer }
         }
         .foregroundColor(Color.ink)

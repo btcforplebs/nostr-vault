@@ -110,6 +110,20 @@ extension FeedView {
     /// on screen. A loading feed sorts freely: it is being refilled anyway.
     /// A feed kept in its own order (Global, DVM feeds, replies off) is shown as built.
     private func applyThreads(_ built: [FeedThread<FeedNote>], keepFeedOrder: Bool) {
+        // A tap's spring is moving the list: a regroup now would change
+        // heights under it. Land it when the spring has settled, unless a
+        // newer grouping has been applied by then, or the feed was cleared
+        // (a feed or layout switch raises the floor past this grouping).
+        let wait = FeedTapOpen.remaining
+        if wait > 0 {
+            let generation = rowStore.appliedThreadGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                guard rowStore.appliedThreadGeneration == generation, generation >= rowStore.threadFloor,
+                      isThreadedModeActive else { return }
+                applyThreads(built, keepFeedOrder: keepFeedOrder)
+            }
+            return
+        }
         let place = {
             (feedThreads, frozenThreadKeys) = FeedThreadGrouping.placeThreads(
                 built, frozenKeys: frozenThreadKeys,
