@@ -233,7 +233,7 @@ extension FeedView {
                                 // link here would take that tap for the reply.
                                 feedNoteRowContent(note: note, profile: profile, rowData: rowData, parentIsNext: parentIsNext)
                                     .contentShape(Rectangle())
-                                    .onTapGesture { openNoteDetail(note) }
+                                    .cleanTap { openNoteDetail(note) }
                                     .environment(\.openNote, openNoteAction)
                             }
                             .transition(newPostsDropping ? NewPostsDropIn.transition : .opacity)
@@ -243,7 +243,7 @@ extension FeedView {
                             heldRow(note.id) {
                                 feedNoteRowContent(note: note, profile: profile, rowData: rowData, parentIsNext: parentIsNext)
                             }
-                            .onTapGesture {
+                            .cleanTap {
                                 // On macOS a tap opens the note detail.
                                 showingNoteId = note.id
                             }

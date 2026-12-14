@@ -27,6 +27,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.havenapp.feedtopbaruitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Host
+        SWIFT_OBJC_BRIDGING_HEADER: UIT/UIT-Bridging-Header.h
         CODE_SIGNING_ALLOWED: NO
   HostMac:
     type: application
