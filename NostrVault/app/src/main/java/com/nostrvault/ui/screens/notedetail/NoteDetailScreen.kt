@@ -136,6 +136,7 @@ fun NoteDetailScreen(
     val muteRules by viewModel.muteRules.collectAsState()
     val ownHex = setOfNotNull(viewModel.activeHexPubkey.ifEmpty { null })
     val trustedPubkeys by viewModel.trustedPubkeys.collectAsState()
+    val openedRepost by viewModel.openedRepost.collectAsState()
     // Replies from outside your web stay folded until opened (TrustGate).
     var showOutsideReplies by rememberSaveable(noteId) { mutableStateOf(false) }
 
@@ -564,6 +565,7 @@ fun NoteDetailScreen(
                     HeroNoteCard(
                         note = focusedNote!!,
                         profile = viewModel.profileFor(focusedNote!!.pubkey),
+                        reposter = openedRepost?.reposterFor(focusedNote),
                         profiles = profiles,
                         quotedNotes = remember(focusedNote!!.id, focusedNote!!.quotedEventIds, quotedNotesCache) {
                             focusedNote!!.quotedEventIds.mapNotNull { qid ->

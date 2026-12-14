@@ -281,31 +281,13 @@ fun NoteCard(
                 Spacer(Modifier.height(10.dp))
             }
 
-            // Repost attribution
-            if (note.repostedBy != null) {
-                // iOS: 10pt icon + 11pt medium text, all green at 70%,
-                // indented to the name column, 10pt above the header.
-                val repostTint = RepostGreen.copy(alpha = 0.7f)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 10.dp, start = 52.dp),
-                ) {
-                    Icon(
-                        imageVector = NostrVaultIcons.Repost,
-                        contentDescription = null,
-                        tint = repostTint,
-                        modifier = Modifier.size(10.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "${repostedByProfile?.bestName ?: shortKey(note.repostedBy!!)} reposted",
-                        color = repostTint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            // Repost attribution: tapping the name opens the reposter.
+            note.repostedBy?.let { reposter ->
+                RepostAttributionLine(
+                    reposter = reposter,
+                    reposterProfile = repostedByProfile,
+                    onProfileClick = onProfileClick,
+                )
             }
 
             // Author header (iOS FeedNoteRow wide layout): avatar and name
