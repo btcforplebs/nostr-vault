@@ -49,8 +49,9 @@ export async function threadStart(vault, id) {
 const selfRooted = ev => !!ev && ev.kind !== 1 && ev.kind !== 6
 
 /** `onAuthors(pubkeys)`: who wrote the thread (the root first), each time it changes. The guest view uses it for
- *  whose mesh vaults its photos may load from. */
-export function ThreadScreen({ ctx, id, onAuthors }) {
+ *  whose mesh vaults its photos may load from. `by`: who reposted the opened note, when it was opened from a repost
+ *  (#/thread/<id>?by=<pubkey>): the opened note keeps their tappable "reposted" line. */
+export function ThreadScreen({ ctx, id, onAuthors, by = null }) {
   const { vault, account } = ctx
   const relays = uniq([...account.relays.read, ...DEFAULT_RELAYS])
   const [rootId, setRootId] = useState(null)
@@ -185,13 +186,13 @@ export function ThreadScreen({ ctx, id, onAuthors }) {
       {thread === null ? <SkeletonRows count={3} label="Opening the thread…" />
         : <>
             {rootBlocked ? <p class="empty">This note is from someone you blocked.</p>
-              : thread.root ? <Focus on={thread.root.id === focused?.id} anchor><NoteCard event={thread.root} footer={stats(thread.root)} /></Focus>
+              : thread.root ? <Focus on={thread.root.id === focused?.id} anchor><NoteCard event={thread.root} footer={stats(thread.root)} reposter={thread.root.id === id ? by : null} /></Focus>
               : syncing ? <SkeletonRows count={1} label="Finding the note this thread starts from…" />
               : rootId && <p class="empty">The note this thread starts from wasn't found.</p>}
             {(rows.length > 0 || thread.root) && <h3 class="thread-replies-label">Replies</h3>}
             {rows.slice(0, shown).map(({ event, depth }) => (
               <div key={event.id} style={{ paddingLeft: `${Math.min(depth - 1, MAX_INDENT) * 16}px` }}>
-                <Focus on={event.id === focused?.id}><NoteCard event={event} footer={stats(event)} /></Focus>
+                <Focus on={event.id === focused?.id}><NoteCard event={event} footer={stats(event)} reposter={event.id === id ? by : null} /></Focus>
               </div>
             ))}
             {split.outside.length > 0 && showsOutside && <button type="button" class="thread-outside-toggle" aria-expanded={showOutside}

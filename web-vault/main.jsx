@@ -68,6 +68,7 @@ import "./src/styles/boot-sheets.js" // after app.css: the sheets the boot compo
 import { NotifyWatch } from "./src/components/useNotifyWatch.js"
 import { LiveRingHost } from "./src/components/LiveRingHost.jsx"
 import { isDashboardOpen } from "./src/net/dashboard-route.js"
+import { reposterOf } from "./src/net/thread-link.js"
 import { isPeerId } from "./src/net/dm-room.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
@@ -392,7 +393,7 @@ function PhoneScreens({ ctx, route, arg, other }) {
       {route === "profile" && (other ? <PersonScreen key={arg} ctx={ctx} pubkey={arg} /> : <ProfileScreen ctx={ctx} />)}
       {route === "wot" && <WotScreen ctx={ctx} pubkey={/^[0-9a-f]{64}$/.test(arg) ? arg : undefined} />}
       {route === "notifications" && <NotificationsScreen ctx={ctx} vaultMenu />}
-      {route === "thread" && <ThreadScreen key={arg} ctx={ctx} id={arg} />}
+      {route === "thread" && <ThreadScreen key={arg} ctx={ctx} id={arg} by={reposterOf(location.hash)} />}
       {route === "messages" && <MessagesScreen ctx={ctx} />}
       {route === "bookmarks" && <BookmarksScreen ctx={ctx} />}
       {route === "emoji" && <EmojiScreen ctx={ctx} />}
