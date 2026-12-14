@@ -62,25 +62,36 @@ import com.nostrvault.service.DMService.Companion.TAG
                 if (BuildConfig.DEBUG) Log.w(TAG, "DBG: giftwrap ${eventId.take(8)} decrypting (amber=${isAmberMode()})")
 
                 val rumorJson = when (dmCryptoMode()) {
-                    DMCrypto.AMBER ->
+                    DMCrypto.AMBER -> when (
                         // Gift wrap → seal → rumor is TWO NIP-44 layers; Amber must
                         // decrypt both. silentOnly: a backlog drain must never fall back
                         // to an interactive Intent per message (floods the signer).
-                        NIP17Service.unwrapGiftWrappedDMWithAmber(
+                        val r = NIP17Service.unwrapGiftWrappedDMWithAmber(
                             giftWrapContent, giftWrapPubkey, amberSignerService, silentOnly = true,
-                        ) ?: run {
+                        )
+                    ) {
+                        is GiftWrapUnwrap.Opened -> r.rumorJson
+                        // Opened but not a DM for us: handled, so the drain moves on.
+                        GiftWrapUnwrap.Dropped -> return@withContext true
+                        GiftWrapUnwrap.SignerUnavailable -> {
                             if (BuildConfig.DEBUG) Log.w(TAG, "DBG: giftwrap ${eventId.take(8)} silent decrypt unavailable")
                             return@withContext false // signer can't silently decrypt → retryable
                         }
-                    DMCrypto.BUNKER ->
+                    }
+                    DMCrypto.BUNKER -> when (
                         // One bunker round trip at a time: a backlog of wraps must
                         // not open N concurrent RPCs to the same remote signer.
-                        bunkerDecryptMutex.withLock {
+                        val r = bunkerDecryptMutex.withLock {
                             unwrapGiftWrappedDMWithBunker(giftWrapContent, giftWrapPubkey)
-                        } ?: run {
+                        }
+                    ) {
+                        is GiftWrapUnwrap.Opened -> r.rumorJson
+                        GiftWrapUnwrap.Dropped -> return@withContext true
+                        GiftWrapUnwrap.SignerUnavailable -> {
                             if (BuildConfig.DEBUG) Log.w(TAG, "DBG: giftwrap ${eventId.take(8)} bunker decrypt unavailable")
                             return@withContext false // signer unreachable → retryable
                         }
+                    }
                     DMCrypto.LOCAL -> {
                         val recipientPrivkey = resolvePrivateKey()
                             ?: return@withContext false // key went away mid-flight → retryable

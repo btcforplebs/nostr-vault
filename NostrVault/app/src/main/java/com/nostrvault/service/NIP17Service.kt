@@ -193,44 +193,72 @@ object NIP17Service {
      * @param giftWrapContent The encrypted content of the gift wrap event
      * @param giftWrapPubkey The ephemeral pubkey of the gift wrap
      * @param amberSignerService Signer used for both NIP-44 decrypts
-     * @return The decrypted rumor JSON, or null on failure
+     * @return [GiftWrapUnwrap.Opened] with the rumor JSON; [GiftWrapUnwrap.Dropped]
+     *   when the wrap opened but is not a DM for us (keep going); or
+     *   [GiftWrapUnwrap.SignerUnavailable] when Amber would not decrypt (retry later).
      */
     suspend fun unwrapGiftWrappedDMWithAmber(
         giftWrapContent: String,
         giftWrapPubkey: String,
         amberSignerService: AmberSignerService,
         silentOnly: Boolean = false,
-    ): String? {
-        try {
-            // Step 1: Amber decrypts the gift wrap → seal (kind 13) JSON.
-            val sealJson = amberSignerService.nip44Decrypt(giftWrapContent, giftWrapPubkey, silentOnly)
-                ?: run {
-                    Log.e(TAG, "Amber failed to decrypt gift wrap")
-                    return null
-                }
+    ): GiftWrapUnwrap = unwrapGiftWrap(giftWrapContent, giftWrapPubkey) { ciphertext, pubkey ->
+        amberSignerService.nip44Decrypt(ciphertext, pubkey, silentOnly)
+    }
 
-            val sealObj = try {
-                kotlinx.serialization.json.Json.parseToJsonElement(sealJson).jsonObject
-            } catch (_: Exception) {
-                Log.e(TAG, "Failed to parse seal JSON")
-                return null
-            }
-
-            val sealerPubkey = sealObj["pubkey"]?.jsonPrimitive?.contentOrNull ?: return null
-            val sealContent = sealObj["content"]?.jsonPrimitive?.contentOrNull ?: return null
-
-            // Step 2: Amber decrypts the seal content → rumor (kind 14) JSON.
-            val rumorJson = amberSignerService.nip44Decrypt(sealContent, sealerPubkey, silentOnly)
-                ?: run {
-                    Log.e(TAG, "Amber failed to decrypt seal")
-                    return null
-                }
-
-            return rumorJson.takeIf { isAuthoredBySealer(sealObj, it) }
+    /**
+     * The two NIP-44 layers of a gift wrap (wrap → seal → rumor) through a
+     * remote signer's [decrypt] (Amber or a bunker), which answers null when it
+     * can't or won't decrypt right now.
+     *
+     * Only a null from [decrypt] is [GiftWrapUnwrap.SignerUnavailable]. Anything
+     * the signer did open but that isn't a DM for us (an app-data or note rumor,
+     * a sealer that isn't the author, a signer error text instead of JSON) is
+     * [GiftWrapUnwrap.Dropped]: the Amber drain used to read both as "signer
+     * can't decrypt", stop at the first such wrap and show the auto-sign banner,
+     * so every DM queued behind it stayed hidden.
+     */
+    suspend fun unwrapGiftWrap(
+        giftWrapContent: String,
+        giftWrapPubkey: String,
+        decrypt: suspend (ciphertext: String, pubkey: String) -> String?,
+    ): GiftWrapUnwrap {
+        // Step 1: the gift wrap (ephemeral key) → seal (kind 13) JSON.
+        val sealJson = try {
+            decrypt(giftWrapContent, giftWrapPubkey)
         } catch (e: Exception) {
-            Log.e(TAG, "Amber gift wrap unwrap failed: ${e.message}")
-            return null
+            Log.e(TAG, "Signer gift wrap decrypt failed: ${e.message}")
+            null
+        } ?: run {
+            Log.w(TAG, "Signer did not decrypt gift wrap")
+            return GiftWrapUnwrap.SignerUnavailable
         }
+
+        val sealObj = try {
+            kotlinx.serialization.json.Json.parseToJsonElement(sealJson) as kotlinx.serialization.json.JsonObject
+        } catch (_: Exception) {
+            Log.w(TAG, "Gift wrap did not open to a seal, dropping")
+            return GiftWrapUnwrap.Dropped
+        }
+
+        val sealerPubkey = (sealObj["pubkey"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            ?: return GiftWrapUnwrap.Dropped
+        val sealContent = (sealObj["content"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            ?: return GiftWrapUnwrap.Dropped
+
+        // Step 2: the seal content (sealer's key) → rumor JSON.
+        val rumorJson = try {
+            decrypt(sealContent, sealerPubkey)
+        } catch (e: Exception) {
+            Log.e(TAG, "Signer seal decrypt failed: ${e.message}")
+            null
+        } ?: run {
+            Log.w(TAG, "Signer did not decrypt seal")
+            return GiftWrapUnwrap.SignerUnavailable
+        }
+
+        return if (isAuthoredBySealer(sealObj, rumorJson)) GiftWrapUnwrap.Opened(rumorJson)
+        else GiftWrapUnwrap.Dropped
     }
 
     /**
@@ -314,3 +342,13 @@ private val kotlinx.serialization.json.JsonElement.jsonPrimitive
     get() = (this as kotlinx.serialization.json.JsonPrimitive)
 private val kotlinx.serialization.json.JsonPrimitive.contentOrNull: String?
     get() = if (isString) content else null
+
+/** What a signer-side gift wrap unwrap came to ([NIP17Service.unwrapGiftWrap]). */
+sealed interface GiftWrapUnwrap {
+    /** A DM rumor (kind 14/15/7/5) whose author is the seal's signer. */
+    data class Opened(val rumorJson: String) : GiftWrapUnwrap
+    /** Opened, but not a DM for us: handled, never retried, never blocks a queue. */
+    data object Dropped : GiftWrapUnwrap
+    /** The signer would not decrypt now (no silent grant, unreachable): retry later. */
+    data object SignerUnavailable : GiftWrapUnwrap
+}
