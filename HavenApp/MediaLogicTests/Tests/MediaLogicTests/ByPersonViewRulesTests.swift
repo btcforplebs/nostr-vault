@@ -41,6 +41,27 @@ final class ByPersonViewRulesTests: XCTestCase {
         XCTAssertEqual(ByPersonScroll.anchorId(for: alice), "byPerson.row." + alice)
     }
 
+    func testBackPutsTheRowWhereItWas() {
+        XCTAssertEqual(ByPersonScroll.target(from: alice, to: nil, anchorY: 0.2), .row(alice, anchorY: 0.2))
+        XCTAssertEqual(ByPersonScroll.target(from: alice, to: bob, anchorY: 0.2), .top)
+        // Row 68 tall in an 800 view: top at 366 is anchor 0.5, i.e. scrollTo lands its top at 0.5 * 732.
+        XCTAssertEqual(ByPersonScroll.anchorY(rowTop: 366, rowHeight: 68, viewport: 800), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(ByPersonScroll.anchorY(rowTop: 0, rowHeight: 68, viewport: 800), 0)
+        // Partly off screen: clamped to the nearest edge.
+        XCTAssertEqual(ByPersonScroll.anchorY(rowTop: -30, rowHeight: 68, viewport: 800), 0)
+        XCTAssertEqual(ByPersonScroll.anchorY(rowTop: 790, rowHeight: 68, viewport: 800), 1)
+        XCTAssertEqual(ByPersonScroll.anchorY(rowTop: 10, rowHeight: 900, viewport: 800), 0.5)
+    }
+
+    func testSwipeBackGoesPastAThirdOrOnAFlick() {
+        XCTAssertTrue(ByPersonSwipeRule.goesBack(dx: 140, velocity: 0, width: 390))
+        XCTAssertFalse(ByPersonSwipeRule.goesBack(dx: 120, velocity: 0, width: 390))
+        XCTAssertTrue(ByPersonSwipeRule.goesBack(dx: 40, velocity: 900, width: 390))
+        XCTAssertFalse(ByPersonSwipeRule.goesBack(dx: 10, velocity: 900, width: 390))
+        XCTAssertFalse(ByPersonSwipeRule.goesBack(dx: 300, velocity: -400, width: 390))
+        XCTAssertFalse(ByPersonSwipeRule.goesBack(dx: 0, velocity: 0, width: 0))
+    }
+
     func testSeenOnlyWhileOnScreen() {
         XCTAssertTrue(ByPersonSeenGate.marksSeen(personOpen: true, onScreen: true))
         XCTAssertFalse(ByPersonSeenGate.marksSeen(personOpen: true, onScreen: false))
