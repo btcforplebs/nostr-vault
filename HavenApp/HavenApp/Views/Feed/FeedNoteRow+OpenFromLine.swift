@@ -73,6 +73,8 @@ extension FeedNoteRow {
 
             Spacer(minLength: 4)
         }
+        // Room for the menu, so a long name truncates before it.
+        .padding(.trailing, 32)
         .overlay(alignment: .trailing) {
             moreMenu
         }
