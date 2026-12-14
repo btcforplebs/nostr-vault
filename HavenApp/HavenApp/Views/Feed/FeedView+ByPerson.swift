@@ -45,13 +45,13 @@ extension FeedView {
     }
 
     /// Opening a person or picking By person starts at the top; Back
-    /// returns to the tapped row. Next runloop turn, once the swapped-in
+    /// returns to the tapped row, where it was on screen. Next runloop turn, once the swapped-in
     /// rows exist.
     func scrollByPerson(_ proxy: ScrollViewProxy, to target: ByPersonScroll) {
         DispatchQueue.main.async {
             switch target {
             case .top: proxy.scrollTo("top", anchor: .top)
-            case .row(let pubkey): proxy.scrollTo(ByPersonScroll.anchorId(for: pubkey), anchor: .center)
+            case .row(let pubkey, let y): proxy.scrollTo(ByPersonScroll.anchorId(for: pubkey), anchor: UnitPoint(x: 0.5, y: y))
             }
         }
     }

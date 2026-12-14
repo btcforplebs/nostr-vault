@@ -21,6 +21,8 @@ struct ByPersonView<Row: View, Card: View>: View {
     @ObservedObject private var feedService = FeedService.shared
     @ObservedObject private var nostrService = NostrService.shared
     @ObservedObject private var configService = ConfigService.shared
+    /// Where each row sits on screen, so Back can put it there again.
+    @State private var spots = ByPersonRowSpots()
 
     init(onScreen: Bool, threads: [FeedThread<FeedNote>]?, onProfile: @escaping (String) -> Void,
          scrollTo: @escaping (ByPersonScroll) -> Void,
@@ -57,13 +59,15 @@ struct ByPersonView<Row: View, Card: View>: View {
                                   onBack: { store.openPubkey = nil },
                                   onProfile: { onProfile(pubkey) },
                                   onNotesChanged: { markSeenIfShown(pubkey) })
+                    .modifier(ByPersonSwipeBack(onBack: { store.openPubkey = nil }))
             } else {
                 list
             }
         }
         .padding(.vertical, 8)
         .onChange(of: store.openPubkey) { old, new in
-            scrollTo(ByPersonScroll.target(from: old, to: new))
+            let target = ByPersonScroll.target(from: old, to: new, anchorY: spots.opened)
+            scrollTo(target)
         }
         // Back from a note pushed on top: what arrived meanwhile is now in view.
         .onChange(of: onScreen) { _, shown in
@@ -100,17 +104,36 @@ struct ByPersonView<Row: View, Card: View>: View {
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(rows) { item in
-                    Button { store.open(item.pubkey, notes: notes) } label: {
+                    Button {
+                        // Frozen now: the rows report new spots as they come back.
+                        spots.opened = spots.anchorY[item.pubkey]
+                        store.open(item.pubkey, notes: notes)
+                    } label: {
                         ByPersonRowView(row: item, profile: nostrService.profiles[item.pubkey])
                     }
                     .buttonStyle(.plain)
                     .id(ByPersonScroll.anchorId(for: item.pubkey))
+                    .onGeometryChange(for: Double?.self) { geo in
+                        // The scroll view's visible rect in the row's own
+                        // space: its origin is minus the row's on-screen top.
+                        guard let view = geo.bounds(of: .scrollView) else { return nil }
+                        return ByPersonScroll.anchorY(rowTop: -view.minY, rowHeight: geo.size.height,
+                                                      viewport: view.height)
+                    } action: { spots.anchorY[item.pubkey] = $0 }
                     .onAppear { nostrService.fetchMissingProfiles(for: [item.pubkey]) }
                     Divider().padding(.leading, 76)
                 }
             }
         }
     }
+}
+
+/// Each row's last scroll anchor (`ByPersonScroll.anchorY`). A class, so
+/// the writes during scrolling redraw nothing.
+final class ByPersonRowSpots {
+    var anchorY: [String: Double] = [:]
+    /// The tapped row's spot when it was opened.
+    var opened: Double?
 }
 
 /// One person: avatar, name, new count and the latest note's first line.

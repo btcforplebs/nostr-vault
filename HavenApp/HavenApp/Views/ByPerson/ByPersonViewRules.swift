@@ -32,16 +32,38 @@ final class ByPersonRowsMemo {
 
 /// Where the feed scrolls when the person open changes. Opening a person
 /// starts at the top of their notes, where the back button is; going Back
-/// returns to the row that was tapped.
+/// returns to the row that was tapped, where it was on screen.
 enum ByPersonScroll: Equatable {
     case top
-    case row(String)
+    /// The row's unit point lined up with the same point of the scroll
+    /// view (`ScrollViewProxy.scrollTo` anchor); 0.5 centres it.
+    case row(String, anchorY: Double = 0.5)
 
     static func anchorId(for pubkey: String) -> String { "byPerson.row." + pubkey }
 
-    static func target(from old: String?, to new: String?) -> ByPersonScroll {
-        if new == nil, let old { return .row(old) }
+    /// `anchorY`: where the person's row sat when it was tapped (`anchorY(rowTop:…)`).
+    static func target(from old: String?, to new: String?, anchorY: Double? = nil) -> ByPersonScroll {
+        if new == nil, let old { return .row(old, anchorY: anchorY ?? 0.5) }
         return .top
+    }
+
+    /// The scroll anchor that puts a row's top back at `rowTop` (points
+    /// below the scroll view's top): scrollTo lines up the row's point y
+    /// with the view's point y, so the row top lands at y * (viewport - row).
+    static func anchorY(rowTop: Double, rowHeight: Double, viewport: Double) -> Double {
+        let room = viewport - rowHeight
+        guard room > 0 else { return 0.5 }
+        return min(1, max(0, rowTop / room))
+    }
+}
+
+/// Swiping back from a person's notes (`ByPersonSwipeBack`): letting go
+/// goes Back past a third of the width, or on a flick to the right; a
+/// flick back to the left always cancels.
+enum ByPersonSwipeRule {
+    static func goesBack(dx: Double, velocity: Double, width: Double) -> Bool {
+        guard width > 0, dx > 0, velocity > -200 else { return false }
+        return dx > width / 3 || (velocity > 500 && dx > 20)
     }
 }
 
