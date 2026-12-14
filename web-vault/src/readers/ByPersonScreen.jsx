@@ -93,7 +93,9 @@ function PersonRow({ row, onOpen }) {
 }
 
 /** One person's notes from /feed, with Older from /feed too. In Following's layout (Logen 2026-12-10, fa5006a0): with
- *  Threaded View on, their replies too, each under the start of its thread (fetched as Following fetches it). */
+ *  Threaded View on, their replies too, each under the start of its thread (fetched as Following fetches it). Every
+ *  note of theirs carries the full action bar, as a Following card does (Logen 2026-12-14 c1bef998 "needs all
+ *  actions"): in Threaded View their lines are drawn open (FeedRows fullBy), not lines to tap open first. */
 function PersonNotes({ ctx, pubkey, onBack }) {
   const p = useProfile(pubkey)
   const [notes, setNotes] = useState(null)
@@ -116,7 +118,7 @@ function PersonNotes({ ctx, pubkey, onBack }) {
       {notes === null ? <SkeletonRows count={3} />
         : !notes.length ? <p class="empty">No notes from them saved yet.</p>
         : <>
-          <FeedRows notes={notes} layout={layout} fetchRoots={fetchRoots} />
+          <FeedRows notes={notes} layout={layout} fetchRoots={fetchRoots} fullBy={pubkey} />
           {more && <button class="more" onClick={() => load(notes.at(-1).created_at - 1)}>Older notes</button>}
         </>}
     </div>
