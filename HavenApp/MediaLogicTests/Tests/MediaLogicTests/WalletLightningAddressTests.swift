@@ -37,4 +37,31 @@ final class WalletLightningAddressTests: XCTestCase {
         let other = none + "&lud16=you@zeuspay.com"
         XCTAssertEqual(WalletLightningAddress.offer(uri: other, profileLud16: nil, dismissed: dismissed, account: me), "you@zeuspay.com")
     }
+
+    func testTypedAddressCheck() {
+        XCTAssertNil(WalletLightningAddress.typedProblem(""))
+        XCTAssertNil(WalletLightningAddress.typedProblem("  "))
+        XCTAssertNil(WalletLightningAddress.typedProblem(" me@zeuspay.com\n"))
+        XCTAssertNil(WalletLightningAddress.typedProblem("Me@ZeusPay.com"))
+        for bad in ["me", "me@", "@zeuspay.com", "me@zeuspay", "me @zeuspay.com", "a@b@c.com", "me@.com"] {
+            XCTAssertNotNil(WalletLightningAddress.typedProblem(bad), bad)
+        }
+    }
+
+    /// The Wallet screen saves lud16 alone; Edit Profile no longer sends it.
+    /// Either way every other field the relays have survives.
+    func testLud16OnlySaveAndProfileSaveWithoutIt() {
+        let base: [String: Any] = ["name": "sat", "about": "hi", "lud16": "old@x.com", "lud06": "lnurl1x", "custom": 7]
+        let wallet = ProfileMetadataMerge.merge(base: base, initial: ["lud16": "old@x.com"], edited: ["lud16": "new@y.com"])
+        XCTAssertEqual(wallet["lud16"] as? String, "new@y.com")
+        XCTAssertEqual(wallet["name"] as? String, "sat")
+        XCTAssertEqual(wallet["lud06"] as? String, "lnurl1x")
+        XCTAssertEqual(wallet["custom"] as? Int, 7)
+        let cleared = ProfileMetadataMerge.merge(base: base, initial: ["lud16": "old@x.com"], edited: ["lud16": ""])
+        XCTAssertNil(cleared["lud16"])
+        let profile = ProfileMetadataMerge.merge(base: base, initial: ["about": "hi"], edited: ["about": "bye"])
+        XCTAssertEqual(profile["lud16"] as? String, "old@x.com")
+        XCTAssertEqual(profile["about"] as? String, "bye")
+    }
 }
+

@@ -29,6 +29,14 @@ enum WalletLightningAddress {
         return true
     }
 
+    /// The Wallet screen's Lightning Address field: empty (removes it) or
+    /// `name@domain.tld`; anything else gets this hint and no Save.
+    static func typedProblem(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty || isAddress(t) { return nil }
+        return "A lightning address looks like name@domain.com."
+    }
+
     /// The address to offer: the link has one, the profile shows a different
     /// one (or none), and the person hasn't said Not now to it.
     static func offer(uri: String, profileLud16: String?, dismissed: Set<String>, account: String) -> String? {
