@@ -83,9 +83,12 @@ internal fun ByPersonFeed(
         top = contentPadding.calculateTopPadding(),
         bottom = contentPadding.calculateBottomPadding() + 88.dp,
     )
+    // Held above the swap, so Back (button or system gesture) returns to the
+    // list where it was, not to the top (iOS ByPersonScroll).
+    val peopleListState = rememberLazyListState()
     val who = person
     if (who == null) {
-        PeopleList(viewModel, rememberLazyListState(), padding, profiles)
+        PeopleList(viewModel, peopleListState, padding, profiles)
     } else {
         BackHandler { viewModel.close() }
         PersonNotes(viewModel, feed, sheets, who, padding, profiles, onNoteClick, onArticleClick, onProfileClick, onReply, onQuote)
