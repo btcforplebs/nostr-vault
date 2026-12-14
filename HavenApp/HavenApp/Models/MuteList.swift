@@ -66,6 +66,15 @@ struct MuteList: Equatable, Codable {
     /// checked by the block list the screens already use.
     func hides(id: String, content: String, tags: [[String]], parentId: String? = nil) -> Bool {
         guard hidesNotes else { return false }
+        if hidesBeyondWords(id: id, tags: tags, parentId: parentId) { return true }
+        if !words.isEmpty, MutedWordMemo.shared.containsAny(content, words: words, id: id) { return true }
+        return false
+    }
+
+    /// Whether a muted thread or hashtag hides the note, leaving muted words
+    /// aside. A note hidden by words alone can be shown on a tap
+    /// (`MutedWordRows`); one hidden by a thread or hashtag cannot.
+    func hidesBeyondWords(id: String, tags: [[String]], parentId: String? = nil) -> Bool {
         if !threads.isEmpty {
             if threads.contains(id.lowercased()) { return true }
             if let parentId, threads.contains(parentId.lowercased()) { return true }
@@ -79,7 +88,6 @@ struct MuteList: Equatable, Codable {
             let value = tag[1].lowercased()
             return hashtags.contains(value.hasPrefix("#") ? String(value.dropFirst()) : value)
         }) { return true }
-        if !words.isEmpty, MutedWordMemo.shared.containsAny(content, words: words, id: id) { return true }
         return false
     }
 

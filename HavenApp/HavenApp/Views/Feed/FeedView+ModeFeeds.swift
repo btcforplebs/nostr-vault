@@ -271,7 +271,12 @@ extension FeedView {
             rootUnavailable: rootUnavailable, profileFor: { nostrService.profiles[$0] },
             rowDataFor: { rowData(for: $0) }, find: { feedService.findNote(id: $0) },
             unavailable: feedService.unavailableNoteIds, isOLED: configService.config.useOLED)
-        return EquatableFeedThreadCard(input: input, card: FeedThreadCard(
+        // A conversation started by a post hidden only by a muted word sits
+        // behind a slim row until shown (MutedWordRows.groupingHides keeps it).
+        let wordHidden = feedService.mutedWordNoteIds.contains(thread.rootId)
+            || thread.root.map { MutedWordRows.rootHiddenByWordsOnly($0, mutes: MuteListStore.shared.active) } ?? false
+        return MutedWordRow(noteId: thread.rootId, hidden: wordHidden) {
+        EquatableFeedThreadCard(input: input, card: FeedThreadCard(
             thread: thread,
             // One open note across every thread card; nil unless it's here.
             openNoteId: input.openNoteId,
@@ -309,6 +314,7 @@ extension FeedView {
             isOLED: input.isOLED
         ))
         .equatable()
+        }
     }
 
     /// Followed hashtags; rows open and act like the main timeline's, in
