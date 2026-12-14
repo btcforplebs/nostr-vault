@@ -34,7 +34,13 @@ struct ByPersonView<Row: View, Card: View>: View {
         self.card = card
     }
 
-    private var notes: [FeedNote] { feedService.filteredNotes }
+    /// Notes hidden only by a muted word stay out of the person summaries:
+    /// a summary would show their text.
+    private var notes: [FeedNote] {
+        let wordMuted = feedService.mutedWordNoteIds
+        return wordMuted.isEmpty ? feedService.filteredNotes
+            : feedService.filteredNotes.filter { !wordMuted.contains($0.id) }
+    }
 
     private var rows: [ByPersonRow] {
         store.rowsMemo.rows(notes: notes, follows: feedService.followedPubkeys,

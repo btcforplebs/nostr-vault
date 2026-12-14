@@ -156,6 +156,9 @@ class FeedService: ObservableObject {
     // MARK: - Cached Filtered Notes (avoids O(n) filter on every SwiftUI render)
     @Published var filteredNotes: [FeedNote] = []
     @Published var filteredMediaNotes: [FeedNote] = []
+    /// Notes in `filteredNotes` hidden only by a muted word: drawn as a
+    /// "Hidden: muted word" row until shown (`MutedWordRows`).
+    @Published var mutedWordNoteIds: Set<String> = []
 
     /// Set of note IDs where the parent event is the immediately next item in filteredNotes.
     /// Precomputed to avoid needing `Array(enumerated())` in the view's ForEach.

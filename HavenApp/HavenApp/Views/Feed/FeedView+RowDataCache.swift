@@ -101,7 +101,7 @@ extension FeedView {
                                          parents: [String: FeedNote],
                                          index: [String: FeedNote]) -> [FeedThread<FeedNote>] {
         FeedThreadGrouping.groupFeed(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
-                                     hides: { mutes.hides($0) }) {
+                                     hides: { MutedWordRows.groupingHides($0, mutes: mutes) }) {
             parents[$0] ?? index[$0]
         }
     }
