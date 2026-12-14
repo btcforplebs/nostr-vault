@@ -1,19 +1,15 @@
-// Receive, as on the iPhone (WalletLightningTab receiveCard, lightningAddressCard): your lightning address to copy,
-// and an invoice from the connected wallet for an amount, shown as a QR code with Copy. Receiving spends nothing.
+// Receive, as on the iPhone (WalletLightningTab receiveCard): an invoice from the connected wallet for an amount, shown as a QR code with Copy. Receiving spends nothing.
 import { useState } from "preact/hooks"
 import { QrCode } from "../components/QrCode.jsx"
 import { makeInvoice } from "../net/wallet.js"
 import { invoiceMsat } from "../net/zaps.js"
-import { useProfile } from "../components/useProfile.js"
 
-export function WalletReceive({ wallet, pubkey, make = makeInvoice }) {
+export function WalletReceive({ wallet, make = makeInvoice }) {
   const [sats, setSats] = useState("")
   const [description, setDescription] = useState("")
   const [invoice, setInvoice] = useState(null)
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState(false)
-  // Live, so the address shows once the profile arrives, not only when it was already cached.
-  const address = (useProfile(pubkey)?.lud16 ?? "").trim()
   const create = async e => {
     e.preventDefault()
     setBusy(true); setErr(""); setInvoice(null)
@@ -23,7 +19,6 @@ export function WalletReceive({ wallet, pubkey, make = makeInvoice }) {
   return (
     <section class="card wallet-card">
       <h3>Receive</h3>
-      {address && <div class="wallet-row"><span>Lightning address</span><span class="muted mono">{address}</span><CopyButton text={address} label="Copy lightning address" /></div>}
       <form onSubmit={create}>
         <label class="wallet-row"><span>Amount</span>
           <input class="wallet-sats" type="number" inputmode="numeric" min="1" max="10000000" placeholder="sats" value={sats}

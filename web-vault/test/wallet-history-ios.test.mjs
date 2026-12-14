@@ -51,13 +51,14 @@ test("dates read like the iPhone's: minutes, hours, yesterday, days, weeks", () 
   assert.equal(whenText(now - 5, now, "en"), "5 seconds ago")
 })
 
-test("rows: the person's avatar with ⚡ for a zap; one load at a time; Receive's address follows the profile", () => {
+test("rows: the person's avatar with ⚡ for a zap; one load at a time; the lightning address follows the profile", () => {
   const src = readFileSync(new URL("../src/screens/WalletHistory.jsx", import.meta.url), "utf8")
   assert.match(src, /\{person\s*\? <span class="wallet-tx-icon zap"[^>]*>\s*<Avatar pubkey=\{person\}/)
   assert.match(src, /if \(running\.current\) \{ if \(reset\) pending\.current = true; return \}/)
   assert.match(src, /if \(pending\.current\) \{ pending\.current = false; load\(true\) \}/)
   assert.match(src, /withFound\(ownZaps\(txs, me\), found\.details\)\.map/)
-  const recv = readFileSync(new URL("../src/screens/WalletReceive.jsx", import.meta.url), "utf8")
-  assert.match(recv, /useProfile\(pubkey\)\?\.lud16/)
+  // The address moved from Receive to its own card (WalletLightningAddress.jsx, Logen 8064d0c2).
+  const recv = readFileSync(new URL("../src/screens/WalletLightningAddress.jsx", import.meta.url), "utf8")
+  assert.match(recv, /useProfile\(ctx\?\.session\?\.pubkey\)\?\.lud16/)
   assert.equal(/getProfile\(/.test(recv), false)
 })

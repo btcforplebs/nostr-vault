@@ -92,7 +92,7 @@ test("adding a wallet: Zeus first, Recommended, Get Zeus from three stores, Conn
   assert.match(s, /Alby Hub, Coinos, Minibits, Primal or any wallet with Nostr Wallet Connect\./)
   assert.doesNotMatch(s, /Get Minibits|Connect Minibits|Paste link from Minibits/, "Minibits only under Other wallets")
   assert.match(s, /target="_blank" rel="noopener noreferrer"/, "store links open in a new tab without an opener")
-  assert.match(src("screens/WalletScreen.jsx"), /: <Connect \/>\}/)
+  assert.match(src("screens/WalletScreen.jsx"), /: <><Connect \/><WalletLightningAddress ctx=\{actionContext\(\)\} \/><\/>\}/)
   // The one mint word allowed: why Minibits' Spendable can be below its own total (fit doc M6).
   const page = s + src("screens/WalletScreen.jsx").replace("Minibits shares what one mint can pay.", "")
   assert.doesNotMatch(page, /[Bb]uilt-in|[Cc]ashu|mint/, "no built-in wallet anywhere on the page")
