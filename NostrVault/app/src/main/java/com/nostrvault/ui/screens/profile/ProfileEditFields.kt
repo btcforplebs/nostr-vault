@@ -44,7 +44,9 @@ internal data class ProfileEditGroup(
 
 /**
  * The Edit Profile form, in iOS ProfileEditView's groups, order, labels and
- * placeholders. Only the layout: the same eight kind-0 keys are saved.
+ * placeholders. Only the layout: the same seven kind-0 keys are saved. The
+ * lightning address (lud16) is not here: it is edited on the Wallet screen
+ * (Logen 2026-12-14), and a save here leaves it as the relays have it.
  */
 internal object ProfileEditLayout {
     val groups: List<ProfileEditGroup> = listOf(
@@ -68,10 +70,6 @@ internal object ProfileEditLayout {
                 ProfileEditField(ProfileMetadataMerge.WEBSITE, "Website", "yourdomain.com", ProfileEditKeyboard.URL),
             ),
             photoPickers = true,
-        ),
-        ProfileEditGroup(
-            "LIGHTNING",
-            listOf(ProfileEditField(ProfileMetadataMerge.LUD16, "Address (lud16)", "you@walletofsatoshi.com", ProfileEditKeyboard.EMAIL)),
         ),
     )
 }

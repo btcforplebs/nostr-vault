@@ -78,8 +78,6 @@ class ProfileEditViewModel @Inject constructor(
     private val _nip05 = MutableStateFlow("")
     val nip05 = _nip05.asStateFlow()
 
-    private val _lud16 = MutableStateFlow("")
-    val lud16 = _lud16.asStateFlow()
 
     private val _website = MutableStateFlow("")
     val website = _website.asStateFlow()
@@ -128,7 +126,6 @@ class ProfileEditViewModel @Inject constructor(
         _pictureUrl.value = profile.pictureURL ?: ""
         _bannerUrl.value = profile.bannerURL ?: ""
         _nip05.value = profile.nip05 ?: ""
-        _lud16.value = profile.lud16 ?: ""
         _website.value = profile.website ?: ""
         initialFields = formFields()
         unsavedDraft?.let { (account, fields) -> if (account == pubkey) applyFields(fields) }
@@ -146,7 +143,6 @@ class ProfileEditViewModel @Inject constructor(
                 ProfileMetadataMerge.PICTURE -> _pictureUrl.value = value
                 ProfileMetadataMerge.BANNER -> _bannerUrl.value = value
                 ProfileMetadataMerge.NIP05 -> _nip05.value = value
-                ProfileMetadataMerge.LUD16 -> _lud16.value = value
                 ProfileMetadataMerge.WEBSITE -> _website.value = value
             }
         }
@@ -159,7 +155,6 @@ class ProfileEditViewModel @Inject constructor(
         ProfileMetadataMerge.PICTURE to _pictureUrl.value,
         ProfileMetadataMerge.BANNER to _bannerUrl.value,
         ProfileMetadataMerge.NIP05 to _nip05.value,
-        ProfileMetadataMerge.LUD16 to _lud16.value,
         ProfileMetadataMerge.WEBSITE to _website.value,
     )
 
@@ -171,7 +166,6 @@ class ProfileEditViewModel @Inject constructor(
     fun setPictureUrl(v: String) { _pictureUrl.value = v }
     fun setBannerUrl(v: String) { _bannerUrl.value = v }
     fun setNip05(v: String) { _nip05.value = v }
-    fun setLud16(v: String) { _lud16.value = v }
     fun setWebsite(v: String) { _website.value = v }
 
     /**
@@ -293,12 +287,11 @@ fun ProfileEditSheet(
     val pictureUrl by viewModel.pictureUrl.collectAsState()
     val bannerUrl by viewModel.bannerUrl.collectAsState()
     val nip05 by viewModel.nip05.collectAsState()
-    val lud16 by viewModel.lud16.collectAsState()
     val website by viewModel.website.collectAsState()
     val uploading by viewModel.uploading.collectAsState()
     val uploadError by viewModel.uploadError.collectAsState()
     val saveError by viewModel.saveError.collectAsState()
-    val hasChanges = remember(displayName, name, about, pictureUrl, bannerUrl, nip05, lud16, website) {
+    val hasChanges = remember(displayName, name, about, pictureUrl, bannerUrl, nip05, website) {
         viewModel.hasChanges()
     }
     // A swipe, Back or a tap outside never saves. While something changed
@@ -370,7 +363,7 @@ fun ProfileEditSheet(
                 nip05 = nip05,
                 about = about,
             )
-            // iOS ProfileEditView: IDENTITY, BIO, MEDIA, LIGHTNING, a rule before each.
+            // iOS ProfileEditView: IDENTITY, BIO, MEDIA, a rule before each (lud16 is on the Wallet screen).
             val values = mapOf(
                 ProfileMetadataMerge.DISPLAY_NAME to (displayName to viewModel::setDisplayName),
                 ProfileMetadataMerge.NAME to (name to viewModel::setName),
@@ -378,7 +371,6 @@ fun ProfileEditSheet(
                 ProfileMetadataMerge.PICTURE to (pictureUrl to viewModel::setPictureUrl),
                 ProfileMetadataMerge.BANNER to (bannerUrl to viewModel::setBannerUrl),
                 ProfileMetadataMerge.NIP05 to (nip05 to viewModel::setNip05),
-                ProfileMetadataMerge.LUD16 to (lud16 to viewModel::setLud16),
                 ProfileMetadataMerge.WEBSITE to (website to viewModel::setWebsite),
             )
             for (group in ProfileEditLayout.groups) {

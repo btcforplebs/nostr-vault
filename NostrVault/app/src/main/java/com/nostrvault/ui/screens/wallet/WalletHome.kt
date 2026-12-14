@@ -17,7 +17,7 @@ import com.nostrvault.ui.theme.SecondaryGroupedBg
 /**
  * The Wallet screen's body: your own NWC wallet (Zeus first, the only way
  * to add a wallet since the built-in Cashu wallet was removed, Logen
- * 2026-12-11), streaming sats once one is linked, then Zaps. Each block is one card; one
+ * 2026-12-11), your lightning address, streaming sats once one is linked, then Zaps. Each block is one card; one
  * tap goes deeper, nothing nests further.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,6 +37,8 @@ fun WalletHome(viewModel: WalletViewModel, onOpenNwc: () -> Unit, modifier: Modi
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             WalletNwcCard(viewModel, onOpenNwc)
+            // The profile's lightning address, moved here from Edit Profile (Logen 2026-12-14).
+            WalletLightningAddressCard()
             // Streams from the NWC wallet, so it shows once one is linked.
             if (state.hasNWC) WalletCard { ValueStreamSettingsSection() }
             WalletZapsCard(viewModel)
