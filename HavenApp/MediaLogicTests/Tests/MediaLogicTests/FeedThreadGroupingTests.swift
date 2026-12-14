@@ -264,20 +264,69 @@ final class FeedThreadGroupingTests: XCTestCase {
     }
 
     func testLatestRepliesKeepsTheNewestInReadingOrder() {
-        // Reading order is r1, r1a, r2, r2a, r3; the three newest are r2a, r1a, r3.
+        // Reading order is r0, r1, r1a, r2, r2a, r3; the three newest are r2a,
+        // r1a, r3. r1a and r2a answer r1 and r2, so those stay too; r0 folds.
         let notes = [
             TestNote("r2a", at: 600, parent: "r2", root: "root"),
             TestNote("r1a", at: 500, parent: "r1", root: "root"),
             TestNote("r3", at: 400, parent: "root", root: "root"),
             TestNote("r2", at: 300, parent: "root", root: "root"),
             TestNote("r1", at: 200, parent: "root", root: "root"),
+            TestNote("r0", at: 150, parent: "root", root: "root"),
             TestNote("root", at: 100),
         ]
         let thread = FeedThreadGrouping.build(notes: notes)[0]
 
-        XCTAssertEqual(thread.replies.map(\.id), ["r1", "r1a", "r2", "r2a", "r3"])
-        XCTAssertEqual(thread.latestReplies(limit: 3).map(\.id), ["r1a", "r2a", "r3"])
-        XCTAssertEqual(thread.latestReplies(limit: 5).map(\.id), thread.replies.map(\.id))
+        XCTAssertEqual(thread.replies.map(\.id), ["r0", "r1", "r1a", "r2", "r2a", "r3"])
+        XCTAssertEqual(thread.latestReplies(limit: 3).map(\.id), ["r1", "r1a", "r2", "r2a", "r3"])
+        XCTAssertEqual(thread.latestReplies(limit: 6).map(\.id), thread.replies.map(\.id))
+    }
+
+    /// Logen 12-14: Kamo's "Does @jack no longer use NOSTR?". DarthCoin's
+    /// "so jack is a cat?" answers Kamo's "#catstr", which answers DarthCoin's
+    /// "Why do you care?". Folded to three, the cat reply showed last at root
+    /// depth with its parents hidden; it must show under them.
+    func testFoldedReplyKeepsItsParentChain() {
+        let notes = [
+            TestNote("logen", at: 3561, parent: "illost", root: "kamo"),
+            TestNote("illost", at: 3186, parent: "kamo", root: "kamo"),
+            TestNote("cat", at: 3150, parent: "catstr", root: "kamo"),
+            TestNote("catstr", at: 3120, parent: "why", root: "kamo"),
+            TestNote("why", at: 3034, parent: "kamo", root: "kamo"),
+            TestNote("benking", at: 2662, parent: "kamo", root: "kamo"),
+            TestNote("kamo", at: 2000),
+        ]
+        let thread = FeedThreadGrouping.build(notes: notes)[0]
+
+        XCTAssertEqual(thread.replies.map(\.id), ["benking", "why", "catstr", "cat", "illost", "logen"])
+        let shown = thread.latestReplies(limit: 3)
+        XCTAssertEqual(shown.map(\.id), ["why", "catstr", "cat", "illost", "logen"])
+        XCTAssertEqual(shown.map(\.depth), [1, 2, 3, 1, 2])
+        XCTAssertEqual(thread.missingParentIds, [])
+    }
+
+    /// The same thread when "#catstr" never loaded: the cat reply sits under
+    /// the root in time order, before the later il_lost_ branch, not after
+    /// it; and its parent is named for the card to fetch.
+    func testReplyWithAMissingParentSitsInTimeOrderUnderTheRoot() {
+        let notes = [
+            TestNote("logen", at: 3561, parent: "illost", root: "kamo"),
+            TestNote("illost", at: 3186, parent: "kamo", root: "kamo"),
+            TestNote("cat", at: 3150, parent: "catstr", root: "kamo"),
+            TestNote("benking", at: 2662, parent: "kamo", root: "kamo"),
+            TestNote("kamo", at: 2000),
+        ]
+        let thread = FeedThreadGrouping.build(notes: notes)[0]
+
+        XCTAssertEqual(thread.replies.map(\.id), ["benking", "cat", "illost", "logen"])
+        XCTAssertEqual(thread.replies.map(\.depth), [1, 1, 1, 2])
+        XCTAssertEqual(thread.missingParentIds, ["catstr"])
+
+        // Once fetched, the grouping puts it back under its parent.
+        let catstr = TestNote("catstr", at: 3120, parent: "kamo", root: "kamo")
+        let healed = FeedThreadGrouping.build(notes: notes) { $0 == "catstr" ? catstr : nil }[0]
+        XCTAssertEqual(healed.replies.map(\.id), ["benking", "catstr", "cat", "illost", "logen"])
+        XCTAssertEqual(healed.missingParentIds, [])
     }
 
     func testEmptyFeedProducesNoThreads() {
