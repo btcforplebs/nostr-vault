@@ -27,6 +27,11 @@ extension FeedView {
         } card: { thread in
             feedThreadCard(thread, proxy: proxy)
         }
+        // The feed list hands its rows their actions only in its own
+        // timeline branch, so By person gives its rows and cards the same
+        // FeedActions itself; without it every button (like, repost, zap,
+        // menu) ran the empty default and did nothing.
+        .environment(\.feedActions, feedActionsValue)
     }
 
     /// The person view is uncovered: no note pushed on top (iOS) or open
