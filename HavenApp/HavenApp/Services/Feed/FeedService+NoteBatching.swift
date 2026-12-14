@@ -427,14 +427,6 @@ extension FeedService {
         noteFlushTimer?.invalidate()
         noteFlushTimer = nil
         let mergesAsLoad = asLoad || isLoadingFeed
-        // A thread page is sliding in: flush once it's over, not under it.
-        // Never the first load, which has nothing on screen to slide over.
-        if let wait = FeedPublishHold.remaining, !notes.isEmpty, !mergesAsLoad {
-            noteFlushTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
-                Task { @MainActor in self?.flushNoteBuffer() }
-            }
-            return
-        }
         let refilter = refilterOnNextFlush
         refilterOnNextFlush = false
         guard !noteBuffer.isEmpty else {
