@@ -37,6 +37,13 @@ extension FeedService {
         // The one gate: the open account's web, blocks and mutes, read once.
         let gate = feedGate
         let newFiltered = pagedDvmNotes(feedFiltered(notes, gate: gate))
+        // Set before the list, so a redraw for a new list already knows its
+        // word-muted rows; also on its own, for a word added or removed.
+        let wordMuted = MutedWordRows.wordMutedIds(
+            newFiltered, gate: gate,
+            authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey },
+            noteOf: { [unowned self] id in self.findNote(id: id) })
+        if wordMuted != mutedWordNoteIds { mutedWordNoteIds = wordMuted }
 
         // Only publish a change when the visible list actually differs.
         // Uses lazy zip to avoid allocating temporary [String] arrays.
@@ -95,7 +102,8 @@ extension FeedService {
             globalLanguages: Set(config.globalFeedLanguages),
             languageOf: { [unowned self] note in self.language(of: note) },
             authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey },
-            noteOf: { [unowned self] id in self.findNote(id: id) }
+            noteOf: { [unowned self] id in self.findNote(id: id) },
+            keepWordMutedRows: true
         )
     }
 

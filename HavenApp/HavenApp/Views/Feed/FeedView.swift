@@ -164,6 +164,8 @@ struct FeedView: View {
 
     @ViewBuilder
     func feedNoteRowContent(note: FeedNote, profile: FeedProfile?, rowData: FeedNoteRowData, parentIsNext: Bool) -> some View {
+        // A note hidden only by a muted word is a slim row until shown.
+        MutedWordRow(noteId: note.id, hidden: feedService.mutedWordNoteIds.contains(note.id)) {
         // The rank sits above the card, clear of the post's time and menu.
         VStack(alignment: .leading, spacing: 6) {
             if let ranked = popularRank(of: note) {
@@ -187,6 +189,7 @@ struct FeedView: View {
                 isReplyToNext: parentIsNext
             )
             .equatable()
+        }
         }
         .postListRow(inset: 16, gap: 12)
     }
