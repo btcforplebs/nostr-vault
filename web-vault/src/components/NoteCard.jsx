@@ -27,6 +27,7 @@ import { EventInfoButton } from "./EventInfo.jsx"
 import { AvatarMenu } from "./AuthorQuickMenu.jsx"
 import { ReactionButton } from "./ReactionButton.jsx"
 import { emojiNodes } from "./CustomEmoji.jsx"
+import { threadHash } from "../net/thread-link.js"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) { import("../styles/note-actions.css"); import("../styles/note-card.css") }
@@ -42,9 +43,9 @@ export function AuthorName({ pubkey }) {
  *  aren't written to Haven /feed. `trusted(pubkey)`: given (the Vault lists), whose avatar, pictures, link-card
  *  previews and quoted notes load; a stranger's wait, or drawing the card would tell their server your IP. Not given
  *  (the feeds), everything loads as before. */
-export function NoteCard({ event, memoryOnly = false, showParent = false, footer = null, trusted }) {
+export function NoteCard({ event, memoryOnly = false, showParent = false, footer = null, trusted, reposter = null }) {
   const outside = useOutside()
-  const body = <Undeleted ids={gateIds(event)}>{card(event, memoryOnly, showParent, footer, trusted, outside)}</Undeleted>
+  const body = <Undeleted ids={gateIds(event)}>{card(event, memoryOnly, showParent, footer, trusted, outside, reposter)}</Undeleted>
   const parent = showParent ? threadRefs(event).parent : null
   return parent ? <ParentNotBlocked event={event} parent={parent} memoryOnly={memoryOnly}>{body}</ParentNotBlocked> : body
 }
@@ -72,7 +73,8 @@ export function Undeleted({ ids, children }) {
 // `footer`: drawn inside the card under the actions (a thread note's reactions).
 // `outside(pk)`: on a profile page (outside-web.js), a repost of someone outside your web is its repost line and one
 // short line, with nothing of theirs drawn or fetched.
-function card(event, memoryOnly, showParent, footer, trusted, outside) {
+// `reposter`: the thread page's opened note, reached from someone's repost (?by=): their tappable "reposted" line on it.
+function card(event, memoryOnly, showParent, footer, trusted, outside, reposter) {
   if (event.kind === GENERIC_REPOST_KIND) return genericRepost(event, memoryOnly, footer, trusted, outside)
   if (event.kind === 6) {
     // The embedded note is only as good as whoever reposted it: unsigned or tampered, it is fetched by id instead,
@@ -83,7 +85,7 @@ function card(event, memoryOnly, showParent, footer, trusted, outside) {
     const open = inner?.id ?? repostedId(event)
     if (inner?.pubkey && outside?.(inner.pubkey)) return outsideRepost(event, footer)
     return (
-      <article class="note note-card" data-note-id={target?.id} onClick={open && openThread(open)} onAuxClick={open && openThread(open)}>
+      <article class="note note-card" data-note-id={target?.id} onClick={open && openThread(open, event.pubkey)} onAuxClick={open && openThread(open, event.pubkey)}>
         {repostLine(event)}
         {inner?.pubkey ? <NoteBody event={inner} memoryOnly={memoryOnly} trusted={trusted} />
           : repostedId(event) ? <FetchedRepost q={{ type: "note", id: repostedId(event), relays: [] }} memoryOnly={memoryOnly} trusted={trusted} />
@@ -94,16 +96,17 @@ function card(event, memoryOnly, showParent, footer, trusted, outside) {
     )
   }
   rememberNote(event)
-  return <article class="note note-card" data-note-id={event.id} onClick={openThread(event.id)} onAuxClick={openThread(event.id)}><NoteBody event={event} memoryOnly={memoryOnly} showParent={showParent} trusted={trusted} /><NoteActions note={event} />{footer}</article>
+  return <article class="note note-card" data-note-id={event.id} onClick={openThread(event.id)} onAuxClick={openThread(event.id)}>{reposter && repostLine({ pubkey: reposter })}<NoteBody event={event} memoryOnly={memoryOnly} showParent={showParent} trusted={trusted} /><NoteActions note={event} />{footer}</article>
 }
 
 // Tapping a card opens its thread; a tap on a link, a button or a playing video stays with it. A ⌘/Ctrl-click or a
-// middle-click opens the thread in a new browser tab, as a link would.
-const openThread = id => e => {
+// middle-click opens the thread in a new browser tab, as a link would. `by`: a repost's reposter, carried in the link so
+// the thread page still says who reposted it.
+const openThread = (id, by = null) => e => {
   if (e.target.closest("a, button, video, audio, .media-box :not(.media-one)")) return
   if (e.type === "auxclick" && e.button !== 1) return
-  if (e.metaKey || e.ctrlKey || e.button === 1) { open(`#/thread/${id}`, "_blank", "noopener"); return }
-  location.hash = `#/thread/${id}`
+  if (e.metaKey || e.ctrlKey || e.button === 1) { open(threadHash(id, by), "_blank", "noopener"); return }
+  location.hash = threadHash(id, by)
 }
 
 const profileHref = pubkey => `#/profile/${pubkey}`
@@ -122,7 +125,7 @@ function genericRepost(event, memoryOnly, footer, trusted, outside) {
   if (inner) rememberNote(inner)
   const open = inner?.id ?? (ref?.type === "note" ? ref.id : null)
   return (
-    <article class="note note-card" data-note-id={inner?.id} onClick={open && openThread(open)} onAuxClick={open && openThread(open)}>
+    <article class="note note-card" data-note-id={inner?.id} onClick={open && openThread(open, event.pubkey)} onAuxClick={open && openThread(open, event.pubkey)}>
       {repostLine(event)}
       {inner ? <><NoteBody event={inner} memoryOnly={memoryOnly} trusted={trusted} /><NoteActions note={inner} /></>
         : ref ? <FetchedRepost q={ref} memoryOnly={memoryOnly} kinds={SHOWN_REPOST_KINDS} trusted={trusted} />

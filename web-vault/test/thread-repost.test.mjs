@@ -6,7 +6,7 @@ import { registerHooks } from "node:module"
 import fs, { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils" // Vite 8's own transformer
-import { generateSecretKey, finalizeEvent, verifyEvent, verifiedSymbol } from "nostr-tools/pure"
+import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent, verifiedSymbol } from "nostr-tools/pure"
 import { h, render } from "preact"
 import { buildThread, flattenThread, readThread, repostedNote, verifiedCopy } from "../src/net/thread.js"
 import { pool } from "../src/net/pool.js"
@@ -221,4 +221,50 @@ test("no screen verifies a spread copy: a spread keeps nostr-tools' verified fla
   assert.ok(files.length > 50) // the scan sees the tree
   const bad = files.filter(f => /verifyEvent\(\s*\{\s*\.\.\./.test(fs.readFileSync(f, "utf8")))
   assert.deepEqual(bad, [])
+})
+
+// Opened from a repost (#/thread/<id>?by=<pubkey>), the opened note keeps "X reposted", linked to the reposter's
+// profile (nv-bugperf 952b91e1); the thread's other notes don't get it, and without ?by= nothing changes.
+test("a thread opened from a repost says who reposted the opened note, and links to them", async t => {
+  Object.defineProperty(globalThis.navigator, "onLine", { value: false, configurable: true })
+  const querySync = pool.querySync
+  pool.querySync = async () => [] // the focused note's reaction summary: nothing reaches the network
+  t.after(() => { pool.querySync = querySync })
+  const by = getPublicKey(reposter)
+  const ctx = { vault: feedOf([original, repost(replyToOriginal)]), account: { relays: { read: [] } } }
+  const links = n => n.nodeType !== 1 ? [] : [...(n.localName === "a" ? [n] : []), ...n.childNodes.flatMap(links)]
+  const lines = n => n.nodeType !== 1 ? [] : [...(n.attributes.class === "repost-line" ? [n] : []), ...n.childNodes.flatMap(lines)]
+  const el = document.createElement("div")
+  render(h(ThreadScreen, { ctx, id: replyToOriginal.id, by }), el)
+  await until(() => /a reposted reply/.test(el.textContent) && /the reposted note/.test(el.textContent), "the thread on screen")
+  await until(() => lines(el).length > 0, "the repost line")
+  assert.equal(lines(el).length, 1)
+  assert.match(lines(el)[0].textContent, /reposted$/)
+  assert.ok(links(lines(el)[0]).some(a => a.attributes.href === `#/profile/${by}`))
+  // The line sits on the opened reply's card, not the root's.
+  const cardOf = n => n.attributes?.["data-note-id"] ? n : cardOf(n.parentNode)
+  assert.equal(cardOf(lines(el)[0]).attributes["data-note-id"], replyToOriginal.id)
+  render(null, el)
+  render(h(ThreadScreen, { ctx, id: replyToOriginal.id }), el)
+  await until(() => /a reposted reply/.test(el.textContent), "the thread without ?by=")
+  assert.equal(lines(el).length, 0)
+  render(null, el)
+})
+
+test("a repost's thread link carries the reposter; desktop and phone addresses keep it", async () => {
+  const { threadHash, reposterOf } = await import("../src/net/thread-link.js")
+  const { deskRedirect, phoneRedirect, parseHash } = await import("../src/desktop/routes.js")
+  const by = getPublicKey(reposter)
+  assert.equal(threadHash(original.id, by), `#/thread/${original.id}?by=${by}`)
+  assert.equal(threadHash(original.id), `#/thread/${original.id}`)
+  assert.equal(threadHash(original.id, "not-a-key"), `#/thread/${original.id}`)
+  assert.equal(reposterOf(`#/thread/${original.id}?by=${by}`), by)
+  assert.equal(reposterOf(`#/thread/${original.id}?by=<script>`), null)
+  assert.equal(reposterOf(`#/thread/${original.id}`), null)
+  const desk = parseHash(deskRedirect(`#/thread/${original.id}?by=${by}`, "#/feed"))
+  assert.equal(desk.params.get("note"), original.id)
+  assert.equal(desk.params.get("by"), by)
+  assert.equal(parseHash(deskRedirect(`#/thread/${original.id}?by=junk`, "#/feed")).params.get("by"), null)
+  assert.equal(phoneRedirect(`#/feed?note=${original.id}&by=${by}`), `#/thread/${original.id}?by=${by}`)
+  assert.equal(phoneRedirect(`#/feed?note=${original.id}`), `#/thread/${original.id}`)
 })
