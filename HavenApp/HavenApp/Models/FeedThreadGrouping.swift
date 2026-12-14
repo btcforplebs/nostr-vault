@@ -45,23 +45,48 @@ struct FeedThread<Note: ThreadGroupable>: Identifiable {
         return entries.filter { $0.note.id != root.id }
     }
 
-    /// The `limit` most recent replies, kept in reading order. A reply is what
-    /// lifts a thread to the top of the feed, so a folded card has to show the
-    /// replies that did it rather than the oldest few.
+    /// The `limit` most recent replies, plus the replies they answer, kept in
+    /// reading order. A reply is what lifts a thread to the top of the feed,
+    /// so a folded card has to show the replies that did it rather than the
+    /// oldest few; and a reply shown without the one it answers reads as an
+    /// answer to the root (Logen 12-14, "so jack is a cat?" under the wrong
+    /// branch), so each one's parent chain up to the root stays visible.
     func latestReplies(limit: Int) -> [FeedThreadEntry<Note>] {
         let all = replies
         guard all.count > limit else { return all }
-        let newest = Set(
-            all.enumerated()
-                .sorted { lhs, rhs in
-                    lhs.element.note.createdAt == rhs.element.note.createdAt
-                        ? lhs.offset > rhs.offset
-                        : lhs.element.note.createdAt > rhs.element.note.createdAt
-                }
-                .prefix(limit)
-                .map(\.element.id)
-        )
-        return all.filter { newest.contains($0.id) }
+        let newest = all.enumerated()
+            .sorted { lhs, rhs in
+                lhs.element.note.createdAt == rhs.element.note.createdAt
+                    ? lhs.offset > rhs.offset
+                    : lhs.element.note.createdAt > rhs.element.note.createdAt
+            }
+            .prefix(limit)
+            .map(\.element.note)
+        var byId: [String: Note] = [:]
+        for entry in all { byId[entry.note.id] = entry.note }
+        var shown = Set<String>()
+        for note in newest {
+            var current: Note? = note
+            // Stops at the root (not a reply), at a parent the card does not
+            // hold, and at a note already kept (which covers a cycle).
+            while let n = current, shown.insert(n.id).inserted {
+                current = n.parentEventId.flatMap { byId[$0] }
+            }
+        }
+        return all.filter { shown.contains($0.id) }
+    }
+
+    /// The notes replies here answer that the thread does not hold, other
+    /// than the root: the card fetches them so each reply can sit under its
+    /// parent instead of under the root.
+    var missingParentIds: [String] {
+        let held = Set(entries.map(\.note.id))
+        var seen = Set<String>()
+        return entries.compactMap { entry in
+            guard let parentId = entry.note.parentEventId, parentId != rootId,
+                  !held.contains(parentId), seen.insert(parentId).inserted else { return nil }
+            return parentId
+        }
     }
 
     /// Distinct authors, root first, in the order they appear in the thread.
@@ -294,11 +319,16 @@ enum FeedThreadGrouping {
 
         var children: [String: [Note]] = [:]
         var tops: [Note] = []
+        let hasRoot = byId[rootId] != nil
         for note in members where note.id != rootId {
             // A note whose parent is missing from this group still belongs to the
-            // thread; hang it off the root rather than dropping it.
+            // thread; hang it off the root rather than dropping it, in time order
+            // among the root's own replies. Drawn after all of them, it sat
+            // below a later branch as if it answered that one (Logen 12-14).
             if let parentId = note.parentEventId, byId[parentId] != nil, parentId != note.id {
                 children[parentId, default: []].append(note)
+            } else if hasRoot {
+                children[rootId, default: []].append(note)
             } else {
                 tops.append(note)
             }
@@ -321,7 +351,6 @@ enum FeedThreadGrouping {
 
         if let root = byId[rootId] {
             visit(root, depth: 0)
-            for top in tops { visit(top, depth: 1) }
         } else {
             // Root never loaded: its direct replies become the top level.
             for top in tops { visit(top, depth: 1) }
