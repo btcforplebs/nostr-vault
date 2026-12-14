@@ -85,9 +85,29 @@ class MuteRules(things: MutedThings) {
     }
 
     /** [note] as it shows: its text, tags, id and the post it answers or reposts. */
-    fun hides(note: FeedNote): Boolean =
-        hides(note.id, note.content, note.tags, note.parentEventId) ||
-            (note.repostedEventId != null && note.repostedEventId.lowercase() in threads)
+    fun hides(note: FeedNote): Boolean = hidesWithoutWords(note) || hidesText(note.content)
+
+    /**
+     * Whether a muted thread or hashtag hides [note]: these stay fully hidden,
+     * with no Show (Logen 2026-12-13 61e5f4b6). Words are [hidesText].
+     */
+    fun hidesWithoutWords(note: FeedNote): Boolean {
+        if (threads.isEmpty() && hashtags.isEmpty()) return false
+        if (threads.isNotEmpty()) {
+            if (note.id.lowercase() in threads) return true
+            if (note.parentEventId != null && note.parentEventId.lowercase() in threads) return true
+            if (note.repostedEventId != null && note.repostedEventId.lowercase() in threads) return true
+            if (note.tags.any { it.size >= 2 && it[0] == "e" && (it.size < 4 || it[3] != "mention") && it[1].lowercase() in threads }) return true
+        }
+        return hashtags.isNotEmpty() &&
+            note.tags.any { it.size >= 2 && it[0] == "t" && it[1].lowercase().removePrefix("#") in hashtags }
+    }
+
+    /**
+     * Hidden only by a muted word: the feed draws a "Hidden: muted word" line
+     * with Show in its place. A muted thread or hashtag hides it outright.
+     */
+    fun hidesByWordOnly(note: FeedNote): Boolean = !hidesWithoutWords(note) && hidesText(note.content)
 
     companion object {
         val NONE = MuteRules(MutedThings.EMPTY)

@@ -125,7 +125,9 @@ object FeedFilterEngine {
         var filtered = notes.filter { note ->
             // Always exclude blocked people, wherever the row would show them
             if (involvesBlocked(note, blocked, authorOf)) return@filter false
-            if (mutedFor(note, mutes, ownPubkeys)) return@filter false
+            // A note hidden only by a muted word stays: its row is a
+            // "Hidden: muted word" line with Show (MutedWordLine).
+            if (mutedBeyondWordsFor(note, mutes, ownPubkeys)) return@filter false
 
             // Exclude kind-6 reposts if disabled
             if (!showReposts && note.kind == 6) return@filter false
@@ -225,6 +227,14 @@ object FeedFilterEngine {
     /** [note] is hidden by a muted word, hashtag or thread, and isn't one of your own accounts' posts. */
     fun mutedFor(note: FeedNote, mutes: MuteRules, ownPubkeys: Set<String>): Boolean =
         !mutes.isEmpty && note.pubkey.lowercase() !in ownPubkeys && mutes.hides(note)
+
+    /** [note] is hidden by a muted thread or hashtag (no Show), and isn't one of your own accounts' posts. */
+    fun mutedBeyondWordsFor(note: FeedNote, mutes: MuteRules, ownPubkeys: Set<String>): Boolean =
+        !mutes.isEmpty && note.pubkey.lowercase() !in ownPubkeys && mutes.hidesWithoutWords(note)
+
+    /** [note] is hidden only by a muted word, and isn't one of your own accounts' posts. */
+    fun mutedByWordOnlyFor(note: FeedNote, mutes: MuteRules, ownPubkeys: Set<String>): Boolean =
+        !mutes.isEmpty && note.pubkey.lowercase() !in ownPubkeys && mutes.hidesByWordOnly(note)
 
     /** [signer] is one of the Discovery reach bar's people (the gate's sets are lowercase). */
     private fun isRanked(signer: String, ranked: Set<String>, rankedLoose: Set<String>): Boolean {

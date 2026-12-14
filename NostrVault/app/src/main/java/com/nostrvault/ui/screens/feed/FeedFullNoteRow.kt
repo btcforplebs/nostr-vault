@@ -64,6 +64,11 @@ internal fun FeedFullNoteRow(
         }
         return
     }
+    // Hidden only by a muted word: a slim line with Show until revealed.
+    if (com.nostrvault.ui.components.rememberHiddenByMutedWord(shownNote)) {
+        com.nostrvault.ui.components.MutedWordLine(noteId = shownNote.id, modifier = modifier)
+        return
+    }
     // The row remembers per note id; the original landing has to start it over.
     key(shownNote.pubkey, shownNote.content) {
         FeedFullNoteRowContent(
