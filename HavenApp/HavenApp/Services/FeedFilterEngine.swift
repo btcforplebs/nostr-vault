@@ -54,6 +54,8 @@ enum FeedFilterEngine {
     ///   - followedPubkeys: Hex pubkeys the user follows.
     ///   - popularFilter: Filter for popular feed (all, follows, non-follows).
     ///   - popularNoteScores: Note ID to engagement score mapping for popular sorting.
+    ///   - keepWordMutedRows: keep notes hidden only by a muted word; the caller
+    ///     names them with `MutedWordRows.wordMutedIds` and draws them as slim rows.
     /// - Returns: Filtered (and for popular mode, sorted) notes.
     static func filterFeedNotes(
         notes: [FeedNote],
@@ -73,13 +75,18 @@ enum FeedFilterEngine {
         globalLanguages: Set<String> = [],
         languageOf: (FeedNote) -> String? = { _ in nil },
         authorOf: (String) -> String? = { _ in nil },
-        noteOf: (String) -> FeedNote? = { _ in nil }
+        noteOf: (String) -> FeedNote? = { _ in nil },
+        keepWordMutedRows: Bool = false
     ) -> [FeedNote] {
         // A follow list runs to a thousand keys; checked per note as an
         // Array it was most of a rebuild's cost.
         let followedPubkeys = Set(followedPubkeys)
+        // The timeline keeps a note hidden only by a muted word, drawn as a
+        // "Hidden: muted word" row (MutedWordRows). Articles and polls don't.
+        let rowGate = keepWordMutedRows && mode != .articles && mode != .polls
+            ? MutedWordRows.gateKeepingWordRows(gate) : gate
         func verdict(_ note: FeedNote) -> WebGate.Verdict {
-            WebGate.judge(.feed(note, authorOf: authorOf, noteOf: noteOf), in: gate, reach: reach)
+            WebGate.judge(.feed(note, authorOf: authorOf, noteOf: noteOf), in: rowGate, reach: reach)
         }
 
         // Articles: long-form only, one event per
