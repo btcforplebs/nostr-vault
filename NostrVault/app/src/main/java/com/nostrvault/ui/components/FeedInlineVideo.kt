@@ -111,7 +111,7 @@ internal fun <K> pickAutoplay(fractions: Map<K, Float>, threshold: Float = AUTOP
 /**
  * A feed video in place. It never plays by itself: a clip that may load ahead
  * ([preload], up to 10 MB) gets a paused player on its first frame while it is
- * the most visible one, and a tap plays it, muted and looping from the video
+ * the most visible one, and a tap plays it, with sound and looping from the video
  * cache. Any other clip loads only after a tap. The player is released when
  * the video scrolls away, the app leaves the foreground, the screen is
  * navigated away from, or the full-screen viewer opens. Drawn over the still
@@ -201,8 +201,16 @@ private fun PlayBadge(modifier: Modifier) {
 private fun ActiveInlineVideo(url: String, play: Boolean, onFailed: () -> Unit, onPiP: (() -> Unit)? = null) {
     val context = LocalContext.current
     val player = remember(url) { buildInlinePlayer(context, url) }
-    LaunchedEffect(player, play) { player.playWhenReady = play }
     var muted by remember(url) { mutableStateOf(true) }
+    LaunchedEffect(player, play) {
+        // A tap on play is a choice to watch: it plays with sound.
+        if (play) {
+            muted = false
+            player.volume = 1f
+            player.claimSound(true)
+        }
+        player.playWhenReady = play
+    }
     var hasFrame by remember(url) { mutableStateOf(false) }
     var aspect by remember(url) { mutableStateOf(0f) }
 
