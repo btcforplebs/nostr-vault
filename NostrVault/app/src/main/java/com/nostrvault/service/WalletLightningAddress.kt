@@ -69,4 +69,16 @@ object WalletLightningAddress {
     }
 
     fun saved(address: String): String = "$address is your lightning address now."
+
+    // The Wallet screen's Lightning address field (moved from Edit Profile, Logen 2026-12-14).
+    const val FIELD_TITLE = "Lightning address"
+    const val FIELD_PLACEHOLDER = "you@walletofsatoshi.com"
+    const val FIELD_CAPTION = "Where people send you zaps. Saving changes only this on your profile."
+    const val FIELD_SAVE = "Save"
+    const val FIELD_INVALID = "That doesn't look like a lightning address (name@domain.com)."
+    const val FIELD_CLEARED = "Lightning address removed from your profile."
+    const val FIELD_READ_ONLY = "Sign in with your key to change it."
+
+    /** The done line under the field; an empty address means it was removed. */
+    fun fieldSaved(address: String): String = if (address.isEmpty()) FIELD_CLEARED else saved(address)
 }
