@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The one Wallet screen (plan §2): the Profile wallet button opens it, and
 /// Settings › Wallet & Zaps opens the same screen. NWC only (Logen
-/// 2026-12-11): your own wallet, Zeus first (2026-12-13), then Zaps. A built-in Cashu
+/// 2026-12-11): your own wallet, Zeus first (2026-12-13), its lightning address
+/// (moved from Edit Profile 2026-12-14), then Zaps. A built-in Cashu
 /// wallet already on this device shows on top, drain-only, while it holds sats.
 /// Android twin: `ui/screens/wallet/WalletHome.kt` (lane D-W1).
 struct WalletHomeView: View {
@@ -20,6 +21,7 @@ struct WalletHomeView: View {
                     WalletCashuSlot()
                 }
                 WalletNWCCard()
+                WalletLightningAddressCard()
                 WalletZapsCard()
                 Spacer(minLength: 20)
             }
