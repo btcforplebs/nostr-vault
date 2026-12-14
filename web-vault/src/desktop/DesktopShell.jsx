@@ -74,6 +74,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   const other = view.route === "profile" && HEX.test(view.arg) && view.arg !== me
   const side = sideOf(view.route, other)
   const note = HEX.test(view.params.get("note") ?? "") ? view.params.get("note") : null
+  const by = note && HEX.test(view.params.get("by") ?? "") ? view.params.get("by") : null // a repost's reposter
   const dm = isPeerId(view.params.get("dm")) ? view.params.get("dm") : null
   const group = view.params.get("group") || null // a group's chat beside Messages (groups W2)
 
@@ -102,7 +103,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   if (!other && LABEL[view.route]) from.current = view.route
 
   const closeDetail = () => {
-    location.hash = withParam(withParam(composing ? lastList : hash, "note", null), "dm", null)
+    location.hash = withParam(withParam(withParam(composing ? lastList : hash, "note", null), "by", null), "dm", null)
   }
   const cameIn = useRef(false) // Compose reached by navigating here (Back closes it), not opened cold from a link
   useEffect(() => { if (!composing) cameIn.current = true }, [composing])
@@ -112,7 +113,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
     foldSpace: () => space && setSpaceFolded(!spaceFolded) })
 
   // The Reader's tapped note: its thread beside the list, as a classic row's (plan step 2).
-  const openBeside = id => { location.hash = withParam(withParam(location.hash || "#/feed", "dm", null), "note", id); return true }
+  const openBeside = id => { location.hash = withParam(withParam(withParam(location.hash || "#/feed", "dm", null), "by", null), "note", id); return true }
   const listKey = other ? `person:${view.arg}` : inReader ? "feed" : view.route
   const readerOpen = mine ? { archetype: "profile", action: "open", payload: { pubkey: me } }
     : marks ? { archetype: "feed", action: "open", payload: { list: "bookmarks" } }
@@ -143,7 +144,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   // A group's chat: the phone's screen beside the list (the Messages napplet shows no groups yet: plan v2).
   const detail = view.route === "messages" ? (dm && !napplets ? <div class="desk-pane"><ConversationScreen key={dm} ctx={ctx} peer={dm} /></div>
     : group ? <div class="desk-pane"><GroupChatScreen key={group} ctx={ctx} groupKey={group} /></div> : null)
-    : note ? <ThreadPane key={napplets ? "reader" : note} ctx={ctx} id={note} onClose={closeDetail} reader={napplets} /> : null
+    : note ? <ThreadPane key={napplets ? "reader" : note} ctx={ctx} id={note} by={by} onClose={closeDetail} reader={napplets} /> : null
 
   const full = view.route === "wot" || view.route === "relay" || view.route === "devices"
   // Settings, Accounts and Wallet: one page across the main area, the phone's own screen with its ‹ Settings button.
@@ -191,7 +192,7 @@ function Current({ note, dm }) {
 
 /** The open note's thread beside the list: the Reader napplet's own (its Reply opens Compose). `reader` false (napplets
  *  off): the phone's thread screen, with the reply box under it (design §4: the thread stays on screen while you type). */
-function ThreadPane({ ctx, id, onClose, reader = true }) {
+function ThreadPane({ ctx, id, by, onClose, reader = true }) {
   return (
     <div class="desk-pane desk-thread">
       <header class="desk-detail-head">
@@ -201,7 +202,7 @@ function ThreadPane({ ctx, id, onClose, reader = true }) {
         </button>
       </header>
       {reader ? <ReaderPane ctx={ctx} open={{ archetype: "note", action: "open", payload: { id, side: true } }} keys={false} fullCompose />
-        : <ThreadScreen ctx={ctx} id={id} />}
+        : <ThreadScreen ctx={ctx} id={id} by={by} />}
       {!reader && !ctx.signer?.readOnly && <div class="desk-reply"><ComposeScreen ctx={ctx} fixed={{ mode: "reply", id }} inline /></div>}
     </div>
   )
