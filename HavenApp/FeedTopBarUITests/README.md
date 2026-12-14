@@ -90,3 +90,20 @@ link Zeus: `xcrun simctl spawn $SIM defaults write com.havenapp.relay
 nv.nwcWalletApp -dict wallet <wallet hex> app zeus`. The relay's log should
 show the same 23194 id twice (sent, then re-sent on return). Run with
 `TEST_RUNNER_TOPBAR_ZEUS=1` and `-only-testing:UIT/OpenZeusTests`.
+
+## Clean taps (iPhone)
+
+`FeedCleanTapTests` (scheme `UIT`) checks that a post opens only on a clean
+tap (Logen 2026-12-13): a fling, then a finger that lands while the feed still
+coasts (still or sliding 4pt) never opens a line, a 3-6pt slide on a still list
+never opens one, and a still tap on a still list does. `TouchSynth.m` plays the
+fling and the touch as one synthesized record (private XCTest
+`XCSynthesizedEventRecord`), because XCUITest's own gestures wait for the list
+to rest. `testThreadedLinkChipStillTaps` checks a threaded line's link chip
+still opens its link, not the line. A Debug app logs every judged touch:
+
+```sh
+xcrun simctl spawn $SIM log show --last 5m --predicate 'category == "CleanTap"' --style compact
+```
+
+`down still=false` is a finger that landed on a moving list.

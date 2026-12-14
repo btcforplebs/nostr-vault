@@ -211,7 +211,7 @@ struct CondensedNoteLine: View, Equatable {
         }
         .padding(.leading, indentWidth)
         .contentShape(Rectangle())
-        .onTapGesture { tap() }
+        .cleanTap { tap() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityAddTraits(onTap == nil ? [] : .isButton)
