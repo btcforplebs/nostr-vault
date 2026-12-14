@@ -77,6 +77,11 @@ No relay answers, so Use it stops at "Couldn't load your current profile"
 and nothing is published. Run with `TEST_RUNNER_TOPBAR_LUD16=1` and
 `-only-testing:UIT/WalletLightningAddressTests`.
 
+`WalletLightningAddressCardTests` uses the same seed: the Lightning Address
+field is on the Wallet screen (moved from Edit Profile, Logen 2026-12-14), a
+bad address gets a hint and no Save, and Save stops at "Couldn't load your
+current profile", so nothing is published.
+
 ## Open Zeus (iPhone)
 
 `OpenZeusTests` (scheme `UIT`) pays a fake 1-sat invoice from Profile › Wallet ›
