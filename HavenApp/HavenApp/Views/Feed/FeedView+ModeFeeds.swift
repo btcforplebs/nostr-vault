@@ -305,12 +305,7 @@ extension FeedView {
             },
             rootUnavailable: rootUnavailable,
             lineTops: proxy == nil ? nil : threadLineTops,
-            onOpenedInPlace: proxy.map { proxy in
-                { id, y in
-                    holdThreadLine(id, at: y, proxy: proxy)
-                    glideToLandingLine(id, proxy: proxy) { [threadLineTops] in threadLineTops.justOpened == id }
-                }
-            },
+            onOpenInPlace: proxy.map { proxy in { openInPlace($0, proxy: proxy) } },
             isOLED: input.isOLED
         ))
         .equatable()

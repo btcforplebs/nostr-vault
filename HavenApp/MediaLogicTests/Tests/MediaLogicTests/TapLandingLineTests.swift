@@ -46,4 +46,19 @@ final class TapLandingLineTests: XCTestCase {
         XCTAssertEqual(TapLandingLine.bottomRoom(viewportHeight: 724, contentBelowTop: -50), 714)
         XCTAssertEqual(TapLandingLine.bottomRoom(viewportHeight: 0, contentBelowTop: 300), 0)
     }
+
+    /// The New Posts pill floats over the top of the feed (Logen 12-14: it
+    /// covered the opened post's name): the line drops to `gap` under it.
+    func testLineDropsUnderAFloatingPill() {
+        XCTAssertEqual(TapLandingLine.lineGap(underFloatBottom: 0), 10)
+        XCTAssertEqual(TapLandingLine.lineGap(underFloatBottom: 48), 58)
+        XCTAssertEqual(TapLandingLine.lineGap(underFloatBottom: -20), 10, "never above the plain line")
+        XCTAssertEqual(TapLandingLine.anchorY(viewportHeight: 580, lineGap: 58) * 580, 58, accuracy: 0.001)
+    }
+
+    /// The room under the last post keeps the lower line reachable.
+    func testRoomFollowsTheLowerLine() {
+        XCTAssertEqual(TapLandingLine.bottomRoom(viewportHeight: 724, lineGap: 58), 666)
+        XCTAssertEqual(TapLandingLine.bottomRoom(viewportHeight: 724, contentBelowTop: 300, lineGap: 58), 366)
+    }
 }

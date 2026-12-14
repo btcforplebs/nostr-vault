@@ -26,6 +26,10 @@ struct FeedNoteRow: View {
     /// card, where the rail and indent already eat into the width a plain
     /// feed row gets for free.
     var avatarSize: CGFloat = 40
+    /// Set when this row is a threaded line opened in place, to the line's
+    /// depth: the row then keeps the line's own header, avatar and text
+    /// column (`openFromLineLayout`), so opening only adds below the text.
+    var lineDepth: Int? = nil
 
     // Zero ObservableObject subscriptions — all data comes via rowData/actions
     @Environment(\.feedActions) var actions
@@ -311,6 +315,7 @@ extension FeedNoteRow: Equatable {
             && lhs.showParent == rhs.showParent && lhs.isReplyToNext == rhs.isReplyToNext
             && lhs.layoutMode == rhs.layoutMode && lhs.isFocused == rhs.isFocused
             && lhs.suppressCardStyling == rhs.suppressCardStyling && lhs.avatarSize == rhs.avatarSize
+            && lhs.lineDepth == rhs.lineDepth
             && lhs.footer == nil && rhs.footer == nil
     }
 }

@@ -115,8 +115,12 @@ struct CondensedNoteLine: View, Equatable {
     static func avatarSize(forDepth depth: Int) -> CGFloat {
         depth == 0 ? 32 : 26
     }
-    private var nameSize: CGFloat { isRoot ? 13 : 12 }
-    private var bodySize: CGFloat { isRoot ? 14 : 13 }
+    private var nameSize: CGFloat { CondensedNoteLine.nameSize(forDepth: depth) }
+    private var bodySize: CGFloat { CondensedNoteLine.bodySize(forDepth: depth) }
+    /// One source for the name and text sizes, so a line opened in place
+    /// (`FeedNoteRow.lineDepth`) keeps them and its text does not reflow.
+    static func nameSize(forDepth depth: Int) -> CGFloat { depth == 0 ? 13 : 12 }
+    static func bodySize(forDepth depth: Int) -> CGFloat { depth == 0 ? 14 : 13 }
     /// From Settings (Threaded View lines): replies show one fewer line than
     /// the root.
     private var bodyLineLimit: Int {

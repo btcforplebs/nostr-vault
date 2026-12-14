@@ -80,57 +80,6 @@ extension FeedView {
                             feedService: feedService, nostrService: nostrService)
     }
 
-    /// Keeps a thread line where it was tapped. Opening it closed whatever
-    /// was open; if that sat above, the line would slide up, possibly out of
-    /// view. A line whose top was already above the screen is brought down
-    /// to the top edge.
-    ///
-    /// The scroll runs with no animation from the line's own geometry change,
-    /// so it lands in the same frame as the close. An animated scroll a
-    /// runloop later showed as the line jumping and then sliding back.
-    func holdThreadLine(_ noteId: String, at y: CGFloat, proxy: ScrollViewProxy) {
-        let height = threadLineTops.viewportHeight
-        guard height > 0 else { return }
-        let fraction = min(max(y / height, 0), 1)
-        let anchor = UnitPoint(x: 0.5, y: fraction)
-        threadLineTops.hold = (noteId, y, {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) {
-                proxy.scrollTo(ThreadLineTops.anchorId(for: noteId), anchor: anchor)
-            }
-        })
-        // The open line sat below the tapped one, so nothing above moved.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [threadLineTops] in
-            if threadLineTops.hold?.noteId == noteId { threadLineTops.hold = nil }
-        }
-    }
-
-    /// Glides a tapped row's top onto the tap landing line, 20 pt under the
-    /// toolbar buttons, the same line note detail lands on. Runs on the
-    /// frame after the open, once the hold above has landed, so the row first stays
-    /// where it was tapped and then moves once, up or down, to the line.
-    /// Folded bars come back with it: the post lands under the buttons.
-    /// Moves only the list, not `scrolledNoteID`, so a layout switch still
-    /// restores the row the reader was on. `stillOpen` skips the move when
-    /// another tap has closed or replaced the row in the meantime.
-    func glideToLandingLine(_ noteId: String, proxy: ScrollViewProxy, stillOpen: @escaping () -> Bool) {
-        ChromeCollapse.shared.reset()
-        // On the frame after the open lands, so the hold above has put the
-        // row back first; a fixed 0.05 s wait added to a slow build.
-        NextFrame.run { [threadLineTops] in
-            let height = threadLineTops.viewportHeight
-            guard height > 0, stillOpen() else { return }
-            // The hold kept the row still through the close above; left on,
-            // it would put the row back where it was tapped.
-            if threadLineTops.hold?.noteId == noteId { threadLineTops.hold = nil }
-            withAnimation(Motion.scrollJump) {
-                proxy.scrollTo(ThreadLineTops.anchorId(for: noteId),
-                               anchor: UnitPoint(x: 0.5, y: TapLandingLine.anchorY(viewportHeight: height)))
-            }
-        }
-    }
-
     /// A feed row with a zero-height marker at its top, the target a layout
     /// switch scrolls back to. No per-row geometry reader: its position was
     /// only read by the condensed feed's open-in-place tap, which is gone
@@ -287,7 +236,8 @@ extension FeedView {
                         // Room under the last posts while one is open, so a
                         // tapped post near the end still reaches the line.
                         if let expandedNoteId {
-                            FeedBottomRoom(lineTops: threadLineTops, openId: expandedNoteId)
+                            FeedBottomRoom(lineTops: threadLineTops, openId: expandedNoteId,
+                                           lineGap: TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0))
                         }
 
                     }
@@ -452,9 +402,15 @@ extension FeedView {
                         removal: .opacity.combined(with: .scale(scale: 0.8))
                     ))
                     .zIndex(1)
+                    // Where the pill ends, so a post opened while it is up
+                    // lands under it rather than behind it (Logen 12-14).
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.frame(in: .named(FeedTapOpen.stackSpace)).maxY
+                    } action: { threadLineTops.floatBottom = $0 }
                 }
 
             }
+            .coordinateSpace(.named(FeedTapOpen.stackSpace))
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FeedTabReselected"))) { _ in
                 if !navigationPath.isEmpty {
                     // Inside a note detail — pop back to feed list (keeps scroll position)
@@ -598,6 +554,8 @@ extension FeedView {
 private struct FeedBottomRoom: View {
     let lineTops: ThreadLineTops
     let openId: String
+    /// The landing line's distance from the top edge (`TapLandingLine.lineGap`).
+    let lineGap: CGFloat
     /// This room's top in the list's content space; -1 until laid out.
     @State private var top: CGFloat = -1
     /// Redraw once more after a layout pass, as the open line's top may be
@@ -612,7 +570,7 @@ private struct FeedBottomRoom: View {
         }()
         Color.clear
             .frame(height: TapLandingLine.bottomRoom(viewportHeight: lineTops.viewportHeight,
-                                                     contentBelowTop: below))
+                                                     contentBelowTop: below, lineGap: lineGap))
             .onGeometryChange(for: CGFloat.self) {
                 $0.frame(in: .named(ThreadLineTops.contentSpace)).minY
             } action: { y in
