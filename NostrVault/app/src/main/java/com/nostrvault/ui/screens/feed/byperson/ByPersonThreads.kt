@@ -15,7 +15,6 @@ import com.nostrvault.ui.components.CondensedQuote
 import com.nostrvault.ui.components.CondensedQuoteActions
 import com.nostrvault.ui.components.FeedThreadCard
 import com.nostrvault.ui.components.rememberFeedMuteCheck
-import com.nostrvault.ui.screens.HashtagNote
 
 /**
  * One person's notes in Threaded View: grouped as Following groups its feed
@@ -43,14 +42,14 @@ internal fun rememberPersonThreads(viewModel: ByPersonViewModel, notes: List<Fee
     }
 }
 
-/** A conversation card, with the feed's full note as its open line. */
+/** A conversation card, with Following's full note row as its open line. */
 @Composable
 internal fun PersonThreadCard(
     thread: FeedThread,
     viewModel: ByPersonViewModel,
+    feed: com.nostrvault.ui.screens.feed.FeedViewModel,
+    sheets: com.nostrvault.ui.screens.feed.FeedSheetState,
     profiles: Map<String, FeedProfile>,
-    likedIds: Set<String>,
-    repostedIds: Set<String>,
     openNoteId: String?,
     onOpenNoteChange: (String?) -> Unit,
     isExpanded: Boolean,
@@ -74,6 +73,9 @@ internal fun PersonThreadCard(
         isExpanded = isExpanded,
         onExpandedChange = onExpandedChange,
         onProfileClick = onProfileClick,
+        // As Following's cards: the avatar menu and the trust map on a line.
+        avatarMenu = com.nostrvault.ui.screens.feed.rememberFeedAvatarMenu(feed),
+        onTrustWeb = { author -> sheets.trustWebAuthor = author },
         onOpenThread = { note -> viewModel.cacheNote(note); onNoteClick(note.id) },
         onFetchMissingNote = viewModel::fetchMissingNote,
         quotesFor = { note -> CondensedQuote.resolve(note) { viewModel.quotedNoteFor(it) } },
@@ -85,8 +87,8 @@ internal fun PersonThreadCard(
         // iOS: 12pt sides in threaded mode, 12pt between rows (as Following and Hashtags).
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         expandedRow = { note, _ ->
-            HashtagNote(note, emptyMap(), profiles, likedIds, repostedIds, viewModel,
-                openNote, onArticleClick, onProfileClick, withCache(onReply), withCache(onQuote))
+            ByPersonNoteRow(note, feed, sheets, profiles, openNote, onArticleClick, onProfileClick,
+                withCache(onReply), withCache(onQuote), insideCard = true)
         },
     )
 }

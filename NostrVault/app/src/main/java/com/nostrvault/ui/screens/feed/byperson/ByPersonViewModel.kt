@@ -12,11 +12,6 @@ import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.service.FeedFilterEngine
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
-import com.nostrvault.service.PendingPostManager
-import com.nostrvault.service.ZapSendService
-import com.nostrvault.ui.components.ZapFlight
-import com.nostrvault.ui.notification.NotificationManager
-import com.nostrvault.ui.screens.NoteRowActions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,11 +47,8 @@ class ByPersonViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val configStore: ConfigStore,
     private val feedService: FeedService,
-    private val zapSendService: ZapSendService,
-    private val notificationManager: NotificationManager,
-    private val pendingPostManager: PendingPostManager,
     private val seenPrefs: ByPersonSeenPrefs,
-) : ViewModel(), NoteRowActions {
+) : ViewModel() {
 
     companion object {
         private const val TAG = "ByPerson"
@@ -69,6 +61,8 @@ class ByPersonViewModel @Inject constructor(
     private val _fromFeed = MutableStateFlow<Map<String, FeedNote>>(emptyMap())
     private val allNotes get() = (_notes.value + _fromFeed.value.values).distinctBy { it.id }
     private val _seen = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** The cache read's events as JSON, by id: a repost of one carries it, as Following's do. */
+    private var rawById: Map<String, String> = emptyMap()
 
     private val _rows = MutableStateFlow<List<ByPersonRules.Row>>(emptyList())
     val rows: StateFlow<List<ByPersonRules.Row>> = _rows.asStateFlow()
@@ -101,8 +95,6 @@ class ByPersonViewModel @Inject constructor(
     val parentNotesCache = feedService.parentNotesCache
 
     val profiles = nostrService.profiles
-    val likedEventIds = feedService.likedEventIds
-    val repostedEventIds = feedService.repostedEventIds
 
     private val active = MutableStateFlow(false)
     private var shownFor: String? = null
@@ -165,11 +157,13 @@ class ByPersonViewModel @Inject constructor(
             val raw = runCatching { nostrService.queryRawEvents(listOf(filter), listOf(relay), TIMEOUT_MS) }
                 .onFailure { Log.w(TAG, "read failed: ${it.message}") }
                 .getOrDefault(emptyList())
-            val notes = raw.mapNotNull(::parseNote)
+            val parsed = raw.mapNotNull { event -> parseNote(event)?.let { it to event } }
+            val notes = parsed.map { it.first }
             // A different account by now: its own read is on the way.
             if (account != configStore.activeAccountHexPubkey.value) return@launch
+            rawById = parsed.associate { (note, event) -> note.id to event.toString() }
             _notes.value = notes
-            _person.value?.let { _personNotes.value = ByPersonRules.notesOf(it, allNotes, withReplies = true) }
+            _person.value?.let { showPerson(it, allNotes) }
             _isLoading.value = false
             Log.i(TAG, "read ${raw.size} events, ${notes.size} notes, ${_rows.value.size} people")
             nostrService.fetchMissingProfiles(notes.map { it.pubkey }.distinct())
@@ -179,12 +173,26 @@ class ByPersonViewModel @Inject constructor(
     /** Tap a row: their notes, and they count as seen up to the newest. */
     fun open(pubkey: String) {
         val notes = allNotes
-        _personNotes.value = ByPersonRules.notesOf(pubkey, notes, withReplies = true)
+        showPerson(pubkey, notes)
         _person.value = pubkey
         val account = configStore.activeAccountHexPubkey.value
         val next = ByPersonRules.seenAfterOpening(pubkey, notes, _seen.value[pubkey]) ?: return
         seenPrefs.markSeen(account, pubkey, next)
         _seen.value = _seen.value + (pubkey to next)
+    }
+
+    /**
+     * Their notes, registered in the feed's note index first: the row actions
+     * (like, repost, zap, report, block, broadcast) look a note up there by id,
+     * and the cache read's notes were never in it.
+     */
+    private fun showPerson(pubkey: String, notes: List<FeedNote>) {
+        val theirs = ByPersonRules.notesOf(pubkey, notes, withReplies = true)
+        for (note in theirs) {
+            if (feedService.findNote(note.id) == null) feedService.cacheNote(note)
+            if (feedService.getCachedRawEvent(note.id) == null) rawById[note.id]?.let { feedService.cacheRawEvent(note.id, it) }
+        }
+        _personNotes.value = theirs
     }
 
     /** Back to the list. */
@@ -232,31 +240,8 @@ class ByPersonViewModel @Inject constructor(
     /** A thread whose start isn't loaded asks for it, as Following's cards do. */
     fun fetchMissingNote(id: String) = feedService.fetchMissingNote(id)
 
-    // ── Row actions (same services as the hashtag and Relays feeds) ────
-
-    override val avatarMenu = com.nostrvault.ui.components.avatarMenuActions(feedService, ::isOwnNote)
-
-    override fun isOwnNote(pubkey: String): Boolean = pubkey == nostrService.activeHexPubkey
-
-    override fun quotedNoteFor(identifier: String): FeedNote? = feedService.quotedNoteFor(identifier)
-
-    override fun likeNote(noteId: String) {
-        viewModelScope.launch { feedService.likeNote(noteId) }
-    }
-
-    override fun repostNote(noteId: String) = pendingPostManager.startRepost(noteId, feedService)
-
-    override val defaultZapSats: Int
-        get() = com.nostrvault.ui.components.quickZapSats(configStore.config.value.defaultZapAmount)
-
-    override fun zapNote(noteId: String, notePubkey: String, amount: Int, comment: String) {
-        val sats = amount.coerceAtLeast(1)
-        viewModelScope.launch {
-            notificationManager.zapping(com.nostrvault.ui.screens.feed.zapRecipientName(nostrService.profiles.value, notePubkey), sats) {
-                zapSendService.zapNote(noteId, notePubkey, sats, message = comment)
-            }.onSuccess { ZapFlight.launch(noteId) }
-        }
-    }
+    /** A quote's note, from the shared note index. */
+    fun quotedNoteFor(identifier: String): FeedNote? = feedService.quotedNoteFor(identifier)
 
     /** Rows are not in the feed's note list; thread and compose screens look notes up there. */
     fun cacheNote(note: FeedNote) = feedService.cacheNote(note)

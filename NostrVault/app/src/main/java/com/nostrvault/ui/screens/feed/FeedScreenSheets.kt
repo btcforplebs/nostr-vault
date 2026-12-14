@@ -45,6 +45,8 @@ internal fun FeedScreenSheets(
     sheets: FeedSheetState,
     viewModel: FeedViewModel,
     notes: List<FeedNote>,
+    /** A note that is not in [notes] (a By person row): the feed's note index. */
+    findNote: (String) -> FeedNote? = { null },
     allProfiles: Map<String, FeedProfile>,
     feedMode: FeedMode,
     openProfile: (String) -> Unit,
@@ -106,7 +108,7 @@ internal fun FeedScreenSheets(
 
     // Report dialog (NIP-56 reason picker). Reporting also blocks the author,
     // matching NoteDetailScreen and iOS.
-    val reportTarget = reportNoteId?.let { id -> notes.find { it.id == id || it.effectiveEventId == id } }
+    val reportTarget = reportNoteId?.let { id -> (notes.find { it.id == id || it.effectiveEventId == id } ?: findNote(id)) }
     if (reportTarget != null) {
         UGCReportDialog(
             onReport = { reason, description ->
@@ -123,7 +125,7 @@ internal fun FeedScreenSheets(
     }
 
     // Block confirmation
-    val blockTarget = blockNoteId?.let { id -> notes.find { it.id == id || it.effectiveEventId == id } }
+    val blockTarget = blockNoteId?.let { id -> (notes.find { it.id == id || it.effectiveEventId == id } ?: findNote(id)) }
     if (blockTarget != null) {
         AlertDialog(
             onDismissRequest = { blockNoteId = null },
@@ -183,7 +185,7 @@ internal fun FeedScreenSheets(
     }
 
     // Broadcast sheet
-    val broadcastNote = broadcastNoteId?.let { id -> notes.find { it.id == id || it.effectiveEventId == id } }
+    val broadcastNote = broadcastNoteId?.let { id -> (notes.find { it.id == id || it.effectiveEventId == id } ?: findNote(id)) }
     if (broadcastNote != null) {
         BroadcastSheet(
             note = broadcastNote,
