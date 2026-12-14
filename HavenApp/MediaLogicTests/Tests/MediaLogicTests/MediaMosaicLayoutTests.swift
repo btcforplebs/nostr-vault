@@ -220,4 +220,40 @@ final class MediaMosaicLayoutTests: XCTestCase {
         XCTAssertEqual(headings.count, 4)
         for h in headings { XCTAssertTrue(slices.contains { $0.contains(h.box) }) }
     }
+
+    // MARK: - Slice wiring (Tron, #3662)
+
+    private func appSource(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../HavenApp").standardized
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// A slice keys its tiles by item and headings by title, never by place
+    /// on the page: one insert above would otherwise re-key every tile below.
+    func testSliceKeysTilesByWhatTheyAreNotWhereTheySit() throws {
+        let columns = try appSource("Views/MediaGallery/MediaMosaicColumns.swift")
+        XCTAssertFalse(columns.contains("id: \\.box.index"))
+        XCTAssertTrue(columns.contains("id: \\.key"))
+        XCTAssertTrue(columns.contains("if let item = item(piece) { return .tile(item.id) }"))
+        XCTAssertTrue(columns.contains("return .heading(titles[piece.run])"))
+    }
+
+    /// A tile across a cut is drawn twice: only the copy holding its top is a
+    /// zoom source, and no copy grows on hover past the slice's clip.
+    func testCopiesAcrossACutNeitherZoomTwiceNorGrowByHalves() throws {
+        let columns = try appSource("Views/MediaGallery/MediaMosaicColumns.swift")
+        XCTAssertTrue(columns.contains(".environment(\\.mediaZoomNamespace, box.y < top ? nil : zoomNamespace)"))
+        let sections = try appSource("Views/MediaGallery/MediaMosaicSections.swift")
+        XCTAssertTrue(sections.contains(".environment(\\.mediaTileGrowsOnHover, false)"))
+        let tile = try appSource("Views/Components/MediaGridItem.swift")
+        XCTAssertTrue(tile.contains(".scaleEffect(isHovered && growsOnHover ? 1.04 : 1.0)"))
+    }
+
+    /// The pinned title is worked out again when the runs change without a scroll.
+    func testPinnedTitleFollowsAFilterChange() throws {
+        let sections = try appSource("Views/MediaGallery/MediaMosaicSections.swift")
+        XCTAssertTrue(sections.contains(".onChange(of: tops) { _, tops in"))
+        XCTAssertTrue(sections.contains("MediaMosaicLayout.run(atOffset: pinnedOffset.value, runTops: tops)"))
+    }
 }

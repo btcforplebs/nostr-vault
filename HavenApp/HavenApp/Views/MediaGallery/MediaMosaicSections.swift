@@ -35,6 +35,11 @@ struct MediaMosaicSections<Cell: View>: View {
 
     /// The run whose heading is pinned at the top.
     @State private var pinnedRun = 0
+    /// How far the page has scrolled under the pinned heading. Kept outside
+    /// SwiftUI's state so scrolling only redraws when the run changes, and
+    /// read again when the runs change without a scroll (a filter), so the
+    /// pinned title is never one from the page before.
+    @State private var pinnedOffset = MediaMosaicOffset()
 
     var body: some View {
         let columns = columnCount
@@ -53,25 +58,38 @@ struct MediaMosaicSections<Cell: View>: View {
                 ForEach(page.slices.indices, id: \.self) { index in
                     MediaMosaicSlice(page: page, index: index, spacing: spacing, cell: cell)
                         .equatable()
+                        // Slices clip, so a tile may not grow past its box (Tron, #3662).
+                        .environment(\.mediaTileGrowsOnHover, false)
                 }
             } header: {
                 MediaSectionHeader(title: sections.indices.contains(pinnedRun) ? sections[pinnedRun].title
                                                                               : sections.first?.title ?? "")
                     .frame(height: sections.first?.title.isEmpty == false ? Self.headingHeight : 0)
                     // Pinned, its top in the page is how far the page has scrolled.
-                    .onGeometryChange(for: Int.self) { proxy in
-                        MediaMosaicLayout.run(atOffset: Double(proxy.frame(in: .named(Self.space)).minY),
-                                              runTops: tops)
-                    } action: { pinnedRun = $0 }
+                    .onGeometryChange(for: Double.self) { proxy in
+                        Double(proxy.frame(in: .named(Self.space)).minY).rounded()
+                    } action: { offset in
+                        pinnedOffset.value = offset
+                        let run = MediaMosaicLayout.run(atOffset: offset, runTops: tops)
+                        if run != pinnedRun { pinnedRun = run }
+                    }
             }
         }
         // The page's whole length from the start, so the scroll view never
         // waits on the lazy stack's estimate of rows it has not built yet.
         .frame(minHeight: page.layout.height > 0 ? Self.headingHeight + CGFloat(page.layout.height) : nil,
                alignment: .top)
+        .onChange(of: tops) { _, tops in
+            pinnedRun = MediaMosaicLayout.run(atOffset: pinnedOffset.value, runTops: tops)
+        }
         .coordinateSpace(.named(Self.space))
         .measureWidth { gridWidth = $0 }
     }
+}
+
+/// The pinned heading's last scroll offset (see `pinnedRun`).
+final class MediaMosaicOffset {
+    var value = 0.0
 }
 
 /// The page, kept while the runs, columns and width stay the same, so a
