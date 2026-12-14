@@ -81,10 +81,10 @@ test("hiddenWhy names what hid a pulled-in note; a blocked person's note is 'blo
 })
 
 test("the placeholders say what hid it; a repost of a muted note no longer says 'someone you blocked'", () => {
-  assert.equal(hiddenText("word"), "Post hidden (muted word)")
+  assert.equal(hiddenText("word"), "Hidden: muted word")
   assert.equal(hiddenText("word", { quote: true }), "Quote hidden (muted word)")
   assert.equal(hiddenText("blocked", { quote: true }), "Quote from someone you blocked")
-  assert.equal(repostHiddenText("word"), "Post hidden (muted word)")
+  assert.equal(repostHiddenText("word"), "Hidden: muted word")
   assert.equal(repostHiddenText("blocked"), "Repost of someone you blocked")
   assert.equal(repostHiddenText(null), "Repost of someone you blocked")
   const withShow = HiddenPost({ why: "word", onShow: () => {} })
@@ -151,9 +151,27 @@ test("threaded Feed: a root is checked against the loaded list, wherever it came
     const [threads] = find(rows, where(n => n.type?.name === "Threads"))
     return find(threads.type(threads.props), where(n => n.props?.thread)).map(c => [c.props.thread.rootId, c.props.rootHidden])
   }
-  assert.deepEqual(cards([muted, replyTo(muted)]), [[muted.id, "word"]])
+  // A root only a muted word hides is drawn through WordHidden (its own "Hidden: muted word" row with Show).
+  assert.deepEqual(cards([muted, replyTo(muted)]), [[muted.id, null]])
   assert.deepEqual(cards([fromBad, replyTo(fromBad)]), [[fromBad.id, "blocked"]])
   assert.deepEqual(cards([plain, replyTo(plain)]), [[plain.id, null]])
+})
+
+test("WordHidden: a note only a muted word hides is the slim row with Show; Show reveals it for the page load", async () => {
+  await useList([["word", "scruples"], ["p", BAD]])
+  const { WordHidden } = await import("../src/components/WordHidden.jsx")
+  const { forgetWordShown } = await import("../src/net/word-hidden.js")
+  forgetWordShown()
+  const card = { type: "div", props: {} }
+  const row = WordHidden({ event: muted, children: card })
+  assert.equal(row.type, HiddenPost)
+  assert.equal(row.props.why, "word")
+  assert.equal(hiddenText(row.props.why), "Hidden: muted word")
+  assert.equal(WordHidden({ event: plain, children: card }), card)
+  assert.equal(WordHidden({ event: note(bk, "scruples from a blocked person"), children: card }), card, "never offered: the feed gate drops it before here")
+  row.props.onShow()
+  assert.equal(WordHidden({ event: muted, children: card }), card)
+  forgetWordShown()
 })
 
 test("a reply's parent preview and a quote card hide a muted note, worded for the word", async () => {

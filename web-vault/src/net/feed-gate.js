@@ -6,6 +6,7 @@
 // a list you picked, so it is never judged by the web either. iPhone/Mac twin: FeedReach in FeedFilterEngine.
 import { judgeNote, capLoose, VERDICTS } from "./web-gate.js"
 import { globalLike } from "./feeds.js"
+import { verdictWithoutWords } from "./word-hidden.js"
 
 /** The feeds with a Reach setting, in the picker's order: the FeedScreen modes the gate judges. */
 export const REACH_FEEDS = [
@@ -39,13 +40,18 @@ export function feedReach(choice, storage = globalThis.localStorage) {
 /**
  * A feed's notes through the gate, order kept. `always`: keys this feed always shows. -> { shown, outside }:
  * shown = inside + rationed hop 3, outside = the folded section's notes. Blocked notes are in neither. A reply to a
- * blocked person's note among these is blocked too (its parent's author is looked up in the same list).
+ * blocked person's note among these is blocked too (its parent's author is looked up in the same list). A note blocked
+ * only by a muted word is judged as if the word weren't muted and kept where that puts it: the feed draws it as a
+ * "Hidden: muted word" row with Show (components/WordHidden.jsx, net/word-hidden.js).
  */
 export function gateFeed(notes, web, { reach = "web", always = [] } = {}) {
   if (!notes) return { shown: notes, outside: [] }
   const byId = new Map(notes.map(n => [n.id, n]))
   const authorOf = id => byId.get(id)?.pubkey
-  const verdicts = new Map(notes.map(n => [n, judgeNote(n, web, { authorOf, reach, always })]))
+  const verdicts = new Map(notes.map(n => {
+    const v = judgeNote(n, web, { authorOf, reach, always })
+    return [n, v === VERDICTS.blocked ? verdictWithoutWords(n, web, { authorOf, reach, always }) : v]
+  }))
   const outside = notes.filter(n => verdicts.get(n) === VERDICTS.outside)
   const kept = notes.filter(n => verdicts.get(n) === VERDICTS.inside || verdicts.get(n) === VERDICTS.loose)
   const shown = capLoose(kept, { verdict: n => verdicts.get(n), author: n => n.pubkey })
