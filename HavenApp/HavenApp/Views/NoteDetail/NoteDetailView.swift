@@ -4,11 +4,16 @@ import Combine
 
 struct NoteDetailView: View {
     let note: FeedNote
+    /// The reposter when this page opened from a repost (`init`).
+    let repostedBy: String?
 
     /// A repost opens the note it reposted: the thread, likes, zaps and
     /// replies all belong to the original. Done here so every way into a
     /// thread gets it, not each caller.
     init(note: FeedNote) {
+        // Who reposted it, kept before the swap to the original drops it, so
+        // the page still says "X reposted" (Logen 12-14).
+        self.repostedBy = note.repostedBy
         self.note = FeedService.shared.threadTarget(for: note)
         let config = ConfigService.shared.config
         _openedAs = State(initialValue: PostingAccount.resolve(active: config.activeAccountNpub, owner: config.ownerNpub))

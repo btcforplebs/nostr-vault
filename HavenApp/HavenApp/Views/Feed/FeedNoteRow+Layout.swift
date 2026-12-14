@@ -191,15 +191,9 @@ extension FeedNoteRow {
         }
 
         // Repost indicator
-        if note.repostedBy != nil {
-            HStack(spacing: 4) {
-                Image(systemName: "arrow.2.squarepath")
-                    .font(.appSystem(size: 10, weight: .semibold))
-                Text("\(rowData.reposterName ?? shortKey(note.repostedBy!)) reposted")
-                    .font(.appSystem(size: 11, weight: .medium))
-            }
-            .foregroundColor(.green.opacity(0.7))
-            .padding(.leading, 52)
+        if let reposter = note.repostedBy {
+            RepostedByLine(name: rowData.reposterName ?? shortKey(reposter)) { onProfile?(reposter) }
+                .padding(.leading, 52)
         }
 
         // Main Note Content
