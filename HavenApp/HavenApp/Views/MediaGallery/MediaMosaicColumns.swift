@@ -46,6 +46,20 @@ struct MediaMosaicPage: Equatable {
     func item(_ piece: MediaMosaicLayout.Page.Piece) -> MediaItem? {
         piece.tile.map { runs[piece.run][$0] }
     }
+
+    /// What a piece is, not where it sits: a tile by its item, a heading by
+    /// its title. Keyed by place, one insert or delete above would re-key
+    /// every tile after it, so images reload and a tile's open delete dialog
+    /// or mirror spinner is dropped (Tron, #3662).
+    enum Key: Hashable {
+        case tile(MediaItem.ID)
+        case heading(String)
+    }
+
+    func key(_ piece: MediaMosaicLayout.Page.Piece) -> Key {
+        if let item = item(piece) { return .tile(item.id) }
+        return .heading(titles[piece.run])
+    }
 }
 
 /// One slice of the page: the headings and tiles that reach into it, each at
@@ -56,19 +70,25 @@ struct MediaMosaicSlice<Cell: View>: View {
     let index: Int
     let spacing: CGFloat
     @ViewBuilder let cell: (MediaItem, Double) -> Cell
+    @Environment(\.mediaZoomNamespace) private var zoomNamespace
 
     var body: some View {
         let top = Double(index) * page.sliceHeight
         let height = min(page.sliceHeight, page.layout.height - top)
         let width = CGFloat(page.columnWidth)
         ZStack(alignment: .topLeading) {
-            ForEach(page.slices[index], id: \.box.index) { piece in
+            ForEach(page.slices[index].map { (key: page.key($0), piece: $0) }, id: \.key) { entry in
+                let piece = entry.piece
                 let box = piece.box
                 Group {
                     if let tile = piece.tile {
                         cell(page.runs[piece.run][tile], page.aspects[piece.run][tile])
                             .frame(width: width, height: CGFloat(box.height))
                             .offset(x: CGFloat(box.column) * (width + spacing))
+                            // A tile across a cut is drawn twice; only the copy
+                            // holding its top is the viewer's zoom source, so
+                            // iOS 18+ never sees two sources for one photo.
+                            .environment(\.mediaZoomNamespace, box.y < top ? nil : zoomNamespace)
                     } else {
                         MediaSectionHeader(title: page.titles[piece.run])
                             .frame(height: CGFloat(box.height))
