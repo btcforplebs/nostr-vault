@@ -113,7 +113,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
     foldSpace: () => space && setSpaceFolded(!spaceFolded) })
 
   // The Reader's tapped note: its thread beside the list, as a classic row's (plan step 2).
-  const openBeside = id => { location.hash = withParam(withParam(withParam(location.hash || "#/feed", "dm", null), "by", null), "note", id); return true }
+  const openBeside = (id, by = null) => { location.hash = withParam(withParam(withParam(location.hash || "#/feed", "dm", null), "by", by), "note", id); return true }
   const listKey = other ? `person:${view.arg}` : inReader ? "feed" : view.route
   const readerOpen = mine ? { archetype: "profile", action: "open", payload: { pubkey: me } }
     : marks ? { archetype: "feed", action: "open", payload: { list: "bookmarks" } }
@@ -201,7 +201,7 @@ function ThreadPane({ ctx, id, by, onClose, reader = true }) {
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </header>
-      {reader ? <ReaderPane ctx={ctx} open={{ archetype: "note", action: "open", payload: { id, side: true } }} keys={false} fullCompose />
+      {reader ? <ReaderPane ctx={ctx} open={{ archetype: "note", action: "open", payload: { id, side: true, ...(by ? { by } : {}) } }} keys={false} fullCompose />
         : <ThreadScreen ctx={ctx} id={id} by={by} />}
       {!reader && !ctx.signer?.readOnly && <div class="desk-reply"><ComposeScreen ctx={ctx} fixed={{ mode: "reply", id }} inline /></div>}
     </div>

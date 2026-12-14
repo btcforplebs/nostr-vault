@@ -517,7 +517,13 @@ function card(ev, { focus = false, depth = 0, by = null } = {}) {
   if (depth) a.style.paddingLeft = `${14 + Math.min(depth, 4) * 18}px`
   a.append(avatar(shown.pubkey))
   const col = el("div")
-  if (by || ev.kind === 6) { const r = el("p", "rp", "↻ reposted by "); const w = el("span"); w.dataset.pk = by ?? ev.pubkey; paintWho(w); r.append(w); col.append(r) }
+  // Who reposted it, tappable to their profile (a thread opened from a repost keeps it on its note: ?by=, nv-bugperf 952b91e1).
+  const reposter = by ?? (ev.kind === 6 ? ev.pubkey : null)
+  if (reposter) {
+    const r = el("p", "rp", "↻ reposted by "), w = el("a"); w.href = "#"; w.dataset.pk = reposter; want(reposter); paintWho(w)
+    w.onclick = e => { e.preventDefault(); e.stopPropagation(); openProfile(reposter) }
+    r.append(w); col.append(r)
+  }
   const who = el("div", "who"), name = el("b"); name.dataset.pk = shown.pubkey; paintWho(name)
   name.onclick = e => { e.stopPropagation(); openProfile(shown.pubkey) }
   who.append(name, el("span", "", `· ${ago(shown.created_at)}`)); col.append(who)
@@ -534,7 +540,7 @@ function card(ev, { focus = false, depth = 0, by = null } = {}) {
   a.append(col)
   // An article's thread is the article itself (the classic card): the shell's article reader opens.
   if (shown.kind === 30023) a.onclick = () => openArticle(shown)
-  else if (!focus) a.onclick = () => openNote(shown.id, shown)
+  else if (!focus) a.onclick = () => openNote(shown.id, shown, shown !== ev ? reposter : null)
   return a
 }
 
@@ -584,11 +590,13 @@ addEventListener("scroll", hoverOut, { passive: true })
 document.addEventListener("pointerdown", hoverOut)
 // A note's thread: on the desktop the shell opens it beside the list (napplet:note/beside, plan step 2) and this list
 // stays where it was; anywhere it can't (the phone, a thread already open here, an older shell), it opens in place.
-function openNote(id, ev) {
-  if (view.kind === "thread") return go({ kind: "thread", id, event: ev })
-  const r = n.intent?.invoke("napplet:note/beside", { payload: { id } })
-  if (!r) return go({ kind: "thread", id, event: ev })
-  r.then(x => { if (x?.ok) markOpen(id); else go({ kind: "thread", id, event: ev }) }, () => go({ kind: "thread", id, event: ev }))
+// `by`: a repost's reposter, carried along so the thread still says who reposted it.
+function openNote(id, ev, by = null) {
+  const inPlace = () => go({ kind: "thread", id, event: ev, by })
+  if (view.kind === "thread") return inPlace()
+  const r = n.intent?.invoke("napplet:note/beside", { payload: by ? { id, by } : { id } })
+  if (!r) return inPlace()
+  r.then(x => { if (x?.ok) markOpen(id); else inPlace() }, inPlace)
 }
 // The note open beside the list, marked as the classic list marks it (the shell says which: inc nv.note.open).
 let openId = ""
@@ -766,7 +774,7 @@ async function render() {
   $("vbar").hidden = true
   $("list").replaceChildren(); $("foot").textContent = "Loading…"; $("list").setAttribute("aria-busy", "true")
   if (view.kind === "feed") return showFeed()
-  if (view.kind === "thread") return showThread(view.id, view.event)
+  if (view.kind === "thread") return showThread(view.id, view.event, view.by)
   if (view.kind === "profile") return showProfile(view.pubkey)
   if (view.kind === "tag") return showTag(view.tag)
   if (view.kind === "bookmarks") return showBookmarks()
@@ -910,7 +918,8 @@ $("pick").onclick = e => { e.stopPropagation(); openPicker() }
 $("title").onclick = e => { if (view.kind === "feed") { e.stopPropagation(); openPicker() } }
 document.addEventListener("pointerdown", e => { if (!$("picker").hidden && !e.target.closest("#picker, #pick, #title")) closePicker() })
 
-async function showThread(id, given) {
+// `by`: who reposted the opened note, when it was opened from a repost: their line goes on that note.
+async function showThread(id, given, by = null) {
   $("title").textContent = "Thread"
   let focus = given ?? (await q([{ ids: [id], limit: 1 }]))[0]
   if (!focus) { $("foot").textContent = "Couldn't find this note."; return }
@@ -919,7 +928,7 @@ async function showThread(id, given) {
   const replies = await q([{ kinds: [1], "#e": [rootId], limit: 300 }])
   const rows = threadRows(rootId, [...(root ? [root] : []), focus, ...replies])
   if (!root) rows.unshift({ ev: focus, depth: 0 })
-  $("list").replaceChildren(...rows.map(r => card(r.ev, { focus: r.ev.id === focus.id, depth: r.depth })))
+  $("list").replaceChildren(...rows.map(r => card(r.ev, { focus: r.ev.id === focus.id, depth: r.depth, by: r.ev.id === focus.id && HEX.test(by ?? "") ? by : null })))
   $("list").setAttribute("aria-busy", "false")
   $("foot").textContent = replies.length ? "" : "No replies yet."
   $("list").querySelector("article.focus")?.scrollIntoView({ block: "center" })
@@ -1380,7 +1389,11 @@ async function start() {
   // The shell opens a note or a profile here by intent; a reply this account just posted lands in the thread at once.
   n.intent?.onDelivery?.(d => {
     const p = d?.payload ?? {}
-    if (d.archetype === "note" && d.action !== "removed" && HEX.test(p.id ?? "")) { if (p.side === true) { document.body.classList.add("side"); stack = []; return go({ kind: "thread", id: p.id }, false) } go({ kind: "thread", id: p.id }, view.kind !== "feed" || stack.length > 0) }
+    if (d.archetype === "note" && d.action !== "removed" && HEX.test(p.id ?? "")) {
+      const t = { kind: "thread", id: p.id, by: HEX.test(p.by ?? "") ? p.by : null } // ?by=: who reposted it
+      if (p.side === true) { document.body.classList.add("side"); stack = []; return go(t, false) }
+      go(t, view.kind !== "feed" || stack.length > 0)
+    }
     else if (d.archetype === "profile" && HEX.test(p.pubkey ?? "")) go({ kind: "profile", pubkey: p.pubkey }, view.kind !== "feed" || stack.length > 0)
     else if (d.archetype === "feed" && p.list === "vault") { stack = []; go({ kind: "vault" }, false) }
     else if (d.archetype === "feed" && p.list === "search") { stack = []; go({ kind: "search" }, false) }
@@ -1411,7 +1424,7 @@ async function start() {
     const ev = e?.payload?.event
     if (!ev || !HEX.test(ev.id ?? "")) return
     if (view.kind === "feed" && feedKeeps(mode, ev)) { notes = mergeNotes([ev], notes); keep(); drawFeed() }
-    else if (view.kind === "thread") showThread(view.id, view.event)
+    else if (view.kind === "thread") showThread(view.id, view.event, view.by)
   })
   render()
 }
