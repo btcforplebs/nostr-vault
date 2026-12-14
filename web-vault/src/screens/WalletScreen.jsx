@@ -16,6 +16,7 @@ import { autoOnZapButtons } from "../net/post-buttons.js"
 import { PostButtonsSwitch } from "../components/PostButtonsSwitch.jsx"
 import { actionContext } from "../net/actions.js"
 import { WalletReceive } from "./WalletReceive.jsx"
+import { WalletLightningAddress } from "./WalletLightningAddress.jsx"
 import { WalletHistory } from "./WalletHistory.jsx"
 import { WalletSend } from "./WalletSend.jsx"
 import { WalletBackup } from "./WalletBackup.jsx"
@@ -40,9 +41,10 @@ export function WalletScreen() {
       <PullIndicator pull={pull} busy={false} />
       <header class="screen-head"><h2>Wallet</h2></header>
       {wallet.status === "loading" ? <Waiting>Opening your wallet…</Waiting>
-        // The iPhone's order (WalletLightningTab): the balance first, then the lightning address (it heads Receive), Receive,
-        // Send and History; which wallet is linked, and Disconnect, come after.
-        : wallet.status === "ready" ? <><Connected wallet={wallet} /><WalletReceive wallet={wallet} pubkey={actionContext()?.session.pubkey} /><WalletSend wallet={wallet} /><WalletHistory wallet={wallet} /><Linked wallet={wallet} /></> : <Connect />}
+        // The iPhone's order (WalletLightningTab): the balance first, then the lightning address (shown and edited here,
+        // not in Edit Profile: Logen 8064d0c2), Receive, Send and History; which wallet is linked, and Disconnect, come after.
+        // With no wallet the address still shows under Connect: people can be zapped at it without one.
+        : wallet.status === "ready" ? <><Connected wallet={wallet} /><WalletLightningAddress ctx={actionContext()} /><WalletReceive wallet={wallet} /><WalletSend wallet={wallet} /><WalletHistory wallet={wallet} /><Linked wallet={wallet} /></> : <><Connect /><WalletLightningAddress ctx={actionContext()} /></>}
       {/* The wallet saved on the user's Nostr account (WalletBackup.jsx): save this one there, or use the one saved. */}
       {wallet.status !== "loading" && <WalletBackup wallet={wallet} />}
       {wallet.status !== "loading" && <ZapsCard wallet={wallet} />}

@@ -1,5 +1,6 @@
-// Edit Profile (iPhone ProfileEditView, the Mac's Cancel / Save form): banner and preview over the Identity, Bio,
-// Media and Lightning fields; a picture or banner can be uploaded to the account's media servers, and its link
+// Edit Profile (iPhone ProfileEditView, the Mac's Cancel / Save form): banner and preview over the Identity, Bio and
+// Media fields. The lightning address moved to Wallet & Zaps (WalletLightningAddress.jsx, Logen 8064d0c2); a save here
+// leaves it as it is. A picture or banner can be uploaded to the account's media servers, and its link
 // lands in the field below, the same as pasting one. Save publishes a new kind 0 (net/profile-edit.js).
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
@@ -13,7 +14,6 @@ const GROUPS = [
   ["IDENTITY", [["display_name", "Display Name", "Satoshi Nakamoto"], ["name", "Username", "satoshi"], ["nip05", "NIP-05", "you@domain.com", "email"]]],
   ["BIO", [["about", "About", "Tell people about yourself…", "multi"]]],
   ["MEDIA", [["picture", "Picture URL", "https://…", "url"], ["banner", "Banner URL", "https://…", "url"], ["website", "Website", "yourdomain.com", "url"]]],
-  ["LIGHTNING", [["lud16", "Address (lud16)", "you@walletofsatoshi.com", "email"]]],
 ]
 
 // photo.badge.plus: a picture with a plus at its corner.
