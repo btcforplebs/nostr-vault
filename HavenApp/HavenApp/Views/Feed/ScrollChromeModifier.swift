@@ -39,16 +39,12 @@ private struct ScrollChromeModifier: ViewModifier {
                 let maxOffset = max(0, geo.contentSize.height + geo.contentInsets.top
                                     + geo.contentInsets.bottom - geo.containerSize.height)
                 return min(max(top, 0), maxOffset)
-            } action: { _, offset in
-                motion.moved()
+            } action: { old, offset in
+                motion.moved(by: offset - old)
                 handle(offset: offset)
             }
             .onScrollPhaseChange { _, newPhase, context in
-                motion.phaseIsIdle = newPhase == .idle
-                motion.moved()
-                #if DEBUG
-                CleanTapRule.log.notice("clean tap: phase \(String(describing: newPhase))")
-                #endif
+                motion.phaseChanged(idle: newPhase == .idle, coasting: newPhase == .decelerating)
                 handle(phase: newPhase, velocity: context.velocity?.dy)
             }
     }
@@ -150,16 +146,43 @@ extension View {
 /// Whether a list is moving: dragged, coasting, or scrolled by code. A plain
 /// class, written every frame of a scroll without redrawing anything.
 final class ScrollMotion {
-    var phaseIsIdle = true
-    private var lastMove: CFTimeInterval = 0
+    private(set) var phaseIsIdle = true
+    private var coasting = false
+    /// The last offset change and when it came.
+    private var lastStep: CGFloat = 0
+    private var lastStepAt: CFTimeInterval = 0
+    /// When a finger caught a coast: the coast ended mid-stride, where one
+    /// that runs out ends on sub-point steps.
+    private var caughtAt: CFTimeInterval?
 
-    func moved() { lastMove = CACurrentMediaTime() }
+    func moved(by step: CGFloat) {
+        lastStep = abs(step)
+        lastStepAt = CACurrentMediaTime()
+    }
 
-    /// Idle, and the offset hasn't changed for `quiet` seconds. A coasting
-    /// list changes its offset every frame, so a touch that stops one finds
-    /// a move only a frame or two before it.
-    func isStill(quiet: CFTimeInterval) -> Bool {
-        phaseIsIdle && CACurrentMediaTime() - lastMove > quiet
+    func phaseChanged(idle: Bool, coasting nowCoasting: Bool) {
+        let now = CACurrentMediaTime()
+        #if DEBUG
+        CleanTapRule.log.notice("clean tap: idle=\(idle) coasting=\(self.coasting) step=\(self.lastStep) ago=\(now - self.lastStepAt)")
+        #endif
+        if coasting && idle && lastStep > CleanTapRule.caughtStep
+            && now - lastStepAt < CleanTapRule.frame {
+            caughtAt = now
+        }
+        if !idle { caughtAt = nil }
+        phaseIsIdle = idle
+        coasting = nowCoasting
+    }
+
+    /// Moving now: known on the touch's own frame, no waiting for quiet.
+    var isMoving: Bool { !phaseIsIdle }
+
+    /// Whether a tap ending now is the touch that caught a coast. Taken
+    /// once, so the next tap on the stopped list opens.
+    func takeCaught(touchLife: CFTimeInterval) -> Bool {
+        defer { caughtAt = nil }
+        guard let caughtAt else { return false }
+        return CACurrentMediaTime() - caughtAt < touchLife
     }
 }
 
@@ -174,18 +197,18 @@ extension EnvironmentValues {
     }
 }
 
-/// What a clean tap allows (Logen 12-13): a post opens only on a tap that
-/// lands while the list is still and doesn't move. A touch that stops a
-/// coast, or one that slides, never opens one.
+/// What a clean tap allows (Logen 12-13, no wait 12-14): a post opens at
+/// once on a tap that doesn't slide, unless the list was moving when the
+/// finger came down. A touch that stops a coast, or one that slides, never
+/// opens one. Nothing waits for the list to be quiet first.
 enum CleanTapRule {
     /// Finger jitter on a still press; anything more is a slide.
     static let maxTravel: CGFloat = 2
-    /// How long the list must have been still before the finger came down.
-    static let quietBeforeDown: CFTimeInterval = 0.12
-    /// At the tap's end: covers the press itself. A touch that stops a coast
-    /// can end its tap before the drag below sees it go down, so this is
-    /// what catches it.
-    static let quietAtEnd: CFTimeInterval = 0.4
+    /// A coast still moving this far a frame when it stopped was caught by
+    /// a finger; one that runs out ends under a point.
+    static let caughtStep: CGFloat = 1.5
+    /// A step this recent was on the coast's last frame (two at 60 Hz).
+    static let frame: CFTimeInterval = 0.034
     /// A record older than this belongs to an earlier touch (one the scroll
     /// took over, which never reports its end).
     static let recordLife: CFTimeInterval = 1.5
@@ -231,7 +254,10 @@ private struct CleanTapModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onTapGesture {
-                let listStill = motion?.isStill(quiet: CleanTapRule.quietAtEnd) ?? true
+                // A touch that catches a coast can end its tap before the
+                // watcher below sees it go down; the scroll saw it stop.
+                let caught = motion?.takeCaught(touchLife: CleanTapRule.recordLife) ?? false
+                let listStill = !caught && !(motion?.isMoving ?? false)
                 // No fresh record: the watcher hasn't seen this touch (VoiceOver,
                 // keyboard, an OS without it), so only the list counts.
                 let fresh = touch.start != nil
@@ -239,7 +265,7 @@ private struct CleanTapModifier: ViewModifier {
                 let opens = listStill && (!fresh
                     || CleanTapRule.opens(listStillAtDown: touch.listStillAtDown, travel: touch.travel))
                 #if DEBUG
-                CleanTapRule.log.notice("clean tap: list=\(listStill) fresh=\(fresh) down=\(touch.listStillAtDown) travel=\(touch.travel) opens=\(opens)")
+                CleanTapRule.log.notice("clean tap: caught=\(caught) list=\(listStill) fresh=\(fresh) down=\(touch.listStillAtDown) travel=\(touch.travel) opens=\(opens)")
                 #endif
                 touch.start = nil
                 if opens { action() }
@@ -282,7 +308,7 @@ private final class TouchWatchRecognizer: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first else { return }
         touch?.down(at: t.location(in: nil),
-                    listStill: motion?.isStill(quiet: CleanTapRule.quietBeforeDown) ?? true)
+                    listStill: !(motion?.isMoving ?? false))
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -337,7 +363,7 @@ private final class TouchWatchRecognizer: NSGestureRecognizer {
 
     override func mouseDown(with event: NSEvent) {
         touch?.down(at: event.locationInWindow,
-                    listStill: motion?.isStill(quiet: CleanTapRule.quietBeforeDown) ?? true)
+                    listStill: !(motion?.isMoving ?? false))
     }
 
     override func mouseDragged(with event: NSEvent) {
