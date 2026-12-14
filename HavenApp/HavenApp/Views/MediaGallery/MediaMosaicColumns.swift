@@ -1,54 +1,127 @@
 import SwiftUI
 
-/// One run of the Vault's Media tab as a mosaic: fixed-width columns, each
-/// tile as tall as its media's known shape (`MediaMosaicLayout`). Every tile
-/// gets its final height before its photo loads, so nothing re-measures.
-struct MediaMosaicColumns<Cell: View>: View {
-    let items: [MediaItem]
-    let columns: Int
-    /// Zero until the grid's width is measured: tiles then size themselves
-    /// from their shape alone for that first frame.
-    let columnWidth: CGFloat
+/// The Vault's media grid laid out once, as one tall page: every run's
+/// heading and every tile at its place (`MediaMosaicLayout.page`), cut into
+/// slices of one height that the grid's lazy stack shows as rows.
+///
+/// Rows of one height are the point. A lazy stack guesses the height of rows
+/// it has not built from the ones it has; with a whole month as one row, a
+/// 40,000 pt month beside a 600 pt one swung the guessed length by hundreds
+/// of thousands of points mid-scroll, and the list re-anchored a month back
+/// (Logen, iPhone 18, 118). Identical rows leave it nothing to guess.
+struct MediaMosaicPage: Equatable {
+    let runs: [[MediaItem]]
+    let aspects: [[Double]]
+    let titles: [String]
+    let layout: MediaMosaicLayout.Page
+    let slices: [[MediaMosaicLayout.Page.Piece]]
+    let sliceHeight: Double
+    let columnWidth: Double
+
+    static let empty = MediaMosaicPage(runs: [], aspects: [], titles: [],
+                                       layout: .init(pieces: [], runTops: [], height: 0),
+                                       slices: [], sliceHeight: 0, columnWidth: 0)
+
+    init(runs: [[MediaItem]], aspects: [[Double]], titles: [String], layout: MediaMosaicLayout.Page,
+         slices: [[MediaMosaicLayout.Page.Piece]], sliceHeight: Double, columnWidth: Double) {
+        self.runs = runs; self.aspects = aspects; self.titles = titles; self.layout = layout
+        self.slices = slices; self.sliceHeight = sliceHeight; self.columnWidth = columnWidth
+    }
+
+    init(sections: [MediaDateSection], columns: Int, columnWidth: Double, spacing: Double,
+         rowSpacing: Double, headingHeight: Double, sliceHeight: Double) {
+        let runs = sections.map(\.items)
+        let aspects = runs.map { $0.map { MediaMosaicLayout.clampedAspect(MediaMosaicColumns.aspect(of: $0)) } }
+        let placed = aspects.map {
+            MediaMosaicLayout.place(aspects: $0, columns: columns, columnWidth: columnWidth,
+                                    spacing: spacing, rowSpacing: rowSpacing)
+        }
+        let layout = MediaMosaicLayout.page(runs: placed, headingHeight: headingHeight, gap: rowSpacing)
+        let cut = MediaMosaicLayout.slices(of: layout.pieces.map(\.box), height: layout.height, slice: sliceHeight)
+        self.init(runs: runs, aspects: aspects, titles: sections.map(\.title), layout: layout,
+                  slices: cut.map { $0.map { layout.pieces[$0.index] } },
+                  sliceHeight: sliceHeight, columnWidth: columnWidth)
+    }
+
+    func item(_ piece: MediaMosaicLayout.Page.Piece) -> MediaItem? {
+        piece.tile.map { runs[piece.run][$0] }
+    }
+
+    /// What a piece is, not where it sits: a tile by its item, a heading by
+    /// its title. Keyed by place, one insert or delete above would re-key
+    /// every tile after it, so images reload and a tile's open delete dialog
+    /// or mirror spinner is dropped (Tron, #3662).
+    enum Key: Hashable {
+        case tile(MediaItem.ID)
+        case heading(String)
+    }
+
+    func key(_ piece: MediaMosaicLayout.Page.Piece) -> Key {
+        if let item = item(piece) { return .tile(item.id) }
+        return .heading(titles[piece.run])
+    }
+}
+
+/// One slice of the page: the headings and tiles that reach into it, each at
+/// its place on the page and clipped to the slice. A tile across a cut is
+/// drawn by both slices, each showing its own part, so the seam lines up.
+struct MediaMosaicSlice<Cell: View>: View {
+    let page: MediaMosaicPage
+    let index: Int
     let spacing: CGFloat
-    let rowSpacing: CGFloat
     @ViewBuilder let cell: (MediaItem, Double) -> Cell
+    @Environment(\.mediaZoomNamespace) private var zoomNamespace
 
     var body: some View {
-        // Each shape looked up once per pass, then dealt into columns.
-        let tiles = items.map { Tile(item: $0, aspect: MediaMosaicLayout.clampedAspect(Self.aspect(of: $0))) }
-        let buckets = MediaMosaicLayout.distribute(tiles, columns: columns, spacing: Double(spacing)) { $0.aspect }
-        HStack(alignment: .top, spacing: spacing) {
-            ForEach(buckets.indices, id: \.self) { index in
-                LazyVStack(spacing: rowSpacing) {
-                    ForEach(buckets[index]) { tile in
-                        let item = tile.item, aspect = tile.aspect
-                        if columnWidth > 0 {
-                            cell(item, aspect)
-                                .frame(width: columnWidth,
-                                       height: MediaMosaicLayout.tileHeight(columnWidth: Double(columnWidth), aspect: aspect))
-                        } else {
-                            cell(item, aspect)
-                                .aspectRatio(aspect, contentMode: .fit)
-                        }
+        let top = Double(index) * page.sliceHeight
+        let height = min(page.sliceHeight, page.layout.height - top)
+        let width = CGFloat(page.columnWidth)
+        ZStack(alignment: .topLeading) {
+            ForEach(page.slices[index].map { (key: page.key($0), piece: $0) }, id: \.key) { entry in
+                let piece = entry.piece
+                let box = piece.box
+                Group {
+                    if let tile = piece.tile {
+                        cell(page.runs[piece.run][tile], page.aspects[piece.run][tile])
+                            .frame(width: width, height: CGFloat(box.height))
+                            .offset(x: CGFloat(box.column) * (width + spacing))
+                            // A tile across a cut is drawn twice; only the copy
+                            // holding its top is the viewer's zoom source, so
+                            // iOS 18+ never sees two sources for one photo.
+                            .environment(\.mediaZoomNamespace, box.y < top ? nil : zoomNamespace)
+                    } else {
+                        MediaSectionHeader(title: page.titles[piece.run])
+                            .frame(height: CGFloat(box.height))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
-                // The column's whole height, known before any tile is drawn:
-                // the scroll view's length doesn't change as tiles come in,
-                // so the scroll indicator can be dragged to any point.
-                .frame(height: columnWidth > 0 ? Self.height(of: buckets[index], columnWidth: columnWidth,
-                                                              rowSpacing: rowSpacing) : nil,
-                       alignment: .top)
+                .offset(y: CGFloat(box.y - top))
+                // VoiceOver reads a tile once, from the slice its top is in.
+                .accessibilityHidden(box.y < top)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: CGFloat(height), maxHeight: CGFloat(height), alignment: .topLeading)
+        .clipped()
     }
+}
 
-    static func height(of column: [Tile], columnWidth: CGFloat, rowSpacing: CGFloat) -> CGFloat {
-        guard !column.isEmpty else { return 0 }
-        let tiles = column.reduce(0.0) { $0 + MediaMosaicLayout.tileHeight(columnWidth: Double(columnWidth), aspect: $1.aspect) }
-        return CGFloat(tiles) + rowSpacing * CGFloat(column.count - 1)
+/// Only a changed slice redraws: the screen above it redraws on every filter,
+/// relay and feed change.
+extension MediaMosaicSlice: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.index == rhs.index, lhs.spacing == rhs.spacing,
+              lhs.page.columnWidth == rhs.page.columnWidth, lhs.page.sliceHeight == rhs.page.sliceHeight,
+              lhs.page.layout.height == rhs.page.layout.height,
+              lhs.page.slices[lhs.index] == rhs.page.slices[rhs.index] else { return false }
+        return lhs.page.slices[lhs.index].allSatisfy { piece in
+            lhs.page.item(piece) == rhs.page.item(piece)
+                && (piece.tile != nil || lhs.page.titles[piece.run] == rhs.page.titles[piece.run])
+        }
     }
+}
 
+/// Where a tile's shape comes from before it loads, and the shapes a visit
+/// has already drawn with (see `MediaMosaicShown`).
+enum MediaMosaicColumns {
     /// The media's shape as far as it is known before loading: the shape the
     /// local scan read from the file, then the note's imeta `dim`, then any
     /// hint a feed note left for this address. Nil draws a square.
@@ -72,22 +145,6 @@ struct MediaMosaicColumns<Cell: View>: View {
         // Kept under the address too, so the next pass skips the hash match.
         if let found { sizes.record(found, for: address) }
         return found
-    }
-
-    struct Tile: Identifiable {
-        let item: MediaItem
-        let aspect: Double
-        var id: UUID { item.id }
-    }
-}
-
-/// The tab redraws on every filter, relay and feed change; the columns only
-/// change when the run, the count or the width does. The cell closure only
-/// reaches the parent's state, as with `MediaGridItem`.
-extension MediaMosaicColumns: Equatable {
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.items == rhs.items && lhs.columns == rhs.columns && lhs.columnWidth == rhs.columnWidth
-            && lhs.spacing == rhs.spacing && lhs.rowSpacing == rhs.rowSpacing
     }
 }
 
