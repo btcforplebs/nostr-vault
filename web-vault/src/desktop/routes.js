@@ -20,6 +20,7 @@ export const SPLIT = new Set(["feed", "profile", "vault", "messages", "notificat
 export const FULL = new Set(["wot", "relay", "devices", "settings", "accounts", "wallet", "apps", "song", "show", "episode"])
 
 import { isPeerId } from "../net/dm-room.js"
+import { threadHash } from "../net/thread-link.js"
 
 const HEX = /^[0-9a-f]{64}$/
 const safeDecode = s => { try { return decodeURIComponent(s) } catch { return "" } }
@@ -52,7 +53,8 @@ export function deskRedirect(hash, lastList) {
   // Messages shows a conversation beside its list, never a note: a note opened from there opens beside the Feed (it
   // used to become #/messages?note=, which showed nothing; bug hunt 2026-11-05 #8).
   const beside = lastList && isListHash(lastList) && parseHash(lastList).route !== "messages" ? lastList : "#/feed"
-  if (route === "thread" && HEX.test(arg)) return withParam(beside, "note", arg)
+  // A repost's reposter (?by=) goes along, for the thread beside the list to say who reposted it.
+  if (route === "thread" && HEX.test(arg)) return withParam(withParam(beside, "note", arg), "by", HEX.test(params.get("by") ?? "") ? params.get("by") : null)
   // Opened from Requests: it stays the list beside the conversation.
   // A link's ?text= (Message seller) goes along, for the napplet to type in (B9; it used to be dropped here).
   // A group's chat (groups W2) opens beside Messages too.
@@ -65,7 +67,7 @@ export function deskRedirect(hash, lastList) {
 export function phoneRedirect(hash) {
   const { params } = parseHash(hash)
   const note = params.get("note"), dm = params.get("dm"), group = params.get("group")
-  if (note && HEX.test(note)) return `#/thread/${note}`
+  if (note && HEX.test(note)) return threadHash(note, params.get("by"))
   if (group) return `#/group/${encodeURIComponent(group)}${params.get("code") ? `?code=${encodeURIComponent(params.get("code"))}` : ""}`
   if (dm && isPeerId(dm)) return `#/dm/${dm}${params.get("text") ? `?text=${encodeURIComponent(params.get("text"))}` : ""}`
   return null
