@@ -81,7 +81,7 @@ class MuteListHidesTest {
         assertTrue(cfg.muteRulesFor("npub1other").isEmpty)
     }
 
-    @Test fun `feed drops muted notes but never your own`() {
+    @Test fun `feed keeps word-only notes for their Show line, media drops them`() {
         val r = rules(listOf("word", "crypto"))
         val theirs = note("1".repeat(64), "buy crypto now")
         val mine = note("2".repeat(64), "my crypto post", pubkey = me)
@@ -91,7 +91,8 @@ class MuteListHidesTest {
             showReposts = true, showReplies = true, followedPubkeys = setOf(friend, me), wotPubkeys = emptySet(),
             ownPubkeys = setOf(me), mutes = r,
         )
-        assertEquals(listOf(mine.id, clean.id).toSet(), shown.map { it.id }.toSet())
+        // A word-only hide stays in the list; its row is the "Hidden: muted word" line (MutedWordShowTest).
+        assertEquals(listOf(theirs.id, mine.id, clean.id).toSet(), shown.map { it.id }.toSet())
         val media = FeedFilterEngine.filterMediaNotes(listOf(note("4".repeat(64), "crypto https://x.io/a.jpg")),
             emptySet(), emptySet(), isGlobalMedia = false, mutes = r)
         assertTrue(media.isEmpty())
