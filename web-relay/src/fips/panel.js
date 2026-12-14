@@ -26,7 +26,10 @@ export const MESH_OFF_ITEM = "fips-mesh-off"
 export function mountFipsPanel({ haven, owners, log, account, storage, bind, autoStart = false, win = globalThis.window, startRelay = startFipsRelay, watchBindings = watchNodeBindings }) {
   let running, starting
   // A vault on FIPS Node reaches the page with its node key: its binding lets that key in as the vault (owners.js).
-  const bindings = watchBindings({ owners, account, onChange: a => log("fips-node-bindings", { allowed: a.size }) })
+  // Read only while the mesh runs: nothing dials the finder relays before Start mesh, and Stop mesh closes the read.
+  let bindings = null
+  const watchOn = () => (bindings ??= watchBindings({ owners, account, onChange: a => log("fips-node-bindings", { allowed: a.size }) }))
+  const watchOff = () => { bindings?.close(); bindings = null }
   $("fipsOwners").value = [...owners].join("\n")
   // The web app's Relay screen mounts this panel without the account box (its account is the signed-in one).
   if ($("fipsAccount")) mountAccountProof({ storage, bind, log })
@@ -69,10 +72,12 @@ export function mountFipsPanel({ haven, owners, log, account, storage, bind, aut
     if (!owners.size || !haven) return render()
     starting = true
     try {
-      running = await startRelay({ haven, getOwners: () => bindings.allowed(), storage, onStatus: render })
+      watchOn()
+      running = await startRelay({ haven, getOwners: () => bindings?.allowed() ?? owners, storage, onStatus: render })
       $("fipsStart").textContent = "Stop mesh"
       log(auto ? "fips-autostart" : "fips-start", { npub: running.status.npub })
     } catch (e) {
+      watchOff()
       log("fips-error", { err: String(e), auto })
       $("fipsStatus").textContent = "The mesh failed to start: " + e
     } finally {
@@ -85,6 +90,7 @@ export function mountFipsPanel({ haven, owners, log, account, storage, bind, aut
       const r = running
       running = undefined
       if (autoStart) storage.setItem(MESH_OFF_ITEM, "1")
+      watchOff()
       await r.stop()
       $("fipsStart").textContent = "Start mesh"
       log("fips-stop")
@@ -140,4 +146,6 @@ export function mountFipsPanel({ haven, owners, log, account, storage, bind, aut
   }
   render()
   if (autoStart) rejoin()
+  // For a caller that unmounts the panel: closes the bindings read (the mesh itself is stopped with Stop mesh).
+  return { close: watchOff }
 }

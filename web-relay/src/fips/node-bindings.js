@@ -8,7 +8,8 @@ export const FINDER_RELAYS = ["wss://relay.nostr.net", "wss://nostr.bitcoiner.so
 
 /**
  * Watches the owners' bindings. `onChange(allowed)` gets the owners plus their bound node keys each time that set
- * changes. Returns { allowed(), close() }; allowed() starts as the owners alone.
+ * changes. Returns { allowed(), close() }; allowed() starts as the owners alone. It dials the relays at once, so the
+ * panel calls it only on Start mesh (panel.js); close() more than once is a no-op.
  */
 export function watchNodeBindings({ owners, account, relays = FINDER_RELAYS, onChange = () => {}, pool = new SimplePool() }) {
   const events = []
@@ -24,5 +25,6 @@ export function watchNodeBindings({ owners, account, relays = FINDER_RELAYS, onC
       }
     },
   })
-  return { allowed: () => allowed, close: () => sub.close() }
+  let open = true
+  return { allowed: () => allowed, close: () => { if (open) { open = false; sub.close() } } }
 }
