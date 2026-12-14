@@ -28,6 +28,9 @@ struct MutedWordRow<Content: View>: View {
                     .accessibilityHint("Shows this post")
             }
             .padding(.vertical, 6)
+            // Keeps the Show button's own identifier: set on the stack
+            // alone, it replaced every child's.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("mutedWordRow")
         } else {
             content()
