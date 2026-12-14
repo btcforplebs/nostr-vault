@@ -327,10 +327,10 @@ extension FeedView {
             // preview inside opens the parent with its own tap.
             row
                 .contentShape(Rectangle())
-                .onTapGesture { openNoteDetail(note) }
+                .cleanTap { openNoteDetail(note) }
                 .environment(\.openNote, openNoteAction)
             #else
-            row.onTapGesture { showingNoteId = note.id }
+            row.cleanTap { showingNoteId = note.id }
             #endif
         } threadRow: { thread in
             feedThreadCard(thread, proxy: nil)

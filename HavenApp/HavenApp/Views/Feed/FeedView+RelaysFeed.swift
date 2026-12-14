@@ -19,10 +19,10 @@ extension FeedView {
             #if os(iOS)
             row
                 .contentShape(Rectangle())
-                .onTapGesture { openNoteDetail(note) }
+                .cleanTap { openNoteDetail(note) }
                 .environment(\.openNote, openNoteAction)
             #else
-            row.onTapGesture { showingNoteId = note.id }
+            row.cleanTap { showingNoteId = note.id }
             #endif
         }
         .environment(\.feedActions, actions)

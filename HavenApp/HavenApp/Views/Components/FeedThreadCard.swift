@@ -262,7 +262,7 @@ struct FeedThreadCard: View {
             )
             .padding(.vertical, 4)
             .contentShape(Rectangle())
-            .onTapGesture { onOpen?(note) }
+            .cleanTap { onOpen?(note) }
         }
         .padding(.leading, CondensedNoteLine.indentWidth(forDepth: entry.depth))
         // The tap swaps the lines with no motion; the opened note fades in
