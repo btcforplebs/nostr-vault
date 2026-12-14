@@ -2,7 +2,8 @@
 // In a thread card a click opens a line in place into the full note, one at a time across the feed, and a
 // click on the open note goes to its thread (the iPhone's expandedNoteId). For threads, a root the feed doesn't carry
 // is fetched (Haven, then the read relays) into memory only; the card says "Loading the start of this thread…" until
-// it lands, and drops the line if no relay has it. A root someone blocked wrote gets no line; a muted one is a
+// it lands, and drops the line if no relay has it. A reply's parent the card lacks is fetched the same way, so the
+// reply sits under it, as in note detail; a parent a block or mute hides stays out. A root someone blocked wrote gets no line; a muted one is a
 // "Post hidden" line with Show (FeedThreadCard rootHidden). A note the feed itself carries that only a muted word hides
 // is a "Hidden: muted word" row with Show (WordHidden.jsx).
 import { Fragment } from "preact"
@@ -12,7 +13,7 @@ import { useFeedTap } from "./feed-tap.js"
 import { NoteCardMemo } from "./NoteCard.jsx"
 import { FeedThreadCardMemo, openIn } from "./FeedThreadCard.jsx"
 import { hasKindBody } from "./FeedKinds.jsx"
-import { buildThreads } from "../net/feed-layout.js"
+import { buildThreads, missingParents } from "../net/feed-layout.js"
 import { fetchNotes } from "../net/notifications.js"
 import { fetchFromParentRelays } from "../net/parent-hints.js"
 import { fetchProfiles } from "../net/profiles.js"
@@ -39,7 +40,9 @@ function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpen
   // A root is pulled in for its replies, so the feed's filter never saw it: it gets the mute and block check here.
   const blocked = useBlocked()
   const threads = useMemo(() => buildThreads(notes.filter(n => n.kind === 1 || n.kind === 6 || isNoteComment(n) || hasKindBody(n)), { keepFeedOrder, resolve: id => fetched.get(id) ?? null }), [notes, fetched, keepFeedOrder])
-  const missing = threads.filter(t => !t.root && !fetched.has(t.rootId)).map(t => t.rootId)
+  const rootIds = threads.filter(t => !t.root && !fetched.has(t.rootId)).map(t => t.rootId)
+  const parentIds = threads.flatMap(missingParents).filter(id => !fetched.has(id) && !rootIds.includes(id))
+  const missing = [...rootIds, ...new Set(parentIds)]
   const key = missing.join()
   useEffect(() => {
     if (!missing.length || !fetchRoots) return
@@ -48,7 +51,12 @@ function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpen
       if (!live) return
       setFetched(prev => {
         const next = new Map(prev)
-        for (const id of missing) { const ev = found?.get(id); next.set(id, ev?.kind === 1 ? ev : null) }
+        for (const id of rootIds) { const ev = found?.get(id); next.set(id, ev?.kind === 1 ? ev : null) }
+        // A parent may be a note comment; one a block or mute hides (not only a muted word) is left out.
+        for (const id of parentIds) {
+          const ev = found?.get(id)
+          next.set(id, (ev?.kind === 1 || isNoteComment(ev)) && (!hiddenWhy(ev, blocked) || hiddenOnlyByWord(ev, blocked)) ? ev : null)
+        }
         return next
       })
     }).catch(() => {})

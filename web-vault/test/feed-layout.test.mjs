@@ -6,7 +6,7 @@ import { registerHooks } from "node:module"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils" // Vite 8's own transformer
-import { buildThreads, latestReplies, repliesOf, nextLayout, loadLayout, saveLayout, migrateCondensedLayouts, hasLayouts, LAYOUTS, MAX_DEPTH } from "../src/net/feed-layout.js"
+import { buildThreads, latestReplies, missingParents, repliesOf, nextLayout, loadLayout, saveLayout, migrateCondensedLayouts, hasLayouts, LAYOUTS, MAX_DEPTH } from "../src/net/feed-layout.js"
 
 const id = n => String(n).padStart(64, "0")
 const note = (n, at, parent, root) => ({
@@ -60,8 +60,30 @@ test("a root that never loaded: its replies still share one thread (NIP-10 root 
   assert.equal(threads[0].root, null)
   const fetched = buildThreads([note(12, 20, 11, 10), note(13, 30, 10, 10)], { resolve: x => x === id(10) ? note(10, 5) : null })
   assert.equal(fetched[0].root.id, id(10))
-  // As FeedThreadGrouping.flatten: the root's own replies, then those whose parent never loaded.
-  assert.deepEqual(ids(fetched[0]), [[10, 0], [13, 1], [12, 1]])
+  // A reply whose parent never loaded sits by time among the root's own replies (12 at 20 before 13 at 30).
+  assert.deepEqual(ids(fetched[0]), [[10, 0], [12, 1], [13, 1]])
+  assert.deepEqual(missingParents(fetched[0]).map(Number), [11], "the card fetches 12's parent, not the root")
+})
+
+test("a reply whose parent isn't in the card is not drawn last; once its parent loads it sits under it", () => {
+  // Kamo's root 1; il_lost_ 2 -> Logen 3 (34m); Kamo's #catstr 4 (not in the feed) <- DarthCoin 5 (42m ago = older).
+  const feed = [note(3, 66, 2, 1), note(2, 60, 1, 1), note(5, 58, 4, 1), note(1, 10)]
+  const [before] = buildThreads(feed)
+  assert.deepEqual(ids(before), [[1, 0], [5, 1], [2, 1], [3, 2]], "by time among the root's replies, not after 2 -> 3")
+  assert.deepEqual(missingParents(before).map(Number), [4])
+  const catstr = note(4, 50, 1, 1)
+  const [after] = buildThreads(feed, { resolve: x => x === id(4) ? catstr : null })
+  assert.deepEqual(ids(after), [[1, 0], [4, 1], [5, 2], [2, 1], [3, 2]], "as note detail reads it")
+  assert.deepEqual(missingParents(after), [])
+})
+
+test("the fold shows each picked reply's parent chain, never a reply without its parent", () => {
+  // 1 <- 2 (10) <- 3 (20) <- 4 (90); 1 <- 5 (60); 1 <- 6 (70). Newest three: 4, 6, 5; 4 brings 3 and 2.
+  const feed = [note(1, 1), note(2, 10, 1, 1), note(3, 20, 2, 1), note(4, 90, 3, 1), note(5, 60, 1, 1), note(6, 70, 1, 1), note(7, 15, 1, 1)]
+  const [t] = buildThreads(feed)
+  const shown = latestReplies(t, 3)
+  assert.deepEqual(shown.map(e => [Number(e.note.id), e.depth]), [[2, 1], [3, 2], [4, 3], [5, 1], [6, 1]])
+  assert.equal(repliesOf(t).length - shown.length, 1, "only 7 folds away")
 })
 
 test("Popular and Global keep the feed's order; Following sorts by activity", () => {
