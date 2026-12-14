@@ -68,4 +68,10 @@ class WalletLightningAddressTest {
         assertEquals("a@b.com is your lightning address now.", WalletLightningAddress.saved("a@b.com"))
         assertEquals("Receive zaps in this wallet?", WalletLightningAddress.TITLE)
     }
+
+    @Test
+    fun fieldDoneLineSaysRemovedForEmpty() {
+        assertEquals("me@zeus.example is your lightning address now.", WalletLightningAddress.fieldSaved("me@zeus.example"))
+        assertEquals(WalletLightningAddress.FIELD_CLEARED, WalletLightningAddress.fieldSaved(""))
+    }
 }
