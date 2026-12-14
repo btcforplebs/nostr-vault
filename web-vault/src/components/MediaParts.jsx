@@ -3,7 +3,7 @@ import { useEffect, useRef } from "preact/hooks"
 import { MinimizeButton } from "./MinimizeVideo.jsx"
 import { VideoExtras } from "./VideoExtras.jsx"
 
-/** A video in a note: muted, looping, with controls. It never plays by itself (Logen 84f52f3e, NV 3.5 media engine):
+/** A video in a note: muted until tapped, looping, with controls. It never plays by itself (Logen 84f52f3e, NV 3.5 media engine):
  *  it waits for its play control, or `play` (it was just tapped: EngineVideo.jsx) starts it once mounted. `preload`:
  *  what it reads before then ("auto" for a small one, "metadata", "none"); `poster`: its still. `minimize`: { meta, onDone? } draws a Minimize over it
  *  (MinimizeVideo.jsx). `sound` with `at`: a minimized clip opened again, playing with sound from `at` seconds.
@@ -27,7 +27,10 @@ export function InlineVideo({ src, minimize = null, sound = false, at = 0, extra
   useEffect(() => {
     const v = ref.current
     if (!v || sound || !play) return
-    v.play()?.catch?.(() => {}) // tapped: a browser may still refuse; the controls are there
+    // Tapped: a tap on play is a choice to watch, so it plays with sound (Logen 12-14). A browser that refuses sound
+    // gets it muted; one that refuses even that leaves the controls there.
+    v.muted = false
+    v.play()?.catch?.(() => { v.muted = true; v.play()?.catch?.(() => {}) })
   }, [src, play])
   const video = <video ref={ref} class={extras ? "media-video vx-video" : "media-video"} src={src} muted={!sound} loop={!sound} playsinline controls preload={sound || play ? "auto" : preload} poster={poster} />
   if (!minimize && !extras) return video
