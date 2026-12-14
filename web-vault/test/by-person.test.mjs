@@ -130,3 +130,17 @@ test("the wiring: picker place, phone reader, Reader napplet, shell pane, boot s
   assert.match(screen, /watchFollowing\(\{ vault, follows, relays, outboxes/)
   assert.match(screen, /freshenFeed\(/)
 })
+
+test("every note in a person's list has the full action bar, threaded too (Logen 2026-12-14 c1bef998)", () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
+  // The phone layout: their notes are drawn open (NoteCard with NoteActions), not lines to tap open first.
+  assert.match(read("src/readers/ByPersonScreen.jsx"), /<FeedRows notes=\{notes\} layout=\{layout\} fetchRoots=\{fetchRoots\} fullBy=\{pubkey\} \/>/)
+  const rows = read("src/components/FeedRows.jsx")
+  assert.match(rows, /<Threads [^>]*fullBy=\{fullBy\}/)
+  assert.match(rows, /FeedThreadCardMemo [^>]*fullBy=\{fullBy\}/)
+  assert.match(read("src/components/FeedThreadCard.jsx"), /\(openId && openId === shownId\(note\)\) \|\| \(fullBy && note\.pubkey === fullBy\)\s*\? <OpenNote/)
+  // The Reader napplet's person list uses the Following card, actions and all.
+  const html = read("napplets/reader/index.html")
+  assert.match(html, /\$\("list"\)\.replaceChildren\(bar, \.\.\.evs\.map\(ev => card\(ev\)\)\)/)
+  assert.match(html, /acts\.append\(reply, ACT\("⟲", "Repost"/)
+})
