@@ -160,7 +160,8 @@ export function readerIntents({ bus, openCompose, fullCompose = null, onComposeD
     ...(beside ? [bus.register({ id: "shell-note-beside", title: "Beside", archetype: "note", actions: ["beside"], conventions: [], deliver: (p, from) => {
       if (from?.dTag !== READER) return { ok: false, error: "the Reader's only" }
       if (!HEX.test(p?.id ?? "")) return { ok: false, error: "not a note id" }
-      return beside(p.id) ? { ok: true } : { ok: false, error: "no room beside the list" }
+      // A repost's reposter goes along (?by=), for the thread to say who reposted it.
+      return beside(p.id, HEX.test(p?.by ?? "") ? p.by : null) ? { ok: true } : { ok: false, error: "no room beside the list" }
     } })] : []),
     ...(onProfile ? [bus.register({ id: "shell-profile-show", title: "Profile", archetype: "profile", actions: ["show"], conventions: [], deliver: p => {
       if (!HEX.test(p?.pubkey ?? "")) return { ok: false, error: "not a pubkey" }
