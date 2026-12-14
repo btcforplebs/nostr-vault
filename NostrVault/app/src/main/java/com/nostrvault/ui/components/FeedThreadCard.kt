@@ -257,7 +257,13 @@ private fun ThreadCardLine(
     } else {
         Modifier
     }
-    if (openNoteId == note.id) {
+    if (rememberHiddenByMutedWord(note)) {
+        // Hidden only by a muted word: Show reveals it here, in its place.
+        MutedWordLine(
+            noteId = note.id,
+            modifier = anchored.padding(start = condensedIndentWidth(entry.depth)).padding(vertical = 4.dp),
+        )
+    } else if (openNoteId == note.id) {
         // A line opened in place: the full note, its action bar, and the same
         // rail and indent the condensed line had, so nothing shifts sideways
         // under the tap. Tapping it again goes to the thread (wired by the

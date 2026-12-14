@@ -18,6 +18,9 @@ class FeedMuteCheck(private val rules: MuteRules, private val ownPubkeys: Set<St
 
     fun hides(note: FeedNote): Boolean = FeedFilterEngine.mutedFor(note, rules, ownPubkeys)
 
+    /** Hidden only by a muted word: the list keeps it as a line with Show. */
+    fun hidesByWordOnly(note: FeedNote): Boolean = FeedFilterEngine.mutedByWordOnlyFor(note, rules, ownPubkeys)
+
     companion object {
         val NONE = FeedMuteCheck(MuteRules.NONE, emptySet())
     }
