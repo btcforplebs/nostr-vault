@@ -35,7 +35,6 @@ struct ProfileEditView: View {
     @State private var pictureURL: String = ""
     @State private var bannerURL: String = ""
     @State private var nip05: String = ""
-    @State private var lud16: String = ""
     @State private var website: String = ""
 
     @State private var isSaving = false
@@ -91,11 +90,9 @@ struct ProfileEditView: View {
                             field(label: "Website", text: $website, placeholder: "yourdomain.com", keyboardKind: .urlLike)
                         }
 
-                        divider
-
-                        fieldGroup(title: "LIGHTNING") {
-                            field(label: "Address (lud16)", text: $lud16, placeholder: "you@walletofsatoshi.com", keyboardKind: .emailLike)
-                        }
+                        // The lightning address (lud16) is edited on the Wallet
+                        // screen (WalletLightningAddressCard), Logen 2026-12-14.
+                        // Leaving it out of the form keeps the relays' value.
 
                         if let err = errorMessage {
                             Text(err)
@@ -307,7 +304,6 @@ struct ProfileEditView: View {
         pictureURL = existing.pictureURL?.absoluteString ?? ""
         bannerURL = existing.bannerURL?.absoluteString ?? ""
         nip05 = existing.nip05 ?? ""
-        lud16 = existing.lud16 ?? ""
         website = existing.website ?? ""
         initialFields = formFields()
         loadedForPubkey = nostrService.activeHexPubkey
@@ -323,7 +319,6 @@ struct ProfileEditView: View {
             case ProfileMetadataMerge.picture: pictureURL = value
             case ProfileMetadataMerge.banner: bannerURL = value
             case ProfileMetadataMerge.nip05: nip05 = value
-            case ProfileMetadataMerge.lud16: lud16 = value
             case ProfileMetadataMerge.website: website = value
             default: break
             }
@@ -338,7 +333,6 @@ struct ProfileEditView: View {
             ProfileMetadataMerge.picture: pictureURL,
             ProfileMetadataMerge.banner: bannerURL,
             ProfileMetadataMerge.nip05: nip05,
-            ProfileMetadataMerge.lud16: lud16,
             ProfileMetadataMerge.website: website,
         ]
     }
