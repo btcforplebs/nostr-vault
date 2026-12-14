@@ -13,6 +13,7 @@ import { COLLAPSED_REPLIES, latestReplies, repliesOf } from "../net/feed-layout.
 import { repostInner, threadRefs } from "../net/thread.js"
 import { lineLimit } from "../net/line-limits.js"
 import { HiddenPost, useHidden } from "./HiddenPost.jsx"
+import { WordHidden } from "./WordHidden.jsx"
 
 // `lines`: the root's lines (Settings › Feed Text, Threaded View, 5 by default); a reply shows one fewer.
 export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, rootHidden = null, memoryOnly = false }) {
@@ -27,10 +28,11 @@ export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), o
   const hidden = all.length - shown.length
   const anchor = (rootHidden === "blocked" ? null : thread.root) ?? all[0]?.note
   if (rootHidden === "blocked" && !all.length) return null
-  const line = (note, depth) => openId && openId === shownId(note)
-    ? <OpenNote key={note.id} note={note} depth={depth} memoryOnly={memoryOnly} />
-    : <CondensedNote key={note.id} event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
-        onOpen={setOpenId && (n => setOpenId(n.id))} />
+  // A reply only a muted word hides is a "Hidden: muted word" row with Show (WordHidden.jsx); the root's is rootHidden.
+  const line = (note, depth) => <WordHidden key={note.id} event={note}>{openId && openId === shownId(note)
+    ? <OpenNote note={note} depth={depth} memoryOnly={memoryOnly} />
+    : <CondensedNote event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
+        onOpen={setOpenId && (n => setOpenId(n.id))} />}</WordHidden>
   return (
     <article class="note thread-card" data-thread-root={thread.rootId}>
       {root ? line(root, 0)

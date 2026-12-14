@@ -3,7 +3,8 @@
 // click on the open note goes to its thread (the iPhone's expandedNoteId). For threads, a root the feed doesn't carry
 // is fetched (Haven, then the read relays) into memory only; the card says "Loading the start of this thread…" until
 // it lands, and drops the line if no relay has it. A root someone blocked wrote gets no line; a muted one is a
-// "Post hidden" line with Show (FeedThreadCard rootHidden).
+// "Post hidden" line with Show (FeedThreadCard rootHidden). A note the feed itself carries that only a muted word hides
+// is a "Hidden: muted word" row with Show (WordHidden.jsx).
 import { Fragment } from "preact"
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { Ranked } from "./PopularRankLine.jsx"
@@ -19,6 +20,8 @@ import { threadRefs } from "../net/thread.js"
 import { isNoteComment } from "../net/feed-kinds.js"
 import { hiddenWhy } from "../net/blocks.js"
 import { useBlocked } from "./QuotedNote.jsx"
+import { WordHidden } from "./WordHidden.jsx"
+import { hiddenOnlyByWord } from "../net/word-hidden.js"
 
 /** `rankOf(id)` -> { rank, score } or null: Popular's rank line above a card (PopularRankLine.jsx). */
 export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = false, fetchRoots, rankOf = null }) {
@@ -27,7 +30,7 @@ export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = fa
   const room = openId && <div class="tap-room" aria-hidden="true" />
   if (layout === "threaded") return <><Threads notes={notes} keepFeedOrder={keepFeedOrder} fetchRoots={fetchRoots} memoryOnly={memoryOnly} openId={openId} setOpenId={setOpenId} rankOf={rankOf} />{room}</>
   // A reply shows the note it answers above it, unless that note is the very next row (the iPhone's parentIsNext).
-  return notes.map((n, i) => <Fragment key={n.id}><Ranked id={n.id} rankOf={rankOf}><NoteCardMemo event={n} memoryOnly={memoryOnly} showParent={!!threadRefs(n).parent && notes[i + 1]?.id !== threadRefs(n).parent} /></Ranked></Fragment>)
+  return notes.map((n, i) => <Fragment key={n.id}><Ranked id={n.id} rankOf={rankOf}><WordHidden event={n} class="note"><NoteCardMemo event={n} memoryOnly={memoryOnly} showParent={!!threadRefs(n).parent && notes[i + 1]?.id !== threadRefs(n).parent} /></WordHidden></Ranked></Fragment>)
 }
 
 function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpenId, rankOf }) {
@@ -54,7 +57,7 @@ function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpen
   // Memo cards (FeedThreadCardMemo): a live note or a wider draw window redraws only the cards it changed, and opening
   // a line redraws the card it is in and the one it left, not every card (Feed perf review 11-27, #2 and #7).
   return threads.map(t => <Fragment key={t.rootId}><Ranked id={t.rootId} rankOf={rankOf}><FeedThreadCardMemo thread={t} openId={openIn(t, openId)} setOpenId={setOpenId} memoryOnly={memoryOnly}
-    rootUnavailable={!t.root && fetched.has(t.rootId)} rootHidden={t.root ? hiddenWhy(t.root, blocked) : null} /></Ranked></Fragment>)
+    rootUnavailable={!t.root && fetched.has(t.rootId)} rootHidden={t.root && !hiddenOnlyByWord(t.root, blocked) ? hiddenWhy(t.root, blocked) : null} /></Ranked></Fragment>)
 }
 
 // Roots asked for this page load, id -> { ev (null when nobody had it), at }: coming back to the Feed draws them from
