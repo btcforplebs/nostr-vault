@@ -108,6 +108,13 @@ fun FeedThreadCard(
         }
     }
 
+    val missingParents = thread.missingParentIds
+    LaunchedEffect(thread.rootId, missingParents) {
+        // A reply whose parent the feed never loaded sits under the root by
+        // time; fetch the parent so the reply moves under the note it answers.
+        for (id in missingParents) onFetchMissingNote(id)
+    }
+
     fun directReplyCount(id: String): Int = thread.entries.count { it.note.parentEventId == id }
 
     // ThreadCardLine only wires onTap on the condensed branch, which only
