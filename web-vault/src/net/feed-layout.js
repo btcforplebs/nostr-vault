@@ -104,19 +104,19 @@ export function buildThreads(notes, { keepFeedOrder = false, resolve = () => nul
   return threads.map((t, i) => [t, i]).sort((a, b) => b[0].latest - a[0].latest || a[1] - b[1]).map(([t]) => t)
 }
 
-/** Depth-first from the root, oldest sibling first; a note whose parent isn't in the group hangs off the root. */
+/** Depth-first from the root, oldest sibling first. A note whose parent isn't in the group hangs off the root, sorted
+ *  by time in with the root's own replies (as note detail reads), not after the root's whole tree. */
 function flatten(members, rootId) {
   const byId = new Map(members.map(m => [m.id, m]))
-  const children = new Map(), tops = []
+  const children = new Map()
+  const under = pid => { if (!children.has(pid)) children.set(pid, []); return children.get(pid) }
   for (const m of members) {
     if (m.id === rootId) continue
     const pid = parentOf(m)
-    if (pid && byId.has(pid) && pid !== m.id) { if (!children.has(pid)) children.set(pid, []); children.get(pid).push(m) }
-    else tops.push(m)
+    under(pid && byId.has(pid) && pid !== m.id ? pid : rootId).push(m)
   }
   const byTime = (a, b) => a.created_at - b.created_at
   for (const list of children.values()) list.sort(byTime)
-  tops.sort(byTime)
   const out = [], seen = new Set()
   const visit = (note, depth) => {
     if (seen.has(note.id)) return
@@ -125,17 +125,37 @@ function flatten(members, rootId) {
     for (const c of children.get(note.id) ?? []) visit(c, depth + 1)
   }
   if (byId.has(rootId)) visit(byId.get(rootId), 0)
-  for (const t of tops) visit(t, 1)
+  else for (const t of children.get(rootId) ?? []) visit(t, 1)
+  // A reply loop never reaches the root: draw what is left off the root, oldest first.
+  for (const m of [...members].sort(byTime)) if (m.id !== rootId) visit(m, 1)
   return out
 }
 
 /** The replies under the root, in reading order. */
 export const repliesOf = thread => thread.entries.filter(e => e.note.id !== thread.rootId)
 
-/** The `limit` newest replies, kept in reading order (FeedThread.latestReplies). */
+/** The `limit` newest replies plus the chain of replies each one answers, kept in reading order
+ *  (FeedThread.latestReplies), so a picked reply never shows without its parent. */
 export function latestReplies(thread, limit) {
   const all = repliesOf(thread)
   if (all.length <= limit) return all
-  const newest = new Set(all.map((e, i) => [e, i]).sort((a, b) => b[0].note.created_at - a[0].note.created_at || b[1] - a[1]).slice(0, limit).map(([e]) => e.note.id))
-  return all.filter(e => newest.has(e.note.id))
+  const newest = all.map((e, i) => [e, i]).sort((a, b) => b[0].note.created_at - a[0].note.created_at || b[1] - a[1]).slice(0, limit).map(([e]) => e.note.id)
+  const inCard = new Map(all.map(e => [e.note.id, e.note]))
+  const keep = new Set()
+  for (let id of newest) {
+    for (let hops = 0; id && inCard.has(id) && !keep.has(id) && hops < 64; hops++) { keep.add(id); id = parentOf(inCard.get(id)) }
+  }
+  return all.filter(e => keep.has(e.note.id))
+}
+
+/** Parents the card's replies name that it doesn't have (not the root, which the card fetches on its own): fetch
+ *  them the way the root is, so a reply sits under its parent instead of off the root. */
+export function missingParents(thread) {
+  const have = new Set(thread.entries.map(e => e.note.id))
+  const out = new Set()
+  for (const e of thread.entries) {
+    const pid = parentOf(e.note)
+    if (pid && pid !== thread.rootId && !have.has(pid)) out.add(pid)
+  }
+  return [...out]
 }
