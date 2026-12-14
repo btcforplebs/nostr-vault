@@ -10,20 +10,22 @@ final class ReturnMainThreadTests: XCTestCase {
     }
 
     /// Item 1: the EOSE finish drains on processingQueue and applies in one
-    /// main hop, notes first, then the loading flags.
+    /// main hop. The loading flags go false at the EOSE itself, before the
+    /// drain: held until the hop, the reader scrolled a feed still marked
+    /// loading, so threaded cards re-sorted under them (Logen's 118 video).
     func testFeedFinishNeverWaitsOnProcessingQueue() throws {
         let batching = try src("HavenApp/Services/Feed/FeedService+NoteBatching.swift")
         XCTAssertFalse(batching.contains("processingQueue.sync"))
         XCTAssertFalse(batching.contains("drainBackgroundBuffers"))
         let finish = try XCTUnwrap(batching.range(of: "private func finishFeedLoad"))
-        let body = String(batching[finish.lowerBound...].prefix(1200))
+        let body = String(batching[finish.lowerBound...].prefix(480))
+        let flags = try XCTUnwrap(body.range(of: "publishFeedLoaded()"))
+        let hop = try XCTUnwrap(body.range(of: "processingQueue.async"))
         let apply = try XCTUnwrap(body.range(of: "self.applySnapshot(snap)"))
-        let flush = try XCTUnwrap(body.range(of: "self.flushNoteBuffer()"))
-        let guardCount = try XCTUnwrap(body.range(of: "guard self.eoseCount >= totalRelays"))
-        let flags = try XCTUnwrap(body.range(of: "self.publishFeedLoaded()"))
+        let flush = try XCTUnwrap(body.range(of: "self.flushNoteBuffer(asLoad: true)"))
+        XCTAssertLessThan(flags.lowerBound, hop.lowerBound)
+        XCTAssertLessThan(hop.lowerBound, apply.lowerBound)
         XCTAssertLessThan(apply.lowerBound, flush.lowerBound)
-        XCTAssertLessThan(flush.lowerBound, guardCount.lowerBound)
-        XCTAssertLessThan(guardCount.lowerBound, flags.lowerBound)
     }
 
     /// Item 2: an open wind-down task is ended before a new one starts and

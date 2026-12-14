@@ -254,27 +254,30 @@ extension FeedService {
         }
     }
 
-    /// Ends a feed load once every relay has answered. The buffers are
-    /// drained on processingQueue, behind the frames already queued, then
-    /// applied in one main hop before the loading flags go false. It used
-    /// a sync wait on processingQueue from main, which held main for ~4 of the first
-    /// 5 s after a return while the queue parsed the return burst (Tidy's
-    /// 118 review, item 1).
+    /// Ends a feed load once every relay has answered. The loading flags go
+    /// false now, at the last EOSE, as they did before 118; the buffers are
+    /// drained on processingQueue, behind the frames already queued, and
+    /// merged in one main hop the way the load merged them (`asLoad`).
+    /// It used a sync wait on processingQueue from main, which held main for
+    /// ~4 of the first 5 s after a return (Tidy's 118 review, item 1).
+    ///
+    /// 118 kept the flags true until that hop. The hop waits behind the
+    /// whole parse backlog, so for seconds the reader scrolled a feed still
+    /// marked loading: threaded cards re-sorted by activity on every regroup
+    /// (`FeedThreadGrouping.placeThreads`), new top posts went straight into
+    /// the list instead of behind the New Posts pill, and every later EOSE
+    /// (mentions, reactions, zaps) counted as finishing and queued another
+    /// drain and forced flush (Logen's 118 video, 12-13).
     private func finishFeedLoad(totalRelays: Int) {
+        publishFeedLoaded()
         let acc = bgAccumulator
         processingQueue.async { [weak self] in
             let snap = acc.drain()
+            acc.isInitialLoad = false
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.applySnapshot(snap)
-                self.flushNoteBuffer()
-                // A newer load (tab switch, older page) reset the count while
-                // this hop waited: its own last EOSE ends it, not this one.
-                guard self.eoseCount >= totalRelays else { return }
-                self.publishFeedLoaded()
-                self.processingQueue.async { [weak self] in
-                    self?.bgAccumulator.isInitialLoad = false
-                }
+                self.flushNoteBuffer(asLoad: true)
             }
         }
     }
@@ -418,12 +421,15 @@ extension FeedService {
         a.createdAt != b.createdAt ? a.createdAt > b.createdAt : a.id > b.id
     }
 
-    func flushNoteBuffer() {
+    /// `asLoad`: the last batch of a load that has just ended, merged as the
+    /// load merged the rest (see `finishFeedLoad`).
+    func flushNoteBuffer(asLoad: Bool = false) {
         noteFlushTimer?.invalidate()
         noteFlushTimer = nil
+        let mergesAsLoad = asLoad || isLoadingFeed
         // A thread page is sliding in: flush once it's over, not under it.
         // Never the first load, which has nothing on screen to slide over.
-        if let wait = FeedPublishHold.remaining, !notes.isEmpty, !isLoadingFeed {
+        if let wait = FeedPublishHold.remaining, !notes.isEmpty, !mergesAsLoad {
             noteFlushTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
                 Task { @MainActor in self?.flushNoteBuffer() }
             }
@@ -456,7 +462,7 @@ extension FeedService {
         // During initial load, add everything at once then sort once.
         // Build the array locally to avoid multiple @Published mutations
         // (each triggers objectWillChange and a SwiftUI body re-evaluation).
-        if notes.isEmpty || isLoadingFeed {
+        if notes.isEmpty || mergesAsLoad {
             var updated = OrderedMerge.inserting(batch, into: notes, by: Self.newestFirst)
             if updated.count > Self.maxNotes {
                 updated.removeLast(updated.count - Self.maxNotes)
