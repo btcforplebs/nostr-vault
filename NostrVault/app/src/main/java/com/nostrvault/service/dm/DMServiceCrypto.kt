@@ -139,26 +139,16 @@ internal suspend fun DMService.createGiftWrappedDMWithBunker(
 internal suspend fun DMService.unwrapGiftWrappedDMWithBunker(
     giftWrapContent: String,
     giftWrapPubkey: String,
-): String? = withContext(Dispatchers.IO) {
-    try {
-        if (!ensureDmBunkerConnected(nostrService.activeHexPubkey)) return@withContext null
-
-        val sealJson = NIP46Service.nip44Decrypt(giftWrapPubkey, giftWrapContent)
-            ?: run { Log.e(TAG, "Bunker failed to decrypt gift wrap"); return@withContext null }
-
-        val sealObj = runCatching { Json.parseToJsonElement(sealJson).jsonObject }.getOrNull()
-            ?: run { Log.e(TAG, "Failed to parse seal JSON"); return@withContext null }
-
-        val sealerPubkey = sealObj["pubkey"]?.jsonPrimitive?.contentOrNull ?: return@withContext null
-        val sealContent = sealObj["content"]?.jsonPrimitive?.contentOrNull ?: return@withContext null
-
-        val rumorJson = NIP46Service.nip44Decrypt(sealerPubkey, sealContent)
-            ?: run { Log.e(TAG, "Bunker failed to decrypt seal"); return@withContext null }
-
-        rumorJson.takeIf { NIP17Service.isAuthoredBySealer(sealObj, it) }
+): GiftWrapUnwrap = withContext(Dispatchers.IO) {
+    val connected = try {
+        ensureDmBunkerConnected(nostrService.activeHexPubkey)
     } catch (e: Exception) {
-        Log.e(TAG, "Bunker gift wrap unwrap failed: ${e.message}")
-        null
+        Log.e(TAG, "Bunker connect for gift wrap failed: ${e.message}")
+        false
+    }
+    if (!connected) return@withContext GiftWrapUnwrap.SignerUnavailable
+    NIP17Service.unwrapGiftWrap(giftWrapContent, giftWrapPubkey) { ciphertext, pubkey ->
+        NIP46Service.nip44Decrypt(pubkey, ciphertext)
     }
 }
 

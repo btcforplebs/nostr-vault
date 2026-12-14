@@ -34,6 +34,33 @@ class AmberSignerService @Inject constructor(
         private const val TAG = "AmberSignerService"
         private const val DEFAULT_PACKAGE = "com.greenart7c3.nostrsigner"
         private const val INTENT_TIMEOUT_MS = 120_000L // 2 minutes for user interaction
+
+        /**
+         * Every event kind the app signs as the user. Amber keeps a sign_event
+         * permission only with a kind: one without a kind is thrown away
+         * (Amber 6.6.9 IntentUtils.parseIntent), so asking for a bare
+         * `sign_event` granted no silent signing at all and each signature
+         * (relay AUTH, DM seals, reactions, lists) opened Amber.
+         * A new kind signed through [signEvent] belongs here too.
+         */
+        internal val SIGNED_KINDS: List<Int> = listOf(
+            0, 1, 3, 4, 5, 6, 7, 9, 13, 16, 17, 20, 21, 22, 54,
+            1018, 1063, 1068, 1111, 1311, 1984, 1985,
+            9021, 9022, 9734, 9802,
+            10000, 10002, 10003, 10006, 10009, 10015, 10030, 10050, 10054, 10063, 10064, 10154, 10164,
+            22242, 24242, 27235,
+            30018, 30020, 30023, 30030, 30078, 30311, 30315, 30402,
+            31234, 31922, 31923, 33331, 34139, 34236, 36787,
+        )
+
+        /** NIP-55 `permissions` extra: each signed kind, plus the encrypt/decrypt calls. */
+        internal val BACKGROUND_PERMISSIONS_JSON: String = buildString {
+            append('[')
+            SIGNED_KINDS.forEach { append("""{"type":"sign_event","kind":""").append(it).append("},") }
+            listOf("nip04_encrypt", "nip04_decrypt", "nip44_encrypt", "nip44_decrypt", "decrypt_zap_event")
+                .joinTo(this, ",") { """{"type":"$it"}""" }
+            append(']')
+        }
     }
 
     /**
@@ -112,9 +139,8 @@ class AmberSignerService @Inject constructor(
         // Intent fallback
         val requestId = UUID.randomUUID().toString()
         val intent = buildIntent("get_public_key", requestId).apply {
-            // Request broad permissions for background signing
-            val permsJson = """[{"type":"sign_event"},{"type":"nip04_encrypt"},{"type":"nip04_decrypt"},{"type":"nip44_encrypt"},{"type":"nip44_decrypt"}]"""
-            putExtra("permissions", permsJson)
+            // Ask for background signing of every kind the app signs.
+            putExtra("permissions", BACKGROUND_PERMISSIONS_JSON)
         }
 
         val result = withTimeoutOrNull(INTENT_TIMEOUT_MS) {
@@ -178,7 +204,17 @@ class AmberSignerService @Inject constructor(
             withContext(Dispatchers.IO) {
                 tryContentProviderSign(unsignedEventJson, currentUser)
             }?.let { return@withLock it }
+            // A silent caller never opens Amber, not even the grant screen.
             if (silentOnly) return@withLock null
+
+            // Someone asked for this sign: offer the background grant once per
+            // session (every kind we sign), then try the silent path again.
+            if (backgroundPermissionRequested.compareAndSet(false, true)) {
+                requestBackgroundPermission()
+                withContext(Dispatchers.IO) {
+                    tryContentProviderSign(unsignedEventJson, currentUser)
+                }?.let { return@withLock it }
+            }
 
             // Intent fallback (launches Amber for approval)
             val requestId = UUID.randomUUID().toString()
@@ -248,8 +284,7 @@ class AmberSignerService @Inject constructor(
     private suspend fun requestBackgroundPermission(): Boolean {
         val requestId = UUID.randomUUID().toString()
         val intent = buildIntent("get_public_key", requestId).apply {
-            val permsJson = """[{"type":"sign_event"},{"type":"nip04_encrypt"},{"type":"nip04_decrypt"},{"type":"nip44_encrypt"},{"type":"nip44_decrypt"},{"type":"decrypt_zap_event"}]"""
-            putExtra("permissions", permsJson)
+            putExtra("permissions", BACKGROUND_PERMISSIONS_JSON)
         }
         val result = withTimeoutOrNull(INTENT_TIMEOUT_MS) {
             AmberResultBridge.launchAndAwait(intent, requestId)
@@ -307,11 +342,20 @@ class AmberSignerService @Inject constructor(
                 return@withLock it
             }
 
-            // ContentProvider missed → Amber likely hasn't granted this app
-            // background-signing permission. Request it ONCE per session (one
-            // prompt) while holding the lock so the whole backlog waits behind a
-            // single grant, then retry the silent path. Because we hold the lock,
-            // no other decrypt can race ahead into a per-message Intent prompt.
+            // Silent-only callers (bulk DM backlog drains, mute list, drafts)
+            // never open Amber: not a per-message Intent (dozens of launches that
+            // Amber auto-cancels) and not the grant screen either (it used to pop
+            // up by itself from a background drain). Bail to null; the caller
+            // leaves the item queued for a later, silent retry.
+            if (silentOnly) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "DBG: cryptoOp $intentType silent-only, CP unavailable → null (no Intent)")
+                return@withLock null
+            }
+
+            // ContentProvider missed on a call someone asked for → Amber likely
+            // hasn't granted this app background signing. Offer the grant ONCE per
+            // session while holding the lock, so a backlog waits behind a single
+            // screen, then retry the silent path before any per-message prompt.
             if (backgroundPermissionRequested.compareAndSet(false, true)) {
                 requestBackgroundPermission()
                 withContext(Dispatchers.IO) {
@@ -320,25 +364,6 @@ class AmberSignerService @Inject constructor(
                     if (BuildConfig.DEBUG) Log.w(TAG, "DBG: cryptoOp $intentType via ContentProvider OK after grant len=${it.length}")
                     return@withLock it
                 }
-            } else {
-                // The grant was already requested by an earlier caller; it has now
-                // completed (we hold the lock it was requested under). Retry the
-                // silent path before ever considering a per-message prompt.
-                withContext(Dispatchers.IO) {
-                    tryContentProvider(contentProviderType, payload, currentUser, pubkey)
-                }?.let {
-                    if (BuildConfig.DEBUG) Log.w(TAG, "DBG: cryptoOp $intentType via ContentProvider OK (post-grant) len=${it.length}")
-                    return@withLock it
-                }
-            }
-            // Silent-only callers (bulk DM backlog drains) must NOT fall through to
-            // the interactive Intent. Firing one approval Intent per queued message
-            // machine-guns the signer — dozens of activity launches that Amber
-            // auto-cancels ("too many requests" / "signer timed out"). Bail to null;
-            // the caller leaves the item queued for a later, silent retry.
-            if (silentOnly) {
-                if (BuildConfig.DEBUG) Log.w(TAG, "DBG: cryptoOp $intentType silent-only, CP unavailable → null (no Intent)")
-                return@withLock null
             }
 
             if (BuildConfig.DEBUG) Log.w(TAG, "DBG: cryptoOp $intentType ContentProvider miss → Intent fallback")
