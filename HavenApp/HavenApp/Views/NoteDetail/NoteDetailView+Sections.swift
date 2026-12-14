@@ -27,6 +27,17 @@ extension NoteDetailView {
     @ViewBuilder
     private func mainNoteLayout(profile: FeedProfile?, rowData: FeedNoteRowData, hasEngagement: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            // "X reposted" over the note the repost opened, while it's the
+            // one in focus. A row that still carries its reposter draws the
+            // line itself.
+            if let reposter = repostedBy, focusedNote.id == note.id, focusedNote.repostedBy == nil {
+                RepostedByLine(name: nostrService.profiles[reposter]?.bestName ?? CondensedNoteLine.shortKey(reposter)) {
+                    showingProfilePubkey = reposter
+                }
+                .padding(.leading, 52)
+                .padding(.bottom, 6)
+            }
+
             FeedNoteRow(
                 note: focusedNote,
                 profile: profile,
