@@ -43,9 +43,11 @@ data class FeedThread(
         get() = if (root == null) entries else entries.filter { it.note.id != root.id }
 
     /**
-     * The [limit] most recent replies, kept in reading order. A reply is what
-     * lifts a thread to the top of the feed, so a folded card has to show the
-     * replies that did it rather than the oldest few.
+     * The [limit] most recent replies, plus each one's parent chain up to the
+     * root, kept in reading order. A reply is what lifts a thread to the top
+     * of the feed, so a folded card has to show the replies that did it rather
+     * than the oldest few, and a reply shown without the note it answers reads
+     * as if it answered the root.
      */
     fun latestReplies(limit: Int): List<FeedThreadEntry> {
         val all = replies
@@ -54,9 +56,31 @@ data class FeedThread(
             .sortedWith(compareByDescending<IndexedValue<FeedThreadEntry>> { it.value.note.createdAt }.thenByDescending { it.index })
             .take(limit)
             .map { it.value.id }
-            .toSet()
-        return all.filter { it.id in newest }
+        val byId = all.associateBy { it.id }
+        val shown = HashSet<String>()
+        for (id in newest) {
+            var current = byId[id]
+            var hops = 0
+            while (current != null && shown.add(current.id) && hops < 64) {
+                current = current.note.parentEventId?.let { byId[it] }
+                hops++
+            }
+        }
+        return all.filter { it.id in shown }
     }
+
+    /**
+     * Notes some reply here answers that are not in the thread (and are not
+     * its root): the card fetches them the way it fetches a missing root, so
+     * the reply moves under its parent once that loads.
+     */
+    val missingParentIds: List<String>
+        get() {
+            val present = entries.mapTo(HashSet()) { it.id }
+            return entries.mapNotNull { it.note.parentEventId }
+                .filter { it != rootId && it !in present }
+                .distinct()
+        }
 }
 
 /** Mirrors iOS `FeedThreadGrouping.swift`: pure logic, no service/view dependency. */
@@ -241,6 +265,13 @@ object FeedThreadGrouping {
                 tops.add(note)
             }
         }
+        // A reply whose parent is missing sits among the root's own replies
+        // by time, not after the root's whole reply tree: drawn last, a new
+        // reply to a missing parent read as the newest answer to the root.
+        if (byId[rootId] != null && tops.isNotEmpty()) {
+            children.getOrPut(rootId) { mutableListOf() }.addAll(tops)
+            tops.clear()
+        }
         for (key in children.keys) {
             children[key]?.sortBy { it.createdAt }
         }
@@ -260,7 +291,6 @@ object FeedThreadGrouping {
         val root = byId[rootId]
         if (root != null) {
             visit(root, 0)
-            for (top in tops) visit(top, 1)
         } else {
             // Root never loaded: its direct replies become the top level.
             for (top in tops) visit(top, 1)

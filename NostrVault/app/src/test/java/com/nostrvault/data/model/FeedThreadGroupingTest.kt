@@ -185,8 +185,63 @@ class FeedThreadGroupingTest {
         val thread = FeedThreadGrouping.build(notes)[0]
 
         assertEquals(listOf("r1", "r1a", "r2", "r2a", "r3"), thread.replies.map { it.id })
-        assertEquals(listOf("r1a", "r2a", "r3"), thread.latestReplies(3).map { it.id })
+        // Each picked reply brings its parent, so r1 and r2 show too.
+        assertEquals(listOf("r1", "r1a", "r2", "r2a", "r3"), thread.latestReplies(3).map { it.id })
         assertEquals(thread.replies.map { it.id }, thread.latestReplies(5).map { it.id })
+    }
+
+    /**
+     * Logen 12-14 (Kamo's thread): a new reply whose parent the feed never
+     * loaded was drawn last, after the root's whole reply tree, so it read as
+     * the newest answer to the root. It now sits among the root's own replies
+     * by time, and the card is told to fetch its parent.
+     */
+    @Test
+    fun `reply with a missing parent sits among the root's replies by time`() {
+        val notes = listOf(
+            note("cat", 500, parent = "catstr", root = "root", author = "darth"),
+            note("logen", 450, parent = "lost", root = "root"),
+            note("lost", 400, parent = "root", root = "root", author = "il"),
+            note("early", 200, parent = "root", root = "root", author = "bob"),
+            note("root", 100, author = "kamo"),
+        )
+        val thread = FeedThreadGrouping.build(notes)[0]
+
+        assertEquals(listOf("root", "early", "lost", "logen", "cat"), ids(thread))
+        assertEquals(listOf(0, 1, 1, 2, 1), depths(thread))
+        assertEquals(listOf("catstr"), thread.missingParentIds)
+
+        // Before the cat reply's parent loads it is ordered by time; one
+        // older than the il branch now goes before it, not after.
+        val older = FeedThreadGrouping.build(notes.map {
+            if (it.id == "cat") it.copy(createdAt = Date(300_000)) else it
+        })[0]
+        assertEquals(listOf("root", "early", "cat", "lost", "logen"), ids(older))
+    }
+
+    @Test
+    fun `fetched parent puts the reply under it and in the fold`() {
+        val notes = listOf(
+            note("cat", 500, parent = "catstr", root = "root", author = "darth"),
+            note("logen", 450, parent = "lost", root = "root"),
+            note("lost", 400, parent = "root", root = "root", author = "il"),
+            note("catstr", 150, parent = "root", root = "root", author = "kamo"),
+            note("early", 120, parent = "root", root = "root", author = "bob"),
+            note("root", 100, author = "kamo"),
+        )
+        val thread = FeedThreadGrouping.build(notes)[0]
+
+        assertEquals(listOf("root", "early", "catstr", "cat", "lost", "logen"), ids(thread))
+        assertEquals(listOf(0, 1, 1, 2, 1, 2), depths(thread))
+        assertTrue(thread.missingParentIds.isEmpty())
+        // The 3 newest are cat, logen, lost; cat's parent catstr shows with it.
+        assertEquals(listOf("catstr", "cat", "lost", "logen"), thread.latestReplies(3).map { it.id })
+    }
+
+    @Test
+    fun `missing root is not a missing parent`() {
+        val notes = listOf(note("r1", 200, parent = "root", root = "root", author = "bob"))
+        assertTrue(FeedThreadGrouping.build(notes)[0].missingParentIds.isEmpty())
     }
 
     @Test
