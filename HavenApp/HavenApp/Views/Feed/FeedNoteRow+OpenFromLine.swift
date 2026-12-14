@@ -6,10 +6,10 @@ import SwiftUI
 /// bigger font and a different header, swapped in for the line in one frame,
 /// so the text under the finger jumped sideways and up a size before the
 /// list moved. This layout keeps everything the line already showed exactly
-/// where the line drew it: the avatar, the name and time, the text column and
-/// its font (`CondensedNoteLine`'s own sizes and padding). Opening only adds
-/// what the line left out, under the text: the rest of the text, media,
-/// quotes and the action bar. The card reveals them with the tap's spring.
+/// where the line drew it: the avatar, the name and time and the text's font
+/// (`CondensedNoteLine`'s own sizes and padding). The body, media, quotes and
+/// action bar run the card's full width under that header row (Logen 12-14,
+/// build 122); the card reveals them with the tap's spring.
 extension FeedNoteRow {
     /// The body text's size: the line's own size when opened from a line.
     var bodyTextSize: CGFloat {
@@ -19,32 +19,41 @@ extension FeedNoteRow {
     @ViewBuilder
     func openFromLineLayout(depth: Int) -> some View {
         let pubkey = rowData.displayPubkey
-        // Same stack, spacing and padding as `CondensedNoteLine.body`.
-        HStack(alignment: .top, spacing: 8) {
-            VStack(spacing: 6) {
-                AvatarView(url: rowData.displayProfile?.pictureURL, pubkey: pubkey, size: avatarSize)
-                    .contentShape(Circle())
-                    .onTapGesture { toggleUserMenu() }
-                if showingUserMenu {
-                    userMenuToolbar
+        // The header row is the line's own (same stack, spacing and padding
+        // as `CondensedNoteLine.body`), so the avatar, name and time stay
+        // where the line drew them. The body, media and actions sit under it
+        // at the card's full width, as the open post did before the tap
+        // engine (Logen 12-14, build 122): the line fades over it on the
+        // tap's one spring while the clipped height grows.
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(spacing: 6) {
+                    AvatarView(url: rowData.displayProfile?.pictureURL, pubkey: pubkey, size: avatarSize)
+                        .contentShape(Circle())
+                        .onTapGesture { toggleUserMenu() }
+                    if showingUserMenu {
+                        userMenuToolbar
+                    }
                 }
-            }
-            // As on the line: the menu is wider than the photo, and pinning
-            // the column keeps the text from moving when it opens.
-            .frame(width: avatarSize)
+                // As on the line: the menu is wider than the photo, and pinning
+                // the column keeps the header from moving when it opens.
+                .frame(width: avatarSize)
 
-            VStack(alignment: .leading, spacing: 2) {
                 openFromLineHeader(depth: depth, pubkey: pubkey)
-                // The body draws its own 4 pt top gap; the line has none.
-                // The line ends its text 16 pt short of the edge (its spacing
-                // plus an 8 pt spacer); the same width wraps the same words.
-                noteBodyContent
-                    .padding(.top, -4)
-                    .padding(.trailing, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+
+            // The body draws its own 4 pt top gap. It starts under the avatar
+            // and runs to the card's padding, as before: a deep reply's six
+            // action buttons (252 pt) still fit at the deepest indent on a
+            // 375 pt phone, where the indented column pushed the card wider
+            // than the screen (Logen 12-14, build 122).
+            noteBodyContent
+                .padding(.top, -4)
+                .padding(.leading, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 8)
         .padding(.vertical, 6)
     }
 

@@ -118,8 +118,9 @@ final class FeedCleanTapTests: XCTestCase {
             print("CLEANTAP quick tap opened=\(opened)")
             if pushed { backToFeed(); continue }
             guard let bar = newBar, n < 2 else { continue }
-            // The opened note's blank right edge, just over its action bar.
-            let body = CGPoint(x: size.width * 0.85, y: bar - 10)
+            // The action bar's blank right end (its trailing spacer): the
+            // body above runs the card's full width, so a photo can sit there.
+            let body = CGPoint(x: size.width * 0.85, y: bar + 16)
             try TouchSynth.play([finger(body, at: 0, to: body, over: 0.06)])
             sleep(3)
             if n == 0 { shot("4-pushed") }
