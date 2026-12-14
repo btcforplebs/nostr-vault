@@ -259,7 +259,9 @@ struct InlineFeedVideoPlayer: View {
     /// A tap on the paused clip plays it (when it may); otherwise `onTap`.
     private func bodyTapped() {
         if playsOnTap && !isPlaying, let player {
-            VideoPlaybackService.shared.setMuted(isMuted, on: player)
+            // A tap on play is a choice to watch: it plays with sound.
+            isMuted = false
+            VideoPlaybackService.shared.setMuted(false, on: player)
             player.play()
             isPlaying = true
         } else {
@@ -342,6 +344,9 @@ struct InlineFeedVideoPlayer: View {
             cachedPlayer.isMuted = isMuted
             self.player = cachedPlayer
             if startsPlaying {
+                // The user tapped the still to play it: with sound.
+                isMuted = false
+                VideoPlaybackService.shared.setMuted(false, on: cachedPlayer)
                 cachedPlayer.play()
                 isPlaying = true
             }
