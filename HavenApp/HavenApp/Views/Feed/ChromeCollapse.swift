@@ -73,6 +73,13 @@ final class ChromeCollapse {
         settle(to: 0)
     }
 
+    /// Brings the bars fully back on the caller's own animation, so they
+    /// move on its curve from its frame: a feed post opening in place
+    /// (`FeedTapOpen`) moves list and bars on one spring.
+    func showInCallersAnimation() {
+        set(0)
+    }
+
     private func set(_ value: CGFloat) {
         let clamped = min(max(value, 0), 1)
         if clamped != progress { progress = clamped }
