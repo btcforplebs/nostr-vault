@@ -59,6 +59,109 @@ enum MediaMosaicLayout {
         return buckets
     }
 
+    // MARK: - Placed tiles and slices
+
+    /// One tile's box inside its run, in points from the run's top-left.
+    struct Placement: Equatable {
+        let index: Int
+        let column: Int
+        let y: Double
+        let height: Double
+    }
+
+    /// Every tile's box for a run `columnWidth` wide: the same columns
+    /// `distribute` deals, stacked with `rowSpacing` between tiles. Returns the
+    /// boxes in item order and the run's height (its tallest column).
+    static func place(aspects: [Double?], columns: Int, columnWidth: Double, spacing: Double,
+                      rowSpacing: Double) -> (tiles: [Placement], height: Double) {
+        let indexed = Array(aspects.enumerated())
+        let buckets = distribute(indexed, columns: columns, spacing: spacing) { $0.element }
+        var tiles = [Placement?](repeating: nil, count: aspects.count)
+        var height = 0.0
+        for (column, bucket) in buckets.enumerated() {
+            var y = 0.0
+            for (n, entry) in bucket.enumerated() {
+                if n > 0 { y += rowSpacing }
+                let h = tileHeight(columnWidth: columnWidth, aspect: entry.element)
+                tiles[entry.offset] = Placement(index: entry.offset, column: column, y: y, height: h)
+                y += h
+            }
+            height = max(height, y)
+        }
+        return (tiles.compactMap { $0 }, height)
+    }
+
+    /// Cuts a run `height` tall into slices `slice` tall (the last one
+    /// shorter) and lists, for each, the tiles that reach into it. A tile
+    /// across a cut is listed in both slices; each draws its own part.
+    ///
+    /// Why slices: the grid's lazy stack guesses the height of rows it has not
+    /// built from the ones it has. With a whole month as one row, a 40,000 pt
+    /// month next to a 600 pt one made that guess swing by hundreds of
+    /// thousands of points mid-scroll, and the list jumped back a month
+    /// (Logen, 118). Rows of one height make the guess exact.
+    static func slices(of tiles: [Placement], height: Double, slice: Double) -> [[Placement]] {
+        guard height > 0, slice > 0 else { return [] }
+        let count = Int((height / slice).rounded(.up))
+        var out = [[Placement]](repeating: [], count: count)
+        for tile in tiles where tile.height > 0 {
+            let first = max(0, Int((tile.y / slice).rounded(.down)))
+            // A tile ending exactly on a cut does not reach the next slice.
+            let last = min(count - 1, Int(((tile.y + tile.height) / slice).rounded(.up)) - 1)
+            guard first <= last else { continue }
+            for k in first...last { out[k].append(tile) }
+        }
+        return out
+    }
+
+    /// The whole grid as one tall page: each run's heading (all but the
+    /// first, which the pinned heading shows) and its tiles, stacked with
+    /// `gap` above and below every run. `pieces` uses `Placement` with
+    /// `index` = the run and `column` = -1 for a heading.
+    struct Page: Equatable {
+        struct Piece: Equatable {
+            let run: Int
+            /// Index into the run's tiles; nil for the run's heading.
+            let tile: Int?
+            let box: Placement
+        }
+        let pieces: [Piece]
+        /// Where each run's heading would sit (its top), first run at 0.
+        let runTops: [Double]
+        let height: Double
+    }
+
+    static func page(runs: [(tiles: [Placement], height: Double)], headingHeight: Double, gap: Double) -> Page {
+        var pieces: [Page.Piece] = []
+        var tops: [Double] = []
+        var y = 0.0
+        for (run, entry) in runs.enumerated() {
+            tops.append(y)
+            if run > 0 {
+                pieces.append(.init(run: run, tile: nil,
+                                    box: Placement(index: pieces.count, column: -1, y: y, height: headingHeight)))
+                y += headingHeight
+            }
+            y += gap
+            for (n, tile) in entry.tiles.enumerated() {
+                pieces.append(.init(run: run, tile: n,
+                                    box: Placement(index: pieces.count, column: tile.column,
+                                                   y: y + tile.y, height: tile.height)))
+            }
+            y += entry.height + gap
+        }
+        return Page(pieces: pieces, runTops: tops, height: y)
+    }
+
+    /// The run whose heading belongs pinned at the top when the page is
+    /// scrolled `offset` points: the last run whose heading has reached the
+    /// pinned one.
+    static func run(atOffset offset: Double, runTops: [Double]) -> Int {
+        var current = 0
+        for (run, top) in runTops.enumerated() where run > 0 && top <= offset { current = run }
+        return current
+    }
+
     // MARK: - Known sizes
 
     /// width / height from the note's NIP-92 `imeta` tag for this media.

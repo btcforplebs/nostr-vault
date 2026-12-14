@@ -1,14 +1,18 @@
 import SwiftUI
 
-/// The Vault's media grid: dated runs under pinned headings, each run a mosaic
-/// (`MediaMosaicColumns`). The Media tab and the compose media picker both
-/// draw through this view, so they look and scroll the same and a grid fix
-/// lands in both (Logen 379f41c9).
+/// The Vault's media grid: dated runs under a pinned heading, laid out as one
+/// mosaic page (`MediaMosaicPage`) drawn as slices of one height. The Media tab and the
+/// compose media picker both draw through this view, so they look and scroll
+/// the same and a grid fix lands in both (Logen 379f41c9).
 struct MediaMosaicSections<Cell: View>: View {
     let sections: [MediaDateSection]
     /// The grid's measured width, owned by the screen so it survives redraws.
     @Binding var gridWidth: CGFloat
     @ViewBuilder let cell: (MediaItem, Double) -> Cell
+
+    /// Plans already worked out, so a redraw of the screen (a filter, the feed)
+    /// does not lay every run out again.
+    @State private var plans = MediaMosaicPlans()
 
     #if os(macOS)
     private let spacing: CGFloat = 8
@@ -23,24 +27,79 @@ struct MediaMosaicSections<Cell: View>: View {
             spacing: Double(spacing), minimum: 3, maximum: 6)
     }
     #endif
+    private let rowSpacing: CGFloat = 8
+
+    /// Fixed so the page knows where every heading sits before drawing.
+    static var headingHeight: CGFloat { 34 }
+    private static var space: String { "mediaMosaicPage" }
+
+    /// The run whose heading is pinned at the top.
+    @State private var pinnedRun = 0
 
     var body: some View {
         let columns = columnCount
-        let columnWidth = CGFloat(MediaMosaicLayout.columnWidth(
-            forWidth: Double(gridWidth), columns: columns, spacing: Double(spacing)))
-        LazyVStack(spacing: 8, pinnedViews: [.sectionHeaders]) {
-            ForEach(sections) { section in
-                Section {
-                    MediaMosaicColumns(items: section.items, columns: columns,
-                                       columnWidth: columnWidth, spacing: spacing,
-                                       rowSpacing: 8, cell: cell)
+        let columnWidth = MediaMosaicLayout.columnWidth(
+            forWidth: Double(gridWidth), columns: columns, spacing: Double(spacing))
+        // One height for every slice, a few tiles tall.
+        let sliceHeight = max(200, (columnWidth * 2.5).rounded())
+        let page = columnWidth > 0
+            ? plans.page(for: sections, columns: columns, columnWidth: columnWidth, spacing: Double(spacing),
+                         rowSpacing: Double(rowSpacing), headingHeight: Double(Self.headingHeight),
+                         sliceHeight: sliceHeight)
+            : .empty
+        let tops = page.layout.runTops
+        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+            Section {
+                ForEach(page.slices.indices, id: \.self) { index in
+                    MediaMosaicSlice(page: page, index: index, spacing: spacing, cell: cell)
                         .equatable()
-                } header: {
-                    MediaSectionHeader(title: section.title)
                 }
+            } header: {
+                MediaSectionHeader(title: sections.indices.contains(pinnedRun) ? sections[pinnedRun].title
+                                                                              : sections.first?.title ?? "")
+                    .frame(height: sections.first?.title.isEmpty == false ? Self.headingHeight : 0)
+                    // Pinned, its top in the page is how far the page has scrolled.
+                    .onGeometryChange(for: Int.self) { proxy in
+                        MediaMosaicLayout.run(atOffset: Double(proxy.frame(in: .named(Self.space)).minY),
+                                              runTops: tops)
+                    } action: { pinnedRun = $0 }
             }
         }
+        // The page's whole length from the start, so the scroll view never
+        // waits on the lazy stack's estimate of rows it has not built yet.
+        .frame(minHeight: page.layout.height > 0 ? Self.headingHeight + CGFloat(page.layout.height) : nil,
+               alignment: .top)
+        .coordinateSpace(.named(Self.space))
         .measureWidth { gridWidth = $0 }
+    }
+}
+
+/// The page, kept while the runs, columns and width stay the same, so a
+/// redraw of the screen (a filter, the feed) does not lay it out again.
+final class MediaMosaicPlans {
+    private struct Key: Equatable {
+        let columns: Int
+        let columnWidth: Double
+        let spacing: Double
+        let rowSpacing: Double
+        let headingHeight: Double
+        let sliceHeight: Double
+        let titles: [String]
+        let runs: [[MediaItem]]
+    }
+    private var cached: (key: Key, page: MediaMosaicPage)?
+
+    func page(for sections: [MediaDateSection], columns: Int, columnWidth: Double, spacing: Double,
+              rowSpacing: Double, headingHeight: Double, sliceHeight: Double) -> MediaMosaicPage {
+        let key = Key(columns: columns, columnWidth: columnWidth, spacing: spacing, rowSpacing: rowSpacing,
+                      headingHeight: headingHeight, sliceHeight: sliceHeight,
+                      titles: sections.map(\.title), runs: sections.map(\.items))
+        if let cached, cached.key == key { return cached.page }
+        let page = MediaMosaicPage(sections: sections, columns: columns, columnWidth: columnWidth,
+                                   spacing: spacing, rowSpacing: rowSpacing, headingHeight: headingHeight,
+                                   sliceHeight: sliceHeight)
+        cached = (key, page)
+        return page
     }
 }
 
