@@ -136,9 +136,9 @@ extension FeedNoteRow {
                     case .text(let piece):
                         noteText(NostrContentFormatter.format(piece, mediaURLs: body.mediaURLs, invoices: invoices),
                                  emojis: emojis)
-                            .font(.appSystem(size: bodyTextSize, weight: .regular, design: .default))
+                            .font(.appSystem(size: 17, weight: .regular, design: .default))
                             .foregroundColor(Color.ink)
-                            .lineSpacing(lineDepth == nil ? 2 : 1)
+                            .lineSpacing(2)
                             .lineLimit(nil)
                             .textSelection(.enabled)
                     case .link(let url):

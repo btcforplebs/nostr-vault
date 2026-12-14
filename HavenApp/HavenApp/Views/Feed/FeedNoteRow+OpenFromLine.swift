@@ -6,16 +6,12 @@ import SwiftUI
 /// bigger font and a different header, swapped in for the line in one frame,
 /// so the text under the finger jumped sideways and up a size before the
 /// list moved. This layout keeps everything the line already showed exactly
-/// where the line drew it: the avatar, the name and time and the text's font
-/// (`CondensedNoteLine`'s own sizes and padding). The body, media, quotes and
-/// action bar run the card's full width under that header row (Logen 12-14,
-/// build 122); the card reveals them with the tap's spring.
+/// where the line drew it: the avatar, the name and time (`CondensedNoteLine`'s
+/// own sizes and padding). The body (back at the open post's 17 pt, Logen
+/// 12-14), media, quotes and action bar run the card's full width under that
+/// header row (Logen 12-14, build 122); the card reveals them with the tap's
+/// spring.
 extension FeedNoteRow {
-    /// The body text's size: the line's own size when opened from a line.
-    var bodyTextSize: CGFloat {
-        lineDepth.map(CondensedNoteLine.bodySize(forDepth:)) ?? 17
-    }
-
     @ViewBuilder
     func openFromLineLayout(depth: Int) -> some View {
         let pubkey = rowData.displayPubkey
@@ -43,6 +39,18 @@ extension FeedNoteRow {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 8)
+
+            // "X reposted" under the header row, not over it, so the avatar,
+            // name and time stay under the finger where the line drew them
+            // (Logen 12-14). Lined up with the name. Above the body: its
+            // -4 pt top pulls it over this line, and it took the line's taps
+            // (they opened the thread instead of the reposter).
+            if let reposter = note.repostedBy {
+                RepostedByLine(name: rowData.reposterName ?? shortKey(reposter)) { onProfile?(reposter) }
+                    .padding(.leading, 8 + avatarSize + 8)
+                    .padding(.trailing, 8)
+                    .zIndex(1)
+            }
 
             // The body draws its own 4 pt top gap. It starts under the avatar
             // and runs to the card's padding, as before: a deep reply's six
