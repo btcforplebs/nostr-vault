@@ -163,7 +163,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
       onKey: p => { const k = nappletKey(p); if (k) dispatchEvent(new CustomEvent(NAPPLET_KEY_EVENT, { detail: k })) },
       onHover: p => { const h = pageHover(p, host.current?.querySelector("iframe")?.getBoundingClientRect()); if (h) dispatchEvent(new CustomEvent(PEEK_EVENT, { detail: h })) },
       onCtx: p => { const m = pageMenu(p, host.current?.querySelector("iframe")?.getBoundingClientRect(), ev => likedNote(ev, verifyEvent)); if (m) dispatchEvent(new CustomEvent(CTX_EVENT, { detail: m })) },
-      beside: besideRef.current ? id => !!besideRef.current?.(id) : null,
+      beside: besideRef.current ? (id, by) => !!besideRef.current?.(id, by) : null,
       outside: id => outsideReplies(id, shellDeps(liveCtx, { ask: async () => false, saveGrant: () => {}, bus, storage: null })),
       webPeople: () => webPeopleOf(liveCtx),
       preview: loadPreview,
