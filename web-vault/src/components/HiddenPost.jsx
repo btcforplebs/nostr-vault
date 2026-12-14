@@ -4,7 +4,7 @@
 import { useState } from "preact/hooks"
 
 const TEXT = {
-  word: "Post hidden (muted word)",
+  word: "Hidden: muted word",
   hashtag: "Post hidden (muted hashtag)",
   thread: "Post hidden (muted thread)",
   blocked: "Post from someone you blocked",
