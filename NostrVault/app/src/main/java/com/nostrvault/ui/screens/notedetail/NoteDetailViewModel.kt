@@ -69,6 +69,10 @@ class NoteDetailViewModel @Inject constructor(
     private val _note = MutableStateFlow<FeedNote?>(null)
     val note: StateFlow<FeedNote?> = _note.asStateFlow()
 
+    /** Set when a repost was opened as its original: who reposted it. */
+    private val _openedRepost = MutableStateFlow<OpenedRepost?>(null)
+    val openedRepost: StateFlow<OpenedRepost?> = _openedRepost.asStateFlow()
+
     private val _parentNotes = MutableStateFlow<List<FeedNote>>(emptyList())
     val parentNotes: StateFlow<List<FeedNote>> = _parentNotes.asStateFlow()
 
@@ -212,14 +216,24 @@ class NoteDetailViewModel @Inject constructor(
             return
         }
         if (original.content.isNotEmpty()) {
-            startThreadLoad(original)
+            openOriginal(repost, original)
             return
         }
         _isLoadingNote.value = true
         nostrService.fetchNoteById(original.id, onRawEvent = feedService::cacheRawEvent) { fetched ->
             _isLoadingNote.value = false
-            startThreadLoad(fetched ?: repost)
+            if (fetched != null) openOriginal(repost, fetched) else startThreadLoad(repost)
         }
+    }
+
+    /** Show [original] and keep who reposted it for the hero's "X reposted" line. */
+    private fun openOriginal(repost: FeedNote, original: FeedNote) {
+        _openedRepost.value = OpenedRepost.of(repost, original)?.also { opened ->
+            if (nostrService.profiles.value[opened.reposter] == null) {
+                nostrService.fetchMissingProfiles(listOf(opened.reposter))
+            }
+        }
+        startThreadLoad(original)
     }
 
     /**

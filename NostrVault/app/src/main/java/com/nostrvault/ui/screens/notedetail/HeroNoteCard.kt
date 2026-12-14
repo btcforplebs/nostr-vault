@@ -38,6 +38,8 @@ import java.util.*
 internal fun HeroNoteCard(
     note: FeedNote,
     profile: FeedProfile?,
+    /** Who reposted [note] when a repost was opened as its original. */
+    reposter: String? = null,
     profiles: Map<String, FeedProfile> = emptyMap(),
     /** Quoted events keyed by the lookup key `note.quotedEventIds` holds. */
     quotedNotes: Map<String, FeedNote> = emptyMap(),
@@ -106,6 +108,14 @@ internal fun HeroNoteCard(
                 .background(themeColor.copy(alpha = HERO_TINT_ALPHA))
                 .padding(14.dp),
         ) {
+            reposter?.let {
+                RepostAttributionLine(
+                    reposter = it,
+                    reposterProfile = profiles[it],
+                    onProfileClick = onProfileClick,
+                )
+            }
+
             // Author header, iOS `.wide` row: 40pt avatar, name with the
             // NIP-05 seal, relative time on the right, "reply to" under it.
             Row(
