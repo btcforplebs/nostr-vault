@@ -72,10 +72,9 @@ struct NoteDetailView: View {
 
     @State var focusedNoteId: String = ""
 
-    /// Replies, likes and other responses wait for the push to finish on an
-    /// iPhone: built before it, they held the slide back by 200-570 ms and
-    /// then dropped its frames (RESEARCH NV_THREADED_TAP_ANIMATION). The
-    /// opened note and the thread above it are there from the first frame.
+    /// Replies, likes and other responses come in one frame after the page's
+    /// first on an iPhone (`BelowTheSlide`). The opened note and the thread
+    /// above it are there from the first frame.
     @State var revealsBelow = !BelowTheSlide.waits
 
     /// Replies and the conversation above drawn as condensed lines, the same
@@ -368,8 +367,9 @@ struct NoteDetailView: View {
             }
             .task {
                 guard !revealsBelow else { return }
-                try? await Task.sleep(nanoseconds: BelowTheSlide.wait)
-                withAnimation(Motion.fade) { revealsBelow = true }
+                // The next frame: the slide has started, and only the
+                // replies on screen are built (lazy lists).
+                NextFrame.run { revealsBelow = true }
             }
             .task {
                 // Parents already cached: they are on screen from the first frame.
