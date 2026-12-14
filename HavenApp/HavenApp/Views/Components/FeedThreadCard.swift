@@ -51,11 +51,10 @@ struct FeedThreadCard: View {
     /// Where each line's top sits in the feed's scroll view, read when a line
     /// is tapped. nil outside the feed.
     var lineTops: ThreadLineTops? = nil
-    /// A line was just opened in place; its top was at `y` in the scroll view
-    /// before the tap. Opening it closes the note that was open, and when that
-    /// note sat above this one — a photo, say — everything below moves up, so
-    /// the feed scrolls to hold the tapped line where it was.
-    var onOpenedInPlace: ((_ noteId: String, _ y: CGFloat) -> Void)? = nil
+    /// Opens a line in place and brings it to the landing line, as one
+    /// motion (`FeedTapOpen`). nil outside the feed: the line just opens, on
+    /// the same spring.
+    var onOpenInPlace: ((_ noteId: String) -> Void)? = nil
 
     /// The OLED rail colour, passed in rather than read from `ConfigService`:
     /// observing the config redrew every card on screen at each config save
@@ -119,7 +118,9 @@ struct FeedThreadCard: View {
         }
         .threadCard()
         .animation(Motion.panel, value: isExpanded)
-        .animation(Motion.panel, value: openNoteId)
+        // No `.animation` on `openNoteId`: the tap's own transaction carries
+        // the one spring (`FeedTapOpen`), and an animation here would give
+        // the card a second curve.
         .onAppear {
             // The feed can hold replies whose root it never loaded. Fetch it so
             // the conversation gets its opening line.
@@ -145,19 +146,27 @@ struct FeedThreadCard: View {
             Color.clear
                 .frame(height: 0)
                 .id(ThreadLineTops.anchorId(for: id))
-            if openNoteId == id, let rowDataFor {
-                openRow(for: entry, rowData: rowDataFor(entry.note))
-            } else {
-                condensedLine(for: entry, replyCount: replyCount)
+            // The line and its open post share one top-aligned, clipped stack
+            // (`OpenLineSwap`): opening reveals the post through the growing
+            // height instead of swapping one layout for another.
+            ZStack(alignment: .topLeading) {
+                if openNoteId == id, let rowDataFor {
+                    openRow(for: entry, rowData: rowDataFor(entry.note))
+                        .transition(OpenLineSwap.openRow)
+                } else {
+                    condensedLine(for: entry, replyCount: replyCount)
+                        .transition(OpenLineSwap.line)
+                        .zIndex(1)
+                }
             }
+            // One unit for the spring: SwiftUI animates each leaf's own
+            // position, so without the group the just-inserted post had no
+            // "from" and sat at its end point while the line it replaces
+            // slid there (a ghost).
+            .geometryGroup()
+            .modifier(OpenLineSwap.HeightClip())
         }
-        .onGeometryChange(for: CGFloat.self) {
-            $0.frame(in: .named(ThreadLineTops.coordinateSpace)).minY
-        } action: { y in
-            lineTops?.tops[id] = y
-            lineTops?.lineMoved(id, to: y)
-        }
-        // The same top in the list's own space, which scrolling leaves
+        // The line's top in the list's own space, which scrolling leaves
         // alone: how much of the list sits under an open line.
         .onGeometryChange(for: CGFloat.self) {
             $0.frame(in: .named(ThreadLineTops.contentSpace)).minY
@@ -218,25 +227,18 @@ struct FeedThreadCard: View {
         guard let onOpen else { return nil }
         guard canOpenInPlace else { return { onOpen(note) } }
         return {
-            let y = lineTops?.tops[note.id]
-            // No animation: the close above and the scroll that makes up for
-            // it land in the same frame, so the tapped line never moves.
-            // Animated, the close slid the line up and the scroll slid it
-            // back down, two motions for one tap.
-            var t = Transaction()
-            t.disablesAnimations = true
-            if let y { onOpenedInPlace?(note.id, y) }
-            lineTops?.justOpened = note.id
-            withTransaction(t) { setOpenNoteId(note.id) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [lineTops] in
-                if lineTops?.justOpened == note.id { lineTops?.justOpened = nil }
+            if let onOpenInPlace {
+                onOpenInPlace(note.id)
+            } else {
+                FeedTapOpen.run { setOpenNoteId(note.id) }
             }
         }
     }
 
-    /// A line opened in place: the full note, its action bar, and the same
-    /// rail and indent the condensed line had, so nothing shifts sideways
-    /// under the tap. Tapping it again goes to the thread.
+    /// A line opened in place: the full note in the line's own layout
+    /// (`lineDepth`), with its action bar, and the same rail and indent the
+    /// condensed line had, so nothing shifts under the tap. Tapping it again
+    /// goes to the thread.
     private func openRow(for entry: FeedThreadEntry<FeedNote>, rowData: FeedNoteRowData) -> some View {
         let note = entry.note
         return HStack(alignment: .top, spacing: 0) {
@@ -262,16 +264,13 @@ struct FeedThreadCard: View {
                 // opening a line adds its action bar without the avatar
                 // jumping in size — the rail and indent already leave this
                 // row less width than a flat feed row gets.
-                avatarSize: CondensedNoteLine.avatarSize(forDepth: entry.depth)
+                avatarSize: CondensedNoteLine.avatarSize(forDepth: entry.depth),
+                lineDepth: entry.depth
             )
-            .padding(.vertical, 4)
             .contentShape(Rectangle())
             .cleanTap { onOpen?(note) }
         }
         .padding(.leading, CondensedNoteLine.indentWidth(forDepth: entry.depth))
-        // The tap swaps the lines with no motion; the opened note fades in
-        // so the swap doesn't read as a cut. Not when it scrolls back in.
-        .modifier(OpenRowFade(fades: lineTops?.justOpened == note.id))
     }
 
     /// Stands in for a root the relay hasn't returned yet, so replies aren't
@@ -357,44 +356,19 @@ struct FeedThreadCard: View {
     }
 }
 
-/// The feed's record of where each thread line's top is, in the scroll view's
-/// own coordinates. A plain class so the per-frame writes while scrolling
-/// don't invalidate the feed.
+/// The feed's record of the open line's geometry: where each line's top
+/// sits in the list (for the room under the last posts), the viewport's
+/// height and what floats over the list's top. A plain class so the
+/// per-frame writes while scrolling don't invalidate the feed.
 final class ThreadLineTops {
     static let coordinateSpace = "feedThreadScroll"
     static func anchorId(for noteId: String) -> String { "thread-line-\(noteId)" }
 
-    var tops: [String: CGFloat] = [:]
     /// Line tops in the list's content space, unmoved by scrolling.
     static let contentSpace = "feedThreadContent"
     var contentTops: [String: CGFloat] = [:]
     var viewportHeight: CGFloat = 0
-    /// The line opened by the last tap, which fades in as it appears.
-    var justOpened: String?
-
-    /// A line to keep where it was tapped, and the scroll that puts it back.
-    /// Run from the line's own geometry change, the first layout pass that
-    /// sees it moved, so the correction lands before that frame is shown.
-    var hold: (noteId: String, y: CGFloat, restore: () -> Void)?
-
-    func lineMoved(_ noteId: String, to y: CGFloat) {
-        guard let hold, hold.noteId == noteId, abs(y - hold.y) > 0.5 else { return }
-        self.hold = nil
-        hold.restore()
-    }
-}
-
-/// Fades an opened line in once, as it appears.
-private struct OpenRowFade: ViewModifier {
-    let fades: Bool
-    @State private var shown = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(!fades || shown ? 1 : 0)
-            .onAppear {
-                guard fades else { return }
-                withAnimation(Motion.media) { shown = true }
-            }
-    }
+    /// The New Posts pill's bottom edge, from the list's top edge; 0 when
+    /// it isn't up. The landing line drops under it.
+    var floatBottom: CGFloat = 0
 }

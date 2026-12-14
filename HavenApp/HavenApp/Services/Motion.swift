@@ -32,6 +32,7 @@ import UIKit
 /// | `ambientPulse` | a decorative loop that runs while a state holds          |
 /// | `shimmer`      | a skeleton placeholder breathing while content loads     |
 /// | `scrollJump`   | a programmatic `scrollTo`                                |
+/// | `tapOpen`      | a feed post opening in place, list and all               |
 /// | `snapBack`     | a drag returning to rest                                 |
 /// | `dismiss`      | a gesture-driven dismissal                               |
 ///
@@ -176,6 +177,13 @@ enum Motion {
     /// wall it did not hit. Over the long distances these jumps cover, that
     /// overshoot is the only part of the motion the eye actually lands on.
     static var scrollJump: Animation { spring(0.45, 0.9) }
+
+    /// A feed post opening in place: the post growing, the one that was
+    /// open closing, the rows around them moving and the list scrolling the
+    /// post to the landing line, all on this one spring from one frame
+    /// (`FeedTapOpen`). Critically damped like `scrollJump`, a little
+    /// quicker because it starts under the finger.
+    static var tapOpen: Animation { spring(0.36, 0.92) }
 
     /// New posts dropping in at the top of the feed from behind the top bar,
     /// pushing the posts below them down. Quick and snappy: a touch less
