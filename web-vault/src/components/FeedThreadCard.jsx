@@ -16,7 +16,9 @@ import { HiddenPost, useHidden } from "./HiddenPost.jsx"
 import { WordHidden } from "./WordHidden.jsx"
 
 // `lines`: the root's lines (Settings › Feed Text, Threaded View, 5 by default); a reply shows one fewer.
-export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, rootHidden = null, memoryOnly = false }) {
+// `fullBy`: a pubkey whose lines are always drawn open, the full note with its action bar (By person: every note of
+// the person open there gets Reply, Repost, Quote, Like and Zap without a first tap; others' lines stay condensed).
+export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), openId, setOpenId, rootUnavailable = false, rootHidden = null, memoryOnly = false, fullBy = null }) {
   const [unfolded, setUnfolded] = useState(false)
   // A blocked person's root takes its direct replies with it, as the feed's own filter does once it knows who wrote
   // the parent (blocks.js visibleNotes); a root fetched for the card is known only here.
@@ -29,7 +31,7 @@ export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), o
   const anchor = (rootHidden === "blocked" ? null : thread.root) ?? all[0]?.note
   if (rootHidden === "blocked" && !all.length) return null
   // A reply only a muted word hides is a "Hidden: muted word" row with Show (WordHidden.jsx); the root's is rootHidden.
-  const line = (note, depth) => <WordHidden key={note.id} event={note}>{openId && openId === shownId(note)
+  const line = (note, depth) => <WordHidden key={note.id} event={note}>{(openId && openId === shownId(note)) || (fullBy && note.pubkey === fullBy)
     ? <OpenNote note={note} depth={depth} memoryOnly={memoryOnly} />
     : <CondensedNote event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
         onOpen={setOpenId && (n => setOpenId(n.id))} />}</WordHidden>
