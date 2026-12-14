@@ -126,6 +126,11 @@ struct FeedThreadCard: View {
             if thread.root == nil {
                 actions.fetchMissingNote(thread.rootId)
             }
+            // A reply whose parent never loaded is drawn under the root; fetch
+            // the parent so the next grouping puts the reply back under it.
+            for id in thread.missingParentIds {
+                actions.fetchMissingNote(id)
+            }
         }
     }
 
