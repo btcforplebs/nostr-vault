@@ -20,8 +20,8 @@ struct GroupVoiceRoomView: View {
     @Environment(\.dismiss) private var dismiss
     /// The member whose profile is open over the room (the room keeps going).
     @State private var showingProfile: IdentifiableString?
-    /// Emoji reactions floating over the grid (plan §5); nothing is kept.
-    @StateObject private var reactions = ReactionBurstModel()
+    /// Emoji reactions on faces (Logen e11876a8); nothing is kept.
+    @ObservedObject private var reactions = GroupVoiceService.shared.faceReactions
     /// "Alice is talking" under the header (Logen 1ec19747), or nil.
     @State private var talkingLine: String?
 
@@ -131,20 +131,11 @@ struct GroupVoiceRoomView: View {
                     ForEach(people, id: \.self) { person($0) }
                 }
                 .frame(minHeight: 160, alignment: .top)
-                .overlay(alignment: .bottomTrailing) {
-                    ReactionOverlay(model: reactions, faceOk: { pk in
-                        GroupVoiceSpeakerPick.showsFace(pk, in: FeedService.shared.feedGate, me: groups.account)
-                    })
-                }
                 // Members only: a listen-only pass can't send data.
                 if session.canToggleMute {
-                    ReactionBar { emoji in
-                        guard reactions.allow() else { return }
-                        Task { await voice.react(emoji) }
-                    }
+                    VoiceRoomReactionBar { pick in Task { await voice.react(pick) } }
                 }
             }
-            .onReceive(voice.reactions) { reactions.add($0) }
         case .idle:
             Button {
                 Task { await voice.join(ref) }
@@ -169,7 +160,8 @@ struct GroupVoiceRoomView: View {
         } label: { tile(pubkey, me: me, name: name, talking: talking, micOff: micOff) }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name + (talking ? ", talking" : "") + (micOff ? ", muted" : ""))
+        .accessibilityLabel(name + (talking ? ", talking" : "") + (micOff ? ", muted" : "")
+                            + (reactions.faces[pubkey].map { r in ", reacted " + (r.custom?.content ?? r.emoji) } ?? ""))
         .accessibilityHint("Opens the profile")
         .accessibilityIdentifier("voiceRoomPerson")
     }
@@ -180,15 +172,19 @@ struct GroupVoiceRoomView: View {
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.green, lineWidth: talking ? 3 : 0).padding(-3))
                 .overlay(alignment: .bottomTrailing) {
-                    // Everyone's microphone, like Android's tiles: ours red
-                    // (it's the switch below), others quieter.
-                    if micOff {
-                        Image(systemName: "mic.slash.fill")
-                            .font(.appSystem(size: 11, weight: .bold))
-                            .padding(5)
-                            .foregroundColor(me ? .white : .secondary)
-                            .background(Circle().fill(me ? Color.red : Color.platformSecondaryGroupedBackground))
+                    // A reaction sits where the mute mark does, then fades
+                    // and the mark comes back.
+                    ZStack {
+                        if let r = reactions.faces[pubkey] {
+                            VoiceFaceReactionMark(face: r, imageOk: Self.showsFace(pubkey, me: groups.account))
+                                .id(r.key)
+                                .offset(x: 6, y: 6)
+                                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        } else {
+                            muteMark(me: me, micOff: micOff)
+                        }
                     }
+                    .animation(.easeOut(duration: 0.45), value: reactions.faces[pubkey]?.key)
                 }
                 .animation(.easeOut(duration: 0.15), value: talking)
             Text(name)
@@ -196,6 +192,23 @@ struct GroupVoiceRoomView: View {
                 .lineLimit(1)
         }
         .contentShape(Rectangle())
+    }
+
+    private static func showsFace(_ pubkey: String, me: String) -> Bool {
+        GroupVoiceSpeakerPick.showsFace(pubkey, in: FeedService.shared.feedGate, me: me)
+    }
+
+    @ViewBuilder
+    private func muteMark(me: Bool, micOff: Bool) -> some View {
+        // Everyone's microphone, like Android's tiles: ours red (it's the
+        // switch below), others quieter.
+        if micOff {
+            Image(systemName: "mic.slash.fill")
+                .font(.appSystem(size: 11, weight: .bold))
+                .padding(5)
+                .foregroundColor(me ? .white : .secondary)
+                .background(Circle().fill(me ? Color.red : Color.platformSecondaryGroupedBackground))
+        }
     }
 
     /// Someone outside your web (or blocked) gets the group's picture, never
