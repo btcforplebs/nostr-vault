@@ -168,10 +168,14 @@ struct FeedThreadCard: View {
         }
         // The line's top in the list's own space, which scrolling leaves
         // alone: how much of the list sits under an open line.
-        .onGeometryChange(for: CGFloat.self) {
-            $0.frame(in: .named(ThreadLineTops.contentSpace)).minY
-        } action: { y in
-            lineTops?.contentTops[id] = y
+        // Its height too, open and closed, so a tap below an open line can
+        // count what that line gives back when it closes.
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named(ThreadLineTops.contentSpace))
+        } action: { [isOpen = openNoteId == id] frame in
+            lineTops?.contentTops[id] = frame.minY
+            lineTops?.heights[id] = frame.height
+            if !isOpen { lineTops?.closedHeights[id] = frame.height }
         }
     }
 
@@ -367,8 +371,22 @@ final class ThreadLineTops {
     /// Line tops in the list's content space, unmoved by scrolling.
     static let contentSpace = "feedThreadContent"
     var contentTops: [String: CGFloat] = [:]
+    /// Each line's height now, and as a closed line.
+    var heights: [String: CGFloat] = [:]
+    var closedHeights: [String: CGFloat] = [:]
     var viewportHeight: CGFloat = 0
     /// The New Posts pill's bottom edge, from the list's top edge; 0 when
     /// it isn't up. The landing line drops under it.
     var floatBottom: CGFloat = 0
+
+    /// How far a tap on `tapped` moves up when `open` closes in the same
+    /// motion: the height `open` gives back, if it sits above `tapped`.
+    /// `scrollTo` places the tapped line from the layout before the close,
+    /// so the landing spot has to count this (Logen 12-15).
+    func closingLoss(open: String?, tapped: String) -> CGFloat {
+        guard let open, open != tapped,
+              let openTop = contentTops[open], let tappedTop = contentTops[tapped], openTop < tappedTop,
+              let now = heights[open], let closed = closedHeights[open] else { return 0 }
+        return max(0, now - closed)
+    }
 }

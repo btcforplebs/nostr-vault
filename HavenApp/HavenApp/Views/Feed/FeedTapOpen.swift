@@ -53,13 +53,17 @@ extension FeedView {
     func openInPlace(_ noteId: String, proxy: ScrollViewProxy) {
         let height = threadLineTops.viewportHeight
         let lineGap = TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0)
+        // An open line above closes in this same motion. The scroll target is
+        // read from the layout before that close, so aim lower by what it
+        // gives back: the tapped line then lands on the line, not above it.
+        let loss = threadLineTops.closingLoss(open: expandedNoteId, tapped: noteId)
         FeedTapOpen.run {
             // Folded bars come back on the same spring: the post lands under them.
             ChromeCollapse.shared.showInCallersAnimation()
             expandedNoteId = noteId
             guard height > 0 else { return }
             proxy.scrollTo(ThreadLineTops.anchorId(for: noteId),
-                           anchor: UnitPoint(x: 0.5, y: TapLandingLine.anchorY(viewportHeight: height, lineGap: lineGap)))
+                           anchor: UnitPoint(x: 0.5, y: (lineGap + loss) / height))
         }
     }
 }
