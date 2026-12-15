@@ -170,8 +170,8 @@ internal fun VoiceReactionPicker(onDismiss: () -> Unit, onPick: (String) -> Unit
 /** Sends one reaction from the bar or picker. */
 internal fun sendVoiceReaction(viewModel: GroupVoiceViewModel, emoji: String, custom: CustomEmoji? = null) {
     if (custom != null) {
-        val c = ReactionWire.custom(custom.shortcode, custom.url, custom.setAddress) ?: return
-        viewModel.voice.react(custom.content, c)
+        val url = ReactionWire.imageUrl(custom.url) ?: return
+        viewModel.voice.react(custom.content, url)
     } else {
         viewModel.voice.react(emoji)
     }

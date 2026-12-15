@@ -5,39 +5,52 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** NIP-29 AV reactions (nostr-protocol/nips#2583): one reliable data message on nostr.reaction, nothing else. */
+/** NIP-29 AV reactions (nostr-protocol/nips#2583): one reliable data message on nostr.reaction, payload plain emoji or one https URL. */
 class ReactionWireTest {
-    private val pk = "a".repeat(64)
     private fun enc(s: String) = s.toByteArray(Charsets.UTF_8)
     private fun d(json: String) = ReactionWire.decode(enc(json), "nostr.reaction")
 
-    @Test fun sendsTheNipPayloadWithNoNonce() {
+    @Test fun sendsPlainEmojiNoJson() {
         assertEquals("nostr.reaction", ReactionWire.TOPIC)
         val bytes = ReactionWire.encode("🔥")!!
-        assertEquals("""{"t":"react","e":"🔥"}""", bytes.toString(Charsets.UTF_8))
+        assertEquals("🔥", bytes.toString(Charsets.UTF_8))
         assertEquals(ReactionWire.Reaction("🔥"), ReactionWire.decode(bytes, "nostr.reaction"))
         assertNull(ReactionWire.encode("hello"))
     }
 
-    @Test fun customEmojiCarriesItsImage() {
-        val c = ReactionWire.Custom("party_parrot", "https://example.org/parrot.gif", "30030:$pk:party")
-        val bytes = ReactionWire.encode(":party_parrot:", c)!!
-        assertEquals(
-            """{"t":"react","e":":party_parrot:","custom":{"shortcode":"party_parrot","url":"https://example.org/parrot.gif","set":"30030:$pk:party"}}""",
-            bytes.toString(Charsets.UTF_8),
-        )
+    @Test fun customEmojiIsJustItsUrl() {
+        val bytes = ReactionWire.encode(":party_parrot:", "https://example.org/emoji/party_parrot.gif")!!
+        assertEquals("https://example.org/emoji/party_parrot.gif", bytes.toString(Charsets.UTF_8))
         val r = ReactionWire.decode(bytes, "nostr.reaction")!!
+        assertEquals("https://example.org/emoji/party_parrot.gif", r.image)
         assertEquals(":party_parrot:", r.emoji)
-        assertEquals(c, r.custom)
+        assertEquals(":emoji:", d("https://example.org/")!!.emoji)
+        assertNull("http", ReactionWire.encode(":a:", "http://x.org/a.png"))
     }
 
-    @Test fun badCustomIsDropped() {
-        assertNull("http", d("""{"t":"react","e":":a:","custom":{"shortcode":"a","url":"http://x.org/a.png"}}"""))
-        assertNull("bad shortcode", d("""{"t":"react","e":":a b:","custom":{"shortcode":"a b","url":"https://x.org/a.png"}}"""))
-        assertNull("e must be :shortcode:", d("""{"t":"react","e":"🔥","custom":{"shortcode":"a","url":"https://x.org/a.png"}}"""))
-        assertNull("bad set", d("""{"t":"react","e":":a:","custom":{"shortcode":"a","url":"https://x.org/a.png","set":"30023:x:y"}}"""))
-        assertNull("long url", d("""{"t":"react","e":":a:","custom":{"shortcode":"a","url":"https://x.org/${"a".repeat(1100)}"}}"""))
-        assertNotNull(d("""{"t":"react","e":":a:","custom":{"shortcode":"a","url":"https://x.org/a.png"}}"""))
+    @Test fun badUrlIsDropped() {
+        assertNull("http", d("http://x.org/a.png"))
+        assertNull("long url", d("https://x.org/${"a".repeat(1100)}"))
+        assertNull("space", d("https://x.org/a b.png"))
+        assertNull("two urls", d("https://x.org/a.png https://x.org/b.png"))
+        assertNull("newline", d("https://x.org/a.png\n"))
+        assertNull("no host", d("https:///a.png"))
+        assertNull("user info", d("https://me@x.org/a.png"))
+        assertNotNull(d("https://x.org/a.png"))
+        assertNotNull("public IP", d("https://93.184.216.34/a.png"))
+        assertNotNull("public IPv6", d("https://[2606:4700::1111]/a.png"))
+    }
+
+    /** The outside-web rule: never make every receiver fetch from its own device or LAN. */
+    @Test fun insideHostsAreDropped() {
+        for (h in listOf(
+            "localhost", "a.localhost", "printer.local", "intranet", "127.0.0.1", "10.0.0.5", "192.168.4.1",
+            "172.16.0.1", "169.254.1.1", "0.0.0.0", "224.0.0.1", "127.1", "2130706433", "0x7f.0.0.1",
+            "999.1.1.1", "[::1]", "[fc00::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "[::ffff:192.168.0.1]",
+        )) {
+            assertNull(h, d("https://$h/a.png"))
+            assertNull(h, ReactionWire.imageUrl("https://$h/a.png"))
+        }
     }
 
     /** staab: only Emoji, Emoji_Component, ZWJ and VS16 code points; "1" and "#" fail. */
@@ -52,9 +65,9 @@ class ReactionWireTest {
     }
 
     @Test fun onePacketOfAtMostFourKb() {
-        val pad = "x".repeat(4096 - """{"t":"react","e":"🔥","p":""}""".toByteArray().size)
-        assertNotNull("exactly 4096", d("""{"t":"react","e":"🔥","p":"$pad"}"""))
-        assertNull("over 4096", d("""{"t":"react","e":"🔥","p":"${pad}x"}"""))
+        val big = "x".repeat(5000).toByteArray()
+        assertNull("over 4096", ReactionWire.decode(big, "nostr.reaction"))
+        assertNull("long url never encodes", ReactionWire.encode(":a:", "https://x.org/${"a".repeat(5000)}"))
     }
 
     @Test fun anythingElseIsDropped() {
@@ -63,12 +76,13 @@ class ReactionWireTest {
         assertNull("old edufeed.call topic", ReactionWire.decode(ok, "edufeed.call"))
         assertNull("no topic", ReactionWire.decode(ok, null))
         assertNull(ReactionWire.decode(null, "nostr.reaction"))
-        assertNull("unknown t", d("""{"t":"raise","e":"🔥"}"""))
-        assertNull("no t", d("""{"e":"🔥"}"""))
-        assertNull("not an emoji", d("""{"t":"react","e":"<img src=x>"}"""))
-        assertNull("digit", d("""{"t":"react","e":"1"}"""))
-        assertNull("not JSON", ReactionWire.decode(enc("🔥"), "nostr.reaction"))
+        assertNull("old JSON payload", d("""{"t":"react","e":"🔥"}"""))
+        assertNull("shortcode", d(":parrot:"))
+        assertNull("markup", d("<img src=x>"))
+        assertNull("digit", d("1"))
+        assertNull("emoji with space", d("🔥 "))
+        assertNull("text", d("hello"))
+        assertNull("empty", d(""))
         assertNull("not UTF-8", ReactionWire.decode(byteArrayOf(0xff.toByte(), 0xfe.toByte()), "nostr.reaction"))
-        assertEquals("unknown fields ignored (an old n too)", "🔥", d("""{"t":"react","e":"🔥","n":"1","x":2}""")!!.emoji)
     }
 }
