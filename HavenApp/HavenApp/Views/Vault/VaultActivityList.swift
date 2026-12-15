@@ -319,9 +319,10 @@ struct VaultActivityRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 previewText
                 if !line.images.isEmpty {
-                    VaultActivityThumbnails(urls: line.images, onTap: onImage)
+                    VaultActivityThumbnails(urls: line.images, tags: line.imagesTags, onTap: onImage)
                         .environment(\.meshMediaNote, line.imagesAuthor.map { MeshMediaNote(author: $0, tags: line.imagesTags) })
                 }
+                if let link = line.link { LinkPreviewCard(url: link) }
             }
         }
         .padding(14)
