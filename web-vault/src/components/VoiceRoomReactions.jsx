@@ -1,6 +1,6 @@
 // Reactions in a group voice room (Logen go e11876a8): each one shows on its sender's face, where the mute mark sits,
 // popping in and fading each time they send one; no floating bubbles in rooms (livestreams keep ReactionOverlay.jsx).
-// The rules (5 per 2 s per sender pubkey) are net/reaction-burst.js; the wire (a text stream, nips#2583) is
+// The rules (5 per 2 s per sender pubkey) are net/reaction-burst.js; the wire (a data message, nips#2583) is
 // net/voice-reactions.js. Styles: styles/group-voice.css.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { addFaceReaction, liveFaces, newBurst, nextFaceFade, quickBar, sendGate } from "../net/reaction-burst.js"
