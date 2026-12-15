@@ -69,10 +69,11 @@ final class GroupVoiceService: ObservableObject {
         self.room = room
         self.adapter = adapter
         // Before connect, so no stream opened on arrival is missed.
-        try? await room.registerTextStreamHandler(for: ReactionWire.roomTopic) { [weak self] reader, identity in
-            guard let text = await Self.readReaction(reader) else { return }
+        // Through the adapter (Sendable, weak to us), as the delegate events go.
+        try? await room.registerTextStreamHandler(for: ReactionWire.roomTopic) { [adapter] reader, identity in
+            guard let text = await GroupVoiceService.readReaction(reader) else { return }
             let id = identity.stringValue
-            await MainActor.run { self?.receivedStream(attempt: attempt, identity: id, text: text) }
+            await MainActor.run { adapter.service?.receivedStream(attempt: attempt, identity: id, text: text) }
         }
         do {
             // autoSubscribe off: audio publications are subscribed one by
