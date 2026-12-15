@@ -9,7 +9,7 @@ import com.nostrvault.BuildConfig
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.ReactionBurst
-import com.nostrvault.data.model.groups.RoomReactions
+import com.nostrvault.data.model.ReactionWire
 import io.livekit.android.room.track.DataPublishReliability
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -91,8 +91,12 @@ class GroupVoiceService @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _reactions = MutableSharedFlow<ReactionBurst.Arrival>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** Emoji reactions from the others in the room ([RoomReactions]); the room screen bursts them. */
+    /**
+     * Emoji reactions in the room ([ReactionWire]): the others', and your own
+     * as you send them (mine = true), so every screen shows them on the faces.
+     */
     val reactions: SharedFlow<ReactionBurst.Arrival> = _reactions.asSharedFlow()
+    private val sendGate = ReactionBurst.RoomSendGate()
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -236,8 +240,10 @@ class GroupVoiceService @Inject constructor(
             is RoomEvent.DataReceived -> {
                 // The sender is the packet's relay-signed LiveKit identity, never the payload.
                 val pk = event.participant?.identity?.value?.let(GroupVoice::pubkeyFromIdentity) ?: return
-                val emoji = RoomReactions.decode(event.data, event.topic) ?: return
-                _reactions.tryEmit(ReactionBurst.Arrival(java.util.UUID.randomUUID().toString(), pk, emoji, System.currentTimeMillis()))
+                val w = ReactionWire.decode(event.data, event.topic) ?: return
+                // Deduped on sender + nonce: the nostr.reaction and nv.reaction copies of one send fold into one.
+                val id = "$pk:${w.nonce ?: java.util.UUID.randomUUID().toString()}"
+                _reactions.tryEmit(ReactionBurst.Arrival(id, pk, w.emoji, System.currentTimeMillis(), image = w.custom?.url))
             }
             is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
             is RoomEvent.TrackUnsubscribed,
@@ -247,18 +253,33 @@ class GroupVoiceService @Inject constructor(
     }
 
     /**
-     * Sends [emoji] to everyone in the room now, as a LiveKit data message
-     * (nothing stored). Only a member who may talk can send; a listen-only
-     * pass can't publish data either. -> false when it didn't go.
+     * Sends [emoji] (or a NIP-30 [custom] one) to everyone in the room now, as
+     * a LiveKit data message on `nostr.reaction` (nothing stored), plus the
+     * `nv.reaction` copy old Apple / web readers still need. Only a member who
+     * may talk can send; a listen-only pass can't publish data either. At
+     * most one per 300 ms and 5 per 2 s ([ReactionBurst.RoomSendGate]). Your
+     * own shows at once through [reactions]. -> false when it didn't go.
      */
-    fun react(emoji: String): Boolean {
+    fun react(emoji: String, custom: ReactionWire.Custom? = null): Boolean {
         val s = _state.value as? State.InRoom ?: return false
         val r = room ?: return false
         if (!s.canPublish) return false
-        val bytes = RoomReactions.encode(emoji) ?: return false
+        val nonce = ReactionWire.nonce()
+        val bytes = ReactionWire.encode(emoji, nonce, custom) ?: return false
+        val now = System.currentTimeMillis()
+        if (!sendGate.allow(now)) return false
+        val legacy = if (custom == null) ReactionWire.encodeLegacy(emoji, nonce) else null
+        val me = s.people.firstOrNull { it.isMe }?.pubkey ?: "me"
+        _reactions.tryEmit(
+            ReactionBurst.Arrival("$me:$nonce", me, if (custom != null) ":${custom.shortcode}:" else emoji, now, mine = true, image = custom?.url),
+        )
         scope.launch {
-            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, RoomReactions.TOPIC) }
+            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, ReactionWire.TOPIC) }
                 .onFailure { log("reaction send failed: ${it.message}") }
+            if (legacy != null) {
+                runCatching { r.localParticipant.publishData(legacy, DataPublishReliability.RELIABLE, ReactionWire.LEGACY_TOPIC) }
+                    .onFailure { log("reaction legacy send failed: ${it.message}") }
+            }
         }
         return true
     }

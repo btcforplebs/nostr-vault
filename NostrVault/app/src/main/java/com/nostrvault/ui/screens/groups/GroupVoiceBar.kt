@@ -29,6 +29,9 @@ object GroupVoiceBar {
     fun canToggleMute(state: GroupVoiceService.State): Boolean =
         state is GroupVoiceService.State.InRoom && state.canPublish
 
+    /** A hold on the mini bar opens the emoji bar: in the room as a member (a listen-only pass can't send). */
+    fun canReact(state: GroupVoiceService.State): Boolean = canToggleMute(state)
+
     /** null: not in a room, so the folded bar shows no voice disc. */
     fun collapsedTap(state: GroupVoiceService.State): Tap? = when {
         !isActive(state) -> null
