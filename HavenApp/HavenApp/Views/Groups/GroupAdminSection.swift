@@ -4,6 +4,8 @@ import SwiftUI
 enum GroupAdminAction: Identifiable, Equatable {
     case edit
     case invite(code: String)
+    /// Invite a friend (any relay member): a relay invite for the link's `rc`.
+    case friendInvite(RelayMembership.Invite)
     case removeMember(String)
     case deleteGroup
 
@@ -11,6 +13,7 @@ enum GroupAdminAction: Identifiable, Equatable {
         switch self {
         case .edit: return "edit"
         case .invite(let code): return "invite:" + code
+        case .friendInvite(let invite): return "friend:" + invite.code
         case .removeMember(let pubkey): return "remove:" + pubkey
         case .deleteGroup: return "delete"
         }
@@ -108,7 +111,7 @@ private struct GroupAdminPresenter: ViewModifier {
 
     private var sheet: Binding<GroupAdminAction?> {
         Binding(get: {
-            switch action { case .edit?, .invite?: return action; default: return nil }
+            switch action { case .edit?, .invite?, .friendInvite?: return action; default: return nil }
         }, set: { action = $0 })
     }
 
@@ -129,6 +132,12 @@ private struct GroupAdminPresenter: ViewModifier {
                         #endif
                 case .invite(let code):
                     GroupInviteSheet(ref: ref, name: groups.displayName(ref), code: code)
+                        #if os(macOS)
+                        .frame(minWidth: 380, minHeight: 300)
+                        #endif
+                case .friendInvite(let invite):
+                    GroupInviteSheet(ref: ref, name: groups.displayName(ref), relayCode: invite.code,
+                                     expiresAt: invite.expiresAt)
                         #if os(macOS)
                         .frame(minWidth: 380, minHeight: 300)
                         #endif
