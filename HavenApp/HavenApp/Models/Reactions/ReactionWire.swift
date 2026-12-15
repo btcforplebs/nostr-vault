@@ -1,14 +1,16 @@
 import Foundation
 
 /// The two ways a reaction travels (voice room plan §5/§5b):
-/// - **Room** (private): a LiveKit data message, reliable, topic
-///   `nostr.reaction`, payload `{"t":"react","e":"🔥","n":"<nonce>"}` plus
-///   `custom` `{shortcode, url, set?}` for a NIP-30 emoji (then `e` is
-///   `:shortcode:`), per NIP-29 "Reactions in AV spaces"
-///   (https://github.com/btcforplebs/nips/pull/1, edufeed's format). Nothing
-///   is stored. The sender is the packet's LiveKit identity, never the payload.
-///   Read too: `edufeed.call` (same payload) and our old `nv.reaction`
-///   (`{"e":"<emoji>"}`, at most 64 bytes), so older apps still show.
+/// - **Room** (private): ONE reliable LiveKit data message on topic
+///   `nostr.reaction`, `{"t":"react","e":"🔥"}` plus `custom`
+///   `{shortcode, url, set?}` for a NIP-30 emoji (then `e` is `:shortcode:`),
+///   at most 4096 bytes, per NIP-29 "Reactions in AV spaces" as staab shaped
+///   it (https://github.com/nostr-protocol/nips/pull/2583): no nonce, no
+///   dedupe; a packet with no participant identity is dropped; the sender is
+///   the first 64 characters of the identity. Nothing is stored. Not a text
+///   stream: any participant could hold every receiver on an endless one
+///   (staab). The old `nv.reaction` / `edufeed.call` topics are gone
+///   (Logen d919bfdb).
 /// - **Stream** (public): kind 7, content = the emoji, tags
 ///   `["a", <30311 address>, <relay>]`, `["p", <host>]`, `["k", "30311"]`, read
 ///   with its own filter `{kinds:[7], "#a":[address], since: now-60, limit: 50}`,
@@ -18,36 +20,24 @@ import Foundation
 enum ReactionWire {
     // MARK: - Room
 
+    /// The data message topic (NIP-29).
     static let roomTopic = "nostr.reaction"
-    /// Read, never sent: edufeed's topic and ours before NIP-29 had one.
-    static let edufeedTopic = "edufeed.call"
-    static let legacyTopic = "nv.reaction"
-    static let legacyMaxBytes = 64
-    /// The most a room packet may be: a 1024-character image address and change.
-    static let maxRoomBytes = 2048
-    static let maxNonce = 32
+    /// The most a room reaction packet may be.
+    static let maxRoomBytes = 4096
     static let maxShortcode = 64
     static let maxURL = 1024
 
     /// One reaction in a room: a Unicode emoji, or a custom one (`custom` set,
-    /// `emoji` its `:shortcode:`). `nonce` is nil only from an old `nv.reaction` app.
+    /// `emoji` its `:shortcode:`).
     struct RoomReaction: Equatable, Sendable {
         let emoji: String
-        let nonce: String?
         let custom: CustomEmoji?
     }
 
-    /// A fresh nonce: 12 random letters and digits.
-    static func newNonce() -> String {
-        let chars = Array("abcdefghijklmnopqrstuvwxyz0123456789")
-        return String((0..<12).map { _ in chars.randomElement()! })
-    }
-
     /// The bytes a reaction goes out as on `roomTopic`, or nil for anything
-    /// that isn't one emoji or a valid custom emoji, or a bad nonce.
-    static func encodeRoom(_ emoji: String, custom: CustomEmoji? = nil, nonce: String) -> Data? {
-        guard validNonce(nonce) else { return nil }
-        var json: [String: Any] = ["t": "react", "n": nonce]
+    /// that isn't one emoji or a valid custom emoji.
+    static func encodeRoom(_ emoji: String, custom: CustomEmoji? = nil) -> Data? {
+        var json: [String: Any] = ["t": "react"]
         if let custom {
             guard validCustom(custom) else { return nil }
             json["e"] = custom.content
@@ -55,7 +45,7 @@ enum ReactionWire {
             if let set = custom.setAddress, validSet(set) { c["set"] = set }
             json["custom"] = c
         } else {
-            guard let e = ReactionBurst.oneEmoji(emoji) else { return nil }
+            guard let e = roomEmoji(emoji) else { return nil }
             json["e"] = e
         }
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes]),
@@ -63,39 +53,51 @@ enum ReactionWire {
         return data
     }
 
-    /// A received packet's reaction, or nil: another topic (Flotilla and
-    /// others use their own), too big, not UTF-8 JSON, `t` not "react", a bad
-    /// nonce, not exactly one emoji, or a custom emoji that breaks the rules.
-    /// Unknown fields are ignored.
+    /// A received packet's reaction, or nil: another topic, over 4096 bytes,
+    /// not UTF-8 JSON, `t` not "react", not exactly one allowed emoji, or a
+    /// custom emoji that breaks the rules. Unknown fields are ignored.
     static func decodeRoom(_ data: Data, topic: String) -> RoomReaction? {
-        let legacy = topic == legacyTopic
-        guard topic == roomTopic || topic == edufeedTopic || legacy, !data.isEmpty,
-              data.count <= (legacy ? legacyMaxBytes : maxRoomBytes),
+        guard topic == roomTopic, !data.isEmpty, data.count <= maxRoomBytes,
               String(data: data, encoding: .utf8) != nil,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        if legacy {
-            // Old NV apps: {"e"} only. Nothing else is trusted there.
-            if let t = json["t"], (t as? String) != "react" { return nil }
-            guard let e = ReactionBurst.oneEmoji(json["e"] as? String) else { return nil }
-            let n = json["n"] as? String
-            return RoomReaction(emoji: e, nonce: n.flatMap { validNonce($0) ? $0 : nil }, custom: nil)
-        }
-        guard json["t"] as? String == "react", let n = json["n"] as? String, validNonce(n),
-              let e = json["e"] as? String else { return nil }
+        return reaction(json)
+    }
+
+    private static func reaction(_ json: [String: Any]) -> RoomReaction? {
+        guard json["t"] as? String == "react", let e = json["e"] as? String else { return nil }
         if let raw = json["custom"] {
             guard let c = raw as? [String: Any], let shortcode = c["shortcode"] as? String,
                   let url = c["url"] as? String else { return nil }
             let set = (c["set"] as? String).flatMap { validSet($0) ? $0 : nil }
             let custom = CustomEmoji(shortcode: shortcode, url: url, setAddress: set)
             guard validCustom(custom), e == custom.content else { return nil }
-            return RoomReaction(emoji: e, nonce: n, custom: custom)
+            return RoomReaction(emoji: e, custom: custom)
         }
-        guard let one = ReactionBurst.oneEmoji(e) else { return nil }
-        return RoomReaction(emoji: one, nonce: n, custom: nil)
+        guard let one = roomEmoji(e) else { return nil }
+        return RoomReaction(emoji: one, custom: nil)
     }
 
-    private static func validNonce(_ n: String) -> Bool {
-        (1...maxNonce).contains(n.count) && !n.contains(where: { $0.isWhitespace || $0.isNewline })
+    /// NIP-29's emoji rule: one character of at most 32 UTF-16 code units,
+    /// every code point Emoji or Emoji_Component, or ZWJ / VS16. So ❤️,
+    /// keycaps, ZWJ families and subdivision flags pass; letters, spaces
+    /// and markup don't. (Like the NIP, "1" and "#" alone pass too.)
+    static func roomEmoji(_ raw: String?) -> String? {
+        guard let s = raw, !s.isEmpty, s.utf16.count <= 32, s.count == 1,
+              s.unicodeScalars.allSatisfy(allowedScalar) else { return nil }
+        return s
+    }
+
+    /// Emoji, Emoji_Component (Swift has no property for it: # * 0-9, ZWJ,
+    /// U+20E3 keycap, VS16, regional indicators, skin tones, hair, tags), ZWJ, VS16.
+    private static func allowedScalar(_ u: Unicode.Scalar) -> Bool {
+        if u.properties.isEmoji { return true }
+        switch u.value {
+        case 0x23, 0x2A, 0x30...0x39, 0x200D, 0x20E3, 0xFE0F,
+             0x1F1E6...0x1F1FF, 0x1F3FB...0x1F3FF, 0x1F9B0...0x1F9B3, 0xE0020...0xE007F:
+            return true
+        default:
+            return false
+        }
     }
 
     /// `^[A-Za-z0-9_-]{1,64}$` and an https address of at most 1024 characters.

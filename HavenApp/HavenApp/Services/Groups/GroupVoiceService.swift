@@ -68,6 +68,7 @@ final class GroupVoiceService: ObservableObject {
         room.add(delegate: adapter)
         self.room = room
         self.adapter = adapter
+        // Before connect, so no stream opened on arrival is missed.
         do {
             // autoSubscribe off: audio publications are subscribed one by
             // one (`subscribeAudio`), so no video ever comes down.
@@ -127,16 +128,15 @@ final class GroupVoiceService: ObservableObject {
 
     // MARK: - Reactions
 
-    /// Sends `pick` to the people in the room now (a LiveKit data message on
-    /// `nostr.reaction`, nothing stored) and shows it on your face at once.
-    /// A listen-only pass sends nothing (pyramid sets canPublishData false);
-    /// past one per 300 ms or 5 in 2 s nothing goes. -> sent
+    /// Sends `pick` to the people in the room now (one reliable LiveKit data
+    /// message on `nostr.reaction`, NIP-29; nothing stored) and shows it on
+    /// your face at once. A listen-only pass sends nothing (pyramid sets
+    /// canPublishData false); past one per 300 ms or 5 in 2 s nothing goes. -> sent
     @discardableResult
     func react(_ pick: ReactionPick) async -> Bool {
         guard let room, session.canToggleMute, !account.isEmpty else { return false }
         let me = account.lowercased()
-        let nonce = ReactionWire.newNonce()
-        guard let data = ReactionWire.encodeRoom(pick.content, custom: pick.custom, nonce: nonce),
+        guard let data = ReactionWire.encodeRoom(pick.content, custom: pick.custom),
               let sent = ReactionWire.decodeRoom(data, topic: ReactionWire.roomTopic),
               faceReactions.allowSend(from: me) else { return false }
         faceReactions.add(from: me, sent, mine: true)
@@ -149,14 +149,15 @@ final class GroupVoiceService: ObservableObject {
         }
     }
 
-    /// A packet from someone in the room. The sender is its LiveKit identity
-    /// (relay-signed token), mapped to a pubkey as the faces are; server
-    /// packets (no participant), non-key identities, our own and anyone
-    /// blocked or muted are dropped. One reaction sent on two topics shows once.
+    /// A reaction packet from someone in the room. The sender is its LiveKit
+    /// identity (relay-signed token), its first 64 characters the pubkey, as
+    /// the faces are; a packet with no participant identity (not known yet,
+    /// or the server), a non-key identity, our own and anyone blocked are dropped.
     fileprivate func received(attempt: Int, identity: String?, data: Data, topic: String) {
         guard attempt == session.attempt, session.phase == .live,
+              let identity, !identity.isEmpty,
               let reaction = ReactionWire.decodeRoom(data, topic: topic),
-              let from = identity.flatMap(GroupVoice.pubkey(fromIdentity:)),
+              let from = GroupVoice.pubkey(fromIdentity: identity),
               from != account.lowercased(),
               !FeedService.shared.feedGate.blocked.contains(from) else { return }
         faceReactions.add(from: from, reaction, mine: false)
