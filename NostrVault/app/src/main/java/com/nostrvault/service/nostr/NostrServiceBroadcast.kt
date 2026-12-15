@@ -144,6 +144,8 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val plan = PublishTargets.plan(authorWriteRelays(event), configStore.config.value.activeBlastrRelays)
         sendConfirmed(event, plan.confirmed, onBroadcastOutcome)
         plan.alsoSend.forEach { fireAndForgetPublish(event, it) }
+        // A profile also goes to the profile indexers, so none keeps serving the old one.
+        ProfileIndexers.extraTargets(event.kind, plan.all).forEach { fireAndForgetPublish(event, it) }
     }
 
     /**

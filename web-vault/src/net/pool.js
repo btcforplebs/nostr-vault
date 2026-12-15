@@ -574,8 +574,13 @@ export const RECOMMENDED_RELAYS = ["wss://relay.primal.net", "wss://relay.btcfor
 // writes, so it is a look-up helper only: never in a published list, never a write or DM relay (NV_PRIMUS_RELAY_CHECK §3).
 export const LOOKUP_ONLY_RELAYS = ["wss://primus.nostr1.com"]
 export const PROFILE_RELAYS = [...LOOKUP_ONLY_RELAYS, "wss://purplepag.es"]
-/** The index relays a profile (kind 0) is also sent to: PROFILE_RELAYS less the read-only look-up helpers. */
-export const PROFILE_PUBLISH_RELAYS = PROFILE_RELAYS.filter(u => !LOOKUP_ONLY_RELAYS.includes(u))
+// The profile indexers (Logen via Tod 2026-12-15): a kind 0 is sent to all of them and its newest copy read back from
+// them. A lud16 change had reached purplepag.es but not relay.primal.net, so a reader there saw the old address.
+// Apple twin RelayConfiguration.profileIndexerRelays, Android ProfileIndexers.RELAYS.
+export const PROFILE_INDEXER_RELAYS = ["wss://purplepag.es", "wss://relay.primal.net"]
+/** The index relays a profile (kind 0) is also sent to: PROFILE_RELAYS less the read-only look-up helpers, and every
+ *  profile indexer. */
+export const PROFILE_PUBLISH_RELAYS = [...new Set([...PROFILE_RELAYS.filter(u => !LOOKUP_ONLY_RELAYS.includes(u)), ...PROFILE_INDEXER_RELAYS])]
 
 /** Read and write relays from a kind 10002 event (NIP-65), dead hosts dropped, falling back to the defaults. */
 export function relayLists(ev) {

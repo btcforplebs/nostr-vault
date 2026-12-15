@@ -42,6 +42,7 @@ internal fun WalletLightningAddressCard(viewModel: WalletLightningAddressViewMod
     val colors = LocalNostrVaultColors.current
     // Follows the profile until the person types; reset when the account or its address changes.
     var typed by remember(account, current) { mutableStateOf(current) }
+    LaunchedEffect(account) { viewModel.refresh(account) }
 
     WalletCard {
         WalletSectionLabel(WalletLightningAddress.FIELD_TITLE)
