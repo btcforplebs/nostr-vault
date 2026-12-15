@@ -31,19 +31,31 @@ enum GroupVoiceToken {
         }
     }
 
-    /// Whether `ref`'s relay hosts voice rooms (204 at the probe URL), cached
-    /// per host for the app's run. Unreachable is "no" and not cached.
+    /// Whether `ref`'s relay hosts voice rooms (204 at the probe URL).
     static func relaySupportsRooms(_ ref: GroupRef) async -> Bool {
-        guard let url = GroupVoice.probeURL(ref) else { return false }
+        await probe(ref) == .rooms
+    }
+
+    /// The probe's answer for `ref`'s relay. Only "rooms" is cached (per
+    /// host, for the app's run): a "no" or no answer is asked again next
+    /// time, so a relay that turns rooms on later shows the switch without
+    /// restarting the app.
+    static func probe(_ ref: GroupRef, fresh: Bool = false) async -> GroupVoice.ProbeAnswer {
+        guard let url = GroupVoice.probeURL(ref) else { return .noRooms(status: 0) }
         let key = url.absoluteString
-        if let known = probeCache[key] { return known }
+        if !fresh, probeCache[key] == true { return .rooms }
         var req = URLRequest(url: url, timeoutInterval: 8)
         req.httpMethod = "GET"
-        guard let (_, http) = await CappedBody.fetch(req, seconds: 8) else { return false }
-        let yes = GroupVoice.probeSupportsRooms(status: http.statusCode,
-                                                contentType: http.value(forHTTPHeaderField: "Content-Type"))
-        probeCache[key] = yes
-        return yes
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let answer: GroupVoice.ProbeAnswer
+        if let (_, http) = await CappedBody.fetch(req, seconds: 8) {
+            answer = GroupVoice.probeAnswer(status: http.statusCode,
+                                            contentType: http.value(forHTTPHeaderField: "Content-Type"))
+        } else {
+            answer = .unreachable
+        }
+        probeCache[key] = answer == .rooms ? true : nil
+        return answer
     }
 
     private static var probeCache: [String: Bool] = [:]
