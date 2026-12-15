@@ -131,7 +131,7 @@ class ReactionBurstFacesTest {
     @Test fun sameSenderAndNonceShowsOnce() {
         val f = ReactionBurst.Faces()
         assertTrue(ReactionBurst.addFace(f, arr("$a:n1"), 0L))
-        assertFalse("the nv.reaction copy", ReactionBurst.addFace(f, arr("$a:n1"), 10L))
+        assertFalse("a repeat id", ReactionBurst.addFace(f, arr("$a:n1"), 10L))
     }
 
     @Test fun capOfFivePerTwoSeconds() {

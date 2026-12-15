@@ -188,7 +188,7 @@ object ReactionBurst {
                 ReactionWire.custom(code, r.image) != null
             ) r.emoji else ""
         } else {
-            oneEmoji(r.emoji)
+            ReactionWire.emoji(r.emoji)
         }
 
     /** Takes one room reaction onto its sender's face. -> true when the screen changes. */
