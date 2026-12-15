@@ -52,6 +52,8 @@ struct GroupInfoView: View {
 
             GroupAdminSection(ref: ref, action: $adminAction, failure: $adminFailure)
 
+            GroupRelayMembersSection(ref: ref, action: $adminAction)
+
             Section("Admins") {
                 people(state?.admins, hidden: "The relay doesn't show this group's admins.")
             }
@@ -74,6 +76,8 @@ struct GroupInfoView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { groups.watchRelayMembers(ref) }
+        .onDisappear { groups.endRelayMembers(ref) }
         .groupAdminPresenter(ref: ref, action: $adminAction, failure: $adminFailure) { dismiss() }
         .navigationTitle("Group info")
         #if os(iOS)
