@@ -115,6 +115,35 @@ enum GroupVoice {
         return contentType?.lowercased().contains("text/html") != true
     }
 
+    /// What the probe found, for the admins' Voice room switch: rooms, or
+    /// why not, so the switch can say so instead of disappearing.
+    enum ProbeAnswer: Equatable {
+        case rooms
+        /// The relay answered, but not with a room-hosting 2xx.
+        case noRooms(status: Int)
+        /// No answer (offline, DNS, TLS, timeout).
+        case unreachable
+
+        /// The line under the switch when it can't be turned on.
+        var reason: String? {
+            switch self {
+            case .rooms: return nil
+            case .noRooms(let status) where (200...299).contains(status):
+                return "The group's relay doesn't host voice rooms (it answered with a web page)."
+            case .noRooms(let status):
+                return "The group's relay doesn't host voice rooms (it answered \(status))."
+            case .unreachable:
+                return "Couldn't reach the group's relay to check for voice rooms."
+            }
+        }
+    }
+
+    /// The probe's answer from its status and content type (nil = no answer).
+    static func probeAnswer(status: Int?, contentType: String?) -> ProbeAnswer {
+        guard let status else { return .unreachable }
+        return probeSupportsRooms(status: status, contentType: contentType) ? .rooms : .noRooms(status: status)
+    }
+
     // MARK: - NIP-98 request
 
     /// The tags of the kind 27235 auth event for `url`.
