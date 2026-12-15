@@ -79,11 +79,7 @@ extension TrustWebView {
         return Menu {
             Picker(selection: Binding(get: { layer }, set: { pickLayer($0) })) {
                 ForEach(items.filter { !isLocked($0) }, id: \.self) { item in
-                    // Compact counts (15K) keep each row on one line; a menu
-                    // row drops a second Text, so there's no subtitle.
-                    let count = counts[item].map { " · " + $0.formatted(.number.notation(.compactName)) } ?? ""
-                    Label("\(item.title)\(count)", systemImage: item.symbolName)
-                        .tag(item)
+                    layerRow(item, count: counts[item])
                 }
             } label: {
                 EmptyView()
@@ -91,15 +87,7 @@ extension TrustWebView {
             .pickerStyle(.inline)
 
             ForEach(items.filter { isLocked($0) }, id: \.self) { item in
-                // A menu row keeps its title white whatever the style, so the
-                // grey is in the lock and the subtitle; a disabled row would
-                // be greyer but could not say what unlocks it.
-                Button { pickLayer(item) } label: {
-                    Text(item.title)
-                    Text("Needs a desktop Vault")
-                    lockedIcon
-                }
-                .accessibilityHint(Text(TrustMapOuter.lockedLine))
+                lockedLayerRow(item)
             }
 
             Divider()
@@ -134,6 +122,26 @@ extension TrustWebView {
         .accessibilityLabel("Showing: \(layer.title)")
         .accessibilityValue(counts[layer].map { "\($0.formatted()) people" } ?? "")
         .accessibilityHint("Pick which part of your web to light up, or rebuild it")
+    }
+
+    /// One open layer in the picker. Compact counts (15K) keep each row on
+    /// one line; a menu row drops a second Text, so there's no subtitle.
+    private func layerRow(_ item: TrustMap.Layer, count: Int?) -> some View {
+        let suffix: String = count.map { " · " + $0.formatted(.number.notation(.compactName)) } ?? ""
+        return Label(item.title + suffix, systemImage: item.symbolName)
+            .tag(item)
+    }
+
+    /// A locked hop. A menu row keeps its title white whatever the style, so
+    /// the grey is in the lock and the subtitle; a disabled row would be
+    /// greyer but could not say what unlocks it.
+    private func lockedLayerRow(_ item: TrustMap.Layer) -> some View {
+        Button { pickLayer(item) } label: {
+            Text(item.title)
+            Text("Needs a desktop Vault")
+            lockedIcon
+        }
+        .accessibilityHint(Text(TrustMapOuter.lockedLine))
     }
 
     /// A grey lock: menus tint SF Symbols with the accent unless the image
