@@ -53,11 +53,19 @@ class VaultActivityTest {
         isOutside: (String) -> Boolean = { false },
     ) = VaultActivity.build(events, me, noteKinds, follows, isBlocked, isOutside, zone = ZoneOffset.UTC)
 
-    /** An event as the list's parser makes it: picture links found in the content. */
+    /** An event as the list's parser makes it: media and the card link found in content and imeta. */
     private fun withPictures(id: String, pubkey: String, kind: Int = 1, at: Long, content: String,
-                             tags: List<List<String>> = emptyList()) =
-        VaultActivity.Event(id, pubkey, kind, at, content, tags,
-            VaultActivity.pictures(id, pubkey, kind, at, content, tags))
+                             tags: List<List<String>> = emptyList()): VaultActivity.Event {
+        val found = VaultActivity.attachments(id, pubkey, kind, at, content, tags)
+        return VaultActivity.Event(id, pubkey, kind, at, content, tags, found.media, found.link)
+    }
+
+    private fun found(content: String, tags: List<List<String>> = emptyList(), kind: Int = 1) =
+        VaultActivity.attachments("x", ann, kind, 1, content, tags)
+
+    private fun pic(url: String) = VaultActivity.Thumb(url, VaultActivity.ThumbKind.PICTURE)
+    private fun video(url: String) = VaultActivity.Thumb(url, VaultActivity.ThumbKind.VIDEO)
+    private fun youtube(url: String) = VaultActivity.Thumb(url, VaultActivity.ThumbKind.YOUTUBE)
 
     @Test fun `picture links leave the preview and ride along on the line`() {
         val pic = "https://i.example.com/cat.jpg"
@@ -65,25 +73,95 @@ class VaultActivityTest {
         val lines = build(listOf(
             withPictures("m1", ann, at = 100, content = "look $pic at this $page", tags = listOf(listOf("p", me))),
         ))
-        assertEquals("look at this $page", lines.single().preview)
-        assertEquals(listOf(pic), lines.single().images)
+        assertEquals("look at this", lines.single().preview)
+        assertEquals(listOf(pic(pic)), lines.single().media)
+        assertEquals(page, lines.single().link)
     }
 
-    @Test fun `a like of your post carries your post's pictures`() {
+    @Test fun `a like of your post carries your post's pictures and link`() {
         val pic = "https://i.example.com/sunset.png"
+        val page = "https://example.com/story"
         val lines = build(listOf(
-            withPictures("post", me, at = 100, content = "sunset $pic"),
+            withPictures("post", me, at = 100, content = "sunset $pic $page"),
             event("r1", ann, kind = 7, at = 110, content = "+", tags = listOf(listOf("e", "post"), listOf("p", me))),
         ))
         assertEquals("sunset", lines.single().preview)
-        assertEquals(listOf(pic), lines.single().images)
+        assertEquals(listOf(pic(pic)), lines.single().media)
+        assertEquals(page, lines.single().link)
     }
 
     @Test fun `an imeta image type counts without an extension`() {
         val pic = "https://blossom.example.com/abc123"
         val tags = listOf(listOf("imeta", "url $pic", "m image/webp"))
-        assertEquals(listOf(pic), VaultActivity.pictures("x", ann, 1, 1, "hi $pic", tags))
-        assertEquals(emptyList<String>(), VaultActivity.pictures("x", ann, 1, 1, "hi $pic", emptyList()))
+        assertEquals(listOf(pic(pic)), found("hi $pic", tags).media)
+        // Without imeta it is a web link: the card, not a thumbnail.
+        assertEquals(VaultActivity.Attachments(emptyList(), pic), found("hi $pic"))
+    }
+
+    @Test fun `video files are thumbnails, query string or not`() {
+        val mp4 = "https://blossom.example.com/clip.mp4"
+        val mov = "https://cdn.example.com/a.MOV?token=1"
+        val webm = "https://cdn.example.com/b.webm"
+        val m3u8 = "https://live.example.com/stream/index.m3u8"
+        assertEquals(listOf(video(mp4), video(mov), video(webm), video(m3u8)), found("$mp4 $mov $webm $m3u8").media)
+        assertEquals(null, found("$mp4 $mov $webm $m3u8").link)
+    }
+
+    @Test fun `every YouTube shape is a video thumbnail, each video once, and the next link is the card`() {
+        val shapes = listOf(
+            "https://www.youtube.com/watch?v=gGaOMT677TM",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://www.youtube.com/shorts/aaaaaaaaaaa",
+            "https://m.youtube.com/watch?v=bbbbbbbbbbb",
+            "https://music.youtube.com/watch?v=ccccccccccc",
+            "https://youtu.be/gGaOMT677TM?t=30",
+        )
+        val page = "https://example.com/story"
+        val got = found(shapes.joinToString(" ") + " $page")
+        assertEquals(shapes.dropLast(1).map(::youtube), got.media)
+        assertEquals(page, got.link)
+        assertEquals("https://i.ytimg.com/vi/gGaOMT677TM/hqdefault.jpg", got.media.first().imageUrl)
+    }
+
+    @Test fun `a YouTube line keeps its words and loses its link`() {
+        val yt = "https://www.youtube.com/watch?v=gGaOMT677TM"
+        val lines = build(listOf(
+            withPictures("m1", ann, at = 100, content = "$yt human-blading did it better", tags = listOf(listOf("p", me))),
+        ))
+        assertEquals("human-blading did it better", lines.single().preview)
+        assertEquals(listOf(youtube(yt)), lines.single().media)
+    }
+
+    @Test fun `imeta-only media shows, and a file in content and imeta shows once`() {
+        val hash = "363e" + "a".repeat(56) + "35cf"
+        val inText = "https://blossom.jumble.social/$hash.mp4"
+        val mirror = "https://mirror.example.com/$hash.mp4"
+        val onlyImeta = "https://cdn.example.com/$hash"
+        val other = "https://cdn.example.com/" + "b".repeat(64)
+        val tags = listOf(
+            listOf("imeta", "url $mirror", "m video/mp4"),
+            listOf("imeta", "url $other", "m video/mp4"),
+        )
+        assertEquals(listOf(video(inText), video(other)), found("look $inText", tags).media)
+        assertEquals(listOf(video(onlyImeta)), found("", listOf(listOf("imeta", "url $onlyImeta", "m video/mp4"))).media)
+    }
+
+    @Test fun `audio is not a thumbnail`() {
+        assertEquals(emptyList<VaultActivity.Thumb>(), found("song https://cdn.example.com/a.mp3").media)
+    }
+
+    @Test fun `a link with punctuation around it leaves the words too`() {
+        val pic = "https://i.example.com/pic.jpg"
+        val gif = "https://i.example.com/fun.gif"
+        val lines = build(listOf(
+            withPictures("m1", ann, at = 100, content = "see $pic, and ($gif). nice", tags = listOf(listOf("p", me))),
+        ))
+        assertEquals("see and nice", lines.single().preview)
+        assertEquals(listOf(pic(pic), pic(gif)), lines.single().media)
+    }
+
+    @Test fun `an article line has no link card`() {
+        assertEquals(null, found("read https://example.com/story", kind = VaultNoteScope.ARTICLE_KIND).link)
     }
 
     @Test fun `likes on one post fold into one line, newest actor first`() {
