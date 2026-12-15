@@ -297,6 +297,12 @@ data class HavenConfig(
      */
     val hideNostrVaultBadge: Boolean = false,
     /**
+     * Appearance → Buttons → "Solid Buttons": bars, pills, menus and floating
+     * buttons get a solid fill and a clear edge instead of see-through glass
+     * (ui/theme/SolidChrome). Off by default. Mirrors iOS HavenConfig.solidButtons.
+     */
+    val solidButtons: Boolean = false,
+    /**
      * Before 3.5, Appearance → Post buttons: an emoji text field where ⚡️ put
      * a zap button on posts (default ⚡️ on Android). Kept only so an older
      * config seeds [zapButtons] once ([zapButtonsOn]); nothing writes it now.

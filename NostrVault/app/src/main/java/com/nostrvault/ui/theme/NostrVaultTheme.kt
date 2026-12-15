@@ -97,8 +97,11 @@ fun NostrVaultTheme(
     appearanceMode: String? = null,
     /** Settings > Appearance > Accent (themeColor). Null keeps the main activity's. */
     accent: String? = null,
+    /** Settings > Appearance > Buttons > Solid Buttons. Null keeps the main activity's. */
+    solidButtons: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
+    if (solidButtons != null && SolidChrome.on != solidButtons) SolidChrome.on = solidButtons
     if (accent != null && AppPalette.accent != accent) AppPalette.accent = accent
     val systemDark = isSystemInDarkTheme()
     if (appearanceMode != null) {

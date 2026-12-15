@@ -23,6 +23,7 @@ import com.nostrvault.data.model.FeedLayoutMode
 import com.nostrvault.data.model.FeedMenuSettings
 import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.PopularFilter
+import com.nostrvault.ui.components.ChromeDropdownMenu
 import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.chromeFold
 import com.nostrvault.ui.components.chromeReveal
@@ -369,7 +370,7 @@ private fun PopularAudienceButton(selected: PopularFilter, onSelect: (PopularFil
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ChromeDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PopularFilter.entries.forEach { filter ->
                 DropdownMenuItem(
                     text = { Text(filter.menuTitle) },
@@ -413,7 +414,7 @@ private fun PollStatusFilterButton(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ChromeDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             com.nostrvault.data.model.PollStatusFilter.entries.forEach { filter ->
                 DropdownMenuItem(
                     text = { Text(filter.label) },
@@ -460,7 +461,7 @@ private fun LanguageFilterButton(selected: List<String>, onChange: (List<String>
                 modifier = Modifier.size(18.dp),
             )
         }
-        DropdownMenu(
+        ChromeDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.heightIn(max = 420.dp),
