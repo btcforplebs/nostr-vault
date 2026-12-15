@@ -71,7 +71,8 @@ import com.nostrvault.ui.theme.WindowBackground
  * listen-only pass (a public group you aren't a member of) says so and has
  * no Unmute. Minimize (or Back) leaves the room going: GroupVoiceInRoomBar
  * and the folded bar's CollapsedVoiceRoomButton mute and reopen it. A tap on
- * a person opens their profile over the room; Back returns here. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
+ * a person opens their profile over the room; Back returns here. An emoji
+ * reaction shows on its sender's face where the mute icon sits. Apple twin: Views/Groups/GroupVoiceRoomView.swift (G3).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +100,7 @@ fun GroupVoiceRoomScreen(
     val own by webFold.own.collectAsState()
     val groupPicture = groupStates[ref]?.info?.pictureUrl
     fun showsFace(p: GroupVoiceService.Person) = p.isMe || (p.pubkey != null && GroupVoiceSpeakerPick.showsFace(p.pubkey, trusted, blocked, own))
-    val reactions = rememberRoomReactions(ref, viewModel, webFold)
+    val faces = rememberRoomFaces(ref, viewModel, webFold)
     LaunchedEffect(people.mapNotNull { it.pubkey }) { viewModel.fetchProfiles(people.mapNotNull { it.pubkey }) }
 
     Scaffold(
@@ -144,11 +145,12 @@ fun GroupVoiceRoomScreen(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            items(people, key = { it.identity }) { p -> PersonTile(p, viewModel.name(p, profiles), profiles, showsFace(p), groupPicture, onProfileClick) }
+                            items(people, key = { it.identity }) { p ->
+                                PersonTile(p, viewModel.name(p, profiles), profiles, showsFace(p), groupPicture, faces.on(p.pubkey), onProfileClick)
+                            }
                         }
-                        RoomReactionOverlay(reactions, profiles, webFold, Modifier.align(Alignment.BottomEnd))
                     }
-                    RoomReactionBar(inRoom, reactions, viewModel)
+                    RoomReactionBar(inRoom, viewModel)
                     Text(
                         "The group's relay runs this room, and its server can hear the audio.",
                         color = SecondaryText, fontSize = 11.sp, textAlign = TextAlign.Center,
@@ -233,6 +235,7 @@ private fun PersonTile(
     profiles: Map<String, FeedProfile>,
     showsFace: Boolean,
     groupPicture: String?,
+    reaction: com.nostrvault.data.model.ReactionBurst.Face?,
     onProfileClick: (String) -> Unit,
 ) {
     // A tap opens the person's profile over the room; Back comes back here
@@ -259,7 +262,10 @@ private fun PersonTile(
                     Box(Modifier.size(64.dp).background(SecondaryGroupedBg, CircleShape))
                 }
             }
-            if (!person.micOn) {
+            // A reaction sits where the mute icon does, then fades and the icon comes back.
+            if (reaction != null) {
+                FaceReactionBadge(reaction)
+            } else if (!person.micOn) {
                 Box(Modifier.size(22.dp).background(SecondaryGroupedBg, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(NostrVaultIcons.MicOff, "Muted", tint = SecondaryText, modifier = Modifier.size(14.dp))
                 }
