@@ -1,15 +1,16 @@
 import Foundation
 
 /// The two ways a reaction travels (voice room plan §5/§5b):
-/// - **Room** (private): a LiveKit TEXT STREAM on topic `nostr.reaction`,
-///   text `{"t":"react","e":"🔥"}` plus `custom` `{shortcode, url, set?}` for a
-///   NIP-30 emoji (then `e` is `:shortcode:`), at most 4096 bytes, per NIP-29
-///   "Reactions in AV spaces" as staab shaped it
-///   (https://github.com/nostr-protocol/nips/pull/2583): no nonce, no dedupe,
-///   a stream with no known sender is dropped, the sender is the first 64
-///   characters of the stream's identity. Nothing is stored. The only path:
-///   no data messages are sent or read (Logen d919bfdb dropped the old
-///   `nv.reaction` / `edufeed.call` topics).
+/// - **Room** (private): ONE reliable LiveKit data message on topic
+///   `nostr.reaction`, `{"t":"react","e":"🔥"}` plus `custom`
+///   `{shortcode, url, set?}` for a NIP-30 emoji (then `e` is `:shortcode:`),
+///   at most 4096 bytes, per NIP-29 "Reactions in AV spaces" as staab shaped
+///   it (https://github.com/nostr-protocol/nips/pull/2583): no nonce, no
+///   dedupe; a packet with no participant identity is dropped; the sender is
+///   the first 64 characters of the identity. Nothing is stored. Not a text
+///   stream: any participant could hold every receiver on an endless one
+///   (staab). The old `nv.reaction` / `edufeed.call` topics are gone
+///   (Logen d919bfdb).
 /// - **Stream** (public): kind 7, content = the emoji, tags
 ///   `["a", <30311 address>, <relay>]`, `["p", <host>]`, `["k", "30311"]`, read
 ///   with its own filter `{kinds:[7], "#a":[address], since: now-60, limit: 50}`,
@@ -19,9 +20,9 @@ import Foundation
 enum ReactionWire {
     // MARK: - Room
 
-    /// The text stream topic (NIP-29).
+    /// The data message topic (NIP-29).
     static let roomTopic = "nostr.reaction"
-    /// The most a room reaction's text may be.
+    /// The most a room reaction packet may be.
     static let maxRoomBytes = 4096
     static let maxShortcode = 64
     static let maxURL = 1024
@@ -33,9 +34,9 @@ enum ReactionWire {
         let custom: CustomEmoji?
     }
 
-    /// The text a reaction goes out as on the `roomTopic` text stream, or nil
-    /// for anything that isn't one emoji or a valid custom emoji.
-    static func encodeRoom(_ emoji: String, custom: CustomEmoji? = nil) -> String? {
+    /// The bytes a reaction goes out as on `roomTopic`, or nil for anything
+    /// that isn't one emoji or a valid custom emoji.
+    static func encodeRoom(_ emoji: String, custom: CustomEmoji? = nil) -> Data? {
         var json: [String: Any] = ["t": "react"]
         if let custom {
             guard validCustom(custom) else { return nil }
@@ -49,15 +50,15 @@ enum ReactionWire {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes]),
               data.count <= maxRoomBytes else { return nil }
-        return String(data: data, encoding: .utf8)
+        return data
     }
 
-    /// A text stream's reaction, or nil: over 4096 bytes, not JSON, `t` not
-    /// "react", not exactly one allowed emoji, or a custom emoji that breaks
-    /// the rules. Unknown fields are ignored.
-    static func decodeRoom(text: String) -> RoomReaction? {
-        let data = Data(text.utf8)
-        guard !data.isEmpty, data.count <= maxRoomBytes,
+    /// A received packet's reaction, or nil: another topic, over 4096 bytes,
+    /// not UTF-8 JSON, `t` not "react", not exactly one allowed emoji, or a
+    /// custom emoji that breaks the rules. Unknown fields are ignored.
+    static func decodeRoom(_ data: Data, topic: String) -> RoomReaction? {
+        guard topic == roomTopic, !data.isEmpty, data.count <= maxRoomBytes,
+              String(data: data, encoding: .utf8) != nil,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return reaction(json)
     }

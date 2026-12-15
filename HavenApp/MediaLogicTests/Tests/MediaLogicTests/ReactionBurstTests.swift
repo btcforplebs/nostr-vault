@@ -111,9 +111,12 @@ final class ReactionBurstTests: XCTestCase {
     }
 
     func testRoomPayloadIsNip29() {
-        let text = ReactionWire.encodeRoom("🔥")!
-        XCTAssertEqual(text, "{\"e\":\"🔥\",\"t\":\"react\"}", "no nonce any more (staab, nips#2583)")
-        XCTAssertEqual(ReactionWire.decodeRoom(text: text), .init(emoji: "🔥", custom: nil))
+        let bytes = ReactionWire.encodeRoom("🔥")!
+        XCTAssertEqual(String(data: bytes, encoding: .utf8), "{\"e\":\"🔥\",\"t\":\"react\"}", "no nonce any more (staab, nips#2583)")
+        XCTAssertEqual(ReactionWire.decodeRoom(bytes, topic: "nostr.reaction"), .init(emoji: "🔥", custom: nil))
+        for old in ["nv.reaction", "edufeed.call", "flotilla.chat", ""] {
+            XCTAssertNil(ReactionWire.decodeRoom(bytes, topic: old), "only nostr.reaction is read: \(old)")
+        }
         XCTAssertEqual(ReactionWire.roomTopic, "nostr.reaction")
         XCTAssertNil(ReactionWire.encodeRoom("hello"))
     }
@@ -128,7 +131,7 @@ final class ReactionBurstTests: XCTestCase {
     }
 
     func testRoomPayloadRejects() {
-        func d(_ json: String) -> ReactionWire.RoomReaction? { ReactionWire.decodeRoom(text: json) }
+        func d(_ json: String) -> ReactionWire.RoomReaction? { ReactionWire.decodeRoom(Data(json.utf8), topic: "nostr.reaction") }
         XCTAssertNotNil(d(#"{"t":"react","e":"🔥","extra":1}"#), "unknown fields are ignored")
         XCTAssertNotNil(d(#"{"t":"react","e":"🔥","n":"a"}"#), "an old n is just an unknown field")
         XCTAssertNil(d(#"{"t":"raise_hand","e":"🔥"}"#), "another t")
@@ -136,6 +139,7 @@ final class ReactionBurstTests: XCTestCase {
         XCTAssertNil(d(#"{"t":"react","e":"<img src=x>"}"#), "not an emoji")
         XCTAssertNil(d(#"{"t":"react","e":":p:"}"#), "a shortcode without custom")
         XCTAssertNil(d("🔥"), "not JSON")
+        XCTAssertNil(ReactionWire.decodeRoom(Data([0xff, 0xfe]), topic: "nostr.reaction"), "not UTF-8")
         let pad = { (n: Int) in #"{"t":"react","e":"🔥","pad":""# + String(repeating: "x", count: n) + #""}"# }
         XCTAssertNotNil(d(pad(4000)), "under 4096 bytes")
         XCTAssertNil(d(pad(4100)), "over 4096 bytes")
@@ -144,14 +148,14 @@ final class ReactionBurstTests: XCTestCase {
     func testRoomCustomEmoji() {
         let parrot = CustomEmoji(shortcode: "party_parrot", url: "https://example.org/parrot.gif",
                                  setAddress: "30030:\(a):party")
-        let text = ReactionWire.encodeRoom("ignored", custom: parrot)!
-        let json = try! JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
+        let bytes = ReactionWire.encodeRoom("ignored", custom: parrot)!
+        let json = try! JSONSerialization.jsonObject(with: bytes) as! [String: Any]
         XCTAssertEqual(json["e"] as? String, ":party_parrot:")
         XCTAssertEqual((json["custom"] as? [String: String])?["set"], "30030:\(a):party")
-        XCTAssertEqual(ReactionWire.decodeRoom(text: text), .init(emoji: ":party_parrot:", custom: parrot))
+        XCTAssertEqual(ReactionWire.decodeRoom(bytes, topic: "nostr.reaction"), .init(emoji: ":party_parrot:", custom: parrot))
 
         func d(_ custom: String, e: String = ":p:") -> ReactionWire.RoomReaction? {
-            ReactionWire.decodeRoom(text: #"{"t":"react","e":"\#(e)","custom":\#(custom)}"#)
+            ReactionWire.decodeRoom(Data(#"{"t":"react","e":"\#(e)","custom":\#(custom)}"#.utf8), topic: "nostr.reaction")
         }
         XCTAssertEqual(d(#"{"shortcode":"p","url":"https://x.org/p.png"}"#)?.custom?.url, "https://x.org/p.png")
         XCTAssertNil(d(#"{"shortcode":"p","url":"http://x.org/p.png"}"#), "https only")
