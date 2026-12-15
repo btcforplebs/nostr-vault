@@ -145,6 +145,7 @@ class ReactionBurstFacesTest {
         val f = ReactionBurst.Faces()
         assertFalse(ReactionBurst.addFace(f, arr("$a:1", e = ":parrot:", image = "http://x.org/p.gif"), 0L))
         assertFalse(ReactionBurst.addFace(f, arr("$a:2", e = ":parrot:"), 0L))
+        assertFalse("LAN image", ReactionBurst.addFace(f, arr("$a:4", e = ":parrot:", image = "https://192.168.4.1/p.gif"), 0L))
         assertTrue(ReactionBurst.addFace(f, arr("$a:3", e = ":parrot:", image = "https://x.org/p.gif"), 0L))
         assertEquals("https://x.org/p.gif", f.shown[a]!!.image)
     }
