@@ -14,8 +14,8 @@ final class DirectBroadcastRelaysTests: XCTestCase {
         XCTAssertEqual(RelayConfiguration.directBroadcastRelays(kind: 1, tags: reply, blastrRelays: blastr), blastr)
     }
 
-    func testReactionsRepostsAndProfilesGoToo() {
-        for kind in [0, 3, 5, 6, 7, 16, 1111, 30023] {
+    func testReactionsRepostsAndFollowListsGoToo() {
+        for kind in [3, 5, 6, 7, 16, 1111, 30023] {
             XCTAssertEqual(RelayConfiguration.directBroadcastRelays(kind: kind, tags: [], blastrRelays: blastr), blastr, "kind \(kind)")
         }
     }
@@ -55,11 +55,28 @@ final class DirectBroadcastRelaysTests: XCTestCase {
                        blastr + ["wss://nos.lol", "wss://purplepag.es"])
     }
 
-    /// Only the 10063 widens: a note still goes where it went before.
+    /// Only the 10063 and the kind 0 widen: a note still goes where it went before.
     func testOwnerWriteRelaysDoNotWidenOtherKinds() {
-        for kind in [0, 1, 3, 10002] {
+        for kind in [1, 3, 10002] {
             XCTAssertEqual(RelayConfiguration.directBroadcastRelays(kind: kind, tags: [], blastrRelays: blastr,
                                                                     ownerWriteRelays: ["wss://nos.lol"]), blastr, "kind \(kind)")
         }
+    }
+
+    /// A kind 0 goes to the owner's write relays and every profile indexer,
+    /// and the newest one is read back from the same indexers (2026-12-15: a
+    /// lud16 change reached purplepag.es but not relay.primal.net, and the
+    /// editor showed the old one).
+    func testProfileGoesToOwnerWriteRelaysAndEveryProfileIndexer() {
+        let write = ["wss://relay.example.com", "wss://relay.primal.net/", "ws://127.0.0.1:4869"]
+        XCTAssertEqual(RelayConfiguration.directBroadcastRelays(kind: 0, tags: [], blastrRelays: blastr, ownerWriteRelays: write),
+                       blastr + ["wss://relay.example.com", "wss://purplepag.es"])
+        XCTAssertEqual(RelayConfiguration.directBroadcastRelays(kind: 0, tags: [], blastrRelays: blastr),
+                       blastr + ["wss://purplepag.es"], "no 10002 cached yet: the indexers still")
+        let lookup = RelayConfiguration.profileLookupRelays(ownerRelays: ["wss://relay.example.com"])
+        for indexer in ["wss://purplepag.es", "wss://relay.primal.net"] {
+            XCTAssertTrue(lookup.contains(indexer), indexer)
+        }
+        XCTAssertEqual(lookup.first, "wss://relay.example.com")
     }
 }

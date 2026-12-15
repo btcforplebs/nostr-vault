@@ -2,9 +2,9 @@
 // from Edit Profile, so the address people zap lives with the wallet. Shown and copied here; Edit saves a kind 0 the
 // way Edit Profile does (net/profile-edit.js saveProfile: the newest copy from the relays with only lud16 changed,
 // every other field and tag kept). A read-only sign-in can't sign a kind 0, so it only sees and copies it.
-import { useState } from "preact/hooks"
+import { useEffect, useState } from "preact/hooks"
 import { useProfile } from "../components/useProfile.js"
-import { formFields, saveProfile } from "../net/profile-edit.js"
+import { formFields, refreshNewestProfile, saveProfile } from "../net/profile-edit.js"
 
 /** Why an address can't be saved, or "" (empty clears it). The name@domain form LUD-16 uses. */
 export function lightningAddressError(v) {
@@ -27,6 +27,8 @@ export function WalletLightningAddress({ ctx }) {
   const [err, setErr] = useState("")
   const [copied, setCopied] = useState(false)
   const canEdit = !!ctx && !ctx.signer?.readOnly
+  // The cached profile can be an older kind 0 than the relays hold: the newest lands through useProfile.
+  useEffect(() => { if (ctx?.session?.pubkey) refreshNewestProfile(ctx).catch(() => {}) }, [ctx?.session?.pubkey])
   const open = () => { setValue(address); setErr(""); setEditing(true) }
   const copy = async () => {
     try { await navigator.clipboard.writeText(address); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch {}

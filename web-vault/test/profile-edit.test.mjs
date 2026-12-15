@@ -3,9 +3,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
-import { merge, hasChanges, formFields, parseContent, latestProfile, saveProfile, localProfile, profileGuard } from "../src/net/profile-edit.js"
+import { merge, hasChanges, formFields, parseContent, latestProfile, saveProfile, localProfile, profileGuard, refreshNewestProfile } from "../src/net/profile-edit.js"
 import { getProfile } from "../src/net/profiles.js"
-import { PROFILE_RELAYS, PROFILE_PUBLISH_RELAYS } from "../src/net/pool.js"
+import { PROFILE_RELAYS, PROFILE_PUBLISH_RELAYS, PROFILE_INDEXER_RELAYS } from "../src/net/pool.js"
 
 const me = generateSecretKey(), mePk = getPublicKey(me)
 const T0 = Math.floor(Date.now() / 1000) - 3600
@@ -170,4 +170,25 @@ test("save refuses a signer that signs as another account", async () => {
   const other = generateSecretKey()
   await assert.rejects(saveProfile(ctxWith(fakeVault(), { signer: { signEvent: async t => finalizeEvent(t, other) } }), formFields(), { ...formFields(), name: "n" },
     { lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: okPublish }), /different account/)
+})
+
+// 2026-12-15: a lud16 change reached purplepag.es but not relay.primal.net, and the screen read the old one back.
+test("a profile goes to every indexer, is read back from them, and the newest copy replaces an older cached one", async () => {
+  for (const u of ["wss://purplepag.es", "wss://relay.primal.net"]) {
+    assert.ok(PROFILE_PUBLISH_RELAYS.includes(u), `published to ${u}`)
+  }
+  const asked = []
+  await latestProfile(ctxWith(fakeVault()), { ask: async url => { asked.push(url); return { events: [], answered: true } } })
+  assert.ok(PROFILE_INDEXER_RELAYS.every(u => asked.includes(u)), "read back from every indexer")
+
+  const pk = getPublicKey(generateSecretKey())
+  const older = { kind: 0, pubkey: pk, created_at: T0, content: JSON.stringify({ lud16: "old@getalby.com" }), tags: [] }
+  const newer = { ...older, created_at: T0 + 1620, content: JSON.stringify({ lud16: "new@zeuspay.com" }) }
+  const cache = new Map()
+  const put = ev => { const have = cache.get(ev.pubkey); if (!have || have.created_at < ev.created_at) cache.set(ev.pubkey, ev) }
+  put(older)
+  await refreshNewestProfile({}, { lookup: async () => ({ event: newer }), put })
+  assert.equal(JSON.parse(cache.get(pk).content).lud16, "new@zeuspay.com")
+  await refreshNewestProfile({}, { lookup: async () => ({ event: older }), put })
+  assert.equal(JSON.parse(cache.get(pk).content).lud16, "new@zeuspay.com", "an older copy never replaces it")
 })

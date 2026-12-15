@@ -595,14 +595,18 @@ enum RelayConfiguration {
                 relays.append(tag[1])
             }
         }
-        if kind == 10063 {
+        // A kind 0 widens the same way, to the profile indexers: on
+        // 2026-12-15 a lud16 change reached purplepag.es but not
+        // relay.primal.net, so readers there saw the old address.
+        let indexers: [String] = kind == 10063 ? [serverListIndexerRelay] : kind == 0 ? profileIndexerRelays : []
+        if !indexers.isEmpty {
             func key(_ url: String) -> String {
                 var k = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 while k.hasSuffix("/") { k.removeLast() }
                 return k
             }
             var seen = Set(relays.map(key))
-            for relay in ownerWriteRelays + [serverListIndexerRelay] {
+            for relay in ownerWriteRelays + indexers {
                 let url = relay.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let parsed = URL(string: url), parsed.scheme?.lowercased() == "wss",
                       let host = parsed.host?.lowercased(),
@@ -616,6 +620,19 @@ enum RelayConfiguration {
 
     /// The indexer relay every 10063 is also sent to (and read from).
     static let serverListIndexerRelay = "wss://purplepag.es"
+
+    /// The profile indexers every kind 0 of the owner's is also sent to, and
+    /// that Edit Profile and the lightning address card read the newest kind 0
+    /// from, so a save can't sit on one relay while another serves the old one.
+    static let profileIndexerRelays = ["wss://purplepag.es", "wss://relay.primal.net"]
+
+    /// Where the newest kind 0 of `pubkey` is looked up before an edit: the
+    /// owner's own relays (outbox and 10002) and the profile indexers.
+    static func profileLookupRelays(ownerRelays: [String]) -> [String] {
+        var out: [String] = []
+        for relay in ownerRelays + profileIndexerRelays where !out.contains(relay) { out.append(relay) }
+        return out
+    }
 
     /// The NIP-65 relay list for a new account whose relay is this device.
     ///

@@ -24,6 +24,8 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.ProfileIndexers
+import com.nostrvault.service.refreshNewestProfile
 import com.nostrvault.ui.notification.NotificationManager
 import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.animation.Crossfade
@@ -118,8 +120,24 @@ class ProfileEditViewModel @Inject constructor(
     fun open() {
         val pubkey = pubkey
         val profile = nostrService.profiles.value[pubkey] ?: FeedProfile(pubkey = pubkey)
-        existing = profile
+        fill(profile)
         formAccount = pubkey
+        val draft = unsavedDraft?.takeIf { it.first == pubkey }
+        draft?.let { applyFields(it.second) }
+        _uploadError.value = null
+        _saveError.value = null
+        isOpen = true
+        // The held profile can be an older kind 0 than the relays have: the
+        // newest replaces the form while nothing has been typed.
+        if (draft == null) viewModelScope.launch {
+            val newest = nostrService.refreshNewestProfile(pubkey) ?: return@launch
+            if (isOpen && formAccount == pubkey && formFields() == initialFields &&
+                ProfileIndexers.isNewer(newest.createdAt ?: 0, profile.createdAt)) fill(newest)
+        }
+    }
+
+    private fun fill(profile: FeedProfile) {
+        existing = profile
         _displayName.value = profile.displayName ?: ""
         _name.value = profile.name ?: ""
         _about.value = profile.about ?: ""
@@ -128,10 +146,6 @@ class ProfileEditViewModel @Inject constructor(
         _nip05.value = profile.nip05 ?: ""
         _website.value = profile.website ?: ""
         initialFields = formFields()
-        unsavedDraft?.let { (account, fields) -> if (account == pubkey) applyFields(fields) }
-        _uploadError.value = null
-        _saveError.value = null
-        isOpen = true
     }
 
     private fun applyFields(fields: Map<String, String>) {
