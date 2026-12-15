@@ -97,8 +97,15 @@ enum InAppBrowser {
 
     // MARK: - Presenting
 
+    /// The Mesh browser (the profile picture's menu, Logen 2026-12-15): no
+    /// page yet, the address bar empty and ready to type a `.fips` site in.
+    static func openMeshBrowser() {
+        open(nil)
+    }
+
     #if os(iOS)
-    static func open(_ url: URL) {
+    /// `nil` opens the browser blank (`openMeshBrowser`).
+    static func open(_ url: URL?) {
         // One page at a time: a minimized page closes before a new one opens.
         WebAudioSession.shared.close()
         present(InAppBrowserModel(url: url))
@@ -154,7 +161,7 @@ enum InAppBrowser {
     #else
     private static var windows: [NSWindow] = []
 
-    static func open(_ url: URL) {
+    static func open(_ url: URL?) {
         let model = InAppBrowserModel(url: url)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 780),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
