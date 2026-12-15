@@ -139,6 +139,7 @@ struct GroupRow: View {
                             .foregroundColor(.secondary)
                             .accessibilityLabel(GroupMuteStore.summary(muting))
                     }
+                    GroupLivePill(participants: state?.voiceParticipants)
                     Spacer(minLength: 0)
                     if let last {
                         Text(last.timestamp.formatted(.relative(presentation: .numeric)))

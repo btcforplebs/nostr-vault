@@ -15,6 +15,8 @@ struct MacRail: View {
     /// The Messages item's dot: the unread total only.
     @ObservedObject private var dmUnread = DMUnreadBadge.shared
     @ObservedObject private var groupUnread = GroupUnreadBadge.shared
+    /// A joined group's voice room is live: the Messages item's LIVE tag.
+    @ObservedObject private var groupLive = GroupLiveBadge.shared
     @Binding var selectedTab: MenuBarView.Tab
     @Binding var settingsPaneRequest: SettingsView.SettingsTab?
     let onNewPost: () -> Void
@@ -81,6 +83,10 @@ struct MacRail: View {
                                         .accessibilityLabel(Text("Unread messages"))
                                 }
                             }
+                            .overlay(alignment: .topLeading) {
+                                LiveTabBadge(isShown: groupLive.any).offset(x: -10, y: -5)
+                            }
+                            .animation(.snappy, value: groupLive.any)
                     }
                     .messagesAnchor(.leading)
                     MacRailItem(title: "Profile", selected: selectedTab == .profile) { selectedTab = .profile } icon: {
