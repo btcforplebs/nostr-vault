@@ -78,6 +78,13 @@ struct InlineFeedVideoPlayer: View {
     @State private var meshFile: URL? = nil
     /// The inline layer, for the PiP button (PiPManager.startInline).
     @State private var playerLayer: AVPlayerLayer? = nil
+    /// The time pill, buttons and progress line. While the clip plays they
+    /// fade out 3 s after play or the last touch; a tap on the clip brings
+    /// them back. Paused, they stay up (Logen 63bd0950).
+    @State private var controlsShown: Bool = true
+    @State private var hideControlsWork: DispatchWorkItem? = nil
+
+    private var overlayVisible: Bool { controlsShown }
 
     var body: some View {
         GeometryReader { geo in
@@ -155,7 +162,7 @@ struct InlineFeedVideoPlayer: View {
                         }
                         Spacer()
                         if PiPRules.showsButton(supported: PiPManager.isSupported), player != nil, playerLayer != nil {
-                            Button(action: startPiP) {
+                            Button(action: { touchedControls(); startPiP() }) {
                                 Image(systemName: "pip.enter")
                                     .font(.appSystem(size: 14, weight: .medium))
                                     .foregroundColor(.white)
@@ -168,7 +175,7 @@ struct InlineFeedVideoPlayer: View {
                         }
                         // Says out loud what a tap on the clip already does.
                         if let onTap, player != nil {
-                            Button(action: onTap) {
+                            Button(action: { touchedControls(); onTap() }) {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                                     .font(.appSystem(size: 13, weight: .semibold))
                                     .foregroundColor(.white)
@@ -180,7 +187,7 @@ struct InlineFeedVideoPlayer: View {
                             .padding(.leading, 8)
                             .padding(.vertical, 8)
                         }
-                        Button(action: toggleMute) {
+                        Button(action: { touchedControls(); toggleMute() }) {
                             Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .font(.appSystem(size: 14, weight: .medium))
                                 .foregroundColor(.white)
@@ -191,13 +198,34 @@ struct InlineFeedVideoPlayer: View {
                         .padding(8)
                     }
                     if let player = player {
-                        VideoScrubber(player: player)
+                        VideoScrubber(player: player, onScrub: touchedControls)
                             .padding(.horizontal, 4)
                             .padding(.bottom, 4)
                     }
                 }
+                // Hidden, a tap falls through to the clip and brings them back.
+                .opacity(overlayVisible ? 1 : 0)
+                .allowsHitTesting(overlayVisible)
+                .accessibilityHidden(!overlayVisible)
             }
             .clipped()
+            .onChange(of: isPlaying) { _, playing in
+                if playing {
+                    // A loop's seek back to the start pauses for a moment:
+                    // controls already faded stay faded.
+                    if controlsShown { scheduleControlsHide() } else { hideControlsWork?.cancel() }
+                } else {
+                    // Paused: the controls come back and stay up, unless it
+                    // plays again at once (a loop).
+                    hideControlsWork?.cancel()
+                    let work = DispatchWorkItem {
+                        guard !isPlaying else { return }
+                        withAnimation(Motion.fade) { controlsShown = true }
+                    }
+                    hideControlsWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + InlineVideoControls.pauseSettle, execute: work)
+                }
+            }
             .task(id: failures.hasFailed(url)) { await rescueOverMesh() }
             .onAppear {
                 if geo.size.width > 50 {
@@ -221,6 +249,9 @@ struct InlineFeedVideoPlayer: View {
             .onDisappear {
                 deferredSetup?.cancel()
                 deferredSetup = nil
+                hideControlsWork?.cancel()
+                hideControlsWork = nil
+                controlsShown = true
                 // In picture-in-picture it plays on in its window.
                 if VideoPlayerCache.shared.activeFullScreenURL != url && !PiPManager.shared.isShowing(url) {
                     player?.pause()
@@ -256,9 +287,12 @@ struct InlineFeedVideoPlayer: View {
             .shadow(color: .black.opacity(0.5), radius: 4)
     }
 
-    /// A tap on the paused clip plays it (when it may); otherwise `onTap`.
+    /// A tap on the paused clip plays it (when it may); on a playing clip
+    /// whose controls have faded, it brings them back; otherwise `onTap`.
     private func bodyTapped() {
-        if playsOnTap && !isPlaying, let player {
+        if isPlaying && !controlsShown {
+            touchedControls()
+        } else if playsOnTap && !isPlaying, let player {
             // A tap on play is a choice to watch: it plays with sound.
             isMuted = false
             VideoPlaybackService.shared.setMuted(false, on: player)
@@ -267,6 +301,22 @@ struct InlineFeedVideoPlayer: View {
         } else {
             onTap?()
         }
+    }
+
+    /// The controls show, and fade again 3 s later if it is still playing.
+    private func touchedControls() {
+        if !controlsShown { withAnimation(Motion.fade) { controlsShown = true } }
+        scheduleControlsHide()
+    }
+
+    private func scheduleControlsHide() {
+        hideControlsWork?.cancel()
+        let work = DispatchWorkItem {
+            guard isPlaying else { return }
+            withAnimation(Motion.fade) { controlsShown = false }
+        }
+        hideControlsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + InlineVideoControls.hideAfter, execute: work)
     }
 
     /// The PiP button: this video in picture-in-picture, with sound.
@@ -352,6 +402,13 @@ struct InlineFeedVideoPlayer: View {
             }
         }
     }
+}
+
+enum InlineVideoControls {
+    /// Seconds the controls stay up on a playing clip after play or a touch.
+    static let hideAfter: TimeInterval = 3.0
+    /// A pause this short is a loop restarting, not the clip stopping.
+    static let pauseSettle: TimeInterval = 0.4
 }
 
 /// "0:42" on a dark pill, counting down. Hidden for live streams and until
