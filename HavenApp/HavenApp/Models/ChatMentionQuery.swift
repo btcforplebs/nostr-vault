@@ -28,6 +28,8 @@ enum ChatMentionQuery {
     /// SwiftUI TextField does not report its caret). The `@` must start a
     /// word, so `name@host` does not open suggestions.
     static func token(old: String, new: String) -> Token? {
+        // No @ at all: nothing to find, and no need to walk both texts.
+        guard new.contains("@") else { return nil }
         let chars = Array(new)
         let caret = caretOffset(old: Array(old), new: chars)
         var i = caret
