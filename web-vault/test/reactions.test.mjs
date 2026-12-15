@@ -5,8 +5,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
-import { REACTIONS, addReaction, liveBubbles, newBurst, nextFade, oneEmoji, quickBar, sendGate } from "../src/net/reaction-burst.js"
-import { REACTION_TOPIC, decodeRoomReaction, encodeRoomReaction } from "../src/net/voice-reactions.js"
+import { FACE_REACTION_MS, REACTIONS, addFaceReaction, addReaction, liveBubbles, liveFaces, newBurst, nextFaceFade, nextFade, oneEmoji, quickBar, sendGate } from "../src/net/reaction-burst.js"
+import { MAX_REACTION_BYTES, REACTION_TOPIC, REACTION_TOPICS, cleanCustom, decodeRoomReaction, encodeRoomReaction, newNonce } from "../src/net/voice-reactions.js"
 import { REACTION_SLACK_S, openReactionFeed, reactionFilter, reactionRow, reactionTemplate } from "../src/readers/live-reactions.js"
 import { currentRoom, joinVoiceRoom, onRoomReaction } from "../src/net/groups-voice.js"
 import { groupRef } from "../src/net/group-ref.js"
@@ -17,7 +17,9 @@ const r = (from, emoji, at = 0, extra = {}) => ({ id: `id${n++}`, from, emoji, a
 
 test("the contract's numbers, written once for all three apps", () => {
   assert.deepEqual({ ...REACTIONS }, { senderMax: 5, senderWindowMs: 2000, groupMs: 3000, maxBubbles: 4, backlogMs: 10000, sendGapMs: 300, faces: 3, burstMax: 20, memoryMax: 2000 })
-  assert.equal(REACTION_TOPIC, "nv.reaction")
+  assert.equal(REACTION_TOPIC, "nostr.reaction")
+  assert.deepEqual([...REACTION_TOPICS], ["nostr.reaction", "edufeed.call", "nv.reaction"])
+  assert.equal(FACE_REACTION_MS, 2000)
 })
 
 test("one emoji only: text, two emoji, markup and long strings are refused", () => {
@@ -80,18 +82,67 @@ test("the quick bar: your default first, 6 in all, no repeats", () => {
   assert.deepEqual(quickBar("🚀"), ["🚀", "🔥", "😂", "👏", "❤️", "😮"])
 })
 
-test("room payload: {\"e\":emoji} on nv.reaction, at most 64 bytes; anything else is dropped", () => {
-  const bytes = encodeRoomReaction("🔥")
-  assert.equal(new TextDecoder().decode(bytes), '{"e":"🔥"}')
-  assert.equal(decodeRoomReaction(bytes, REACTION_TOPIC), "🔥")
-  assert.equal(decodeRoomReaction(bytes, "flotilla.chat"), null, "another topic")
-  assert.equal(decodeRoomReaction(bytes, undefined), null)
-  const enc = s => new TextEncoder().encode(s)
-  assert.equal(decodeRoomReaction(enc(JSON.stringify({ e: "🔥", pad: "x".repeat(60) })), REACTION_TOPIC), null, "over 64 bytes")
-  assert.equal(decodeRoomReaction(enc('{"e":"<img src=x>"}'), REACTION_TOPIC), null, "not an emoji")
-  assert.equal(decodeRoomReaction(enc("🔥"), REACTION_TOPIC), null, "not JSON")
-  assert.equal(decodeRoomReaction(new Uint8Array([0xff, 0xfe]), REACTION_TOPIC), null, "not UTF-8")
+const enc = x => new TextEncoder().encode(typeof x === "string" ? x : JSON.stringify(x))
+const dec = b => JSON.parse(new TextDecoder().decode(b))
+const PARROT = { shortcode: "party_parrot", url: "https://example.org/parrot.gif" }
+const SET = `30030:${"d".repeat(64)}:party`
+
+test("room payload (NIP-29 AV reactions): {t:react, e, n} on nostr.reaction; custom emoji carry their picture", () => {
+  assert.deepEqual(dec(encodeRoomReaction("🔥", { n: "k3f9x2ab" })), { t: "react", e: "🔥", n: "k3f9x2ab" })
+  assert.deepEqual(decodeRoomReaction(encodeRoomReaction("🔥", { n: "k3f9x2ab" }), REACTION_TOPIC), { emoji: "🔥", n: "k3f9x2ab" })
+  const custom = encodeRoomReaction("", { custom: { ...PARROT, set: SET }, n: "n1" })
+  assert.deepEqual(dec(custom), { t: "react", e: ":party_parrot:", n: "n1", custom: { ...PARROT, set: SET } })
+  assert.deepEqual(decodeRoomReaction(custom, REACTION_TOPIC), { emoji: ":party_parrot:", n: "n1", custom: { ...PARROT, set: SET } })
+  assert.match(newNonce(), /^[0-9a-z]{12}$/); assert.notEqual(newNonce(), newNonce())
   assert.equal(encodeRoomReaction("hello"), null)
+  assert.equal(encodeRoomReaction("🔥", { n: "" }), null); assert.equal(encodeRoomReaction("🔥", { n: "x".repeat(33) }), null)
+  assert.equal(encodeRoomReaction("", { custom: { ...PARROT, url: "http://example.org/p.gif" } }), null, "https only")
+})
+
+test("room payload: read on nostr.reaction, edufeed.call and the old nv.reaction; anything else is dropped", () => {
+  const msg = { t: "react", e: "😂", n: "abc" }
+  assert.deepEqual(decodeRoomReaction(enc(msg), "edufeed.call"), { emoji: "😂", n: "abc" }, "edufeed's call topic")
+  assert.equal(decodeRoomReaction(enc({ t: "hand", n: "abc" }), "edufeed.call"), null, "edufeed's other messages")
+  assert.deepEqual(decodeRoomReaction(enc({ e: "🔥" }), "nv.reaction"), { emoji: "🔥", n: "" }, "old NV apps: no nonce")
+  assert.deepEqual(decodeRoomReaction(enc(msg), "nv.reaction"), { emoji: "😂", n: "abc" })
+  assert.equal(decodeRoomReaction(enc({ e: "🔥" }), REACTION_TOPIC), null, "the new topic needs t and n")
+  assert.equal(decodeRoomReaction(enc(msg), "flotilla.chat"), null, "another topic")
+  assert.equal(decodeRoomReaction(enc(msg), undefined), null)
+  assert.equal(decodeRoomReaction(enc({ e: "🔥", pad: "x".repeat(60) }), "nv.reaction"), null, "old topic: over 64 bytes")
+  assert.equal(decodeRoomReaction(enc({ ...msg, pad: "x".repeat(MAX_REACTION_BYTES) }), REACTION_TOPIC), null, "over the cap")
+  assert.deepEqual(decodeRoomReaction(enc({ ...msg, extra: 1 }), REACTION_TOPIC), { emoji: "😂", n: "abc" }, "unknown fields are ignored")
+  for (const bad of [{ ...msg, t: "Reaction" }, { ...msg, n: "" }, { ...msg, n: 7 }, { ...msg, n: "x".repeat(33) }, { ...msg, e: "<img src=x>" }, { ...msg, e: "🔥🔥" }, [msg], "🔥"])
+    assert.equal(decodeRoomReaction(enc(bad), REACTION_TOPIC), null, JSON.stringify(bad))
+  assert.equal(decodeRoomReaction(new Uint8Array([0xff, 0xfe]), REACTION_TOPIC), null, "not UTF-8")
+  // Custom emoji: the NIP's rules, or the whole message is dropped.
+  const c = custom => enc({ t: "react", e: `:${custom.shortcode}:`, n: "n", custom })
+  assert.ok(decodeRoomReaction(c(PARROT), REACTION_TOPIC))
+  for (const bad of [{ ...PARROT, shortcode: "bad code" }, { ...PARROT, shortcode: "x".repeat(65) }, { ...PARROT, url: "javascript:alert(1)" },
+    { ...PARROT, url: "http://example.org/p.gif" }, { ...PARROT, url: "https://e.org/" + "x".repeat(1024) }, { ...PARROT, set: "30030:nothex:x" }])
+    assert.equal(decodeRoomReaction(c(bad), REACTION_TOPIC), null, JSON.stringify(bad))
+  assert.equal(decodeRoomReaction(enc({ t: "react", e: ":other:", n: "n", custom: PARROT }), REACTION_TOPIC), null, "e must be the shortcode")
+  assert.equal(cleanCustom(null), null)
+})
+
+test("on the face: the newest reaction per person, up 2 s, the same caps; dedupe on sender + nonce", () => {
+  const b = newBurst()
+  assert.equal(addFaceReaction(b, { id: `${A}:n1`, from: A, emoji: "🔥", at: 0 }, 0), true)
+  assert.equal(addFaceReaction(b, { id: `${A}:n1`, from: A, emoji: "🔥", at: 0 }, 50), false, "the same nonce from the same sender counts once")
+  assert.equal(addFaceReaction(b, { id: `${B}:n1`, from: B, emoji: "😂", at: 0 }, 60), true, "the same nonce from someone else is theirs")
+  assert.equal(liveFaces(b, 100).get(A).emoji, "🔥")
+  addFaceReaction(b, { id: `${A}:n2`, from: A, emoji: "👏", at: 500 }, 500)
+  const a = liveFaces(b, 600).get(A)
+  assert.equal(a.emoji, "👏", "the newest replaces the last"); assert.equal(a.key, `${A}:n2`, "a new key, so it pops in again")
+  assert.equal(nextFaceFade(b, 600), 2060 - 600, "B's ends first")
+  assert.equal(liveFaces(b, 2499).has(A), true); assert.equal(liveFaces(b, 2500).has(A), false)
+  assert.equal(nextFaceFade(b, 2500), null, "no timer once nothing is up")
+  const c = newBurst()
+  const took = [0, 100, 200, 300, 400, 500].map((t, i) => addFaceReaction(c, { id: `${A}:c${i}`, from: A, emoji: "🔥", at: t }, t))
+  assert.deepEqual(took, [true, true, true, true, true, false], "5 per 2 s per sender")
+  assert.equal(addFaceReaction(c, { id: `${A}:x`, from: A, emoji: "nope", at: 0 }, 3000), false)
+  assert.equal(addFaceReaction(c, { id: `${A}:cu`, from: A, emoji: ":party_parrot:", custom: PARROT, at: 3000 }, 3000), true)
+  assert.deepEqual(liveFaces(c, 3000).get(A).custom, PARROT)
+  assert.equal(addFaceReaction(c, { id: `${A}:cv`, from: A, emoji: ":fake:", custom: PARROT, at: 3000 }, 3000), false, "custom e must match")
 })
 
 // A faked livekit-client room with named events, so DataReceived is its own handler.
@@ -109,7 +160,7 @@ function fakeLivekit() {
 }
 const ref = groupRef("wss://pyramid.example", "talk").ref
 
-test("room: react() sends reliable data on nv.reaction and shows it here; others' packets map to their pubkey", async () => {
+test("room: react() sends reliable data on nostr.reaction and shows it here; others' packets map to sender + nonce", async () => {
   const lk = fakeLivekit()
   const got = []
   const off = onRoomReaction(x => got.push(x))
@@ -117,15 +168,24 @@ test("room: react() sends reliable data on nv.reaction and shows it here; others
   const room = lk.made[0]
   assert.equal(await h.react("🔥"), true)
   assert.equal(room.sent.length, 1)
-  assert.deepEqual(room.sent[0].opts, { reliable: true, topic: "nv.reaction" })
-  assert.equal(decodeRoomReaction(room.sent[0].data, "nv.reaction"), "🔥")
-  assert.equal(got[0].from, A); assert.equal(got[0].mine, true)
-  assert.equal(await h.react("not an emoji"), false); assert.equal(room.sent.length, 1)
-  room.handlers.DataReceived(encodeRoomReaction("😂"), { identity: `${B}:r2` }, 0, "nv.reaction")
-  room.handlers.DataReceived(encodeRoomReaction("😂"), { identity: `${B}:r2` }, 0, "other.topic")
-  room.handlers.DataReceived(encodeRoomReaction("😂"), undefined, 0, "nv.reaction") // from the server: nobody to name
-  room.handlers.DataReceived(encodeRoomReaction("😂"), { identity: "not-a-key" }, 0, "nv.reaction")
-  assert.deepEqual(got.slice(1).map(x => [x.from, x.emoji, x.mine]), [[B, "😂", false]])
+  assert.deepEqual(room.sent[0].opts, { reliable: true, topic: "nostr.reaction" })
+  const out = dec(room.sent[0].data)
+  assert.equal(out.t, "react"); assert.equal(out.e, "🔥"); assert.match(out.n, /^[0-9a-z]{12}$/)
+  assert.equal(got[0].from, A); assert.equal(got[0].mine, true); assert.equal(got[0].id, `${A}:${out.n}`)
+  assert.equal(await h.react(":party_parrot:", PARROT), true)
+  assert.deepEqual(dec(room.sent[1].data).custom, PARROT); assert.deepEqual(got[1].custom, PARROT)
+  assert.equal(await h.react("not an emoji"), false); assert.equal(room.sent.length, 2)
+  const pkt = enc({ t: "react", e: "😂", n: "q1" })
+  room.handlers.DataReceived(pkt, { identity: `${B}:r2` }, 0, "nostr.reaction")
+  room.handlers.DataReceived(enc({ e: "👏" }), { identity: `${C}:r3` }, 0, "nv.reaction")
+  room.handlers.DataReceived(enc({ t: "react", e: "🎉", n: "z" }), { identity: `${C}:r3` }, 0, "edufeed.call")
+  room.handlers.DataReceived(pkt, { identity: `${B}:r2` }, 0, "other.topic")
+  room.handlers.DataReceived(pkt, undefined, 0, "nostr.reaction") // from the server: nobody to name
+  room.handlers.DataReceived(pkt, { identity: "not-a-key" }, 0, "nostr.reaction")
+  room.handlers.DataReceived(pkt, { identity: `${A}:r9` }, 0, "nostr.reaction") // our own, from another tab: shown when sent
+  const theirs = got.slice(2)
+  assert.deepEqual(theirs.map(x => [x.from, x.emoji, x.mine]), [[B, "😂", false], [C, "👏", false], [C, "🎉", false]])
+  assert.equal(theirs[0].id, `${B}:q1`, "dedupe key: sender + nonce")
   off(); await h.leave()
   assert.equal(currentRoom(), null)
 })
@@ -183,11 +243,13 @@ test("stream: its own subscription from a minute ago, let go while hidden, reope
   close(); assert.equal(subs[1].closed, true); assert.equal(listener, null)
 })
 
-test("wiring: the room has the bar (not for listen-only) and the overlay; the stream floats them over the video, never in the chat", () => {
+test("wiring: the room has the bar (not for listen-only) and faces, no bubbles; the stream floats them over the video, never in the chat", () => {
   const room = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
-  assert.match(room, /\{!view\.listenOnly && <ReactionBar onPick=\{react\}/)
-  assert.match(room, /<ReactionOverlay bubbles=\{reactions\.bubbles\}/)
-  assert.match(room, /if \(reactions\.allow\(\)\) currentRoom\(\)\?\.react\(e\)/)
+  assert.match(room, /\{!view\.listenOnly && <RoomReactionBar ctx=\{ctx\} onPick=\{react\} \/>\}/)
+  assert.doesNotMatch(room, /ReactionOverlay/, "no floating bubbles in rooms (Logen go e11876a8)")
+  assert.match(room, /reactions\.faces\.has\(p\.pubkey\) \? <FaceReaction key=\{reactions\.faces\.get\(p\.pubkey\)\.key\} r=\{reactions\.faces\.get\(p\.pubkey\)\} load=\{p\.face\} \/> : p\.micOff && <MicOff/, "on the face, where the mute mark sits")
+  assert.match(room, /if \(reactions\.allow\(\)\) currentRoom\(\)\?\.react\(e, custom\)/)
+  assert.match(room, /!blockedNow\.current\?\.has\?\.\(r\.from\)/, "blocked people react unseen")
   const screen = readFileSync(new URL("../src/readers/LiveScreen.jsx", import.meta.url), "utf8")
   assert.match(screen, /<LiveVideo stream=\{s\} link=\{link\} \/>\n\s*<ReactionOverlay bubbles=\{reactions\.bubbles\} faceOk=\{reactions\.faceOk\} \/>/)
   const chat = readFileSync(new URL("../src/readers/LiveChat.jsx", import.meta.url), "utf8")

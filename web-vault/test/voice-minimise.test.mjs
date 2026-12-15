@@ -73,7 +73,7 @@ test("wiring: the chat opens the room when asked and no longer leaves it on clos
   const bar = readFileSync(new URL("../src/components/GroupVoiceMiniBar.jsx", import.meta.url), "utf8")
   assert.match(bar, /askRoomOpen\(line\.key\); location\.hash = roomChatHash\(room\.ref\)/)
   assert.match(bar, /currentRoom\(\)\?\.setMuted\(line\.mic === "mute"\)/)
-  assert.match(bar, /currentRoom\(\)\?\.leave\(\)/)
+  assert.doesNotMatch(bar, /currentRoom\(\)\?\.leave\(\)/, "Leave is in the room, not on the mini bar")
   const room = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
   assert.match(room, /joinVoiceRoom\(\{ livekit, creds: r\.creds, ref, name, account \}\)/)
   assert.match(room, /onClick=\{onClose\}>Minimize<\/button>/, "the header says Minimize, like Apple")
@@ -233,10 +233,14 @@ test("folded tab bar voice circle, as Apple collapsedTap/collapsedLabel: tap mut
   assert.equal(joining.tap, "open"); assert.equal(joining.connecting, true)
 })
 
-test("wiring: icon buttons on the mini bar, and the folded bar carries the voice circle with Open room then Leave", () => {
+test("wiring: the mini bar has the mic, no Leave, and a hold opens the emoji bar; the folded bar carries Open room then Leave", () => {
   const bar = readFileSync(new URL("../src/components/GroupVoiceMiniBar.jsx", import.meta.url), "utf8")
   assert.match(bar, /aria-label=\{line\.mic === "mute" \? "Mute" : "Unmute"\}/)
-  assert.match(bar, /aria-label="Leave the voice room".*<PhoneDownIcon \/>/)
+  assert.doesNotMatch(bar, /Leave the voice room|<PhoneDownIcon \/>|\.leave\(\)/, "no end/leave button on the mini bar (Logen go e11876a8)")
+  assert.match(bar, /class="group-voice-mini-open" \{\.\.\.hold\.press\}/, "the hold lives on the bar itself")
+  assert.match(bar, /\{hold\.picking && <MiniReactBar onClose=\{hold\.close\} \/>\}/)
+  assert.match(bar, /useHoldToReact\(!!line\?\.mic && !line\.connecting && room\?\.phase === "live"/, "listen-only and joining get no emoji bar")
+  assert.match(bar, /if \(gate\.current\(Date\.now\(\)\)\) currentRoom\(\)\?\.react\(e\)/)
   assert.match(bar, /aria-label=\{`Open the voice room, /)
   const tabs = readFileSync(new URL("../src/components/TabBar.jsx", import.meta.url), "utf8")
   assert.match(tabs, /<div class="tabs-fold"[^>]*>\n\s*<VoiceFoldedMic ctx=\{ctx\} \/>/)
