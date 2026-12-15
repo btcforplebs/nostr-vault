@@ -58,7 +58,6 @@ body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px
 /* Reactions (voice room plan §5c), the same in a voice room and on a livestream: bubbles rise up the right edge of the
    room grid or the video and fade after 3 s (reaction-burst.js groupMs); never in the chat column. Reduce motion:
    they fade in place. The quick bar sits under the room grid, or opens from 😊 in a stream's composer. */
-.reaction-stage { position: relative; }
 .reaction-overlay { position: absolute; right: 8px; bottom: 8px; z-index: 5; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 6px; pointer-events: none; }
 .reaction-bubble { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 20px; line-height: 1;
   animation: reaction-rise 3s ease-out forwards; }
@@ -99,3 +98,17 @@ html[data-fold="folded"] body:has(.fold-voice) .group-voice-mini { pointer-event
 .fold-voice.muted .fold-voice-badge { background: #ff3b30; }
 .fold-voice.listen .fold-voice-badge, .fold-voice.joining .fold-voice-badge { background: var(--s2); color: var(--text); }
 .fold-voice-menu [role=menuitem].danger { color: var(--danger); }
+/* A room reaction on its sender's face (Logen go e11876a8): where the mute mark sits, a little larger, popping in and
+   fading over 2 s (reaction-burst.js FACE_REACTION_MS); each new one restarts it. Reduce motion: it fades in place. */
+.voice-face-reaction { position: absolute; right: -8px; bottom: -8px; z-index: 1; min-width: 26px; height: 26px; padding: 0 2px; border-radius: 13px;
+  display: grid; place-items: center; font-size: 17px; line-height: 1; background: var(--s2); border: 2px solid var(--s1); pointer-events: none;
+  animation: voice-face-pop 2s ease-out forwards; }
+.voice-face-reaction.mine { box-shadow: 0 0 0 1px var(--accent-line); }
+.voice-face-reaction img { width: 18px; height: 18px; object-fit: contain; }
+@keyframes voice-face-pop { 0% { opacity: 0; transform: scale(.4); } 12% { opacity: 1; transform: scale(1.18); } 22% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(.9); } }
+@media (prefers-reduced-motion: reduce) { .voice-face-reaction { animation-name: reaction-fade; } }
+.reaction-pick .custom-emoji { width: 22px; height: 22px; object-fit: contain; }
+/* The mini bar's emoji bar, opened by a hold on the bar: a pill just above it. */
+.group-voice-mini-react { position: absolute; left: 8px; bottom: calc(100% + 8px); flex-wrap: nowrap; padding: 4px; border-radius: 999px;
+  background: var(--s1); border: 1px solid var(--accent-line); box-shadow: 0 6px 18px rgb(0 0 0 / .45); }
+.group-voice-mini-open { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }

@@ -104,7 +104,7 @@ test("the room: a tap on a person opens their profile; the face never opens a li
   const v = roomView({ ref, phase: "live", here: [p("a")], speakers: [], canPublish: true, muted: false, reason: "" }, ref)
   assert.equal(v.people[0].href, `#/profile/${p("a")}`, "the same link a note's author uses")
   const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
-  assert.match(src, /<a class="author-link" href=\{p\.href\}><span class="group-voice-tile">\{p\.face \? <Avatar pubkey=\{p\.pubkey\} size=\{40\} liveTap=\{false\} \/> : <GroupDisc name=\{name\} picture=\{groupPicture\} size=\{40\} \/>\}\{p\.micOff && <MicOff mine=\{p\.mine\} \/>\}<\/span><AuthorName pubkey=\{p\.pubkey\} \/><\/a>/)
+  assert.match(src, /<a class="author-link" href=\{p\.href\}><span class="group-voice-tile">\{p\.face \? <Avatar pubkey=\{p\.pubkey\} size=\{40\} liveTap=\{false\} \/> : <GroupDisc name=\{name\} picture=\{groupPicture\} size=\{40\} \/>\}\{reactions\.faces\.has\(p\.pubkey\) \? <FaceReaction key=\{reactions\.faces\.get\(p\.pubkey\)\.key\} r=\{reactions\.faces\.get\(p\.pubkey\)\} load=\{p\.face\} \/> : p\.micOff && <MicOff mine=\{p\.mine\} \/>\}<\/span><AuthorName pubkey=\{p\.pubkey\} \/><\/a>/)
 })
 
 test("the room grid: a person outside your web gets the group's picture, not theirs (voice room plan §6)", () => {
