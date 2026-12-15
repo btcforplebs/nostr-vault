@@ -31,6 +31,8 @@ struct AppearanceSettingsView: View {
 
             AccentSettingsSection()
 
+            SolidButtonsSettingsSection()
+
             PostStyleSettingsSection()
 
             Section {
