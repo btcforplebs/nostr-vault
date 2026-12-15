@@ -3,9 +3,10 @@
 // Android (data/model/ReactionBurst.kt) copy these rules and numbers.
 //
 // The contract, written once for all three apps:
-// - Room (private): a LiveKit data message, reliable, topic "nostr.reaction", payload {"t":"react","e":"<emoji>","n":
-//   "<nonce>"} (+ custom for a NIP-30 emoji), per btcforplebs/nips#1; net/voice-reactions.js has the details and the
-//   topics read. Nothing is stored. The sender is the packet's LiveKit identity (<pubkey>:<rand>, signed by the relay).
+// - Room (private): a LiveKit text stream, topic "nostr.reaction", text {"t":"react","e":"<emoji>"} (+ custom for a
+//   NIP-30 emoji), at most 4096 bytes, per nostr-protocol/nips#2583 (staab's rules), and nothing else (no LiveKit data
+//   messages); net/voice-reactions.js has the details. Nothing is stored. The
+//   sender, for the rate limit and mute, is the pubkey: the first 64 characters of the LiveKit identity.
 //   Rooms show each one on the sender's face (addFaceReaction); streams float bubbles (addReaction).
 // - Stream (public): kind 7, content = the emoji, tags ["a", <30311 address>, <relay>], ["p", <host>], ["k", "30311"].
 //   Read with its own filter {kinds:[7], "#a":[address], since: now-60}, never mixed into the chat's REQ.
@@ -29,12 +30,19 @@ export const QUICK_REACTIONS = Object.freeze(["🔥", "😂", "👏", "❤️", 
 /** The quick bar: your default reaction first (Settings › Reactions), then the rest, 6 in all, no repeats. */
 export const quickBar = (preferred = "❤️") => [preferred, ...QUICK_REACTIONS.filter(e => e !== preferred)].slice(0, 6)
 
-const PICTO = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u
-/** One emoji grapheme, else "". Never anything else: a reaction is drawn as an emoji, never as text or HTML. */
+// NIP-29 AV reactions (nips#2583): only code points with the Unicode Emoji or Emoji_Component property, U+200D (ZWJ)
+// and U+FE0F (VS16). Those alone also pass "1" and "#", so the grapheme must look like an emoji too: a pictograph, a
+// flag letter, or a keycap (U+20E3).
+const EMOJI_ONLY = /^[\p{Emoji}\p{Emoji_Component}\u200D\uFE0F]+$/u
+const LOOKS = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u
+/** One emoji grapheme of at most 32 UTF-16 code units, else "". Never anything else: a reaction is drawn as an emoji,
+ *  never as text or HTML. */
 export function oneEmoji(s) {
   if (typeof s !== "string" || s.length > 32) return ""
   const g = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s.trim())]
-  return g.length === 1 && PICTO.test(g[0].segment) ? g[0].segment : ""
+  if (g.length !== 1) return ""
+  const e = g[0].segment
+  return EMOJI_ONLY.test(e) && LOOKS.test(e) ? e : ""
 }
 
 /** A fresh burst: one per room or stream on screen. */

@@ -91,7 +91,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
   // Opened from Join: join at once, unless this page is already in this room.
   useEffect(() => { if (shouldAutoJoin({ autoJoin, canSign, inRoom: !!view, toBrowser })) join() }, [groupKey(ref)])
 
-  // Reactions (voice room plan §5, Logen go e11876a8): LiveKit data to the people in the room now, nothing stored, shown
+  // Reactions (voice room plan §5, Logen go e11876a8): a LiveKit text stream to the people in the room now, nothing stored, shown
   // on the sender's face where the mute mark sits. Someone you blocked reacts unseen (NIP-29: hide muted or blocked).
   const reactions = useFaceReactions(groupKey(ref))
   const blockedNow = useRef(blocked); blockedNow.current = blocked

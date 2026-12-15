@@ -16,7 +16,7 @@
 // - Audio only: no camera track is ever made. A listen-only pass (pyramid gives one to a non-member of a public group)
 //   joins with the microphone off and no way to turn it on.
 import { groupKey, groupRelay, isValidGroupId, relayReason } from "./group-ref.js"
-import { REACTION_TOPIC, decodeRoomReaction, encodeRoomReaction, newNonce } from "./voice-reactions.js"
+import { REACTION_TOPIC, decodeRoomText, encodeRoomReaction, readReactionStream } from "./voice-reactions.js"
 
 export const VOICE_KINDS = Object.freeze({ participants: 39004, auth: 27235 })
 /** pyramid refuses an auth event more than 60 s from its clock. */
@@ -278,7 +278,7 @@ let current = null
 export const currentRoom = () => current
 const roomListeners = new Set()
 // Emoji reactions from the room (voice room plan §5): { id, from, emoji, custom?, at, mine } to each listener, nothing
-// kept. `id` is sender + nonce (net/voice-reactions.js), so a resent packet counts once.
+// kept. `id` is fresh for each one: LiveKit delivers each stream once.
 const reactionListeners = new Set()
 /** The room screen: each reaction someone in the room sends, and your own as you send it. -> unsubscribe. */
 export function onRoomReaction(cb) { reactionListeners.add(cb); return () => reactionListeners.delete(cb) }
@@ -333,16 +333,15 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
       catch (e) { state.muted = true; state.reason = micReason(e) }
       emit()
     },
-    /** Sends a reaction to the people in the room now (a LiveKit data message on nostr.reaction, nothing stored), and
+    /** Sends a reaction to the people in the room now (a LiveKit text stream on nostr.reaction, nothing stored), and
      *  shows it here at once. `custom`: a NIP-30 emoji { shortcode, url, set? } instead of `emoji`. A listen-only pass
      *  can't send data (pyramid sets canPublishData false), so it sends nothing. -> sent */
     async react(emoji, custom = null) {
-      const n = newNonce()
-      const bytes = encodeRoomReaction(emoji, { custom, n })
-      if (!bytes || !state.canPublish || state.phase !== "live" || !me) return false
-      const sent = decodeRoomReaction(bytes, REACTION_TOPIC)
-      tellReaction({ id: `${me}:${n}`, from: me, emoji: sent.emoji, ...(sent.custom ? { custom: sent.custom } : {}), at: Date.now(), mine: true })
-      try { await room.localParticipant.publishData(bytes, { reliable: true, topic: REACTION_TOPIC }); return true } catch { return false }
+      const text = encodeRoomReaction(emoji, { custom })
+      if (!text || !state.canPublish || state.phase !== "live" || !me) return false
+      const sent = decodeRoomText(text)
+      tellReaction({ id: reactionId(), from: me, emoji: sent.emoji, ...(sent.custom ? { custom: sent.custom } : {}), at: Date.now(), mine: true })
+      try { await room.localParticipant.sendText(text, { topic: REACTION_TOPIC }); return true } catch { return false }
     },
     async leave() {
       if (current === handle) current = null
@@ -355,6 +354,19 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     },
   }
   current = handle
+  // Reactions (NIP-29 AV reactions, nips#2583): text streams on nostr.reaction, which always carry the identity the
+  // server stamped (a data message may arrive before the sender is known, so none are read). Read at most 4096 bytes;
+  // the sender is the identity's pubkey, an unknown one is dropped.
+  try {
+    room.registerTextStreamHandler?.(REACTION_TOPIC, async (reader, info) => {
+      const from = pubkeyFromIdentity(info?.identity)
+      const text = await readReactionStream(reader)
+      if (!from || from === me || text == null) return
+      const got = decodeRoomText(text)
+      if (!got) return
+      tellReaction({ id: reactionId(), from, emoji: got.emoji, ...(got.custom ? { custom: got.custom } : {}), at: Date.now(), mine: false })
+    })
+  } catch {}
   // Audio only: nothing is subscribed by itself; each audio track is asked for, a video one never is.
   const takeAudio = pub => { if (pub?.kind === Track.Kind.Audio && !pub.isSubscribed) { try { pub.setSubscribed(true) } catch {} } }
   room
@@ -373,13 +385,6 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     .on(RoomEvent.ParticipantConnected, () => { people(); emit() })
     .on(RoomEvent.ParticipantDisconnected, () => { people(); emit() })
     .on(RoomEvent.ActiveSpeakersChanged, list => { state.speakers = list.map(p => pubkeyFromIdentity(p.identity)).filter(Boolean); emit() })
-    // The sender is the packet's LiveKit identity (pyramid-signed token), mapped to a pubkey as the faces are.
-    .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {
-      const got = decodeRoomReaction(payload, topic)
-      const from = pubkeyFromIdentity(participant?.identity)
-      if (!got || !from || from === me) return
-      tellReaction({ id: got.n ? `${from}:${got.n}` : reactionId(), from, emoji: got.emoji, ...(got.custom ? { custom: got.custom } : {}), at: Date.now(), mine: false })
-    })
     .on(RoomEvent.Disconnected, () => { if (state.phase !== "left") { state.phase = "left"; if (current === handle) current = null; emit() } })
   emit()
   try {
