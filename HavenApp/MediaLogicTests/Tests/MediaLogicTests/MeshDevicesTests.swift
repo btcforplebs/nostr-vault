@@ -336,4 +336,46 @@ final class MeshDevicesTests: XCTestCase {
         let opts = try XCTUnwrap(MeshDevicesLogic.macEngineOptions(devices: [MeshDevice(npub: moto, name: "", role: .phone)], ownNpub: nil, relays: [], meshDoorPort: 3356))
         XCTAssertEqual(opts["relays"] as? [String], MeshDevicesLogic.defaultFinderRelays)
     }
+
+    // MARK: MeshPublicBootstrap
+
+    /// FIPS Node's vectors (fips-apple NodeConfigTests.testPicksMatchAndroid),
+    /// so NV's mesh peers with the same two nodes FIPS Node would.
+    func testPublicBootstrapPicksMatchFipsNode() {
+        let vectors: [(String, [String])] = [
+            ("npub10ajq0000000000000000000000000000000000000000000000000agnk", ["test-us02", "test-uk01"]),
+            ("npub1emh5ltshpq4fc304pm8gl7pxtfmpqqgz2xcm8kqm4mxwlde7zupqgrma73", ["test-us03", "test-us01"]),
+            ("npub1ecatyvt2k84z3kc5w69ksa0tyxx0m9avlxwy5sxftz3rum7unw9q07hcuf", ["test-us02", "test-us04"]),
+            ("npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq", ["test-us03", "test-uk01"]),
+        ]
+        for (npub, want) in vectors {
+            XCTAssertEqual(MeshPublicBootstrap.pick(ownNpub: npub).map(\.name), want, npub)
+        }
+        XCTAssertEqual(Set(MeshPublicBootstrap.recommended.map(\.npub)).count, 7)
+    }
+
+    func testPublicBootstrapJoinsTheSeedsOnly() throws {
+        let me = "npub1emh5ltshpq4fc304pm8gl7pxtfmpqqgz2xcm8kqm4mxwlde7zupqgrma73"
+        let picks = MeshPublicBootstrap.pick(ownNpub: me).map(\.npub)
+        let client = MeshDevicesLogic.clientEngineOptions(devices: [MeshDevice(npub: moto, name: "", role: .phone)], ownNpub: me, relays: ["wss://a"], seeds: true)
+        let on = MeshPublicBootstrap.applied(to: client, ownNpub: me)
+        XCTAssertEqual(on["peers"] as? [String], picks)
+        XCTAssertEqual(on["relays"] as? [String], ["wss://a"] + MeshPublicBootstrap.advertRelays)
+        XCTAssertEqual(on["own_devices"] as? [String], [moto], "picks are never own devices")
+        // Applying twice adds nothing.
+        let twice = MeshPublicBootstrap.applied(to: on, ownNpub: me)
+        XCTAssertEqual(twice["peers"] as? [String], picks)
+        XCTAssertEqual(twice["relays"] as? [String], on["relays"] as? [String])
+        // Middle server None: no public nodes at all.
+        let off = MeshDevicesLogic.clientEngineOptions(devices: [], ownNpub: me, relays: ["wss://a"], seeds: false)
+        XCTAssertNil(MeshPublicBootstrap.applied(to: off, ownNpub: me)["peers"])
+        XCTAssertNil(MeshPublicBootstrap.applied(to: [:], ownNpub: me)["peers"])
+        // No mesh npub yet: nothing changes.
+        XCTAssertNil(MeshPublicBootstrap.applied(to: client, ownNpub: nil)["peers"])
+        // The Mac's options join the seeds: the picks come with them.
+        let mac = try XCTUnwrap(MeshDevicesLogic.macEngineOptions(devices: [MeshDevice(npub: moto, name: "", role: .phone)], ownNpub: me, relays: [], meshDoorPort: 3356))
+        let macOn = MeshPublicBootstrap.applied(to: mac, ownNpub: me)
+        XCTAssertEqual(macOn["peers"] as? [String], picks)
+        XCTAssertEqual(macOn["relays"] as? [String], MeshDevicesLogic.defaultFinderRelays + MeshPublicBootstrap.advertRelays)
+    }
 }

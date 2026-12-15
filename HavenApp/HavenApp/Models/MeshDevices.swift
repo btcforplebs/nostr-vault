@@ -390,6 +390,88 @@ enum MeshDevicesLogic {
     }
 }
 
+/// The public FIPS nodes FIPS Node links to beside its own peers
+/// (fips-apple app-common/PublicBootstrap.swift): join.fips.network's
+/// recommended nodes, two picked from an FNV-1a hash of this device's mesh
+/// npub, one that offers TCP and one other. Same list, same picks, so an
+/// `npub….fips` site that is on the public FIPS backbone, and not one of
+/// your vault peers, is reachable from NV's own mesh too.
+///
+/// Mesh key only, never the account key. No addresses are shipped: the
+/// engine reads each node's signed advert (kind 37195) at dial time. Those
+/// adverts are on relay.damus.io and offchain.pub, not on the default
+/// finder relays (checked 2026-12-15: damus 5 of 7, finders 0 of 7), so
+/// both go into the engine's relay list beside the owner's finders.
+enum MeshPublicBootstrap {
+    struct Node: Equatable {
+        let name: String
+        let npub: String
+        /// Its advert offered TCP beside UDP when the list was made. Only
+        /// used to choose, as FIPS Node and Android do.
+        let tcp: Bool
+    }
+
+    static let pickCount = 2
+
+    /// Where the recommended nodes' adverts are.
+    static let advertRelays = ["wss://relay.damus.io", "wss://offchain.pub"]
+
+    /// join.fips.network's recommended nodes, as FIPS Node lists them (2026-12-09).
+    static let recommended: [Node] = [
+        .init(name: "test-us01", npub: "npub1qmc3cvfz0yu2hx96nq3gp55zdan2qclealn7xshgr448d3nh6lks7zel98", tcp: false),
+        .init(name: "test-us02", npub: "npub10yffd020a4ag8zcy75f9pruq3rnghvvhd5hphl9s62zgp35s560qrksp9u", tcp: true),
+        .init(name: "test-us03", npub: "npub136yqae6na688fs75g95ppps3lxe07fvxefj77938zf47uhm6074sxw8ctm", tcp: true),
+        .init(name: "test-us04", npub: "npub1gd7ye2qp2lphhzx75fynnjzaxx4dqanddecet0wtt5ss5ek8h9ps62wdkf", tcp: false),
+        .init(name: "test-de01", npub: "npub1260n42s06vzc7796w0fh3ny7zcpw6tlk4gq3940gmfrzl5c9pv2s3657q8", tcp: false),
+        .init(name: "test-es01", npub: "npub17lpmzulpc98d8ff727k6e98atxn3phzupzsqqwe54ytduym747ws4tw5zm", tcp: false),
+        .init(name: "test-uk01", npub: "npub1u0z26dc4qeneu5rvwvmpfhtwh3522ed6rlgxr9jarrfnjrc6ew4qxjysrs", tcp: false),
+    ]
+
+    /// The two nodes for the device whose mesh npub is `ownNpub`: one that
+    /// offers TCP, then one of the others. Bit for bit FIPS Node's `pick`.
+    static func pick(ownNpub: String) -> [Node] {
+        let seed = fnv1a(Array(ownNpub.utf8))
+        let withTCP = recommended.filter(\.tcp)
+        var chosen: [Node] = []
+        if !withTCP.isEmpty {
+            chosen.append(withTCP[Int(seed % UInt64(withTCP.count))])
+        }
+        let rest = recommended.filter { r in !chosen.contains { $0.npub == r.npub } }
+        var i = UInt64(seed >> 32)
+        while chosen.count < pickCount, !rest.isEmpty {
+            let next = rest[Int(i % UInt64(rest.count))]
+            if !chosen.contains(where: { $0.npub == next.npub }) { chosen.append(next) }
+            i &+= 1
+        }
+        return chosen
+    }
+
+    /// FNV-1a 64, as FIPS Node and Android.
+    static func fnv1a(_ bytes: [UInt8]) -> UInt64 {
+        bytes.reduce(0xcbf2_9ce4_8422_2325) { h, b in (h ^ UInt64(b)) &* 0x0100_0000_01b3 }
+    }
+
+    /// `options` with this device's two picks dialed at start (the engine's
+    /// `peers`) and their advert relays added, when the options join the
+    /// public seeds. The middle server set to None (`public_seeds` false or
+    /// missing) means no public servers at all, so nothing changes then,
+    /// and nothing changes without a mesh npub. The picks are public relays
+    /// of the mesh, never own devices: they get no answers beyond what any
+    /// configured peer gets, and never reach the owner's stack.
+    static func applied(to options: [String: Any], ownNpub: String?) -> [String: Any] {
+        guard options["public_seeds"] as? Bool == true, let ownNpub, !ownNpub.isEmpty else { return options }
+        var out = options
+        var peers = options["peers"] as? [String] ?? []
+        for node in pick(ownNpub: ownNpub) where !peers.contains(node.npub) { peers.append(node.npub) }
+        out["peers"] = peers
+        var relays = options["relays"] as? [String] ?? []
+        if relays.isEmpty { relays = MeshDevicesLogic.defaultFinderRelays }
+        for relay in advertRelays where !relays.contains(relay) { relays.append(relay) }
+        out["relays"] = relays
+        return out
+    }
+}
+
 extension HavenConfig {
     /// Where a posted photo goes; an unknown stored value reads as the default.
     var photoDestination: MeshPhotoDestination {
