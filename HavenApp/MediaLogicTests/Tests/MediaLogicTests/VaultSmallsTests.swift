@@ -43,8 +43,9 @@ final class VaultSmallsTests: XCTestCase {
 
     func testThumbnailsOpenWithVoiceOver() throws {
         let src = try source("HavenApp/Views/Vault/VaultActivityThumbnails.swift")
-        XCTAssertTrue(src.contains(".accessibilityAction(named: urls.count == 1 ? \"Open picture\" : \"Open pictures\")"))
-        XCTAssertTrue(src.contains("if let first = urls.first { onTap?(first, urls) }"))
+        // Pictures only: a video or YouTube thumbnail opens the post with the row.
+        XCTAssertTrue(src.contains("Button(pictures.count == 1 ? \"Open picture\" : \"Open pictures\") { onTap?(first, pictures) }"))
+        XCTAssertTrue(src.contains("if let first = pictures.first {"))
     }
 
     func testMacMoreMenusAreLabeled() throws {

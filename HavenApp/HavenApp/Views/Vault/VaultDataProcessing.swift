@@ -279,9 +279,7 @@ extension VaultView {
                 // Muted words, hashtags and threads: the mentions and replies,
                 // and the likes and zaps on a muted thread.
                 let events = currentEvents.filter { $0.pubkey == owner || !mutes.hides(id: $0.id, content: $0.content, tags: $0.tags) }.map {
-                    VaultActivity.Event(id: $0.id, pubkey: $0.pubkey, kind: $0.kind,
-                                        createdAt: $0.created_at, content: $0.content, tags: $0.tags,
-                                        images: $0.mediaURLs.filter(\.isImage))
+                    VaultActivity.Event(note: $0)
                 }
                 let isBlocked: (String) -> Bool = {
                     blacklist.contains($0) || NotificationPolicy.hidesOwnAccountTag(
