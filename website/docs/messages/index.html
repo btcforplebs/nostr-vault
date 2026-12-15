@@ -305,7 +305,25 @@
                         a tap on a reaction shows who reacted (iPhone, iPad and Mac), and a new group message lights the Messages dot
                         and notifies like a DM (iPhone, iPad, Mac and the web). A group with a <strong>Voice room</strong> has <strong>Join</strong> in the
                         header (<a class="inline" href="/docs/voice-rooms/">Voice rooms</a>).</li>
+                    <li><span class="tag tag-test">3.5</span> <strong>Live.</strong> While a group's voice room has people in it, the
+                        Messages tab shows a small <strong>Live</strong> badge and the group's row says <strong>Live &middot; N</strong>
+                        (iPhone, iPad, Mac, Android and the web).</li>
                 </ul>
+
+                <h3 id="invites">Invites on members-only relays <span class="tag tag-test">3.5</span></h3>
+                <p>Some group relays only let in people they know. On iPhone, iPad and Mac, Group info then has an
+                    <strong>Invites</strong> part:</p>
+                <ul>
+                    <li><strong>Invite a friend</strong> (when the relay knows you): one tap makes a link and opens the share sheet.
+                        It works once and expires in 3 days. When the relay has no more for you, it says
+                        <strong>You've used all your invites.</strong></li>
+                    <li>A group member the relay doesn't know yet is tagged <strong>Not fully joined</strong>: they're in the group
+                        but can't post. If the relay knows you, <strong>Join Group</strong> next to them lets them in (it uses one of
+                        your invites), and <strong>Join all</strong> does everyone at once.</li>
+                    <li>Opening an invite link and tapping Join uses its code first, then joins the group. If the code fails, the
+                        reason shows and you can still ask to join.</li>
+                </ul>
+                <p>Android and the web don't have the Invites part yet.</p>
                 <p>Groups you join are saved in your group list (kind 10009), so your other devices and other apps see them.
                     Every app has groups since 3.3.2.</p>
                 </section>

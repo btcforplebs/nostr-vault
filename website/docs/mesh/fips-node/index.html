@@ -195,6 +195,20 @@
                     <li>On the Mac, people who aren't your devices keep using Nostr Vault's own engine, with its usual limits.</li>
                 </ul>
 
+                <h2 id="browser">Mesh sites on any port <span class="tag tag-test">3.5</span></h2>
+                <p>On iPhone, iPad and Mac, a link to a site on someone's node (<code>npub1&hellip;.fips</code>) opens in Nostr Vault's
+                    own browser over the mesh. In 3.5:</p>
+                <ul>
+                    <li><strong>Any port works</strong>, for example <code>npub1&hellip;.fips:4881</code>. Ports other than 80 go
+                        through FIPS Node, so without it running the page says <span class="ui">This port needs FIPS Node</span>.
+                        Port 80 still works without it. Other <code>.fips</code> names and ordinary web addresses are unchanged.</li>
+                    <li><strong>Mesh browser</strong> opens the browser empty, ready for an address: swipe up on your profile picture
+                        in the tab bar on iPhone, or pick it in the account list on iPad.</li>
+                    <li>With <a href="/docs/mesh/advanced/#middle">Public helper servers</a> on, the mesh also links to two nodes of
+                        the public FIPS network (the same two FIPS Node picks), so a <code>.fips</code> site that isn't on one of your
+                        own devices can load.</li>
+                </ul>
+
                 <h2 id="platforms">On each platform</h2>
                 <ul>
                     <li><strong>iPhone and iPad:</strong> everything above.</li>
