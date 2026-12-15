@@ -6,7 +6,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { FACE_REACTION_MS, REACTIONS, addFaceReaction, addReaction, liveBubbles, liveFaces, newBurst, nextFaceFade, nextFade, oneEmoji, quickBar, sendGate } from "../src/net/reaction-burst.js"
-import { MAX_REACTION_BYTES, REACTION_TOPIC, REACTION_TOPICS, cleanCustom, decodeRoomReaction, encodeRoomReaction, newNonce } from "../src/net/voice-reactions.js"
+import * as wire from "../src/net/voice-reactions.js"
+import { MAX_REACTION_BYTES, REACTION_TOPIC, cleanCustom, decodeRoomText, encodeRoomReaction, readReactionStream } from "../src/net/voice-reactions.js"
 import { REACTION_SLACK_S, openReactionFeed, reactionFilter, reactionRow, reactionTemplate } from "../src/readers/live-reactions.js"
 import { currentRoom, joinVoiceRoom, onRoomReaction } from "../src/net/groups-voice.js"
 import { groupRef } from "../src/net/group-ref.js"
@@ -18,7 +19,8 @@ const r = (from, emoji, at = 0, extra = {}) => ({ id: `id${n++}`, from, emoji, a
 test("the contract's numbers, written once for all three apps", () => {
   assert.deepEqual({ ...REACTIONS }, { senderMax: 5, senderWindowMs: 2000, groupMs: 3000, maxBubbles: 4, backlogMs: 10000, sendGapMs: 300, faces: 3, burstMax: 20, memoryMax: 2000 })
   assert.equal(REACTION_TOPIC, "nostr.reaction")
-  assert.deepEqual([...REACTION_TOPICS], ["nostr.reaction", "edufeed.call", "nv.reaction"])
+  assert.equal(MAX_REACTION_BYTES, 4096)
+  assert.deepEqual(Object.keys(wire).sort(), ["MAX_REACTION_BYTES", "REACTION_TOPIC", "cleanCustom", "decodeRoomText", "encodeRoomReaction", "readReactionStream"], "no data-message path left")
   assert.equal(FACE_REACTION_MS, 2000)
 })
 
@@ -27,6 +29,11 @@ test("one emoji only: text, two emoji, markup and long strings are refused", () 
   assert.equal(oneEmoji("👍🏽"), "👍🏽", "a skin tone is one grapheme")
   assert.equal(oneEmoji("🏳️‍🌈"), "🏳️‍🌈")
   for (const bad of ["", "a", "🔥🔥", "<b>🔥</b>", "+", "🔥".repeat(20), null, 7, {}]) assert.equal(oneEmoji(bad), "", String(bad))
+})
+
+test("NIP-29 emoji rule: only Emoji, Emoji_Component, ZWJ and VS16 code points, and it must look like an emoji", () => {
+  for (const ok of ["❤️", "❤", "1️⃣", "#️⃣", "🇺🇸", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "👨‍👩‍👧", "©️"]) assert.equal(oneEmoji(ok), ok, ok)
+  for (const bad of ["1", "#", "*", "🔥a", "a🔥", "🔥\u200B", "🔥\uFE0E\u0301", "🔥\u202E"]) assert.equal(oneEmoji(bad), "", JSON.stringify(bad))
 })
 
 test("dedupe by id: the same kind 7 from every relay, and your own echo, count once", () => {
@@ -87,48 +94,62 @@ const dec = b => JSON.parse(new TextDecoder().decode(b))
 const PARROT = { shortcode: "party_parrot", url: "https://example.org/parrot.gif" }
 const SET = `30030:${"d".repeat(64)}:party`
 
-test("room payload (NIP-29 AV reactions): {t:react, e, n} on nostr.reaction; custom emoji carry their picture", () => {
-  assert.deepEqual(dec(encodeRoomReaction("🔥", { n: "k3f9x2ab" })), { t: "react", e: "🔥", n: "k3f9x2ab" })
-  assert.deepEqual(decodeRoomReaction(encodeRoomReaction("🔥", { n: "k3f9x2ab" }), REACTION_TOPIC), { emoji: "🔥", n: "k3f9x2ab" })
-  const custom = encodeRoomReaction("", { custom: { ...PARROT, set: SET }, n: "n1" })
-  assert.deepEqual(dec(custom), { t: "react", e: ":party_parrot:", n: "n1", custom: { ...PARROT, set: SET } })
-  assert.deepEqual(decodeRoomReaction(custom, REACTION_TOPIC), { emoji: ":party_parrot:", n: "n1", custom: { ...PARROT, set: SET } })
-  assert.match(newNonce(), /^[0-9a-z]{12}$/); assert.notEqual(newNonce(), newNonce())
+test("room text (NIP-29 AV reactions, nips#2583): {t:react, e} with no nonce; custom emoji carry their picture", () => {
+  assert.deepEqual(JSON.parse(encodeRoomReaction("🔥")), { t: "react", e: "🔥" })
+  assert.deepEqual(decodeRoomText(encodeRoomReaction("🔥")), { emoji: "🔥" })
+  const custom = encodeRoomReaction("", { custom: { ...PARROT, set: SET } })
+  assert.deepEqual(JSON.parse(custom), { t: "react", e: ":party_parrot:", custom: { ...PARROT, set: SET } })
+  assert.deepEqual(decodeRoomText(custom), { emoji: ":party_parrot:", custom: { ...PARROT, set: SET } })
   assert.equal(encodeRoomReaction("hello"), null)
-  assert.equal(encodeRoomReaction("🔥", { n: "" }), null); assert.equal(encodeRoomReaction("🔥", { n: "x".repeat(33) }), null)
   assert.equal(encodeRoomReaction("", { custom: { ...PARROT, url: "http://example.org/p.gif" } }), null, "https only")
 })
 
-test("room payload: read on nostr.reaction, edufeed.call and the old nv.reaction; anything else is dropped", () => {
-  const msg = { t: "react", e: "😂", n: "abc" }
-  assert.deepEqual(decodeRoomReaction(enc(msg), "edufeed.call"), { emoji: "😂", n: "abc" }, "edufeed's call topic")
-  assert.equal(decodeRoomReaction(enc({ t: "hand", n: "abc" }), "edufeed.call"), null, "edufeed's other messages")
-  assert.deepEqual(decodeRoomReaction(enc({ e: "🔥" }), "nv.reaction"), { emoji: "🔥", n: "" }, "old NV apps: no nonce")
-  assert.deepEqual(decodeRoomReaction(enc(msg), "nv.reaction"), { emoji: "😂", n: "abc" })
-  assert.equal(decodeRoomReaction(enc({ e: "🔥" }), REACTION_TOPIC), null, "the new topic needs t and n")
-  assert.equal(decodeRoomReaction(enc(msg), "flotilla.chat"), null, "another topic")
-  assert.equal(decodeRoomReaction(enc(msg), undefined), null)
-  assert.equal(decodeRoomReaction(enc({ e: "🔥", pad: "x".repeat(60) }), "nv.reaction"), null, "old topic: over 64 bytes")
-  assert.equal(decodeRoomReaction(enc({ ...msg, pad: "x".repeat(MAX_REACTION_BYTES) }), REACTION_TOPIC), null, "over the cap")
-  assert.deepEqual(decodeRoomReaction(enc({ ...msg, extra: 1 }), REACTION_TOPIC), { emoji: "😂", n: "abc" }, "unknown fields are ignored")
-  for (const bad of [{ ...msg, t: "Reaction" }, { ...msg, n: "" }, { ...msg, n: 7 }, { ...msg, n: "x".repeat(33) }, { ...msg, e: "<img src=x>" }, { ...msg, e: "🔥🔥" }, [msg], "🔥"])
-    assert.equal(decodeRoomReaction(enc(bad), REACTION_TOPIC), null, JSON.stringify(bad))
-  assert.equal(decodeRoomReaction(new Uint8Array([0xff, 0xfe]), REACTION_TOPIC), null, "not UTF-8")
-  // Custom emoji: the NIP's rules, or the whole message is dropped.
-  const c = custom => enc({ t: "react", e: `:${custom.shortcode}:`, n: "n", custom })
-  assert.ok(decodeRoomReaction(c(PARROT), REACTION_TOPIC))
+test("room text: the NIP's rules, or the reaction is dropped", () => {
+  const msg = { t: "react", e: "😂" }
+  const j = x => JSON.stringify(x)
+  assert.deepEqual(decodeRoomText(j({ ...msg, n: "abc", extra: 1 })), { emoji: "😂" }, "unknown fields (an old nonce) are ignored")
+  assert.ok(decodeRoomText(j({ ...msg, pad: "x".repeat(MAX_REACTION_BYTES - 40) })), "under 4096 bytes")
+  assert.equal(decodeRoomText(j({ ...msg, pad: "x".repeat(MAX_REACTION_BYTES) })), null, "over 4096 bytes")
+  for (const bad of [{ ...msg, t: "Reaction" }, { e: "🔥" }, { ...msg, e: "<img src=x>" }, { ...msg, e: "🔥🔥" }, { ...msg, e: "1" }, [msg], "🔥"])
+    assert.equal(decodeRoomText(j(bad)), null, j(bad))
+  assert.equal(decodeRoomText("not json"), null); assert.equal(decodeRoomText(null), null)
+  const c = custom => j({ t: "react", e: `:${custom.shortcode}:`, custom })
+  assert.ok(decodeRoomText(c(PARROT)))
   for (const bad of [{ ...PARROT, shortcode: "bad code" }, { ...PARROT, shortcode: "x".repeat(65) }, { ...PARROT, url: "javascript:alert(1)" },
     { ...PARROT, url: "http://example.org/p.gif" }, { ...PARROT, url: "https://e.org/" + "x".repeat(1024) }, { ...PARROT, set: "30030:nothex:x" }])
-    assert.equal(decodeRoomReaction(c(bad), REACTION_TOPIC), null, JSON.stringify(bad))
-  assert.equal(decodeRoomReaction(enc({ t: "react", e: ":other:", n: "n", custom: PARROT }), REACTION_TOPIC), null, "e must be the shortcode")
+    assert.equal(decodeRoomText(c(bad)), null, j(bad))
+  assert.equal(decodeRoomText(j({ t: "react", e: ":other:", custom: PARROT })), null, "e must be the shortcode")
   assert.equal(cleanCustom(null), null)
 })
 
-test("on the face: the newest reaction per person, up 2 s, the same caps; dedupe on sender + nonce", () => {
+// A faked livekit-client TextStreamReader: async-iterable chunks, `info.size` from the header; `cancelled` when the
+// loop is left early (livekit-client cancels the stream then).
+function fakeReader(chunks, size) {
+  const r = { info: { size }, cancelled: false, read: 0 }
+  r[Symbol.asyncIterator] = () => ({
+    next: async () => (r.read < chunks.length ? { value: chunks[r.read++], done: false } : { value: undefined, done: true }),
+    return: async () => { r.cancelled = true; return { value: undefined, done: true } },
+  })
+  return r
+}
+
+test("stream reading stops past 4096 bytes and skips a header that announces more", async () => {
+  assert.equal(await readReactionStream(fakeReader(['{"t":"react",', '"e":"🔥"}'])), '{"t":"react","e":"🔥"}')
+  const long = fakeReader(["x".repeat(4000), "y".repeat(200), "z".repeat(5000)])
+  assert.equal(await readReactionStream(long), null); assert.equal(long.cancelled, true); assert.equal(long.read, 2, "stops at the chunk that passes 4096")
+  const big = fakeReader(["{}"], 5000)
+  assert.equal(await readReactionStream(big), null); assert.equal(big.cancelled, true)
+  assert.equal(await readReactionStream(fakeReader(["é".repeat(2049)])), null, "bytes, not characters")
+  assert.equal(await readReactionStream(null), null)
+  const broken = { info: {}, [Symbol.asyncIterator]: () => ({ next: async () => { throw new Error("gone") } }) }
+  assert.equal(await readReactionStream(broken), null)
+})
+
+test("on the face: the newest reaction per person, up 2 s, the same caps; a repeat id counts once", () => {
   const b = newBurst()
   assert.equal(addFaceReaction(b, { id: `${A}:n1`, from: A, emoji: "🔥", at: 0 }, 0), true)
-  assert.equal(addFaceReaction(b, { id: `${A}:n1`, from: A, emoji: "🔥", at: 0 }, 50), false, "the same nonce from the same sender counts once")
-  assert.equal(addFaceReaction(b, { id: `${B}:n1`, from: B, emoji: "😂", at: 0 }, 60), true, "the same nonce from someone else is theirs")
+  assert.equal(addFaceReaction(b, { id: `${A}:n1`, from: A, emoji: "🔥", at: 0 }, 50), false, "the same id counts once")
+  assert.equal(addFaceReaction(b, { id: `${B}:n1`, from: B, emoji: "😂", at: 0 }, 60), true, "another id is another reaction")
   assert.equal(liveFaces(b, 100).get(A).emoji, "🔥")
   addFaceReaction(b, { id: `${A}:n2`, from: A, emoji: "👏", at: 500 }, 500)
   const a = liveFaces(b, 600).get(A)
@@ -150,8 +171,11 @@ function fakeLivekit() {
   const made = []
   const RoomEvent = Object.fromEntries(["TrackPublished", "TrackSubscribed", "TrackUnsubscribed", "ParticipantConnected", "ParticipantDisconnected", "ActiveSpeakersChanged", "DataReceived", "Disconnected"].map(k => [k, k]))
   class Room {
-    constructor() { this.handlers = {}; this.remoteParticipants = new Map(); this.sent = []; made.push(this)
-      this.localParticipant = { setMicrophoneEnabled: async () => {}, publishData: async (data, opts) => { this.sent.push({ data, opts }) } } }
+    constructor() { this.handlers = {}; this.streams = {}; this.remoteParticipants = new Map(); this.sent = []; this.texts = []; made.push(this)
+      this.localParticipant = { setMicrophoneEnabled: async () => {},
+        sendText: async (text, opts) => { this.texts.push({ text, opts }); this.sent.push({ via: "stream" }) },
+        publishData: async (data, opts) => { this.sent.push({ via: "data", data, opts }) } } }
+    registerTextStreamHandler(topic, f) { if (this.streams[topic]) throw new Error("already set"); this.streams[topic] = f }
     on(name, f) { this.handlers[name] = f; return this }
     async connect() {}
     async disconnect() {}
@@ -160,34 +184,50 @@ function fakeLivekit() {
 }
 const ref = groupRef("wss://pyramid.example", "talk").ref
 
-test("room: react() sends reliable data on nostr.reaction and shows it here; others' packets map to sender + nonce", async () => {
+test("room: react() sends only a text stream on nostr.reaction, and shows it here", async () => {
   const lk = fakeLivekit()
   const got = []
   const off = onRoomReaction(x => got.push(x))
   const h = await joinVoiceRoom({ livekit: lk.mod, creds: { serverUrl: "wss://lk.example", token: "t", identity: `${A}:r1`, canPublish: true }, ref, account: A })
   const room = lk.made[0]
   assert.equal(await h.react("🔥"), true)
-  assert.equal(room.sent.length, 1)
-  assert.deepEqual(room.sent[0].opts, { reliable: true, topic: "nostr.reaction" })
-  const out = dec(room.sent[0].data)
-  assert.equal(out.t, "react"); assert.equal(out.e, "🔥"); assert.match(out.n, /^[0-9a-z]{12}$/)
-  assert.equal(got[0].from, A); assert.equal(got[0].mine, true); assert.equal(got[0].id, `${A}:${out.n}`)
+  assert.deepEqual(room.sent.map(x => x.via), ["stream"], "no data message")
+  assert.deepEqual(room.texts[0].opts, { topic: "nostr.reaction" })
+  assert.deepEqual(JSON.parse(room.texts[0].text), { t: "react", e: "🔥" }, "no n")
+  assert.equal(got[0].from, A); assert.equal(got[0].mine, true)
   assert.equal(await h.react(":party_parrot:", PARROT), true)
-  assert.deepEqual(dec(room.sent[1].data).custom, PARROT); assert.deepEqual(got[1].custom, PARROT)
-  assert.equal(await h.react("not an emoji"), false); assert.equal(room.sent.length, 2)
-  const pkt = enc({ t: "react", e: "😂", n: "q1" })
-  room.handlers.DataReceived(pkt, { identity: `${B}:r2` }, 0, "nostr.reaction")
-  room.handlers.DataReceived(enc({ e: "👏" }), { identity: `${C}:r3` }, 0, "nv.reaction")
-  room.handlers.DataReceived(enc({ t: "react", e: "🎉", n: "z" }), { identity: `${C}:r3` }, 0, "edufeed.call")
-  room.handlers.DataReceived(pkt, { identity: `${B}:r2` }, 0, "other.topic")
-  room.handlers.DataReceived(pkt, undefined, 0, "nostr.reaction") // from the server: nobody to name
-  room.handlers.DataReceived(pkt, { identity: "not-a-key" }, 0, "nostr.reaction")
-  room.handlers.DataReceived(pkt, { identity: `${A}:r9` }, 0, "nostr.reaction") // our own, from another tab: shown when sent
-  const theirs = got.slice(2)
-  assert.deepEqual(theirs.map(x => [x.from, x.emoji, x.mine]), [[B, "😂", false], [C, "👏", false], [C, "🎉", false]])
-  assert.equal(theirs[0].id, `${B}:q1`, "dedupe key: sender + nonce")
+  assert.deepEqual(JSON.parse(room.texts[1].text).custom, PARROT); assert.deepEqual(got[1].custom, PARROT)
+  assert.equal(await h.react("not an emoji"), false); assert.deepEqual(room.sent.map(x => x.via), ["stream", "stream"])
+  await h.leave(); off()
+})
+
+test("room: reads text streams by the stamped identity's pubkey; no data messages are read", async () => {
+  const lk = fakeLivekit()
+  const got = []
+  const off = onRoomReaction(x => got.push(x))
+  const h = await joinVoiceRoom({ livekit: lk.mod, creds: { serverUrl: "wss://lk.example", token: "t", identity: `${A}:r1`, canPublish: true }, ref, account: A })
+  const room = lk.made[0]
+  const stream = (text, identity, size) => room.streams["nostr.reaction"](fakeReader([text], size), { identity })
+  const j = x => JSON.stringify(x)
+  await stream(j({ t: "react", e: "😂" }), `${B}:phone`)
+  assert.equal(room.handlers.DataReceived, undefined, "no data-message handler")
+  await stream(j({ t: "react", e: "👏", n: "old" }), `${C}:r3`) // an old nonce is just an unknown field
+  await stream(j({ t: "react", e: "🔥" }), undefined)
+  await stream(j({ t: "react", e: "🔥" }), "not-a-key")
+  await stream(j({ t: "react", e: "🔥" }), `${A}:tab2`) // our own, from another tab: shown when sent
+  await stream(j({ t: "react", e: "🔥" }), `${B}:phone`, 9000) // header says too big
+  await stream(j({ t: "react", e: "1" }), `${B}:phone`)
+  await stream(j({ t: "react", e: ":party_parrot:", custom: PARROT }), `${B}:laptop`)
+  assert.deepEqual(got.map(x => [x.from, x.emoji, x.mine]), [[B, "😂", false], [C, "👏", false], [B, ":party_parrot:", false]])
+  assert.equal(new Set(got.map(x => x.id)).size, got.length, "each its own id")
   off(); await h.leave()
   assert.equal(currentRoom(), null)
+})
+
+test("room: a rate limit is per pubkey, so a second device of the same person shares it", () => {
+  const b = newBurst()
+  const took = [0, 1, 2, 3, 4, 5].map(i => addFaceReaction(b, { id: `d${i}`, from: B, emoji: "🔥", at: i * 10 }, i * 10))
+  assert.deepEqual(took, [true, true, true, true, true, false])
 })
 
 test("room: a listen-only pass sends nothing", async () => {
