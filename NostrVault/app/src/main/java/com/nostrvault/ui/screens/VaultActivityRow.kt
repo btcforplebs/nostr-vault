@@ -40,6 +40,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.VaultActivity
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.components.LinkPreviewCard
 import com.nostrvault.ui.components.appendTextWithEmoji
 import com.nostrvault.ui.components.customEmojiInlineContent
 import com.nostrvault.ui.components.reactionEmojiSummary
@@ -193,9 +194,14 @@ internal fun VaultActivityRow(
                     Text(preview, color = PrimaryText, fontSize = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (line.images.isNotEmpty()) {
+            if (line.media.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                VaultActivityThumbnails(line.images)
+                VaultActivityThumbnails(line.media, onOpenPost = onClick)
+            }
+            line.link?.let { link ->
+                // The note's first other link as the feed's card (OpenGraph, or the domain when previews are off).
+                Spacer(Modifier.height(8.dp))
+                LinkPreviewCard(url = link)
             }
         }
     }
