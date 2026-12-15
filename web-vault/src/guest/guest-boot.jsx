@@ -7,6 +7,7 @@ import { startNavDepth } from "../components/nav-depth.js"
 import { startAppearance } from "../net/appearance.js"
 import { startAccent } from "../net/accent.js"
 import { startPostStyle } from "../net/post-style.js"
+import { startSolidButtons } from "../net/solid-buttons.js"
 
 /** The guest's home address: Welcome. Anything else (a shared post, a person, an app address) is GuestApp's. */
 export const isHome = hash => !hash || hash === "#" || hash === "#/"
@@ -18,6 +19,7 @@ export function startGuest(el, app, { guest = () => import("./GuestApp.jsx"), id
   startAppearance()
   startAccent()
   startPostStyle()
+  startSolidButtons()
   const onSignedIn = signedIn => app().then(m => { render(null, el); m.start(signedIn) })
   const full = (startWith = null) => guest().then(({ GuestApp }) => {
     removeEventListener("hashchange", away)

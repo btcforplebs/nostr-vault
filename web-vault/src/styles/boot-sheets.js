@@ -30,4 +30,5 @@ import "./everyone-banner.css"
 import "./outside-fold.css"
 import "./messages-menu.css"
 import "./setup-bring-over.css" // VaultReady (main.jsx) draws .vr-note; Bring over itself is a lazy screen now
+import "./solid-buttons.css" // Solid Buttons turns the glass opaque (net/solid-buttons.js); its :root[data-buttons] rules outrank the sheets they cover
 import "./post-style.css" // last: Uncarded flattens the cards every sheet above draws

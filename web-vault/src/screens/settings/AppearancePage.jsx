@@ -1,4 +1,5 @@
-// Settings › Appearance (iPhone AppearanceSettingsView): Mode (dark, light or auto), Accent colour, Feed Text, Tab Bar,
+// Settings › Appearance (iPhone AppearanceSettingsView): Mode (dark, light or auto), Accent colour, Feed Text, Buttons
+// (Solid Buttons), Tab Bar,
 // Translation, Posts (Carded or Uncarded, and the logo) and Reactions, with the phone's headers and footers.
 // Then Profiles: Follower Counts from Vertex (Logen 2026-12-02, moved here from Privacy with the same words; net/vertex.js,
 // this device only, off by default), which asks Vertex only with a key kept in this browser.
@@ -8,6 +9,7 @@ import { LineLimitSteppers } from "../../components/LineLimitSteppers.jsx"
 import { NostrVaultLogoSwitch } from "../../components/NostrVaultLogoSwitch.jsx"
 import { DefaultReactionRow } from "../../components/DefaultReactionRow.jsx"
 import { CollapseMenuSwitch } from "../../components/CollapseMenuSwitch.jsx"
+import { SolidButtonsSwitch } from "../../components/SolidButtonsSwitch.jsx"
 import { AppearanceModePicker } from "../../components/AppearanceModePicker.jsx"
 import { AccentColorPicker } from "../../components/AccentColorPicker.jsx"
 import { TranslationSettings } from "../../components/TranslationSettings.jsx"
@@ -36,6 +38,7 @@ export function AppearancePage({ ctx }) {
       <Section label="Appearance"><AppearanceModePicker /></Section>
       <Section label="Accent"><AccentColorPicker /></Section>
       <Section label="Feed Text"><LineLimitSteppers /></Section>
+      <Section label="Buttons" note="Bars, menus and floating buttons get a solid fill instead of see-through glass, easier to read over photos."><SolidButtonsSwitch /></Section>
       <Section label="Tab Bar" note="On a phone-size window."><CollapseMenuSwitch /></Section>
       <Section label="Translation"><TranslationSettings /></Section>
       <Section label="Posts"><PostStylePicker /><NostrVaultLogoSwitch /></Section>
