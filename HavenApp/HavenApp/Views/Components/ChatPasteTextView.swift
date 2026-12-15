@@ -2,6 +2,26 @@ import Foundation
 
 /// Size and scroll rules for the DM and group message box. Plain numbers, so
 /// MediaLogicTests can check them on the Mac (the view itself is iOS only).
+/// The chat box's last measured height and what it was measured for.
+struct ChatBoxMeasure {
+    var text: String
+    let width: CGFloat
+    let lineHeight: CGFloat
+    let maxLines: Int
+    let height: CGFloat
+    /// The text already filled `maxLines`, so adding to its end can't change the box.
+    let atCap: Bool
+
+    /// The height without measuring again, or nil when it must be measured:
+    /// the same text, or (box already full) text that only grew at its end.
+    func height(text new: String, width: CGFloat, lineHeight: CGFloat, maxLines: Int) -> CGFloat? {
+        guard width == self.width, lineHeight == self.lineHeight, maxLines == self.maxLines else { return nil }
+        if new == text { return height }
+        if atCap, new.utf16.count >= text.utf16.count, new.hasPrefix(text) { return height }
+        return nil
+    }
+}
+
 enum ChatBoxSizing {
     /// One line at least, `maxLines` at most.
     static func height(fitted: CGFloat, lineHeight: CGFloat, maxLines: Int) -> CGFloat {
@@ -55,7 +75,25 @@ struct ChatPasteTextView: UIViewRepresentable {
         /// True while the view applies the binding, so its own callbacks are
         /// not echoed back as edits.
         var applying = false
+        /// The last measured box, so SwiftUI's repeated size asks within one
+        /// keystroke don't each lay out the whole text again (TestFlight 125:
+        /// DM typing lagged; sizeThatFits was a third of the main thread).
+        /// One per proposed width: SwiftUI asks at more than one width per pass.
+        var measured: [CGFloat: ChatBoxMeasure] = [:]
+        var lastHeight: CGFloat?
+        /// One caret check per run-loop turn: a keystroke fires both
+        /// textViewDidChange and textViewDidChangeSelection.
+        private var caretQueued = false
         init(_ parent: ChatPasteTextView) { self.parent = parent }
+
+        func queueCaretCheck(_ textView: UITextView) {
+            guard !caretQueued else { return }
+            caretQueued = true
+            DispatchQueue.main.async { [weak self, weak textView] in
+                self?.caretQueued = false
+                (textView as? PasteMediaTextView)?.keepCaretVisible()
+            }
+        }
 
         func textViewDidChange(_ textView: UITextView) {
             guard !applying else { return }
@@ -65,12 +103,12 @@ struct ChatPasteTextView: UIViewRepresentable {
             // Ask SwiftUI for a new height now; the caret is put back in view
             // once the new height is laid out (PasteMediaTextView.layoutSubviews).
             textView.invalidateIntrinsicContentSize()
-            (textView as? PasteMediaTextView)?.keepCaretVisible()
+            queueCaretCheck(textView)
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard !applying else { return }
-            (textView as? PasteMediaTextView)?.keepCaretVisible()
+            queueCaretCheck(textView)
         }
     }
 
@@ -126,8 +164,26 @@ struct ChatPasteTextView: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: PasteMediaTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 280
         let line = (uiView.font ?? font).lineHeight
+        let coordinator = context.coordinator
+        // An unbounded width is SwiftUI probing how wide the box could be: the
+        // whole text on one line would be measured on every keystroke for an
+        // answer that is never drawn. Give the last real height instead.
+        guard width.isFinite else {
+            return CGSize(width: width, height: coordinator.lastHeight ?? line)
+        }
+        let text = uiView.text ?? ""
+        if let known = coordinator.measured[width]?.height(text: text, width: width, lineHeight: line,
+                                                           maxLines: maxLines) {
+            coordinator.measured[width]?.text = text
+            coordinator.lastHeight = known
+            return CGSize(width: width, height: known)
+        }
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let height = ChatBoxSizing.height(fitted: fitted, lineHeight: line, maxLines: maxLines)
+        if coordinator.measured.count > 4 { coordinator.measured.removeAll() }
+        coordinator.measured[width] = ChatBoxMeasure(text: text, width: width, lineHeight: line, maxLines: maxLines,
+                                              height: height, atCap: fitted >= line * CGFloat(max(maxLines, 1)))
+        coordinator.lastHeight = height
         return CGSize(width: width, height: height)
     }
 }
