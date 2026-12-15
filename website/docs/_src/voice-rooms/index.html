@@ -10,9 +10,9 @@
   "description": "How Nostr Vault voice rooms work: which groups have one, who can talk and who can only listen, who runs the server, what it can hear, and which other Nostr apps join the same room.",
   "checked": "Nostr Vault master, December 2026 (web checked live with Flotilla; Apple and Android checked on a simulator and an emulator)",
   "labels": {
-    "ios": ["Voice room", "Join", "Open"],
-    "android": ["Voice room", "Join", "Open"],
-    "web": ["Voice room", "Join", "Open"]
+    "ios": ["Voice room", "Join", "Open", "LIVE", "Live · "],
+    "android": ["Voice room", "Join", "Open", "Live", "Live · "],
+    "web": ["Voice room", "Join", "Open", "Live", "Live · "]
   }
 }
 -->
@@ -24,6 +24,13 @@
 <p>Only some groups have one. The group's relay turns it on, and the group chat then shows a
     <strong>Voice room</strong> bar at the top with <strong>Join</strong>. If you don't see the bar, that group has no
     room, or its relay doesn't run voice rooms.</p>
+<p><span class="tag tag-test">3.5</span> <strong>See who's live.</strong> While someone is in the room of a group
+    you've joined, the Messages tab wears a small <strong>Live</strong> badge where the unread dot goes, and that
+    group's row says <strong>Live &middot; 3</strong> (how many are in it). Both go away when the room empties. Every
+    app has it; it only works when the group's relay publishes who is in the room.</p>
+<p><span class="tag tag-test">3.5</span> <strong>React with your face.</strong> In a room, an emoji you send pops up on
+    your face for everyone, instead of floating bubbles. Hold the small in-room bar to react without opening the
+    room.</p>
 <p>Steps for each app: <a class="inline" href="/docs/voice-rooms/apple/">iPhone, iPad and Mac</a>,
     <a class="inline" href="/docs/voice-rooms/android/">Android</a>,
     <a class="inline" href="/docs/voice-rooms/web/">web</a>.</p>
@@ -81,7 +88,8 @@
         claiming nobody is there. Join to see who is in the room.</li>
     <li>No video or screen sharing. Other apps can send video into the same room; Nostr Vault only plays the
         audio.</li>
-    <li>Turning a group's room on or off is only on iPhone, iPad and Mac, and only for the group's admins.</li>
+    <li>Turning a group's room on or off is only on iPhone, iPad and Mac, and only for the group's admins. Since 3.5
+        every admin sees the switch, with the reason when the relay can't host rooms.</li>
     <li>The Linux window can't carry a call yet: its web view (WebKitGTK) has no WebRTC. There, <strong>Join</strong>
         opens the group in your web browser, where you join the room as on the web.</li>
     <li>Audio is not end-to-end encrypted (see <a class="inline" href="#server">above</a>).</li>

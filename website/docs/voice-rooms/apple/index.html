@@ -170,18 +170,33 @@
                     <li><strong>Done</strong> closes the room screen and keeps you in the room.</li>
                     <li>While you're in a room, a small bar stays on screen: above the tab bar on iPhone and iPad, at the bottom of
                         the window on Mac. It has Mute and Leave, and tapping it opens the room.</li>
+                    <li><span class="tag tag-test">3.5</span> On iPhone and iPad, when the tab bar folds as you scroll, the bar shrinks to a small circle
+                        with the face of whoever is talking. Tap it to mute or unmute. Hold it for the emoji bar, with a
+                        button at its end that opens the room; it has no Leave (leave from the room or the full bar). If you can only
+                        listen, a tap opens the room.</li>
                     <li>In the group chat, the bar then says <strong>Open</strong> instead of Join.</li>
                     <li>Music, podcasts and videos in the app pause while you're in a room. Switching accounts leaves the room.</li>
                 </ul>
                 <p>If you're not a member of an open group, you can only listen: the room says <strong>You're listening. Only
                     members can talk.</strong> and there is no Unmute. Join the group to talk.</p>
+
+                <h3 id="reactions">React in the room <span class="tag tag-test">3.5</span></h3>
+                <p>Tap an emoji on the room's bar: your quick emoji (your own custom emoji too), or <strong>More emoji</strong> for
+                    the full picker. A reaction pops up on the sender's face, where the mute mark sits, and fades after a moment.
+                    Everyone in the room sees it, on every Nostr Vault app and on other apps that follow the same NIP-29 reaction
+                    rule. Reactions from people you blocked or muted aren't shown, and a custom emoji from someone outside your web
+                    shows as ✨ instead of loading their picture.</p>
                 </section>
 
                 <section id="admin">
                 <p class="eyebrow">For group admins</p>
                 <h2 id="turn-a-group-s-room-on-or-off">Turn a group's room on or off</h2>
-                <p>In the group's info, admins have a <strong>Voice room</strong> switch. It only shows to admins, and only when the group's relay runs
-                    voice rooms. Turning it on or off resends all of the group's settings, with only the room changed.</p>
+                <p>In the group's info, admins have a <strong>Voice room</strong> switch. Turning it on or off resends all of the
+                    group's settings, with only the room changed.</p>
+                <p><span class="tag tag-test">3.5</span> Every admin sees the switch. While the app checks whether the group's relay
+                    runs voice rooms, it shows a spinner. If the relay doesn't, or doesn't answer, the switch is off and greyed out,
+                    a line says why, and <strong>Check again</strong> asks again (for example after the relay owner sets rooms up).
+                    Before 3.5 the switch could stay hidden until the app restarted.</p>
                 </section>
 
                 <section id="not-checked">
