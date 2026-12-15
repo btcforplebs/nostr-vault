@@ -3,12 +3,12 @@
 // a LiveKit pass with a NIP-98 sign-in by the ACCOUNT's signer (never the mesh key), then loads livekit-client: the boot
 // bundle and the napplets never carry it. A listen-only pass (a non-member of a public group) joins muted, says so,
 // and has no Unmute.
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { useVoiceRoom } from "../components/GroupVoiceBar.jsx"
 import { currentRoom, joinVoiceRoom, onRoomReaction, requestToken, tokenErrorText } from "../net/groups-voice.js"
-import { ReactionBar, ReactionOverlay, useReactionBurst } from "../components/ReactionOverlay.jsx"
+import { FaceReaction, RoomReactionBar, useFaceReactions } from "../components/VoiceRoomReactions.jsx"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { groupRefOptions } from "../net/groups.js"
 import { checkSigned } from "../net/sync.js"
@@ -91,10 +91,15 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
   // Opened from Join: join at once, unless this page is already in this room.
   useEffect(() => { if (shouldAutoJoin({ autoJoin, canSign, inRoom: !!view, toBrowser })) join() }, [groupKey(ref)])
 
-  // Reactions (voice room plan §5): LiveKit data to the people in the room now, nothing stored.
-  const reactions = useReactionBurst(groupKey(ref))
-  useEffect(() => onRoomReaction(r => { const at = currentRoom()?.state.ref; if (at && groupKey(at) === groupKey(ref)) reactions.add(r) }), [groupKey(ref)])
-  const react = e => { if (reactions.allow()) currentRoom()?.react(e) }
+  // Reactions (voice room plan §5, Logen go e11876a8): LiveKit data to the people in the room now, nothing stored, shown
+  // on the sender's face where the mute mark sits. Someone you blocked reacts unseen (NIP-29: hide muted or blocked).
+  const reactions = useFaceReactions(groupKey(ref))
+  const blockedNow = useRef(blocked); blockedNow.current = blocked
+  useEffect(() => onRoomReaction(r => {
+    const at = currentRoom()?.state.ref
+    if (at && groupKey(at) === groupKey(ref) && !blockedNow.current?.has?.(r.from)) reactions.add(r)
+  }), [groupKey(ref)])
+  const react = (e, custom) => { if (reactions.allow()) currentRoom()?.react(e, custom) }
   const faces = new Set((view?.people ?? []).filter(p => p.face).map(p => p.pubkey))
   // Who is talking, faces and a line under the header (Logen 1ec19747), the same as the mini bar.
   const talkers = useTalkers(room, me, !!view && !view.connecting && !view.failed)
@@ -122,18 +127,15 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
           <TalkingFaces talkers={talkers} shows={pk => faces.has(pk)} size={24} fallback={<GroupDisc name={name} picture={groupPicture} size={24} />} />
           {talking ?? (view.muted && !view.listenOnly ? "You joined muted. Unmute to talk." : "Nobody is talking")}
         </p>
-        <div class="reaction-stage">
         <ul class="group-voice-people">
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
-              <a class="author-link" href={p.href}><span class="group-voice-tile">{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}{p.micOff && <MicOff mine={p.mine} />}</span><AuthorName pubkey={p.pubkey} /></a>
+              <a class="author-link" href={p.href}><span class="group-voice-tile">{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}{reactions.faces.has(p.pubkey) ? <FaceReaction key={reactions.faces.get(p.pubkey).key} r={reactions.faces.get(p.pubkey)} load={p.face} /> : p.micOff && <MicOff mine={p.mine} />}</span><AuthorName pubkey={p.pubkey} /></a>
               {p.speaking && <span class="small group-voice-speaking">talking</span>}
             </li>
           ))}
         </ul>
-        <ReactionOverlay bubbles={reactions.bubbles} faceOk={pk => faces.has(pk)} />
-        </div>
-        {!view.listenOnly && <ReactionBar onPick={react} label="React in the voice room" />}
+        {!view.listenOnly && <RoomReactionBar ctx={ctx} onPick={react} />}
         <div class="group-voice-controls">
           {!view.listenOnly && <button type="button" class={view.muted ? "primary" : ""} aria-pressed={view.muted} onClick={toggleMute}>{view.muted ? "Unmute" : "Mute"}</button>}
           <button type="button" class="danger" onClick={leave}>Leave</button>
