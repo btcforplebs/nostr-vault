@@ -30,13 +30,13 @@ export function useFaceReactions(key) {
 }
 
 /** The emoji on a face. Key it by the reaction (r.key) where it is drawn, so each new one pops in again. A custom emoji is its picture when
- *  `load` (the sender's own picture may load: voiceFaceShown), else ✨ with its :code: as the label, so a stranger's
- *  picture host learns nothing. */
+ *  `load` (the sender's own picture may load: voiceFaceShown), else ✨, so a stranger's picture host learns nothing.
+ *  The wire carries only the picture's URL, so a custom one is labelled "custom emoji", never by its URL. */
 export function FaceReaction({ r, load }) {
   return (
-    <span class={`voice-face-reaction${r.mine ? " mine" : ""}`} role="img" aria-label={`reacted ${r.emoji}`} title={r.emoji}>
+    <span class={`voice-face-reaction${r.mine ? " mine" : ""}`} role="img" aria-label={`reacted ${r.custom ? "custom emoji" : r.emoji}`} title={r.custom ? "custom emoji" : r.emoji}>
       {r.custom
-        ? (load ? <img src={r.custom.url} alt={r.emoji} referrerpolicy="no-referrer" draggable={false} /> : "✨")
+        ? (load ? <img src={r.custom.url} alt="custom emoji" referrerpolicy="no-referrer" draggable={false} /> : "✨")
         : r.emoji}
     </span>
   )
