@@ -335,7 +335,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     },
     /** Sends a reaction to the people in the room now (one reliable LiveKit data message on nostr.reaction, nothing
      *  stored), and
-     *  shows it here at once. `custom`: a NIP-30 emoji { shortcode, url, set? } instead of `emoji`. A listen-only pass
+     *  shows it here at once. `custom`: a NIP-30 emoji { shortcode, url }, sent as its picture's URL alone. A listen-only pass
      *  can't send data (pyramid sets canPublishData false), so it sends nothing. -> sent */
     async react(emoji, custom = null) {
       const bytes = encodeRoomReaction(emoji, { custom })

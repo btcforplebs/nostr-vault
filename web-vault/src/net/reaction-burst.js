@@ -3,9 +3,9 @@
 // Android (data/model/ReactionBurst.kt) copy these rules and numbers.
 //
 // The contract, written once for all three apps:
-// - Room (private): one reliable LiveKit data message, topic "nostr.reaction", {"t":"react","e":"<emoji>"} (+ custom
-//   for a NIP-30 emoji), at most 4096 bytes, per nostr-protocol/nips#2583 (staab's rules); net/voice-reactions.js has
-//   the details. Nothing is stored. The
+// - Room (private): one reliable LiveKit data message, topic "nostr.reaction", whose payload is plain UTF-8: the emoji,
+//   or one https URL of a custom emoji's picture. No JSON. At most 4096 bytes, per nostr-protocol/nips#2583;
+//   net/voice-reactions.js has the details. Nothing is stored. The
 //   sender, for the rate limit and mute, is the pubkey: the first 64 characters of the LiveKit identity.
 //   Rooms show each one on the sender's face (addFaceReaction); streams float bubbles (addReaction).
 // - Stream (public): kind 7, content = the emoji, tags ["a", <30311 address>, <relay>], ["p", <host>], ["k", "30311"].
@@ -66,9 +66,9 @@ export function nextFade(b, now) {
   return up.length ? Math.max(0, Math.min(...up.map(x => x.lastAt + REACTIONS.groupMs - now))) : null
 }
 
-/** The emoji a reaction shows as: one emoji, or ":code:" for a custom emoji that carries its picture (checked on the
- *  wire, net/voice-reactions.js cleanCustom). "" when neither. */
-const shownEmoji = r => (r.custom ? (r.custom.shortcode && r.emoji === `:${r.custom.shortcode}:` && r.custom.url ? r.emoji : "") : oneEmoji(r.emoji))
+/** The emoji a reaction shows as: one emoji, or for a custom emoji its picture's https URL (checked on the wire,
+ *  net/voice-reactions.js cleanEmojiUrl; emoji and custom.url are the same). "" when neither. */
+const shownEmoji = r => (r.custom ? (typeof r.custom.url === "string" && r.custom.url.startsWith("https://") && r.emoji === r.custom.url ? r.emoji : "") : oneEmoji(r.emoji))
 
 /** The gates every reaction passes (mutates `b`): a repeat id, a bad emoji, a sender over 5 in 2 s, more than 20 in
  *  1 s from everyone (not yours), anything older than 10 s. -> the emoji to show, or "" when dropped. */
