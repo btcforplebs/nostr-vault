@@ -10,9 +10,14 @@ import SwiftUI
 // Same pattern as `applyGlassRect` in PlatformCompat.swift, but shape-generic
 // and without the OLED knob, which the Mac does not offer.
 extension View {
-    /// Glass on macOS 26+, `fallback` material before it.
+    /// Glass on macOS 26+, `fallback` material before it; the solid look
+    /// while Solid Buttons is on (`SolidChrome`).
+    func macGlass<S: InsettableShape>(in shape: S, tint: Color? = nil, fallback: Material = .ultraThinMaterial) -> some View {
+        solidChrome(shape) { self.macGlassLook(in: shape, tint: tint, fallback: fallback) }
+    }
+
     @ViewBuilder
-    func macGlass<S: Shape>(in shape: S, tint: Color? = nil, fallback: Material = .ultraThinMaterial) -> some View {
+    private func macGlassLook<S: Shape>(in shape: S, tint: Color?, fallback: Material) -> some View {
         if #available(macOS 26.0, *) {
             self.glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
         } else {
@@ -36,12 +41,15 @@ extension View {
     }
 }
 
-/// A glass push button on macOS 26, a bordered one before it.
+/// A glass push button on macOS 26, a bordered one before it, and while
+/// Solid Buttons is on (`SolidChrome`).
 struct MacGlassButtonStyle: ViewModifier {
     var prominent = false
 
+    @ObservedObject private var solid = SolidChrome.shared
+
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), !solid.isOn {
             if prominent {
                 content.buttonStyle(.glassProminent).tint(.havenPurple)
             } else {
