@@ -18,9 +18,11 @@ struct VaultActivity: Identifiable, Equatable {
         let createdAt: Int64
         let content: String
         let tags: [[String]]
-        /// The pictures in `content`, as the view already finds them for
-        /// feed rows. They show as thumbnails and leave the preview text.
+        /// The media in the note (`VaultActivity.media`): pictures, videos
+        /// and YouTube links. They show as thumbnails and leave the preview text.
         var images: [URL] = []
+        /// The first other link: it gets a card and leaves the preview text.
+        var link: URL? = nil
     }
 
     let id: String
@@ -41,9 +43,12 @@ struct VaultActivity: Identifiable, Equatable {
     var customEmojis: [String: CustomEmoji] = [:]
     /// Zaps only: the total.
     var sats: Int64 = 0
-    /// The pictures in the previewed note, in content order: theirs for a
+    /// The media in the previewed note, in content order: theirs for a
     /// reply, mention or quote; yours when they only reacted to your post.
+    /// Pictures, videos and YouTube links (`VaultActivity.media`).
     var images: [URL] = []
+    /// The previewed note's first other link, drawn as a card.
+    var link: URL? = nil
     /// The note `images` come from: its author and tags, so a photo whose
     /// URL fails can be read from that author's vault on the mesh.
     var imagesAuthor: String? = nil
@@ -124,6 +129,7 @@ struct VaultActivity: Identifiable, Equatable {
         let myText = Dictionary(mine.map { ($0.id, preview(of: $0)) }, uniquingKeysWith: { a, _ in a })
         let myImages = Dictionary(mine.map { ($0.id, $0.images) }, uniquingKeysWith: { a, _ in a })
         let myTags = Dictionary(mine.map { ($0.id, $0.tags) }, uniquingKeysWith: { a, _ in a })
+        let myLink = Dictionary(mine.map { ($0.id, $0.link) }, uniquingKeysWith: { a, _ in a })
         // Who wrote each event in memory, to tell a note of someone else's
         // from one of yours that simply hasn't arrived yet.
         let authorOf = Dictionary(events.map { ($0.id, $0.pubkey) }, uniquingKeysWith: { a, _ in a })
@@ -202,6 +208,7 @@ struct VaultActivity: Identifiable, Equatable {
                         preview: comment.isEmpty ? (target.flatMap { myText[$0] } ?? "") : comment,
                         sats: sats,
                         images: comment.isEmpty ? (target.flatMap { myImages[$0] } ?? []) : [],
+                        link: comment.isEmpty ? target.flatMap { myLink[$0] ?? nil } : nil,
                         imagesAuthor: owner, imagesTags: target.flatMap { myTags[$0] } ?? []))
                 }
                 continue
@@ -234,7 +241,7 @@ struct VaultActivity: Identifiable, Equatable {
             }
             singles.append(VaultActivity(
                 id: event.id, kind: kind, actors: [event.pubkey], createdAt: event.createdAt,
-                openId: event.id, preview: preview(of: event), images: event.images,
+                openId: event.id, preview: preview(of: event), images: event.images, link: event.link,
                 imagesAuthor: event.pubkey, imagesTags: event.tags))
         }
 
@@ -243,6 +250,7 @@ struct VaultActivity: Identifiable, Equatable {
                 id: key, kind: f.kind, actors: unique(f.actors), createdAt: f.at,
                 openId: f.target, preview: myText[f.target] ?? "",
                 emojis: unique(f.emojis), customEmojis: f.custom, sats: f.sats, images: myImages[f.target] ?? [],
+                link: myLink[f.target] ?? nil,
                 imagesAuthor: owner, imagesTags: myTags[f.target] ?? [])
         }
 
@@ -292,17 +300,16 @@ struct VaultActivity: Identifiable, Equatable {
     }
 
     /// One line of text for an event: an article's title or summary, else its
-    /// content with whitespace runs collapsed and its pictures' links left
-    /// out, since those show as thumbnails.
+    /// content with whitespace runs collapsed and the links it shows as
+    /// thumbnails or a card left out. Cut with the feed's URL rule, so a
+    /// link followed by a comma or full stop leaves too.
     static func preview(of event: Event) -> String {
         if event.kind == VaultNoteScope.articleKind {
             if let title = firstTag("title", in: event.tags) { return title }
             if let summary = firstTag("summary", in: event.tags) { return summary }
         }
-        let pictures = Set(event.images.map(\.absoluteString))
-        return event.content
+        return NoteURLs.strip(event.images + [event.link].compactMap { $0 }, from: event.content)
             .split(whereSeparator: { $0.isWhitespace })
-            .filter { !pictures.contains(String($0)) }
             .joined(separator: " ")
     }
 }

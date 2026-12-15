@@ -297,9 +297,7 @@ extension VaultView {
                         let block = blocked[hex] ?? []
                         let lines = VaultActivity.build(
                             events: events.filter { $0.pubkey == hex || !mutes.hides(id: $0.id, content: $0.content, tags: $0.tags) }.map {
-                                VaultActivity.Event(id: $0.id, pubkey: $0.pubkey, kind: $0.kind,
-                                                    createdAt: $0.created_at, content: $0.content, tags: $0.tags,
-                                                    images: $0.mediaURLs.filter(\.isImage))
+                                VaultActivity.Event(note: $0)
                             },
                             owner: hex,
                             noteKinds: Set(noteKinds),
