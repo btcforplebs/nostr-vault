@@ -1,6 +1,5 @@
 package com.nostrvault.data.model
 
-import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -8,26 +7,31 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.text.BreakIterator
 
 /**
  * Emoji reactions inside a group voice room, as NIP-29 "Reactions in AV
- * spaces" puts them (nostr-protocol/nips#2583, staab's rules): a LiveKit
- * text stream to the whole room on topic `nostr.reaction`, nothing signed or
- * stored, at most 4096 bytes. The only path: no data messages either way.
+ * spaces" puts them (nostr-protocol/nips#2583, staab's rules): one reliable
+ * LiveKit data message to the whole room on topic `nostr.reaction`, nothing
+ * signed or stored, at most 4096 bytes. Not a text stream: any participant
+ * could hold every receiver on an endless stream; a data message is one
+ * size-limited packet. No other topic is read or sent.
  *
  * Payload: `{"t":"react","e":"🔥"}`, and for a NIP-30 custom emoji `e` =
  * `:<shortcode>:` plus
  * `"custom":{"shortcode":..,"url":"https://..","set":"30030:<pk>:<d>"}`.
- * No nonce: LiveKit delivers each stream once. The sender is the pubkey in
- * the first 64 characters of the stream's LiveKit identity, never the
- * payload. Pure; [com.nostrvault.service.groups.GroupVoiceService] sends
+ * No nonce: LiveKit delivers each packet once. The sender is the pubkey in
+ * the first 64 characters of the packet's LiveKit identity, never the
+ * payload; a packet with no participant identity is dropped. Pure; [com.nostrvault.service.groups.GroupVoiceService] sends
  * and receives.
  */
 object ReactionWire {
     const val TOPIC = "nostr.reaction"
 
-    /** The NIP's cap on one reaction's text, in UTF-8 bytes. */
+    /** The NIP's cap on one reaction packet, in UTF-8 bytes. */
     const val MAX_BYTES = 4_096
     const val URL_MAX = 1_024
     /** `e`: one emoji of at most 32 UTF-16 code units. */
@@ -123,8 +127,8 @@ object ReactionWire {
         return Custom(shortcode, url, set)
     }
 
-    /** The text for the `nostr.reaction` stream, or null for anything that isn't one emoji or a valid custom one. */
-    fun encode(emoji: String, custom: Custom? = null): String? {
+    /** The `nostr.reaction` packet, or null for anything that isn't one emoji or a valid custom one. */
+    fun encode(emoji: String, custom: Custom? = null): ByteArray? {
         val fields = LinkedHashMap<String, JsonElement>()
         fields["t"] = JsonPrimitive("react")
         if (custom != null) {
@@ -140,40 +144,24 @@ object ReactionWire {
         } else {
             fields["e"] = JsonPrimitive(emoji(emoji).ifEmpty { return null })
         }
-        return JsonObject(fields).toString().takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES }
+        return JsonObject(fields).toString().toByteArray(Charsets.UTF_8).takeIf { it.size <= MAX_BYTES }
     }
 
     /**
-     * Reads a `nostr.reaction` stream's text, stopping past 4096 bytes. ->
-     * the text, or null when it ran over (or [announced] already did).
+     * A received packet's reaction, or null: another topic, over 4096 bytes,
+     * not UTF-8 JSON, an unknown `t`, not one emoji, or a custom emoji that
+     * breaks the rules. Unknown fields (an old sender's `n`) are ignored.
      */
-    suspend fun readCapped(chunks: Flow<String>, announced: Long? = null): String? {
-        if (announced != null && announced > MAX_BYTES) return null
-        val out = StringBuilder()
-        var bytes = 0
-        var over = false
-        try {
-            chunks.collect { chunk ->
-                bytes += chunk.toByteArray(Charsets.UTF_8).size
-                if (bytes > MAX_BYTES) {
-                    over = true
-                    throw StopReadingException()
-                }
-                out.append(chunk)
-            }
-        } catch (_: StopReadingException) {
-            // stopped on purpose
+    fun decode(payload: ByteArray?, topic: String?): Reaction? {
+        if (topic != TOPIC || payload == null || payload.size > MAX_BYTES) return null
+        val text = try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(payload)).toString()
+        } catch (_: CharacterCodingException) {
+            return null
         }
-        return if (over) null else out.toString()
-    }
-
-    private class StopReadingException : RuntimeException() {
-        override fun fillInStackTrace(): Throwable = this
-    }
-
-    /** A stream's reaction, or null when it breaks the rules or has an unknown `t`. */
-    fun decodeText(text: String?): Reaction? {
-        if (text == null || text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return null
         val obj = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
         return parse(obj)
     }

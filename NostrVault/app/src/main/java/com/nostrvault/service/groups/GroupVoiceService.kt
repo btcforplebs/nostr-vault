@@ -10,8 +10,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.ReactionBurst
 import com.nostrvault.data.model.ReactionWire
-import io.livekit.android.room.datastream.StreamTextOptions
-import io.livekit.android.room.datastream.incoming.TextStreamReceiver
+import io.livekit.android.room.track.DataPublishReliability
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -140,10 +139,6 @@ class GroupVoiceService @Inject constructor(
         val r = LiveKit.create(context.applicationContext, RoomOptions(adaptiveStream = false, dynacast = false))
         room = r
         roomJob = scope.launch { r.events.collect { event -> if (mine == attempt) onEvent(ref, r, event) } }
-        // Reactions (nips#2583): a text stream always carries the identity the server stamped.
-        r.registerTextStreamHandler(ReactionWire.TOPIC) { receiver, identity ->
-            scope.launch { if (mine == attempt) onReactionStream(r, receiver, identity.value) }
-        }
         try {
             // Nothing is pulled until asked for: only audio is subscribed (subscribeAudio).
             r.connect(credentials.serverUrl, credentials.token, ConnectOptions(autoSubscribe = false))
@@ -242,6 +237,16 @@ class GroupVoiceService @Inject constructor(
                 subscribeAudio(r)
                 _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
             }
+            is RoomEvent.DataReceived -> {
+                // Reactions (nips#2583). The sender is the pubkey in the packet's
+                // LiveKit identity, never the payload; no participant identity
+                // (not known yet) means the packet is dropped.
+                val pk = event.participant?.identity?.value?.let(GroupVoice::pubkeyFromIdentity) ?: return
+                val w = ReactionWire.decode(event.data, event.topic) ?: return
+                _reactions.tryEmit(
+                    ReactionBurst.Arrival("$pk:${java.util.UUID.randomUUID()}", pk, w.emoji, System.currentTimeMillis(), image = w.custom?.url),
+                )
+            }
             is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
             is RoomEvent.TrackUnsubscribed,
             -> _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
@@ -250,24 +255,8 @@ class GroupVoiceService @Inject constructor(
     }
 
     /**
-     * One `nostr.reaction` text stream from [identity]: skipped past 4096
-     * bytes (announced or read), dropped when the identity holds no pubkey
-     * or the text breaks the rules. Rate limit and mute key = the pubkey.
-     */
-    private suspend fun onReactionStream(r: Room, receiver: TextStreamReceiver, identity: String) {
-        val pk = GroupVoice.pubkeyFromIdentity(identity) ?: return
-        if (identity == r.localParticipant.identity?.value) return
-        val text = runCatching { ReactionWire.readCapped(receiver.flow, receiver.info.totalSize) }
-            .onFailure { if (it is CancellationException) throw it; log("reaction stream failed: ${it.message}") }
-            .getOrNull() ?: return
-        val w = ReactionWire.decodeText(text) ?: return
-        if (room !== r) return
-        _reactions.tryEmit(ReactionBurst.Arrival("$pk:${receiver.info.id}", pk, w.emoji, System.currentTimeMillis(), image = w.custom?.url))
-    }
-
-    /**
      * Sends [emoji] (or a NIP-30 [custom] one) to everyone in the room now, as
-     * a LiveKit text stream on `nostr.reaction` (nothing stored), sent once. Only a member who
+     * one reliable LiveKit data message on `nostr.reaction` (nothing stored), sent once. Only a member who
      * may talk can send; a listen-only pass can't publish data either. At
      * most one per 300 ms and 5 per 2 s ([ReactionBurst.RoomSendGate]). Your
      * own shows at once through [reactions]. -> false when it didn't go.
@@ -276,7 +265,7 @@ class GroupVoiceService @Inject constructor(
         val s = _state.value as? State.InRoom ?: return false
         val r = room ?: return false
         if (!s.canPublish) return false
-        val text = ReactionWire.encode(emoji, custom) ?: return false
+        val bytes = ReactionWire.encode(emoji, custom) ?: return false
         val now = System.currentTimeMillis()
         if (!sendGate.allow(now)) return false
         val localId = java.util.UUID.randomUUID().toString()
@@ -285,8 +274,8 @@ class GroupVoiceService @Inject constructor(
             ReactionBurst.Arrival("$me:$localId", me, if (custom != null) ":${custom.shortcode}:" else emoji, now, mine = true, image = custom?.url),
         )
         scope.launch {
-            // Sent once: LiveKit delivers a stream once, so it is never resent.
-            runCatching { r.localParticipant.sendText(text, StreamTextOptions(topic = ReactionWire.TOPIC)).getOrThrow() }
+            // Sent once: LiveKit delivers a reliable packet once, so it is never resent.
+            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, ReactionWire.TOPIC).getOrThrow() }
                 .onFailure { if (it is CancellationException) throw it; log("reaction send failed: ${it.message}") }
         }
         return true

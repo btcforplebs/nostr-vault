@@ -1,39 +1,37 @@
 package com.nostrvault.data.model
 
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** NIP-29 AV reactions (nostr-protocol/nips#2583): one text stream on nostr.reaction, nothing else. */
+/** NIP-29 AV reactions (nostr-protocol/nips#2583): one reliable data message on nostr.reaction, nothing else. */
 class ReactionWireTest {
     private val pk = "a".repeat(64)
+    private fun enc(s: String) = s.toByteArray(Charsets.UTF_8)
+    private fun d(json: String) = ReactionWire.decode(enc(json), "nostr.reaction")
 
     @Test fun sendsTheNipPayloadWithNoNonce() {
         assertEquals("nostr.reaction", ReactionWire.TOPIC)
-        val text = ReactionWire.encode("🔥")!!
-        assertEquals("""{"t":"react","e":"🔥"}""", text)
-        assertEquals(ReactionWire.Reaction("🔥"), ReactionWire.decodeText(text))
+        val bytes = ReactionWire.encode("🔥")!!
+        assertEquals("""{"t":"react","e":"🔥"}""", bytes.toString(Charsets.UTF_8))
+        assertEquals(ReactionWire.Reaction("🔥"), ReactionWire.decode(bytes, "nostr.reaction"))
         assertNull(ReactionWire.encode("hello"))
     }
 
     @Test fun customEmojiCarriesItsImage() {
         val c = ReactionWire.Custom("party_parrot", "https://example.org/parrot.gif", "30030:$pk:party")
-        val text = ReactionWire.encode(":party_parrot:", c)!!
+        val bytes = ReactionWire.encode(":party_parrot:", c)!!
         assertEquals(
             """{"t":"react","e":":party_parrot:","custom":{"shortcode":"party_parrot","url":"https://example.org/parrot.gif","set":"30030:$pk:party"}}""",
-            text,
+            bytes.toString(Charsets.UTF_8),
         )
-        val r = ReactionWire.decodeText(text)!!
+        val r = ReactionWire.decode(bytes, "nostr.reaction")!!
         assertEquals(":party_parrot:", r.emoji)
         assertEquals(c, r.custom)
     }
 
     @Test fun badCustomIsDropped() {
-        fun d(json: String) = ReactionWire.decodeText(json)
         assertNull("http", d("""{"t":"react","e":":a:","custom":{"shortcode":"a","url":"http://x.org/a.png"}}"""))
         assertNull("bad shortcode", d("""{"t":"react","e":":a b:","custom":{"shortcode":"a b","url":"https://x.org/a.png"}}"""))
         assertNull("e must be :shortcode:", d("""{"t":"react","e":"🔥","custom":{"shortcode":"a","url":"https://x.org/a.png"}}"""))
@@ -53,22 +51,24 @@ class ReactionWireTest {
         assertEquals("over 32 UTF-16 units", "", ReactionWire.emoji("👩‍👩‍👧".repeat(4)))
     }
 
-    @Test fun streamsArePastFourKbDropped() = runBlocking {
-        assertEquals("""{"t":"react","e":"🔥"}""", ReactionWire.readCapped(flowOf("""{"t":"react",""", """"e":"🔥"}""")))
-        assertNull("announced over 4096", ReactionWire.readCapped(flowOf("{}"), announced = 4097L))
-        val big = "x".repeat(4000)
-        assertNull("stops reading past 4096", ReactionWire.readCapped(flow { emit(big); emit(big); error("read past the cap") }))
-        assertNotNull("exactly 4096", ReactionWire.readCapped(flowOf("x".repeat(4096))))
-        assertNull("decode refuses over 4096 too", ReactionWire.decodeText("""{"t":"react","e":"🔥","p":"${"x".repeat(4100)}"}"""))
+    @Test fun onePacketOfAtMostFourKb() {
+        val pad = "x".repeat(4096 - """{"t":"react","e":"🔥","p":""}""".toByteArray().size)
+        assertNotNull("exactly 4096", d("""{"t":"react","e":"🔥","p":"$pad"}"""))
+        assertNull("over 4096", d("""{"t":"react","e":"🔥","p":"${pad}x"}"""))
     }
 
     @Test fun anythingElseIsDropped() {
-        assertNull(ReactionWire.decodeText(null))
-        assertNull("unknown t", ReactionWire.decodeText("""{"t":"raise","e":"🔥"}"""))
-        assertNull("no t", ReactionWire.decodeText("""{"e":"🔥"}"""))
-        assertNull("not an emoji", ReactionWire.decodeText("""{"t":"react","e":"<img src=x>"}"""))
-        assertNull("digit", ReactionWire.decodeText("""{"t":"react","e":"1"}"""))
-        assertNull("not JSON", ReactionWire.decodeText("🔥"))
-        assertEquals("unknown fields ignored (an old n too)", "🔥", ReactionWire.decodeText("""{"t":"react","e":"🔥","n":"1","x":2}""")!!.emoji)
+        val ok = ReactionWire.encode("🔥")!!
+        assertNull("old nv.reaction topic", ReactionWire.decode(ok, "nv.reaction"))
+        assertNull("old edufeed.call topic", ReactionWire.decode(ok, "edufeed.call"))
+        assertNull("no topic", ReactionWire.decode(ok, null))
+        assertNull(ReactionWire.decode(null, "nostr.reaction"))
+        assertNull("unknown t", d("""{"t":"raise","e":"🔥"}"""))
+        assertNull("no t", d("""{"e":"🔥"}"""))
+        assertNull("not an emoji", d("""{"t":"react","e":"<img src=x>"}"""))
+        assertNull("digit", d("""{"t":"react","e":"1"}"""))
+        assertNull("not JSON", ReactionWire.decode(enc("🔥"), "nostr.reaction"))
+        assertNull("not UTF-8", ReactionWire.decode(byteArrayOf(0xff.toByte(), 0xfe.toByte()), "nostr.reaction"))
+        assertEquals("unknown fields ignored (an old n too)", "🔥", d("""{"t":"react","e":"🔥","n":"1","x":2}""")!!.emoji)
     }
 }
