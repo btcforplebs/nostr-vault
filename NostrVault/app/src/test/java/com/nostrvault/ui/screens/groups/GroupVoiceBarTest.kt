@@ -48,6 +48,14 @@ class GroupVoiceBarTest {
         assertTrue(GroupVoiceBar.isActive(State.Joining(ref)))
     }
 
+    @Test fun holdToReactOnlyForAMemberInTheRoom() {
+        assertTrue(GroupVoiceBar.canReact(room()))
+        assertTrue("muted can still react", GroupVoiceBar.canReact(room(muted = true)))
+        assertFalse("listen-only pass", GroupVoiceBar.canReact(room(canPublish = false)))
+        assertFalse(GroupVoiceBar.canReact(State.Joining(ref)))
+        assertFalse(GroupVoiceBar.canReact(State.Idle))
+    }
+
     @Test fun statusLine() {
         assertEquals("Joining voice room…", GroupVoiceBar.status(State.Joining(ref)))
         assertEquals("Listening", GroupVoiceBar.status(room(canPublish = false)))

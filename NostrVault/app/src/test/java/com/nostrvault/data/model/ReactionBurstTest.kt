@@ -110,3 +110,51 @@ class ReactionBurstTest {
         assertTrue(add(burst, Arrival("mine", a, "❤️", 50_000, mine = true), 50_000))
     }
 }
+
+/** Voice rooms: a reaction shows on its sender's face and fades; same caps; one per sender + nonce. */
+class ReactionBurstFacesTest {
+    private val a = "a".repeat(64)
+    private fun arr(id: String, from: String = a, e: String = "🔥", at: Long = 0L, image: String? = null) =
+        ReactionBurst.Arrival(id, from, e, at, image = image)
+
+    @Test fun showsOnTheSendersFaceThenFades() {
+        val f = ReactionBurst.Faces()
+        assertTrue(ReactionBurst.addFace(f, arr("$a:1"), 0L))
+        assertEquals("🔥", f.shown[a]!!.emoji)
+        assertEquals(ReactionBurst.FACE_MS, ReactionBurst.nextFaceFade(f, 0L))
+        assertTrue(ReactionBurst.addFace(f, arr("$a:2", e = "👏", at = 1_000L), 1_000L))
+        assertEquals("a new send replaces it and restarts", "$a:2", f.shown[a]!!.key)
+        assertTrue(ReactionBurst.liveFaces(f, 1_000L + ReactionBurst.FACE_MS).isEmpty())
+        assertNull(ReactionBurst.nextFaceFade(ReactionBurst.Faces(), 0L))
+    }
+
+    @Test fun sameSenderAndNonceShowsOnce() {
+        val f = ReactionBurst.Faces()
+        assertTrue(ReactionBurst.addFace(f, arr("$a:n1"), 0L))
+        assertFalse("the nv.reaction copy", ReactionBurst.addFace(f, arr("$a:n1"), 10L))
+    }
+
+    @Test fun capOfFivePerTwoSeconds() {
+        val f = ReactionBurst.Faces()
+        for (i in 0 until 5) assertTrue(ReactionBurst.addFace(f, arr("$a:$i", at = i * 10L), i * 10L))
+        assertFalse(ReactionBurst.addFace(f, arr("$a:6", at = 60L), 60L))
+        assertTrue(ReactionBurst.addFace(f, arr("$a:7", at = 2_100L), 2_100L))
+    }
+
+    @Test fun customNeedsAnHttpsImage() {
+        val f = ReactionBurst.Faces()
+        assertFalse(ReactionBurst.addFace(f, arr("$a:1", e = ":parrot:", image = "http://x.org/p.gif"), 0L))
+        assertFalse(ReactionBurst.addFace(f, arr("$a:2", e = ":parrot:"), 0L))
+        assertTrue(ReactionBurst.addFace(f, arr("$a:3", e = ":parrot:", image = "https://x.org/p.gif"), 0L))
+        assertEquals("https://x.org/p.gif", f.shown[a]!!.image)
+    }
+
+    @Test fun ownSendGate() {
+        val g = ReactionBurst.RoomSendGate()
+        assertTrue(g.allow(0L))
+        assertFalse("300 ms gap", g.allow(100L))
+        for (t in listOf(300L, 600L, 900L, 1_200L)) assertTrue(g.allow(t))
+        assertFalse("5 in 2 s", g.allow(1_500L))
+        assertTrue(g.allow(2_000L))
+    }
+}
