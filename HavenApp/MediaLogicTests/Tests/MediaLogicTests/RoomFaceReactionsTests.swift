@@ -2,12 +2,12 @@ import XCTest
 @testable import MediaLogic
 
 /// Voice room reactions on faces (Logen e11876a8): one per person, pops and
-/// fades, deduped on sender + nonce, 5 in any 2 s per sender.
+/// fades, no dedupe (LiveKit delivers a stream once), 5 in any 2 s per sender.
 final class RoomFaceReactionsTests: XCTestCase {
     private let a = String(repeating: "a", count: 64)
     private let b = String(repeating: "b", count: 64)
 
-    private func r(_ e: String, _ n: String?) -> ReactionWire.RoomReaction { .init(emoji: e, nonce: n, custom: nil) }
+    private func r(_ e: String, _ n: String? = nil) -> ReactionWire.RoomReaction { .init(emoji: e, custom: nil) }
 
     func testShowsOnTheSendersFaceThenFades() {
         var f = RoomFaceReactions()
@@ -30,13 +30,10 @@ final class RoomFaceReactionsTests: XCTestCase {
         XCTAssertEqual(f.nextFade(at: 101), 101 + RoomFaceReactions.shown, "and restarts its fade")
     }
 
-    func testDedupesOnSenderAndNonce() {
+    func testTheSameEmojiTwiceShowsTwice() {
         var f = RoomFaceReactions()
-        XCTAssertTrue(f.add(from: a, r("🔥", "x"), mine: false, now: 100))
-        XCTAssertFalse(f.add(from: a, r("🔥", "x"), mine: false, now: 100.5), "one packet on two topics")
-        XCTAssertTrue(f.add(from: b, r("🔥", "x"), mine: false, now: 100.5), "another sender may reuse a nonce")
-        XCTAssertTrue(f.add(from: a, r("😂", nil), mine: false, now: 101), "old nv.reaction has no nonce")
-        XCTAssertTrue(f.add(from: a, r("😂", nil), mine: false, now: 101.2))
+        XCTAssertTrue(f.add(from: a, r("🔥"), mine: false, now: 100))
+        XCTAssertTrue(f.add(from: a, r("🔥"), mine: false, now: 100.1), "no dedupe rule any more (NIP-29)")
     }
 
     func testFivePerTwoSecondsPerSender() {
@@ -52,12 +49,12 @@ final class RoomFaceReactionsTests: XCTestCase {
     func testCustomAndClear() {
         var f = RoomFaceReactions()
         let p = CustomEmoji(shortcode: "p", url: "https://x.org/p.png")
-        f.add(from: a, .init(emoji: ":p:", nonce: "1", custom: p), mine: true, now: 1)
+        f.add(from: a, .init(emoji: ":p:", custom: p), mine: true, now: 1)
         XCTAssertEqual(f.live(at: 1)[a]?.custom, p)
         XCTAssertEqual(f.live(at: 1)[a]?.mine, true)
         f.clear()
         XCTAssertTrue(f.live(at: 1).isEmpty)
-        XCTAssertEqual(f.memory.seen, 0)
+        XCTAssertEqual(f.memory, 0)
     }
 
     func testMemoryStaysBounded() {
@@ -65,7 +62,6 @@ final class RoomFaceReactionsTests: XCTestCase {
         for i in 0..<5000 {
             f.add(from: String(format: "%064x", i), r("🔥", "\(i)"), mine: false, now: Double(i))
         }
-        XCTAssertLessThanOrEqual(f.memory.seen, RoomFaceReactions.memoryMax + 1)
-        XCTAssertLessThanOrEqual(f.memory.senders, RoomFaceReactions.memoryMax + 1)
+        XCTAssertLessThanOrEqual(f.memory, RoomFaceReactions.memoryMax + 1)
     }
 }

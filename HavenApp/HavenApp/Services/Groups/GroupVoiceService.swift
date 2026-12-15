@@ -68,6 +68,12 @@ final class GroupVoiceService: ObservableObject {
         room.add(delegate: adapter)
         self.room = room
         self.adapter = adapter
+        // Before connect, so no stream opened on arrival is missed.
+        try? await room.registerTextStreamHandler(for: ReactionWire.roomTopic) { [weak self] reader, identity in
+            guard let text = await Self.readReaction(reader) else { return }
+            let id = identity.stringValue
+            await MainActor.run { self?.receivedStream(attempt: attempt, identity: id, text: text) }
+        }
         do {
             // autoSubscribe off: audio publications are subscribed one by
             // one (`subscribeAudio`), so no video ever comes down.
@@ -127,36 +133,49 @@ final class GroupVoiceService: ObservableObject {
 
     // MARK: - Reactions
 
-    /// Sends `pick` to the people in the room now (a LiveKit data message on
-    /// `nostr.reaction`, nothing stored) and shows it on your face at once.
-    /// A listen-only pass sends nothing (pyramid sets canPublishData false);
-    /// past one per 300 ms or 5 in 2 s nothing goes. -> sent
+    /// Sends `pick` to the people in the room now (a LiveKit text stream on
+    /// `nostr.reaction`, NIP-29, the only path; nothing stored) and shows it
+    /// on your face at once. A listen-only pass sends nothing (pyramid sets
+    /// canPublishData false); past one per 300 ms or 5 in 2 s nothing goes. -> sent
     @discardableResult
     func react(_ pick: ReactionPick) async -> Bool {
         guard let room, session.canToggleMute, !account.isEmpty else { return false }
         let me = account.lowercased()
-        let nonce = ReactionWire.newNonce()
-        guard let data = ReactionWire.encodeRoom(pick.content, custom: pick.custom, nonce: nonce),
-              let sent = ReactionWire.decodeRoom(data, topic: ReactionWire.roomTopic),
+        guard let text = ReactionWire.encodeRoom(pick.content, custom: pick.custom),
+              let sent = ReactionWire.decodeRoom(text: text),
               faceReactions.allowSend(from: me) else { return false }
         faceReactions.add(from: me, sent, mine: true)
         do {
-            try await room.localParticipant.publish(data: data,
-                                                    options: DataPublishOptions(topic: ReactionWire.roomTopic, reliable: true))
+            _ = try await room.localParticipant.sendText(text, for: ReactionWire.roomTopic)
             return true
         } catch {
             return false
         }
     }
 
-    /// A packet from someone in the room. The sender is its LiveKit identity
-    /// (relay-signed token), mapped to a pubkey as the faces are; server
-    /// packets (no participant), non-key identities, our own and anyone
-    /// blocked or muted are dropped. One reaction sent on two topics shows once.
-    fileprivate func received(attempt: Int, identity: String?, data: Data, topic: String) {
+    /// A reaction stream's text, read to at most 4096 bytes: nil past that,
+    /// or when the header already announces more (NIP-29).
+    nonisolated private static func readReaction(_ reader: TextStreamReader) async -> String? {
+        if let total = reader.info.totalLength, total > ReactionWire.maxRoomBytes { return nil }
+        var text = ""
+        do {
+            for try await chunk in reader {
+                text += chunk
+                if text.utf8.count > ReactionWire.maxRoomBytes { return nil }
+            }
+        } catch {
+            return nil
+        }
+        return text
+    }
+
+    /// A reaction text stream. The sender is the identity the server
+    /// stamped, its first 64 characters the pubkey, as the faces are; an
+    /// unknown or non-key sender, our own and anyone blocked are dropped.
+    fileprivate func receivedStream(attempt: Int, identity: String, text: String) {
         guard attempt == session.attempt, session.phase == .live,
-              let reaction = ReactionWire.decodeRoom(data, topic: topic),
-              let from = identity.flatMap(GroupVoice.pubkey(fromIdentity:)),
+              let reaction = ReactionWire.decodeRoom(text: text),
+              let from = GroupVoice.pubkey(fromIdentity: identity),
               from != account.lowercased(),
               !FeedService.shared.feedGate.blocked.contains(from) else { return }
         faceReactions.add(from: from, reaction, mine: false)
@@ -265,14 +284,6 @@ final class GroupVoiceService: ObservableObject {
         // Someone else's microphone going off or on moves their muted mark.
         func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) { changed() }
         func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) { changed() }
-
-        func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String,
-                  encryptionType: EncryptionType) {
-            let identity = participant?.identity?.stringValue
-            Task { @MainActor [weak service, attempt] in
-                service?.received(attempt: attempt, identity: identity, data: data, topic: topic)
-            }
-        }
 
         func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
             Task { @MainActor [weak service, attempt] in service?.roomEnded(attempt: attempt, error: error) }
