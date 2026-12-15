@@ -71,6 +71,9 @@ struct HavenConfig: Codable, Equatable {
     /// The floating "New Posts" pill over the feed. Off, waiting posts load
     /// on pull-to-refresh (or by themselves at the top with Auto-Load).
     var showNewPostsPill: Bool = true
+    /// Settings › Appearance › Solid Buttons: bars, pills and floating
+    /// buttons drop Liquid Glass for an opaque fill (`SolidChrome`). Off by default.
+    var solidButtons: Bool = false
     /// Lines of text a thread's root shows in Threaded View; replies show one fewer.
     var threadedLineLimit: Int = HavenConfig.defaultThreadedLineLimit
     static let defaultThreadedLineLimit = 5
@@ -366,7 +369,7 @@ struct HavenConfig: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case ownerNpub, relayURL, relayPort, dbEngine, blossomPath, logLevel
         case launchAtLogin, autoStartRelay, hasCompletedSetup, hasSeenWelcome, hasAcceptedToS, setupMode, hasCompletedInitialImport, autoplayVideos, vertexLookups, fanfaresAutoCheck, ownerNcryptsec, ownerNsec, showReplies, repliesBackOnV1, nwcURI, defaultZapAmount, themeColor, autoLoadNewPosts, showReposts, showBitcoinWallet, followingPublicRelays, followingPublicRelaysOnV1
-        case useOLED, textSizeScale, appearanceMode, feedLayoutModes, defaultReactionEmoji, appIcon, zapsOnlyMode, disableTabBarAnimation, showNewPostsPill, threadedLineLimit, globalFeedLanguages, globalShowsEveryone, showTranslateButton, translateTargetLanguage, hideNostrVaultBadge, feedReach, showsOutsideUnderPosts, discoveryBar, uploadQuality, lowDataMode
+        case useOLED, textSizeScale, appearanceMode, feedLayoutModes, defaultReactionEmoji, appIcon, zapsOnlyMode, disableTabBarAnimation, showNewPostsPill, solidButtons, threadedLineLimit, globalFeedLanguages, globalShowsEveryone, showTranslateButton, translateTargetLanguage, hideNostrVaultBadge, feedReach, showsOutsideUnderPosts, discoveryBar, uploadQuality, lowDataMode
         case signingMode, nip46BunkerURI, nip46SignerPubkey, nip46RelayURL, nip46Secret, nip46ClientSecretKey, nip46ClientPubkey
         case enableRemotePushServer, enablePushNotifications, notificationPrefsPerAccount, notificationSoundName, enableFeedNotifications, notifyOwnAccountTags, showDMTextInNotifications
         case macRelayURL, publicOnWeb, keepFullCopy, fullCopyWifiOnly
@@ -486,6 +489,7 @@ struct HavenConfig: Codable, Equatable {
         zapsOnlyMode = try container.decodeIfPresent(Bool.self, forKey: .zapsOnlyMode) ?? defaults.zapsOnlyMode
         disableTabBarAnimation = try container.decodeIfPresent(Bool.self, forKey: .disableTabBarAnimation) ?? defaults.disableTabBarAnimation
         showNewPostsPill = try container.decodeIfPresent(Bool.self, forKey: .showNewPostsPill) ?? defaults.showNewPostsPill
+        solidButtons = try container.decodeIfPresent(Bool.self, forKey: .solidButtons) ?? defaults.solidButtons
         threadedLineLimit = try container.decodeIfPresent(Int.self, forKey: .threadedLineLimit) ?? defaults.threadedLineLimit
         globalFeedLanguages = try container.decodeIfPresent([String].self, forKey: .globalFeedLanguages) ?? defaults.globalFeedLanguages
         showTranslateButton = try container.decodeIfPresent(Bool.self, forKey: .showTranslateButton) ?? defaults.showTranslateButton

@@ -359,8 +359,23 @@ extension View {
     // Glass on iOS 26 / macOS 26, a thin material before that. These used to
     // return the view unchanged on the Mac, so a floating control there sat
     // bare with no glass and no material.
-    @ViewBuilder
+    //
+    // Each swaps to the solid look while Settings › Appearance › Solid
+    // Buttons is on (`SolidChrome`).
     func applyGlassCapsule() -> some View {
+        solidChrome(Capsule()) { self.glassCapsuleLook() }
+    }
+
+    func applyGlassCircle() -> some View {
+        solidChrome(Circle()) { self.glassCircleLook() }
+    }
+
+    func applyGlassRect(cornerRadius: CGFloat = 16) -> some View {
+        solidChrome(RoundedRectangle(cornerRadius: cornerRadius)) { self.glassRectLook(cornerRadius: cornerRadius) }
+    }
+
+    @ViewBuilder
+    private func glassCapsuleLook() -> some View {
         let isOLED = ConfigService.shared.config.useOLED
         if #available(iOS 26.0, macOS 26.0, *) {
             self.background(
@@ -387,7 +402,7 @@ extension View {
     }
     
     @ViewBuilder
-    func applyGlassCircle() -> some View {
+    private func glassCircleLook() -> some View {
         let isOLED = ConfigService.shared.config.useOLED
         if #available(iOS 26.0, macOS 26.0, *) {
             self.background(
@@ -417,7 +432,7 @@ extension View {
     }
 
     @ViewBuilder
-    func applyGlassRect(cornerRadius: CGFloat = 16) -> some View {
+    private func glassRectLook(cornerRadius: CGFloat) -> some View {
         let isOLED = ConfigService.shared.config.useOLED
         if #available(iOS 26.0, macOS 26.0, *) {
             self.background(

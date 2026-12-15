@@ -80,8 +80,13 @@ struct AuthorQuickMenu: View {
 struct LiquidGlassVerticalModifier: ViewModifier {
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
+    /// Solid Buttons on: the solid look (`SolidChrome`) instead of glass.
+    @ObservedObject private var solid = SolidChrome.shared
+
     func body(content: Content) -> some View {
-        if #available(iOS 26, macOS 26, *) {
+        if solid.isOn {
+            content.solidChromeFill(shape, shadow: false)
+        } else if #available(iOS 26, macOS 26, *) {
             content.glassEffect(.regular, in: .rect(cornerRadius: 14))
         } else {
             content
