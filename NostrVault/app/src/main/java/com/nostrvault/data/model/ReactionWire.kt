@@ -1,11 +1,7 @@
 package com.nostrvault.data.model
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import com.nostrvault.util.UrlSafety
+import java.net.InetAddress
 import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -20,9 +16,9 @@ import java.text.BreakIterator
  * could hold every receiver on an endless stream; a data message is one
  * size-limited packet. No other topic is read or sent.
  *
- * Payload: `{"t":"react","e":"🔥"}`, and for a NIP-30 custom emoji `e` =
- * `:<shortcode>:` plus
- * `"custom":{"shortcode":..,"url":"https://..","set":"30030:<pk>:<d>"}`.
+ * Payload (fiatjaf, Logen 4ead07d2): plain UTF-8 and nothing else, either
+ * the unicode emoji itself or one https URL of a custom emoji image. No
+ * JSON, no `t`, no shortcode.
  * No nonce: LiveKit delivers each packet once. The sender is the pubkey in
  * the first 64 characters of the packet's LiveKit identity, never the
  * payload; a packet with no participant identity is dropped. Pure; [com.nostrvault.service.groups.GroupVoiceService] sends
@@ -37,13 +33,10 @@ object ReactionWire {
     /** `e`: one emoji of at most 32 UTF-16 code units. */
     const val EMOJI_MAX = 32
 
-    private val SHORTCODE = Regex("^[A-Za-z0-9_-]{1,64}$")
-    private val SET_ADDRESS = Regex("^30030:[0-9a-f]{64}:.{0,256}$")
+    private const val URL_PREFIX = "https://"
 
-    data class Custom(val shortcode: String, val url: String, val set: String? = null)
-
-    /** One reaction off the wire. */
-    data class Reaction(val emoji: String, val custom: Custom? = null)
+    /** One reaction off the wire: an emoji, or [image] with [emoji] = `:<label>:` (its file name). */
+    data class Reaction(val emoji: String, val image: String? = null)
 
     /**
      * Code points with the Unicode `Emoji` or `Emoji_Component` property, plus
@@ -117,40 +110,50 @@ object ReactionWire {
         return if (it.next() == s.length) s else ""
     }
 
-    /** A custom emoji that follows the rules (shortcode pattern, https link up to 1024, a 30030 set address), else null. */
-    fun custom(shortcode: String?, url: String?, set: String? = null): Custom? {
-        if (shortcode == null || !SHORTCODE.matches(shortcode)) return null
-        if (url == null || url.length > URL_MAX) return null
+    /**
+     * [url] when it may be drawn as a custom emoji image: an https link of at
+     * most 1024 characters, with a host out on the web. localhost, `.local`,
+     * single-label names and IP literals that are loopback, LAN, link-local,
+     * ULA or multicast are refused (a room member could otherwise make every
+     * receiver fetch from its own device or LAN). No DNS lookup here. Else null.
+     */
+    fun imageUrl(url: String?): String? {
+        if (url == null || url.length > URL_MAX || !url.startsWith(URL_PREFIX)) return null
+        if (url.any { it.isWhitespace() || it.isISOControl() }) return null
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty()) return null
-        if (set != null && !SET_ADDRESS.matches(set)) return null
-        return Custom(shortcode, url, set)
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.userInfo != null) return null
+        val host = uri.host?.lowercase()?.removeSurrounding("[", "]")?.trimEnd('.') ?: return null
+        if (!outsideWeb(host)) return null
+        return url
     }
 
-    /** The `nostr.reaction` packet, or null for anything that isn't one emoji or a valid custom one. */
-    fun encode(emoji: String, custom: Custom? = null): ByteArray? {
-        val fields = LinkedHashMap<String, JsonElement>()
-        fields["t"] = JsonPrimitive("react")
-        if (custom != null) {
-            val c = custom(custom.shortcode, custom.url, custom.set) ?: return null
-            fields["e"] = JsonPrimitive(":${c.shortcode}:")
-            fields["custom"] = JsonObject(
-                buildMap {
-                    put("shortcode", JsonPrimitive(c.shortcode))
-                    put("url", JsonPrimitive(c.url))
-                    if (c.set != null) put("set", JsonPrimitive(c.set))
-                },
-            )
+    private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+    private fun outsideWeb(host: String): Boolean {
+        if (host.isEmpty() || host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+        if (host.contains(':')) {
+            if (host.contains('%')) return false
+        } else if (host.substringAfterLast('.').all { it.isDigit() }) {
+            // No TLD is all digits: only a real a.b.c.d literal, never 127.1 or 2130706433 shorthands.
+            if (!IPV4.matches(host) || host.split('.').any { it.toInt() > 255 }) return false
         } else {
-            fields["e"] = JsonPrimitive(emoji(emoji).ifEmpty { return null })
+            return host.contains('.')
         }
-        return JsonObject(fields).toString().toByteArray(Charsets.UTF_8).takeIf { it.size <= MAX_BYTES }
+        // An IP literal: getByName parses it without a lookup.
+        val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+        return !UrlSafety.isInternalAddress(addr)
+    }
+
+    /** The `nostr.reaction` payload: the emoji itself, or the custom emoji's https URL, as plain UTF-8. Null when it isn't one. */
+    fun encode(emoji: String, imageUrl: String? = null): ByteArray? {
+        val text = if (imageUrl != null) imageUrl(imageUrl) ?: return null else emoji(emoji).ifEmpty { return null }
+        return text.toByteArray(Charsets.UTF_8).takeIf { it.size <= MAX_BYTES }
     }
 
     /**
      * A received packet's reaction, or null: another topic, over 4096 bytes,
-     * not UTF-8 JSON, an unknown `t`, not one emoji, or a custom emoji that
-     * breaks the rules. Unknown fields (an old sender's `n`) are ignored.
+     * not UTF-8, or neither one emoji nor an https URL that may be drawn
+     * ([imageUrl]). A payload starting with `https://` is always a URL.
      */
     fun decode(payload: ByteArray?, topic: String?): Reaction? {
         if (topic != TOPIC || payload == null || payload.size > MAX_BYTES) return null
@@ -162,23 +165,17 @@ object ReactionWire {
         } catch (_: CharacterCodingException) {
             return null
         }
-        val obj = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
-        return parse(obj)
+        if (text.startsWith(URL_PREFIX)) {
+            val url = imageUrl(text) ?: return null
+            return Reaction(":${label(url)}:", url)
+        }
+        return emoji(text).ifEmpty { null }?.let { Reaction(it) }
     }
 
-    private fun str(o: JsonObject, k: String): String? =
-        runCatching { o[k]?.jsonPrimitive?.takeIf { it.isString }?.content }.getOrNull()
-
-    private fun parse(obj: JsonObject): Reaction? {
-        if (str(obj, "t") != "react") return null
-        val e = str(obj, "e") ?: return null
-        val c = obj["custom"]
-        if (c != null) {
-            val co = runCatching { c.jsonObject }.getOrNull() ?: return null
-            val custom = custom(str(co, "shortcode"), str(co, "url"), if (co.containsKey("set")) (str(co, "set") ?: return null) else null) ?: return null
-            if (e != ":${custom.shortcode}:") return null
-            return Reaction(e, custom)
-        }
-        return emoji(e).ifEmpty { null }?.let { Reaction(it) }
+    /** A name to show for a custom emoji image that won't load: its file name, else "emoji". */
+    fun label(url: String): String {
+        val file = runCatching { URI(url).path }.getOrNull().orEmpty().substringAfterLast('/').substringBeforeLast('.')
+        val clean = file.filter { it.isLetterOrDigit() && it.code < 0x80 || it == '_' || it == '-' }.take(64)
+        return clean.ifEmpty { "emoji" }
     }
 }

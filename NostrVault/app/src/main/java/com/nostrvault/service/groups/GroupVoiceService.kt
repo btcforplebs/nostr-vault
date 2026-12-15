@@ -244,7 +244,7 @@ class GroupVoiceService @Inject constructor(
                 val pk = event.participant?.identity?.value?.let(GroupVoice::pubkeyFromIdentity) ?: return
                 val w = ReactionWire.decode(event.data, event.topic) ?: return
                 _reactions.tryEmit(
-                    ReactionBurst.Arrival("$pk:${java.util.UUID.randomUUID()}", pk, w.emoji, System.currentTimeMillis(), image = w.custom?.url),
+                    ReactionBurst.Arrival("$pk:${java.util.UUID.randomUUID()}", pk, w.emoji, System.currentTimeMillis(), image = w.image),
                 )
             }
             is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
@@ -255,23 +255,23 @@ class GroupVoiceService @Inject constructor(
     }
 
     /**
-     * Sends [emoji] (or a NIP-30 [custom] one) to everyone in the room now, as
+     * Sends [emoji] (or a custom emoji's https [imageUrl], with [emoji] its `:shortcode:` for your own face) to everyone in the room now, as
      * one reliable LiveKit data message on `nostr.reaction` (nothing stored), sent once. Only a member who
      * may talk can send; a listen-only pass can't publish data either. At
      * most one per 300 ms and 5 per 2 s ([ReactionBurst.RoomSendGate]). Your
      * own shows at once through [reactions]. -> false when it didn't go.
      */
-    fun react(emoji: String, custom: ReactionWire.Custom? = null): Boolean {
+    fun react(emoji: String, imageUrl: String? = null): Boolean {
         val s = _state.value as? State.InRoom ?: return false
         val r = room ?: return false
         if (!s.canPublish) return false
-        val bytes = ReactionWire.encode(emoji, custom) ?: return false
+        val bytes = ReactionWire.encode(emoji, imageUrl) ?: return false
         val now = System.currentTimeMillis()
         if (!sendGate.allow(now)) return false
         val localId = java.util.UUID.randomUUID().toString()
         val me = s.people.firstOrNull { it.isMe }?.pubkey ?: "me"
         _reactions.tryEmit(
-            ReactionBurst.Arrival("$me:$localId", me, if (custom != null) ":${custom.shortcode}:" else emoji, now, mine = true, image = custom?.url),
+            ReactionBurst.Arrival("$me:$localId", me, emoji, now, mine = true, image = imageUrl),
         )
         scope.launch {
             // Sent once: LiveKit delivers a reliable packet once, so it is never resent.
