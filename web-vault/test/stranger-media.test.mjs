@@ -105,3 +105,21 @@ test("Vault activity: a stranger's .fips picture stays with MediaImage, whose me
   const tree = ActivityThumb({ url: FIPS, by: STRANGER, load: false })
   assert.equal(tree.type, MediaImage)
 })
+
+// Logen 17792f64: a Vault line's videos and YouTube links are thumbnails that open the note (no player, no link), and
+// its first other link is one card; a stranger's load nothing.
+test("Vault activity: videos are play-marked thumbnails, not players; the first link is a card; strangers load nothing", async () => {
+  const { VaultVideoThumb } = await import("../src/components/VaultVideoThumb.jsx")
+  const { LinkCard } = await import("../src/components/LinkCard.jsx")
+  const ME = "1".repeat(64), YT = "https://youtu.be/gGaOMT677TM", MP4 = "https://v.example/clip.mp4", SITE = "https://news.example/a"
+  const mention = who => ({ id: who.slice(0, 2).padEnd(64, "0"), kind: 1, pubkey: who, created_at: 1000, content: `${MP4} ${YT} read ${SITE}`, tags: [["p", ME]] })
+  const rows = activityRows([mention(STRANGER), mention(FRIEND)], ME, {})
+  for (const [who, ok] of [[STRANGER, false], [FRIEND, true]]) {
+    const tree = ActivityRow({ row: rows.find(r => r.actors[0] === who), trusted })
+    const thumbs = find(tree, VaultVideoThumb)
+    assert.deepEqual(thumbs.map(t => [t.props.item.type, t.props.load]), [["video", ok], ["youtube", ok]])
+    assert.equal(find(tree, "video").length + find(tree, "a").length, 0, "no player and no link drawn for the media")
+    assert.deepEqual(find(tree, LinkCard).map(c => [c.props.url, c.props.load]), [[SITE, ok]])
+    assert.equal(find(tree, NoteText)[0].props.content, "read", "the media and carded links left the words")
+  }
+})
