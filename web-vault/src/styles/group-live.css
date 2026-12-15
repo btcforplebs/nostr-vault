@@ -1,0 +1,9 @@
+/* Group voice room live marks (components/GroupLive.jsx): the system green, text in the page colour so it reads in light and dark. */
+.live-badge { position: absolute; top: 5px; left: calc(50% + 3px); padding: 1px 5px; border-radius: 999px;
+  background: var(--green); color: var(--bg); font: 700 9px/1.3 var(--font); letter-spacing: .02em;
+  box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+.side-icon .live-badge { top: -6px; left: auto; right: -14px; font-size: 8px; padding: 0 4px; }
+.live-pill { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--green); color: var(--bg);
+  font: 700 11px/1.5 var(--font); white-space: nowrap; }
+/* With the pill in the row's head, the relay's host gives way first, so the group's name keeps its room. */
+.dm-row-head:has(.live-pill) .group-host { flex: 0 1 auto; min-width: 0; max-width: 28%; }

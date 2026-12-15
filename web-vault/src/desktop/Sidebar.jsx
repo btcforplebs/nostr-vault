@@ -11,6 +11,7 @@ import { Avatar } from "../components/Avatar.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { READ_ONLY_SHORT } from "../signer/readonly.js"
 import { badgeCount, useMessagesUnread } from "../components/useUnreadTotal.js"
+import { useLiveGroups } from "../components/GroupLive.jsx"
 import { useComposeRelays } from "../components/use-compose-relays.js"
 import { composeHrefFor } from "../net/relays-feed.js"
 import { useVaultUnread } from "../components/useVaultUnread.js"
@@ -34,6 +35,7 @@ const PIN = "M9 4h6l-1 6 3 3H7l3-3zM12 13v7"
 export function Sidebar({ ctx, side, rail }) {
   const readOnly = ctx.signer?.readOnly
   const unread = useMessagesUnread(ctx).total // unread DMs plus groups with something unread
+  const live = useLiveGroups(ctx).size > 0 // a joined group's voice room with someone in it: "Live" on Messages
   const vaultNew = useVaultUnread() // unread Vault lines: a dot on Vault (the iPhone's vaultHasNews)
   // badge: a count after the name (iPadSidebarView's red capsule); on the rail, where names hide, a dot on the icon.
   const row = (id, label, keys, badge = 0) => (
@@ -61,7 +63,7 @@ export function Sidebar({ ctx, side, rail }) {
         : <a class="side-row side-post" href={composeHref} title={rail ? "New Post (n)" : "n"} aria-label={rail ? "New Post" : undefined}><Icon d={ICON.post} /><span class="side-label">New Post</span></a>}
       <hr />
       {pins.filter(webHasFeedPin).map(p => <PinRow key={pinKey(p)} pin={p} on={p.type === "section" && side === p.id}
-        badge={p.type === "section" ? (p.id === "messages" ? unread : p.id === "vault" ? vaultNew : 0) : 0} />)}
+        badge={p.type === "section" ? (p.id === "messages" ? unread : p.id === "vault" ? vaultNew : 0) : 0} live={live && p.type === "section" && p.id === "messages"} />)}
       <button type="button" class={editing ? "side-row side-edit-btn on" : "side-row side-edit-btn"} aria-expanded={editing}
         title="Pin, reorder or take off what's on the rail" aria-label="Edit the rail" onClick={() => setEditing(!editing)}>
         <span class="side-icon"><Icon d={PIN} size={18} /></span><span class="side-label">Edit</span>
