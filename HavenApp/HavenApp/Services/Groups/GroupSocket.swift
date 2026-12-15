@@ -87,6 +87,21 @@ final class GroupSocket {
 
     var hasSubscriptions: Bool { !subscriptions.isEmpty }
 
+    /// A REQ sent once, now or when the socket opens, and never again on a
+    /// reconnect or after sign-in (the shared sign-in link still resends it
+    /// once if the relay refused it with `auth-required:`). For a REQ whose
+    /// every send makes something new: pyramid mints an invite code per
+    /// 28935 REQ (`GroupService+RelayInvite`).
+    func requestOnce(_ id: String, filters: [[String: Any]]) {
+        guard !closed, let frame = Self.frame(["REQ", id] + filters) else { return }
+        if isConnected { client.send(text: frame) } else { outbox.append(frame); open() }
+    }
+
+    /// Ends a `requestOnce`.
+    func endRequest(_ id: String) {
+        if isConnected, let frame = Self.frame(["CLOSE", id]) { client.send(text: frame) }
+    }
+
     /// Sends an EVENT frame now, or when the socket opens. False when the
     /// socket is closed for good (the caller fails the send at once).
     @discardableResult
