@@ -139,6 +139,20 @@ final class GroupVoiceTests: XCTestCase {
         XCTAssertFalse(GroupVoice.probeSupportsRooms(status: 404, contentType: nil))
     }
 
+    func testProbeAnswerSaysWhyNot() {
+        XCTAssertEqual(GroupVoice.probeAnswer(status: 204, contentType: nil), .rooms)
+        XCTAssertNil(GroupVoice.ProbeAnswer.rooms.reason)
+        XCTAssertEqual(GroupVoice.probeAnswer(status: 404, contentType: nil), .noRooms(status: 404))
+        XCTAssertEqual(GroupVoice.ProbeAnswer.noRooms(status: 404).reason,
+                       "The group's relay doesn't host voice rooms (it answered 404).")
+        XCTAssertEqual(GroupVoice.probeAnswer(status: 200, contentType: "text/html"), .noRooms(status: 200))
+        XCTAssertEqual(GroupVoice.ProbeAnswer.noRooms(status: 200).reason,
+                       "The group's relay doesn't host voice rooms (it answered with a web page).")
+        XCTAssertEqual(GroupVoice.probeAnswer(status: nil, contentType: nil), .unreachable)
+        XCTAssertEqual(GroupVoice.ProbeAnswer.unreachable.reason,
+                       "Couldn't reach the group's relay to check for voice rooms.")
+    }
+
     // MARK: NIP-98 request
 
     func testAuthTagsAndHeader() throws {
