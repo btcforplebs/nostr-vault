@@ -137,8 +137,10 @@ final class GroupVoiceService: ObservableObject {
         guard let room, session.canToggleMute, !account.isEmpty else { return false }
         let me = account.lowercased()
         guard let data = ReactionWire.encodeRoom(pick.content, custom: pick.custom),
-              let sent = ReactionWire.decodeRoom(data, topic: ReactionWire.roomTopic),
+              let wire = ReactionWire.decodeRoom(data, topic: ReactionWire.roomTopic),
               faceReactions.allowSend(from: me) else { return false }
+        // The wire drops the shortcode; your own face keeps the one you picked.
+        let sent = pick.custom.map { ReactionWire.RoomReaction(emoji: $0.content, custom: $0) } ?? wire
         faceReactions.add(from: me, sent, mine: true)
         do {
             try await room.localParticipant.publish(data: data,
