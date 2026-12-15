@@ -11,6 +11,7 @@ import { groupNotifications, replyTarget, reactionEmoji, zapRequest, zapSats, is
 import { isMutedNote } from "./blocks.js"
 import { imageItem } from "./note-media.js"
 import { rememberEmoji } from "./custom-emoji.js"
+import { rowFields } from "./vault-row-media.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 export const ARTICLE_KIND = 30023
@@ -123,13 +124,16 @@ export function cutPreview(s, n = 140) {
  * its words, hashtags and threads mute notes too, as the iPhone applies them. `trusted` is the network
  * (notifications.js trustedWeb): a note tagging the user from outside it is left out (VaultTypes isOutside). It fails
  * closed: an empty set counts everyone else as outside. Null (a caller with no network, the tests) checks nobody. Likes, reposts and zaps target the first `e` tag, as the phone reads them.
- * -> [{ id, kind, actors: [pubkey], created_at, openId, preview, emojis, sats, images, imagesBy }]; `imagesBy` is whose
- * note the images are from (whose mesh vault MediaImage may ask).
+ * -> [{ id, kind, actors: [pubkey], created_at, openId, preview, emojis, sats, images, media, link, imagesBy }]; `imagesBy`
+ * is whose note the images are from (whose mesh vault MediaImage may ask). `media`, `link`: the line's thumbnails and its
+ * one link card, both left out of `preview` (vault-row-media.js rowLook); `images`: the pictures among `media`.
  */
 export function activityRows(inbound, me, { mine = [], follows = [], blocked = new Set(), trusted = null, outside = false } = {}) {
   const out = pk => !!trusted && isOutside(pk, me, new Set(), trusted)
-  const myText = new Map(mine.map(n => [n.id, previewOf(n)]))
-  const myImages = new Map(mine.map(n => [n.id, imagesOf(n)]))
+  const myLook = new Map(mine.map(n => [n.id, rowFields(n)]))
+  const myText = new Map([...myLook].map(([id, l]) => [id, l.preview]))
+  const NONE = { media: [], link: null, images: [] }
+  const looked = l => ({ media: l.media, link: l.link, images: l.images }) // a line's thumbnails and card, from a look
   const folds = new Map()
   const singles = []
   const seen = new Set()
@@ -171,14 +175,14 @@ export function activityRows(inbound, me, { mine = [], follows = [], blocked = n
       const comment = out(sender) ? "" : (req?.content ?? "").trim()
       if (target && myText.has(target) && !comment) fold("zap", target, sender, ev.created_at, { sats })
       else singles.push({ id: ev.id, kind: "zap", actors: [sender], created_at: ev.created_at, openId: target && myText.has(target) ? target : null,
-        preview: comment || (target && myText.get(target)) || "", emojis: [], sats, images: comment ? [] : (target && myImages.get(target)) || [], imagesBy: me })
+        preview: comment || (target && myText.get(target)) || "", emojis: [], sats, ...looked((!comment && target && myLook.get(target)) || NONE), imagesBy: me })
       continue
     }
     if (ev.pubkey === me || blocked.has(ev.pubkey)) continue
     if (ev.kind === 6 || ev.kind === 16) {
       const target = firstE(ev)
       const inner = embeddedNote(ev)
-      if (inner?.id === target && inner.pubkey === me && !myText.has(target)) lent.set(target, previewOf(inner))
+      if (inner?.id === target && inner.pubkey === me && !myText.has(target)) lent.set(target, rowFields(inner))
       if (target && (myText.has(target) || (onMyNote(ev, me) && !out(ev.pubkey)))) fold("repost", target, ev.pubkey, ev.created_at)
       continue
     }
@@ -192,10 +196,11 @@ export function activityRows(inbound, me, { mine = [], follows = [], blocked = n
       if (quoted && myText.has(quoted)) kind = "quote"
       else if (ev.tags.some(t => (t[0] === "e" || t[0] === "E") && t[1])) kind = "reply"
     }
-    singles.push({ id: ev.id, kind, actors: [ev.pubkey], created_at: ev.created_at, openId: ev.id, preview: previewOf(ev), emojis: [], sats: 0, images: imagesOf(ev), imagesBy: ev.pubkey })
+    singles.push({ id: ev.id, kind, actors: [ev.pubkey], created_at: ev.created_at, openId: ev.id, ...rowFields(ev), emojis: [], sats: 0, imagesBy: ev.pubkey })
   }
   const folded = [...folds].map(([key, f]) => ({ id: key, kind: f.kind, actors: uniq(f.actors), created_at: f.at, openId: f.target,
-    preview: myText.get(f.target) ?? lent.get(f.target) ?? "", emojis: uniq(f.emojis), sats: f.sats, images: myImages.get(f.target) ?? [], imagesBy: me }))
+    preview: myText.get(f.target) ?? lent.get(f.target)?.preview ?? "", emojis: uniq(f.emojis), sats: f.sats,
+    ...looked(myLook.get(f.target) ?? lent.get(f.target) ?? NONE), imagesBy: me }))
   const days = new Map()
   for (const f of follows) {
     // In your web only: a follower outside it is listed under Followers' ··· filter, not announced (Logen 2026-11-14).
@@ -205,7 +210,7 @@ export function activityRows(inbound, me, { mine = [], follows = [], blocked = n
   }
   const followLines = [...days].map(([d, list]) => {
     const sorted = [...list].sort((a, b) => b.at - a.at)
-    return { id: `follow-${d}`, kind: "follow", actors: uniq(sorted.map(f => f.pubkey)), created_at: sorted[0].at, openId: null, preview: "", emojis: [], sats: 0, images: [] }
+    return { id: `follow-${d}`, kind: "follow", actors: uniq(sorted.map(f => f.pubkey)), created_at: sorted[0].at, openId: null, preview: "", emojis: [], sats: 0, images: [], media: [], link: null }
   })
   return [...singles, ...folded, ...(outside ? [] : followLines)].sort(byNewest)
 }

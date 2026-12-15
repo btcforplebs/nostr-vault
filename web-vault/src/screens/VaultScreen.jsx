@@ -11,6 +11,8 @@ import { ArticleCard } from "../components/ArticleCard.jsx"
 import { Mention, NoteText, TapImage } from "../components/NoteText.jsx"
 import { parseRef } from "../net/quotes.js"
 import { MediaImage } from "../components/MediaImage.jsx"
+import { VaultVideoThumb } from "../components/VaultVideoThumb.jsx"
+import { LinkCard } from "../components/LinkCard.jsx"
 import { GridPhoto, GridVideo } from "../components/MediaGrid.jsx"
 import { withThumbs } from "../components/grid-thumb.js"
 import { imageItem } from "../net/note-media.js"
@@ -427,12 +429,15 @@ export function List({ ctx, mode, filter, items, me, followers, notes, trusted, 
 
 
 const LANDED = "outline: 2px solid rgb(var(--accent-rgb)); outline-offset: -2px" // the line a notification click landed on
-/** One "Vault" line: who did what, the text or the note it was about, the pictures as thumbnails (your own notes').
+/** One "Vault" line: who did what, the text or the note it was about, its pictures and videos as thumbnails (a video
+ *  with a play mark; the tap opens the note, not a player) and a card for its first other link (vault-row-media.js).
  *  `trusted(pubkey)`: whose avatar and inline images may load; a stranger's would tell their server your IP.
  *  A tap opens what it's about (VaultActivityList.openActivity): the note, else the Followers list when several
  *  followed you that day (`onFollowers`), else the person. */
 export function ActivityRow({ row, trusted = () => false, unread = false, lit = false, onFollowers }) {
   const ok = trusted(row.actors[0])
+  const mediaOk = trusted(row.imagesBy)
+  const media = (row.media ?? row.images.map(url => ({ url, type: "image" }))).slice(0, 4)
   const open = row.openId ? () => { location.hash = `#/thread/${row.openId}` }
     : row.kind === "follow" && row.actors.length > 1 && onFollowers ? onFollowers
     : row.actors[0] ? () => { location.hash = `#/profile/${row.actors[0]}` } : undefined
@@ -447,7 +452,10 @@ export function ActivityRow({ row, trusted = () => false, unread = false, lit = 
       {["reply", "mention", "quote", "article", "highlight"].includes(row.kind)
         ? <NoteText content={row.preview} images={ok} />
         : row.preview ? <div class="repost-line vault-about"><span><PreviewText text={cut(row.preview)} /></span></div> : null}
-      {row.images.length > 0 && <div class="vault-thumbs">{row.images.slice(0, 4).map(u => <ActivityThumb key={u} url={u} by={row.imagesBy} load={trusted(row.imagesBy)} />)}</div>}
+      {row.link && <LinkCard url={row.link} load={mediaOk} />}
+      {media.length > 0 && <div class="vault-thumbs">{media.map(m => m.type === "image"
+        ? <ActivityThumb key={m.url} url={m.url} by={row.imagesBy} load={mediaOk} />
+        : <VaultVideoThumb key={m.url} item={m} load={mediaOk} />)}</div>}
     </article>
   )
 }
