@@ -24,6 +24,8 @@ import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.LocalOledMode
 import com.nostrvault.ui.theme.SecondaryGroupedBg
 import com.nostrvault.ui.theme.Shade
+import com.nostrvault.ui.theme.SolidChrome
+import com.nostrvault.ui.theme.solidChromeFill
 
 /**
  * Glass pill, circle, and rect modifiers matching the iOS LiquidGlassModifier.
@@ -84,14 +86,15 @@ private val HighlightGradient = Brush.verticalGradient(
 // ─── Modifier extensions ─────────────────────────────────────────
 
 /**
- * Modifier that applies a frosted-glass pill background.
+ * Modifier that applies a frosted-glass pill background, or the solid fill
+ * while Settings › Appearance › Solid Buttons is on ([SolidChrome]).
  */
 fun Modifier.glassPillBackground(
     isOled: Boolean = false,
     accentColor: Color = Color.Transparent,
     /** Fully solid: the bottom tab bar, where 8% of a post's text still read through. */
     opaque: Boolean = false,
-): Modifier = this
+): Modifier = if (SolidChrome.on) solidChromeFill(PillShape) else this
     .shadow(
         elevation = 8.dp,
         shape = PillShape,
@@ -114,12 +117,13 @@ fun Modifier.glassPillBackground(
     .clip(PillShape)
 
 /**
- * Modifier that applies a frosted-glass circle background.
+ * Modifier that applies a frosted-glass circle background (solid while
+ * [SolidChrome] is on).
  */
 fun Modifier.glassCircleBackground(
     isOled: Boolean = false,
     accentColor: Color = Color.Transparent,
-): Modifier = this
+): Modifier = if (SolidChrome.on) solidChromeFill(CircleShape) else this
     .shadow(
         elevation = 8.dp,
         shape = CircleShape,
@@ -143,7 +147,7 @@ fun Modifier.glassCircleBackground(
 
 /**
  * Modifier that applies a frosted-glass rounded-rectangle background.
- * Matches iOS applyGlassRect(cornerRadius:).
+ * Matches iOS applyGlassRect(cornerRadius:). Solid while [SolidChrome] is on.
  */
 fun Modifier.glassRectBackground(
     cornerRadius: Dp = 16.dp,
@@ -151,6 +155,7 @@ fun Modifier.glassRectBackground(
     accentColor: Color = Color.Transparent,
 ): Modifier {
     val shape = RoundedCornerShape(cornerRadius)
+    if (SolidChrome.on) return solidChromeFill(shape)
     return this
         .shadow(
             elevation = 8.dp,

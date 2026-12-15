@@ -241,6 +241,7 @@ class MainActivity : FragmentActivity() {
                 textSizeScale = config.textSizeScale,
                 appearanceMode = config.appearanceMode,
                 accent = config.themeColor,
+                solidButtons = config.solidButtons,
                 oledMode = true,
                 zapsOnlyMode = config.zapsOnlyMode,
                 feedLineLimits = FeedLineLimits(config.compactLineLimit, config.threadedLineLimit),
