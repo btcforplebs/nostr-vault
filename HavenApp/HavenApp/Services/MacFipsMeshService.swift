@@ -109,6 +109,8 @@ final class MacFipsMeshService: ObservableObject {
             ? MeshDevicesLogic.macEngineOptions(devices: config.meshDevices, ownNpub: ownNpub, relays: [],
                                                 meshDoorPort: config.meshPlainPort)
                 .map { MeshDevicesLogic.withMacUdpPort($0, override: UserDefaults.standard.object(forKey: "meshUdpPort")) }
+                // FIPS Node's two join.fips.network nodes beside the seeds.
+                .map { MeshPublicBootstrap.applied(to: $0, ownNpub: ownNpub) }
             : nil
         guard let options, let port = UInt16(exactly: config.relayPort),
               let data = try? JSONSerialization.data(withJSONObject: options, options: .sortedKeys),
