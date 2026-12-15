@@ -507,6 +507,9 @@ final class FipsMeshService: ObservableObject {
             if FipsMeshSettings.middleServer == .publicSeeds { options["public_seeds"] = true }
             options["relay_socket"] = relaySocketPath
         }
+        // With the public seeds, also FIPS Node's two join.fips.network
+        // nodes, so npub….fips sites off your vault peers are in reach.
+        options = MeshPublicBootstrap.applied(to: options, ownNpub: meshNpubFromKey())
         guard let data = try? JSONSerialization.data(withJSONObject: options),
               let json = String(data: data, encoding: .utf8) else { return "{}" }
         return json
