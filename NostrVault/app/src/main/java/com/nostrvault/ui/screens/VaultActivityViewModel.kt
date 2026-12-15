@@ -570,8 +570,8 @@ class VaultActivityViewModel @Inject constructor(
         val tags = (obj["tags"] as? JsonArray)?.mapNotNull { tag ->
             (tag as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull ?: "" }
         }.orEmpty()
-        val images = VaultActivity.pictures(id, pubkey, kind, createdAt, content, tags)
-        return VaultActivity.Event(id, pubkey, kind, createdAt, content, tags, images)
+        val found = VaultActivity.attachments(id, pubkey, kind, createdAt, content, tags)
+        return VaultActivity.Event(id, pubkey, kind, createdAt, content, tags, found.media, found.link)
     }
 
     /** The follows the Followers list marks as news, from the relay's ledger: in-web only. */

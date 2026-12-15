@@ -1,5 +1,6 @@
 package com.nostrvault.data.model
 
+import com.nostrvault.util.YouTubeLink
 import com.nostrvault.util.ZapAmount
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -40,10 +41,13 @@ data class VaultActivity(
     /** Zaps only: the total. */
     val sats: Long = 0,
     /**
-     * The pictures in the previewed note, in content order: theirs for a
-     * reply, mention or quote; yours when they only reacted to your post.
+     * The pictures and videos (files and YouTube) in the previewed note, in
+     * order: theirs for a reply, mention or quote; yours when they only reacted
+     * to your post. They show as thumbnails and leave the preview text.
      */
-    val images: List<String> = emptyList(),
+    val media: List<Thumb> = emptyList(),
+    /** The previewed note's first link that is not media: it shows as a card and leaves the text. */
+    val link: String? = null,
 ) {
     enum class Kind { REPLY, MENTION, QUOTE, REACTION, REPOST, ZAP, ARTICLE, HIGHLIGHT, FOLLOW }
 
@@ -55,9 +59,26 @@ data class VaultActivity(
         val createdAt: Long,
         val content: String,
         val tags: List<List<String>>,
-        /** The pictures in [content] ([pictures]). They show as thumbnails and leave the preview text. */
-        val images: List<String> = emptyList(),
+        /** The media in [content] and its imeta ([attachments]). They show as thumbnails and leave the preview text. */
+        val media: List<Thumb> = emptyList(),
+        /** The first non-media link ([attachments]): a card, out of the preview text. */
+        val link: String? = null,
     )
+
+    /** What a thumbnail is: a picture, a video file, or a YouTube video. */
+    enum class ThumbKind { PICTURE, VIDEO, YOUTUBE }
+
+    /** One thumbnail on a line. [url] is the link as written; [imageUrl] is what the square draws. */
+    data class Thumb(val url: String, val kind: ThumbKind) {
+        val isVideo: Boolean get() = kind != ThumbKind.PICTURE
+
+        /** A picture or video file draws itself (a video as its frame); YouTube draws its still from the video ID. */
+        val imageUrl: String
+            get() = if (kind == ThumbKind.YOUTUBE) YouTubeLink.videoId(url)?.let(YouTubeLink::thumbnailUrl) ?: url else url
+    }
+
+    /** A note's thumbnails and its card link ([attachments]). */
+    data class Attachments(val media: List<Thumb> = emptyList(), val link: String? = null)
 
     /** A follow from the relay's follower ledger: who, and when (unix seconds). */
     data class Follow(val pubkey: String, val at: Long)
@@ -136,11 +157,13 @@ data class VaultActivity(
             if (owner.isEmpty()) return emptyList()
 
             val myText = HashMap<String, String>()
-            val myImages = HashMap<String, List<String>>()
+            val myMedia = HashMap<String, List<Thumb>>()
+            val myLink = HashMap<String, String?>()
             for (event in events) {
                 if (event.pubkey == owner && event.kind in noteKinds && event.kind !in REPOST_KINDS) {
                     myText.getOrPut(event.id) { preview(event) }
-                    myImages.getOrPut(event.id) { event.images }
+                    myMedia.getOrPut(event.id) { event.media }
+                    if (event.id !in myLink) myLink[event.id] = event.link
                 }
             }
 
@@ -203,7 +226,8 @@ data class VaultActivity(
                             openId = mine,
                             preview = comment.ifEmpty { mine?.let { myText[it] } ?: "" },
                             sats = sats,
-                            images = if (comment.isEmpty()) mine?.let { myImages[it] }.orEmpty() else emptyList(),
+                            media = if (comment.isEmpty()) mine?.let { myMedia[it] }.orEmpty() else emptyList(),
+                            link = if (comment.isEmpty()) mine?.let { myLink[it] } else null,
                         )
                     }
                     continue
@@ -235,7 +259,7 @@ data class VaultActivity(
                 }
                 singles += VaultActivity(
                     id = event.id, kind = kind, actors = listOf(event.pubkey), createdAt = event.createdAt,
-                    openId = event.id, preview = preview(event), images = event.images,
+                    openId = event.id, preview = preview(event), media = event.media, link = event.link,
                 )
             }
 
@@ -244,7 +268,7 @@ data class VaultActivity(
                     id = key, kind = f.kind, actors = f.actors.distinct(), createdAt = f.at,
                     openId = f.target, preview = myText[f.target] ?: "",
                     emojis = f.emojis.distinct(), customEmojis = f.customEmojis, sats = f.sats,
-                    images = myImages[f.target].orEmpty(),
+                    media = myMedia[f.target].orEmpty(), link = myLink[f.target],
                 )
             }
 
@@ -267,16 +291,19 @@ data class VaultActivity(
 
         /**
          * One line of text for an event: an article's title or summary, else
-         * its content with whitespace runs collapsed and its pictures' links
-         * left out, since those show as thumbnails.
+         * its content with whitespace runs collapsed and the links of its
+         * thumbnails and card left out, since those show on their own. A link
+         * written with punctuation around it ("pic.jpg," or "(clip.mp4)") leaves too.
          */
         fun preview(event: Event): String {
             if (event.kind == VaultNoteScope.ARTICLE_KIND) {
                 firstTag("title", event.tags)?.let { return it }
                 firstTag("summary", event.tags)?.let { return it }
             }
-            val pictures = event.images.toSet()
-            return event.content.split(WHITESPACE).filter { it.isNotEmpty() && it !in pictures }.joinToString(" ")
+            val shown = event.media.mapTo(HashSet()) { it.url }.apply { event.link?.let(::add) }
+            return event.content.split(WHITESPACE)
+                .filter { it.isNotEmpty() && it !in shown && it.trim(*WRAPPING) !in shown }
+                .joinToString(" ")
         }
 
         /** "Ann", "Ann and Bob", "Ann and 3 others", from the actors' names. */
@@ -288,22 +315,57 @@ data class VaultActivity(
         }
 
         private val WHITESPACE = Regex("\\s+")
-        private val IMAGE_EXTENSION = Regex("""\.(jpe?g|png|gif|webp|heic|avif)(\?.*)?$""", RegexOption.IGNORE_CASE)
+        /** Punctuation a link is often written inside or before: not part of it. */
+        private val WRAPPING = charArrayOf('(', ')', '[', ']', '<', '>', '"', '\'', '.', ',', ';', ':', '!', '?')
+        private val VIDEO_EXTENSION = Regex("""\.(mp4|mov|webm|m4v|mkv|avi|m3u8)$""", RegexOption.IGNORE_CASE)
+        private val AUDIO_EXTENSION = Regex("""\.(mp3|m4a|wav|ogg|aac|flac|opus)$""", RegexOption.IGNORE_CASE)
+        /** A Blossom-style file hash in a path: the same file on two hosts (content and imeta mirror) shows once. */
+        private val FILE_HASH = Regex("[0-9a-fA-F]{64}")
+
+        private fun path(url: String): String = url.substringBefore('#').substringBefore('?')
 
         /**
-         * A note's picture links, as feed rows find its media: by file
-         * extension, or an `imeta` with an image type. iOS
-         * `mediaURLs.filter(\.isImage)`.
+         * A note's thumbnails and card link, found as feed rows find them
+         * (FeedNote media and links, content and imeta):
+         * - pictures, and video files by extension or an imeta `m video/…` type, each file once;
+         * - YouTube links (every shape [YouTubeLink] reads), each video once;
+         * - the first other link, for the card. None for an article: its line shows the title.
+         * Audio is left alone (no picture to show). iOS: VaultActivity media.
          */
-        fun pictures(id: String, pubkey: String, kind: Int, createdAt: Long, content: String, tags: List<List<String>>): List<String> {
-            if (!content.contains("http")) return emptyList()
-            val imetaImages = tags
-                .filter { it.firstOrNull() == "imeta" && it.any { part -> part.startsWith("m image/") } }
-                .mapNotNull { tag -> tag.firstOrNull { it.startsWith("url ") }?.removePrefix("url ") }
-                .toSet()
-            return FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind).mediaURLs
-                .filter { it in imetaImages || IMAGE_EXTENSION.containsMatchIn(it) }
-                .filter { content.contains(it) }
+        fun attachments(id: String, pubkey: String, kind: Int, createdAt: Long, content: String, tags: List<List<String>>): Attachments {
+            if (!content.contains("http") && tags.none { it.firstOrNull() == "imeta" }) return Attachments()
+            val note = FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind)
+            val types = HashMap<String, String>()
+            for (tag in tags) {
+                if (tag.firstOrNull() != "imeta") continue
+                val url = tag.firstOrNull { it.startsWith("url ") }?.removePrefix("url ")?.trim() ?: continue
+                tag.firstOrNull { it.startsWith("m ") }?.removePrefix("m ")?.trim()?.lowercase()?.let { types.putIfAbsent(url, it) }
+            }
+            val seen = HashSet<String>()
+            val media = ArrayList<Thumb>()
+            for (url in note.mediaURLs) {
+                val type = types[url]
+                val file = path(url)
+                val audio = type?.startsWith("audio/") == true || (type == null && AUDIO_EXTENSION.containsMatchIn(file))
+                if (audio) continue
+                val video = type?.startsWith("video/") == true ||
+                    (type?.startsWith("image/") != true && VIDEO_EXTENSION.containsMatchIn(file))
+                if (!seen.add(FILE_HASH.find(file)?.value?.lowercase() ?: url)) continue
+                media += Thumb(url, if (video) ThumbKind.VIDEO else ThumbKind.PICTURE)
+            }
+            var link: String? = null
+            for (url in note.linkURLs) {
+                val video = YouTubeLink.videoId(url)
+                if (video != null) {
+                    if (seen.add("youtube:$video")) media += Thumb(url, ThumbKind.YOUTUBE)
+                } else if (VIDEO_EXTENSION.containsMatchIn(path(url))) {
+                    // A stream playlist (.m3u8) is not feed media, but it is a video, not a page.
+                    if (seen.add(url)) media += Thumb(url, ThumbKind.VIDEO)
+                } else if (link == null && kind != VaultNoteScope.ARTICLE_KIND) {
+                    link = url
+                }
+            }
+            return Attachments(media, link)
         }
 
         private class Fold(val kind: Kind, val target: String) {
