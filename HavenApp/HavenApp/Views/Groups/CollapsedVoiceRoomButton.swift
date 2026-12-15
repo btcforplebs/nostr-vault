@@ -4,13 +4,16 @@ import SwiftUI
 /// (GroupVoiceInRoomBar): a small circle with whoever is talking (else the
 /// group's picture, VoiceSpeakerFace) and the microphone as a corner badge,
 /// left of the now-playing disc. Tap mutes and unmutes, so the room keeps going in
-/// the background while you scroll; hold for Open room and Leave. A
-/// listen-only pass (or a join still connecting) opens the room instead.
+/// the background while you scroll; hold opens the emoji bar to react, with
+/// Open room at its end (Logen e11876a8: no Leave here, that's in the room).
+/// A listen-only pass (or a join still connecting) opens the room instead.
 /// Nothing at all when not in a room, so the folded bar is unchanged.
 struct CollapsedVoiceRoomButton: View {
     @ObservedObject private var voice = GroupVoiceService.shared
     @EnvironmentObject var nostrService: NostrService
     @State private var showingRoom = false
+    /// The hold's emoji bar is up.
+    @State private var showingBar = false
     /// Whose face the circle shows, for the spoken label.
     @State private var speaker: String?
 
@@ -29,15 +32,18 @@ struct CollapsedVoiceRoomButton: View {
         return ", " + GroupService.shared.memberName(speaker, profiles: nostrService.profiles) + " talking"
     }
 
+    private func press(_ tap: GroupVoiceSession.CollapsedTap) {
+        switch tap {
+        case .toggleMute: voice.toggleMute()
+        case .openRoom: showingRoom = true
+        }
+    }
+
     var body: some View {
         let session = voice.session
         if let ref = session.ref, let tap = session.collapsedTap {
-            Button {
-                switch tap {
-                case .toggleMute: voice.toggleMute()
-                case .openRoom: showingRoom = true
-                }
-            } label: {
+            let canReact = tap == .toggleMute && session.canToggleMute && session.phase == .live
+            Group {
                 let mutedMember = session.muted && tap == .toggleMute
                 ZStack {
                     VoiceSpeakerFace(ref: ref, size: Self.size, speaker: $speaker)
@@ -68,17 +74,29 @@ struct CollapsedVoiceRoomButton: View {
                 }
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .onTapGesture { press(tap) }
+            .onLongPressGesture(minimumDuration: 0.35) {
+                if canReact { showingBar = true } else { showingRoom = true }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("collapsedVoiceRoom")
             .accessibilityLabel(session.collapsedLabel + talkingSuffix)
             .accessibilityValue(GroupService.shared.displayName(ref))
+            .accessibilityAction { press(tap) }
+            .accessibilityAction(named: "React") { if canReact { showingBar = true } }
             .accessibilityAction(named: "Open the voice room") { showingRoom = true }
-            .accessibilityAction(named: "Leave the voice room") { Task { await voice.leave() } }
-            .contextMenu {
-                Button { showingRoom = true } label: { Label("Open room", systemImage: "waveform") }
-                Button(role: .destructive) { Task { await voice.leave() } } label: {
-                    Label("Leave", systemImage: "phone.down.fill")
-                }
+            .popover(isPresented: $showingBar) {
+                VoiceRoomReactionBar(onPick: { pick in
+                    Task { await voice.react(pick) }
+                }, onOpenRoom: {
+                    showingBar = false
+                    showingRoom = true
+                })
+                .padding(10)
+                #if os(iOS)
+                .presentationCompactAdaptation(.popover)
+                #endif
             }
             .sheet(isPresented: $showingRoom) {
                 NavigationStack { GroupVoiceRoomView(ref: ref) }

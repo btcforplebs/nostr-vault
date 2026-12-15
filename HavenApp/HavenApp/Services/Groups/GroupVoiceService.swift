@@ -24,9 +24,9 @@ final class GroupVoiceService: ObservableObject {
     static let shared = GroupVoiceService()
 
     @Published private(set) var session = GroupVoiceSession()
-    /// Emoji reactions in the room now (plan §5): each one someone sends, and
-    /// your own as you send it. Nothing is kept; the room screen floats them.
-    let reactions = PassthroughSubject<ReactionBurst.Reaction, Never>()
+    /// Emoji reactions on faces in the room now (Logen e11876a8): each one
+    /// someone sends, and your own as you send it. Nothing is kept.
+    let faceReactions = VoiceFaceReactions()
 
     private var room: Room?
     private var account = ""
@@ -127,15 +127,19 @@ final class GroupVoiceService: ObservableObject {
 
     // MARK: - Reactions
 
-    /// Sends `emoji` to the people in the room now (a LiveKit data message on
-    /// `nv.reaction`, nothing stored) and shows it here at once. A listen-only
-    /// pass sends nothing (pyramid sets canPublishData false). -> sent
+    /// Sends `pick` to the people in the room now (a LiveKit data message on
+    /// `nostr.reaction`, nothing stored) and shows it on your face at once.
+    /// A listen-only pass sends nothing (pyramid sets canPublishData false);
+    /// past one per 300 ms or 5 in 2 s nothing goes. -> sent
     @discardableResult
-    func react(_ emoji: String) async -> Bool {
-        guard let room, session.canToggleMute, !account.isEmpty,
-              let data = ReactionWire.encodeRoom(emoji) else { return false }
-        reactions.send(.init(id: UUID().uuidString, from: account.lowercased(), emoji: emoji,
-                             at: Date().timeIntervalSince1970, mine: true))
+    func react(_ pick: ReactionPick) async -> Bool {
+        guard let room, session.canToggleMute, !account.isEmpty else { return false }
+        let me = account.lowercased()
+        let nonce = ReactionWire.newNonce()
+        guard let data = ReactionWire.encodeRoom(pick.content, custom: pick.custom, nonce: nonce),
+              let sent = ReactionWire.decodeRoom(data, topic: ReactionWire.roomTopic),
+              faceReactions.allowSend(from: me) else { return false }
+        faceReactions.add(from: me, sent, mine: true)
         do {
             try await room.localParticipant.publish(data: data,
                                                     options: DataPublishOptions(topic: ReactionWire.roomTopic, reliable: true))
@@ -147,14 +151,15 @@ final class GroupVoiceService: ObservableObject {
 
     /// A packet from someone in the room. The sender is its LiveKit identity
     /// (relay-signed token), mapped to a pubkey as the faces are; server
-    /// packets (no participant), non-key identities and our own are dropped.
+    /// packets (no participant), non-key identities, our own and anyone
+    /// blocked or muted are dropped. One reaction sent on two topics shows once.
     fileprivate func received(attempt: Int, identity: String?, data: Data, topic: String) {
         guard attempt == session.attempt, session.phase == .live,
-              let emoji = ReactionWire.decodeRoom(data, topic: topic),
+              let reaction = ReactionWire.decodeRoom(data, topic: topic),
               let from = identity.flatMap(GroupVoice.pubkey(fromIdentity:)),
-              from != account.lowercased() else { return }
-        reactions.send(.init(id: UUID().uuidString, from: from, emoji: emoji,
-                             at: Date().timeIntervalSince1970, mine: false))
+              from != account.lowercased(),
+              !FeedService.shared.feedGate.blocked.contains(from) else { return }
+        faceReactions.add(from: from, reaction, mine: false)
     }
 
     /// Whether `ref`'s relay hosts voice rooms (for the create/edit switch).
@@ -209,6 +214,7 @@ final class GroupVoiceService: ObservableObject {
         if self.room === room {
             self.room = nil
             adapter = nil
+            faceReactions.clear()
             AudioSessionManager.shared.callIsActive = false
         }
         await room.disconnect()
