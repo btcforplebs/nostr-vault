@@ -95,7 +95,7 @@ private struct AccountList: View {
             // After the popover has gone: a sheet asked for while it is
             // still on screen is refused.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                ProfileMenuSheets.shared.open = page
+                ProfileMenuSheets.shared.show(page)
             }
         } label: {
             HStack(spacing: 12) {

@@ -13,8 +13,12 @@ enum FipsURL {
     /// The browser's scheme for mesh pages.
     static let scheme = "nvfips"
 
-    /// The mesh door serves port 80 only (fips-v2 `MESH_PORT`).
+    /// A site's default port. The app's own mesh door (the engine's loopback
+    /// ingress, fips-v2 `MESH_PORT`) reaches this port only.
     static let meshPort = 80
+
+    /// The site port a viewer URL reads from: its own, or `meshPort`.
+    static func port(inViewer url: URL) -> Int { url.port ?? meshPort }
 
     /// Any host under `.fips`, npub or not (case-insensitive).
     static func isFipsHost(_ host: String?) -> Bool {
@@ -34,19 +38,20 @@ enum FipsURL {
 
     // MARK: - Site ↔ viewer
 
-    /// `http://<npub>.fips/a?b#c` → `nvfips://<npub>/a?b#c`. Nil for a host
-    /// that is not an npub, or a port other than 80 (the door has no other).
+    /// `http://<npub>.fips:<port>/a?b#c` → `nvfips://<npub>:<port>/a?b#c`,
+    /// any port (Logen 2026-12-15); port 80 is left out. Nil for a host that
+    /// is not an npub.
     /// https is read as http: the mesh session is already end-to-end
     /// encrypted to that npub, and the door speaks plain HTTP.
     static func viewerURL(forSite url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let npub = npub(inFipsHost: url.host)
         else { return nil }
-        if let port = url.port, port != meshPort { return nil }
+        if let port = url.port, !(1...65535).contains(port) { return nil }
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.scheme = Self.scheme
         parts.host = npub
-        parts.port = nil
+        parts.port = url.port == meshPort ? nil : url.port
         parts.user = nil
         parts.password = nil
         if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
@@ -59,23 +64,24 @@ enum FipsURL {
         return HomeVaultLogic.meshNpub(fromEntry: "fipsmesh://\(host.lowercased())/")
     }
 
-    /// `nvfips://<npub>/a?b#c` → `http://<npub>.fips/a?b#c`: what the address
-    /// bar shows and Share hands out.
+    /// `nvfips://<npub>:<port>/a?b#c` → `http://<npub>.fips:<port>/a?b#c`:
+    /// what the address bar shows and Share hands out.
     static func siteURL(forViewer url: URL) -> URL? {
         guard let npub = npub(inViewer: url),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.scheme = "http"
         parts.host = "\(npub).fips"
-        parts.port = nil
+        parts.port = port(inViewer: url) == meshPort ? nil : url.port
         if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
         return parts.url
     }
 
     /// The loopback door request for a viewer URL: `<base><path>?<query>`,
     /// where `base` is the engine's `http://127.0.0.1:<port>/<token>`. The
-    /// fragment stays in the page. Nil when the base or the URL is not one.
+    /// fragment stays in the page. Nil for a port the door can't reach
+    /// (`reachesPort`), or when the base or the URL is not one.
     static func ingressURL(base: URL, forViewer url: URL) -> URL? {
-        guard npub(inViewer: url) != nil,
+        guard npub(inViewer: url) != nil, reachesPort(base: base, forViewer: url),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               base.scheme == "http", let baseHost = base.host, baseHost == "127.0.0.1" || baseHost == "::1"
         else { return nil }
@@ -87,9 +93,18 @@ enum FipsURL {
         return URL(string: root + path + query)
     }
 
-    /// The `Host` the site gets: its own name, as a daemon's browser would send.
+    /// Whether `base` can carry the viewer URL's port: the engine's loopback
+    /// door dials port 80 and nothing else (release/v3.5 adds FIPS Node,
+    /// whose tunnel reaches any port).
+    static func reachesPort(base: URL, forViewer url: URL) -> Bool {
+        port(inViewer: url) == meshPort
+    }
+
+    /// The `Host` the site gets: its own name (and port, when not 80), as a
+    /// daemon's browser would send.
     static func hostHeader(forViewer url: URL) -> String? {
-        npub(inViewer: url).map { "\($0).fips" }
+        let sitePort = port(inViewer: url)
+        return npub(inViewer: url).map { sitePort == meshPort ? "\($0).fips" : "\($0).fips:\(sitePort)" }
     }
 
     /// A redirect's `Location`, made safe for the viewer: an absolute
@@ -111,8 +126,8 @@ enum FipsURL {
         case mesh(URL)
         /// An http(s) page on the internet: the browser.
         case web(URL)
-        /// A `.fips` address the browser can't open (not an npub, or another
-        /// port): refused, never sent to DNS or the system browser.
+        /// A `.fips` address the browser can't open (not an npub): refused,
+        /// never sent to DNS or the system browser.
         case refusedFips
         /// Everything else (mailto:, lightning:, …), or the toggle is off: the system.
         case system
@@ -173,7 +188,7 @@ enum FipsURL {
 
     /// Where a load inside the browser may go. A `.fips` URL never reaches
     /// the network: top-level it becomes its mesh page, in a frame or as a
-    /// websocket it is refused (the door is HTTP on port 80 only). From a
+    /// websocket it is refused (the door is HTTP only). From a
     /// mesh page (`fromMesh`) nothing goes to the internet by itself: a
     /// frame is refused, a page waits for the reader (`.leaveMesh`).
     static func navigation(to url: URL, isMainFrame: Bool, fromMesh: Bool) -> Navigation {

@@ -76,7 +76,7 @@ struct AccountTabHoldItem<Label: View>: View {
 
     private func pick(_ id: String) {
         if let page = ProfileMenuSettings(rawValue: id) {
-            ProfileMenuSheets.shared.open = page
+            ProfileMenuSheets.shared.show(page)
         } else {
             configService.switchActiveAccount(to: id)
         }
@@ -85,13 +85,17 @@ struct AccountTabHoldItem<Label: View>: View {
 
 // MARK: - Settings rows
 
-/// App settings, Mesh settings and Relay settings, above the accounts in the
-/// profile picture's menus (the dock's hold menu and the iPad rail's list).
+/// App settings, Mesh settings, Relay settings and the Mesh browser, above
+/// the accounts in the profile picture's menus (the dock's hold menu and the
+/// iPad rail's list).
 enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     case app = "menu.appSettings"
     case mesh = "menu.meshSettings"
     /// Relays page plan A-O11: Settings › Relays as a sheet (`RelaysSheet`).
     case relays = "menu.relaySettings"
+    /// The in-app browser, blank, for `.fips` sites (Logen 2026-12-15). Not
+    /// a sheet: `ProfileMenuSheets.show` opens the browser itself.
+    case browser = "menu.meshBrowser"
 
     var id: String { rawValue }
 
@@ -100,6 +104,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
         case .app: "App settings"
         case .mesh: "Vault Mesh"
         case .relays: "Relay settings"
+        case .browser: "Mesh browser"
         }
     }
 
@@ -108,6 +113,7 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
         case .app: "gearshape"
         case .mesh: "point.3.filled.connected.trianglepath.dotted"
         case .relays: "antenna.radiowaves.left.and.right"
+        case .browser: "safari"
         }
     }
 
@@ -125,6 +131,16 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
 final class ProfileMenuSheets: ObservableObject {
     static let shared = ProfileMenuSheets()
     @Published var open: ProfileMenuSettings?
+
+    /// A pick from the dock or the rail: the browser opens full screen, the
+    /// settings pages as this host's sheet.
+    func show(_ page: ProfileMenuSettings) {
+        if page == .browser {
+            InAppBrowser.openMeshBrowser()
+        } else {
+            open = page
+        }
+    }
 }
 
 private struct ProfileMenuSheetsHost: ViewModifier {
@@ -157,6 +173,9 @@ private struct ProfileMenuSheetsHost: ViewModifier {
             case .relays:
                 RelaysSheet()
                     .environmentObject(ConfigService.shared)
+            case .browser:
+                // Opened by `show`, never as a sheet.
+                EmptyView()
             }
             }
             .modifier(CameraStripSheet(stripWidth: cameraStripWidth))

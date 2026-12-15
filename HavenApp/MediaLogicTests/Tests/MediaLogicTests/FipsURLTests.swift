@@ -36,13 +36,36 @@ final class FipsURLTests: XCTestCase {
         XCTAssertEqual(FipsURL.viewerURL(forSite: url("http://user:pw@\(npub).fips/"))?.absoluteString, "nvfips://\(npub)/")
     }
 
-    func testOnlyTheDoorsPortAndNpubHostsMap() {
-        XCTAssertNil(FipsURL.viewerURL(forSite: url("http://\(npub).fips:8080/")), "the door serves port 80 only")
+    func testOnlyNpubHostsMap() {
         XCTAssertNil(FipsURL.viewerURL(forSite: url("http://site.fips/")))
         XCTAssertNil(FipsURL.viewerURL(forSite: url("http://example.com/")))
         XCTAssertNil(FipsURL.viewerURL(forSite: url("ftp://\(npub).fips/")))
         XCTAssertNil(FipsURL.npub(inViewer: url("nvfips://example.com/")))
         XCTAssertNil(FipsURL.siteURL(forViewer: url("https://\(npub).fips/")))
+    }
+
+    /// Any port on an npub's `.fips` host (Logen 2026-12-15), still mesh-only.
+    func testAnyPortOnAnNpubFipsHostOpensOverTheMesh() {
+        let real = "npub1690jjwlmcpj0up5qtacx05sxl86ec5d6tflpyhjxr25hqenl7pls9keeq0"
+        let site = url("http://\(real).fips:4881/fips/")
+        guard case .mesh(let viewer) = FipsURL.route(site, inApp: false) else {
+            return XCTFail("a .fips site on port 4881 opens over the mesh")
+        }
+        XCTAssertEqual(viewer.absoluteString, "nvfips://\(real):4881/fips/")
+        XCTAssertEqual(FipsURL.siteURL(forViewer: viewer), site, "the bar shows the port")
+        XCTAssertEqual(FipsURL.hostHeader(forViewer: viewer), "\(real).fips:4881")
+        XCTAssertEqual(FipsURL.navigation(to: site, isMainFrame: true, fromMesh: true), .load(viewer))
+        XCTAssertEqual(FipsURL.typedURL("\(real).fips:4881/fips/"), site)
+        // The engine's loopback door dials port 80 only.
+        XCTAssertFalse(FipsURL.reachesPort(base: base, forViewer: viewer))
+        XCTAssertNil(FipsURL.ingressURL(base: base, forViewer: viewer))
+        // Still mesh-only: never the internet, never a non-npub .fips host.
+        XCTAssertEqual(FipsURL.route(url("http://site.fips:4881/"), inApp: true), .refusedFips)
+        XCTAssertEqual(FipsURL.route(url("http://example.com:4881/"), inApp: true), .web(url("http://example.com:4881/")))
+        XCTAssertEqual(FipsURL.navigation(to: url("http://example.com:4881/"), isMainFrame: true, fromMesh: true),
+                       .leaveMesh(url("http://example.com:4881/")))
+        XCTAssertEqual(FipsURL.navigation(to: url("ws://\(real).fips:4881/"), isMainFrame: false, fromMesh: true), .refuse)
+        XCTAssertNil(FipsURL.ingressURL(base: url("http://example.com:4881/"), forViewer: viewer))
     }
 
     func testTheDoorRequestKeepsTheTokenAndThePath() {
@@ -65,7 +88,8 @@ final class FipsURLTests: XCTestCase {
         XCTAssertEqual(FipsURL.redirectTarget("http://\(npub).fips/x", from: page)?.absoluteString, "nvfips://\(npub)/x")
         XCTAssertEqual(FipsURL.redirectTarget("https://example.com/", from: page)?.absoluteString, "https://example.com/")
         XCTAssertNil(FipsURL.redirectTarget("http://site.fips/", from: page), "an unservable .fips target never reaches DNS")
-        XCTAssertNil(FipsURL.redirectTarget("http://\(npub).fips:8443/", from: page))
+        XCTAssertEqual(FipsURL.redirectTarget("http://\(npub).fips:8443/", from: page)?.absoluteString,
+                       "nvfips://\(npub):8443/", "another port stays on the mesh")
     }
 
     func testLinkTapsRouteByHost() {

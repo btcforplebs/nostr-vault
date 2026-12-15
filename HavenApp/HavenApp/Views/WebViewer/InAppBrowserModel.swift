@@ -54,11 +54,16 @@ final class InAppBrowserModel: ObservableObject {
     private var appObservers: [NSObjectProtocol] = []
     #endif
 
-    init(url: URL, ingress: @escaping FipsSchemeHandler.Ingress = FipsSchemeHandler.live) {
+    /// Opened with no page (the Mesh browser): the bar starts focused.
+    let startsBlank: Bool
+
+    /// `nil` starts blank, as a mesh page, with an empty address bar.
+    init(url: URL?, ingress: @escaping FipsSchemeHandler.Ingress = FipsSchemeHandler.live) {
         let handler = FipsSchemeHandler(ingress: ingress)
         let navigation = InAppBrowserNavigation()
         self.handler = handler
         self.navigation = navigation
+        startsBlank = url == nil
         webView = Self.makeWebView(handler: handler, navigation: navigation)
 
         handler.onStatus = { [weak self] status in self?.meshStatus = status }
@@ -73,6 +78,7 @@ final class InAppBrowserModel: ObservableObject {
         observeApp()
         #endif
         pending = url
+        if url == nil { kind = .mesh }
         Task { await installRules() }
     }
 

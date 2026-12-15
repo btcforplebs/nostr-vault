@@ -3,7 +3,7 @@ import WebKit
 
 /// Serves `nvfips://<npub>/<path>` for the in-app browser: every request,
 /// the page and its subresources, is read through the mesh door to that
-/// npub's port 80 (`NvFipsIngress`, read-anyone through the seeds, mesh key
+/// npub's site port (80 through `NvFipsIngress`, other ports need FIPS Node, on release/v3.5; read-anyone through the seeds, mesh key
 /// only), with `Host: <npub>.fips`, and streamed back as it arrives.
 ///
 /// Nothing here touches DNS. Each page is capped in bytes, each request in
@@ -87,6 +87,9 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         while redirects <= Self.maxRedirects {
             guard let base = await door(for: npub, load: load, isMain: isMain) else { return }
             guard load.isActive else { return }
+            guard FipsURL.reachesPort(base: base, forViewer: target) else {
+                return isMain ? finish(load, page: .otherPort) : fail(load, URLError(.cannotConnectToHost))
+            }
             guard let request = Self.request(for: target, base: base, method: method) else {
                 return finish(load, page: .refused)
             }
@@ -203,7 +206,7 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
     // MARK: - Pages the browser writes
 
     enum MeshPage: Equatable {
-        case meshOff, engineOff, noSeeds, notReady, failed, unreachable, refused, tooBig, readOnly
+        case meshOff, engineOff, noSeeds, notReady, failed, unreachable, refused, otherPort, tooBig, readOnly
 
         init(_ reply: MeshSiteIngress) {
             switch reply {
@@ -224,6 +227,7 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
             case .failed: return "The mesh didn't open"
             case .unreachable: return "Can't reach this site"
             case .refused: return "This address can't open here"
+            case .otherPort: return "This port can't open here yet"
             case .tooBig: return "This page is too big"
             case .readOnly: return "Reading only"
             }
@@ -244,7 +248,9 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
             case .unreachable:
                 return "The site didn't answer over the mesh. It may be offline, or not on the same mesh as this device."
             case .refused:
-                return "Only addresses in the form npub….fips open here, and only on port 80. They never go to the internet."
+                return "Only addresses in the form npub….fips open here, on any port. They are read over the mesh and never go to the internet."
+            case .otherPort:
+                return "This version's mesh reaches a site's port 80 only. The address never goes to the internet."
             case .tooBig:
                 return "It went past what one page may load over the mesh."
             case .readOnly:

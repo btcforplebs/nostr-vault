@@ -38,6 +38,10 @@ struct InAppBrowserView: View {
         .onChange(of: addressFocused) { _, focused in
             if focused { editing = model.address }
         }
+        .onAppear {
+            // The Mesh browser opens blank: straight to typing an address.
+            if model.startsBlank, model.address.isEmpty { addressFocused = true }
+        }
         .alert("Leave the mesh?", isPresented: leaving, presenting: model.leavingMesh) { _ in
             Button("Open on the web", action: model.leaveMesh)
             Button("Stay on the mesh", role: .cancel) {}
