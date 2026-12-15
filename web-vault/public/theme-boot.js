@@ -8,6 +8,9 @@
     if (light) document.documentElement.dataset.theme = "light"
     // Settings › Appearance › Posts (src/net/post-style.js): Uncarded posts sit flat from the first paint.
     if (localStorage.getItem("postStyle") === "uncarded") document.documentElement.dataset.postStyle = "uncarded"
+    // Settings › Appearance › Buttons › Solid Buttons (src/net/solid-buttons.js): no glass flash before the app loads.
+    var solid = localStorage.getItem("solidButtons")
+    if (solid === "1" || solid === "true") document.documentElement.dataset.buttons = "solid"
     var css = localStorage.getItem("display.accentCss")
     if (css) {
       var el = document.createElement("style")
