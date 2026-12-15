@@ -10,8 +10,8 @@ import java.text.BreakIterator
  *
  * The contract, the same for all three apps:
  * - Room (private): a LiveKit data message, reliable, topic "nostr.reaction",
- *   payload JSON {"t":"react","e":"<emoji>","n":"<nonce>"} (NIP-29 AV
- *   reactions). Nothing is stored. The sender is the packet's LiveKit
+ *   payload plain UTF-8: the emoji, or one https URL of a custom
+ *   emoji image (NIP-29 AV reactions). Nothing is stored. The sender is the packet's LiveKit
  *   identity (<pubkey>:<rand>, relay-signed). See [ReactionWire]. Rooms
  *   show it on the sender's face ([addFace]), not as bubbles.
  * - Stream (public): kind 7, content = the emoji, tags ["a", <30311
@@ -180,12 +180,11 @@ object ReactionBurst {
             internal set
     }
 
-    /** A reaction's emoji as drawn: one emoji, or `:shortcode:` with an https image. "" when neither. */
+    /** A reaction's emoji as drawn: one emoji, or `:label:` with an https image out on the web. "" when neither. */
     private fun faceEmoji(r: Arrival): String =
         if (r.image != null) {
-            val code = r.emoji.removeSurrounding(":")
             if (r.emoji.length > 2 && r.emoji.startsWith(":") && r.emoji.endsWith(":") &&
-                ReactionWire.custom(code, r.image) != null
+                ReactionWire.imageUrl(r.image) != null
             ) r.emoji else ""
         } else {
             ReactionWire.emoji(r.emoji)
