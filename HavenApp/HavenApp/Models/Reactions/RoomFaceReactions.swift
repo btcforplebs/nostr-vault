@@ -8,7 +8,7 @@ import Foundation
 struct RoomFaceReactions {
     /// How long a reaction stays on a face before it fades.
     static let shown: TimeInterval = 2.5
-    /// Senders and remembered nonces each stay under this; past it the oldest half goes.
+    /// Senders stay under this; past it the quiet ones go.
     static let memoryMax = 2000
 
     /// What one face shows now. `key` changes with every reaction, so the
@@ -22,8 +22,6 @@ struct RoomFaceReactions {
     }
 
     private(set) var faces: [String: Face] = [:]
-    private var seen = Set<String>()
-    private var seenOrder: [String] = []
     private var senders: [String: [TimeInterval]] = [:]
     private var counter = 0
 
@@ -34,20 +32,13 @@ struct RoomFaceReactions {
         (senders[from] ?? []).filter { now - $0 < ReactionBurst.senderWindow }.count < ReactionBurst.senderMax
     }
 
-    /// Takes one reaction in. -> true when a face changes. Drops: an empty
-    /// sender, a repeat of the same sender and nonce (one packet on two
-    /// topics, a resend), and a sender over 5 in 2 s (yours included).
+    /// Takes one reaction in. -> true when a face changes. Drops an empty
+    /// sender and a sender over 5 in 2 s (yours included). No dedupe:
+    /// LiveKit delivers each stream once (NIP-29).
     @discardableResult
     mutating func add(from: String, _ r: ReactionWire.RoomReaction, mine: Bool, now: TimeInterval) -> Bool {
         guard !from.isEmpty else { return false }
-        if let n = r.nonce {
-            let id = from + ":" + n
-            guard !seen.contains(id) else { return false }
-            guard allows(from, now: now) else { return false }
-            if seen.insert(id).inserted { seenOrder.append(id) }
-        } else {
-            guard allows(from, now: now) else { return false }
-        }
+        guard allows(from, now: now) else { return false }
         senders[from] = (senders[from] ?? []).filter { now - $0 < ReactionBurst.senderWindow } + [now]
         counter += 1
         faces[from] = Face(key: "\(from):\(counter)", emoji: r.emoji, custom: r.custom, at: now, mine: mine)
@@ -70,15 +61,11 @@ struct RoomFaceReactions {
 
     private mutating func trim(now: TimeInterval) {
         faces = live(at: now)
-        if seen.count > Self.memoryMax {
-            seenOrder = Array(seenOrder.suffix(Self.memoryMax / 2))
-            seen = Set(seenOrder)
-        }
         if senders.count > Self.memoryMax {
             senders = senders.filter { _, ts in ts.contains { now - $0 < ReactionBurst.senderWindow } }
         }
     }
 
     /// For tests: how much it remembers.
-    var memory: (seen: Int, senders: Int) { (seen.count, senders.count) }
+    var memory: Int { senders.count }
 }
