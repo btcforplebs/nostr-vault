@@ -3,8 +3,10 @@
 // Android (data/model/ReactionBurst.kt) copy these rules and numbers.
 //
 // The contract, written once for all three apps:
-// - Room (private): a LiveKit data message, reliable, topic "nv.reaction", payload JSON {"e":"<emoji>"}, at most 64
-//   bytes. Nothing is stored. The sender is the packet's LiveKit identity (<pubkey>:<rand>, signed by the relay).
+// - Room (private): a LiveKit data message, reliable, topic "nostr.reaction", payload {"t":"react","e":"<emoji>","n":
+//   "<nonce>"} (+ custom for a NIP-30 emoji), per btcforplebs/nips#1; net/voice-reactions.js has the details and the
+//   topics read. Nothing is stored. The sender is the packet's LiveKit identity (<pubkey>:<rand>, signed by the relay).
+//   Rooms show each one on the sender's face (addFaceReaction); streams float bubbles (addReaction).
 // - Stream (public): kind 7, content = the emoji, tags ["a", <30311 address>, <relay>], ["p", <host>], ["k", "30311"].
 //   Read with its own filter {kinds:[7], "#a":[address], since: now-60}, never mixed into the chat's REQ.
 // - The numbers: REACTIONS below.
@@ -56,24 +58,36 @@ export function nextFade(b, now) {
   return up.length ? Math.max(0, Math.min(...up.map(x => x.lastAt + REACTIONS.groupMs - now))) : null
 }
 
+/** The emoji a reaction shows as: one emoji, or ":code:" for a custom emoji that carries its picture (checked on the
+ *  wire, net/voice-reactions.js cleanCustom). "" when neither. */
+const shownEmoji = r => (r.custom ? (r.custom.shortcode && r.emoji === `:${r.custom.shortcode}:` && r.custom.url ? r.emoji : "") : oneEmoji(r.emoji))
+
+/** The gates every reaction passes (mutates `b`): a repeat id, a bad emoji, a sender over 5 in 2 s, more than 20 in
+ *  1 s from everyone (not yours), anything older than 10 s. -> the emoji to show, or "" when dropped. */
+function admit(b, r, now) {
+  if (!r?.id || !r.from || b.seen.has(r.id)) return ""
+  const emoji = shownEmoji(r)
+  if (!emoji) return ""
+  trim(b, now)
+  if (!r.mine && now - (r.at ?? now) > REACTIONS.backlogMs) { b.seen.add(r.id); return "" }
+  const recent = (b.senders.get(r.from) ?? []).filter(t => now - t < REACTIONS.senderWindowMs)
+  if (recent.length >= REACTIONS.senderMax) { b.senders.set(r.from, recent); return "" }
+  b.recent = (b.recent ?? []).filter(t => now - t < 1000)
+  if (!r.mine && b.recent.length >= REACTIONS.burstMax) return ""
+  b.seen.add(r.id)
+  b.recent.push(now)
+  recent.push(now); b.senders.set(r.from, recent)
+  return emoji
+}
+
 /**
  * Takes one reaction into the burst (mutates `b`). -> true when the screen changes. Drops: a repeat id (the same kind 7
  * from every relay, or your own echo), a bad emoji, a sender over 5 in 2 s, more than 20 in 1 s from everyone
  * (not yours), anything older than 10 s.
  */
 export function addReaction(b, r, now) {
-  if (!r?.id || !r.from || b.seen.has(r.id)) return false
-  const emoji = oneEmoji(r.emoji)
+  const emoji = admit(b, r, now)
   if (!emoji) return false
-  trim(b, now)
-  if (!r.mine && now - (r.at ?? now) > REACTIONS.backlogMs) { b.seen.add(r.id); return false }
-  const recent = (b.senders.get(r.from) ?? []).filter(t => now - t < REACTIONS.senderWindowMs)
-  if (recent.length >= REACTIONS.senderMax) { b.senders.set(r.from, recent); return false }
-  b.recent = (b.recent ?? []).filter(t => now - t < 1000)
-  if (!r.mine && b.recent.length >= REACTIONS.burstMax) return false
-  b.seen.add(r.id)
-  b.recent.push(now)
-  recent.push(now); b.senders.set(r.from, recent)
   b.bubbles = liveBubbles(b, now)
   const have = b.bubbles.find(x => x.emoji === emoji)
   if (have) {
@@ -88,6 +102,38 @@ export function addReaction(b, r, now) {
   }
   b.bubbles.push({ key: r.id, emoji, count: 1, faces: [r.from], startAt: now, lastAt: now, mine: !!r.mine })
   return true
+}
+
+// ---- On the face (voice rooms, Logen go e11876a8) ----
+// In a voice room a reaction shows on the sender's own face, where the mute mark sits: it pops in and fades each time
+// they send one (the same gates as above: 5 per 2 s per sender), the newest replacing the last. No floating bubbles in
+// rooms; livestreams keep the bubbles.
+
+/** How long one face reaction stays up. The CSS animation (group-voice.css .voice-face-reaction) runs this long. */
+export const FACE_REACTION_MS = 2000
+
+/** Takes one reaction onto its sender's face (mutates `b`, a newBurst()). -> true when the screen changes. */
+export function addFaceReaction(b, r, now) {
+  const emoji = admit(b, r, now)
+  if (!emoji) return false
+  b.faces ??= new Map()
+  for (const [pk, x] of b.faces) if (now - x.at >= FACE_REACTION_MS) b.faces.delete(pk)
+  b.faces.delete(r.from) // re-inserted last: the Map stays in arrival order
+  b.faces.set(r.from, { key: r.id, emoji, ...(r.custom ? { custom: r.custom } : {}), at: now, mine: !!r.mine })
+  return true
+}
+
+/** The face reactions up at `now`: Map pubkey -> { key, emoji, custom?, at, mine }. Pure. */
+export function liveFaces(b, now) {
+  const out = new Map()
+  for (const [pk, x] of b.faces ?? []) if (now - x.at < FACE_REACTION_MS) out.set(pk, x)
+  return out
+}
+
+/** When the next face reaction ends, in ms from `now`, or null when none is up (no timer runs then). */
+export function nextFaceFade(b, now) {
+  const up = [...liveFaces(b, now).values()]
+  return up.length ? Math.max(0, Math.min(...up.map(x => x.at + FACE_REACTION_MS - now))) : null
 }
 
 /** The local send throttle: -> a function that says whether a tap at `now` may go out (one per 300 ms). */

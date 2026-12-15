@@ -1,12 +1,13 @@
 // The voice room's mini bar (web twin of Apple #3288's folded-bar room button): while this page is in a group's voice
 // room and that group's chat isn't the screen, a slim bar floats above the tab bar with the group's name, the mic
-// (Mute / Unmute icon; nothing for a listen-only pass), Open the voice room (the chat with the room showing) and Leave
-// (phone-down icon), as Apple GroupVoiceInRoomBar. Scrolled down, the folded tab bar carries VoiceFoldedMic.jsx instead.
+// (Mute / Unmute icon; nothing for a listen-only pass) and Open the voice room (the chat with the room showing). No
+// Leave here (Logen go e11876a8): leave from the room. A hold (or right-click) on the bar opens the emoji bar to react
+// in the room; a tap still opens it. Scrolled down, the folded tab bar carries VoiceFoldedMic.jsx instead.
 // Mounted once, app-wide (main.jsx). The room is joined as the person, so it leaves when another account signs in or
 // the app signs out (this bar unmounts with the signed-in app). Pure parts: net/voice-minimise.js.
 // Its circle (voice room plan §6) shows whoever is talking (speakerPick), else the group's picture; a speaker outside
 // your web gets the group's picture too (voiceFaceShown). The mic state is a badge on the circle.
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { currentRoom, leaveVoiceRoomUnlessAccount, onVoiceRoom, voiceRoomState } from "../net/groups-voice.js"
 import { askRoomOpen, miniBarLine, miniBarStatus, roomChatHash, voiceFaceShown } from "../net/voice-minimise.js"
 import { lineFor, TalkingFaces, useTalkers } from "./VoiceTalkers.jsx"
@@ -15,6 +16,48 @@ import { getProfile, onProfiles } from "../net/profiles.js"
 import { getGroups, onGroups } from "../net/groups.js"
 import { useDmTrust } from "./useDmTrust.js"
 import { useBlocks } from "./useBlocks.js"
+import { quickBar, sendGate } from "../net/reaction-burst.js"
+import { defaultReaction } from "../net/reaction-pref.js"
+
+/** How long a press on the bar is a hold (ReactionButton.jsx's tapback uses 350 ms). */
+export const MINI_HOLD_MS = 400
+
+/** The bar's hold-to-react (Logen go e11876a8): -> { picking, close, press: props for the bar's button }. `enabled`:
+ *  this pass can send (not listen-only, not joining). A hold, or a right-click / the context-menu key, opens the bar;
+ *  the click that ends a hold doesn't also open the room. */
+function useHoldToReact(enabled, open) {
+  const [picking, setPicking] = useState(false)
+  const timer = useRef(0), held = useRef(false)
+  useEffect(() => { if (!enabled) setPicking(false) }, [enabled])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const stop = () => clearTimeout(timer.current)
+  const press = {
+    onPointerDown: () => { held.current = false; stop(); if (enabled) timer.current = setTimeout(() => { held.current = true; setPicking(true) }, MINI_HOLD_MS) },
+    onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop,
+    onContextMenu: e => { e.preventDefault(); stop(); if (enabled) { held.current = true; setPicking(true) } },
+    onClick: () => { if (held.current) { held.current = false; return } if (picking) { setPicking(false); return } open() },
+  }
+  return { picking, close: () => setPicking(false), press }
+}
+
+/** The emoji bar over the mini bar: your default first, then the quick five. Stays up for several taps (the room's
+ *  5-per-2 s cap still applies); Escape or a tap outside closes it. */
+function MiniReactBar({ onClose }) {
+  const ref = useRef(null), gate = useRef(sendGate())
+  useEffect(() => {
+    ref.current?.querySelector("button")?.focus()
+    const out = e => { if (!ref.current?.parentElement?.contains(e.target)) onClose() }
+    const esc = e => { if (e.key === "Escape") onClose() }
+    document.addEventListener("pointerdown", out); document.addEventListener("keydown", esc)
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc) }
+  }, [])
+  return (
+    <div ref={ref} class="group-voice-mini-react reaction-bar" role="group" aria-label="React in the voice room">
+      {quickBar(defaultReaction()).map(e => <button key={e} type="button" class="reaction-pick" aria-label={`React ${e}`}
+        onClick={() => { if (gate.current(Date.now())) currentRoom()?.react(e) }}>{e}</button>)}
+    </div>
+  )
+}
 
 // GroupVoiceBar.jsx has the same hook; this bar is in the boot bundle, so it doesn't pull that file (and Avatar) in.
 function useVoiceRoom() {
@@ -104,16 +147,18 @@ export function GroupVoiceMiniBar({ ctx, account }) {
   // Warm the pictures of the people in the room this page may show, so a swap draws at once.
   const warm = line ? (room.here ?? []).filter(pk => pk !== account && voiceFaceShown(pk, trust)).map(pk => getProfile(pk)?.picture).filter(Boolean) : []
   useEffect(() => { for (const src of warm) { const i = new Image(); i.src = src } }, [warm.join(" ")])
+  const hold = useHoldToReact(!!line?.mic && !line.connecting && room?.phase === "live", () => { askRoomOpen(line.key); location.hash = roomChatHash(room.ref) })
   if (!line) return null
   const info = getGroups().groups.get(line.key)?.info
   const face = pick.shown && voiceFaceShown(pick.shown, trust) ? getProfile(pick.shown) : null
   const talking = lineFor(talkers, true)
   const rest = talkers ? { ...talkers, talkers: talkers.talkers.filter(pk => pk !== pick.shown) } : null
   const disc = <GroupDisc name={line.name} picture={info?.picture ?? ""} size={28} />
-  const back = () => { askRoomOpen(line.key); location.hash = roomChatHash(room.ref) }
   return (
     <div class="group-voice-mini" role="region" aria-label={`Voice room of ${line.name}`}>
-      <button type="button" class="group-voice-mini-open" onClick={back} aria-label={`Open the voice room, ${line.name}, ${talking ?? miniBarStatus(line)}`} title="Open the voice room">
+      {hold.picking && <MiniReactBar onClose={hold.close} />}
+      <button type="button" class="group-voice-mini-open" {...hold.press} aria-haspopup={line.mic ? "true" : undefined} aria-expanded={line.mic ? hold.picking : undefined}
+        aria-label={`Open the voice room, ${line.name}, ${talking ?? miniBarStatus(line)}`} title={line.mic ? "Open the voice room. Hold to react" : "Open the voice room"}>
         <span class={`group-voice-mini-face${line.mic === "unmute" ? " muted" : ""}${line.connecting ? " joining" : ""}`} aria-hidden="true">
           {line.connecting ? disc : <FadeFace src={face?.picture || ""} fallback={disc} />}
           <MicBadge mic={line.mic} connecting={line.connecting} />
@@ -127,7 +172,6 @@ export function GroupVoiceMiniBar({ ctx, account }) {
       {line.mic && <button type="button" class={`group-voice-mini-icon mic${line.mic === "unmute" ? " off" : ""}`} aria-pressed={line.mic === "unmute"}
         aria-label={line.mic === "mute" ? "Mute" : "Unmute"} title={line.mic === "mute" ? "Mute" : "Unmute"}
         onClick={() => currentRoom()?.setMuted(line.mic === "mute")}><MicIcon off={line.mic === "unmute"} /></button>}
-      <button type="button" class="group-voice-mini-icon leave" aria-label="Leave the voice room" title="Leave the voice room" onClick={() => currentRoom()?.leave()}><PhoneDownIcon /></button>
     </div>
   )
 }
