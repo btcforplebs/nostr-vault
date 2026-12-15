@@ -1,0 +1,44 @@
+/* Settings › Appearance › Buttons › Solid Buttons (net/solid-buttons.js, the iPhone's SolidChrome.swift). Only acts on
+   <html data-buttons="solid">, so with the switch off nothing here applies and the glass is today's.
+   One switch for every glass spot: the chrome draws through --glass, --glass-blur and --menu (tokens.css), so turning
+   those opaque and the blur off covers the tab bar, top bar pills, menus and floating buttons at once. The few spots
+   with their own see-through colour (the desktop's sticky bars, the Web of Trust's cards) are listed below. Then every
+   chrome surface gets the crisp edge and a soft shadow, so it holds its shape on a photo or a page of its own colour. */
+:root[data-buttons="solid"] {
+  /* A step above the page: a raised grey on black (SolidChrome.fill 0x2A2A2D), white on Light's paper. */
+  --solid-fill: #2a2a2d;
+  --solid-edge: rgb(255 255 255 / .24);
+  --solid-shadow: 0 2px 8px rgb(0 0 0 / .55);
+  --glass: var(--solid-fill);
+  --glass-blur: none;
+  --menu: var(--solid-fill);
+}
+:root[data-buttons="solid"][data-theme="light"] {
+  --solid-fill: #fff;
+  --solid-edge: rgb(28 28 30 / .22);
+  --solid-shadow: 0 2px 8px rgb(60 40 20 / .16);
+  --glass: var(--solid-fill);
+  --menu: var(--solid-fill);
+}
+
+/* Spots with their own see-through colour: the Web of Trust (always dark) and the desktop's sticky bars, which take
+   the page colour at full strength. */
+:root[data-buttons="solid"] :is(.wot-menu, .wot-card, .wot-list, .wot-crumb) {
+  background: var(--solid-fill); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-buttons="solid"] :is(.desk-detail-head, .desk-reply, .desk-crumb, .desk-app .screen-head, .desk-pane .dm-compose) {
+  background: rgb(var(--bar-rgb)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-buttons="solid"] .desk-app .screen-head.profile-hud { background: none; }
+/* The long-press menus (the tab bar's and the avatar's) sit on --s2; solid makes them the chrome's fill too. */
+:root[data-buttons="solid"] .account-switch { background: var(--solid-fill); border-color: var(--solid-edge); }
+
+/* The crisp edge and the soft lift, on every chrome surface. */
+:root[data-buttons="solid"] :is(
+  .tabbar, .guest-bar, .screen-head h2, .screen-head button.small, .vault-pill, .vault-pill-btn, .vault-capsule, .search-tabs,
+  .compose-cancel, .compose-post, .thread-done, .thread-capsule, .dm-requests-btn, .feed-filter-menu, .feed-mode-list,
+  .tapback, .quick-menu, .vault-modes, .desk-back button, .desk-crumb button, .wot-pill, .wot-note, .wot-middle,
+  .wot-menu, .wot-card, .wot-list, .music-player
+) { border-color: var(--solid-edge); box-shadow: var(--solid-shadow); }
+/* Where the desktop draws a top bar title or button flat on the bar, it stays flat. */
+:root[data-buttons="solid"] .desk-app .screen-head h2,
+:root[data-buttons="solid"] .screen-head > h2.sr-only { box-shadow: none; }
+:root[data-buttons="solid"] .desk-app .screen-head :is(button.small, .vault-pill-btn) { box-shadow: none; }

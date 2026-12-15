@@ -41,6 +41,7 @@ import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
+import { startSolidButtons } from "./src/net/solid-buttons.js"
 import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, DevicesPage, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, SetupBringOver } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
@@ -106,6 +107,7 @@ startAppearance()
 startAccent()
 startAccentIcon()
 startPostStyle()
+startSolidButtons()
 if (loadSession() && !BOX) preloadHaven() // a box's vault is the box: no haven.wasm
 
 // 760px and up is the desktop layout (src/desktop). The address is fixed up for the layout before anything renders:
