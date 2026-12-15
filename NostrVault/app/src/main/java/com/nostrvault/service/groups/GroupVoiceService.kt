@@ -238,12 +238,14 @@ class GroupVoiceService @Inject constructor(
                 _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
             }
             is RoomEvent.DataReceived -> {
-                // The sender is the packet's relay-signed LiveKit identity, never the payload.
+                // Reactions (nips#2583). The sender is the pubkey in the packet's
+                // LiveKit identity, never the payload; no participant identity
+                // (not known yet) means the packet is dropped.
                 val pk = event.participant?.identity?.value?.let(GroupVoice::pubkeyFromIdentity) ?: return
                 val w = ReactionWire.decode(event.data, event.topic) ?: return
-                // Deduped on sender + nonce: the nostr.reaction and nv.reaction copies of one send fold into one.
-                val id = "$pk:${w.nonce ?: java.util.UUID.randomUUID().toString()}"
-                _reactions.tryEmit(ReactionBurst.Arrival(id, pk, w.emoji, System.currentTimeMillis(), image = w.custom?.url))
+                _reactions.tryEmit(
+                    ReactionBurst.Arrival("$pk:${java.util.UUID.randomUUID()}", pk, w.emoji, System.currentTimeMillis(), image = w.custom?.url),
+                )
             }
             is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
             is RoomEvent.TrackUnsubscribed,
@@ -254,8 +256,7 @@ class GroupVoiceService @Inject constructor(
 
     /**
      * Sends [emoji] (or a NIP-30 [custom] one) to everyone in the room now, as
-     * a LiveKit data message on `nostr.reaction` (nothing stored), plus the
-     * `nv.reaction` copy old Apple / web readers still need. Only a member who
+     * one reliable LiveKit data message on `nostr.reaction` (nothing stored), sent once. Only a member who
      * may talk can send; a listen-only pass can't publish data either. At
      * most one per 300 ms and 5 per 2 s ([ReactionBurst.RoomSendGate]). Your
      * own shows at once through [reactions]. -> false when it didn't go.
@@ -264,22 +265,18 @@ class GroupVoiceService @Inject constructor(
         val s = _state.value as? State.InRoom ?: return false
         val r = room ?: return false
         if (!s.canPublish) return false
-        val nonce = ReactionWire.nonce()
-        val bytes = ReactionWire.encode(emoji, nonce, custom) ?: return false
+        val bytes = ReactionWire.encode(emoji, custom) ?: return false
         val now = System.currentTimeMillis()
         if (!sendGate.allow(now)) return false
-        val legacy = if (custom == null) ReactionWire.encodeLegacy(emoji, nonce) else null
+        val localId = java.util.UUID.randomUUID().toString()
         val me = s.people.firstOrNull { it.isMe }?.pubkey ?: "me"
         _reactions.tryEmit(
-            ReactionBurst.Arrival("$me:$nonce", me, if (custom != null) ":${custom.shortcode}:" else emoji, now, mine = true, image = custom?.url),
+            ReactionBurst.Arrival("$me:$localId", me, if (custom != null) ":${custom.shortcode}:" else emoji, now, mine = true, image = custom?.url),
         )
         scope.launch {
-            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, ReactionWire.TOPIC) }
-                .onFailure { log("reaction send failed: ${it.message}") }
-            if (legacy != null) {
-                runCatching { r.localParticipant.publishData(legacy, DataPublishReliability.RELIABLE, ReactionWire.LEGACY_TOPIC) }
-                    .onFailure { log("reaction legacy send failed: ${it.message}") }
-            }
+            // Sent once: LiveKit delivers a reliable packet once, so it is never resent.
+            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, ReactionWire.TOPIC).getOrThrow() }
+                .onFailure { if (it is CancellationException) throw it; log("reaction send failed: ${it.message}") }
         }
         return true
     }
