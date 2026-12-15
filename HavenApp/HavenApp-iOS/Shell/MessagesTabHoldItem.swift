@@ -10,6 +10,8 @@ struct MessagesTabHoldItem<Label: View>: View {
     let selected: Bool
     /// Something unread in DM or a group: the tab's red dot.
     let unread: Bool
+    /// A joined group's voice room is live (`GroupLiveBadge`): the LIVE tag.
+    var live = false
     /// Selects or reselects the tab (the tab's own tap).
     let onTap: () -> Void
     /// Puts Messages on screen with nothing pushed over its list.
@@ -23,7 +25,7 @@ struct MessagesTabHoldItem<Label: View>: View {
                        thumbCentered: true, entriesFitting: { entries(maxRows: $0) }, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Messages")
-            .accessibilityValue(unread ? "New activity" : "")
+            .accessibilityValue(GroupLive.tabValue(unread: unread, live: live))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityHint("Swipe up to pick DM or a group")
             .accessibilityAction { onTap() }

@@ -24,6 +24,8 @@ struct BottomTabBar: View {
     @ObservedObject private var dmUnread = DMUnreadBadge.shared
     /// Any group unread, on its own for the same reason (`GroupUnreadBadge`).
     @ObservedObject private var groupUnread = GroupUnreadBadge.shared
+    /// A joined group's voice room is live: the Messages tab's LIVE tag (`GroupLiveBadge`).
+    @ObservedObject var groupLive = GroupLiveBadge.shared
     /// Not observed: only handed to the Feed tab and its triple-tap. Watching
     /// it rebuilt the bar on every live note (dock perf review 2026-11-29 #1).
     let feedService: FeedService
@@ -108,7 +110,7 @@ struct BottomTabBar: View {
             messagesHoldItem(beside: true)
         case "messages":
             tabItem(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
-                    hasRedBadge: messagesUnread) { messagesReselected() }
+                    hasRedBadge: messagesUnread, isLive: groupLive.any) { messagesReselected() }
                 .messagesAnchor(.bottom)
         case "profile":
             // The account picture is on top of the rail; Profile is an icon here.
@@ -336,7 +338,7 @@ struct BottomTabBar: View {
 
     /// `icon` is an SF Symbol; `assetIcon`, when set, is a template image from
     /// the asset catalog sized to match the symbols instead.
-    private func tabItem(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false, onReselect: @escaping () -> Void, onSelect: @escaping () -> Void = {}) -> some View {
+    private func tabItem(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false, isLive: Bool = false, onReselect: @escaping () -> Void, onSelect: @escaping () -> Void = {}) -> some View {
         let selected = selectedTab == index
         return Button {
             if selectedTab == index {
@@ -346,13 +348,13 @@ struct BottomTabBar: View {
                 selectedTab = index
             }
         } label: {
-            tabItemLabel(index: index, title: title, icon: icon, assetIcon: assetIcon, hasRedBadge: hasRedBadge)
+            tabItemLabel(index: index, title: title, icon: icon, assetIcon: assetIcon, hasRedBadge: hasRedBadge, isLive: isLive)
         }
         .buttonStyle(.plain)
-        .accessibilityValue(hasRedBadge ? "New activity" : "")
+        .accessibilityValue(GroupLive.tabValue(unread: hasRedBadge, live: isLive))
     }
 
-    func tabItemLabel(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false) -> some View {
+    func tabItemLabel(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false, isLive: Bool = false) -> some View {
         let selected = selectedTab == index
         return VStack(spacing: 4) {
             Group {
@@ -375,6 +377,11 @@ struct BottomTabBar: View {
                 NewsDot(isShown: hasRedBadge)
                     .offset(x: 6, y: -4)
             }
+            .overlay(alignment: .topLeading) {
+                LiveTabBadge(isShown: isLive)
+                    .offset(x: -12, y: -5)
+            }
+            .animation(.snappy, value: isLive)
             Text(title)
                 .font(.appSystem(size: 10, weight: selected ? .semibold : .regular))
                 .foregroundStyle(selected ? Color.accentText : Color.ink)

@@ -12,6 +12,7 @@ extension BottomTabBar {
         return MessagesTabHoldItem(
             selected: selectedTab == 1,
             unread: unread,
+            live: groupLive.any,
             onTap: {
                 if selectedTab == 1 { messagesReselected() } else { selectedTab = 1 }
             },
@@ -22,7 +23,7 @@ extension BottomTabBar {
             beside: beside
         ) {
             tabItemLabel(index: 1, title: "Messages", icon: RailSection.symbol("messages"),
-                         hasRedBadge: unread)
+                         hasRedBadge: unread, isLive: groupLive.any)
         }
         // What a return pill of only messages points at.
         .messagesAnchor(.bottom)
