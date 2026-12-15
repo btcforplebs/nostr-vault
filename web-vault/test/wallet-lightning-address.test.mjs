@@ -48,7 +48,7 @@ test("it goes through Edit Profile's saveProfile, so the same guards and relays 
   assert.equal(args[0], ctx)
   assert.equal(args[1].lud16, "a@b.co"); assert.equal(args[2].lud16, "c@d.co")
   for (const k of Object.keys(args[1])) if (k !== "lud16") assert.equal(args[1][k], args[2][k], `${k} unchanged`)
-  assert.match(src("screens/WalletLightningAddress.jsx"), /import \{ formFields, saveProfile \} from "\.\.\/net\/profile-edit\.js"/)
+  assert.match(src("screens/WalletLightningAddress.jsx"), /import \{ formFields, refreshNewestProfile, saveProfile \} from "\.\.\/net\/profile-edit\.js"/)
 })
 
 test("an address must look like name@domain; empty clears it", () => {

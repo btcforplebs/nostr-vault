@@ -3,7 +3,7 @@
 // and every key the form doesn't show are kept, and so are the old tags (NIP-39 identities, NIP-30 emoji). If the
 // newest copy isn't known (profileGuard: the follow list's rules), nothing is published.
 import { verifyEvent } from "nostr-tools/pure"
-import { pool, publishRelays, uniq, DEFAULT_RELAYS, PROFILE_RELAYS, PROFILE_PUBLISH_RELAYS } from "./pool.js"
+import { pool, publishRelays, uniq, DEFAULT_RELAYS, PROFILE_RELAYS, PROFILE_INDEXER_RELAYS, PROFILE_PUBLISH_RELAYS } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { askRelay, MAX_SKEW, MAX_LOCAL_AGE } from "./follows.js"
 import { putProfile } from "./profiles.js"
@@ -69,7 +69,7 @@ export async function latestProfile(ctx, { ask = askRelay, at = now() } = {}) {
   const me = ctx.session.pubkey
   const filter = { kinds: [0], authors: [me] }
   const own = uniq([...ctx.account.relays.read, ...ctx.account.relays.write])
-  const relays = uniq([...own, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
+  const relays = uniq([...own, ...DEFAULT_RELAYS, ...PROFILE_RELAYS, ...PROFILE_INDEXER_RELAYS])
   const mineSigned = ev => ev?.kind === 0 && ev.pubkey === me && verifiedCopy(ev)
   const ok = ev => mineSigned(ev) && ev.created_at < at + MAX_SKEW
   const [local, replies] = await Promise.all([
@@ -87,6 +87,17 @@ export async function latestProfile(ctx, { ask = askRelay, at = now() } = {}) {
     fromNet: !!event && net.some(ev => ev.id === event.id),
     future: [local, ...replies.flatMap(r => r.events)].some(ev => ev?.created_at >= at + MAX_SKEW && mineSigned(ev)),
   }
+}
+
+/**
+ * The newest kind 0 from the account's relays and the profile indexers, kept in the profile cache when it is newer
+ * than the one held, so a screen that reads the cache (Wallet's lightning address) never shows an older copy one relay
+ * still serves. -> the newest event, or undefined. `lookup` and `put` are for tests.
+ */
+export async function refreshNewestProfile(ctx, { lookup = latestProfile, put = putProfile } = {}) {
+  const { event } = await lookup(ctx)
+  if (event) put(event)
+  return event
 }
 
 /**

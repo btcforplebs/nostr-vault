@@ -23,6 +23,9 @@ struct WalletLightningAddressCard: View {
         if canSign {
             card
                 .onAppear { load() }
+                // The cached profile can hold an older lud16 than the relays:
+                // the newest kind 0 lands through onChange(of: current).
+                .task(id: account) { _ = await nostrService.refreshNewestProfile(account) }
                 // A save elsewhere (the wallet card's Use it, a fresh profile
                 // from the relays) shows here unless something is typed.
                 .onChange(of: current) { _, new in
