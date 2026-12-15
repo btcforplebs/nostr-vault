@@ -19,11 +19,19 @@ struct GroupLink: Equatable {
     let ref: GroupRef
     /// The invite code, trimmed; nil when none came with it.
     let code: String?
+    /// A relay invite code (NIP-43 28935 `claim`, param `rc`, frozen): the
+    /// Join tap claims it first so the newcomer can post
+    /// (`RelayMembership`, RESEARCH/NV_RELAY_INVITE_FLOW_2026_12_15.md).
+    let relayCode: String?
 
-    init(ref: GroupRef, code: String? = nil) {
+    init(ref: GroupRef, code: String? = nil, relayCode: String? = nil) {
         self.ref = ref
         self.code = Self.cleanCode(code)
+        self.relayCode = Self.cleanCode(relayCode)
     }
+
+    /// The link param of `relayCode`. Frozen: web and Android read it too.
+    static let relayCodeParam = "rc"
 
     static let scheme = "nostrvault"
     static let host = "group"
@@ -54,7 +62,8 @@ struct GroupLink: Equatable {
             guard segments.count == 2, segments[0] == "g",
                   let tokenText = String(segments[1]).removingPercentEncoding,
                   case .success(let ref) = GroupRef.parse(tokenText, allowLoopbackWS: allowLoopbackWS) else { return nil }
-            return GroupLink(ref: ref, code: parts.queryItems?.first { $0.name == "code" }?.value)
+            return GroupLink(ref: ref, code: parts.queryItems?.first { $0.name == "code" }?.value,
+                             relayCode: parts.queryItems?.first { $0.name == relayCodeParam }?.value)
         }
         guard lower.hasPrefix(scheme + ":"), let parts = URLComponents(string: value) else { return nil }
         // nostrvault://group?… (host) or nostrvault:///group?… (path).
@@ -64,7 +73,8 @@ struct GroupLink: Equatable {
         let items = parts.queryItems ?? []
         guard let refText = items.first(where: { $0.name == "ref" })?.value,
               case .success(let ref) = GroupRef.parse(refText, allowLoopbackWS: allowLoopbackWS) else { return nil }
-        return GroupLink(ref: ref, code: items.first { $0.name == "code" }?.value)
+        return GroupLink(ref: ref, code: items.first { $0.name == "code" }?.value,
+                         relayCode: items.first { $0.name == relayCodeParam }?.value)
     }
 
     /// What was pasted into Join a group. A whole invite message works: the
@@ -81,7 +91,7 @@ struct GroupLink: Equatable {
         let lineCode = inviteCodeLine(in: trimmed)
         for token in tokens {
             if let link = parse(urlString: token, allowLoopbackWS: allowLoopbackWS) {
-                return .success(GroupLink(ref: link.ref, code: link.code ?? lineCode))
+                return .success(GroupLink(ref: link.ref, code: link.code ?? lineCode, relayCode: link.relayCode))
             }
         }
         for token in tokens where token.lowercased().hasPrefix("naddr1") {
@@ -126,8 +136,9 @@ struct GroupLink: Equatable {
     // MARK: - Writing
     //
     // The same format as web (net/group-link.js) and Android, agreed 12-04:
-    // - the link: https://nostrvault.app/g/<token>[?code=]
-    // - the app link: nostrvault://group?ref=<token>[&code=]
+    // - the link: https://nostrvault.app/g/<token>[?code=][&rc=]
+    // - the app link: nostrvault://group?ref=<token>[&code=][&rc=]
+    //   (`rc` added 12-15, the relay invite: RelayMembership)
     // - token: the 39000's naddr (relay's NIP-11 key as author) when the key is
     //   known, else `host'id` (most clients refuse an naddr with no author).
     // - the share text: "Join <name> in Nostr Vault:", the link, the app link,
@@ -145,7 +156,11 @@ struct GroupLink: Equatable {
         relayKey.flatMap { naddr(ref, relayKey: $0) } ?? ref.canonicalId
     }
 
-    private var codeQuery: String? { code.map { "code=\(Self.enc($0))" } }
+    /// `code=…&rc=…`, each only when present.
+    private var codeQuery: String? {
+        let parts = [code.map { "code=\(Self.enc($0))" }, relayCode.map { "\(Self.relayCodeParam)=\(Self.enc($0))" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "&")
+    }
 
     /// `nostrvault://group?ref=<host'id>[&code=]`: no relay key at hand.
     var appLink: String { appLink(relayKey: nil) }
@@ -168,9 +183,11 @@ struct GroupLink: Equatable {
         return NostrWebLink.naddr(kind: GroupKinds.metadata, pubkey: key, identifier: ref.groupId, relays: [ref.relayURL])
     }
 
-    /// Share group (any member, no code) and Share invite (an admin, with the code).
-    static func shareText(name: String, ref: GroupRef, relayKey: String?, code: String? = nil) -> String {
-        let link = GroupLink(ref: ref, code: code)
+    /// Share group (any member, no code), Share invite (an admin, with the
+    /// code) and Invite a friend (a relay member, with `relayCode`).
+    static func shareText(name: String, ref: GroupRef, relayKey: String?, code: String? = nil,
+                          relayCode: String? = nil) -> String {
+        let link = GroupLink(ref: ref, code: code, relayCode: relayCode)
         var lines = ["Join \(name) in Nostr Vault:", link.webLink(relayKey: relayKey),
                      link.appLink(relayKey: relayKey), ref.canonicalId]
         if let code = link.code { lines.append("Invite code: \(code)") }

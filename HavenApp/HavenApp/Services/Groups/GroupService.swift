@@ -69,6 +69,11 @@ final class GroupService: ObservableObject {
     @Published private(set) var listLoaded = false
     /// Join requests waiting for an admin (`GroupService+Requests.swift`), oldest first.
     @Published var requested: [GroupRequestStore.Request] = []
+    /// Each group relay's member list (NIP-43 13534, `GroupService+RelayInvite`), by relay URL;
+    /// only for relays that support it, once the list came in.
+    @Published var relayMembers: [String: Set<String>] = [:]
+    /// The relay invite steps waiting for an answer (`GroupService+RelayInvite`).
+    var relayInvite = GroupRelayInviteState()
 
     /// The account everything here belongs to. Every async step checks it.
     private(set) var account = ""
@@ -190,6 +195,7 @@ final class GroupService: ObservableObject {
         requestWatches.removeAll()
         previewing.removeAll()
         requested = []
+        resetRelayInvite()
         lastAdminSecond.removeAll()
         editTails.removeAll()
         sockets.values.forEach { $0.close() }
@@ -372,6 +378,7 @@ final class GroupService: ObservableObject {
     /// relay could send them too.
     func handle(_ frame: GroupSocket.Frame, from socket: GroupSocket) {
         guard sockets[socket.url] === socket else { return }
+        if handleRelayInvite(frame, from: socket) { return }
         switch frame {
         case let .event(event, sub):
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions) else { return }

@@ -111,8 +111,10 @@ enum GroupAdmin {
     /// What Share invite sends: `GroupLink.shareText` with the code (the
     /// https /g/ link, the app link, the address, then "Invite code:"),
     /// the format web and Android use.
-    static func inviteText(name: String, ref: GroupRef, code: String, relayKey: String? = nil) -> String {
-        GroupLink.shareText(name: name, ref: ref, relayKey: relayKey, code: code)
+    /// `relayCode`: a relay invite (`rc`) when the inviter made one too.
+    static func inviteText(name: String, ref: GroupRef, code: String?, relayKey: String? = nil,
+                           relayCode: String? = nil) -> String {
+        GroupLink.shareText(name: name, ref: ref, relayKey: relayKey, code: code, relayCode: relayCode)
     }
 
     /// `nostrvault://group?ref=<host'id>&code=<code>`, both percent-encoded.

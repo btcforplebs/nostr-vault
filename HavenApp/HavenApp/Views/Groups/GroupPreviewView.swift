@@ -28,6 +28,9 @@ struct GroupPreviewView: View {
     @State private var openChat = false
     /// The account the preview opened under: another account closes it.
     @State private var account = ""
+    /// The link's relay invite (`rc`), claimed on the Join tap; nil once
+    /// claimed or turned down, so the next tap only joins the group.
+    @State private var relayCode: String?
 
     private var ref: GroupRef { link.ref }
     private var state: GroupService.GroupState? { groups.states[ref] }
@@ -57,6 +60,7 @@ struct GroupPreviewView: View {
         .onAppear {
             account = groups.account
             code = link.code ?? ""
+            relayCode = link.relayCode
             showingCode = link.code != nil
             groups.startPreview(ref)
         }
@@ -233,6 +237,13 @@ struct GroupPreviewView: View {
         working = true
         failure = nil
         Task {
+            if let rc = relayCode, let why = await groups.claimRelayInviteForJoin(ref, code: rc) {
+                relayCode = nil
+                working = false
+                failure = why
+                return
+            }
+            relayCode = nil
             let result = await groups.join(ref, code: code)
             working = false
             switch result {

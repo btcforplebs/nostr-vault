@@ -20,6 +20,8 @@ struct GroupJoinSheet: View {
     @State private var failure: String?
     /// The relay took the request but an admin has to let us in: a Requested row now.
     @State private var requested = false
+    /// The pasted link's relay invite was claimed or turned down: the next Join only joins.
+    @State private var relayCodeUsed = false
 
     /// A relay address was typed (not an naddr or host'id): the id goes in its own field.
     private var needsId: Bool {
@@ -50,6 +52,7 @@ struct GroupJoinSheet: View {
                         .textInputAutocapitalization(.never)
                         #endif
                         .onChange(of: address) { _, _ in
+                            relayCodeUsed = false
                             // A pasted invite's code goes in the code field.
                             if case .success(let link)? = parsedLink, let linkCode = link.code,
                                code.trimmingCharacters(in: .whitespaces).isEmpty { code = linkCode }
@@ -78,7 +81,8 @@ struct GroupJoinSheet: View {
                 if case .success(let link)? = parsedLink {
                     Section {
                         NavigationLink {
-                            GroupPreviewView(link: GroupLink(ref: link.ref, code: code.isEmpty ? link.code : code), embedded: true)
+                            GroupPreviewView(link: GroupLink(ref: link.ref, code: code.isEmpty ? link.code : code,
+                                                         relayCode: relayCodeUsed ? nil : link.relayCode), embedded: true)
                         } label: {
                             Label("See the group first", systemImage: "eye")
                         }
@@ -129,12 +133,22 @@ struct GroupJoinSheet: View {
     }
 
     private func join() {
-        guard case .success(let ref)? = parsed else { return }
+        guard case .success(let link)? = parsedLink else { return }
+        let ref = link.ref
         joining = true
         joiningRef = ref
         failure = nil
         requested = false
         Task {
+            if !relayCodeUsed, let rc = link.relayCode {
+                relayCodeUsed = true
+                if let why = await groups.claimRelayInviteForJoin(ref, code: rc) {
+                    joining = false
+                    joiningRef = nil
+                    failure = why
+                    return
+                }
+            }
             let result = await groups.join(ref, code: code)
             joining = false
             joiningRef = nil
