@@ -11,6 +11,7 @@ import { PENCIL, PostFanGlyph, usePostFan } from "./PostFan.jsx"
 import { useComposeRelays } from "./use-compose-relays.js"
 import { composeHrefFor } from "../net/relays-feed.js"
 import { VoiceFoldedMic } from "./VoiceFoldedMic.jsx"
+import { LiveTabBadge, useLiveGroups } from "./GroupLive.jsx"
 import "../styles/tabbar.css"
 import "../styles/chrome-fold.css"
 
@@ -45,6 +46,8 @@ export function TabBar({ ctx, route, pubkey }) {
   // DMs (Requests left out) and groups both light the Messages dot; the hold menu's DM row still counts DMs only.
   const { direct, total: unread } = useMessagesUnread(ctx)
   const vaultNew = useVaultUnread()
+  // A joined group's voice room with someone in it puts "Live" on Messages, in the unread dot's place (GroupLive.jsx).
+  const live = useLiveGroups(ctx).size > 0
   const news = unread > 0 || vaultNew > 0
   const folded = useFolded()
   // Hold the avatar (the Profile tab, or the folded bar's) for Switch Account, as on the iPhone.
@@ -57,13 +60,13 @@ export function TabBar({ ctx, route, pubkey }) {
       <div class="tabs-full" inert={folded || undefined}>
         {TABS.map(([id, label]) => (
           <a key={id} href={`#/${id}`} class={route === id ? "tab on" : "tab"} aria-current={route === id ? "page" : undefined}
-            aria-label={id === "messages" && unread > 0 ? `${label}, ${unread} unread` : id === "vault" && vaultNew > 0 ? `${label}, new activity` : undefined} onClick={id === "feed" && route === "feed" ? retapFeed : undefined}
+            aria-label={id === "messages" && (unread > 0 || live) ? `${label}${live ? ", voice room live" : ""}${unread > 0 ? `, ${unread} unread` : ""}` : id === "vault" && vaultNew > 0 ? `${label}, new activity` : undefined} onClick={id === "feed" && route === "feed" ? retapFeed : undefined}
             {...(id === "profile" ? { ...holdProps, class: `${route === id ? "tab on" : "tab"} tab-avatar-hold`, draggable: false } : {})}
             {...(DOCK_MENU_TABS.includes(id) ? { ...dock.holdFor(id), "data-dock-tab": id, draggable: false, class: `${route === id ? "tab on" : "tab"} tab-hold` } : {})}>
             {id === "profile" && pubkey
               ? <span class="tab-avatar"><Avatar pubkey={pubkey} size={24} /></span>
               : <span class="tab-icon">{ICONS[id] ?? line(<path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8a7 7 0 0 1 14 0" />)}</span>}
-            {(id === "messages" ? unread > 0 : id === "vault" && vaultNew > 0) && <span class="tab-dot" aria-hidden="true" />}
+            {id === "messages" && live ? <LiveTabBadge /> : (id === "messages" ? unread > 0 : id === "vault" && vaultNew > 0) && <span class="tab-dot" aria-hidden="true" />}
             <span>{label}</span>
           </a>
         ))}
