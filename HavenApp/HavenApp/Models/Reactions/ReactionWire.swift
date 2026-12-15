@@ -2,15 +2,15 @@ import Foundation
 
 /// The two ways a reaction travels (voice room plan §5/§5b):
 /// - **Room** (private): ONE reliable LiveKit data message on topic
-///   `nostr.reaction`, `{"t":"react","e":"🔥"}` plus `custom`
-///   `{shortcode, url, set?}` for a NIP-30 emoji (then `e` is `:shortcode:`),
-///   at most 4096 bytes, per NIP-29 "Reactions in AV spaces" as staab shaped
-///   it (https://github.com/nostr-protocol/nips/pull/2583): no nonce, no
-///   dedupe; a packet with no participant identity is dropped; the sender is
-///   the first 64 characters of the identity. Nothing is stored. Not a text
-///   stream: any participant could hold every receiver on an endless one
-///   (staab). The old `nv.reaction` / `edufeed.call` topics are gone
-///   (Logen d919bfdb).
+///   `nostr.reaction` whose payload is plain UTF-8 and nothing else: one
+///   Unicode emoji (`🔥`), or one https URL of a custom emoji image. No JSON,
+///   no shortcode (fiatjaf on https://github.com/nostr-protocol/nips/pull/2583,
+///   Logen 4ead07d2). We read at most 4096 bytes and send URLs of at most
+///   1024, stricter than the NIP and compatible with it. No nonce, no dedupe,
+///   no retry; a packet with no participant identity is dropped; the sender
+///   is the first 64 characters of the identity. Nothing is stored. Not a
+///   text stream: any participant could hold every receiver on an endless one
+///   (staab).
 /// - **Stream** (public): kind 7, content = the emoji, tags
 ///   `["a", <30311 address>, <relay>]`, `["p", <host>]`, `["k", "30311"]`, read
 ///   with its own filter `{kinds:[7], "#a":[address], since: now-60, limit: 50}`,
@@ -22,59 +22,51 @@ enum ReactionWire {
 
     /// The data message topic (NIP-29).
     static let roomTopic = "nostr.reaction"
-    /// The most a room reaction packet may be.
+    /// The most a room reaction packet may be when read.
     static let maxRoomBytes = 4096
-    static let maxShortcode = 64
     static let maxURL = 1024
 
     /// One reaction in a room: a Unicode emoji, or a custom one (`custom` set,
-    /// `emoji` its `:shortcode:`).
+    /// `emoji` its `:shortcode:`). The wire carries only the image URL, so a
+    /// received custom emoji's shortcode is made from the file name.
     struct RoomReaction: Equatable, Sendable {
         let emoji: String
         let custom: CustomEmoji?
     }
 
-    /// The bytes a reaction goes out as on `roomTopic`, or nil for anything
-    /// that isn't one emoji or a valid custom emoji.
+    /// The bytes a reaction goes out as on `roomTopic`: the emoji itself, or
+    /// the custom emoji's https URL. Nil for anything else.
     static func encodeRoom(_ emoji: String, custom: CustomEmoji? = nil) -> Data? {
-        var json: [String: Any] = ["t": "react"]
         if let custom {
-            guard validCustom(custom) else { return nil }
-            json["e"] = custom.content
-            var c: [String: Any] = ["shortcode": custom.shortcode, "url": custom.url]
-            if let set = custom.setAddress, validSet(set) { c["set"] = set }
-            json["custom"] = c
-        } else {
-            guard let e = roomEmoji(emoji) else { return nil }
-            json["e"] = e
+            guard validURL(custom.url) else { return nil }
+            return Data(custom.url.utf8)
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes]),
-              data.count <= maxRoomBytes else { return nil }
-        return data
+        return roomEmoji(emoji).map { Data($0.utf8) }
     }
 
-    /// A received packet's reaction, or nil: another topic, over 4096 bytes,
-    /// not UTF-8 JSON, `t` not "react", not exactly one allowed emoji, or a
-    /// custom emoji that breaks the rules. Unknown fields are ignored.
+    /// A received packet's reaction, or nil: another topic, empty or over
+    /// 4096 bytes, not UTF-8, or neither exactly one allowed emoji nor one
+    /// https URL (of at most 1024 characters, no spaces). Nothing is trimmed.
     static func decodeRoom(_ data: Data, topic: String) -> RoomReaction? {
         guard topic == roomTopic, !data.isEmpty, data.count <= maxRoomBytes,
-              String(data: data, encoding: .utf8) != nil,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return reaction(json)
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        if text.hasPrefix("https://") {
+            guard validURL(text) else { return nil }
+            let custom = CustomEmoji(shortcode: shortcode(forURL: text), url: text)
+            return RoomReaction(emoji: custom.content, custom: custom)
+        }
+        guard let one = roomEmoji(text) else { return nil }
+        return RoomReaction(emoji: one, custom: nil)
     }
 
-    private static func reaction(_ json: [String: Any]) -> RoomReaction? {
-        guard json["t"] as? String == "react", let e = json["e"] as? String else { return nil }
-        if let raw = json["custom"] {
-            guard let c = raw as? [String: Any], let shortcode = c["shortcode"] as? String,
-                  let url = c["url"] as? String else { return nil }
-            let set = (c["set"] as? String).flatMap { validSet($0) ? $0 : nil }
-            let custom = CustomEmoji(shortcode: shortcode, url: url, setAddress: set)
-            guard validCustom(custom), e == custom.content else { return nil }
-            return RoomReaction(emoji: e, custom: custom)
-        }
-        guard let one = roomEmoji(e) else { return nil }
-        return RoomReaction(emoji: one, custom: nil)
+    /// A shortcode to read a received image out as: its file name's letters,
+    /// digits, `_` and `-` (at most 64), else "emoji".
+    static func shortcode(forURL url: String) -> String {
+        let name = URL(string: url)?.deletingPathExtension().lastPathComponent ?? ""
+        let kept = String(name.unicodeScalars.filter {
+            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-")
+        }.prefix(64))
+        return kept.isEmpty ? "emoji" : kept
     }
 
     /// NIP-29's emoji rule: one character of at most 32 UTF-16 code units,
@@ -100,16 +92,9 @@ enum ReactionWire {
         }
     }
 
-    /// `^[A-Za-z0-9_-]{1,64}$` and an https address of at most 1024 characters.
-    private static func validCustom(_ c: CustomEmoji) -> Bool {
-        c.shortcode.count <= maxShortcode
-            && c.shortcode.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-") }
-            && !c.shortcode.isEmpty
-            && c.url.count <= maxURL && c.url.lowercased().hasPrefix("https://") && CustomEmoji.isValidURL(c.url)
-    }
-
-    private static func validSet(_ s: String) -> Bool {
-        s.hasPrefix("30030:") && s.count <= 200 && s.split(separator: ":", omittingEmptySubsequences: false).count >= 3
+    /// An https image address of at most 1024 characters.
+    private static func validURL(_ url: String) -> Bool {
+        url.count <= maxURL && url.hasPrefix("https://") && CustomEmoji.isValidURL(url)
     }
 
     // MARK: - Stream
