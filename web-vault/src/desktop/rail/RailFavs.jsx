@@ -6,6 +6,7 @@ import { useProfile } from "../../components/useProfile.js"
 import { FEED_ICON, LIST_ICON } from "../../components/FeedPickerMenu.jsx"
 import { pinHref, pinKey, relayName, feedPinToWeb } from "./rail-favs.js"
 import { Icon, ICON } from "../icons.jsx"
+import { LiveTabBadge } from "../../components/GroupLive.jsx"
 
 // Each drawn section's name and its shortcut (desktop/keys.js), for the tooltips.
 export const SECTION = { feed: ["Feed", "g f"], messages: ["Messages", "g m"], wot: ["WoT", "g w"], vault: ["Vault", "g v"], profile: ["Profile", "g p"], notifications: ["Notifications", ""] }
@@ -36,16 +37,17 @@ export function PinIcon({ pin, size = 20 }) {
   return <Icon d={d} size={size} />
 }
 
-/** One pin in the rail. `on`: the section shown now. `badge`: unread count for Messages and Vault. */
-export function PinRow({ pin, on, badge = 0 }) {
+/** One pin in the rail. `on`: the section shown now. `badge`: unread count for Messages and Vault. `live`: a joined
+ *  group's voice room has someone in it (Messages only, GroupLive.jsx): "Live" in the unread dot's place. */
+export function PinRow({ pin, on, badge = 0, live = false }) {
   const profile = useProfile(pin.type === "person" ? pin.p : null)
   const title = pinTitle(pin, profile)
   const keys = pin.type === "section" ? SECTION[pin.id]?.[1] : null
   return (
     <a href={pinHref(pin)} class={`${on ? "side-row on" : "side-row"}${pin.type === "section" ? "" : " side-fav"}`} data-pin={pinKey(pin)}
       aria-current={on ? "page" : undefined} title={keys ? `${title} (${keys})` : title}
-      aria-label={`${title}${badge ? `, ${badge} unread` : ""}`}>
-      <span class="side-icon"><PinIcon pin={pin} />{badge > 0 && <span class="side-dot" aria-hidden="true" />}</span>
+      aria-label={`${title}${live ? ", voice room live" : ""}${badge ? `, ${badge} unread` : ""}`}>
+      <span class="side-icon"><PinIcon pin={pin} />{live ? <LiveTabBadge /> : badge > 0 && <span class="side-dot" aria-hidden="true" />}</span>
       <span class="side-label">{title}</span>
     </a>
   )
