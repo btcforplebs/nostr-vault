@@ -65,7 +65,7 @@ internal fun AvatarWithMenu(
     val lane = LocalNotificationManager.current
     Box {
         content(Modifier.clickable(onClickLabel = "Actions for $displayName") { expanded = true })
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ChromeDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             val followed = menu.isFollowed(pubkey)
             DropdownMenuItem(
                 text = { Text(if (followed) "Unfollow" else "Follow", color = PrimaryText) },

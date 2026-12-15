@@ -144,6 +144,14 @@ class AppearanceViewModel @Inject constructor(
         configStore.update { it.copy(hideNostrVaultBadge = on) }
     }
 
+    val solidButtons = configStore.config
+        .map { it.solidButtons }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), configStore.config.value.solidButtons)
+
+    fun setSolidButtons(on: Boolean) {
+        configStore.update { it.copy(solidButtons = on) }
+    }
+
     val postStyle = configStore.config
         .map { PostStyle.from(it.postStyle) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PostStyle.from(configStore.config.value.postStyle))
@@ -218,6 +226,7 @@ fun AppearanceSettingsScreen(
     val appearanceMode by viewModel.appearanceMode.collectAsState()
     val accent by viewModel.accent.collectAsState()
     val postStyle by viewModel.postStyle.collectAsState()
+    val solidButtons by viewModel.solidButtons.collectAsState()
 
     Scaffold(
         topBar = {
@@ -249,6 +258,8 @@ fun AppearanceSettingsScreen(
             AccentPresetRow(accent, viewModel::setAccent)
             Spacer(Modifier.height(16.dp))
             IconFollowsAccentRow(accent)
+            Spacer(Modifier.height(32.dp))
+            SolidButtonsSection(solidButtons, viewModel::setSolidButtons)
             Spacer(Modifier.height(32.dp))
             PostStyleRow(postStyle, viewModel::setPostStyle)
             Spacer(Modifier.height(32.dp))
