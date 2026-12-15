@@ -109,6 +109,15 @@ struct ProfileEditView: View {
             }
         }
         .onAppear { loadFromExisting() }
+        // The cached profile can be an older kind 0 than the relays hold:
+        // the newest replaces the form while nothing has been typed.
+        .task {
+            let opened = existing.metadataCreatedAt ?? 0
+            guard let newest = await nostrService.refreshNewestProfile(existing.pubkey),
+                  (newest.metadataCreatedAt ?? 0) > opened, draft == nil, !hasChanges else { return }
+            applyFields(ProfileEditView.fields(of: newest))
+            initialFields = formFields()
+        }
         #if os(iOS)
         // Only Save publishes. A swipe down would close the sheet and drop
         // what was typed, so it is held while there is anything to lose.
@@ -298,13 +307,7 @@ struct ProfileEditView: View {
     }
 
     private func loadFromExisting() {
-        displayName = existing.displayName ?? ""
-        name = existing.name ?? ""
-        about = existing.about ?? ""
-        pictureURL = existing.pictureURL?.absoluteString ?? ""
-        bannerURL = existing.bannerURL?.absoluteString ?? ""
-        nip05 = existing.nip05 ?? ""
-        website = existing.website ?? ""
+        applyFields(ProfileEditView.fields(of: existing))
         initialFields = formFields()
         loadedForPubkey = nostrService.activeHexPubkey
         if let draft { applyFields(draft) }
@@ -323,6 +326,19 @@ struct ProfileEditView: View {
             default: break
             }
         }
+    }
+
+    /// The form's fields as `profile` holds them.
+    static func fields(of profile: FeedProfile) -> [String: String] {
+        [
+            ProfileMetadataMerge.displayName: profile.displayName ?? "",
+            ProfileMetadataMerge.name: profile.name ?? "",
+            ProfileMetadataMerge.about: profile.about ?? "",
+            ProfileMetadataMerge.picture: profile.pictureURL?.absoluteString ?? "",
+            ProfileMetadataMerge.banner: profile.bannerURL?.absoluteString ?? "",
+            ProfileMetadataMerge.nip05: profile.nip05 ?? "",
+            ProfileMetadataMerge.website: profile.website ?? "",
+        ]
     }
 
     private func formFields() -> [String: String] {
@@ -403,7 +419,8 @@ struct ProfileEditView: View {
         // the relays so lud06 and every key this form doesn't show
         // survive; if it can't be fetched, publishing would wipe them, so
         // don't (same rule as the follow list).
-        let alsoAsk = (nostrService.outboxRelays[pubkey] ?? []) + (nostrService.relayLists[pubkey] ?? [])
+        let alsoAsk = RelayConfiguration.profileLookupRelays(
+            ownerRelays: (nostrService.outboxRelays[pubkey] ?? []) + (nostrService.relayLists[pubkey] ?? []))
         let lookup = await nostrService.lookupNewestReplaceable(kind: 0, for: pubkey, alsoAsk: alsoAsk)
         guard lookup.event != nil || lookup.confirmedNone else {
             return .failure(SaveFailure(message: "Couldn't load your current profile from the relays. Nothing was changed; try again."))

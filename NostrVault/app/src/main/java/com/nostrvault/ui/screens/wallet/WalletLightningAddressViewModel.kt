@@ -2,12 +2,14 @@ package com.nostrvault.ui.screens.wallet
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.di.ApplicationScope
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.WalletLightningAddress
+import com.nostrvault.service.refreshNewestProfile
 import com.nostrvault.ui.screens.profile.ProfileEditGuard
 import com.nostrvault.ui.screens.profile.ProfileMetadataMerge
 import com.nostrvault.ui.screens.profile.ProfileMetadataPublisher
@@ -60,6 +62,11 @@ class WalletLightningAddressViewModel @Inject constructor(
         val all = _dismissed.value + WalletLightningAddress.dismissKey(account, address)
         prefs.edit().putStringSet(KEY_DISMISSED, all).apply()
         _dismissed.value = all
+    }
+
+    /** The held profile can be an older kind 0 than the relays have: asks for the newest, shown through [profiles]. */
+    fun refresh(account: String) {
+        viewModelScope.launch { nostrService.refreshNewestProfile(account) }
     }
 
     /** "Use it": publishes your kind 0 with only `lud16` set to [address]. */

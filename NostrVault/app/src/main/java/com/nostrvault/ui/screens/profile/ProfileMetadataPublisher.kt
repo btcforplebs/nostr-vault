@@ -4,6 +4,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.service.BroadcastTally
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.ProfileIndexers
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.util.SecretKeyLeakException
@@ -39,8 +40,8 @@ class ProfileMetadataPublisher @Inject constructor(
         // survive; if it can't be fetched, publishing would wipe them, so
         // don't (same rule as the follow list, #180).
         val pubkey = existing.pubkey
-        val alsoAsk = nostrService.outboxRelays.value[pubkey].orEmpty() +
-            nostrService.relayLists.value[pubkey].orEmpty()
+        val alsoAsk = ProfileIndexers.lookupRelays(
+            nostrService.outboxRelays.value[pubkey].orEmpty() + nostrService.relayLists.value[pubkey].orEmpty())
         val lookup = nostrService.lookupNewestReplaceable(0, pubkey, alsoAsk)
         if (lookup.event == null && !lookup.confirmedNone) return null
         // A secret key in a field or tag the form doesn't show is left out, and the user told where.
