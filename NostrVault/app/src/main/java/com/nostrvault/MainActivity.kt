@@ -85,6 +85,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var dmService: DMService
     @Inject lateinit var groupService: com.nostrvault.service.groups.GroupService
     @Inject lateinit var groupUnread: com.nostrvault.service.groups.GroupUnread
+    @Inject lateinit var groupLive: com.nostrvault.service.groups.GroupLive
     // Injected so it listens from launch: group messages ring like DMs.
     @Inject lateinit var groupMessageAlerts: com.nostrvault.service.groups.GroupMessageAlerts
     @Inject lateinit var feedService: FeedService
@@ -306,6 +307,7 @@ class MainActivity : FragmentActivity() {
                                     logStore = logStore,
                                     dmUnreadCount = dmService.totalUnreadCountFlow,
                                     groupsUnread = groupUnread.any,
+                                    groupsLive = groupLive.any,
                                     hasNewRelayActivity = RelayForegroundService.hasNewRelayActivity,
                                     accountUnread = accountUnread.state,
                                 )

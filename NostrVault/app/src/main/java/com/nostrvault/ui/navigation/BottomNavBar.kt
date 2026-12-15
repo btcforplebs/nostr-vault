@@ -127,6 +127,8 @@ fun BottomNavBar(
     /** 0 shown in full, 1 folded to the avatar + action cluster. Read in layout/draw only. */
     foldProgress: () -> Float = { 0f },
     hasUnreadDMs: Boolean = false,
+    /** A joined group's voice room has someone in it (GroupLive): "Live" on the Messages tab. */
+    messagesLive: Boolean = false,
     hasNewRelayActivity: Boolean = false,
     onNavigate: (Screen) -> Unit,
     onReselect: (Screen) -> Unit = {},
@@ -182,6 +184,7 @@ fun BottomNavBar(
                     activeAvatarUrl = activeAvatarUrl,
                     activeDisplayName = activeDisplayName,
                     hasUnreadDMs = hasUnreadDMs,
+                    messagesLive = messagesLive,
                     hasNewRelayActivity = hasNewRelayActivity,
                     onNavigate = onNavigate,
                     onReselect = onReselect,
@@ -276,6 +279,7 @@ private fun ExpandedNavRow(
     activeAvatarUrl: String?,
     activeDisplayName: String?,
     hasUnreadDMs: Boolean,
+    messagesLive: Boolean,
     hasNewRelayActivity: Boolean,
     onNavigate: (Screen) -> Unit,
     onReselect: (Screen) -> Unit,
@@ -341,6 +345,7 @@ private fun ExpandedNavRow(
                     selectedColor = primaryColor,
                     showBadge = (item.screen == Screen.Dashboard && hasNewRelayActivity) ||
                         (item.screen == Screen.DMInbox && hasUnreadDMs),
+                    live = item.screen == Screen.DMInbox && messagesLive,
                     onClick = onTabClick,
                     hold = when (item.screen) {
                         Screen.Feed -> onPickFeedMode?.let { TabHold.Feed(it) }
@@ -466,6 +471,8 @@ private fun NavTab(
     selected: Boolean,
     selectedColor: Color,
     showBadge: Boolean = false,
+    /** A group voice room is live: a "Live" capsule takes the dot's place (GroupLive). */
+    live: Boolean = false,
     onClick: () -> Unit,
     /** The Feed, Messages, WoT and Vault tabs: hold to open their menu, slide, let go to pick. */
     hold: TabHold? = null,
@@ -497,7 +504,7 @@ private fun NavTab(
             .semantics {
                 role = Role.Tab
                 onClick(label = null) { currentOnClick(); true }
-                stateDescription = listOfNotNull(hold.shownName, if (showBadge) "New activity" else null).joinToString(", ")
+                stateDescription = listOfNotNull(hold.shownName, if (live) "Live" else null, if (showBadge) "New activity" else null).joinToString(", ")
                 // One action per menu row, as iOS's accessibilityActions.
                 customActions = hold.actions { currentHold }
             }
@@ -540,8 +547,12 @@ private fun NavTab(
         }
         // On the icon's top-right corner: the icon is 24dp wide, centred, 6dp down.
         NewsDot(
-            isShown = showBadge,
+            isShown = showBadge && !live,
             modifier = Modifier.align(Alignment.TopCenter).offset(x = 10.dp, y = 3.dp),
+        )
+        com.nostrvault.ui.components.LiveTabBadge(
+            isShown = live,
+            modifier = Modifier.align(Alignment.TopCenter).offset(x = 14.dp, y = 1.dp),
         )
     }
 }

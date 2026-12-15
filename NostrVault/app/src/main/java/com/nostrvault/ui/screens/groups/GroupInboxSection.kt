@@ -208,6 +208,12 @@ private fun GroupRow(
                             Icon(NostrVaultIcons.NotificationsMuted, contentDescription = "Muted", tint = TertiaryText, modifier = Modifier.size(14.dp))
                         }
                     }
+                    // Someone is in its voice room (relay-signed 39004): "Live · N" before the time.
+                    val liveCount = com.nostrvault.service.groups.GroupLive.count(state)
+                    if (liveCount > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        com.nostrvault.ui.components.LiveCountPill(liveCount)
+                    }
                     if (last != null) {
                         Spacer(Modifier.width(6.dp))
                         Text(RelativeTime.abbreviated(last.createdAt, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
