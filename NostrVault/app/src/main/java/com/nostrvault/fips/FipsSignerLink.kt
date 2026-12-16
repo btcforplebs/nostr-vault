@@ -46,16 +46,23 @@ object FipsSignerLink {
         val node = params.firstOrNull { it.first == "fips" }?.second?.trim().orEmpty()
         if (node.isEmpty() || !isNpub(node)) return null
         val addrs = params.filter { it.first == "fips_addr" }.map { it.second.trim() }.filter(::isHostPort)
+        // No address = the node could only be found through Nostr: refused,
+        // the signer path never touches a relay (Tron, #3816 item 1).
+        if (addrs.isEmpty()) return null
         return Link(pubkey, node, addrs)
     }
 
-    /** [uri] with its relay set to [meshRelay] and the fips parts dropped. */
+    /**
+     * [uri] with its relay set to [meshRelay] and the fips parts dropped.
+     * Keys are compared decoded, so `%72elay=` cannot survive: Go decodes
+     * it to `relay` and would dial it (Tron, #3819 item 2).
+     */
     fun withMeshRelay(uri: String, meshRelay: String): String {
         val text = uri.trim()
         val head = text.substringBefore("?")
         val kept = query(text.substringAfter("?", "")).filter { it.first !in setOf("relay", "fips", "fips_addr") }
         val all = listOf("relay" to meshRelay) + kept
-        return head + "?" + all.joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
+        return head + "?" + all.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
     }
 
     fun isHostPort(s: String): Boolean {
@@ -73,7 +80,7 @@ object FipsSignerLink {
 
     private fun query(q: String): List<Pair<String, String>> =
         q.split("&").filter { it.isNotEmpty() }.map {
-            val k = it.substringBefore("=")
+            val k = URLDecoder.decode(it.substringBefore("="), "UTF-8").trim().lowercase()
             val v = URLDecoder.decode(it.substringAfter("=", ""), "UTF-8")
             k to v
         }

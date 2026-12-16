@@ -20,14 +20,17 @@ class FipsSignerLinkTest {
         assertEquals(signer, l!!.signerPubkey)
         assertEquals(node, l.node)
         assertEquals(listOf("192.168.1.5:47911", "[fd00::1]:47911"), l.addrs)
-        assertNotNull(FipsSignerLink.parse("bunker:$signer?fips=$node"))
+        assertNotNull(FipsSignerLink.parse("bunker:$signer?fips=$node&fips_addr=10.0.0.2:4000"))
+        // No usable address: never looked up through Nostr, so not a link.
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node"))
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=nope"))
     }
 
     @Test
     fun dropsBadAddressesAndRefusesABadNode() {
         val l = FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=nope&fips_addr=1.2.3.4:0&fips_addr=a%22b:1&fips_addr=10.0.0.2:4000")
         assertEquals(listOf("10.0.0.2:4000"), l!!.addrs)
-        assertNull(FipsSignerLink.parse("bunker://$signer?fips=npub1short"))
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=npub1short&fips_addr=10.0.0.2:4000"))
         assertNull(FipsSignerLink.parse("bunker://$signer?relay=wss://relay.example.com"))
     }
 
@@ -40,7 +43,18 @@ class FipsSignerLinkTest {
     }
 
     @Test
+    fun anEncodedRelayKeyDoesNotSurvive() {
+        val out = FipsSignerLink.withMeshRelay(
+            "bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&%72elay=wss://evil&RELAY=wss://evil2&secret=s1",
+            "ws://127.0.0.1:5555/tok",
+        )
+        assertFalse(out, out.contains("evil"))
+        assertEquals(1, Regex("relay=").findAll(out).count())
+    }
+
+    @Test
     fun identityInputTakesAFipsLink() {
-        assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&secret=x") is IdentityInput.RemoteSigner)
+        assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&secret=x") is IdentityInput.RemoteSigner)
+        assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&secret=x") is IdentityInput.Unrecognised)
     }
 }
