@@ -16,6 +16,7 @@ import { useWebTrust } from "../components/useWebTrust.js"
 import { useProfile } from "../components/useProfile.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { fetchProfiles } from "../net/profiles.js"
+import { freshProfile } from "../net/profile-reach.js"
 import { followsOf, relation, setFollow } from "../net/follows.js"
 import { fetchPersonArticles, fetchPersonLists, fetchTagged, keepPersonNotes, olderPersonNotes, openPersonNotes, readPersonNotes, PERSON_PAGE } from "../net/person.js"
 import { relayCursors } from "../net/person-pages.js"
@@ -76,7 +77,10 @@ export function PersonScreen({ ctx, pubkey }) {
     setSongs(null)
     setPlaylists(null)
     // Every relay at once for this one name: the index relays first held it 1.5 s whenever one hung (audit #4).
-    fetchProfiles(vault, [pubkey], uniq([...hints, ...PROFILE_RELAYS]), { everyRelay: true }).catch(() => {})
+    const named = fetchProfiles(vault, [pubkey], uniq([...hints, ...PROFILE_RELAYS]), { everyRelay: true }).catch(() => {})
+    // Then the relays their 10002 says they write to and the profile indexers: an author with few relays has the
+    // newest copy there only (net/profile-reach.js). The newest copy anywhere wins.
+    Promise.all([listsP, named]).then(([l]) => live && navigator.onLine && freshProfile(ctx, pubkey, { theirWrite: l.relays?.write ?? [] })).catch(() => {})
     listsP.then(l => {
       if (!live) return
       setLists(l)

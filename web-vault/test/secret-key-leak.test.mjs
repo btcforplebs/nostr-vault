@@ -105,7 +105,7 @@ test("Edit Profile refuses a key typed into any field before it looks anything u
   const me = fresh(), leaked = fresh()
   let looked = 0, signed = 0
   const ctx = { session: { pubkey: me.pk }, account: { relays: { read: [], write: [] } }, signer: { signEvent: async t => { signed++; return finalizeEvent(t, me.sk) } } }
-  await assert.rejects(saveProfile(ctx, formFields(), { ...formFields(), about: `backup: ${leaked.nsec}` }, { lookup: async () => { looked++; return {} }, publish: () => [] }),
+  await assert.rejects(saveProfile(ctx, formFields(), { ...formFields(), about: `backup: ${leaked.nsec}` }, { shareList: async () => [], lookup: async () => { looked++; return {} }, publish: () => [] }),
     e => e.message === SECRET_KEY_BLOCKED)
   assert.equal(looked, 0)
   assert.equal(signed, 0)
@@ -211,7 +211,7 @@ test("Edit Profile leaves out a key hidden in a field or tag the form doesn't sh
   const ctx = { session: { pubkey: me.pk }, account: { relays: { read: [], write: ["wss://w.example"] } }, vault: { outbox: { event: async () => ({ ok: true }) } },
     signer: { signEvent: async t => { assertNoSecretKey(t); const ev = finalizeEvent(t, me.sk); signed.push(ev); return ev } } }
   const initial = formFields(prev)
-  const out = await saveProfile(ctx, initial, { ...initial, about: "hello" }, { lookup: async () => ({ event: prev, netFound: true, asked: 1, answered: 1 }), publish: urls => urls.map(() => Promise.resolve("")) })
+  const out = await saveProfile(ctx, initial, { ...initial, about: "hello" }, { shareList: async () => [], lookup: async () => ({ event: prev, netFound: true, asked: 1, answered: 1 }), publish: urls => urls.map(() => Promise.resolve("")) })
   assert.equal(signed.length, 1)
   const c = JSON.parse(signed[0].content)
   assert.deepEqual(c, { name: "sat", lud06: "lnurl1x", about: "hello" })

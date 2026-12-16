@@ -80,7 +80,7 @@ test("guard (Tron #946): a stale local copy with no relay answering is refused, 
   const stale = kind0({ name: "sat", about: "old bio", lud06: "lnurl-OLD" }, Math.floor(Date.now() / 1000) - 180 * 86400)
   let published = false
   await assert.rejects(saveProfile(ctxWith(fakeVault([stale])), formFields(stale), { ...formFields(stale), display_name: "Satoshi" },
-    { lookup: ctx => latestProfile(ctx, { ask: async () => ({ events: [], answered: false }) }), publish: urls => { published = true; return okPublish(urls) } }),
+    { shareList: async () => [], lookup: ctx => latestProfile(ctx, { ask: async () => ({ events: [], answered: false }) }), publish: urls => { published = true; return okPublish(urls) } }),
   /None of your relays answered/)
   assert.equal(published, false)
 })
@@ -107,7 +107,7 @@ test("guard (Tron #946 re-check): 2 of 3 own relays empty, the silent one holds 
   ctx.account.relays = { read: ["wss://a.example", "wss://b.example", "wss://c.example"], write: [] }
   const ask = async url => (url === "wss://c.example" ? { events: [], answered: false } : { events: [], answered: true })
   await assert.rejects(saveProfile(ctx, formFields(), { ...formFields(), display_name: "Satoshi" },
-    { lookup: c => latestProfile(c, { ask }), publish: urls => { published = true; return okPublish(urls) } }),
+    { shareList: async () => [], lookup: c => latestProfile(c, { ask }), publish: urls => { published = true; return okPublish(urls) } }),
   /Only 2 of your 3/)
   assert.equal(published, false)
 })
@@ -115,7 +115,7 @@ test("guard (Tron #946 re-check): 2 of 3 own relays empty, the silent one holds 
 test("save refuses when the guard does, and publishes nothing", async () => {
   let published = false
   await assert.rejects(
-    saveProfile(ctxWith(fakeVault()), formFields(), { ...formFields(), name: "x" }, { lookup: async () => ({ event: undefined, asked: 2, answered: 0, netFound: false, fromNet: false }), publish: urls => { published = true; return okPublish(urls) } }),
+    saveProfile(ctxWith(fakeVault()), formFields(), { ...formFields(), name: "x" }, { shareList: async () => [], lookup: async () => ({ event: undefined, asked: 2, answered: 0, netFound: false, fromNet: false }), publish: urls => { published = true; return okPublish(urls) } }),
     /None of your relays answered/)
   assert.equal(published, false)
 })
@@ -127,7 +127,7 @@ test("save merges onto the newest copy, keeps its tags, dates after it, publishe
   const initial = formFields(kind0({ name: "sat", about: "hi" }, T0))
   let sentTo
   const { event } = await saveProfile(ctxWith(vault), initial, { ...initial, display_name: "Satoshi" },
-    { lookup: async () => ({ event: prev, asked: 1, answered: 1, netFound: true, fromNet: true }), publish: (urls, ev) => { sentTo = urls; return okPublish(urls) } })
+    { shareList: async () => [], lookup: async () => ({ event: prev, asked: 1, answered: 1, netFound: true, fromNet: true }), publish: (urls, ev) => { sentTo = urls; return okPublish(urls) } })
   assert.deepEqual(JSON.parse(event.content), { name: "sat", lud06: "lnurl1x", about: "hi", display_name: "Satoshi" })
   assert.deepEqual(event.tags, [["i", "github:sat", "proof"]])
   assert.equal(event.created_at, future + 1)
@@ -139,7 +139,7 @@ test("save merges onto the newest copy, keeps its tags, dates after it, publishe
 
 test("save with no profile anywhere (confirmed) publishes just the typed fields", async () => {
   const { event } = await saveProfile(ctxWith(fakeVault()), formFields(), { ...formFields(), name: "new" },
-    { lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: okPublish })
+    { shareList: async () => [], lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: okPublish })
   assert.deepEqual(JSON.parse(event.content), { name: "new" })
   assert.deepEqual(event.tags, [])
 })
@@ -149,7 +149,7 @@ test("save is done once one relay took it, while the others are still out", asyn
   let release
   const slow = new Promise((_, reject) => { release = () => reject(new Error("publish timed out")) })
   const res = await saveProfile(ctxWith(vault), formFields(), { ...formFields(), name: "quick" },
-    { lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }),
+    { shareList: async () => [], lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }),
       publish: urls => urls.map((u, i) => (i === 1 ? Promise.resolve("") : slow)) })
   assert.equal(JSON.parse(res.event.content).name, "quick")
   assert.equal(vault.outbox.evs[0].id, res.event.id)
@@ -162,14 +162,14 @@ test("save is done once one relay took it, while the others are still out", asyn
 test("save throws when no relay took it, and keeps nothing in the outbox", async () => {
   const vault = fakeVault()
   await assert.rejects(saveProfile(ctxWith(vault), formFields(), { ...formFields(), name: "n" },
-    { lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: urls => urls.map(() => Promise.reject(new Error("blocked"))) }), /No relay took it/)
+    { shareList: async () => [], lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: urls => urls.map(() => Promise.reject(new Error("blocked"))) }), /No relay took it/)
   assert.equal(vault.outbox.evs.length, 0)
 })
 
 test("save refuses a signer that signs as another account", async () => {
   const other = generateSecretKey()
   await assert.rejects(saveProfile(ctxWith(fakeVault(), { signer: { signEvent: async t => finalizeEvent(t, other) } }), formFields(), { ...formFields(), name: "n" },
-    { lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: okPublish }), /different account/)
+    { shareList: async () => [], lookup: async () => ({ event: undefined, asked: 1, answered: 1, netFound: false, fromNet: false }), publish: okPublish }), /different account/)
 })
 
 // 2026-12-15: a lud16 change reached purplepag.es but not relay.primal.net, and the screen read the old one back.
@@ -187,8 +187,8 @@ test("a profile goes to every indexer, is read back from them, and the newest co
   const cache = new Map()
   const put = ev => { const have = cache.get(ev.pubkey); if (!have || have.created_at < ev.created_at) cache.set(ev.pubkey, ev) }
   put(older)
-  await refreshNewestProfile({}, { lookup: async () => ({ event: newer }), put })
+  await refreshNewestProfile({}, { shareList: async () => [], lookup: async () => ({ event: newer }), put })
   assert.equal(JSON.parse(cache.get(pk).content).lud16, "new@zeuspay.com")
-  await refreshNewestProfile({}, { lookup: async () => ({ event: older }), put })
+  await refreshNewestProfile({}, { shareList: async () => [], lookup: async () => ({ event: older }), put })
   assert.equal(JSON.parse(cache.get(pk).content).lud16, "new@zeuspay.com", "an older copy never replaces it")
 })

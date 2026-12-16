@@ -5,6 +5,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { useProfile } from "../components/useProfile.js"
 import { formFields, refreshNewestProfile, saveProfile } from "../net/profile-edit.js"
+import { toastSaveResult } from "../components/profile-save-toast.js"
 
 /** Why an address can't be saved, or "" (empty clears it). The name@domain form LUD-16 uses. */
 export function lightningAddressError(v) {
@@ -38,7 +39,7 @@ export function WalletLightningAddress({ ctx }) {
     const bad = lightningAddressError(value)
     if (bad) { setErr(bad); return }
     setSaving(true); setErr("")
-    try { await saveLightningAddress(ctx, address, value); setEditing(false) }
+    try { const { settled } = await saveLightningAddress(ctx, address, value); toastSaveResult(settled); setEditing(false) }
     catch (x) { setErr(String(x?.message ?? x)) } finally { setSaving(false) }
   }
   return (

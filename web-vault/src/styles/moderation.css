@@ -50,3 +50,10 @@ button.danger-fill:disabled { background: var(--s3); color: var(--text-3); }
 .outside-banner { display: flex; align-items: center; gap: 12px; margin: 0 var(--gutter) 12px; padding: 12px 14px;
   border-radius: var(--radius); background: var(--s1); border: 1px solid var(--strong); font: var(--t-sub); }
 .outside-banner span { flex: 1; min-width: 0; }
+
+/* A profile's ⋯ › Relays (PersonRelaysDialog.jsx): one row per relay in their 10002. */
+.person-relays { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 50dvh; overflow-y: auto; }
+.person-relays li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 12px;
+  border-radius: 10px; background: var(--s2); font: var(--t-sub); }
+.person-relay-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-relays .muted { flex: none; }

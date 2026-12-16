@@ -9,6 +9,7 @@ import { askRelay, MAX_SKEW, MAX_LOCAL_AGE } from "./follows.js"
 import { putProfile } from "./profiles.js"
 import { firstTaken } from "./actions.js"
 import { containsSecretKey, secretKeyError } from "./secret-key-leak.js"
+import { shareRelayList } from "./profile-reach.js"
 
 /** The kind-0 keys the form shows, in its order. */
 export const FIELDS = ["display_name", "name", "nip05", "about", "picture", "banner", "website", "lud16"]
@@ -125,11 +126,11 @@ export function profileGuard({ event, asked, answered, netFound, future }, at = 
 
 /**
  * Save the edit: the changed fields merged onto the newest kind 0, signed with its tags, dated after it, sent to
- * the write relays and purplepag.es, kept in Haven's outbox and shown at once once one relay took it.
- * -> { event, taken: the first relay's URL, settled: Promise<[{ url, ok, message }]> };
+ * the write relays and the profile indexers (purplepag.es, Primal), kept in Haven's outbox and shown at once once one relay took it.
+ * -> { event, taken: the first relay's URL, settled: Promise<[{ url, ok, message }]>, relayList: Promise<[{ url, ok }]> };
  * throws when the newest copy can't be found, signing fails, or no relay took it. `lookup` and `publish` are for tests.
  */
-export async function saveProfile(ctx, initial, edited, { lookup = latestProfile, publish = (urls, ev) => pool.publish(urls, ev) } = {}) {
+export async function saveProfile(ctx, initial, edited, { lookup = latestProfile, publish = (urls, ev) => pool.publish(urls, ev), shareList = shareRelayList } = {}) {
   // A secret key typed into any field is never published (net/secret-key-leak.js); the form keeps it to be taken out.
   if (Object.values(edited ?? {}).some(v => containsSecretKey(typeof v === "string" ? v : JSON.stringify(v ?? "")))) throw secretKeyError()
   const found = await lookup(ctx)
@@ -155,7 +156,10 @@ export async function saveProfile(ctx, initial, edited, { lookup = latestProfile
   if (first < 0) throw new Error(`No relay took it (0 of ${urls.length})`)
   await ctx.vault.outbox.event(event).catch(() => {}) // the relays have it; Haven's copy only speeds the next open
   putProfile(event)
-  return { event, taken: urls[first], settled, removed: clean.removed }
+  // The user's 10002 to the profile indexers too, so readers find the relays this profile is written to; already
+  // signed, nothing more to sign. In the background: the save is done.
+  const relayList = Promise.resolve().then(() => shareList(ctx, { publish })).catch(() => [])
+  return { event, taken: urls[first], settled, relayList, removed: clean.removed }
 }
 
 /**
