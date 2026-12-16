@@ -122,6 +122,8 @@ class UserListSignGuardTest {
                 "com/nostrvault/service/nostr/NostrServiceDeletedPosts.kt" to setOf("draft.kind"),
                 "com/nostrvault/service/nostr/NostrServiceListPublishing.kt" to setOf("kind"),
                 "com/nostrvault/service/nostr/NostrServiceSigning.kt" to setOf("eventJson", "kind", "lockedTo"),
+                // Group info's who-invited-whom tree: only the NIP-98 kind 27235 for one listallowedpubkeys read, never a list.
+                "com/nostrvault/ui/screens/groups/GroupMemberTreeLoader.kt" to setOf("GroupVoice.AUTH_KIND"),
                 "com/nostrvault/ui/screens/articles/ArticleReaderViewModel.kt" to setOf("ArticleEngagement.HIGHLIGHT_KIND"),
                 "com/nostrvault/ui/screens/compose/ComposeNoteViewModel.kt" to setOf("eventKind"),
                 "com/nostrvault/ui/screens/compose/ModeComposeViewModel.kt" to setOf(

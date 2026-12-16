@@ -487,6 +487,8 @@ data class FeedNote(
             return HTTP_URL_REGEX.findAllOnce(content)
                 .map { it.value }
                 .filter { it !in mediaSet }
+                // A group link stays in the text, where its tap opens the group (GroupPostLinks), not a link card.
+                .filter { !com.nostrvault.data.model.groups.GroupPostLinks.isGroupLink(it) }
                 .filter { seen.add(it) }
                 .toList()
         }
@@ -511,6 +513,8 @@ data class FeedNote(
          */
         private fun parseQuotedEventIds(content: String): List<String> =
             QuoteRef.resolvedIdentifiers(content, HavenQuoteDecoder)
+                // A group's naddr (39000) is a link to the group in the text, not a quote that never loads.
+                .filter { QuoteRef.parse(it)?.kind != com.nostrvault.data.model.groups.GroupKinds.METADATA }
 
         /**
          * Factory from raw event fields (Long timestamp → Date).
