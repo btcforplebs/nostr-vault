@@ -139,6 +139,7 @@ fun GroupVoiceRoomScreen(
                     if (!inRoom.canPublish) Notice("You're listening. Only members can talk.", SecondaryText)
                     if (inRoom.noMicPermission) Notice("Allow the microphone to talk.", ErrorRed)
                     VoiceRoomTalkingRow(inRoom, viewModel, webFold, profiles, groupPicture)
+                    RoomMusicRow(inRoom)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(96.dp),
