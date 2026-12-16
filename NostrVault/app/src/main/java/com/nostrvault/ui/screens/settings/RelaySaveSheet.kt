@@ -17,13 +17,19 @@ internal fun Int.changesLabel(): String = "$this change${if (this == 1) "" else 
 /**
  * The Save bar's confirm (plan §1.1): one line for both lists, no kind numbers. "Publish your relays?" when Save
  * publishes; "Save on this device" when only device-only relays changed; a list the lookup didn't settle is kept on
- * this device and the sheet says so. Twin of web `RelaysPublishDialog` and Apple `RelaySaveSheet.swift`.
+ * this device and the sheet says so. When no relay list exists anywhere ([RelayDraft.Plan.relayListConfirmable]) it
+ * asks once instead, and Publish sends the first list ([onPublishFirstList]). Twin of web `RelaysPublishDialog` and
+ * Apple `RelaySaveSheet.swift`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun RelaySaveSheet(plan: RelayDraft.Plan, accent: Color, onSave: () -> Unit, onDismiss: () -> Unit) {
-    val publishes = plan.relayListTags != null || plan.dmRelays != null
-    val held = plan.relayListHeld || plan.dmListHeld
+internal fun RelaySaveSheet(
+    plan: RelayDraft.Plan, accent: Color, onSave: () -> Unit, onDismiss: () -> Unit, onPublishFirstList: () -> Unit = onSave,
+) {
+    val confirmFirst = plan.relayListConfirmable
+    val publishes = plan.relayListTags != null || plan.dmRelays != null || confirmFirst
+    // The relay list's line is the confirm's question when it is the first list; a held DM inbox still says HELD.
+    val held = (plan.relayListHeld && !confirmFirst) || plan.dmListHeld
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -35,9 +41,10 @@ internal fun RelaySaveSheet(plan: RelayDraft.Plan, accent: Color, onSave: () -> 
                 if (publishes) Words.PUBLISH_BODY else Words.DEVICE_BODY,
                 color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp),
             )
+            if (confirmFirst) Text(Words.NO_LIST_CONFIRM, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             if (held) Text(Words.HELD, color = SlowAmber, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             Button(
-                onClick = onSave,
+                onClick = if (confirmFirst) onPublishFirstList else onSave,
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = OnAccent),
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
             ) { Text(if (publishes) Words.PUBLISH else Words.DEVICE_TITLE, fontWeight = FontWeight.SemiBold) }
