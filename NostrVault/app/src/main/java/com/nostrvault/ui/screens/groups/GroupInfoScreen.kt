@@ -56,7 +56,8 @@ import com.nostrvault.ui.theme.WindowBackground
 import kotlinx.coroutines.launch
 
 /**
- * A group's name, about, admins and members, and Leave (groups rebuild D3).
+ * A group's name, about, admins and members (a read-only tree of who invited
+ * whom, GroupMemberTreeSection), Invite a friend (GroupShareRow), and Leave (groups rebuild D3).
  * Someone in the relay-signed 39001 also gets the admin tools
  * (GroupAdminSection) and Remove on each member. Apple twin: Views/Groups/GroupInfoView.swift.
  */
@@ -124,7 +125,8 @@ fun GroupInfoScreen(
             Heading("Admins")
             Card { People(state?.admins, state?.metadataLoaded == true, "The relay doesn't show this group's admins.", profiles, viewModel) }
             Heading("Members")
-            Card { People(state?.members, state?.metadataLoaded == true, "Members hidden by the relay.", profiles, viewModel, onRemove) }
+            // Who invited whom, read-only (GroupMemberTreeSection); flat when the relay doesn't say.
+            Card { GroupMemberTreeSection(ref, state?.members, state?.metadataLoaded == true, profiles, viewModel, onRemove) }
             removeFailure?.let { Text("Not removed: $it", color = ErrorRed, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }
             GroupShareRow(ref, name, viewModel.groups.relayKey(ref.relayUrl))
             if (isAdmin && GroupAdminFrames.isFullAdmin(state?.admins, viewModel.groups.account)) GroupAdminSection(ref, name, info, viewModel, onEdit = onEdit, onDeleted = onLeft)

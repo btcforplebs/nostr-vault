@@ -73,6 +73,8 @@ class GroupsViewModel @Inject constructor(
     fun ownAccounts(): Set<String> = feedService.ownAccountHexes()
 
     val canSign: Boolean get() = groups.sending.canSign
+    /** Group info's who-invited-whom read (GroupMemberTreeSection). */
+    val memberTree = GroupMemberTreeLoader(nostrService)
     val allowLoopback: Boolean get() = groups.allowLoopback
 
     fun start() = groups.start()
