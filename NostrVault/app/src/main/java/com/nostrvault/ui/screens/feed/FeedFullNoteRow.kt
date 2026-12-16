@@ -215,7 +215,7 @@ private fun FeedFullNoteRowContent(
     val canZap by viewModel.canZap.collectAsState()
     val autoplayVideos by viewModel.autoplayVideos.collectAsState()
     val authorProfile = cardProfiles[note.pubkey]
-    val hasLightning = !authorProfile?.lud16.isNullOrBlank() || !authorProfile?.lud06.isNullOrBlank()
+    val hasLightning = com.nostrvault.service.ZapAddress.of(authorProfile) != null
 
     NoteCard(
         note = note,

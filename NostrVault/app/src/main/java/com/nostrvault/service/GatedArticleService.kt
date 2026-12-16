@@ -238,7 +238,7 @@ class GatedArticleService @Inject constructor(
     private suspend fun hasLightningAddress(pubkey: String): Boolean {
         fun lookup(): Boolean {
             val profile = nostrService.profiles.value[pubkey] ?: return false
-            return !profile.lud06.isNullOrBlank() || !profile.lud16.isNullOrBlank()
+            return ZapAddress.of(profile) != null
         }
         if (lookup()) return true
         nostrService.fetchMissingProfiles(listOf(pubkey))

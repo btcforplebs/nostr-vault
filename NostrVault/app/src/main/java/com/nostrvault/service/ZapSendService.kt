@@ -118,16 +118,10 @@ class ZapSendService @Inject constructor(
         //    asked fresh of their own relays and the indexers: the cached
         //    copy can hold an address they've since changed.
         val profile = freshZapProfile(notePubkey) ?: nostrService.profiles.value[notePubkey]
-        val lud16 = profile?.lud16?.takeIf { it.isNotBlank() }
-        val lud06 = profile?.lud06?.takeIf { it.isNotBlank() }
+        //    lud16 when set, else lud06 (ZapAddress).
+        val zapAddress = ZapAddress.of(profile) ?: return Result.failure(ZapError.NoLightningAddress())
         val lnurlResponse = try {
-            when {
-                lud16 != null && lud16.contains("@") -> LNURLService.resolveAddress(lud16)
-                lud06 != null -> LNURLService.resolveRawLNURL(lud06)
-                lud16 != null && lud16.lowercase().startsWith("lnurl") ->
-                    LNURLService.resolveRawLNURL(lud16)
-                else -> return Result.failure(ZapError.NoLightningAddress())
-            }
+            ZapAddress.resolve(zapAddress)
         } catch (e: Exception) {
             Log.w(TAG, "LNURL resolution failed: ${e.message}")
             return Result.failure(ZapError.LnurlFailed())
@@ -144,7 +138,7 @@ class ZapSendService @Inject constructor(
         var receiptRelays: List<String> = emptyList()
         val requestedAt = System.currentTimeMillis() / 1000
         val zapRequestJson = if (lnurlResponse.allowsNostr == true) {
-            val lnurlTag = (lud16 ?: lud06 ?: "").removePrefix("lnurl:").removePrefix("LNURL:")
+            val lnurlTag = ZapAddress.bare(zapAddress)
             // The provider publishes the receipt to these relays, so they must
             // be ones it can reach and that get read: the relays Given and the
             // feed query, your published inbox, and the recipient's inbox
