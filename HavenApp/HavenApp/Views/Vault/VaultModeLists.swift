@@ -394,6 +394,9 @@ struct RelayFocusRequest {
     var targetId: String? = nil
     /// Who the event is from, from that copy: picks Outside your web.
     var author: String? = nil
+
+    /// An in-app pill tap: Vault › Vault at the top, no line to find.
+    static let vaultTop = "vaultTop"
 }
 
 /// Parks a notification's target until the Relay tab can scroll to it. The tab
@@ -422,6 +425,14 @@ extension VaultView {
         navigationPath = NavigationPath()
         showingNoteId = nil
         closeVaultSearch()
+        if request.type == RelayFocusRequest.vaultTop {
+            focusTask?.cancel()
+            viewMode = .activity
+            activityFilter = .all
+            // After the list rebuilds for the page switch.
+            DispatchQueue.main.async { proxy.scrollTo(Self.listTopAnchor, anchor: .top) }
+            return
+        }
         // The Mac without the one-Vault fold has no Vault list.
         if vaultTabHostsMedia && VaultActivityFocus.opensVaultLine(type: request.type) {
             focusVaultLine(request, proxy: proxy)
