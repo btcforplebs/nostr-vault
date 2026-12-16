@@ -51,10 +51,16 @@ internal fun PendingDeepLinkEffect(
         if (target.vaultTop) {
             VaultTopRequest.pending = true
             VaultTabPicker.request.value = com.nostrvault.data.model.VaultMode.ACTIVITY
-            navController.navigate(Screen.Dashboard.route) {
-                popUpTo(Screen.Feed.route) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+            // Already on the Vault tab: only drop what is stacked on it. A
+            // navigate there would rebuild the list from its saved scroll
+            // and lose the scroll to the top.
+            val onVault = runCatching { navController.getBackStackEntry(Screen.Dashboard.route) }.isSuccess
+            if (!onVault) {
+                navController.navigate(Screen.Dashboard.route) {
+                    popUpTo(Screen.Feed.route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
             navController.popBackStack(Screen.Dashboard.route, inclusive = false)
             return@LaunchedEffect
