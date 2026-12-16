@@ -14,7 +14,7 @@ enum BunkerURI {
         let secret: String
         /// The signer's FIPS node (`fips=`), for a FIPS-only signer; empty otherwise.
         var fipsNode: String = ""
-        /// UDP addresses to dial that node at (`fips_addr=`, repeatable).
+        /// UDP addresses to dial that node at (`fips_addr=`, repeatable; at least one).
         var fipsAddrs: [String] = []
 
         /// A FIPS link: reached over the mesh, never a relay.
@@ -56,6 +56,9 @@ enum BunkerURI {
             let addrs = queryItems.filter { $0.name == "fips_addr" }
                 .compactMap { $0.value?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter(isHostPort)
+            // No address = the node could only be found through Nostr: refused,
+            // the signer path never touches a relay (Tron, #3816 item 1).
+            guard !addrs.isEmpty else { return nil }
             return Info(signerPubkey: signerPubkey, relayURL: "", secret: secret, fipsNode: node, fipsAddrs: addrs)
         }
 

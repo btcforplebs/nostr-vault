@@ -14,13 +14,16 @@ final class BunkerURIFipsTests: XCTestCase {
         XCTAssertEqual(info?.fipsNode, node)
         XCTAssertEqual(info?.fipsAddrs, ["192.168.1.5:47911", "[fd00::1]:47911"])
         XCTAssertEqual(info?.secret, "s1")
-        XCTAssertNotNil(BunkerURI.normalized("nostr:bunker:\(signer)?fips=\(node)"))
+        XCTAssertNotNil(BunkerURI.normalized("nostr:bunker:\(signer)?fips=\(node)&fips_addr=10.0.0.2:4000"))
     }
 
     func testDropsBadAddressesAndRefusesABadNode() {
         let info = BunkerURI.parse("bunker://\(signer)?fips=\(node)&fips_addr=nope&fips_addr=1.2.3.4:0&fips_addr=a%22b:1&fips_addr=10.0.0.2:4000")
         XCTAssertEqual(info?.fipsAddrs, ["10.0.0.2:4000"])
-        XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=npub1short"))
+        XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=npub1short&fips_addr=10.0.0.2:4000"))
+        // No usable address: never looked up through Nostr, so not a link at all.
+        XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=\(node)"))
+        XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=\(node)&fips_addr=nope&secret=x"))
         XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=nsec1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut"))
     }
 

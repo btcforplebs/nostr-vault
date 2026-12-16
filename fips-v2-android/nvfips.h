@@ -20,8 +20,8 @@ int32_t NvFipsUnexport(void);
 // apps out: never log it.
 int32_t NvFipsIngress(const char *npub, char **url_out);
 // Reach a NIP-46 signer's node (FIPS-only signer). addrs_json: JSON list of
-// "host:port" UDP addresses dialed directly, no Nostr (NULL or [] = find it
-// through the mesh). Blocks up to ~10 s per address: off the main thread.
+// "host:port" UDP addresses dialed directly, no Nostr. At least one is
+// required (-1 otherwise): the signer is never looked up through Nostr. Blocks up to ~10 s per address: off the main thread.
 // On 0, *url_out is a URL base like NvFipsIngress; open a WebSocket on it.
 int32_t NvFipsSignerIngress(const char *npub, const char *addrs_json, char **url_out);
 // Hand signed events (one JSON object or a list) to the browser relay page

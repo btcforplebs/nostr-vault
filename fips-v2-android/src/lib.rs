@@ -726,9 +726,10 @@ fn open_reader(npub: &str, peer: &PeerIdentity, via_mesh: bool) -> Result<String
 
 /// Reach a NIP-46 signer's node (the FIPS-only signer, Clave on a phone)
 /// with no Nostr relay: each `addrs` entry (`host:port`, UDP) is dialed
-/// directly. With none, an open node finds it through its advert and an
-/// own-devices node over the tree. Like [`ingress`] it returns a loopback URL
-/// base; the signer's NIP-46 door answers a WebSocket on it.
+/// directly. At least one address is required: with none the node could
+/// only be found through a Nostr advert, and the signer path must never
+/// touch a relay (Tron, #3816 review item 1). Like [`ingress`] it returns a
+/// loopback URL base; the signer's NIP-46 door answers a WebSocket on it.
 ///
 /// A signer is not one of the owner's devices: in own-devices mode it is
 /// reached on the strangers' capped stack, so it never gets the owner's
@@ -736,6 +737,9 @@ fn open_reader(npub: &str, peer: &PeerIdentity, via_mesh: bool) -> Result<String
 /// Waits up to 10 s per address: call it off the UI thread.
 pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
     let Ok(peer) = PeerIdentity::from_npub(npub) else { return Err(ERR_BAD_NPUB) };
+    if addrs.is_empty() {
+        return Err(ERR_CONFIG);
+    }
     for a in addrs {
         // Same checks as a configured static peer: no input reaches the node unparsed.
         if static_peer_yaml(&StaticPeer { npub: npub.to_string(), addr: a.clone() }).is_err() {
@@ -758,21 +762,7 @@ pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
         }
     }
     if !linked {
-        if !addrs.is_empty() {
-            return Err(ERR_START);
-        }
-        if own_mode {
-            let tree = || control_request(&control, "show_tree", serde_json::json!({}));
-            if !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
-                return Err(ERR_NO_TREE);
-            }
-            if seed_identity(&control, npub).is_err() {
-                return Err(ERR_START);
-            }
-        } else if let Err(e) = add_peer(&control, npub) {
-            tracing::warn!("mesh add signer {npub}: {e:#}");
-            return Err(ERR_START);
-        }
+        return Err(ERR_START);
     }
     open_reader(npub, &peer, own_mode)
 }
@@ -1418,6 +1408,15 @@ mod tests {
             let _ = n.stop.send(());
             let _ = n.thread.join();
         }
+    }
+
+    /// No address: refused before anything is dialed, never found through
+    /// a Nostr advert (Tron, #3816 item 1). Runs with no engine at all.
+    #[test]
+    fn signer_ingress_needs_an_address() {
+        let npub = Identity::generate().npub();
+        assert_eq!(signer_ingress(&npub, &[]), Err(ERR_CONFIG));
+        assert_eq!(signer_ingress(&npub, &["nope".into()]), Err(ERR_CONFIG));
     }
 
     #[test]
