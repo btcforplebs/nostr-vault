@@ -7,6 +7,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.relay.PublicRelayList
 import com.nostrvault.relay.RelayDraft
+import com.nostrvault.service.publishFirstRelayList
 import com.nostrvault.relay.RelayListsUnknownNote
 import com.nostrvault.relay.RelayMatrix
 import com.nostrvault.relay.RelayMatrix.Job
@@ -232,16 +233,17 @@ class RelayMatrixViewModel @Inject constructor(
         RelayDraft.resetSearch(it, com.nostrvault.data.model.DEFAULT_SEARCH_RELAYS, pinned(configStore.config.value))
     }
 
-    fun plan(): RelayDraft.Plan? {
+    /** [confirmedNoList]: the user confirmed publishing a first relay list ([RelayDraft.Plan.relayListConfirmable]). */
+    fun plan(confirmedNoList: Boolean = false): RelayDraft.Plan? {
         val state = _draft.value ?: return null
         // The Vaults' entries are their switches' (Desktop Vaults P7): Save carries them, never adds the old slot.
-        return RelayDraft.plan(state, ownRelay = "", ownInbox = "")
+        return RelayDraft.plan(state, ownRelay = "", ownInbox = "", confirmedNoList = confirmedNoList)
     }
 
     /** The one place the relay lists are written and published. */
-    fun save() {
+    fun save(confirmedNoList: Boolean = false) {
         val state = _draft.value ?: return
-        val plan = plan() ?: return
+        val plan = plan(confirmedNoList) ?: return
         configStore.update { cfg ->
             RelayMatrix.applying(state.draft, cfg).let {
                 // Any DM edit, published or kept here: launch adopts a published copy only when it is newer (D5).
@@ -282,10 +284,10 @@ class RelayMatrixViewModel @Inject constructor(
         }
         // Save edits the newest copy, fetched now; the published copy the screen opened with is what it changed.
         plan.relayListTags?.let {
-            nostrService.publishOwnerRelayListTags(
-                it, before = p.relayListBefore, openedAt = p.relayListAt,
-                onDone = notPublished("Relay list") { c, now -> c.copy(relayListHeldAt = now) },
-            )
+            val onDone = notPublished("Relay list") { c, now -> c.copy(relayListHeldAt = now) }
+            // A first list after the confirm: published only while Save's own lookup still finds none.
+            if (!p.relayListKnown) nostrService.publishFirstRelayList(it, onDone)
+            else nostrService.publishOwnerRelayListTags(it, before = p.relayListBefore, openedAt = p.relayListAt, onDone = onDone)
         }
         plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }) }
         _draft.value = RelayDraft.saved(state, plan)

@@ -53,6 +53,12 @@ object RelayDraft {
          */
         val vaultRelays: List<List<String>> = emptyList(),
         val vaultInboxes: List<String> = emptyList(),
+        /**
+         * No kind 10002 anywhere: the lookup found none, an indexer answered, and this device holds no signed copy.
+         * Still not [relayListKnown] when a settling indexer was too slow, so Save asks once before publishing a
+         * first list ([Plan.relayListConfirmable], Logen "fix fully" 2026-12-16; iOS `relayListNoneFound`).
+         */
+        val relayListNoneFound: Boolean = false,
     ) {
         /** The 10002 as published, for Save's rebase: the Vault entries first, as [plan] puts them. */
         val relayListBefore: List<List<String>> get() = vaultRelays + PublicRelayList.tags(emptyList(), read, write) + kept
@@ -72,6 +78,21 @@ object RelayDraft {
      * account's list may never be there: it never settles a "none".
      */
     val INDEXERS = SETTLING_INDEXERS + "wss://index.hzrd149.com"
+
+    /** Also asked for the owner's own lists in Settings > Relays: a big relay many apps write to. Never settles a "none". */
+    val LIST_LOOKUPS = listOf("wss://relay.primal.net")
+
+    /** How long Settings > Relays waits for the lists: user.kindpag.es takes ~7.4 s to say "none" (2026-12-16). */
+    const val LIST_LOOKUP_TIMEOUT_MS = 10_000L
+
+    /** Whether a lookup may end early: a copy found and every [SETTLING_INDEXERS] answered. */
+    fun canEndEarly(found: Boolean, answeredBy: Collection<String>): Boolean = found && settled(true, answeredBy)
+
+    /** [Published.relayListNoneFound] from one lookup: nothing found, nothing dated ahead, an indexer answered, no copy held. */
+    fun noneFound(found: Boolean, ahead: Boolean, answeredBy: Collection<String>, heldAt: Long?): Boolean {
+        val answered = answeredBy.map(RelayMatrix::key).toSet()
+        return !found && !ahead && heldAt == null && SETTLING_INDEXERS.any { RelayMatrix.key(it) in answered }
+    }
 
     /**
      * Whether a lookup settled the list: every one of the [SETTLING_INDEXERS]
@@ -311,6 +332,8 @@ object RelayDraft {
         /** A Yours change that can't be published because the list wasn't loaded. */
         val relayListHeld: Boolean,
         val dmListHeld: Boolean,
+        /** Held only because no relay list exists anywhere: Save can publish this one after one confirm. */
+        val relayListConfirmable: Boolean = false,
     )
 
     private fun yoursOnly(list: List<String>, yours: Set<String>) = list.filter { RelayMatrix.key(it) in yours }
@@ -319,8 +342,9 @@ object RelayDraft {
      * What Save does. Kind 10002 goes out only when a Yours row's Read or
      * Write changed, kind 10050 only when a Yours row's DMs changed, and each
      * holds the Yours rows alone ([ownRelay] and [ownInbox] lead, as before).
+     * [confirmedNoList]: the user confirmed publishing a first relay list ([Plan.relayListConfirmable]).
      */
-    fun plan(state: State, ownRelay: String, ownInbox: String): Plan {
+    fun plan(state: State, ownRelay: String, ownInbox: String, confirmedNoList: Boolean = false): Plan {
         val yours = state.yours
         val draft = state.draft
         val start = state.start
@@ -336,7 +360,8 @@ object RelayDraft {
         // The Vault entries lead, as published; the published entries the screen can't show go out again untouched.
         val newTags = p.vaultRelays + shown + p.kept.filter { RelayMatrix.key(it[1]) !in shownKeys && RelayMatrix.key(it[1]) !in vaultKeys }
         val relayListChanges = if (relayListEdited) diff(before = p.relayListBefore, after = newTags) else emptyList()
-        val publishRelayList = relayListEdited && p.relayListKnown && relayListChanges.isNotEmpty()
+        val relayListKnown = p.relayListKnown || (confirmedNoList && p.relayListNoneFound)
+        val publishRelayList = relayListEdited && relayListKnown && relayListChanges.isNotEmpty()
 
         val dmsNow = yoursOnly(draft.dms, yours)
         val dmEdited = keys(dmsNow) != keys(yoursOnly(start.dms, yours)) || movedAny(state, setOf(Job.DMS))
@@ -359,8 +384,9 @@ object RelayDraft {
             dmRelays = if (publishDMs) newDMs else null,
             dmChanges = dmChanges,
             localChanges = localChanges,
-            relayListHeld = relayListEdited && !p.relayListKnown,
+            relayListHeld = relayListEdited && !relayListKnown,
             dmListHeld = dmEdited && !p.dmListKnown,
+            relayListConfirmable = relayListEdited && !relayListKnown && p.relayListNoneFound && relayListChanges.isNotEmpty(),
         )
     }
 
@@ -465,7 +491,8 @@ object RelayDraft {
             if (plan.dmRelays != null) next = next.copy(dms = plan.dmRelays)
             // The next Save must not edit a copy older than the one just signed.
             val now = System.currentTimeMillis() / 1000
-            if (plan.relayListTags != null) next = next.copy(relayListAt = now)
+            // A first list published after the confirm is now the published one (relayListNoneFound ends).
+            if (plan.relayListTags != null) next = next.copy(relayListAt = now, relayListKnown = true, relayListNoneFound = false)
             if (plan.dmRelays != null) next = next.copy(dmListAt = now)
             next
         }
