@@ -54,8 +54,8 @@ struct GroupLinkCard: View {
         }
     }
 
-    /// A quote id (`kind:pubkey:d` for an naddr) that is a group's 39000.
+    /// A quote id (`naddr:kind:pubkey:d` for an naddr) that is a group's 39000.
     static func isGroupQuote(_ quoteId: String) -> Bool {
-        quoteId.hasPrefix("\(GroupKinds.metadata):")
+        QuoteReference.parseCoordinate(quoteId)?.kind == GroupKinds.metadata
     }
 }
