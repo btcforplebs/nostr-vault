@@ -438,18 +438,16 @@ final class BackgroundAccumulator: @unchecked Sendable {
     }
 
     func drain() -> Snapshot {
+        // Take, don't removeAll(keepingCapacity:): the snapshot shares the
+        // storage, so keeping capacity allocated a new burst-sized buffer on
+        // every flush (BufferTake).
         let snap = Snapshot(
-            notes: notes,
-            profiles: profiles,
-            reactionEvents: reactionEvents,
-            repostTargets: repostTargets,
-            rawEventEntries: rawEventEntries
+            notes: BufferTake.take(&notes),
+            profiles: BufferTake.take(&profiles),
+            reactionEvents: BufferTake.take(&reactionEvents),
+            repostTargets: BufferTake.take(&repostTargets),
+            rawEventEntries: BufferTake.take(&rawEventEntries)
         )
-        notes.removeAll(keepingCapacity: true)
-        profiles.removeAll(keepingCapacity: true)
-        reactionEvents.removeAll(keepingCapacity: true)
-        repostTargets.removeAll(keepingCapacity: true)
-        rawEventEntries.removeAll(keepingCapacity: true)
         flushScheduled = false
 
         // Cap dedup set to prevent unbounded growth. Evict roughly half rather
