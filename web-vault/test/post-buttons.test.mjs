@@ -58,7 +58,7 @@ test("notes, articles, audio, the Reader sheet and profiles all ask canZap; the 
   assert.match(src("components/ZapButton.jsx"), /if \(!canZap\(\{ wallet, readOnly: ctx\.signer\?\.readOnly, on \}\)\) \{/)
   assert.match(src("components/NoteCard.jsx"), /\n\s*<ZapButton note=\{note\} \/>/)
   assert.doesNotMatch(src("components/NoteCard.jsx"), /zapButtonOn/)
-  assert.match(src("screens/PersonScreen.jsx"), /canZap\(\{ wallet, readOnly: ctx\.signer\?\.readOnly, on: zapOn \}\) && !!\(p\?\.lud16 \|\| p\?\.lud06\) && <ZapButton/)
+  assert.match(src("screens/PersonScreen.jsx"), /canZap\(\{ wallet, readOnly: ctx\.signer\?\.readOnly, on: zapOn \}\) && !!lightningOf\(p\) && <ZapButton/)
   assert.match(src("napplet/NoteSheets.jsx"), /const ready = canZap\(\{ wallet, readOnly: ctx\.signer\?\.readOnly, on \}\)/)
   assert.match(src("napplet/NoteSheets.jsx"), /Zap buttons are off\. Turn them on in Wallet & Zaps\./)
   // Articles, audio and the artist pill draw ZapButton itself, so the gate above covers them.

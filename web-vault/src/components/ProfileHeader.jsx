@@ -15,6 +15,7 @@ import { decorPlan } from "../net/media-policy.js" // Low data: no banner / link
 import { NoteText } from "./NoteText.jsx"
 import { emojiNodes } from "./CustomEmoji.jsx"
 import { PublicKeyLabel } from "./PublicKeyLabel.jsx"
+import { lightningOf } from "../net/zaps.js"
 
 if (import.meta.env) import("../styles/profile.css")
 
@@ -31,6 +32,7 @@ if (import.meta.env) import("../styles/profile.css")
  *  and Vertex's top followers when it is on. */
 export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null, webKeys = [], webReady = true, you = true, relation = "", signer = null, children }) {
   const p = useProfile(pubkey)
+  const lnShown = lightningOf(p)?.lud16
   const followers = useFollowers(pubkey, webKeys)
   const vertex = vertexLookups()
   const total = useTotalFollowers(pubkey, signer, vertex)
@@ -74,8 +76,9 @@ export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null,
           (depth 1) and pictures wait for a tap, so a stranger's bio can't fill the header. */}
       {p?.about && <div class="about"><NoteText content={p.about} depth={1} images={false} memoryOnly={!you} /></div>}
       <div class="chips">
-        {p?.lud16 && <button class={`chip chip-ln${copied === "ln" ? " copied" : ""}`} type="button" title="Copy lightning address" onClick={() => copy("ln", p.lud16)}>
-          {copied === "ln" ? <Icon d={CHECK} /> : <Icon d="M13 2L4 14h7l-1 8 9-12h-7z" fill />}{copied === "ln" ? "Copied" : p.lud16}</button>}
+        {/* The address zaps go to (lightningOf: lud16 first); a bare lud06 LNURL isn't shown, it can't be read. */}
+        {lnShown && <button class={`chip chip-ln${copied === "ln" ? " copied" : ""}`} type="button" title="Copy lightning address" onClick={() => copy("ln", lnShown)}>
+          {copied === "ln" ? <Icon d={CHECK} /> : <Icon d="M13 2L4 14h7l-1 8 9-12h-7z" fill />}{copied === "ln" ? "Copied" : lnShown}</button>}
         {site && <a class="chip" href={p.website} target="_blank" rel="noopener noreferrer"><Icon d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />{site}</a>}
         <button class={`chip${copied === "npub" ? " copied" : ""}`} type="button" title="Copy npub" onClick={() => copy("npub", npub)}>
           {copied === "npub" ? <Icon d={CHECK} /> : <Icon d="M15 7a4 4 0 1 0-3.9 4.9L4 19v2h3v-2h2v-2h2l1.4-1.4" />}{copied === "npub" ? "Copied" : `${npub.slice(0, 12)}…${npub.slice(-7)}`}</button>

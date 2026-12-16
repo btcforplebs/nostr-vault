@@ -36,6 +36,6 @@ test("Now Playing shows the artist zap for songs, not streams; it is the person 
   const np = readFileSync(new URL("../src/readers/NowPlaying.jsx", import.meta.url), "utf8")
   assert.match(np, /Up Next<\/button>\n\s*<ArtistZap track=\{t\} \/>(<\/>\}|\n)/)
   const az = readFileSync(new URL("../src/readers/ArtistZap.jsx", import.meta.url), "utf8")
-  assert.match(az, /if \(!hex \|\| !\(profile\?\.lud16 \|\| profile\?\.lud06\)\) return null/)
+  assert.match(az, /if \(!hex \|\| !lightningOf\(profile\)\) return null/)
   assert.match(az, /<ZapButton pubkey=\{hex\} \/>/)
 })

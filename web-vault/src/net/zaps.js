@@ -27,11 +27,15 @@ export const zapComment = typed => Array.from(String(typed ?? "").trim()).slice(
 /** The iPhone's quick amounts (CustomZapSheet). */
 export const PRESET_SATS = [21, 100, 500, 1_000, 5_000, 10_000, 50_000]
 
-/** A profile's lightning address: lud06 first, as the iPhone reads it (FeedActions.getLightningAddress). */
+/**
+ * A profile's lightning address, the one place the web app picks it: lud16 when set, otherwise lud06. lud16 is what
+ * people change; an old lud06 left in the profile paid the old wallet after they moved (Logen 8884cdf6).
+ * Every zap and every "can take zaps" check goes through here.
+ */
 export function lightningOf(profile) {
   const lud06 = (profile?.lud06 ?? "").trim(), lud16 = (profile?.lud16 ?? "").trim()
-  if (lud06) return { lud06: lud06.toLowerCase() }
   if (lud16) return { lud16 }
+  if (lud06) return { lud06: lud06.toLowerCase() }
   return null
 }
 
@@ -74,7 +78,7 @@ export function decodeLnurl(s) {
 
 /**
  * A person's lightning address from their newest kind 0: Haven /feed first, then their profile relays. The profile
- * cache only keeps lud16, and lud06 comes first. -> { lud06 } | { lud16 } | null
+ * address is lightningOf's pick: lud16 first, then lud06. -> { lud06 } | { lud16 } | null
  */
 export const lightningAddressOf = async (ctx, pubkey, opts) => (await lightningAddressesOf(ctx, [pubkey], opts)).get(pubkey)
 
