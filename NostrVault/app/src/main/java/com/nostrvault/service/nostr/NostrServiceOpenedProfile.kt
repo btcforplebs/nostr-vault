@@ -18,6 +18,9 @@ import java.util.UUID
  * their outbox; this adds the indexes beside it, on the pooled lookup sockets.
  */
 fun NostrService.fetchOpenedProfile(pubkey: String) {
+    // Their own write relays too, even with a fresh copy held: a person with
+    // few relays may have changed it only there (Logen go 7be696c3).
+    scope.launch(Dispatchers.IO) { runCatching { refreshAuthorProfile(pubkey) } }
     if (!openedProfileNeedsFetch(_profiles.value[pubkey], System.currentTimeMillis())) return
     val subId = "opened-${UUID.randomUUID().toString().take(8)}"
     val filter = buildFilterJson(buildMap<String, Any> {
@@ -35,9 +38,9 @@ fun NostrService.fetchOpenedProfile(pubkey: String) {
     }
 }
 
-/** The kind-0 indexes, primus first, once each. */
+/** The kind-0 indexes, primus first, then the profile indexers a save goes to, once each. */
 internal fun openedProfileRelays(): List<String> =
-    PROFILE_RELAYS.distinctBy { LookupSocketPool.relayKey(it) }
+    (PROFILE_RELAYS + ProfileIndexers.RELAYS).distinctBy { LookupSocketPool.relayKey(it) }
 
 /** No cached kind 0, or one past [PROFILE_TTL_MS]. A legacy entry with no stamp counts as fresh. */
 internal fun openedProfileNeedsFetch(cached: FeedProfile?, now: Long): Boolean {

@@ -142,8 +142,8 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
         // widely replicated) instead of opening fresh sockets per flush. A stable
         // sub id means each flush just replaces the filter on the open sockets.
         // The user's own relay (first in readRelays when configured) leads,
-        // then the profile relays, then the rest of Blastr.
-        val relays = (readRelays.take(1) + PROFILE_RELAYS + readRelays)
+        // then the profile relays and indexers, then the rest of Blastr.
+        val relays = (readRelays.take(1) + PROFILE_RELAYS + ProfileIndexers.RELAYS + readRelays)
             .distinct()
             .filter { isValidRelayUrl(it) }
             .take(METADATA_POOL_SIZE)

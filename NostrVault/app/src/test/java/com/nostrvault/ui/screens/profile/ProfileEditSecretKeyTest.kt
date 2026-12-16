@@ -77,7 +77,7 @@ class ProfileEditSecretKeyTest {
         assertEquals(SecretKeyLeak.MESSAGE, vm.saveError.value)
         assertEquals(nsec, vm.name.value)
         coVerify(exactly = 0) { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { nostr.postEvent(any(), any()) }
+        verify(exactly = 0) { nostr.postProfile(any(), any(), any()) }
     }
 
     @Test fun takingTheKeyOutLetsTheSaveGo() {
@@ -103,7 +103,7 @@ class ProfileEditSecretKeyTest {
         scope.advanceUntilIdle()
 
         verify(exactly = 1) { notifications.showError(SecretKeyLeak.MESSAGE) }
-        verify(exactly = 0) { nostr.postEvent(any(), any()) }
+        verify(exactly = 0) { nostr.postProfile(any(), any(), any()) }
     }
 
     /** A key in a field and a tag the form doesn't show: left out, the user told where, the edit published. */
@@ -131,6 +131,6 @@ class ProfileEditSecretKeyTest {
         assertTrue(content.captured.contains("\"name\":\"a2\""))
         assertEquals(listOf(listOf("i", "twitter:me", "p")), tags.captured)
         verify(exactly = 1) { notifications.showError("Removed a secret key from displayName, tag i.", ErrorStyle.WARNING) }
-        verify(exactly = 1) { nostr.postEvent(any(), any()) }
+        verify(exactly = 1) { nostr.postProfile(any(), any(), any()) }
     }
 }

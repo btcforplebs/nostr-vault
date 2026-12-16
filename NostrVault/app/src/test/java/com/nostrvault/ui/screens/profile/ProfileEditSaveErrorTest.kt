@@ -44,7 +44,7 @@ class ProfileEditSaveErrorTest {
         every { nostr.lockPostingAccount() } returns lock
         coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             NostrEvent("id", "hex-a", 0, 0, emptyList(), "{}", "sig")
-        every { nostr.postEvent(any(), any()) } answers { outcomes += secondArg<(BroadcastTally.Outcome) -> Unit>() }
+        every { nostr.postProfile(any(), any(), any()) } answers { outcomes += secondArg<(BroadcastTally.Outcome) -> Unit>() }
     }
 
     @After fun tearDown() = Dispatchers.resetMain()
