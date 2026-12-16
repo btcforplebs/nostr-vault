@@ -68,14 +68,15 @@ sealed class IdentityInput {
             }
         }
 
-        /** `bunker://` + a 64-hex signer pubkey + at least one `relay=`. */
+        /** `bunker://` + a 64-hex signer pubkey + at least one `relay=`, or a FIPS link (`fips=`, no relay). */
         private fun isBunkerUri(text: String): Boolean {
             val body = text.substringAfter("://", "")
             val pubkey = body.substringBefore("?").trimEnd('/')
             val query = body.substringAfter("?", "")
             return pubkey.length == 64 &&
                 pubkey.lowercase().all { it in '0'..'9' || it in 'a'..'f' } &&
-                query.split("&").any { it.startsWith("relay=") && it.length > 6 }
+                (query.split("&").any { it.startsWith("relay=") && it.length > 6 } ||
+                    com.nostrvault.fips.FipsSignerLink.parse(text) != null)
         }
 
         /** user@domain.tld, or a bare domain.tld (NIP-05 `_@domain`). */
