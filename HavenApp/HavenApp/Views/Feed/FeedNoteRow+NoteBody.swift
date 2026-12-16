@@ -164,9 +164,18 @@ extension FeedNoteRow {
 
         // Quoted Notes. An opened article draws its quotes in place, inside
         // the body (MarkdownBodyView), so not again here.
-        if !bodySource.quotedEventIds.isEmpty, !(bodySource.kind == 30023 && isFocused) {
+        // A group's naddr is a card that opens the group, not a note quote.
+        let groupLinks = GroupLinkCard.groupLinks(in: bodySource.content)
+        if !groupLinks.isEmpty {
             VStack(spacing: 8) {
-                ForEach(bodySource.quotedEventIds, id: \.self) { quoteId in
+                ForEach(groupLinks, id: \.ref) { GroupLinkCard(link: $0) }
+            }
+            .padding(.top, 4)
+        }
+        let noteQuotes = bodySource.quotedEventIds.filter { !GroupLinkCard.isGroupQuote($0) }
+        if !noteQuotes.isEmpty, !(bodySource.kind == 30023 && isFocused) {
+            VStack(spacing: 8) {
+                ForEach(noteQuotes, id: \.self) { quoteId in
                     if let quotedNote = rowData.quotedNotes[quoteId] ?? actions.findNote(quoteId) {
                         // QuotedNoteView decides what a tap does: streams play,
                         // a quote of someone you blocked does nothing.
