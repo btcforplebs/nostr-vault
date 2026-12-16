@@ -203,6 +203,7 @@ final class MacFipsMeshService: ObservableObject {
         // on for macOS, so NvFipsStart sets FIPS_MACOS_CONNECTED_UDP=0 when
         // neither it nor FIPS_CONNECTED_UDP is set (fips-v2-android
         // keep_mac_connected_udp_off), so nothing is set here.
+        FipsSignerLink.yieldEngine()
         let rc = NvFipsStart(nsec, options)
         guard rc == 0 else { return "Mesh did not start (\(rc))" }
         // Strangers' door: Haven's mesh port listens only while sharing.

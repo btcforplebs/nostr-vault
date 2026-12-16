@@ -1,0 +1,100 @@
+import Foundation
+
+/// Sign-in to a FIPS-only NIP-46 signer (Clave FIPS): a bunker link with
+/// `fips=<node npub>` and `fips_addr=<ip:port>` instead of a relay.
+///
+/// The link is reached through this app's FIPS engine (libnvfips): the
+/// signer's node is dialed at its addresses (`NvFipsSignerIngress`, no
+/// Nostr), and Go logs in with the loopback URL of that mesh path as its only
+/// "relay". No relay is ever dialed for the signer.
+///
+/// If no engine is running (Mesh is off), one is started for the signer
+/// alone, with Nostr off and a throwaway node key. The mesh service stops it
+/// before starting its own (`yieldEngine`), and the next sign-in or app
+/// return reaches the signer again on the new engine.
+enum FipsSignerLink {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var ownsEngine = false
+    /// The mesh URL Go was last given, per signer session key.
+    nonisolated(unsafe) private static var given: [String: String] = [:]
+
+    enum Failure: Error, LocalizedError {
+        case engine(Int32)
+        case unreachable(Int32)
+        var errorDescription: String? {
+            switch self {
+            case .engine(let rc): return "The FIPS mesh did not start (\(rc))."
+            case .unreachable(let rc): return "Could not reach the signer over FIPS (\(rc)). Open the signer app on a device on the same network."
+            }
+        }
+    }
+
+    /// The link Go logs in with: unchanged for a relay link; for a FIPS link,
+    /// the same link with its relay set to the mesh path. Blocks for up to
+    /// ~10 s per address: call it off the main thread.
+    nonisolated static func goLink(for link: String) throws -> (link: String, pathChanged: Bool) {
+        guard let info = BunkerURI.parse(link), info.isFips else { return (link, false) }
+        let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs)
+        guard let ws = websocketURL(base: url),
+              let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }
+        lock.lock(); defer { lock.unlock() }
+        // A new path (first sign-in, or the engine restarted): a live session
+        // still points at the old loopback port and must log in again.
+        let changed = given[info.signerPubkey] != ws
+        given[info.signerPubkey] = ws
+        return (out, changed)
+    }
+
+    /// The mesh service is about to start its own engine: stop the
+    /// signer-only one first, or its (Nostr off) options would stay.
+    nonisolated static func yieldEngine() {
+        lock.lock()
+        let mine = ownsEngine
+        ownsEngine = false
+        if mine { given.removeAll() }
+        lock.unlock()
+        if mine { NvFipsStop() }
+    }
+
+    // MARK: - Engine
+
+    nonisolated private static func ingress(node: String, addrs: [String]) throws -> String {
+        try ensureEngine()
+        let addrsJSON = (try? JSONSerialization.data(withJSONObject: addrs)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+        var out: UnsafeMutablePointer<CChar>?
+        var rc: Int32 = -5
+        // The node may still be taking the link: a few tries, as the engine's own reads do.
+        for attempt in 0..<4 {
+            rc = NvFipsSignerIngress(node, addrsJSON, &out)
+            if rc == 0 { break }
+            if attempt < 3 { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        guard rc == 0, let out else { throw Failure.unreachable(rc) }
+        defer { NvFipsFreeString(out) }
+        // Never log this: the path holds the token that keeps other apps out.
+        return String(cString: out)
+    }
+
+    nonisolated private static func ensureEngine() throws {
+        if engineRunning() { return }
+        guard let raw = NvFipsGenerateNsec() else { throw Failure.engine(-1) }
+        let nsec = String(cString: raw)
+        NvFipsFreeString(raw)
+        let rc = NvFipsStart(nsec, #"{"nostr_off":true}"#)
+        guard rc == 0 else { throw Failure.engine(rc) }
+        lock.lock(); ownsEngine = true; lock.unlock()
+    }
+
+    nonisolated private static func engineRunning() -> Bool {
+        guard let raw = NvFipsStatusJSON() else { return false }
+        defer { NvFipsFreeString(raw) }
+        let json = try? JSONSerialization.jsonObject(with: Data(String(cString: raw).utf8)) as? [String: Any]
+        return json?["running"] as? Bool == true
+    }
+
+    /// `http://127.0.0.1:<port>/<token>` → `ws://127.0.0.1:<port>/<token>`.
+    nonisolated static func websocketURL(base: String) -> String? {
+        guard base.hasPrefix("http://") else { return nil }
+        return "ws://" + base.dropFirst("http://".count)
+    }
+}
