@@ -29,8 +29,10 @@ extension NostrService {
     /// `endOnceFoundAndAnswered`: end early, without waiting for slow relays,
     /// once a copy was found and every one of these relays answered EOSE
     /// (the owner's lists: a found list needs no long wait).
+    /// `endAfterFound`: end this long after the first copy arrives, whoever
+    /// is still silent (a newer copy can still come in meanwhile).
     func lookupNewestReplaceable(kind: Int, for pubkey: String, alsoAsk: [String], dTag: String? = nil, timeout: TimeInterval = 6, skipAhead: Bool = false,
-                                 endOnceFoundAndAnswered: [String] = []) async -> ReplaceableLookup<NostrEvent> {
+                                 endOnceFoundAndAnswered: [String] = [], endAfterFound: TimeInterval? = nil) async -> ReplaceableLookup<NostrEvent> {
         var urls = ConfigService.shared.config.writeRelays
         for extra in alsoAsk + (outboxRelays[pubkey] ?? []) where !urls.contains(extra) {
             urls.append(extra)
@@ -115,6 +117,7 @@ extension NostrService {
                                let str = String(data: raw, encoding: .utf8),
                                NostrEventVerifier.isValid(json: str) {
                                 lock.lock()
+                                let first = best == nil
                                 if event.created_at >= latestAllowed {
                                     ahead = true
                                 } else {
@@ -122,8 +125,12 @@ extension NostrService {
                                     if newestBy[index].map({ event.created_at > $0.created_at }) ?? true { newestBy[index] = event }
                                 }
                                 let early = foundAndAnswered()
+                                let startGrace = first && best != nil
                                 lock.unlock()
                                 if early { finish() }
+                                if startGrace, let endAfterFound {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + endAfterFound) { finish() }
+                                }
                             } else if type == "EOSE" || type == "CLOSED" {
                                 relayDone(index, answered: type == "EOSE")
                             }
