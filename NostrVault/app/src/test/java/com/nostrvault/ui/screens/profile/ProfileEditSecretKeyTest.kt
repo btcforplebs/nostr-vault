@@ -53,6 +53,9 @@ class ProfileEditSecretKeyTest {
         every { nostr.outboxRelays } returns MutableStateFlow(emptyMap())
         every { nostr.relayLists } returns MutableStateFlow(emptyMap())
         every { nostr.lockPostingAccount() } returns lock
+        // The editor's newest-profile refresh parses what the lookup returns; a
+        // relaxed mock's Pair threw ClassCastException into the next test.
+        every { nostr.profileRepository.parseMetadataContent(any(), any(), any()) } returns null
         coEvery { nostr.lookupNewestReplaceable(0, "hex-a", any(), any(), any()) } returns
             NostrService.ReplaceableLookup(event = null, asked = 1, answered = 1)
         coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } returns
