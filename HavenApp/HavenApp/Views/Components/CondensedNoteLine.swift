@@ -249,6 +249,14 @@ struct CondensedNoteLine: View, Equatable {
     /// thumbnail rather than beside it, so a quote keeps the line's width.
     @ViewBuilder
     private var quotedNotes: some View {
+        // A group's naddr is a card that opens the group (GroupLinkCard).
+        let groupLinks = GroupLinkCard.groupLinks(in: note.content)
+        if !groupLinks.isEmpty {
+            VStack(spacing: 6) {
+                ForEach(groupLinks, id: \.ref) { GroupLinkCard(link: $0) }
+            }
+            .padding(.leading, avatarSize + 8)
+        }
         if !quotes.isEmpty {
             VStack(spacing: 6) {
                 ForEach(quotes) { quote in
@@ -515,7 +523,7 @@ enum CondensedQuote: Equatable, Identifiable {
     /// repost passes the note it carries, whose quotes are the ones shown.
     static func resolve(for note: FeedNote, find: (String) -> FeedNote?,
                         unavailable: Set<String>) -> [CondensedQuote] {
-        note.quotedEventIds.map { id in
+        note.quotedEventIds.filter { !GroupLinkCard.isGroupQuote($0) }.map { id in
             if let quoted = find(id) { return .loaded(quoted) }
             return unavailable.contains(id) ? .unavailable(id) : .loading(id)
         }

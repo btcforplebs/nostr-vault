@@ -40,7 +40,9 @@ struct GroupRelayMembersSection: View {
             return c == .orderedSame ? a < b : c == .orderedAscending
         }
         guard let inviters else { return RelayMemberTree.flatRows(members: members, order: order) }
-        return RelayMemberTree.rows(members: members, inviters: inviters, order: order)
+        // The answer is read live; the 13534 can lag (pyramid keeps the first
+        // of two lists signed in the same second), so both count.
+        return RelayMemberTree.rows(members: members.union(inviters.keys), inviters: inviters, order: order)
     }
 
     /// Group info starts and ends the member-list read (`watchRelayMembers`):
