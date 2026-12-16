@@ -308,7 +308,19 @@ internal fun parseContentSegments(
 
     // nostr: quote references (note, nevent, naddr) — stripped from display
     for (m in NOSTR_QUOTE_REGEX.findAllOnce(content)) {
+        // A group's naddr (kind 39000) is a link to the group, not a quote (GroupPostLinks).
+        val group = com.nostrvault.data.model.groups.GroupPostLinks.invite("nostr:" + m.groupValues[1])
+        if (group != null) {
+            matches.add(Match(m.range, ContentSegment.Url("nostr:" + m.groupValues[1], com.nostrvault.data.model.groups.GroupPostLinks.label(group))))
+            continue
+        }
         matches.add(Match(m.range, ContentSegment.QuoteRef(m.groupValues[1])))
+    }
+
+    // A group's app link (`nostrvault://group?ref=…`) taps like a web link.
+    for (m in com.nostrvault.data.model.groups.GroupPostLinks.APP_LINK.findAllOnce(content)) {
+        val group = com.nostrvault.data.model.groups.GroupPostLinks.invite(m.value) ?: continue
+        matches.add(Match(m.range, ContentSegment.Url(m.value, com.nostrvault.data.model.groups.GroupPostLinks.label(group))))
     }
 
     // URLs — split into media (stripped) vs regular (clickable)
@@ -320,7 +332,8 @@ internal fun parseContentSegments(
         if (url in strippedURLs) {
             matches.add(Match(m.range, ContentSegment.MediaUrl(url)))
         } else {
-            matches.add(Match(m.range, ContentSegment.Url(url, linkDisplayLabel(url))))
+            val group = com.nostrvault.data.model.groups.GroupPostLinks.invite(url)
+            matches.add(Match(m.range, ContentSegment.Url(url, group?.let { com.nostrvault.data.model.groups.GroupPostLinks.label(it) } ?: linkDisplayLabel(url))))
         }
     }
 

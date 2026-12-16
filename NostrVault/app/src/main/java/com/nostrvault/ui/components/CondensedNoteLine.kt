@@ -309,9 +309,11 @@ fun CondensedNoteLine(
                         val media = FeedNote.parseMediaURLs(displayContent).toSet() + mediaURLs + note.mediaURLs
                         media to FeedNote.parseLinkURLs(displayContent, media)
                     }
-                    val (plainText, mentions) = remember(note.id, displayContent, profiles, bodyMedia, bodyLinks) {
+                    // A group link leaves the line too, for its own chip (CondensedGroupChip).
+                    val groupLinks = remember(displayContent) { com.nostrvault.data.model.groups.GroupPostLinks.inText(displayContent) }
+                    val (plainText, mentions) = remember(note.id, displayContent, profiles, bodyMedia, bodyLinks, groupLinks) {
                         val (text, mentions) = NostrMentions.toPlainTextWithMentions(
-                            displayContent, profiles, bodyMedia, bodyLinks.toSet())
+                            displayContent, profiles, bodyMedia, bodyLinks.toSet() + groupLinks.map { it.first })
                         NostrMentions.squeezeBlankLines(NostrMentions.collapseGaps(text)).trim() to mentions
                     }
                     // A mention opens its profile; a tap off it still opens the line.
@@ -356,6 +358,10 @@ fun CondensedNoteLine(
                     if (bodyLinks.isNotEmpty()) {
                         Spacer(Modifier.height(3.dp))
                         CondensedLinkChip(bodyLinks, themeColor)
+                    }
+                    groupLinks.firstOrNull()?.let { (link, invite) ->
+                        Spacer(Modifier.height(3.dp))
+                        CondensedGroupChip(link, invite, themeColor)
                     }
 
                     if (!engagement.isEmpty) {
