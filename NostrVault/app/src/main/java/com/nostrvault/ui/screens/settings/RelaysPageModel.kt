@@ -53,6 +53,14 @@ object RelaysPageModel {
         const val HELD = "Saved on this device, not published: your relays didn't send your latest list, and publishing now could overwrite one set in another app."
         // Nothing found anywhere (Logen "fix fully" 2026-12-16): one confirm, then the first list goes out.
         const val NO_LIST_CONFIRM = "No relay list found anywhere. Publish this one?"
+        const val NO_DM_LIST_CONFIRM = "No DM inbox list found anywhere. Publish this one?"
+        const val NO_LISTS_CONFIRM = "No relay list or DM inbox list found anywhere. Publish these?"
+        /** The one confirm's question for whichever lists were found nowhere (Logen 98fe1822). */
+        fun noListConfirm(plan: RelayDraft.Plan) = when {
+            plan.relayListConfirmable && plan.dmListConfirmable -> NO_LISTS_CONFIRM
+            plan.dmListConfirmable -> NO_DM_LIST_CONFIRM
+            else -> NO_LIST_CONFIRM
+        }
         // The Save bar's rules, the web's words (list-edit.js relayProblem, RelayUrlList.jsx NEEDS_ONE).
         const val NO_POSTS = "No relay for your posts. Turn one on, or nobody can read what you post."
         const val NO_MENTIONS = "No relay for mentions. Replies and tags from other people won't reach you."
@@ -198,8 +206,10 @@ object RelaysPageModel {
         else -> HealthLine("fine", Dot.OK, Health.FINE)
     }
 
-    /** The lookup didn't settle one of the lists (relays silent). */
-    fun unchecked(state: RelayDraft.State): Boolean = !state.published.relayListKnown || !state.published.dmListKnown
+    /** The lookup didn't settle one of the lists (relays silent). A list found nowhere is checked: Save asks once. */
+    fun unchecked(state: RelayDraft.State): Boolean = state.published.let {
+        !(it.relayListKnown || it.relayListNoneFound) || !(it.dmListKnown || it.dmListNoneFound)
+    }
 
     /**
      * The health fix (§3, Logen Q1: publishes after one confirm): the recommended relays missing from the lists [fix]
@@ -242,8 +252,8 @@ object RelaysPageModel {
      * Why the fix can't publish what it would make: Save's rules (Tron #3508 3), and a list the lookup didn't settle,
      * which Save would keep on this device instead of publishing.
      */
-    fun fixProblem(next: RelayDraft.State, plan: RelayDraft.Plan): String? =
-        saveProblem(next) ?: Health.UNCHECKED.takeIf { plan.relayListHeld || plan.dmListHeld }
+    fun fixProblem(next: RelayDraft.State, plan: RelayDraft.Plan): String? = saveProblem(next)
+        ?: Health.UNCHECKED.takeIf { (plan.relayListHeld && !plan.relayListConfirmable) || (plan.dmListHeld && !plan.dmListConfirmable) }
 
     /** What a device-only relay is used for, for its Advanced row: "Look-ups · Search". */
     fun deviceUses(jobs: Set<Job>): String = buildList {

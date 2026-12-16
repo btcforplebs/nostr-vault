@@ -209,10 +209,13 @@ fun RelaysSimpleScreen(
     }
 
     fixing?.let { (fix, next, added) ->
+        // A list found nowhere goes out with the fix, after the same question Save asks (Logen 98fe1822).
+        val firstPlan = RelayDraft.plan(next, ownRelay = "", ownInbox = "")
         RelaysFixDialog(added, fix, others = changes, accent = accent,
+            noList = if (firstPlan.confirmable) Words.noListConfirm(firstPlan) else null,
             onConfirm = {
-                val plan = RelayDraft.plan(next, ownRelay = "", ownInbox = "")
-                viewModel.fixAndPublish(next)
+                val plan = RelayDraft.plan(next, ownRelay = "", ownInbox = "", confirmedNoList = firstPlan.confirmable)
+                viewModel.fixAndPublish(next, confirmedNoList = firstPlan.confirmable)
                 fixing = null
                 onSaved(plan.relayListTags != null)
             },
