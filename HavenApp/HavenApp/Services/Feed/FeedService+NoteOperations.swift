@@ -25,8 +25,17 @@ extension FeedService {
     /// feed and published it, a burst of 20 publishes under the page's slide
     /// (RESEARCH NV_THREADED_TAP_ANIMATION 2026-12-11).
     func addNotes(_ batch: [FeedNote]) {
+        // Also skip notes the feed already has queued: a followed account's
+        // live reply waits in noteBuffer (or the New posts pill) while the
+        // thread page adds its own copy, and the flush did not re-check, so
+        // the same id reached `notes` twice (RESEARCH NV_CRASH_AUDIT_FEED
+        // 2026-12-16 #3). Absurd dates are dropped (FeedEventTime).
         var have = Set(notes.map(\.id))
-        let fresh = batch.filter { have.insert($0.id).inserted }
+        have.formUnion(noteBuffer.map(\.id))
+        have.formUnion(pendingNotes.map(\.id))
+        let now = FeedEventTime.nowSeconds()
+        let fresh = FeedIdDedupe.fresh(batch.filter { FeedEventTime.isSane($0.createdAt, now: now) },
+                                       id: \.id, excluding: have)
         guard !fresh.isEmpty else { return }
         var updated = notes
         updated.insert(contentsOf: fresh.reversed(), at: 0)
@@ -51,7 +60,9 @@ extension FeedService {
         guard !pendingNotes.isEmpty else { return }
         
         // Merge pending into active notes
-        let newNotes = pendingNotes
+        // A pending post can reach `notes` another way (a thread page's
+        // addNotes) while it waits; appending it again doubled the row.
+        let newNotes = FeedIdDedupe.fresh(pendingNotes, id: \.id, excluding: Set(notes.map(\.id)))
         pendingNotes.removeAll()
         
         notes.append(contentsOf: newNotes)
@@ -157,7 +168,9 @@ extension FeedService {
         // A local DVM feed is a fixed set; Underrated shows it 50 at a time.
         guard !feedMode.isLocalDvm else { revealMoreDvmNotes(); return }
         guard !isLoadingFeed, let oldest = notes.last?.createdAt else { return }
-        let until = Int64(oldest.timeIntervalSince1970) - 1
+        // Saturating: a relay-sent created_at of Int64.min trapped here on
+        // every scroll to the bottom.
+        let until = FeedEventTime.before(FeedEventTime.seconds(oldest))
         if (isFollowSetMode || (feedMode == .media && mediaFeedMode == .following)) && followedPubkeys.isEmpty { return }
         if feedMode == .discovery && extendedNetworkPubkeys.isEmpty { return }
 

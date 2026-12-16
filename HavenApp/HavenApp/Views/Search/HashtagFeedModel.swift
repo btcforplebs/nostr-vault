@@ -252,7 +252,7 @@ final class HashtagFeedModel: ObservableObject {
         guard loadingOlder == nil, !exhausted.contains(section),
               let oldest = list.last, !base.isEmpty else { return }
         // Inclusive, so posts sharing the oldest second are not skipped; seen drops repeats.
-        let until = Int(oldest.createdAt.timeIntervalSince1970)
+        let until = Int(FeedEventTime.seconds(oldest.createdAt))
         let filters = base.map { filter -> [String: Any] in
             var paged = filter
             paged["until"] = until
@@ -578,7 +578,7 @@ final class HashtagFeedModel: ObservableObject {
               let id = ev["id"] as? String,
               let pubkey = ev["pubkey"] as? String,
               let content = ev["content"] as? String,
-              let createdAt = ev["created_at"] as? Int64,
+              let createdAt = ev["created_at"] as? Int64, FeedEventTime.isSane(createdAt),
               let kind = ev["kind"] as? Int, kind == 1,
               let tags = ev["tags"] as? [[String]],
               !blocked.contains(pubkey),
