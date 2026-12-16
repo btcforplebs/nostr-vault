@@ -74,6 +74,10 @@ export function RelaysPage({ ctx }) {
   const problem = (rowsDirty && relayProblem(rows)) || (inbox.dirty && inbox.problem) || ""
   const locked = readOnly || busy || !!loaded?.pending || !!inbox.loaded?.pending
   const checked = !!loaded?.checked && (!inbox.dirty || !!inbox.loaded?.checked)
+  // No relay list anywhere, but the relays never settled "none" (user.kindpag.es is slow to say it): Save may still
+  // publish a first list, after its own confirm (Logen 2026-12-16). A copy found anywhere keeps the guard as it was.
+  const firstList = !!loaded && !loaded.pending && !loaded.checked && !!loaded.noneFound && !loaded.event
+    && (!inbox.dirty || !!inbox.loaded?.checked)
 
   // The health line reads the lists as last published, never the draft.
   const listed = [...saved.filter(r => r.read || r.write).map(r => r.url), ...inbox.saved.filter(u => !saved.some(r => sameRelay(r.url, u)))]
@@ -87,13 +91,13 @@ export function RelaysPage({ ctx }) {
 
   /** Publish the relay list and the DM inbox, each only if it changed, each reported on its own: one that went out is
    *  never called unchanged because the other failed (Tron #3508 1). */
-  const publish = async (nextRows = rows, nextUrls = inbox.urls) => {
+  const publish = async (nextRows = rows, nextUrls = inbox.urls, { confirmedNoList = false } = {}) => {
     setBusy(true); setErr(""); setStatus("")
     const done = [], failed = []
     const also = nextRows.filter(r => r.write).map(r => r.url)
     if (!sameRows(nextRows, saved)) {
       try {
-        const { event, relays } = await publishList(ctx, 10002, relayTags(nextRows, loaded.event), { previous: loaded.event, also })
+        const { event, relays } = await publishList(ctx, 10002, relayTags(nextRows, loaded.event), { previous: loaded.event, also, confirmedNoList })
         setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
         done.push(W.published(W.relayList, publishedLine(relays)))
       } catch (e) {
@@ -131,7 +135,7 @@ export function RelaysPage({ ctx }) {
 
   const saveBar = !readOnly && loaded && changes > 0 && <>
     <div class="settings-note row relays-save">
-      <button class="primary" disabled={busy || !!problem || !checked} onClick={() => setAsking({ publish: true })} aria-busy={busy || undefined}>{busy ? W.saving : W.save(changes)}</button>
+      <button class="primary" disabled={busy || !!problem || !(checked || firstList)} onClick={() => setAsking({ publish: true, firstList: !checked && firstList })} aria-busy={busy || undefined}>{busy ? W.saving : W.save(changes)}</button>
       <button disabled={busy} onClick={() => { setRows(saved); inbox.discard(); setErr("") }}>{W.discard}</button>
     </div>
     {problem && <p class="settings-note small error">{problem}</p>}
@@ -179,7 +183,8 @@ export function RelaysPage({ ctx }) {
         </section>
         {saveBar}
       </div>
-      {asking?.publish && <RelaysPublishDialog words={W} busy={busy} onConfirm={() => publish()} onClose={() => !busy && setAsking(null)} />}
+      {asking?.publish && <RelaysPublishDialog words={asking.firstList ? { ...W, publishTitle: W.noListTitle, publishBody: W.noListBody } : W} busy={busy}
+        onConfirm={() => publish(rows, inbox.urls, { confirmedNoList: !!asking.firstList })} onClose={() => !busy && setAsking(null)} />}
       {asking?.fix && <RelaysFixDialog {...asking} busy={busy} onClose={() => !busy && setAsking(null)}
         onConfirm={() => { setRows(asking.rows); inbox.setUrls(asking.urls); publish(asking.rows, asking.urls) }} />}
     </>

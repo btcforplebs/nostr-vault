@@ -11,6 +11,7 @@ import { relayKey } from "./own-relays.js"
 import { isPublicRelay } from "./never-connect.js"
 import { RELAY_WARNINGS } from "./relay-warnings.js"
 import { relayRejected } from "./relay-status.js"
+import { INDEXERS } from "./relay-directory.js"
 
 const newest = evs => evs.reduce((a, e) => (!a || e.created_at > a.created_at ? e : a), undefined)
 const now = () => Math.floor(Date.now() / 1000)
@@ -19,8 +20,15 @@ const verifiedCopy = ({ id, pubkey, created_at, kind, tags, content, sig }) => {
   try { return verifyEvent({ id, pubkey, created_at, kind, tags, content, sig }) } catch { return false }
 }
 
-/** Where a list is looked for and sent: the account's relays, the defaults and the profile index (purplepag.es). */
-const listRelays = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
+/** Where a list is looked for: the account's relays, the defaults, the profile index (purplepag.es) and the list
+ *  indexers (user.kindpag.es too, as on iPhone and Android): a list made in another app may live only there. */
+const listRelays = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...DEFAULT_RELAYS, ...PROFILE_RELAYS, ...INDEXERS])
+
+/** How long each relay gets to answer a list lookup. user.kindpag.es takes ~7.4 s to say "none" for an account with
+ *  no list (measured 2026-12-16), past follows.js's 6 s, so a first list could never be checked. The lookup still
+ *  settles as soon as the copy is known. */
+export const LIST_ASK_MS = 10_000
+const askList = (url, filter) => askRelay(url, filter, LIST_ASK_MS)
 
 /**
  * Whether the newest list is known: the follow list's rule (follows.js followListKnown, Logen 2026-11-27 b6e725ef),
@@ -43,7 +51,8 @@ export function listKnown({ asked, reached = asked, answered, found, indexAnswer
 }
 
 /**
- * The newest `kind` list the account signed. -> { event, checked, asked, reached, answered, noRelayList }; `checked`
+ * The newest `kind` list the account signed. -> { event, checked, asked, reached, answered, noRelayList, noneFound };
+ * `noneFound`: no copy anywhere, neither in Haven nor from any relay that answered (false offline). `checked`
  * is listKnown. Offline, or with the user's relays not answering, it is false, and a page must not save: its copy may
  * be old, or "no list" may be a list nobody could reach. Each relay is asked with follows.js's askRelay, which counts
  * only a real EOSE (a relay that never connected, closed the subscription or timed out is not an answer) and says when
@@ -56,7 +65,7 @@ export function listKnown({ asked, reached = asked, answered, found, indexAnswer
  * newer copy after that is still kept in Haven, and Save's own read (publishList) finds it and refuses the stale edit.
  * `ask` and `at` are for tests.
  */
-export async function latestList(ctx, kind, { ask = askRelay, online = globalThis.navigator?.onLine !== false, on, at = now() } = {}) {
+export async function latestList(ctx, kind, { ask = askList, online = globalThis.navigator?.onLine !== false, on, at = now() } = {}) {
   const me = ctx.session.pubkey
   const filter = { kinds: [kind], authors: [me] }
   const ok = e => e?.kind === kind && e.pubkey === me && e.created_at < at + MAX_SKEW && verifiedCopy(e)
@@ -77,7 +86,7 @@ export async function latestList(ctx, kind, { ask = askRelay, online = globalThi
   const known = (reached = own.length - failed) => listKnown({ asked: own.length, reached, answered, found: !!best, indexAnswered, standIns })
   // `everyAnswered`: every relay asked sent its EOSE (none failed or timed out), so an absent list is absent everywhere
   // this page looks (relays-open-cache.js keeps that answer; a relay that failed gets asked again next open).
-  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList, everyAnswered: relays.length > 0 && eose === relays.length })
+  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList, everyAnswered: relays.length > 0 && eose === relays.length, noneFound: !best })
   return new Promise(resolve => {
     const finish = () => {
       if (settled) return
@@ -155,17 +164,21 @@ const VAULT_FIRST_KINDS = new Set([10030])
  * it rather than signed over it. Its time is after the old copy's, so relays take it as the newer one even with a slow
  * clock. Kept in Haven once a relay took it. `content`: a new private part (already encrypted); left out, the old
  * copy's content goes back as it was.
+ * `confirmedNoList`: the user confirmed publishing a first list after the page found none anywhere (Logen
+ * 2026-12-16, "No relay list found anywhere. Publish this one?"). An unchecked read is then accepted only while it
+ * still finds no copy anywhere and the page had none either; a copy turning up refuses as before.
  * -> { event, relays: [{ url, ok, message, pending }] } (sendList); throws ListNotSaved, or when signing fails or no
  * relay took it.
  */
-export async function publishList(ctx, kind, tags, { previous, also = [], latest, graceMs = PUBLISH_GRACE_MS, content } = {}) {
+export async function publishList(ctx, kind, tags, { previous, also = [], latest, graceMs = PUBLISH_GRACE_MS, content, confirmedNoList = false } = {}) {
   // An empty relay list or DM inbox is never signed: nobody could find your relays or reach your DMs (Tron #1991).
   const relayTag = { 10002: "r", 10050: "relay" }[kind]
   if (relayTag && !(tags ?? []).some(t => t[0] === relayTag && t[1]))
     throw new ListNotSaved(`Not saved: that would leave your ${kind === 10002 ? "relay list" : "DM inbox"} with no relay, so nobody could find you. Keep at least one. Nothing was changed.`, previous ?? null, true)
   const fresh = latest ? await latest(ctx, kind) : await latestList(ctx, kind)
-  if (!fresh.checked && fresh.noRelayList) throw new ListNotSaved(`Not saved. ${NO_RELAY_LIST} Nothing was changed.`, fresh.event, false)
-  if (!fresh.checked) throw new ListNotSaved("Not saved: your relays didn't answer, so your newest list couldn't be read. Nothing was changed. Try again when you're online.", fresh.event, false)
+  const firstConfirmed = confirmedNoList && !fresh.checked && fresh.noneFound && !fresh.event && !previous
+  if (!fresh.checked && !firstConfirmed && fresh.noRelayList) throw new ListNotSaved(`Not saved. ${NO_RELAY_LIST} Nothing was changed.`, fresh.event, false)
+  if (!fresh.checked && !firstConfirmed) throw new ListNotSaved("Not saved: your relays didn't answer, so your newest list couldn't be read. Nothing was changed. Try again when you're online.", fresh.event, false)
   if ((fresh.event?.id ?? null) !== (previous?.id ?? null))
     throw new ListNotSaved("Not saved: this list changed in another app since the page opened. It's reloaded below; make your change again.", fresh.event, true)
   // Vault-first lists: the version being replaced goes into the vault's list history first (nothing is signed when it
