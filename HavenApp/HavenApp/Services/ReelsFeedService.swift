@@ -288,7 +288,7 @@ final class ReelsFeedService: ObservableObject {
               let event = json[2] as? [String: Any],
               let id = event["id"] as? String,
               let pubkey = event["pubkey"] as? String,
-              let createdAt = event["created_at"] as? Int64,
+              let createdAt = event["created_at"] as? Int64, FeedEventTime.isSane(createdAt),
               let kind = event["kind"] as? Int,
               let tags = event["tags"] as? [[String]],
               let content = event["content"] as? String,
@@ -372,7 +372,7 @@ final class ReelsFeedService: ObservableObject {
         // never had; this way every relay resumes where it stopped, and the
         // overlap is deduplicated by event id.
         if let resume = pageOldest.values.max() {
-            cursor = resume - 1
+            cursor = FeedEventTime.before(resume)
         } else {
             exhausted = true
         }

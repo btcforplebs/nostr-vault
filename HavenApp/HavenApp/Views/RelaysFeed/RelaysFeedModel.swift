@@ -76,7 +76,7 @@ final class RelaysFeedModel: ObservableObject {
         isLoading = notes.isEmpty
         var filter: [String: Any] = ["kinds": Self.kinds, "limit": Self.firstPage]
         if resuming, let newest = received.first {
-            filter["since"] = Int(newest.createdAt.timeIntervalSince1970)
+            filter["since"] = Int(FeedEventTime.seconds(newest.createdAt))
         }
         let gen = generation
         open(filter, prefix: "relays", into: &clients, store: { [unowned self] in $0.store(in: &self.cancellables) },
@@ -154,7 +154,7 @@ final class RelaysFeedModel: ObservableObject {
     private func loadOlder() {
         guard !loadingOlder, !exhausted, let oldest = received.last, !relays.isEmpty else { return }
         let filter: [String: Any] = ["kinds": Self.kinds, "limit": Self.pageSize,
-                                     "until": Int(oldest.createdAt.timeIntervalSince1970) - 1]
+                                     "until": Int(FeedEventTime.before(FeedEventTime.seconds(oldest.createdAt)))]
         let gen = generation
         page += 1
         let thisPage = page
@@ -344,7 +344,7 @@ final class RelaysFeedModel: ObservableObject {
         guard let id = ev["id"] as? String,
               let pubkey = ev["pubkey"] as? String,
               let content = ev["content"] as? String,
-              let createdAt = ev["created_at"] as? Int64,
+              let createdAt = ev["created_at"] as? Int64, FeedEventTime.isSane(createdAt),
               let kind = ev["kind"] as? Int, kinds.contains(kind),
               let tags = ev["tags"] as? [[String]],
               !blocked.contains(pubkey),

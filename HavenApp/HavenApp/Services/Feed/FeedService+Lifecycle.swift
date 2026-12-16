@@ -534,6 +534,14 @@ extension FeedService {
             // empty, and Underrated on every return to the app.
             if notes.isEmpty || feedMode.localDvm?.recomputesOnEveryOpen == true { loadLocalDvmFeed() }
         } else {
+            // pauseFeed dropped every client, so this is a new round. Without
+            // the reset a return re-asked for the whole window when the session
+            // began cold (since 0), and every later EOSE re-ran finishFeedLoad
+            // because the old count already met the total (RESEARCH
+            // NV_CRASH_AUDIT_FEED 2026-12-16 #1). Ask only for what's new.
+            eoseCount = 0
+            primaryEoseRelays.removeAll()
+            subscriptionRoundSince = lastEventTimestamp
             // Route through the idempotent reconciler so resume reconnects the
             // right relay set and (re)subscribes with the current follow set —
             // and self-heals contacts if the follow set is somehow empty.
