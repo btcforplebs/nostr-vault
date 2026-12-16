@@ -271,9 +271,7 @@ extension ProfileContent {
 
     private var lightningAddress: String? {
         guard let profile else { return nil }
-        if let lud06 = profile.lud06, !lud06.isEmpty { return "lnurl:" + lud06 }
-        if let lud16 = profile.lud16, !lud16.isEmpty { return lud16 }
-        return nil
+        return ZapAddress.of(lud16: profile.lud16, lud06: profile.lud06)
     }
 
     private var formattedNpub: String {

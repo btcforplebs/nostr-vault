@@ -2,12 +2,13 @@ import Foundation
 
 /// The lightning address a zap pays, and when a fresher one replaces it.
 enum ZapAddress {
-    /// A profile's address as the zap flow takes it: lud06 with the
-    /// "lnurl:" sentinel first, else lud16, else none. NIP-05 is never a
-    /// lightning address.
+    /// A profile's address as the zap flow takes it: lud16 first, else
+    /// lud06 with the "lnurl:" sentinel, else none. A profile carrying both
+    /// is paid at its lud16 (Logen 2026-12-16). NIP-05 is never a
+    /// lightning address. Every profile read goes through here.
     static func of(lud16: String?, lud06: String?) -> String? {
-        if let lud06, !lud06.isEmpty { return "lnurl:" + lud06 }
         if let lud16, !lud16.isEmpty { return lud16 }
+        if let lud06, !lud06.isEmpty { return "lnurl:" + lud06 }
         return nil
     }
 
