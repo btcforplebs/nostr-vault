@@ -3,14 +3,15 @@
 // viewers. A tile opens the stream: the video (Safari's own HLS player, hls.js in other browsers, a link out when
 // neither can play it), the host with Follow, the ⋯ menu (sharing), full screen with the chat over the video, and the
 // chat (LiveChat.jsx). Nothing about the stream is stored.
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
 import { useBlocks } from "../components/useBlocks.js"
 import { fetchProfiles, getProfile } from "../net/profiles.js"
 import { Scopes } from "./ArticlesScreen.jsx"
 import { EmptyState } from "./EmptyState.jsx"
-import { attachLiveVideo, playMode } from "./hls.js"
+import { playMode } from "./hls.js"
+import { giveToBar, leaveWindow, moveInto, takeLive } from "./live-video.js"
 import { PipButton } from "../components/PipButton.jsx"
 import { PlayerBar } from "./PlayerBar.jsx"
 import { makeWayForLive, playLive } from "./player.js"
@@ -122,14 +123,15 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
   const chat = useLiveChat(ctx, s)
   const reactions = useLiveReactions(ctx, s)
   // The window takes the sound over: a minimized stream stops and a song pauses, so nothing plays twice.
-  useEffect(() => { makeWayForLive() }, [s.address])
+  useEffect(() => { makeWayForLive(s.address) }, [s.address])
   useEffect(() => {
     const f = () => setFull(document.fullscreenElement === stage.current && !!stage.current)
     document.addEventListener("fullscreenchange", f)
     return () => document.removeEventListener("fullscreenchange", f)
   }, [])
   const p = getProfile(s.host)
-  const minimize = () => { playLive(s, p?.display_name || p?.name || ""); onBack() }
+  // The bar takes this window's own video as it plays (live-video.js), so the sound carries on with no gap.
+  const minimize = () => { playLive(s, p?.display_name || p?.name || "", giveToBar(s.address)); onBack() }
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : stage.current?.requestFullscreen?.())?.catch?.(() => {})
   const canFull = !!globalThis.document?.fullscreenEnabled
   return (
@@ -159,14 +161,20 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
 }
 
 /** The video: Safari's own HLS player, hls.js elsewhere, and the link out when neither can play it, or when the
- *  stream fails to load in either (a dead stream shows the link, not a black box). */
+ *  stream fails to load in either (a dead stream shows the link, not a black box). The <video> is the stream's one
+ *  element (live-video.js): made here the first time, and on reopen the one the bar was playing, moved back in. */
 export function LiveVideo({ stream: s, link, mode: forced }) {
   const ref = useRef(null)
+  const box = useRef(null)
   const [mode, setMode] = useState(() => forced ?? playMode(globalThis.document?.createElement("video")))
-  useEffect(() => {
-    if (mode !== "hlsjs" || !ref.current) return
-    return attachLiveVideo(ref.current, s.streaming, () => setMode("none"))
-  }, [mode, s.streaming])
+  useLayoutEffect(() => {
+    if (mode === "none" || !box.current) return
+    const h = takeLive(s, mode)
+    h.onFail = () => setMode("none")
+    moveInto(box.current, h.video)
+    ref.current = h.video
+    return () => { ref.current = null; leaveWindow(h) }
+  }, [mode, s.address, s.streaming])
   if (mode === "none") return (
     <a class="live-out" href={link} target="_blank" rel="noopener noreferrer">
       {s.image && <img src={s.image} alt="" referrerpolicy="no-referrer" />}
@@ -176,8 +184,7 @@ export function LiveVideo({ stream: s, link, mode: forced }) {
   // The PiP button floats it over other tabs and apps (PiP plan lane D). A LIVE badge, and no speed, jumps or seek.
   return (
     <div class="live-video-wrap">
-      <video ref={ref} class="live-video" src={mode === "native" ? s.streaming : undefined} poster={s.image ?? undefined} controls autoplay playsinline
-        onError={mode === "native" ? () => setMode("none") : undefined} />
+      <div class="live-video-box" ref={box} />
       <PipButton target={ref} />
       <VideoExtras video={ref} live />
     </div>

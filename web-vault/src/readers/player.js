@@ -7,6 +7,7 @@
 import { rememberRecent, trackArtist } from "./wavlake.js"
 import { attachHls, playMode } from "./hls.js"
 import { holdBlob, releaseBlob } from "./blob-hold.js"
+import { dropIfBar, heldLive } from "./live-video.js"
 import { ROOM_HOLD_TEXT, onRoomHold, roomHoldsPlayer } from "./player-guard.js"
 import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, itemNoun, loadErrorText, nextSpeed, resumeStore, skipTarget, skipsBySeconds } from "./audio-playback.js"
 const listeners = new Map() // listener → wants the playing position (time) as it moves
@@ -14,6 +15,11 @@ let audio = null
 let stopHls = null // the hls.js feeding a minimized stream, when the browser can't play HLS itself
 let hlsGaveUp = false // that hls.js stopped for good: Play builds a new one rather than playing an empty element
 let hlsLoad // how hls.js is loaded: attachHls's own import unless a test sets one (setHlsLoader)
+// A live window's own <video>, minimized (live-video.js): the bar plays and pauses it instead of the audio element,
+// so the stream carries on with no reload. { video, unwire }.
+let adopted = null
+/** What the bar drives now: a minimized stream's own element, else the page's audio element. */
+const media = () => adopted?.video ?? element()
 const EMPTY = { queue: [], index: -1, playing: false, time: 0, duration: 0, error: "", shuffled: false, repeat: "off", unshuffled: [], rate: 1 }
 // Where each episode was left (Audio plan B2), made on first use so tests and the build never touch storage early.
 let resume = null
@@ -52,13 +58,14 @@ export function element(make = () => new Audio()) {
   audio.addEventListener("timeupdate", () => { set({ time: audio.currentTime || 0 }); notePlace(false) })
   audio.addEventListener("durationchange", () => set({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }))
   audio.addEventListener("ended", ended)
-  audio.addEventListener("error", () => { if (!current()?.live || !stopHls) set({ playing: false, error: loadErrorText(current()) }) })
+  audio.addEventListener("error", () => { if (adopted) return; if (!current()?.live || !stopHls) set({ playing: false, error: loadErrorText(current()) }) })
   return audio
 }
 
 function load(index) {
   const t = state.queue[index]
   if (!t) return
+  dropAdopted()
   const a = element()
   // An episode picks up where it was left (Audio plan B2), as a minimized video does at its time.
   const start = t.video ? t.at ?? 0 : (!t.live && places().start(t)) || 0
@@ -170,14 +177,51 @@ export const liveItem = (stream, hostName = "") => ({
   mediaUrl: stream.streaming, duration: null, stream,
 })
 
-/** Minimize: the stream's sound carries on in the player while you browse (the iPhone's playLive). */
-export function playLive(stream, hostName) {
+/** Minimize: the stream's sound carries on in the player while you browse (the iPhone's playLive). `held`: the
+ *  window's own element (live-video.js giveToBar), which the bar then drives as it is, with no new player and no
+ *  gap; without one the bar loads the stream itself. */
+export function playLive(stream, hostName, held = null) {
   if (!stream?.streaming) return
   const gone = state.queue
   state = { ...state, queue: [liveItem(stream, hostName)], shuffled: false, unshuffled: [] }
   release(gone)
+  if (held?.video) return adopt(held)
   load(0)
 }
+
+/** The bar takes a live window's element as it plays (playLive with `held`). */
+function adopt(h) {
+  dropAdopted()
+  const a = element()
+  if (!a.paused) a.pause()
+  stopHls?.(); stopHls = null
+  hlsGaveUp = false
+  const v = h.video
+  const on = {
+    play: () => { if (roomHoldsPlayer()) { v.pause(); set({ playing: false, error: ROOM_HOLD_TEXT }); return } set({ playing: true, error: "" }); if (current()) nowPlaying(current()); playbackState("playing") },
+    pause: () => { set({ playing: false }); if (current()) playbackState("paused") },
+    ended: () => stop(),
+  }
+  for (const k in on) v.addEventListener?.(k, on[k])
+  adopted = { video: v, unwire: () => { for (const k in on) v.removeEventListener?.(k, on[k]) } }
+  // Gave up for good: let it go, and Play (restartDeadStream) loads the stream in the bar's own way.
+  h.onFail = () => { if (adopted?.video !== v) return; dropAdopted(); hlsGaveUp = true; set({ playing: false, error: "The stream didn't load." }) }
+  set({ index: 0, time: 0, duration: 0, error: "", rate: 1, playing: !v.paused })
+  nowPlaying(current())
+  playbackState(v.paused ? "paused" : "playing")
+  if (roomHoldsPlayer() && !v.paused) v.pause()
+}
+
+/** The bar stops driving the adopted element (without touching it). -> that element, or null */
+function letGo() {
+  const v = adopted?.video ?? null
+  adopted?.unwire()
+  adopted = null
+  return v
+}
+
+/** The bar is done with the adopted element: it stops, unless a window has taken it back. */
+function dropAdopted() { const v = letGo(); if (v) dropIfBar(v) }
 
 /** A note's or file's video as a player item: its sound plays once (no loop), from `at`, and seeks like a song.
  *  `meta`: { title?, author? (pubkey), art? }. */
@@ -249,10 +293,17 @@ export const hasNext = (s = state) => !current(s)?.live && !current(s)?.video &&
 /** Stops and clears the queue; the player bar goes away. Repeat stays as chosen, as on the iPhone. */
 export function stop() {
   notePlace(true)
+  if (adopted) adopted.video.pause()
+  dropAdopted()
   const a = element()
   a.pause()
   stopHls?.(); stopHls = null
   a.removeAttribute?.("src")
+  clear()
+}
+
+/** No item: the bar goes away and the lock screen lets go. */
+function clear() {
   const gone = state.queue
   set({ ...EMPTY, repeat: state.repeat })
   release(gone)
@@ -261,10 +312,13 @@ export function stop() {
 
 /** A live window is opening: the bar goes quiet so the two never play together. A minimized stream
  *  (this one, or another) stops, since its window is the place to watch it; a song, episode or video pauses and stays
- *  in the bar, and gives the media keys up until it plays again. */
-export function makeWayForLive() {
+ *  in the bar, and gives the media keys up until it plays again. `address`: the window's stream. When the window has
+ *  just taken back the element the bar was driving for it (live-video.js takeLive), the bar only lets go: the
+ *  stream plays on in the window with no gap. */
+export function makeWayForLive(address) {
   const t = current()
   if (!t) return
+  if (t.live && adopted && t.stream.address === address && heldLive(address)?.video === adopted.video) { letGo(); return clear() }
   if (t.live) return stop()
   if (!element().paused) pause()
   releaseSession()
@@ -288,21 +342,21 @@ const restartDeadStream = () => (current()?.live && hlsGaveUp ? (load(state.inde
 const heldByRoom = () => { if (!roomHoldsPlayer() || !current()) return false; set({ playing: false, error: ROOM_HOLD_TEXT }); return true }
 // The room going live pauses the player; leaving clears the "after you leave" line.
 onRoomHold(on => {
-  if (on) { if (audio && !audio.paused) audio.pause() }
+  if (on) { if (adopted && !adopted.video.paused) adopted.video.pause(); if (audio && !audio.paused) audio.pause() }
   else if (state.error === ROOM_HOLD_TEXT) set({ error: "" })
 })
 
 export function play() {
-  const a = element()
+  const a = media()
   if (heldByRoom() || restartDeadStream() || !current() || !a.paused) return
   const p = a.play()
   if (p?.catch) p.catch(() => {})
 }
 
-export function pause() { const a = element(); if (current() && !a.paused) a.pause() }
+export function pause() { const a = media(); if (current() && !a.paused) a.pause() }
 
 export function toggle() {
-  const a = element()
+  const a = media()
   if (!current()) return
   if (a.paused && heldByRoom()) return
   if (restartDeadStream()) return
@@ -328,7 +382,7 @@ export function previous() {
 export function seek(seconds) { const a = element(); if (current() && !current().live) a.currentTime = Math.max(0, seconds) }
 
 /** For tests: forget the element and the queue. */
-export function resetPlayer() { stopHls?.(); stopHls = null; hlsGaveUp = false; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
+export function resetPlayer() { letGo(); stopHls?.(); stopHls = null; hlsGaveUp = false; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
 
 /** For tests: how hls.js is loaded (undefined: the real import). */
 export function setHlsLoader(load) { hlsLoad = load }
