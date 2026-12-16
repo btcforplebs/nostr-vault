@@ -181,9 +181,9 @@ test("a muted word from a member hides the room; your own words never do", () =>
   assert.deepEqual([...mutedWordPeers(new Map([msg("1", pk(ME), room, "a spoiler")]), words)], [])
 })
 
-test("a notification names the room message's sender and opens the room", () => {
+test("a notification names the room message's sender", () => {
   const { notices } = dmNotices(new Map([msg("1", pk(BO), room, "hey", 200)]), pk(ME), { mark: 100, now: 300, nameOf: p => (p === pk(BO) ? "Bob" : "") })
-  assert.deepEqual(notices.map(n => [n.body, n.href]), [["From Bob", `#/dm/${room}`]])
+  assert.deepEqual(notices.map(n => [n.body, n.tag]), [["From Bob", "nv:dm:1"]])
   const shown = { visibilityState: "visible" }
   assert.equal(dmOnScreen(shown, `#/dm/${room}`), room)
   assert.equal(dmOnScreen(shown, `#/dm/${encodeURIComponent(room)}`), room)

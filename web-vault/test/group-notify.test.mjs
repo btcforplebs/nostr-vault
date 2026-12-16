@@ -38,7 +38,7 @@ test("a new group message raises a notice titled with the group's name that open
   const g = state({ pi: [msg("1", alice, 90), msg("2", alice, 120)] })
   const out = groupNotices(g, me, { mark: 100, nameOf, now: 200 })
   assert.equal(out.notices.length, 1)
-  assert.deepEqual(out.notices[0], { title: "Pi club", body: "New message from Alice", tag: "nv:group:2", href: `#/group/${encodeURIComponent(groupKey(pi))}` })
+  assert.deepEqual(out.notices[0], { title: "Pi club", body: "New message from Alice", tag: "nv:group:2" })
   assert.equal(out.mark, 120)
   assert.ok(out.notices.every(n => !/\bDM\b/.test(n.title + n.body)))
 })
@@ -66,10 +66,8 @@ test("groups loaded for another account raise nothing; more than three at once i
   assert.equal(out.notices.length, 1)
   assert.equal(out.notices[0].title, "4 new messages in your groups")
   assert.equal(out.notices[0].body, "In quiet and 1 more")
-  assert.equal(out.notices[0].href, "#/messages")
   const one = groupNotices(state({ pi: [msg("1", alice, 150), msg("2", alice, 151), msg("3", alice, 152), msg("4", alice, 153)] }), me, { mark: 100, nameOf, now: 200 })
   assert.equal(one.notices[0].title, "4 new messages in Pi club")
-  assert.equal(one.notices[0].href, `#/group/${encodeURIComponent(groupKey(pi))}`)
 })
 
 test("a future-dated message can't hold the mark ahead of now; the first mark is now", () => {

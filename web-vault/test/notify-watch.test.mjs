@@ -62,15 +62,16 @@ test("notices: newer than the mark and the last look, newest first; more than th
   assert.equal(noticesFor(lines, { mark: 0, seenAt: 260, nameOf }).notices.length, 1, "what the user already looked at isn't raised")
   const many = Array.from({ length: MAX_AT_ONCE + 2 }, (_, i) => mk(`m${i}`, "reply", 400 + i))
   const sum = noticesFor(many, { mark: 0, nameOf, now: 1000 })
-  assert.equal(sum.notices.length, 1); assert.equal(sum.notices[0].title, "5 new in your Vault"); assert.equal(sum.notices[0].href, "#/vault/activity")
+  assert.equal(sum.notices.length, 1); assert.equal(sum.notices[0].title, "5 new in your Vault")
   assert.equal(sum.mark, 404)
 })
 
-test("a notice's text and where its click goes", () => {
+test("a notice's text, and where a Vault line opens", () => {
   const like = { id: "like:x", kind: "like", actors: [B, C, D], created_at: 1, openId: MINE.id, preview: "my note", emojis: ["❤️", "🔥"], sats: 0 }
   const n = lineNotice(like, nameOf)
   assert.equal(n.title, "Ann and 2 others reacted ❤️🔥"); assert.equal(n.body, "Tap to view your note"); assert.equal(n.tag, "nv:like:x")
-  assert.equal(n.href, `#/thread/${MINE.id}`)
+  assert.equal(n.href, undefined, "a click goes to the Vault list (notify-show.js)")
+  assert.equal(lineHref(like), `#/thread/${MINE.id}`)
   assert.equal(lineHref({ kind: "follow", actors: [B, C], openId: null }), "#/vault/followers")
   assert.equal(lineHref({ kind: "follow", actors: [B], openId: null }), `#/profile/${B}`)
   assert.equal(lineNotice({ id: "z", kind: "zap", actors: [D], openId: null, preview: "", emojis: [], sats: 2100 }, nameOf).body, "Someone zapped you 2.1k sats")
