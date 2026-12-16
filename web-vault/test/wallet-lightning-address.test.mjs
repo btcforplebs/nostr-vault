@@ -33,12 +33,12 @@ test("saving the address publishes the newest kind 0 with only lud16 changed: ot
   const prev = finalizeEvent({ kind: 0, created_at: Math.floor(Date.now() / 1000) - 60, tags: [["i", "github:sat", "p"]],
     content: JSON.stringify({ name: "sat", about: "newer on relays", lud06: "lnurl1x", lud16: "old@zaps.example", bot: false }) }, me)
   const lookup = async () => ({ event: prev, asked: 1, answered: 1, netFound: true, fromNet: true })
-  const { event } = await saveLightningAddress(ctx, "old@zaps.example", "  new@zaps.example ", { lookup, publish: okPublish })
+  const { event } = await saveLightningAddress(ctx, "old@zaps.example", "  new@zaps.example ", { shareList: async () => [], lookup, publish: okPublish })
   assert.deepEqual(JSON.parse(event.content), { name: "sat", about: "newer on relays", lud06: "lnurl1x", lud16: "new@zaps.example", bot: false })
   assert.deepEqual(event.tags, [["i", "github:sat", "p"]])
   assert.equal(event.kind, 0)
   // Cleared: the key goes, nothing else moves.
-  const cleared = await saveLightningAddress(ctx, "old@zaps.example", "", { lookup, publish: okPublish })
+  const cleared = await saveLightningAddress(ctx, "old@zaps.example", "", { shareList: async () => [], lookup, publish: okPublish })
   assert.deepEqual(JSON.parse(cleared.event.content), { name: "sat", about: "newer on relays", lud06: "lnurl1x", bot: false })
 })
 

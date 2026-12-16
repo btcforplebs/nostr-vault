@@ -9,6 +9,7 @@ import { setBlock } from "../net/blocks.js"
 import { REASONS, reportAndBlock } from "../net/reports.js"
 import { useProfile } from "./useProfile.js"
 import { useBlocks } from "./useBlocks.js"
+import { PersonRelaysDialog } from "./PersonRelaysDialog.jsx"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) import("../styles/moderation.css")
@@ -20,7 +21,7 @@ const waiting = ctx => (ctx.signer.method === "nip46" ? "Waiting for your signer
 /**
  * The ⋯ button and its menu. `note`: a note's menu, in the iPhone's order (FeedNoteRow+Menus): Share, Copy link,
  * Copy text, then Delete on the user's own post or Report and Block on someone else's. Without `note`, a profile's
- * (Copy npub, Nuclear unfollow, Private block, Block or Unblock, Report); nothing on the user's own profile. `className` styles the button.
+ * (Copy npub, Relays, Nuclear unfollow, Private block, Block or Unblock, Report); nothing on the user's own profile. `className` styles the button.
  */
 export function MoreMenu({ note, pubkey, className = "" }) {
   const ctx = actionContext()
@@ -28,7 +29,7 @@ export function MoreMenu({ note, pubkey, className = "" }) {
   const p = useProfile(who)
   const { blocked } = useBlocks(ctx ?? {})
   const [open, setOpen] = useState(false)
-  const [dialog, setDialog] = useState(null) // "block" | "private-block" | "unblock" | "report" | "delete"
+  const [dialog, setDialog] = useState(null) // "relays" | "block" | "private-block" | "unblock" | "report" | "delete"
   const [copied, setCopied] = useState("") // which item just copied
   const ref = useRef(null)
   useEffect(() => {
@@ -62,6 +63,7 @@ export function MoreMenu({ note, pubkey, className = "" }) {
       {open && (
         <div class="more-menu" role="menu">
           {!note && <button role="menuitem" onClick={copy("npub", npubEncode(who))}>{copied === "npub" ? "Copied" : "Copy npub"}</button>}
+          {!note && <button role="menuitem" onClick={pick("relays")}>Relays</button>}
           {note && <button role="menuitem" onClick={share}>{copied === "share" ? "Link copied" : "Share"}</button>}
           {note && <button role="menuitem" onClick={copy("link", shareLink(note))}>{copied === "link" ? "Link copied" : "Copy link"}</button>}
           {note && text && <button role="menuitem" onClick={copy("text", text)}>{copied === "text" ? "Text copied" : "Copy text"}</button>}
@@ -79,6 +81,7 @@ export function MoreMenu({ note, pubkey, className = "" }) {
           {!note && <button role="menuitem" class="danger" onClick={pick("report")}>Report {name}…</button>}
         </div>
       )}
+      {dialog === "relays" && <PersonRelaysDialog ctx={ctx} pubkey={who} name={name} onClose={() => setDialog(null)} />}
       {dialog === "block" && <BlockDialog ctx={ctx} pubkey={who} name={name} onClose={() => setDialog(null)} />}
       {dialog === "private-block" && <BlockDialog ctx={ctx} pubkey={who} name={name} privateOnly onClose={() => setDialog(null)} />}
       {dialog === "unblock" && <UnblockDialog ctx={ctx} pubkey={who} name={name} onClose={() => setDialog(null)} />}
