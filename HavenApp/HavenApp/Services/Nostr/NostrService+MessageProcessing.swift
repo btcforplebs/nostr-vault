@@ -7,7 +7,7 @@ extension NostrService {
         guard let data = message.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
               json.count >= 2,
-              let type = json[0] as? String else {
+              let type = json.first as? String else {
             return
         }
 
