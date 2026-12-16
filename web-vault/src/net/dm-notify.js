@@ -45,7 +45,7 @@ export function writeDmMark(me, at, storage = globalThis.localStorage) {
  * Which messages to raise: sent to the user (not by them) after `mark`, not from `hidden` (blocked people and
  * Requests, dm-trust.js hiddenFromUnread), and not in the conversation on screen (`onScreen`, a peer). Newest first,
  * DM_AT_ONCE at most, else one summary. Every message moves the mark, shown or not; one dated ahead of `now` can't
- * hold it there. -> { notices: [{ title, body, tag, href }], mark }
+ * hold it there. -> { notices: [{ title, body, tag }], mark }
  */
 export function dmNotices(messages, me, { mark, hidden = new Set(), onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false } = {}) {
   const incoming = [...messages.values()].filter(m => m && m.from !== me && !m.pending && Number.isFinite(m.at) && m.at > mark)
@@ -55,7 +55,7 @@ export function dmNotices(messages, me, { mark, hidden = new Set(), onScreen = n
   const who = pk => nameOf(pk) || "Someone"
   if (fresh.length > DM_AT_ONCE) {
     const peers = new Set(fresh.map(m => m.peer))
-    return { notices: [{ title: `${fresh.length} new messages`, body: `From ${who(fresh[0].from)}${peers.size > 1 ? ` and ${peers.size - 1} more` : ""}`, tag: "nv:dm-summary", href: "#/messages" }], mark: next }
+    return { notices: [{ title: `${fresh.length} new messages`, body: `From ${who(fresh[0].from)}${peers.size > 1 ? ` and ${peers.size - 1} more` : ""}`, tag: "nv:dm-summary" }], mark: next }
   }
   // With Show message text on, the sender is the title and the text the body (the iPhone's banner). A file's link carries
   // the key that opens it, so it never goes in: "Sent a file" does. An empty message keeps "From X".
@@ -63,7 +63,7 @@ export function dmNotices(messages, me, { mark, hidden = new Set(), onScreen = n
     const text = showText ? dmPreview(isFileLink(String(m.content ?? "").trim()) ? "Sent a file" : m.content) : ""
     return text ? { title: who(m.from), body: text } : { title: "New message", body: `From ${who(m.from)}` }
   }
-  return { notices: fresh.map(m => ({ ...notice(m), tag: `nv:dm:${m.id}`, href: `#/dm/${m.peer}` })), mark: next }
+  return { notices: fresh.map(m => ({ ...notice(m), tag: `nv:dm:${m.id}` })), mark: next }
 }
 
 /** The conversation the user is looking at now, or null. */

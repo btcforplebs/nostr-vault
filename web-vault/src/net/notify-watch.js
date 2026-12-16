@@ -86,8 +86,8 @@ export const unreadLines = (lines, from) => (from > 0 ? lines.filter(r => r.crea
 /** "(3) Nostr Vault", or the title alone at 0. */
 export const titleWith = (n, base) => (n > 0 ? `(${n > 99 ? "99+" : n}) ${base}` : base)
 
-/** Where a click on a line's notification goes (VaultScreen ActivityRow): the note, the Followers list for a day of
- *  several follows, else the person. */
+/** Where a click on a Vault line goes (the desktop's Vault widgets, the Reader's Vault): the note, the Followers list
+ *  for a day of several follows, else the person. A notification's click goes to the Vault list (notify-show.js). */
 export function lineHref(row) {
   if (row.openId) return `#/thread/${row.openId}`
   if (row.kind === "follow" && row.actors.length > 1) return "#/vault/followers"
@@ -122,11 +122,11 @@ export const NOTIFIED = new Set(["reply", "mention", "quote", "zap", "follow"])
 const plain = s => s.replace(/nostr:((?:npub|nprofile)1[02-9ac-hj-np-z]+)/g, (_, b) => `@${b.slice(0, 12)}…`).replace(/nostr:(?:note|nevent|naddr)1[02-9ac-hj-np-z]+/g, "").replace(/\s+/g, " ").trim()
 const cut = (s, n = 140) => { s = plain(s); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 
-/** A line as a notification: { title, body, tag, href }. The tag is the line's id, so the same line from two open
+/** A line as a notification: { title, body, tag }. The tag is the line's id, so the same line from two open
  *  tabs, or a fold that grew, replaces its notification rather than adding another. */
 export function lineNotice(row, nameOf = () => "") {
   const [title, body] = (TEXT[row.kind] ?? (who => [`${who} sent you something`, ""]))(whoText(row.actors, nameOf), row)
-  return { title, body, tag: `nv:${row.id}`, href: lineHref(row) }
+  return { title, body, tag: `nv:${row.id}` }
 }
 
 /**
@@ -139,7 +139,7 @@ export function noticesFor(lines, { mark, seenAt = 0, nameOf, now = Math.floor(D
   // Every line moves the mark, notified or not; one dated ahead of now can't hold the next ones back.
   const next = Math.max(mark, Math.min(now, lines.reduce((m, r) => Math.max(m, r.created_at), mark)))
   if (!fresh.length) return { notices: [], mark: next }
-  if (fresh.length > MAX_AT_ONCE) return { notices: [{ title: `${fresh.length} new in your Vault`, body: lineNotice(fresh[0], nameOf).title, tag: "nv:summary", href: "#/vault/activity" }], mark: next }
+  if (fresh.length > MAX_AT_ONCE) return { notices: [{ title: `${fresh.length} new in your Vault`, body: lineNotice(fresh[0], nameOf).title, tag: "nv:summary" }], mark: next }
   return { notices: fresh.map(r => lineNotice(r, nameOf)), mark: next }
 }
 
