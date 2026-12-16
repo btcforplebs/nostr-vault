@@ -111,7 +111,9 @@ struct RelaysSimpleView: View {
                         Button(L.Health.fix) { fix(list.fix) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .disabled(locked || !(draft.published.relayListKnown && draft.published.dmListKnown))
+                            // Never held back for an unchecked list (Logen 98fe1822): the
+                            // fix says why it can't go out, or asks the one confirm.
+                            .disabled(locked)
                     }
                 }
             }

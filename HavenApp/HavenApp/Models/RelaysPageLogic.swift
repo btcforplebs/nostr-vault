@@ -47,6 +47,17 @@ enum RelaysPageLogic {
         static let held = "Saved on this device, not published: your relays didn't send your latest list, and publishing now could overwrite one set in another app."
         /// The relay list is held but none was found anywhere: one confirm publishes it.
         static let noListConfirm = "No relay list found anywhere. Publish this one?"
+        static let noDMListConfirm = "No DM inbox list found anywhere. Publish this one?"
+        static let noListsConfirm = "No relay list or DM inbox list found anywhere. Publish them?"
+        /// The confirm's question for the lists `plan` would publish only after it, or nil.
+        static func noListAsk(_ plan: RelayDraft.Plan) -> String? {
+            switch (plan.relayListConfirmable, plan.dmListConfirmable) {
+            case (true, true): return noListsConfirm
+            case (true, false): return noListConfirm
+            case (false, true): return noDMListConfirm
+            case (false, false): return nil
+            }
+        }
         static let keepOnDevice = "Keep on this device only"
         static let keepEditing = "Keep editing"
         static func discard(_ n: Int) -> String { "Discard \(n) \(n == 1 ? "change" : "changes")?" }
@@ -237,7 +248,9 @@ enum RelaysPageLogic {
                        reach: [Reach]) -> Line {
         guard online else { return Line(kind: .offline, dot: .grey, text: Health.offline) }
         guard let p = published else { return Line(kind: .checking, dot: .grey, text: Health.checking) }
-        if p.hasAccount, !p.relayListKnown || !p.dmListKnown {
+        // A list found nowhere is empty, not unchecked: the line names what's
+        // missing and its fix leads to the one confirm (Logen 98fe1822).
+        if p.hasAccount, !(p.relayListKnown || p.relayListNoneFound) || !(p.dmListKnown || p.dmListNoneFound) {
             return Line(kind: .unchecked, dot: .yellow, text: Health.unchecked, check: true)
         }
         let posts = p.write + p.vaultRelays.filter { $0.count == 2 || $0[2] == "write" }.map { $0[1] } + [ownRelay]
@@ -257,7 +270,9 @@ enum RelaysPageLogic {
     static func addRecommended(_ state: RelayDraft.State, fix: Fix) -> (state: RelayDraft.State, added: [String]) {
         let jobs: [Job]
         switch fix {
-        case .posts: jobs = [.write]
+        // A list with no reading relay can't go out either (`saveProblem`):
+        // an account found nowhere has none, so its posts fix adds Read too.
+        case .posts: jobs = RelayDraft.yoursLists(state).read.isEmpty ? [.write, .read] : [.write]
         case .messages: jobs = [.dms]
         case .all: jobs = [.write, .read, .dms]
         }
@@ -295,8 +310,15 @@ enum RelaysPageLogic {
     /// the whole draft (Tron #3508 3), and the lists it publishes must be
     /// known, or the change would only be kept on this device.
     static func fixProblem(_ next: RelayDraft.State, plan: RelayDraft.Plan, ownRelay: String, ownInboxes: [String]) -> String? {
-        if plan.relayListHeld || plan.dmListHeld { return Health.unchecked }
+        if plan.heldForGood { return Health.unchecked }
         return saveProblem(next, ownRelay: ownRelay, ownInboxes: ownInboxes)
+    }
+
+    /// The fix confirm's words: the none-found question first when the fix
+    /// publishes a list found nowhere (one confirm, the same as Save's).
+    static func fixConfirmBody(fix: Fix, others: Int, noList: String?) -> String {
+        [noList, Health.confirmBody(fix.carries), others > 0 ? Health.confirmAlso(others) : nil]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     /// Start over (Advanced): every recommended relay in all three lists;
@@ -313,7 +335,8 @@ enum RelaysPageLogic {
         -> (relayList: RelayDraft.SaveCheck?, dmInbox: RelayDraft.SaveCheck?) {
         func only(_ tags: [[String]]?, _ dms: [String]?) -> RelayDraft.Plan {
             RelayDraft.Plan(relayListTags: tags, relayListChanges: [], dmRelays: dms, dmChanges: [], localChanges: [],
-                            relayListHeld: false, dmListHeld: false, confirmedNoList: plan.confirmedNoList)
+                            relayListHeld: false, dmListHeld: false, confirmedNoList: plan.confirmedNoList,
+                            confirmedNoDMList: plan.confirmedNoDMList)
         }
         let relayList = plan.relayListTags.map { RelayDraft.saveCheck(opened: opened, fresh: fresh, plan: only($0, nil)) }
         let dmInbox = plan.dmRelays.map { RelayDraft.saveCheck(opened: opened, fresh: fresh, plan: only(nil, $0)) }
