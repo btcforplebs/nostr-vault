@@ -162,7 +162,8 @@ class UserListSignGuardTest {
     fun `Save in Relays reads the newest 10002 at Save`() {
         val impl = src("com/nostrvault/service/nostr/NostrServiceListPublishing.kt")
             .substringAfter("fun NostrService.publishOwnerRelayListTagsImpl").substringBefore(" fun ")
-        assertTrue(impl.contains("lookupNewestReplaceable"))
+        // lookupOwnListImpl is lookupNewestReplaceableImpl with the found-anywhere stop (Logen 98fe1822).
+        assertTrue(impl.contains("lookupNewestReplaceable") || impl.contains("lookupOwnListImpl("))
     }
 
     @Test

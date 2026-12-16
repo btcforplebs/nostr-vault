@@ -58,15 +58,22 @@ internal fun RelaysHealthLine(health: RelaysPageModel.HealthLine, accent: Color,
     }
 }
 
-/** The fix's one confirm: which relays, what they'll carry, and whether other unsaved changes go out with them. */
+/**
+ * The fix's one confirm: which relays, what they'll carry, and whether other unsaved changes go out with them. When a
+ * list it publishes was found nowhere, [noList] ("No relay list found anywhere. Publish this one?") is asked here too,
+ * so the fix still takes one confirm (Logen 98fe1822).
+ */
 @Composable
-internal fun RelaysFixDialog(added: List<String>, fix: RelaysPageModel.Fix, others: Int, accent: Color, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun RelaysFixDialog(
+    added: List<String>, fix: RelaysPageModel.Fix, others: Int, accent: Color, onConfirm: () -> Unit, onDismiss: () -> Unit, noList: String? = null,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Health.confirmTitle(added.map(RelayMatrix::label))) },
         text = {
             Column {
                 Text(Health.confirmBody(fix))
+                if (noList != null) Text(noList, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                 if (others > 0) Text(Health.confirmAlso(others), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
         },
