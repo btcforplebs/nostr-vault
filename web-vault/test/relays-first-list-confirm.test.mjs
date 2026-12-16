@@ -84,7 +84,7 @@ test("confirmed, but Save's own read finds a copy: refused with that copy, nothi
 test("the page: Save opens the first-list confirm only when no list was found anywhere", () => {
   assert.equal(RELAYS_WORDS.noListTitle, "No relay list found anywhere. Publish this one?")
   const page = readFileSync(new URL("../src/screens/RelaysPage.jsx", import.meta.url), "utf8")
-  assert.match(page, /const firstList = !!loaded && !loaded\.pending && !loaded\.checked && !!loaded\.noneFound && !loaded\.event/)
+  assert.match(page, /const firstRelays = firstListOf\(loaded\)/)
   assert.match(page, /confirmedNoList: !!asking\.firstList/)
   assert.match(page, /publishTitle: W\.noListTitle/)
 })

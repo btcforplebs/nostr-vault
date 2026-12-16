@@ -38,6 +38,9 @@ export const RELAYS_WORDS = {
   // No relay list anywhere (Logen 2026-12-16): the relays never said "none" in time, so Save asks once, then publishes.
   noListTitle: "No relay list found anywhere. Publish this one?",
   noListBody: "None of your relays or the list indexers sent a relay list for your account. Publishing makes this your relay list, and other Nostr apps will use it.",
+  // The DM inbox, the same (Logen 2026-12-16, 98fe1822).
+  noInboxTitle: "No DM inbox list found anywhere. Publish this one?",
+  noInboxBody: "None of your relays or the list indexers sent a DM inbox list for your account. Publishing makes these the relays where your messages arrive.",
   publish: "Publish",
   keepEditing: "Keep editing",
   // Each list's Save reported on its own, so one that went out is never called unchanged (Tron #3508 1).
@@ -170,3 +173,7 @@ export function relaysHealth({ online = true, loading = false, unchecked = false
   if (counted.length && counted.every(s => s.online === false)) return say("noneAnswering", "down", { fix: "all", check: true })
   return say("fine", "ok")
 }
+
+/** A list read that found no copy anywhere though a relay answered (list-edit.js latestList `noneFound`): Save may
+ *  publish a first one after one confirm (Logen 2026-12-16). */
+export const firstListOf = l => !!l && !l.pending && !l.checked && !!l.noneFound && !l.event
