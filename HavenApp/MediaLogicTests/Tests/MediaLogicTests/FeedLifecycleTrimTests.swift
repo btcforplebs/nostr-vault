@@ -101,6 +101,18 @@ final class FeedLifecycleTrimTests: XCTestCase {
         XCTAssertTrue(snaps.contains("diskSnapshotURL(forKey: key), options: .atomic)"))
     }
 
+    /// A disk snapshot holds no parent notes and no contact-load flag, so
+    /// applying one must clear both rather than keep the last account's.
+    func testDiskSnapshotClearsParentsAndContactLoadFlag() throws {
+        let snaps = try src("HavenApp/Services/Feed/FeedService+Snapshots.swift")
+        let apply = try body(of: "func applyDiskSnapshot(forKey", in: snaps, length: 2600)
+        let end = try XCTUnwrap(apply.range(of: "return true"), "applyDiskSnapshot end")
+        let fn = apply[..<end.lowerBound]
+        XCTAssertTrue(fn.contains("if !parentNotesCache.isEmpty { parentNotesCache.removeAll() }"))
+        XCTAssertTrue(fn.contains("bgAccumulator.resetParentFetchClaims()"))
+        XCTAssertTrue(fn.contains("if hasAttemptedContactLoad { hasAttemptedContactLoad = false }"))
+    }
+
     /// #3: the mute list is applied on main, before it reads the config.
     func testMuteListRunsOnMain() throws {
         let mute = try src("HavenApp/Services/Nostr/NostrService+MuteList.swift")

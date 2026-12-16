@@ -208,6 +208,14 @@ extension FeedService {
         guard let diskSnap = loadDiskSnapshot(forKey: key), !diskSnap.notes.isEmpty else { return false }
         notes = withoutDeletedNotes(diskSnap.notes)
         LoadTiming.feedPublished(count: notes.count, via: "snapshot")
+        // The disk snapshot carries neither of these. Left alone, an account
+        // switch keeps the previous account's parent notes, and its "contact
+        // list was loaded" flag would let this account publish a follow list
+        // before its own has been fetched.
+        if !parentNotesCache.isEmpty { parentNotesCache.removeAll() }
+        parentNotesCacheTrimAt = 500
+        processingQueue.async { [bgAccumulator] in bgAccumulator.resetParentFetchClaims() }
+        if hasAttemptedContactLoad { hasAttemptedContactLoad = false }
         followedPubkeys = diskSnap.followedPubkeys
         accountFollowsRestored = !followedPubkeys.isEmpty
         extendedNetworkPubkeys = diskSnap.extendedNetworkPubkeys
