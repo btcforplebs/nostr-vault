@@ -33,6 +33,11 @@ enum RelayDraft {
         var dms: [String] = []
         var relayListKnown = false
         var dmListKnown = false
+        /// The lookup found no relay list on any relay asked and none was
+        /// seen this session: the account most likely has none. When the
+        /// list still isn't settled (an indexer too slow), Save asks once
+        /// before publishing instead of keeping it on this device for good.
+        var relayListNoneFound = false
         /// Published 10002 tags this screen can't show or edit (ws://, home
         /// network, .local, CGNAT, .ts.net). Save carries them through as
         /// published, so editing one relay never drops another app's entries.
@@ -73,6 +78,17 @@ enum RelayDraft {
     static func settled(found: Bool, answeredBy: Set<String>) -> Bool {
         let answered = Set(answeredBy.map(RelayMatrix.key))
         return settlingIndexers.allSatisfy { answered.contains(RelayMatrix.key($0)) }
+    }
+
+    /// No relay list anywhere: none came back from the lookup, no signed
+    /// copy is held (`heldSignedAt`, the newest one seen this session), and
+    /// at least one of the `settlingIndexers` answered. With nobody
+    /// answering (offline, every relay down) nothing was looked at, so a
+    /// list may exist and must not be overwritten (Tron, #3785; Android
+    /// #3786 twin).
+    static func noneFound(found: Bool, heldSignedAt: Int64?, answeredBy: Set<String>) -> Bool {
+        let answered = Set(answeredBy.map(RelayMatrix.key))
+        return !found && heldSignedAt == nil && settlingIndexers.contains { answered.contains(RelayMatrix.key($0)) }
     }
 
     /// A 10050 a relay sends goes into the DM-list cache only signed by its
@@ -329,6 +345,13 @@ enum RelayDraft {
         /// A Yours change that can't be published because the list wasn't loaded.
         let relayListHeld: Bool
         let dmListHeld: Bool
+        /// The held relay list can go out after one confirm: no list was
+        /// found anywhere (`Published.relayListNoneFound`). Save's sheet asks
+        /// "Publish this one?" and plans again with `confirmedNoList`.
+        var relayListConfirmable = false
+        /// Planned with `confirmedNoList`: Save's re-read may still find no
+        /// settled list, as long as it still finds none anywhere.
+        var confirmedNoList = false
 
         var publishes: Bool { relayListTags != nil || dmRelays != nil }
     }
@@ -342,11 +365,15 @@ enum RelayDraft {
     /// What Save does. Kind 10002 goes out only when a Yours row's Read or
     /// Write changed, kind 10050 only when a Yours row's DMs changed, and each
     /// holds the Yours rows alone (`ownRelays` and `ownInbox` lead, as before).
-    static func plan(_ state: State, ownRelays: [String], ownInbox: String) -> Plan {
+    /// `confirmedNoList`: the user confirmed publishing although no relay
+    /// list was found anywhere; only then does an unsettled list go out.
+    static func plan(_ state: State, ownRelays: [String], ownInbox: String, confirmedNoList: Bool = false) -> Plan {
         let yours = state.yours
         let draft = state.draft
         let start = state.start
-        let p = state.published
+        var p = state.published
+        let noListToOverwrite = p.hasAccount && !p.relayListKnown && p.relayListNoneFound
+        if confirmedNoList && noListToOverwrite { p.relayListKnown = true }
 
         let readNow = yoursOnly(draft.read, yours)
         let writeNow = yoursOnly(draft.write, yours)
@@ -388,7 +415,9 @@ enum RelayDraft {
             dmChanges: dmChanges,
             localChanges: localChanges,
             relayListHeld: relayListEdited && !p.relayListKnown,
-            dmListHeld: dmEdited && !p.dmListKnown)
+            dmListHeld: dmEdited && !p.dmListKnown,
+            relayListConfirmable: relayListEdited && !p.relayListKnown && noListToOverwrite && !relayListChanges.isEmpty,
+            confirmedNoList: confirmedNoList && noListToOverwrite)
     }
 
     private static func movedAny(_ state: State, _ wanted: Set<Job>) -> Bool {
@@ -406,7 +435,8 @@ enum RelayDraft {
     static func saveCheck(opened: Published, fresh: Published, plan: Plan) -> SaveCheck {
         func same(_ a: [String], _ b: [String]) -> Bool { Set(a.map(RelayMatrix.key)) == Set(b.map(RelayMatrix.key)) }
         if plan.relayListTags != nil {
-            guard fresh.relayListKnown else { return .unknown }
+            // Confirmed with no list anywhere: still none anywhere is fine.
+            guard fresh.relayListKnown || (plan.confirmedNoList && fresh.relayListNoneFound) else { return .unknown }
             guard same(opened.read, fresh.read), same(opened.write, fresh.write), opened.kept == fresh.kept,
                   opened.vaultRelays == fresh.vaultRelays else { return .changed }
         }

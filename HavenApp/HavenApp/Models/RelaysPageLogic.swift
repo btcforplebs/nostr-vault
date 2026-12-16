@@ -45,6 +45,9 @@ enum RelaysPageLogic {
         static let deviceTitle = "Save on this device"
         static let deviceBody = "These only change this device. Nothing is published."
         static let held = "Saved on this device, not published: your relays didn't send your latest list, and publishing now could overwrite one set in another app."
+        /// The relay list is held but none was found anywhere: one confirm publishes it.
+        static let noListConfirm = "No relay list found anywhere. Publish this one?"
+        static let keepOnDevice = "Keep on this device only"
         static let keepEditing = "Keep editing"
         static func discard(_ n: Int) -> String { "Discard \(n) \(n == 1 ? "change" : "changes")?" }
         static let discardBody = "Nothing has been saved or published."
@@ -310,7 +313,7 @@ enum RelaysPageLogic {
         -> (relayList: RelayDraft.SaveCheck?, dmInbox: RelayDraft.SaveCheck?) {
         func only(_ tags: [[String]]?, _ dms: [String]?) -> RelayDraft.Plan {
             RelayDraft.Plan(relayListTags: tags, relayListChanges: [], dmRelays: dms, dmChanges: [], localChanges: [],
-                            relayListHeld: false, dmListHeld: false)
+                            relayListHeld: false, dmListHeld: false, confirmedNoList: plan.confirmedNoList)
         }
         let relayList = plan.relayListTags.map { RelayDraft.saveCheck(opened: opened, fresh: fresh, plan: only($0, nil)) }
         let dmInbox = plan.dmRelays.map { RelayDraft.saveCheck(opened: opened, fresh: fresh, plan: only(nil, $0)) }

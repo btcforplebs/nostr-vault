@@ -9,4 +9,15 @@ import Foundation
 /// trust, never settled a "none", and timed out on look-ups.
 enum RelayIndexers {
     static let all = ["wss://purplepag.es", "wss://user.kindpag.es"]
+
+    /// Asked for the owner's own lists in Settings › Relays: the two above
+    /// plus relay.primal.net, where many accounts' lists live. Primal never
+    /// settles a "none" (it is not in `all`); it only finds more copies.
+    static let ownListLookups = all + ["wss://relay.primal.net"]
+
+    /// How long Settings › Relays waits for the owner's lists. user.kindpag.es
+    /// takes about 7.4 s to answer "none" for an account with no list
+    /// (measured 2026-12-16), so 6 s never settled one and the list could
+    /// never be published.
+    static let ownListTimeout: TimeInterval = 10
 }
