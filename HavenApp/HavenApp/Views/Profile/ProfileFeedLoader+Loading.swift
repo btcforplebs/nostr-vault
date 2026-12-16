@@ -21,6 +21,11 @@ extension ProfileFeedLoader {
     /// The page came on screen: header, notes and counts.
     func start() {
         nostrService.fetchMissingProfiles(for: [pubkey], immediate: true)
+        // Their newest kind 0 from their own write relays and the indexers:
+        // the batch above asks only our relays, and a cached profile is
+        // never asked again, so a changed lud16 stayed old here.
+        let pubkey = pubkey
+        Task { @MainActor [nostrService] in await nostrService.refreshTargetProfile(pubkey) }
         fetchAuthorNotes()
         fetchFollowerCount()
     }

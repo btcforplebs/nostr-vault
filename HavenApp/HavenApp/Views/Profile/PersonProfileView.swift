@@ -43,6 +43,7 @@ struct PersonProfileView: View, Equatable {
     @State private var showingTrustWeb = false
     @State private var showingShare = false
     @State private var showingReport = false
+    @State private var showingRelays = false
 
     init(pubkey: String, embeddedInNavigation: Bool = false, onDismiss: (() -> Void)? = nil) {
         self.pubkey = pubkey
@@ -79,6 +80,7 @@ struct PersonProfileView: View, Equatable {
         )
         .trustWebPresentation(isPresented: $showingTrustWeb, author: pubkey)
         .sheet(isPresented: $showingShare) { ShareProfileSheet(pubkey: pubkey) }
+        .sheet(isPresented: $showingRelays) { PersonRelaysSheet(pubkey: pubkey) }
         // "Open in WoT" from a globe over this profile: a profile in a sheet
         // closes with it, so the WOT tab shows.
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenWOT)) { _ in
@@ -307,6 +309,10 @@ struct PersonProfileView: View, Equatable {
                 if let npub = ProfileFormat.npub(pubkey) { ProfileFormat.copy(npub) }
             } label: {
                 Label("Copy npub", systemImage: "doc.on.doc")
+            }
+            // The relays they publish to (their kind 10002).
+            Button { showingRelays = true } label: {
+                Label("Relays", systemImage: "antenna.radiowaves.left.and.right")
             }
             if let link = NostrWebLink.profile(pubkey: pubkey) {
                 OpenInWebButton(link: link)
