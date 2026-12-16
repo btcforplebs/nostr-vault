@@ -171,8 +171,8 @@ export function VaultDashboard({ ctx, napplet = false, boxOptions }) {
       <div class="dash-panel">
         <header class="dash-bar-top">
           {view !== "dashboard" ? <button type="button" class="dash-link" onClick={() => setView("dashboard")}>Back</button> : <span />}
-          <h2 id="dash-title"><DashIcon />{view === "activity" ? "Vault Activity" : view === "logs" ? "Box Log" : view === "pair" ? "Link a device" : "Vault Dashboard"}</h2>
-          <button type="button" class="dash-link done" onClick={closeDashboard} autofocus>Done</button>
+          <h2 id="dash-title" tabIndex={-1} autofocus><DashIcon />{view === "activity" ? "Vault Activity" : view === "logs" ? "Box Log" : view === "pair" ? "Link a device" : "Vault Dashboard"}</h2>
+          <button type="button" class="dash-link done" onClick={closeDashboard}>Done</button>
         </header>
         <div class={view === "dashboard" && napplet ? "dash-scroll napp" : "dash-scroll"}>
           {view === "dashboard" && napplet ? <DashboardPane ctx={ctx} d={d} onPair={pair} version={`${APP_VERSION}${APP_COMMIT ? ` · ${APP_COMMIT}` : ""}`} />

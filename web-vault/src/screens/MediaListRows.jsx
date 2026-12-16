@@ -38,9 +38,7 @@ export function serversLabel(b, servers) {
 /** The row's detail line: "Video · 2.4 MB · 3 Nov 2026", leaving out what isn't known. */
 export const detailLine = (b, locale) => [typeLabel(b), sizeLabel(b.size), dateLabel(b.uploaded, locale)].filter(Boolean).join(" · ")
 
-const row = { display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "8px 4px", background: "none", border: "none",
-  borderBottom: "1px solid var(--line, rgba(127,127,127,.2))", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" }
-const thumbBox = { flex: "0 0 56px", width: 56, height: 56, borderRadius: 8, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--s1, rgba(127,127,127,.12))" }
+// Laid out by styles/blossom.css (.blossom-row): a plain row on the page gutter, not the app's pill button.
 
 export function MediaListRows({ blobs, servers, thumb, onOpen, locale }) {
   return (
@@ -78,12 +76,12 @@ export function RowView({ blob: b, servers, thumb, onOpen, locale, size = b.size
   const where = serversLabel(b, servers)
   const shown = size === b.size ? b : { ...b, size }
   return (
-    <button ref={rowRef} type="button" role="listitem" class="blossom-row" style={row} onClick={() => onOpen(b.sha256)}
+    <button ref={rowRef} type="button" role="listitem" class="blossom-row" onClick={() => onOpen(b.sha256)}
       aria-label={`${typeLabel(b)}${size ? `, ${sizeLabel(size)}` : ""}`}>
-      <span class="blossom-row-thumb" style={thumbBox}>{thumb(b)}</span>
-      <span style={{ flex: "1 1 auto", minWidth: 0 }}>
-        <span class="small" style={{ display: "block" }}>{detailLine(shown, locale)}</span>
-        {where && <span class="muted small" style={{ display: "block" }} title={b.fromNote ? "Just added from one of your devices" : b.servers.length < servers.length ? "Not on every server" : "On every server"}>{where}</span>}
+      <span class="blossom-row-thumb">{thumb(b)}</span>
+      <span class="blossom-row-text">
+        <span class="small">{detailLine(shown, locale)}</span>
+        {where && <span class="muted small" title={b.fromNote ? "Just added from one of your devices" : b.servers.length < servers.length ? "Not on every server" : "On every server"}>{where}</span>}
       </span>
     </button>
   )
