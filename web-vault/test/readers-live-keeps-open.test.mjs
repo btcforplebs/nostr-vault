@@ -15,7 +15,8 @@ test("S1: only a new scope closes the stream; follows and blocks only reload the
 })
 
 test("L1: Safari's own player failing shows the link out", () => {
-  assert.match(src("readers/LiveScreen.jsx"), /onError=\{mode === "native" \? \(\) => setMode\("none"\) : undefined\}/)
+  assert.match(src("readers/live-video.js"), /if \(mode === "native"\) \{\n\s*video\.addEventListener\?\.\("error", fail\)/)
+  assert.match(src("readers/LiveScreen.jsx"), /h\.onFail = \(\) => setMode\("none"\)/)
 })
 
 test("L2: an embed's open sheet doesn't re-check the clock at every draw", () => {
