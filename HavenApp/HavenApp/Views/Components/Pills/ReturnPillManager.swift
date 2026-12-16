@@ -84,7 +84,8 @@ final class ReturnPillManager: ObservableObject {
         } else if summary.onlyMessages {
             NotificationCenter.default.post(name: .havenOpenDMInbox, object: nil)
         } else {
-            NotificationCenter.default.post(name: .havenOpenVault, object: nil)
+            // At the top, where the newest is, as a top pill's tap.
+            LocalNotificationService.openVaultTop(npub: nil)
         }
     }
 
