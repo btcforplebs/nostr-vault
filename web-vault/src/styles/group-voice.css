@@ -39,7 +39,13 @@ button.group-presence-part:hover { background: var(--s1); }
   border-radius: var(--radius); background: var(--s1); border: 1px solid var(--accent-line); box-shadow: 0 6px 18px rgb(0 0 0 / .45); }
 body:has(a.post-button) .group-voice-mini { right: calc(max(20px, calc(50% - 320px + 20px)) + 112px); }
 body:not(:has(.tabbar)) .group-voice-mini { bottom: calc(16px + env(safe-area-inset-bottom)); }
-body:has(.music-player.floating) .group-voice-mini { transform: translateY(-58px); }
+body:has(.music-player.floating) .group-voice-mini { transform: translateY(-70px); } /* the player bar is 64 px tall, + a 6 px gap */
+/* The desktop layout: centred on the main column (right of the rail and the left column, left of Your space), never
+   over Your space; the phone's 640 px column measured on the window ran 20-228 px into it. */
+.desk-app .group-voice-mini { left: calc(var(--rail-w) + var(--left-w) + 16px); right: calc(var(--dock-w) + 16px); max-width: 608px; margin-inline: auto; }
+/* Room for the floating bars under a message box (dms.css .dm-compose): the mini bar, the player bar, or both stacked. */
+body:is(:has(.group-voice-mini), :has(.music-player.floating)) { --float-bars: 68px; }
+body:has(.group-voice-mini):has(.music-player.floating) { --float-bars: 136px; }
 .group-voice-mini-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 /* The circle (voice room plan §6): whoever is talking, else the group's picture; the mic is a badge at the bottom right,
    the ring turns red while muted. The new face fades in over the old one (voice-minimise.js SPEAKER.fadeMs). */

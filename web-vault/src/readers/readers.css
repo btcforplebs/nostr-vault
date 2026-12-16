@@ -257,6 +257,8 @@
   bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 6px + env(safe-area-inset-bottom)); box-shadow: 0 6px 18px rgb(0 0 0 / .45); }
 body:has(a.post-button) .music-player.floating { right: calc(max(20px, calc(50% - 320px + 20px)) + 112px); }
 body:not(:has(.tabbar)) .music-player.floating { bottom: calc(16px + env(safe-area-inset-bottom)); }
+/* The desktop layout: centred on the main column, never over Your space (as group-voice.css .group-voice-mini). */
+.desk-app .music-player.floating { left: calc(var(--rail-w) + var(--left-w) + 16px); right: calc(var(--dock-w) + 16px); max-width: 608px; margin-inline: auto; }
 .music-player.floating img, .music-player.floating .music-art.small { width: 32px; height: 32px; }
 
 /* A live stream inside a note (LiveStreamEmbedView): the Live tile, 170 px picture; ENDED dimmed with nothing to tap.
