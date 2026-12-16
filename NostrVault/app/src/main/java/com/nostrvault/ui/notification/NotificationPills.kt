@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.service.InAppBanner
 import com.nostrvault.service.InAppBannerBus
 import com.nostrvault.service.PillEnd
-import com.nostrvault.ui.navigation.DeepLinkRouter
-import com.nostrvault.ui.navigation.NotificationNote
+import com.nostrvault.ui.navigation.DeepLinkTarget
+import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.navigation.PendingDeepLink
 import com.nostrvault.ui.theme.NostrVaultIcons
 
@@ -203,7 +203,7 @@ fun FeedbackPill(feedback: FeedbackNotification) {
 /**
  * A mention, reply, zap, reaction, follow or DM that arrived while the app
  * was on screen: one regular pill, in place of the system banner. Tap opens
- * the same place the notification would. iOS `RelayActivityBanner`.
+ * the Vault tab's main list at its top (Logen 01642618). iOS `RelayActivityBanner`.
  */
 @Composable
 fun ActivityPill(banner: InAppBanner) {
@@ -226,12 +226,15 @@ fun ActivityPill(banner: InAppBanner) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .pillCapsule(PillTone.ACCENT, onClick = {
-                DeepLinkRouter.fromNotification(
-                    banner.type, banner.id, banner.author, banner.npub,
-                    // The post itself, as the tray entry carries it: opens with nothing to fetch.
-                    event = banner.carried[NotificationNote.EVENT_EXTRA],
-                    target = banner.carried[NotificationNote.TARGET_EXTRA],
-                )?.let { PendingDeepLink.post(it) }
+                // Every kind lands on the Vault tab's main list at its top,
+                // under the account it arrived for (Logen 01642618).
+                PendingDeepLink.post(
+                    DeepLinkTarget(
+                        route = Screen.Dashboard.route,
+                        accountNpub = banner.npub.takeIf { it.isNotBlank() },
+                        vaultTop = true,
+                    ),
+                )
                 InAppBannerBus.dismiss(banner.id, PillEnd.TAPPED)
             })
             .widthIn(max = 300.dp)
