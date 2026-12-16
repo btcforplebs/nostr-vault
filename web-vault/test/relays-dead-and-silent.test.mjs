@@ -31,12 +31,16 @@ test("W1a: a 10002 whose relays are mostly dead can still be edited, to remove t
   const ctx = ctxWith({ read: urls, write: urls, listed: urls }, [mine])
   const r = await latestList(ctx, 10002, { online: true, ask: async relay => /gone/.test(relay) ? dead : says([mine]) })
   assert.deepEqual([r.event.id, r.checked, r.asked, r.reached, r.answered], [mine.id, true, 3, 1, 1])
-  // The same with purplepag.es down too: one answer alone is never enough.
+  // The same with purplepag.es down too, or the others silent: a relay list found on any relay is known (Logen
+  // 2026-12-16, 98fe1822, overriding "one answer alone is never enough" for 10002 and 10050).
   const alone = await latestList(ctx, 10002, { online: true, ask: async relay => /gone|purplepag/.test(relay) ? dead : says([mine]) })
-  assert.equal(alone.checked, false)
-  // Silent (connected, no EOSE) is not dead: it may hold a newer copy, so it still counts against the copy.
+  assert.equal(alone.checked, true)
   const slow = await latestList(ctx, 10002, { online: true, ask: async relay => /gone/.test(relay) ? silent(5) : says([mine]) })
-  assert.equal(slow.checked, false)
+  assert.equal(slow.checked, true)
+  // Other lists keep the old rule: silent is not dead, it may hold a newer copy.
+  const media = list(100, [["server", "https://m.example"]], 10063)
+  const slowMedia = await latestList(ctxWith({ read: urls, write: urls, listed: urls }), 10063, { online: true, ask: async relay => /gone/.test(relay) ? silent(5) : says([media]) })
+  assert.equal(slowMedia.checked, false)
 })
 
 test("W1a: \"no list\" still needs every own relay, dead ones too: one reached relay plus purplepag.es is not enough", async () => {
@@ -86,12 +90,13 @@ test("perf 1: one silent relay doesn't hold the list: known as soon as the other
   await tick(); await tick()
   assert.deepEqual(ctx.stored.map(e => e.id), [later.id])
   assert.deepEqual(seen, [100])
-  // 2 of 5 answering is not a majority however fast they are: it waits.
+  // 2 of 5 answering is not a majority, but the copy was found on a relay: known once the others had their grace
+  // time to send a newer one (Logen 2026-12-16); it still waits for them up to then.
   let done = false
-  const p = latestList(ctx, 10002, { online: true, ask: async relay => /[ab]\.example|purplepag/.test(relay) ? says([mine]) : silent(30) }).then(x => { done = true; return x })
+  const p = latestList(ctx, 10002, { online: true, graceMs: 200, ask: async relay => /[ab]\.example|purplepag/.test(relay) ? says([mine]) : silent(30) }).then(x => { done = true; return x })
   await tick(); await tick()
   assert.equal(done, false)
-  assert.equal((await p).checked, false)
+  assert.equal((await p).checked, true)
 })
 
 test("perf 1: Save doesn't wait for a relay that never sends its OK; it says how many are still sending", async t => {
