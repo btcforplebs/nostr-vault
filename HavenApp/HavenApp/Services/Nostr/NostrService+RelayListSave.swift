@@ -15,9 +15,12 @@ extension NostrService {
     func lookupOwnerRelayLists() async -> RelayDraft.Published {
         let config = ConfigService.shared.config
         guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return RelayDraft.Published(hasAccount: false) }
-        let ask = Array(config.readRelays.prefix(3)) + RelayIndexers.all
-        async let relayList = lookupNewestReplaceable(kind: 10002, for: owner, alsoAsk: ask)
-        async let dmList = lookupNewestReplaceable(kind: 10050, for: owner, alsoAsk: ask + config.dmInboxRelays)
+        let ask = Array(config.readRelays.prefix(3)) + RelayIndexers.ownListLookups
+        let wait = RelayIndexers.ownListTimeout
+        let settling = RelayDraft.settlingIndexers
+        async let relayList = lookupNewestReplaceable(kind: 10002, for: owner, alsoAsk: ask, timeout: wait, endOnceFoundAndAnswered: settling)
+        async let dmList = lookupNewestReplaceable(kind: 10050, for: owner, alsoAsk: ask + config.dmInboxRelays, timeout: wait,
+                                                   endOnceFoundAndAnswered: settling)
         let rl = await relayList
         let dl = await dmList
         let lists = rl.event.map { ProfileRepository.parseRelayListTags($0.tags) }
@@ -59,6 +62,7 @@ extension NostrService {
             dms: dms.filter { !Self.isLoopbackRelay($0) }.filter(notVault),
             relayListKnown: RelayDraft.settled(found: rl.event != nil, answeredBy: rl.answeredBy),
             dmListKnown: RelayDraft.settled(found: dl.event != nil, answeredBy: dl.answeredBy),
+            relayListNoneFound: RelayDraft.noneFound(found: rl.event != nil, heldSignedAt: relayListCreatedAt[owner]),
             kept: kept,
             vaultRelays: vaultRelays,
             vaultInboxes: vaultInboxes)
