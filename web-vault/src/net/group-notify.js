@@ -27,9 +27,6 @@ export function writeGroupMark(me, at, storage = globalThis.localStorage) {
 /** A group's name as its rows show it: the relay's 39000, else the list's, else its id. */
 export const groupName = (g, e) => g.groups?.get(groupKey(e.ref))?.info?.name || e.name || e.ref.id
 
-/** The phone's address of a group's chat (GroupsSection.jsx groupHash, without pulling its sheets in). */
-const hrefOf = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
-
 /**
  * Which group messages to raise. `g` is getGroups() for `me`. A message counts when someone else sent it after `mark`,
  * after what was already seen in that group (`seen`, MessagesTabs.jsx groupSeen), not from `blocked`, and not in the
@@ -38,7 +35,7 @@ const hrefOf = ref => `#/group/${encodeURIComponent(groupKey(ref))}`
  * never, a Mentions only group only when it names `me`). Newest first, DM_AT_ONCE at most, else one summary. Every
  * message moves the mark, shown or not; one dated ahead of `now` can't hold it there. `foldOf` (message -> group-web-fold.js FOLDS
  * value): with Show message text on, a message from outside your web says its fold label, never its words.
- * -> { notices: [{ title, body, tag, href }], mark }
+ * -> { notices: [{ title, body, tag }], mark }
  */
 export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), mutes = {}, onScreen = null, nameOf = () => "", now = Math.floor(Date.now() / 1000), showText = false, foldOf = null } = {}) {
   if (!me || g?.me !== me) return { notices: [], mark }
@@ -61,7 +58,7 @@ export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), mute
     return { notices: [{
       title: `${fresh.length} new messages in ${groups.length > 1 ? "your groups" : first}`,
       body: groups.length > 1 ? `In ${first} and ${groups.length - 1} more` : `From ${who(fresh[0].m.from)}`,
-      tag: "nv:group-summary", href: groups.length > 1 ? "#/messages" : hrefOf(fresh[0].e.ref),
+      tag: "nv:group-summary",
     }], mark: next }
   }
   // The group's name is the title; the body is who wrote, and with Show message text on, what they wrote (a photo's
@@ -71,7 +68,7 @@ export function groupNotices(g, me, { mark, seen = {}, blocked = new Set(), mute
     const text = folded ?? (showText ? dmPreview(groupPreviewText(m.text)) : "")
     return { title: groupName(g, e), body: text ? `${who(m.from)}: ${text}` : `New message from ${who(m.from)}` }
   }
-  return { notices: fresh.map(x => ({ ...notice(x), tag: `nv:group:${x.m.id}`, href: hrefOf(x.e.ref) })), mark: next }
+  return { notices: fresh.map(x => ({ ...notice(x), tag: `nv:group:${x.m.id}` })), mark: next }
 }
 
 /** Who wrote the account's group messages after `mark` (not the user): the names a notice may need. */

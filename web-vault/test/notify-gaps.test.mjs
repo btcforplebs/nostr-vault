@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs"
 import { TYPES, readTypes, setType, lineWanted, typeOfLine } from "../src/net/notify-prefs.js"
 import { noticesFor, getVaultUnread, setVaultUnread, onVaultUnread, unreadLines, unreadFrom } from "../src/net/notify-watch.js"
 import { dmNotices, readDmMark, dmOnScreen } from "../src/net/dm-notify.js"
-import { showNotice, listenNoticeClicks } from "../src/net/notify-show.js"
+import { showNotice, listenNoticeClicks, NOTICE_LANDING, VAULT_TOP, vaultTops } from "../src/net/notify-show.js"
 
 const ME = "a".repeat(64), B = "b".repeat(64), C = "c".repeat(64), D = "d".repeat(64)
 const memory = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) } }
@@ -41,7 +41,7 @@ test("messages: new ones to the user from their network pop up, not their own, R
     ["5", { id: "5", from: B, peer: B, content: "old", at: 90 }],
   ])
   const out = dmNotices(msgs, ME, { mark: 100, hidden: new Set([D]), nameOf, now: 1000 })
-  assert.deepEqual(out.notices.map(n => [n.title, n.body, n.href]), [["New message", "From Bob", `#/dm/${C}`], ["New message", "From Ann", `#/dm/${B}`]])
+  assert.deepEqual(out.notices.map(n => [n.title, n.body, n.href]), [["New message", "From Bob", undefined], ["New message", "From Ann", undefined]], "no route of its own: a click goes to the Vault list")
   for (const n of out.notices) assert.ok(!/hi|there|x{3}/.test(`${n.title} ${n.body}`), "the decrypted text never goes in a notification")
   assert.equal(out.mark, 140, "the stranger's message moved the mark too")
   assert.equal(dmNotices(msgs, ME, { mark: 100, hidden: new Set([D]), onScreen: C, nameOf }).notices.length, 1, "the open conversation doesn't pop up")
@@ -65,27 +65,54 @@ function fakeWorker({ answers = true } = {}) {
 }
 
 test("shown through the worker when it opens clicks; Chrome on Android (no page Notification) through the worker too", async () => {
-  const n = { title: "Ann mentioned you", body: "hi", tag: "nv:x", href: "#/thread/abc" }
+  const n = { title: "Ann mentioned you", body: "hi", tag: "nv:x" }
   const { sw, shown } = fakeWorker()
   const N = function () { throw new Error("must not be used") }
   assert.equal(await showNotice(n, { sw, N }), "worker")
-  assert.deepEqual(shown[0].data, { href: "#/thread/abc" }); assert.equal(shown[0].tag, "nv:x")
+  assert.deepEqual(shown[0].data, { href: "#/vault/activity" }); assert.equal(shown[0].tag, "nv:x")
   const android = fakeWorker({ answers: false })
   const Throws = function () { throw new TypeError("Illegal constructor. Use ServiceWorkerRegistration.showNotification() instead.") }
   assert.equal(await showNotice(n, { sw: android.sw, N: Throws }), "worker", "an older worker still shows it")
   assert.equal(await showNotice(n, { sw: undefined, N: Throws }), "none")
 })
 
-test("the worker's click message opens the route in the page", () => {
+// Every click, whatever the notice was about, lands on the Vault list at its top (Logen 01642618, as Apple and Android).
+test("any click opens the Vault list and asks it for its top: from the worker and from the page", async () => {
   const { sw } = fakeWorker()
-  const loc = globalThis.location
-  globalThis.location = { hash: "#/feed" }
-  const stop = listenNoticeClicks(sw)
-  sw.emit({ type: "nv-open", href: "#/dm/" + B })
-  assert.equal(globalThis.location.hash, "#/dm/" + B)
-  sw.emit({ type: "nv-open", href: "https://evil.example/" })
-  assert.equal(globalThis.location.hash, "#/dm/" + B, "only app routes")
-  stop(); globalThis.location = loc
+  const loc = globalThis.location, ev = globalThis.dispatchEvent
+  const heard = []
+  globalThis.dispatchEvent = e => heard.push(e.type)
+  try {
+    globalThis.location = { hash: "#/feed" }
+    const stop = listenNoticeClicks(sw)
+    const before = vaultTops()
+    for (const href of ["#/dm/" + B, "#/thread/abc", "#/vault/likes", "https://evil.example/", undefined]) {
+      globalThis.location.hash = "#/feed"
+      sw.emit({ type: "nv-open", href })
+      assert.equal(globalThis.location.hash, NOTICE_LANDING, String(href))
+    }
+    assert.equal(vaultTops(), before + 5)
+    assert.deepEqual(heard, Array(5).fill(VAULT_TOP))
+    stop()
+    globalThis.location = { hash: "#/group/x" }
+    const made = []
+    const N = function (title, o) { made.push(this); this.data = o.data }
+    assert.equal(await showNotice({ title: "Pi club", body: "New message", tag: "nv:group:1" }, { sw: null, N }), "page")
+    assert.deepEqual(made[0].data, { href: NOTICE_LANDING })
+    made[0].onclick()
+    assert.equal(globalThis.location.hash, NOTICE_LANDING)
+    assert.equal(heard.at(-1), VAULT_TOP)
+  } finally { globalThis.location = loc; globalThis.dispatchEvent = ev }
+})
+
+test("no section, line or post routing is left in the notification code", () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
+  const show = read("src/net/notify-show.js")
+  assert.doesNotMatch(show, /lineLanding|lineFocus|LINE_WAIT_MS|\?line=/)
+  for (const f of ["src/net/notify-watch.js", "src/net/dm-notify.js", "src/net/group-notify.js"]) assert.doesNotMatch(read(f), /, href: /, f)
+  assert.match(read("src/screens/VaultScreen.jsx"), /addEventListener\(VAULT_TOP, top\)/)
+  assert.match(read("src/napplet/ReaderVaultSource.jsx"), /addEventListener\(VAULT_TOP, f\)/)
+  assert.match(read("napplets/reader/index.html"), /if \(up\) \{ vtop = d\.top; out\[0\]\?\.scrollIntoView\(\{ block: "start" \}\) \}/)
 })
 
 test("sw.js: a click focuses an open app tab and tells it where to go, or opens the app there", async () => {

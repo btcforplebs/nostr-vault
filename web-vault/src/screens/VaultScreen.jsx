@@ -22,7 +22,7 @@ import { useBlocks } from "../components/useBlocks.js"
 import { useTrustedWeb } from "../components/useDmTrust.js"
 import { readSince, unreadFrom, getVaultUnread } from "../net/notify-watch.js"
 import { onRound, addRoundWork } from "../net/notify-live.js"
-import { useLineFocus } from "./useVaultLineFocus.js"
+import { VAULT_TOP } from "../net/notify-show.js"
 import { Faces, Who as Names } from "../components/ActivityFaces.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { formatSats, fetchNotes, reactionEmojiSummary } from "../net/notifications.js"
@@ -286,7 +286,7 @@ export function useVault(ctx, root) {
   const trusted = pk => pk === me || account.follows.includes(pk)
   const filters = FILTERS[mode]
   const f = filters.find(x => x.id === filter) ?? { id: "", title: ALL_TITLE[mode] ?? "All", pill: "All" }
-  return { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince: unreadSince.current, refreshes, ready, shown, onMore, paging, older, reveal: n => setShown(s => Math.max(s, n)) }
+  return { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince: unreadSince.current, refreshes, ready, shown, onMore, paging, older }
 }
 
 // A mouse wheel scrolls the desktop mode strip sideways when it is wider than its column (a trackpad already does).
@@ -300,12 +300,12 @@ const sideways = e => {
 /** `desk`: the desktop's list column, where the modes are a segmented header and Messages is a sidebar row. */
 export function VaultScreen({ ctx, desk = false }) {
   const root = useRef()
-  const { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince, refreshes, ready, shown, onMore, paging, older, reveal } = useVault(ctx, root)
-  const focus = useLineFocus({ mode, items, loaded, shown, pick, reveal, setSearching, show: id => {
-    const el = [...(root.current?.querySelectorAll("[data-row-id]") ?? [])].find(e => e.dataset.rowId === id)
-    el?.scrollIntoView({ block: "center" })
-    return !!el
-  } })
+  const { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince, refreshes, ready, shown, onMore, paging, older } = useVault(ctx, root)
+  // A notification click (net/notify-show.js openNotice): the Vault list, at its top where the newest is.
+  useEffect(() => {
+    const top = () => { setSearching(false); pick("activity"); const el = scroller(root.current); if (el) el.scrollTop = 0; else scrollTo(0, 0) }
+    addEventListener(VAULT_TOP, top); return () => removeEventListener(VAULT_TOP, top)
+  }, [])
   return (
     <main class="screen vault" ref={root}>
       <header class="screen-head vault-head">
@@ -341,7 +341,7 @@ export function VaultScreen({ ctx, desk = false }) {
       </header>
       {searching ? <VaultSearch ctx={ctx} onClose={() => setSearching(false)} /> : <>
       <div class="status-line keep">{status}</div>
-      {!loaded ? <VaultSkeleton mode={mode} /> : <List ctx={ctx} mode={mode} filter={filter} items={items} me={me} followers={followers} notes={notes} trusted={trusted} unreadSince={unreadSince} refreshes={refreshes} fetched={ready} focus={focus} page={{ shown, onMore, busy: paging, older: older.own || older.inbound }} onFollowers={() => pick("followers")} />}
+      {!loaded ? <VaultSkeleton mode={mode} /> : <List ctx={ctx} mode={mode} filter={filter} items={items} me={me} followers={followers} notes={notes} trusted={trusted} unreadSince={unreadSince} refreshes={refreshes} fetched={ready} page={{ shown, onMore, busy: paging, older: older.own || older.inbound }} onFollowers={() => pick("followers")} />}
       </>}
       <VaultButton desk={desk} />
     </main>
@@ -394,7 +394,7 @@ function merge(prev, fresh) {
 
 const Grid = ({ children }) => <div class="vault-grid">{children}</div>
 
-export function List({ ctx, mode, filter, items, me, followers, notes, trusted, unreadSince = Infinity, refreshes = 0, fetched = true, focus = { lit: "", landed: new Set() }, page = { shown: Infinity, onMore: () => {} }, onFollowers }) {
+export function List({ ctx, mode, filter, items, me, followers, notes, trusted, unreadSince = Infinity, refreshes = 0, fetched = true, page = { shown: Infinity, onMore: () => {} }, onFollowers }) {
   // Nothing in this browser's relay yet, but the relays are still being asked: placeholders, not "nothing here".
   const Empty = ({ text }) => fetched ? <p class="empty">{text}</p> : <VaultSkeleton mode={mode} />
   // A call, not a component made here: a new component type each render would draw every row again.
@@ -403,7 +403,7 @@ export function List({ ctx, mode, filter, items, me, followers, notes, trusted, 
   switch (mode) {
     case "activity": {
       const rows = items
-      return (rows.length || page.older) ? paged(rows, r => <ActivityRow key={r.id} row={r} trusted={trusted} unread={r.created_at > unreadSince && !focus.landed.has(r.id)} lit={r.id === focus.lit} onFollowers={onFollowers} />) : <Empty text={filter === "outside" ? "Nothing from outside your web tags you. Replies and mentions from people outside it would land here." : filter === "mentions" ? "No replies, mentions or quotes yet." : "Nothing has come in yet. Replies, likes, zaps, reposts and new followers land here."} />
+      return (rows.length || page.older) ? paged(rows, r => <ActivityRow key={r.id} row={r} trusted={trusted} unread={r.created_at > unreadSince} onFollowers={onFollowers} />) : <Empty text={filter === "outside" ? "Nothing from outside your web tags you. Replies and mentions from people outside it would land here." : filter === "mentions" ? "No replies, mentions or quotes yet." : "Nothing has come in yet. Replies, likes, zaps, reposts and new followers land here."} />
     }
     case "notes": {
       const list = items
@@ -438,8 +438,6 @@ export function List({ ctx, mode, filter, items, me, followers, notes, trusted, 
   }
 }
 
-
-const LANDED = "outline: 2px solid rgb(var(--accent-rgb)); outline-offset: -2px" // the line a notification click landed on
 /** One "Vault" line: who did what, the text or the note it was about, its pictures and videos as thumbnails (a video
  *  with a play mark; the tap opens the note, not a player) and a card for its first other link (vault-row-media.js).
  *  `trusted(pubkey)`: whose avatar and inline images may load; a stranger's would tell their server your IP.
@@ -448,7 +446,7 @@ const LANDED = "outline: 2px solid rgb(var(--accent-rgb)); outline-offset: -2px"
 // A Vault line's kind as the badge names it (KindBadge): a like is the Notifications row's "reaction".
 const BADGE_OF = { like: "reaction" }
 
-export function ActivityRow({ row, trusted = () => false, unread = false, lit = false, onFollowers }) {
+export function ActivityRow({ row, trusted = () => false, unread = false, onFollowers }) {
   const ok = trusted(row.actors[0])
   const mediaOk = trusted(row.imagesBy)
   const media = (row.media ?? row.images.map(url => ({ url, type: "image" }))).slice(0, 4)
@@ -456,7 +454,7 @@ export function ActivityRow({ row, trusted = () => false, unread = false, lit = 
     : row.kind === "follow" && row.actors.length > 1 && onFollowers ? onFollowers
     : row.actors[0] ? () => { location.hash = `#/profile/${row.actors[0]}` } : undefined
   return (
-    <article class={`note notification notif-${BADGE_OF[row.kind] ?? row.kind}${unread ? " unread" : ""}${open ? " tappable" : ""}${lit ? " landed" : ""}`} style={lit ? LANDED : undefined} data-row-id={row.id} onClick={open && (e => { if (!e.target.closest("a, button")) open() })}>
+    <article class={`note notification notif-${BADGE_OF[row.kind] ?? row.kind}${unread ? " unread" : ""}${open ? " tappable" : ""}`} data-row-id={row.id} onClick={open && (e => { if (!e.target.closest("a, button")) open() })}>
       <KindBadge type={BADGE_OF[row.kind] ?? row.kind} />
       <div class="notif-body">
       <div class="notif-top">
