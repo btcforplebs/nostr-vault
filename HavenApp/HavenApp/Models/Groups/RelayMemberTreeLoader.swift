@@ -20,7 +20,7 @@ enum RelayMemberTreeLoader {
         if let hit = cache[key], Date().timeIntervalSince(hit.at) < keep { return hit.inviters }
         guard let url = RelayMembership.managementURL(relayURL: ref.relayURL),
               let body = RelayMemberTree.listBody(),
-              let signed = await NostrService.shared.signEventAsync(kind: RelayMembership.httpAuthKind, content: "",
+              let signed = await NostrService.shared.signEventAsync(kind: 27235, content: "", // NIP-98 HTTP auth, never a list
                                                                     tags: RelayMembership.httpAuthTags(url: url, body: body)),
               signed.pubkey == me, ConfigService.shared.activeAccountHexPubkey == me else { return nil }
         let dict: [String: Any] = ["id": signed.id, "pubkey": signed.pubkey, "created_at": signed.created_at,
