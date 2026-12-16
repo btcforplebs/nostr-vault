@@ -222,14 +222,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
+    /// How long an app-refresh wake works, start to finish. iOS grants a
+    /// BGAppRefreshTask about 30 s; running past that can get the process
+    /// killed. This used to be up to 10 s of relay boot plus a flat 25 s.
+    static let appRefreshBudgetSeconds: TimeInterval = 25
+
     static func handleAppRefreshTask(_ task: BGAppRefreshTask) {
         scheduleAppRefresh()
 
+        let started = Date()
+        let wake = BackgroundWakeCompletion(task)
         task.expirationHandler = {
-            task.setTaskCompleted(success: false)
+            wake.complete(success: false)
         }
 
-        Task { @MainActor in
+        wake.setWork(Task { @MainActor in
             FeedService.shared.refresh()
 
             // Sync DMs from external relays: never a signer prompt with the
@@ -244,15 +251,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             // NOTIFY-marker pipeline as live events. A relay that was just
             // started runs this round on its own shortly after boot.
             await ensureRelayRunning(maxBootWaitSeconds: 10)
+            guard !Task.isCancelled else { return }
             if !RelayConfiguration.macRelayURL(config: ConfigService.shared.config).isEmpty {
                 RequestCatchUpC()
             }
 
-            // Give it up to 25s to connect to relays and receive events
-            try? await Task.sleep(nanoseconds: 25_000_000_000)
+            // The rest of the budget to connect to relays and receive events.
+            let left = appRefreshBudgetSeconds - Date().timeIntervalSince(started)
+            if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+            // Expired first: iOS has the task back, say nothing more.
+            guard !Task.isCancelled else { return }
             announceFeedActivityIfWanted()
-            task.setTaskCompleted(success: true)
-        }
+            wake.complete(success: true)
+        })
     }
 
     /// Announces feed activity from a background wake — but only when the user
@@ -322,12 +333,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private static func handleBackgroundProcessingTask(_ task: BGProcessingTask) {
         scheduleBackgroundProcessing()
 
+        let wake = BackgroundWakeCompletion(task)
         task.expirationHandler = {
-            task.setTaskCompleted(success: false)
+            wake.complete(success: false)
         }
 
-        Task { @MainActor in
+        wake.setWork(Task { @MainActor in
             await ensureRelayRunning(maxBootWaitSeconds: 20)
+            guard !Task.isCancelled else { return }
             if !RelayConfiguration.macRelayURL(config: ConfigService.shared.config).isEmpty {
                 RequestCatchUpC()
             }
@@ -335,8 +348,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             // More generous window than BGAppRefreshTask — this task only runs
             // when iOS grants a longer, less time-pressured slot.
             try? await Task.sleep(nanoseconds: 45_000_000_000)
-            task.setTaskCompleted(success: true)
-        }
+            wake.complete(success: true)
+        })
     }
 
     /// Schedule the next BGProcessingTask request.
@@ -413,5 +426,38 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         }
 
         completionHandler()
+    }
+}
+
+/// One background wake (BGTask), completed exactly once: by its work or by
+/// iOS's expiry, whichever comes first. Expiry also cancels the work, so it
+/// stops instead of running on past the window and completing a second time.
+/// The expiry handler may run off the main thread, hence the lock.
+final class BackgroundWakeCompletion: @unchecked Sendable {
+    private let task: BGTask
+    private let lock = NSLock()
+    private var done = false
+    private var work: Task<Void, Never>?
+
+    init(_ task: BGTask) { self.task = task }
+
+    /// The work to cancel on expiry. Already expired: cancelled at once.
+    func setWork(_ work: Task<Void, Never>) {
+        lock.lock()
+        let expired = done
+        if !expired { self.work = work }
+        lock.unlock()
+        if expired { work.cancel() }
+    }
+
+    func complete(success: Bool) {
+        lock.lock()
+        guard !done else { lock.unlock(); return }
+        done = true
+        let work = self.work
+        self.work = nil
+        lock.unlock()
+        work?.cancel()
+        task.setTaskCompleted(success: success)
     }
 }
