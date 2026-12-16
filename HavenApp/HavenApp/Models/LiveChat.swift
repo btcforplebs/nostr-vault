@@ -144,7 +144,10 @@ enum LiveChat {
     static func isOnAir(status: String?, createdAt: Int64, ends: Int64?, now: Int64) -> Bool {
         if let status, status != "live" { return false }
         if let ends, ends <= now { return false }
-        return now - createdAt <= staleAfterSeconds
+        // No subtraction on the relay's value: `now - createdAt` overflowed
+        // for a created_at near Int64.min and crashed every Live open.
+        guard createdAt <= now + 600 else { return false }   // FeedEventTime.futureSlack (not in every target)
+        return createdAt >= now - staleAfterSeconds
     }
 
     /// Only an HLS playlist is a live stream the player can open. `streaming`
