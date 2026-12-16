@@ -99,8 +99,11 @@ extension FeedService {
               let tags      = ev["tags"]        as? [[String]]
         else { return }
 
-        // Ignore events with future timestamps (> 60 seconds in the future) to prevent feed corruption
-        if Double(createdAt) > Date().timeIntervalSince1970 + 60 {
+        // Drop events dated before 1970 or more than 60 s ahead. A negative
+        // or extreme created_at traps later in date math and page cursors
+        // (FeedEventTime); the tighter 60 s future rule keeps feed order sane.
+        guard FeedEventTime.isSane(createdAt),
+              createdAt <= FeedEventTime.nowSeconds() + 60 else {
             return
         }
 
@@ -300,7 +303,7 @@ extension FeedService {
             seenIds.insert(note.id)
             noteBuffer.append(note)
             added = true
-            let ts = Int64(note.createdAt.timeIntervalSince1970)
+            let ts = FeedEventTime.seconds(note.createdAt)
             if ts > lastEventTimestamp {
                 lastEventTimestamp = ts
             }
@@ -434,8 +437,9 @@ extension FeedService {
             return
         }
 
-        let batch = noteBuffer
-        noteBuffer.removeAll(keepingCapacity: true)
+        // Take, not removeAll(keepingCapacity:): a burst would otherwise
+        // leave its full-size storage allocated behind every flush.
+        let batch = BufferTake.take(&noteBuffer)
 
         // A post that arrives through the feed itself can be the parent (or
         // repost original, or quote) another row is waiting on. Only fetched

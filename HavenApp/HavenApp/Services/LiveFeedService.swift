@@ -196,6 +196,9 @@ final class LiveFeedService: ObservableObject {
               let kind = event["kind"] as? Int,
               let tags = event["tags"] as? [[String]],
               kind == 30311,
+              // Anyone can sign any created_at; an extreme one traps in the
+              // on-air math and sorts a stream above every real one.
+              FeedEventTime.isSane(createdAt),
               !blocked.contains(pubkey)
         else { return }
 

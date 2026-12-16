@@ -71,4 +71,32 @@ final class FeedCrashGuardsTests: XCTestCase {
         XCTAssertTrue(LiveChat.isOnAir(status: "live", createdAt: now - 60, ends: nil, now: now))
         XCTAssertFalse(LiveChat.isOnAir(status: "live", createdAt: now - 3601, ends: nil, now: now))
     }
+
+    // MARK: By person (Following "By person" rows and last-seen)
+
+    private func note(_ id: String, _ author: String, _ at: TimeInterval) -> FeedNote {
+        FeedNote(id: id, pubkey: author, content: "hi", createdAt: Date(timeIntervalSince1970: at),
+                 tags: [], kind: 1, repostedBy: nil)
+    }
+
+    func testByPersonRowsWithExtremeDatesDoNotTrap() {
+        let notes = [note("1", "alice", TimeInterval(Int64.max)),
+                     note("2", "alice", -.greatestFiniteMagnitude),
+                     note("3", "bob", .infinity),
+                     note("4", "bob", .nan),
+                     note("5", "bob", 100)]
+        let rows = ByPersonFeed.rows(notes: notes, follows: ["alice", "bob"], me: "me",
+                                     lastSeen: ["alice": 50, "bob": 50])
+        XCTAssertEqual(Set(rows.map(\.pubkey)), ["alice", "bob"])
+    }
+
+    func testMarkedSeenClampsAnExtremeDate() {
+        let notes = [note("1", "alice", TimeInterval(Int64.max)), note("2", "alice", 100)]
+        let seen = ByPersonFeed.markedSeen("alice", notes: notes, lastSeen: [:])
+        // Clamped to the sane ceiling, not trapped or stored as Int64.max.
+        let ceiling = FeedEventTime.nowSeconds() + FeedEventTime.futureSlack
+        XCTAssertLessThanOrEqual(abs((seen["alice"] ?? 0) - ceiling), 5)
+        let past = ByPersonFeed.markedSeen("alice", notes: [note("3", "alice", -1e300)], lastSeen: [:])
+        XCTAssertEqual(past["alice"], 0)
+    }
 }
