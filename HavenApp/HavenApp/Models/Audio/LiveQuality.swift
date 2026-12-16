@@ -27,6 +27,10 @@ enum LiveQuality: Equatable {
 
     /// Sound only: under every video variant, over a 64 kbps audio one.
     static let soundOnlyPeakBitRate: Double = 64_000
+    /// Minimized with a ladder that can't be read or has no video: a 1x1
+    /// size cap alone would let AVPlayer climb to the top variant, so the
+    /// sound alone (Tron #3826).
+    static let unreadableLadder = LiveQuality.soundOnly
     /// The Low data ceiling on a shown stream.
     static let lowDataSize = CGSize(width: 640, height: 360)
 
@@ -41,6 +45,9 @@ enum LiveQuality: Equatable {
         case .full: return (0, .zero)
         case .lowData: return (0, Self.lowDataSize)
         case .lowestVideo:
+            // Ladder not read yet: hold the variant playing now. Capping to
+            // sound only first and then back up to video made two switches,
+            // and one stalled 600 ms in the sim (Tron #3826 follow-up).
             guard let lowestVideoPeak, lowestVideoPeak > 0 else { return (0, CGSize(width: 1, height: 1)) }
             return (lowestVideoPeak, .zero)
         case .soundOnly: return (Self.soundOnlyPeakBitRate, CGSize(width: 1, height: 1))
