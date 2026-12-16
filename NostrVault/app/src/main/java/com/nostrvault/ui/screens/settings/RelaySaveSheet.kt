@@ -26,10 +26,10 @@ internal fun Int.changesLabel(): String = "$this change${if (this == 1) "" else 
 internal fun RelaySaveSheet(
     plan: RelayDraft.Plan, accent: Color, onSave: () -> Unit, onDismiss: () -> Unit, onPublishFirstList: () -> Unit = onSave,
 ) {
-    val confirmFirst = plan.relayListConfirmable
+    val confirmFirst = plan.confirmable
     val publishes = plan.relayListTags != null || plan.dmRelays != null || confirmFirst
-    // The relay list's line is the confirm's question when it is the first list; a held DM inbox still says HELD.
-    val held = (plan.relayListHeld && !confirmFirst) || plan.dmListHeld
+    // A first list's line is the confirm's question; a list held for another reason still says HELD.
+    val held = (plan.relayListHeld && !plan.relayListConfirmable) || (plan.dmListHeld && !plan.dmListConfirmable)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -41,7 +41,7 @@ internal fun RelaySaveSheet(
                 if (publishes) Words.PUBLISH_BODY else Words.DEVICE_BODY,
                 color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp),
             )
-            if (confirmFirst) Text(Words.NO_LIST_CONFIRM, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+            if (confirmFirst) Text(Words.noListConfirm(plan), color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             if (held) Text(Words.HELD, color = SlowAmber, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             Button(
                 onClick = if (confirmFirst) onPublishFirstList else onSave,

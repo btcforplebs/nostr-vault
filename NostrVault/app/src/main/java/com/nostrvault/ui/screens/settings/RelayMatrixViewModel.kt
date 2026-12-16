@@ -7,6 +7,7 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.relay.PublicRelayList
 import com.nostrvault.relay.RelayDraft
+import com.nostrvault.service.publishFirstDMRelayList
 import com.nostrvault.service.publishFirstRelayList
 import com.nostrvault.relay.RelayListsUnknownNote
 import com.nostrvault.relay.RelayMatrix
@@ -215,10 +216,10 @@ class RelayMatrixViewModel @Inject constructor(
     /** Simple screen: one relay's My posts + Mentions switch ([com.nostrvault.relay.RelaysSimple]). */
     fun setPublic(key: String, on: Boolean) = edit { com.nostrvault.relay.RelaysSimple.settingPublic(it, key, on) }
     /** The health fix, after its confirm: the recommended relays added, then Save publishes (Logen Q1). */
-    fun fixAndPublish(next: RelayDraft.State) {
+    fun fixAndPublish(next: RelayDraft.State, confirmedNoList: Boolean = false) {
         if (_draft.value == null) return
         _draft.value = next // save() clears the edit log, so nothing replays this
-        save()
+        save(confirmedNoList)
     }
 
     /** The relay page's Remove from all lists. */
@@ -289,7 +290,12 @@ class RelayMatrixViewModel @Inject constructor(
             if (!p.relayListKnown) nostrService.publishFirstRelayList(it, onDone)
             else nostrService.publishOwnerRelayListTags(it, before = p.relayListBefore, openedAt = p.relayListAt, onDone = onDone)
         }
-        plan.dmRelays?.let { nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }) }
+        plan.dmRelays?.let {
+            val onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }
+            // A first DM inbox list after the confirm: published only while Save's own lookup still finds none.
+            if (!p.dmListKnown) nostrService.publishFirstDMRelayList(it, onDone)
+            else nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = onDone)
+        }
         _draft.value = RelayDraft.saved(state, plan)
     }
 
