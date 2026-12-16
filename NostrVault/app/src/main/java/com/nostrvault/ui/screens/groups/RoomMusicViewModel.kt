@@ -100,8 +100,9 @@ class RoomMusicViewModel @Inject constructor(
         nostrService.fetchMissingProfiles(listOf(c.pubkey))
         viewModelScope.launch {
             val filter = """{"kinds":[${c.kind}],"authors":["${c.pubkey}"],"#d":[${kotlinx.serialization.json.JsonPrimitive(c.dTag)}],"limit":5}"""
-            val relays = ((nostrService.relayLists.value[c.pubkey].orEmpty()) + configStore.config.value.readRelays +
-                NostrService.PROFILE_RELAYS + NostrMusicFetch.FALLBACK_RELAY)
+            // The naddr carries no relay hints: the author's lists, ours, and the music relays songs live on.
+            val relays = (nostrService.relayLists.value[c.pubkey].orEmpty() + nostrService.outboxRelays.value[c.pubkey].orEmpty() +
+                MUSIC_RELAYS + configStore.config.value.readRelays + NostrService.PROFILE_RELAYS)
                 .map { it.trim() }.filter { it.startsWith("wss://") }.distinct().take(MAX_RELAYS)
             val events = withContext(Dispatchers.IO) { runCatching { nostrService.queryRawEvents(listOf(filter), relays, 8_000L) }.getOrDefault(emptyList()) }
             val track = withContext(Dispatchers.Default) {
@@ -119,6 +120,8 @@ class RoomMusicViewModel @Inject constructor(
     }
 
     private companion object {
-        const val MAX_RELAYS = 8
+        const val MAX_RELAYS = 10
+        /** Where most Nostr songs are: Wavlake's own relay, and the music fallback the Music tab uses. */
+        val MUSIC_RELAYS = listOf("wss://relay.wavlake.com", NostrMusicFetch.FALLBACK_RELAY)
     }
 }
