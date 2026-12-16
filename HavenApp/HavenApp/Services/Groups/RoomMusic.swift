@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import LiveKit
 
@@ -63,6 +64,7 @@ final class RoomMusic: ObservableObject {
         guard let local = await Self.fetch(track) else { return fail(thisRun, "Couldn't get that song.") }
         guard thisRun == run else { try? FileManager.default.removeItem(at: local); return }
         file = local
+        let length = Self.seconds(of: local)
         do {
             let sound = try await SoundPlayer.shared.prepare(fileURL: local, named: Self.soundName)
             guard thisRun == run else { await sound.release(); return }
@@ -76,7 +78,7 @@ final class RoomMusic: ObservableObject {
         mine = .playing(track, link: link)
         room.apply(.playing(link), from: me)
         if let data = RoomNowPlaying.encode(link) { _ = await publish(data, nil) }
-        watchForEnd(thisRun)
+        watchForEnd(thisRun, after: length)
     }
 
     /// Stops your music and tells the room. Safe when nothing plays.
@@ -138,13 +140,20 @@ final class RoomMusic: ObservableObject {
         mine = .idle
     }
 
-    /// SoundPlayer says nothing when a song ends: look once a second.
-    private func watchForEnd(_ thisRun: Int) {
+    /// SoundPlayer says nothing when a song ends, and its room side keeps
+    /// reading "playing" after the last sample (seen on a local LiveKit): stop
+    /// at the file's own length, or sooner when it reports it stopped.
+    private func watchForEnd(_ thisRun: Int, after length: TimeInterval?) {
         watch?.cancel()
+        let end = Date().addingTimeInterval((length ?? 3600) + 0.5)
         watch = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled, let self, thisRun == self.run, let sound = self.handle else { return }
+                if Date() >= end, thisRun == self.run {
+                    await self.stop()
+                    return
+                }
                 if await !sound.isPlaying() {
                     guard thisRun == self.run else { return }
                     await self.stop()
@@ -152,6 +161,12 @@ final class RoomMusic: ObservableObject {
                 }
             }
         }
+    }
+
+    /// How long the file plays, from its own frames; nil when unreadable.
+    private static func seconds(of file: URL) -> TimeInterval? {
+        guard let f = try? AVAudioFile(forReading: file), f.fileFormat.sampleRate > 0 else { return nil }
+        return Double(f.length) / f.fileFormat.sampleRate
     }
 
     /// `nostr:naddr1…` with up to 3 of your write relays as hints.
