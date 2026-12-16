@@ -22,6 +22,8 @@ struct GroupVoiceRoomView: View {
     @State private var showingProfile: IdentifiableString?
     /// Emoji reactions on faces (Logen e11876a8); nothing is kept.
     @ObservedObject private var reactions = GroupVoiceService.shared.faceReactions
+    /// Music played into the room (RoomMusic): who is playing what.
+    @ObservedObject private var music = GroupVoiceService.shared.music
     /// "Alice is talking" under the header (Logen 1ec19747), or nil.
     @State private var talkingLine: String?
 
@@ -131,6 +133,14 @@ struct GroupVoiceRoomView: View {
                     ForEach(people, id: \.self) { person($0) }
                 }
                 .frame(minHeight: 160, alignment: .top)
+                if let playing = music.room.current {
+                    RoomNowPlayingRow(entry: playing, me: groups.account) { dismiss() }
+                } else if case .loading(let title) = music.mine {
+                    Label("Getting \(title)…", systemImage: "music.note").font(.appSystem(size: 13)).foregroundColor(.secondary)
+                }
+                if let why = music.failure {
+                    Text(why).font(.appSystem(size: 13)).foregroundColor(.red).multilineTextAlignment(.center)
+                }
                 // Members only: a listen-only pass can't send data.
                 if session.canToggleMute {
                     VoiceRoomReactionBar { pick in Task { await voice.react(pick) } }
@@ -236,6 +246,7 @@ struct GroupVoiceRoomView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(session.muted ? "Unmute" : "Mute")
                 .keyboardShortcut("m", modifiers: [.command, .shift])
+                RoomMusicButton()
             }
             if inThisRoom && session.isActive {
                 Button {

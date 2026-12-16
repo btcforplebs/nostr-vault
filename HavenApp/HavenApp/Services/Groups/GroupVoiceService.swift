@@ -27,6 +27,8 @@ final class GroupVoiceService: ObservableObject {
     /// Emoji reactions on faces in the room now (Logen e11876a8): each one
     /// someone sends, and your own as you send it. Nothing is kept.
     let faceReactions = VoiceFaceReactions()
+    /// Music played into the room and who is playing what (RoomMusic).
+    let music = RoomMusic()
 
     private var room: Room?
     private var account = ""
@@ -41,6 +43,12 @@ final class GroupVoiceService: ObservableObject {
                 Task { await self.leave() }
             }
             .store(in: &lifecycle)
+        music.publish = { [weak self] data, to in await self?.publishNowPlaying(data, to: to) ?? false }
+        music.micOn = { [weak self] in
+            guard let self else { return false }
+            if self.session.muted { await self.setMuted(false) }
+            return self.session.phase == .live && !self.session.muted
+        }
     }
 
     // MARK: - Join and leave
@@ -112,6 +120,8 @@ final class GroupVoiceService: ObservableObject {
         if !muted {
             guard session.canToggleMute, await Self.microphoneAllowed() else { return }
         }
+        // Music rides the microphone track: muting stops it.
+        if muted { await music.stop() }
         let before = session.muted
         guard session.setMuted(muted) else { return }
         do {
@@ -151,6 +161,20 @@ final class GroupVoiceService: ObservableObject {
         }
     }
 
+    /// Sends `nv.nowplaying` bytes (RoomNowPlaying) to everyone, or only to
+    /// `identities` (a newcomer). A listen-only pass sends nothing.
+    private func publishNowPlaying(_ data: Data, to identities: [String]?) async -> Bool {
+        guard let room, session.canToggleMute else { return false }
+        let options = DataPublishOptions(destinationIdentities: (identities ?? []).map { Participant.Identity(from: $0) },
+                                         topic: RoomNowPlaying.topic, reliable: true)
+        do {
+            try await room.localParticipant.publish(data: data, options: options)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// A reaction packet from someone in the room. The sender is its LiveKit
     /// identity (relay-signed token), its first 64 characters the pubkey, as
     /// the faces are; a packet with no participant identity (not known yet,
@@ -158,11 +182,14 @@ final class GroupVoiceService: ObservableObject {
     fileprivate func received(attempt: Int, identity: String?, data: Data, topic: String) {
         guard attempt == session.attempt, session.phase == .live,
               let identity, !identity.isEmpty,
-              let reaction = ReactionWire.decodeRoom(data, topic: topic),
               let from = GroupVoice.pubkey(fromIdentity: identity),
               from != account.lowercased(),
               !FeedService.shared.feedGate.blocked.contains(from) else { return }
-        faceReactions.add(from: from, reaction, mine: false)
+        if let wire = RoomNowPlaying.decode(data, topic: topic) {
+            music.received(wire, from: from)
+        } else if let reaction = ReactionWire.decodeRoom(data, topic: topic) {
+            faceReactions.add(from: from, reaction, mine: false)
+        }
     }
 
     /// Whether `ref`'s relay hosts voice rooms (for the create/edit switch).
@@ -176,6 +203,12 @@ final class GroupVoiceService: ObservableObject {
         guard attempt == session.attempt, let room else { return }
         Task { await subscribeAudio(in: room) }
         refreshRoster()
+    }
+
+    /// Someone came in: if you are playing music, they are told what.
+    fileprivate func arrived(attempt: Int, identity: String?) {
+        guard attempt == session.attempt, session.phase == .live, let identity, !identity.isEmpty else { return }
+        Task { await music.newcomer(identity) }
     }
 
     fileprivate func roomEnded(attempt: Int, error: LiveKitError?) {
@@ -201,6 +234,7 @@ final class GroupVoiceService: ObservableObject {
         let micOn = room.remoteParticipants.values.filter { $0.isMicrophoneEnabled() }
             .compactMap { $0.identity?.stringValue }
         session.roster(identities: identities, speakingIdentities: talking, micOnIdentities: micOn, me: account)
+        music.roster(Set(session.others), me: account)
     }
 
     /// Subscribes every audio track not yet subscribed; video stays off.
@@ -218,6 +252,7 @@ final class GroupVoiceService: ObservableObject {
             self.room = nil
             adapter = nil
             faceReactions.clear()
+            Task { await music.roomGone() }
             AudioSessionManager.shared.callIsActive = false
         }
         await room.disconnect()
@@ -261,7 +296,11 @@ final class GroupVoiceService: ObservableObject {
             Task { @MainActor [weak service, attempt] in service?.roomChanged(attempt: attempt) }
         }
 
-        func room(_ room: Room, participantDidConnect participant: RemoteParticipant) { changed() }
+        func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
+            changed()
+            let identity = participant.identity?.stringValue
+            Task { @MainActor [weak service, attempt] in service?.arrived(attempt: attempt, identity: identity) }
+        }
         func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { changed() }
         func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) { changed() }
         func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) { changed() }
