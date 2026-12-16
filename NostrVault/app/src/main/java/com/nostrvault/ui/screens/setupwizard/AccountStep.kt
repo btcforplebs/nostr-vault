@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -263,6 +264,7 @@ internal fun AccountStep(viewModel: SetupWizardViewModel) {
                 isLoading = isLoading,
                 onClick = viewModel::advanceFromAccount,
             )
+            if (mode == AccountMode.REMOTE_SIGNER) SignerWakingNote(color = SecondaryText)
         }
     }
 }

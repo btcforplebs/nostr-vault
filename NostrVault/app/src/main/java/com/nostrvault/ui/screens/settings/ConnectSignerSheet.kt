@@ -17,6 +17,7 @@ import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -89,6 +90,7 @@ internal fun ConnectSignerSheet(
                     Spacer(Modifier.width(8.dp))
                     Text("Approve the connection in your signer app", color = SecondaryText, fontSize = 12.sp)
                 }
+                SignerWakingNote(color = SecondaryText)
             }
             error?.let {
                 Spacer(Modifier.height(8.dp))

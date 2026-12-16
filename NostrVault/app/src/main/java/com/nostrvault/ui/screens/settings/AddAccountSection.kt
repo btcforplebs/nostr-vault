@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -125,6 +126,7 @@ internal fun AddAccountSection(viewModel: AccountSettingsViewModel) {
         colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
         modifier = Modifier.padding(top = 8.dp),
     ) { Text("Connect") }
+    SignerWakingNote(color = SecondaryText)
 
     error?.let {
         Spacer(Modifier.height(8.dp))

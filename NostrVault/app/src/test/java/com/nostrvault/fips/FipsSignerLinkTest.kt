@@ -44,8 +44,16 @@ class FipsSignerLinkTest {
     fun meshRelayReplacesTheFipsPartsOnly() {
         val out = FipsSignerLink.withMeshRelay("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&secret=s1", "ws://127.0.0.1:5555/tok")
         assertTrue(out.startsWith("bunker://$signer?relay=ws%3A%2F%2F127.0.0.1%3A5555%2Ftok"))
-        assertTrue(out.endsWith("&secret=s1"))
+        assertTrue(out, out.endsWith("&secret=s1&mesh=1"))
         assertFalse(out.contains("fips"))
+    }
+
+    /** mesh=1 buys the 120 s first connect in Go; a pasted mesh= is not kept. */
+    @Test
+    fun theMeshMarkIsOursAndOnlyOnce() {
+        val out = FipsSignerLink.withMeshRelay("bunker://$signer?fips=$node&fips_port=4846&mesh=0&secret=s1", "ws://127.0.0.1:5555/tok")
+        assertEquals(out, 1, Regex("mesh=").findAll(out).count())
+        assertTrue(out, out.endsWith("&mesh=1"))
     }
 
     @Test
@@ -102,7 +110,7 @@ class FipsSignerLinkTest {
     fun meshRelayDropsThePortToo() {
         val out = FipsSignerLink.withMeshRelay("bunker://$signer?fips=$node&fips_port=4846&secret=s1", "ws://127.0.0.1:5555/tok")
         assertFalse(out, out.contains("fips"))
-        assertTrue(out.endsWith("&secret=s1"))
+        assertTrue(out, out.endsWith("&secret=s1&mesh=1"))
     }
 
     @Test

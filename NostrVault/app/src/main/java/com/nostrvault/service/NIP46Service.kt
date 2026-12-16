@@ -41,10 +41,11 @@ object NIP46Service {
 
     private object NativeBridge : Bridge {
         // A FIPS signer link logs in over the mesh path, never a relay (FipsSignerLink).
-        override fun connect(clientSecretKey: String, bunkerUrl: String): String? {
-            val link = goLink(bunkerUrl) ?: return null
-            return HavenBridge.nip46Connect(clientSecretKey, link)
-        }
+        override fun connect(clientSecretKey: String, bunkerUrl: String): String? =
+            SignerWaking.around(bunkerUrl) {
+                val link = goLink(bunkerUrl) ?: return@around null
+                HavenBridge.nip46Connect(clientSecretKey, link)
+            }
         override fun connectBackground(clientSecretKey: String, bunkerUrl: String): String? {
             val link = goLink(bunkerUrl) ?: return null
             return HavenBridge.nip46ConnectBackground(clientSecretKey, link)
@@ -107,8 +108,9 @@ object NIP46Service {
     suspend fun connect(clientSecretKey: String, bunkerUrl: String): String? =
         withContext(Dispatchers.IO) {
             try {
-                val link = goLink(bunkerUrl) ?: return@withContext null
-                val pubkey = HavenBridge.nip46Connect(clientSecretKey, link)
+                val pubkey = SignerWaking.around(bunkerUrl) {
+                    goLink(bunkerUrl)?.let { HavenBridge.nip46Connect(clientSecretKey, it) }
+                } ?: return@withContext null
                 connectedPubkey = pubkey
                 activeSignerKey = if (pubkey != null) bunkerHost(bunkerUrl) else null
                 _isConnected.value = pubkey != null
@@ -154,7 +156,8 @@ object NIP46Service {
                 }
 
                 val pubkey = try {
-                    bridge.connect(cfg.clientSecretKey, cfg.bunkerURI)
+                    // The stored link's secret was spent by the pairing that stored it.
+                    bridge.connect(cfg.clientSecretKey, BunkerSecret.withoutSecret(cfg.bunkerURI))
                 } catch (e: Exception) {
                     Log.e(TAG, "NIP-46 connect failed: ${e.message}")
                     null
@@ -191,7 +194,7 @@ object NIP46Service {
             withContext(Dispatchers.IO) {
                 val signer = signerKey(cfg)
                 val pubkey = try {
-                    bridge.connectBackground(cfg.clientSecretKey, cfg.bunkerURI)
+                    bridge.connectBackground(cfg.clientSecretKey, BunkerSecret.withoutSecret(cfg.bunkerURI))
                 } catch (e: Exception) {
                     Log.e(TAG, "NIP-46 background connect failed: ${e.message}")
                     null

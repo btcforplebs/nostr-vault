@@ -55,6 +55,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
@@ -253,6 +254,7 @@ internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
             isLoading = isWorking,
             onClick = submit,
         )
+        if (isWorking) SignerWakingNote(color = Muted)
         Spacer(Modifier.height(12.dp))
         Text(
             "Your private key stays on this device. It's never sent anywhere.",
