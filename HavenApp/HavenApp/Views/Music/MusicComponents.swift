@@ -328,32 +328,34 @@ struct MusicTrackRow: View {
 struct MusicArtwork: View {
     let url: URL?
     let size: CGFloat
-    /// A load cut off by the page swapping in (opening an artist from the
-    /// player switches tab and feed at once) fails for good; try again.
-    @State private var retries = 0
+    @State private var image: PlatformImage?
 
     var body: some View {
         Group {
-            if let url = MediaCacheService.offMeshURL(url) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: .fill)
-                    } else if phase.error != nil, retries < 2 {
-                        placeholder.task {
-                            try? await Task.sleep(nanoseconds: 400_000_000)
-                            retries += 1
-                        }
-                    } else {
-                        placeholder
-                    }
-                }
-                .id(retries)
+            if let image {
+                Image(platformImage: image).resizable().aspectRatio(contentMode: .fill)
             } else {
                 placeholder
             }
         }
         .frame(width: size, height: size)
         .clipped()
+        // Through the media engine (E3): its store, one transfer per link,
+        // cancelled when the artwork goes away, retries 2 s / 8 s / 30 s.
+        // A load cut off by the page swapping in (opening an artist from the
+        // player) is just asked again next time.
+        .task(id: url) {
+            guard let request = request else { image = nil; return }
+            if let cached = MediaEngine.shared.memoryImage(request, lowData: LowDataNow.isOn) {
+                image = cached
+                return
+            }
+            image = try? await MediaEngine.shared.image(request, lowData: LowDataNow.isOn)
+        }
+    }
+
+    private var request: MediaEngine.Request? {
+        MediaCacheService.offMeshURL(url).map { MediaEngine.Request(url: $0, purpose: .grid, points: Double(size)) }
     }
 
     private var placeholder: some View {

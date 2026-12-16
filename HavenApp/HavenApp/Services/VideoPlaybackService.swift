@@ -298,6 +298,10 @@ final class VideoPlaybackService: @unchecked Sendable {
         guard let item = player.currentItem else { return }
 
         let sourceURL = ladder.sourceURL
+        // A stream window's own player, from its first item: Low data keeps
+        // its video at 360p (E1, Tron #3826). The window re-applies it when
+        // Low data flips; the mini player takes over its caps on Minimize.
+        if LivePlaybackRules.isLive(sourceURL), LowDataNow.isOn { LiveQuality.lowData.set(on: item) }
         ladder.statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak player] item, _ in
             guard item.status == .failed else { return }
             DispatchQueue.main.async {
@@ -469,9 +473,6 @@ final class VideoPlaybackService: @unchecked Sendable {
 final class HLSLowLatencyStripper: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let shared = HLSLowLatencyStripper()
     static let schemePrefix = "nvhls-"
-    /// The same, listened to only: the master is cut down to its sound
-    /// (`HLSSoundOnlyMaster`). Its playlists below load as plain `nvhls-`.
-    static let soundOnlyPrefix = "nvhlsaudio-"
     let queue = DispatchQueue(label: "com.haven.hls-ll-stripper")
 
     private let session: URLSession = {
@@ -484,10 +485,9 @@ final class HLSLowLatencyStripper: NSObject, AVAssetResourceLoaderDelegate, @unc
     }()
 
     /// `https://host/x.m3u8` → `nvhls-https://host/x.m3u8`
-    /// (`nvhlsaudio-https://…` sound only).
-    static func wrap(_ url: URL, soundOnly: Bool = false) -> URL? {
+    static func wrap(_ url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
-        return URL(string: (soundOnly ? soundOnlyPrefix : schemePrefix) + url.absoluteString)
+        return URL(string: schemePrefix + url.absoluteString)
     }
 
     static func unwrap(_ url: URL) -> URL? {
@@ -532,11 +532,7 @@ final class HLSLowLatencyStripper: NSObject, AVAssetResourceLoaderDelegate, @unc
     func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
                         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
         guard let wrapped = loadingRequest.request.url else { return false }
-        let soundOnly = wrapped.absoluteString.hasPrefix(Self.soundOnlyPrefix)
-        let unwrapped = soundOnly
-            ? URL(string: String(wrapped.absoluteString.dropFirst(Self.soundOnlyPrefix.count)))
-            : Self.unwrap(wrapped)
-        guard var url = unwrapped else { return false }
+        guard var url = Self.unwrap(wrapped) else { return false }
         // Delivery directives (_HLS_msn/_HLS_part/_HLS_skip) belong to the
         // low-latency mode this is turning off.
         if var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
@@ -550,8 +546,7 @@ final class HLSLowLatencyStripper: NSObject, AVAssetResourceLoaderDelegate, @unc
                 loadingRequest.finishLoading(with: error ?? URLError(.badServerResponse))
                 return
             }
-            let playlist = soundOnly ? HLSSoundOnlyMaster.rewrite(text) ?? text : text
-            let body = Data(Self.rewrite(playlist, base: http.url ?? url).utf8)
+            let body = Data(Self.rewrite(text, base: http.url ?? url).utf8)
             loadingRequest.contentInformationRequest?.contentType = "public.m3u-playlist"
             loadingRequest.contentInformationRequest?.contentLength = Int64(body.count)
             loadingRequest.contentInformationRequest?.isByteRangeAccessSupported = false

@@ -106,13 +106,16 @@ final class MusicPlayerService: ObservableObject {
     /// rather than opening the stream a second time, so popping out and
     /// back in never stops the sound.
     var livePlayer: AVPlayer? { current?.isLive == true ? player : nil }
-    /// A minimized clip, or a stream whose video is on: what the mini bar
-    /// draws in its round artwork. A stream only listened to has no video.
+    /// A minimized clip, or a stream whose window or PiP shows it: what the
+    /// mini bar draws in its round artwork. A minimized stream keeps its
+    /// picture: a layer there parks in the background and, put back on
+    /// return, stalled the sound 0.6-0.8 s (sim, 2026-12-16).
     var visiblePlayer: AVPlayer? {
         current?.isVideo == true || (current?.isLive == true && liveShowsVideo) ? player : nil
     }
-    /// A live item loads its video only while the stream window or PiP
-    /// shows it; otherwise it loads the sound alone (perf review #1).
+    /// A stream window or PiP shows the live video: full quality. Otherwise
+    /// it is capped to its lowest video, or to its sound in the background
+    /// (`LiveQuality`, perf review #1).
     @Published private(set) var liveShowsVideo = false
     /// Stream windows and PiP windows showing this player's live video.
     private var liveVideoViewers = 0
@@ -122,33 +125,83 @@ final class MusicPlayerService: ObservableObject {
     /// The songs after this one, in play order, as the full player's Up Next lists them.
     var upNext: ArraySlice<PlayerTrack> { queue.indices.contains(index + 1) ? queue[(index + 1)...] : [] }
 
-    private let player = AVPlayer()
+    /// One player for everything; a live stream's window hands over its own
+    /// (`adoptLive`), so minimizing never reloads the stream.
+    private(set) var player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
     private var sceneObservers: [NSObjectProtocol] = []
-    private var inBackground = false
+    private(set) var inBackground = false
     /// The position tick's interval now; nil while there is none.
     private var tickInterval: Double?
     private var statusObservation: NSKeyValueObservation?
-    /// The live item loaded as sound alone (`HLSSoundOnlyMaster`): it has
-    /// no video to uncap, so showing it needs its video copy swapped in.
-    private weak var soundOnlyItem: AVPlayerItem?
-    /// The video copy of a sound-only stream, buffering until it can take
-    /// over without a gap (`liveVideoShown`).
-    private let preparedVideo = LivePreparedVideo()
     private var bufferingObservation: NSKeyValueObservation?
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
+    private var lowDataWatch: AnyCancellable?
 
     private init() {
+        watch(player)
+        configureRemoteCommands()
+        #if os(iOS)
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.resumeAfterReturning() }
+        }
+        let away = [(UIApplication.didEnterBackgroundNotification, true),
+                    (UIApplication.willEnterForegroundNotification, false)]
+        #else
+        // Hidden, minimized to the Dock, closed or on another Space: no window shows.
+        let away = [(NSApplication.didChangeOcclusionStateNotification, true)]
+        #endif
+        for (name, flag) in away {
+            sceneObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    #if os(iOS)
+                    let background = flag
+                    #else
+                    let background = !NSApp.occlusionState.contains(.visible)
+                    guard flag, background != self?.inBackground else { return }
+                    #endif
+                    self?.inBackground = background
+                    self?.refreshTick()
+                    // A minimized stream drops to its sound away, its lowest video back.
+                    if let self, self.current?.isLive == true {
+                        LiveGapLog.shared.watch(self.player, step: background ? "background" : "foreground")
+                    }
+                    self?.applyLiveQuality()
+                    if background { ValueStreamService.shared.leftForeground() }
+                }
+            })
+        }
+        // Low data turned on or off (or the link became constrained) mid-stream.
+        lowDataWatch = LightMediaMode.shared.$lowData.dropFirst().removeDuplicates().sink { [weak self] low in
+            MainActor.assumeIsolated { self?.applyLiveQuality(lowData: low) }
+        }
+        AudioSessionManager.shared.pauseAppAudio = { [weak self] in
+            MainActor.assumeIsolated { self?.pause() }
+        }
+        #if os(iOS)
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated { self?.handleInterruption(note) }
+        }
+        #endif
+    }
+
+    /// Watches `player`'s play state: the one built here, or a stream
+    /// window's taken over by `adoptLive`.
+    private func watch(_ player: AVPlayer) {
         player.automaticallyWaitsToMinimizeStalling = true
         refreshTick()
         bufferingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let status = player.timeControlStatus
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, player === self.player else { return }
                 self.isBuffering = status == .waitingToPlayAtSpecifiedRate
                 // The stream window's own controls play and pause this player
                 // too, and iOS pauses it when headphones are unplugged; keep
@@ -164,34 +217,6 @@ final class MusicPlayerService: ObservableObject {
                 }
             }
         }
-        configureRemoteCommands()
-        #if os(iOS)
-        foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.resumeAfterReturning() }
-        }
-        for (name, background) in [(UIApplication.didEnterBackgroundNotification, true),
-                                   (UIApplication.willEnterForegroundNotification, false)] {
-            sceneObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.inBackground = background
-                    self?.refreshTick()
-                    if background { ValueStreamService.shared.leftForeground() }
-                }
-            })
-        }
-        #endif
-        AudioSessionManager.shared.pauseAppAudio = { [weak self] in
-            MainActor.assumeIsolated { self?.pause() }
-        }
-        #if os(iOS)
-        interruptionObserver = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            MainActor.assumeIsolated { self?.handleInterruption(note) }
-        }
-        #endif
     }
 
     // MARK: - Public controls
@@ -201,11 +226,55 @@ final class MusicPlayerService: ObservableObject {
         play(tracks: tracks.map(PlayerTrack.init), startAt: startIndex)
     }
 
-    /// Listens to a live stream: sound only, in the mini player and on the
-    /// lock screen. Replaces whatever was queued.
+    /// Listens to a live stream in the mini player and on the lock screen,
+    /// on a player of its own. Replaces whatever was queued. Minimize uses
+    /// `adoptLive` instead whenever the window's player can carry on.
     func playLive(stream: LiveStream, item: PlayerTrack) {
         play(tracks: [item], startAt: 0)
         liveStream = stream
+    }
+
+    /// Minimize on a live stream: the window's own player, still playing,
+    /// becomes the mini player's. Nothing reloads, mutes or pauses, so the
+    /// sound runs straight through and the broadcast never jumps (Logen
+    /// 2026-12-16; before, a second player started cold: 1.1-1.8 s of
+    /// silence). Reopening shares this same player again (`livePlayer`).
+    func adoptLive(_ adopted: AVPlayer, stream: LiveStream, track: PlayerTrack) {
+        guard track.isLive, let item = adopted.currentItem, item.status != .failed,
+              let url = MediaCacheService.offMeshURL(track.audioURL) else {
+            return playLive(stream: stream, item: track)
+        }
+        if current?.source == .web { WebAudioSession.shared.close() }
+        noteResumePosition(flush: true)
+        // The old player, idle (the window paused it), goes; its tick with it.
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        tickInterval = nil
+        if player !== adopted {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+        player = adopted
+        LiveGapLog.shared.watch(adopted, step: "minimize")
+        liveStream = stream
+        liveVideoViewers = 0
+        liveShowsVideo = false
+        videoHandOff = nil
+        awaitsHandOffSeek = false
+        pendingResume = nil
+        isShuffled = false
+        unshuffledQueue = []
+        queue = [track]
+        index = 0
+        rate = 1
+        adopted.defaultRate = 1
+        adopted.isMuted = false
+        watch(adopted)
+        observe(item, track: track, url: url, autoplay: false)
+        applyLiveQuality()
+        refreshRemoteCommandStates()
+        loadArtwork(for: track)
+        startPlayback()
     }
 
     func play(tracks: [PlayerTrack], startAt startIndex: Int = 0) {
@@ -377,42 +446,17 @@ final class MusicPlayerService: ObservableObject {
     }
 
     /// A stream window or PiP started (or stopped) showing this player's
-    /// live video. The playing item is kept, so the sound never stops
-    /// (Logen 2026-12-11, "slight audio glitch" on minimize and reopen):
-    /// minimized it drops to its lowest video quality, shown again it goes
-    /// back up. An item loaded as sound alone gets its video copy prepared
-    /// beside it and swapped in only once it can play (`LiveVideoSwitch`).
+    /// live video. The playing item is always kept, so the sound never stops
+    /// (Logen 2026-12-11 and 12-16): only its caps change (`LiveQuality`).
+    /// Every live item keeps its video variants, so there is never a second
+    /// copy to download or swap in.
     func liveVideoShown(_ shown: Bool) {
         liveVideoViewers = max(0, liveVideoViewers + (shown ? 1 : -1))
         let on = liveVideoViewers > 0
         guard on != liveShowsVideo else { return }
+        if current?.isLive == true { LiveGapLog.shared.watch(player, step: on ? "reopen" : "minimize") }
         liveShowsVideo = on
-        let item = player.currentItem
-        switch LiveVideoSwitch.plan(shown: on, isLive: current?.isLive == true, hasItem: item != nil,
-                                    itemIsSoundOnly: item != nil && item === soundOnlyItem,
-                                    isPlaying: isPlaying) {
-        case .none:
-            preparedVideo.drop()
-        case .cap:
-            preparedVideo.drop()
-            if let item { SoundOnlyStream.limit(item) }
-        case .uncap:
-            item?.preferredPeakBitRate = 0
-            item?.preferredMaximumResolution = .zero
-        case .swapWhenReady:
-            prepareVideoSwap()
-        }
-    }
-
-    /// Buffers the stream's video copy beside the sound-only item, which
-    /// plays on, then hands it to the mini player.
-    private func prepareVideoSwap() {
-        guard !preparedVideo.isPreparing, let track = current, track.isLive,
-              let url = MediaCacheService.offMeshURL(track.audioURL) else { return }
-        preparedVideo.prepare(makeItem(url: url, isLive: true)) { [weak self] item in
-            guard let self, self.current?.isLive == true, self.liveShowsVideo else { return }
-            self.loadCurrent(autoplay: self.isPlaying, prepared: item)
-        }
+        applyLiveQuality()
     }
 
     /// Stops and clears the queue; the mini player goes away.
@@ -421,7 +465,6 @@ final class MusicPlayerService: ObservableObject {
         if current?.source == .web { WebAudioSession.shared.close() }
         noteResumePosition(flush: true)
         pendingResume = nil
-        preparedVideo.drop()
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []
@@ -502,18 +545,43 @@ final class MusicPlayerService: ObservableObject {
 
     // MARK: - Loading
 
-    /// `prepared`: a live item already buffered (`prepareVideoSwap`).
-    private func loadCurrent(autoplay: Bool, prepared: AVPlayerItem? = nil) {
-        // Whatever loads now replaces a video copy still on its way.
-        if prepared == nil { preparedVideo.drop() }
+    private func loadCurrent(autoplay: Bool) {
         guard let track = current, let url = MediaCacheService.offMeshURL(track.audioURL) else { return }
-        let item = prepared ?? handedOverItem(for: track, url: url) ?? makeItem(url: url, isLive: track.isLive)
+        let item = handedOverItem(for: track, url: url) ?? makeItem(url: url, isLive: track.isLive)
         pendingResume = track.isLive || track.isVideo ? nil
             : AudioResumeStore.shared.start(for: track).map { (track.id, $0) }
         // A minimized clip picks up at the viewer's time, then plays; so does
         // an episode at the place it was left.
         let seeksFirst = autoplay && (waitsForHandOffSeek(track) || pendingResume != nil)
         awaitsHandOffSeek = seeksFirst
+        observe(item, track: track, url: url, autoplay: autoplay)
+        elapsed = pendingResume?.seconds ?? 0
+        duration = Double(track.duration ?? 0)
+        // A clip reopened full screen can set its speed on this player;
+        // anything without a speed of its own plays at 1×.
+        rate = track.allowsSpeed ? AudioPlaybackRules.clampedSpeed(track.rate) : 1
+        player.defaultRate = rate
+        refreshRemoteCommandStates()
+        // Whatever played before must not run the clip from 0:00 meanwhile.
+        if seeksFirst { player.pause() }
+        player.replaceCurrentItem(with: item)
+        refreshTick()
+        loadArtwork(for: track)
+        if seeksFirst {
+            // The sound is this clip's from the tap: the viewer letting go of
+            // the session mid-seek must not hand it back to other apps.
+            activateSession()
+            isPlaying = true
+            updateNowPlaying()
+        } else if autoplay {
+            startPlayback()
+        } else {
+            updateNowPlaying()
+        }
+    }
+
+    /// The item's status (its start seek, a failure) and its end.
+    private func observe(_ item: AVPlayerItem, track: PlayerTrack, url: URL, autoplay: Bool) {
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let seconds = item.duration.seconds
             Task { @MainActor in
@@ -562,55 +630,6 @@ final class MusicPlayerService: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.trackEnded() }
         }
-        elapsed = pendingResume?.seconds ?? 0
-        duration = Double(track.duration ?? 0)
-        // A clip reopened full screen can set its speed on this player;
-        // anything without a speed of its own plays at 1×.
-        rate = track.allowsSpeed ? AudioPlaybackRules.clampedSpeed(track.rate) : 1
-        player.defaultRate = rate
-        refreshRemoteCommandStates()
-        // Whatever played before must not run the clip from 0:00 meanwhile.
-        if seeksFirst { player.pause() }
-        player.replaceCurrentItem(with: item)
-        refreshTick()
-        loadArtwork(for: track)
-        if seeksFirst {
-            // The sound is this clip's from the tap: the viewer letting go of
-            // the session mid-seek must not hand it back to other apps.
-            activateSession()
-            isPlaying = true
-            updateNowPlaying()
-        } else if autoplay {
-            startPlayback()
-        } else {
-            updateNowPlaying()
-        }
-    }
-
-    /// A live HLS stream plays through `HLSLowLatencyStripper`: zap.stream's
-    /// low-latency playlists fail outright in AVPlayer, and plain live HLS
-    /// plays everywhere, a couple of seconds further behind.
-    ///
-    /// Live here is sound only unless a window shows it, but a stream's HLS
-    /// variants carry its video, and AVPlayer picks the best one the network
-    /// allows, kept running by the audio background mode. Sound only, the
-    /// master is cut down to its audio (`HLSSoundOnlyMaster`), and
-    /// `SoundOnlyStream` caps whatever variant is left.
-    private func makeItem(url: URL, isLive: Bool) -> AVPlayerItem {
-        let item: AVPlayerItem
-        let soundOnly = isLive && !liveShowsVideo
-        if isLive, url.pathExtension.lowercased() == "m3u8",
-           let wrapped = HLSLowLatencyStripper.wrap(url, soundOnly: soundOnly) {
-            let asset = AVURLAsset(url: wrapped)
-            asset.resourceLoader.setDelegate(HLSLowLatencyStripper.shared, queue: HLSLowLatencyStripper.shared.queue)
-            item = AVPlayerItem(asset: asset)
-            // Cut down to its audio: nothing to uncap when a window shows it.
-            if soundOnly { soundOnlyItem = item }
-        } else {
-            item = AVPlayerItem(url: url)
-        }
-        if soundOnly { SoundOnlyStream.limit(item) }
-        return item
     }
 
     /// The position tick: twice a second for the bar's clock, every ten in
@@ -742,14 +761,12 @@ final class MusicPlayerService: ObservableObject {
     private func loadArtwork(for track: PlayerTrack) {
         artworkTask?.cancel()
         artwork = nil
-        guard let url = track.artworkURL else { return }
+        guard let url = MediaCacheService.offMeshURL(track.artworkURL) else { return }
+        // Through the media engine (E3): one fetcher, its retries, its store.
+        let request = MediaEngine.Request(url: url, purpose: .grid, points: 600)
         artworkTask = Task { [weak self] in
-            guard let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled else { return }
-            #if os(iOS)
-            guard let image = UIImage(data: data) else { return }
-            #else
-            guard let image = NSImage(data: data) else { return }
-            #endif
+            guard let image = try? await MediaEngine.shared.image(request, lowData: LowDataNow.isOn),
+                  !Task.isCancelled else { return }
             let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             await MainActor.run {
                 guard let self, self.current?.id == track.id else { return }

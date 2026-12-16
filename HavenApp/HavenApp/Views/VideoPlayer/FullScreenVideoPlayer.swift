@@ -25,6 +25,9 @@ struct FullScreenVideoPlayer: View {
     var sharedIsClip = false
     /// A live stream's own title, for the lock screen (L8).
     var liveTitle: String? = nil
+    /// A live stream's picture, over the video until its first frame, then
+    /// faded out (media engine E2: a still first, never a black box).
+    var posterURL: URL? = nil
 
     @State private var player: AVPlayer?
     @ObservedObject private var failures = VideoPlaybackFailures.shared
@@ -43,6 +46,8 @@ struct FullScreenVideoPlayer: View {
     /// a sideways swipe pages, and none while zoomed in.
     @Environment(\.videoCanPage) private var canPage
     @Environment(\.videoZoomed) private var zoomed
+    /// A frame is on the layer: the poster fades.
+    @State private var frameReady = false
 
     var body: some View {
         ZStack {
@@ -62,9 +67,14 @@ struct FullScreenVideoPlayer: View {
             } else if let player = player {
                 InlinePlayerLayer(player: player, videoGravity: .resizeAspect, onLayerReady: { layer in
                     PiPManager.shared.attach(layer: layer, url: url, shared: sharedPlayer != nil)
-                }, keepsPlayingInBackground: sharedPlayer != nil)
+                }, keepsPlayingInBackground: sharedPlayer != nil,
+                   onReadyForDisplay: showsLive ? { ready in if ready { frameReady = true } } : nil)
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if showsLive && !frameReady {
+                    LivePosterView(url: posterURL)
+                        .transition(.opacity.animation(.easeOut(duration: 0.15)))
+                }
                 if streamEnded {
                     Text("Stream ended")
                         .font(.appHeadline)
@@ -74,6 +84,8 @@ struct FullScreenVideoPlayer: View {
                         .background(.black.opacity(0.6), in: Capsule())
                         .allowsHitTesting(false)
                 }
+            } else if showsLive {
+                LivePosterView(url: posterURL)
             } else {
                 ProgressView().tint(.white)
             }
@@ -135,6 +147,12 @@ struct FullScreenVideoPlayer: View {
             rejoinLive()
         }
         #endif
+        // Low data flipped while this window plays its own stream (E1, Tron
+        // #3826). A shared player is the mini player's, which follows it itself.
+        .onReceive(LightMediaMode.shared.$lowData.dropFirst().removeDuplicates()) { low in
+            guard isLive, sharedPlayer == nil, let item = player?.currentItem else { return }
+            LiveQuality.plan(shown: true, background: false, lowData: low).set(on: item)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
             guard showsLive, let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
             streamEnded = true
@@ -150,6 +168,15 @@ struct FullScreenVideoPlayer: View {
                     PiPManager.shared.detach(url: url)
                     PiPManager.shared.onPiPWillStart = nil
                 }
+                return
+            }
+            if let player, MusicPlayerService.shared.livePlayer === player {
+                // Minimized: the mini player adopted this player and plays
+                // on with it. Muting it here would silence the bar.
+                self.player = nil
+                PiPManager.shared.detach(url: url)
+                PiPManager.shared.onPiPWillStart = nil
+                VideoPlayerCache.shared.activeFullScreenURL = nil
                 return
             }
             if PiPManager.shared.isPiPActive && PiPManager.shared.activeURL == url {
