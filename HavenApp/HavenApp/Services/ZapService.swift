@@ -66,6 +66,24 @@ class ZapService: ObservableObject {
             .prefix(10))
     }
 
+    /// `passed`, or the address in `recipient`'s newest profile when
+    /// `passed` came from the cached one and the newest names another.
+    /// Waits at most ~3 s per step (ProfileRefresh: relay list, then kind 0).
+    static func freshAddress(passed: String, recipient: String) async -> String {
+        let cachedBefore = await MainActor.run { () -> String? in
+            let p = NostrService.shared.profiles[recipient]
+            return ZapAddress.of(lud16: p?.lud16, lud06: p?.lud06)
+        }
+        guard passed == cachedBefore else { return passed }
+        let fresh = await NostrService.shared.refreshTargetProfile(recipient, timeout: 3)
+        let picked = ZapAddress.pick(passed: passed, cachedBefore: cachedBefore,
+                                     fresh: ZapAddress.of(lud16: fresh?.lud16, lud06: fresh?.lud06))
+        if picked != passed {
+            RelayProcessManager.shared.addLog("Zap: recipient's newest profile names \(picked), not \(passed); paying the newest", level: "INFO")
+        }
+        return picked
+    }
+
     static func isPublicRelay(_ url: String) -> Bool {
         guard let host = URL(string: url)?.host?.lowercased(), !host.isEmpty else { return false }
         if host == "localhost" || host.hasSuffix(".local") || host == "::1" { return false }
@@ -107,6 +125,11 @@ class ZapService: ObservableObject {
         
         RelayProcessManager.shared.addLog("Zap: Starting zap for \(lud16) (\(amountSats) sats)", level: "INFO")
         
+        // 0. The recipient's newest profile, from their own write relays and
+        //    the indexers: the address handed in is the cached one, which
+        //    can be one they replaced (ZapAddress.pick).
+        let lud16 = await Self.freshAddress(passed: lud16, recipient: notePubkey)
+
         do {
             // 1. Resolve LNURL — supports both LUD-16 (user@domain.com) and LUD-06 (bech32 lnurl1...)
             let lnurlResponse: LNURLService.LNURLPayResponse
