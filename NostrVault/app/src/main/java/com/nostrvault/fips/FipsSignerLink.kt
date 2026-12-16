@@ -42,7 +42,8 @@ object FipsSignerLink {
         val body = text.removePrefix("bunker://")
         val pubkey = body.substringBefore("?").trimEnd('/').lowercase()
         if (pubkey.length != 64 || !pubkey.all { it in '0'..'9' || it in 'a'..'f' }) return null
-        val params = query(body.substringAfter("?", ""))
+        // A bad escape (`%zz`) in pasted text is "not a FIPS link", not a crash.
+        val params = try { query(body.substringAfter("?", "")) } catch (_: IllegalArgumentException) { return null }
         val node = params.firstOrNull { it.first == "fips" }?.second?.trim().orEmpty()
         if (node.isEmpty() || !isNpub(node)) return null
         val addrs = params.filter { it.first == "fips_addr" }.map { it.second.trim() }.filter(::isHostPort)

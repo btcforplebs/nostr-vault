@@ -53,6 +53,12 @@ class FipsSignerLinkTest {
     }
 
     @Test
+    fun aBadEscapeIsNotALinkNotACrash() {
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&secret=%zz"))
+        IdentityInput.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&secret=%zz")
+    }
+
+    @Test
     fun identityInputTakesAFipsLink() {
         assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&secret=x") is IdentityInput.RemoteSigner)
         assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&secret=x") is IdentityInput.Unrecognised)
