@@ -77,7 +77,9 @@ test("Tron #3508 2: a list that couldn't be checked asks to check again, never c
   assert.equal(relaysHealth({ unchecked: true, saved: [] }).fix, undefined, "no fix button on an unknown list")
   const page = src("screens/RelaysPage.jsx")
   assert.match(page, /savedUrls: inboxKnown && inbox\.loaded\.checked \? inbox\.saved : null/, "an unchecked DM inbox says nothing about messages")
-  assert.match(page, /fixLocked=\{locked \|\| !checked\}/, "the empty list's fix waits for a checked list too")
+  // The empty list's fix waits for a checked list, or one found nowhere, which leads to that confirm (12-16).
+  assert.match(page, /fixLocked=\{locked \|\| !canSave\}/, "the empty list's fix waits for a known list too")
+  assert.match(page, /const canSave = checked \|\| firstList/)
 })
 
 test("Tron #3508 3: the fix keeps the Save bar's rules for the whole draft", () => {

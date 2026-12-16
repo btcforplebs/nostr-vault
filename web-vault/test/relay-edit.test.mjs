@@ -150,8 +150,8 @@ test("only the account's own relays count, and every one of them must answer, a 
   const ctx = fakeCtx() // own relays: r.example and w.example
   const by = map => async relay => (map[relay] ?? down)()
   const none = async () => says([])
-  // Every relay failed and there's no copy: unknown, not "you have none".
-  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false, everyAnswered: false, noneFound: true })
+  // Every relay failed and there's no copy: unknown, not "you have none", and never "found nowhere" (nobody answered).
+  assert.deepEqual(await latestList(ctx, 10002, { online: true, ask: down }), { event: undefined, checked: false, asked: 2, reached: 2, answered: 0, noRelayList: false, everyAnswered: false, noneFound: false })
   // The defaults and purplepag.es all say "none" but the user's relays are down: unknown (Tron #1456 2).
   const publicOnly = await latestList(ctx, 10002, { online: true, ask: async relay => relay.endsWith(".example") ? down() : none() })
   assert.deepEqual([publicOnly.event, publicOnly.checked, publicOnly.answered], [undefined, false, 0])
@@ -160,15 +160,18 @@ test("only the account's own relays count, and every one of them must answer, a 
   assert.deepEqual([one.event, one.checked, one.answered], [undefined, false, 1])
   const both = await latestList(ctx, 10002, { online: true, ask: by({ "wss://r.example": none, "wss://w.example": none }) })
   assert.deepEqual([both.event, both.checked, both.answered], [undefined, true, 2])
-  // One own relay sent a copy, the other is down: shown, not known (the one that's down may hold a newer copy).
+  // A relay list found on any relay is known (Logen 2026-12-16, 98fe1822): one own relay sent it, the other is down.
   const found = await latestList(ctx, 10002, { online: true, ask: by({ "wss://w.example": async () => says([mine]) }) })
-  assert.deepEqual([found.event.id, found.checked], [mine.id, false])
-  // A copy from a default relay only, the own relays down: shown, not known.
+  assert.deepEqual([found.event.id, found.checked], [mine.id, true])
+  // A copy from a default relay only, the own relays down: known too.
   const elsewhere = await latestList(ctx, 10002, { online: true, ask: async relay => relay.endsWith(".example") ? down() : says([mine]) })
-  assert.deepEqual([elsewhere.event.id, elsewhere.checked], [mine.id, false])
-  // Haven's copy and one own relay of two answering empty: not every one, so not known (Tron #1456 2).
+  assert.deepEqual([elsewhere.event.id, elsewhere.checked], [mine.id, true])
+  // Haven's copy, and a relay answered: known (the device is online; Save's newer created_at wins).
   const local = await latestList(fakeCtx({ outbox: [mine] }), 10002, { online: true, ask: by({ "wss://r.example": none }) })
-  assert.deepEqual([local.event.id, local.checked], [mine.id, false])
+  assert.deepEqual([local.event.id, local.checked], [mine.id, true])
+  // Haven's copy and no relay answering at all: still held.
+  const cut = await latestList(fakeCtx({ outbox: [mine] }), 10002, { online: true, ask: down })
+  assert.deepEqual([cut.event.id, cut.checked], [mine.id, false])
   assert.deepEqual([listKnown({ asked: 0, answered: 0, found: false }), listKnown({ asked: 3, answered: 2, found: true }), listKnown({ asked: 3, answered: 1, found: true, netFound: true }), listKnown({ asked: 4, answered: 2, found: true }), listKnown({ asked: 3, answered: 2, found: false }), listKnown({ asked: 3, answered: 3, found: false }), listKnown({ asked: 3, answered: 3, found: true })], [false, true, false, false, false, true, true])
   // Logen 2026-11-02 13:21Z: more than half, never a single answer. The follow list's rule (11-27): only purplepag.es
   // may stand in as a single reached relay's second answer, never another relay.
