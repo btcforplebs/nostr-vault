@@ -109,6 +109,13 @@ extension NostrService {
         for url in uniqueRelays {
             sendProfileRequest(pubkeys, to: url)
         }
+
+        // Their own write relays (kind 10002) too, for people whose list is
+        // known: a profile saved only there was never seen (2026-12-16).
+        for extra in ProfileOutboxBatch.plan(pubkeys: pubkeys, outbox: outboxRelays, alreadyAsked: relays) {
+            guard let url = URL(string: extra.relay) else { continue }
+            sendProfileRequest(extra.pubkeys, to: url)
+        }
     }
 
     /// Lookup sockets are shared (`LookupSocketPool`) and close themselves
