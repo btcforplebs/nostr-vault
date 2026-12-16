@@ -52,7 +52,14 @@ struct RoomNowPlayingRow: View {
         .accessibilityHint(mine ? "" : "Opens the song, paused")
         .accessibilityAddTraits(mine ? [] : .isButton)
         .accessibilityIdentifier("roomNowPlaying")
-        .task(id: entry.link) { track = await Self.resolve(entry.link) }
+        .task(id: entry.link) {
+            // Your own song is known already; anyone else's is looked up.
+            if mine, case .playing(let own, _) = GroupVoiceService.shared.music.mine {
+                track = own
+            } else {
+                track = await Self.resolve(entry.link)
+            }
+        }
     }
 
     private func open() {
