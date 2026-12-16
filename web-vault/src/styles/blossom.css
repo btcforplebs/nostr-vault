@@ -5,7 +5,7 @@
   box-shadow: 0 2px 8px rgb(0 0 0 / .3); pointer-events: none; }
 .blossom-play svg { margin-left: 2px; }
 .blossom-view { position: relative; touch-action: pan-y; }
-.blossom-step { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: 40px;
+.blossom-step { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: 40px;
   min-height: 0; padding: 0 0 3px; border: 0; border-radius: 50%; background: rgb(0 0 0 / .55); color: #fff; font: 600 26px/1 var(--font); }
 .blossom-step:active:not(:disabled) { transform: translateY(-50%) scale(.94); }
 .blossom-step.prev { left: 8px; }
@@ -20,3 +20,22 @@
 .blossom-note .avatar { flex: none; }
 .blossom-note-text { display: grid; gap: 1px; min-width: 0; }
 .blossom-note-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Media › List (MediaListRows): rows on the page gutter with a hairline under each, like the phone's MediaListItem.
+   Not the app's button: no pill radius (it curved the bottom line), no 44px pill padding, no press scale. */
+.blossom-list { margin: 0 var(--gutter); }
+.blossom-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 0; padding: 8px 0; border: 0;
+  border-bottom: 1px solid var(--hair); border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.blossom-row:active:not(:disabled) { transform: none; background: rgb(var(--ink) / .05); }
+.blossom-row:focus-visible { outline-offset: -2px; }
+.blossom-row-thumb { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--s1); }
+.blossom-row-thumb > img, .blossom-row-thumb > video { width: 100%; height: 100%; object-fit: cover; }
+.blossom-row-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+/* "Open" beside "Copy link": an a.button.small as tall as button.small. */
+.blossom-viewer a.button.small { min-height: 34px; padding: 0 14px; font: var(--t-foot); font-weight: 600; }
+
+/* Sort and Grid/List (MediaSortBar): the app's menu pill and a two-icon segment, on the page gutter. */
+.blossom-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px var(--gutter) 12px; }
+.blossom-layout { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--s1); border: 1px solid var(--hair); }
+.blossom-layout button { min-height: 34px; width: 40px; padding: 0; border: 0; background: none; color: var(--text-2); display: grid; place-items: center; }
+.blossom-layout button.on { background: var(--accent-pale); color: var(--accent-light); }

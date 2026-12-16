@@ -22,6 +22,7 @@ import { useProfile } from "../components/useProfile.js"
 import { ago } from "../components/time.js"
 import { vaultNotesUsing, notePreview } from "../net/media-notes.js"
 import { MediaListRows } from "./MediaListRows.jsx"
+import { MediaSortBar } from "./MediaSortBar.jsx"
 import { clampAspect, columnsFor, deal, learnShape, shapeOf, shapesNow } from "../net/media-mosaic.js"
 import { MinimizeButton } from "../components/MinimizeVideo.jsx"
 import { VideoExtras } from "../components/VideoExtras.jsx"
@@ -164,17 +165,7 @@ export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
       <BlossomUpload ctx={ctx} servers={servers} onAdded={added => setFound(x => ({ ...x, blobs: [...added, ...x.blobs.filter(b => !added.some(a => a.sha256 === b.sha256))] }))} />
       {note && <div class="status-line">{note}</div>}
       {listed.length > 1 && (
-        <div class="status-line" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <label class="blossom-sort">Sort by{" "}
-            <select value={sort} onChange={e => { setSort(e.currentTarget.value); saveSort(e.currentTarget.value) }}>
-              {SORTS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
-            </select>
-          </label>
-          <span class="blossom-layout" role="group" aria-label="Layout">
-            {LAYOUTS.map(l => <button key={l} type="button" class={`small${layout === l ? " on" : ""}`} aria-pressed={layout === l}
-              onClick={() => { setLayout(l); saveLayout(l) }}>{l === "grid" ? "Grid" : "List"}</button>)}
-          </span>
-        </div>
+        <MediaSortBar sorts={SORTS} sort={sort} onSort={x => { setSort(x); saveSort(x) }} layouts={LAYOUTS} layout={layout} onLayout={l => { setLayout(l); saveLayout(l) }} />
       )}
       {!blobs.length ? <div class="empty"><p><strong>No media found</strong></p>{listed.length > 0 ? <p class="muted small">Try changing your filter settings</p>
         : why && <p class="muted small">{why}</p>}</div>

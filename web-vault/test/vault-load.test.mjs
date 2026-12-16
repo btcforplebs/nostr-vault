@@ -86,10 +86,26 @@ test("follower lists are kept between visits, small, and someone editing their l
   const unfollowed = mergeLists(merged, [ev(3, ALICE, [["p", BOB]], "", 600)], ME)
   assert.deepEqual(followersOf(unfollowed, ME), [])
   const again = mergeLists(unfollowed, [ev(3, ALICE, [["p", ME]], "", 700)], ME)
-  assert.deepEqual(followersOf(again, ME), [{ pubkey: ALICE, at: 700 }], "following again is a new follow")
+  assert.deepEqual(followersOf(again, ME), [{ pubkey: ALICE, at: 700, news: true, back: true }], "following again is a new follow, marked Returning")
   assert.deepEqual(mergeLists(again, [ev(3, ALICE, [], "", 650)], ME), again, "an older list changes nothing")
+  assert.deepEqual(followersOf(mergeLists(again, [ev(3, ALICE, [["p", ME], ["p", BOB]], "", 800)], ME), ME), [{ pubkey: ALICE, at: 700, news: true, back: true }], "an edit keeps Returning")
   storage.setItem(`nv-vault-follower-lists:${ME}`, "{nope")
   assert.deepEqual(readLists(ME, storage), [])
+})
+
+test("New: a follow this browser watched happen; the first lists kept are the baseline", async () => {
+  const base = mergeLists([], [ev(3, ALICE, [["p", ME]], "", 100), ev(3, BOB, [["p", ME]], "", 200)], ME)
+  assert.ok(followersOf(base, ME).every(f => !f.news), "the first lists a browser keeps are not news")
+  const later = mergeLists(base, [ev(3, CAROL, [["p", ME]], "", 300)], ME)
+  assert.deepEqual(followersOf(later, ME)[0], { pubkey: CAROL, at: 300, news: true, back: false })
+  const late = mergeLists(base, [ev(3, CAROL, [["p", ME]], "", 150)], ME)
+  assert.ok(!followersOf(late, ME).find(f => f.pubkey === CAROL).news, "an older list arriving late is not news")
+  const storage = memStorage()
+  keepLists(ME, later, storage)
+  assert.equal(followersOf(readLists(ME, storage), ME)[0].news, true, "kept between visits")
+  const lists = []
+  await fetchFollowerLists(ME, ["wss://r"], { on: l => lists.push(...l), query: async () => [{ ...ev(3, CAROL, [["p", ME]], "", 300), news: true, back: true }] })
+  assert.ok(lists.every(l => !("news" in l) && !("back" in l)), "a relay can't mark a follow New or Returning")
 })
 
 test("a follow time a relay adds to an event is dropped; a kept one must be a whole second no later than its list", async () => {

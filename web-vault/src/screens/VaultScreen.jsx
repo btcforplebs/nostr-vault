@@ -50,6 +50,9 @@ import { nappletsOn } from "../napplet/flag.js"
 // the sheet used to arrive only with NotificationsScreen's chunk, and Vault activity faces stacked one per row.
 import "../styles/notifications.css"
 import { ReactionText } from "../components/CustomEmoji.jsx"
+import { KindBadge } from "../components/KindBadge.jsx"
+import { FollowerRow } from "./FollowerRow.jsx"
+import "../styles/vault-rows.css"
 
 const nowSec = () => Math.floor(Date.now() / 1000)
 const MEDIA_RECHECK_MS = 5 * 60_000 // and Media asks the media servers again this often
@@ -286,6 +289,14 @@ export function useVault(ctx, root) {
   return { me, mode, filter, filters, f, fresh, pick, choose, searching, setSearching, status, loaded, items, followers, notes, trusted, unreadSince: unreadSince.current, refreshes, ready, shown, onMore, paging, older, reveal: n => setShown(s => Math.max(s, n)) }
 }
 
+// A mouse wheel scrolls the desktop mode strip sideways when it is wider than its column (a trackpad already does).
+const sideways = e => {
+  const el = e.currentTarget
+  if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+  el.scrollLeft += e.deltaY
+  e.preventDefault()
+}
+
 /** `desk`: the desktop's list column, where the modes are a segmented header and Messages is a sidebar row. */
 export function VaultScreen({ ctx, desk = false }) {
   const root = useRef()
@@ -299,7 +310,7 @@ export function VaultScreen({ ctx, desk = false }) {
     <main class="screen vault" ref={root}>
       <header class="screen-head vault-head">
         {desk ? (
-          <div class="vault-modes" role="tablist" aria-label="Vault">
+          <div class="vault-modes" role="tablist" aria-label="Vault" onWheel={sideways}>
             {MODES.map(x => <button key={x.id} role="tab" aria-selected={x.id === mode} class={x.id === mode ? "on" : ""} title={fresh.has(x.id) ? `${x.title}: new` : x.title} onClick={() => (nappletsOn() ? (location.hash = `#/vault/${x.id}`) : pick(x.id))}><Icon d={ICONS[x.id]} /><span>{x.title}</span>{fresh.has(x.id) && <span class="vault-new-dot" aria-label="new" />}</button>)}
             {/* Bookmarks (kind 10003, BookmarksScreen.jsx): a page of its own, as in the phone's Vault menu. */}
             <button role="tab" aria-selected={false} title={BOOKMARKS_PAGE.title} onClick={() => (location.hash = BOOKMARKS_PAGE.href)}><Icon d={ICONS.bookmarks} /><span>{BOOKMARKS_PAGE.title}</span></button>
@@ -420,7 +431,7 @@ export function List({ ctx, mode, filter, items, me, followers, notes, trusted, 
     case "followers": {
       const list = items
       return list.length
-        ? <><div class="section-label">{list.length} follower{list.length === 1 ? "" : "s"} {filter === "outside" ? "outside" : "in"} your web</div>{paged(list, f => <a key={f.pubkey} class="person-row" data-row-id={f.pubkey} href={`#/profile/${f.pubkey}`}><Avatar pubkey={f.pubkey} size={40} load={trusted(f.pubkey)} /><span class="person-names"><AuthorName pubkey={f.pubkey} /><span class="person-sub">followed you {ago(f.at)} ago</span></span></a>)}</>
+        ? <><div class="section-label">{list.length} follower{list.length === 1 ? "" : "s"} {filter === "outside" ? "outside" : "in"} your web</div>{paged(list, f => <FollowerRow key={f.pubkey} follower={f} load={trusted(f.pubkey)} />)}</>
         : <Empty text={filter === "outside" ? "No followers from outside your web." : followers.length ? "No followers in your web yet. The ··· menu lists the ones outside it." : "No followers found on your relays yet."} />
     }
     default: return null
@@ -434,6 +445,9 @@ const LANDED = "outline: 2px solid rgb(var(--accent-rgb)); outline-offset: -2px"
  *  `trusted(pubkey)`: whose avatar and inline images may load; a stranger's would tell their server your IP.
  *  A tap opens what it's about (VaultActivityList.openActivity): the note, else the Followers list when several
  *  followed you that day (`onFollowers`), else the person. */
+// A Vault line's kind as the badge names it (KindBadge): a like is the Notifications row's "reaction".
+const BADGE_OF = { like: "reaction" }
+
 export function ActivityRow({ row, trusted = () => false, unread = false, lit = false, onFollowers }) {
   const ok = trusted(row.actors[0])
   const mediaOk = trusted(row.imagesBy)
@@ -442,8 +456,10 @@ export function ActivityRow({ row, trusted = () => false, unread = false, lit = 
     : row.kind === "follow" && row.actors.length > 1 && onFollowers ? onFollowers
     : row.actors[0] ? () => { location.hash = `#/profile/${row.actors[0]}` } : undefined
   return (
-    <article class={`note notification${unread ? " unread" : ""}${open ? " tappable" : ""}${lit ? " landed" : ""}`} style={lit ? LANDED : undefined} data-row-id={row.id} onClick={open && (e => { if (!e.target.closest("a, button")) open() })}>
-      <div class="note-head">
+    <article class={`note notification notif-${BADGE_OF[row.kind] ?? row.kind}${unread ? " unread" : ""}${open ? " tappable" : ""}${lit ? " landed" : ""}`} style={lit ? LANDED : undefined} data-row-id={row.id} onClick={open && (e => { if (!e.target.closest("a, button")) open() })}>
+      <KindBadge type={BADGE_OF[row.kind] ?? row.kind} />
+      <div class="notif-body">
+      <div class="notif-top">
         <Faces who={row.actors} trusted={trusted} />
         <time class="note-time" datetime={new Date(row.created_at * 1000).toISOString()}>{ago(row.created_at)}</time>
         {unread && <span class="notif-dot" role="img" aria-label="New" title="New" />}
@@ -456,6 +472,7 @@ export function ActivityRow({ row, trusted = () => false, unread = false, lit = 
       {media.length > 0 && <div class="vault-thumbs">{media.map(m => m.type === "image"
         ? <ActivityThumb key={m.url} url={m.url} by={row.imagesBy} load={mediaOk} />
         : <VaultVideoThumb key={m.url} item={m} load={mediaOk} />)}</div>}
+      </div>
     </article>
   )
 }
@@ -492,12 +509,19 @@ function EngagementRow({ row, note, me, trusted = () => false }) {
     <article class={`note notification ${open ? "tappable" : ""}`} data-row-id={row.id} onClick={open && (e => { if (!e.target.closest("a, button")) open() })}>
       <div class="note-head">
         <Avatar pubkey={row.who[0]} size={32} load={trusted(row.who[0])} />
-        <span class="notif-who">{mine ? "You" : <Who who={row.who} />} {row.type === "reaction" ? `liked ${row.emoji !== "❤️" ? row.emoji : ""}`.trim() : "⚡ zapped"}{mine && row.to && <> <AuthorName pubkey={row.to} /></>}{row.type === "zap" && row.sats ? ` ${formatSats(row.sats)} sats` : ""}</span>
+        <span class="notif-who">{mine ? "You" : <Who who={row.who} />} {row.type === "reaction" ? likedWith(row) : "⚡ zapped"}{mine && row.to && <> <AuthorName pubkey={row.to} /></>}{row.type === "zap" && row.sats ? ` ${formatSats(row.sats)} sats` : ""}</span>
         <time class="note-time" datetime={new Date(row.created_at * 1000).toISOString()}>{ago(row.created_at)}</time>
       </div>
       {row.noteId && <About note={note} />}
     </article>
   )
+}
+
+// "liked", or "liked 🔥" / "liked ❤️🔥" when a reaction was more than a heart: a folded row's every emoji
+// (reactionEmojiSummary, as the Vault list's verb), a given one's own.
+function likedWith(row) {
+  const e = row.emojis?.length ? reactionEmojiSummary(row.emojis) : row.emoji
+  return !e || e === "❤️" ? "liked" : `liked ${e}`
 }
 
 function Who({ who }) {
