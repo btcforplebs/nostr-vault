@@ -474,9 +474,7 @@ struct LiveStreamPlayerView: View {
 
     private func lightningAddress(for pubkey: String) -> String? {
         guard let profile = nostrService.profiles[pubkey] else { return nil }
-        if let lud06 = profile.lud06, !lud06.isEmpty { return "lnurl:" + lud06 }
-        if let lud16 = profile.lud16, !lud16.isEmpty { return lud16 }
-        return nil
+        return ZapAddress.of(lud16: profile.lud16, lud06: profile.lud06)
     }
 
     /// The block list is stored as npubs and read back through a bech32 decode,
