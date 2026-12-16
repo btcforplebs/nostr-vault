@@ -298,6 +298,10 @@ final class VideoPlaybackService: @unchecked Sendable {
         guard let item = player.currentItem else { return }
 
         let sourceURL = ladder.sourceURL
+        // A stream window's own player, from its first item: Low data keeps
+        // its video at 360p (E1, Tron #3826). The window re-applies it when
+        // Low data flips; the mini player takes over its caps on Minimize.
+        if LivePlaybackRules.isLive(sourceURL), LowDataNow.isOn { LiveQuality.lowData.set(on: item) }
         ladder.statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak player] item, _ in
             guard item.status == .failed else { return }
             DispatchQueue.main.async {

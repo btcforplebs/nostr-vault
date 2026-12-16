@@ -127,19 +127,20 @@ final class MusicPlayerService: ObservableObject {
 
     /// One player for everything; a live stream's window hands over its own
     /// (`adoptLive`), so minimizing never reloads the stream.
-    private var player = AVPlayer()
+    private(set) var player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
     private var sceneObservers: [NSObjectProtocol] = []
-    private var inBackground = false
+    private(set) var inBackground = false
     /// The position tick's interval now; nil while there is none.
     private var tickInterval: Double?
     private var statusObservation: NSKeyValueObservation?
     private var bufferingObservation: NSKeyValueObservation?
     private var artwork: MPMediaItemArtwork?
     private var artworkTask: Task<Void, Never>?
+    private var lowDataWatch: AnyCancellable?
 
     private init() {
         watch(player)
@@ -153,11 +154,18 @@ final class MusicPlayerService: ObservableObject {
         let away = [(UIApplication.didEnterBackgroundNotification, true),
                     (UIApplication.willEnterForegroundNotification, false)]
         #else
-        let away = [(NSApplication.didHideNotification, true), (NSApplication.didUnhideNotification, false)]
+        // Hidden, minimized to the Dock, closed or on another Space: no window shows.
+        let away = [(NSApplication.didChangeOcclusionStateNotification, true)]
         #endif
-        for (name, background) in away {
+        for (name, flag) in away {
             sceneObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    #if os(iOS)
+                    let background = flag
+                    #else
+                    let background = !NSApp.occlusionState.contains(.visible)
+                    guard flag, background != self?.inBackground else { return }
+                    #endif
                     self?.inBackground = background
                     self?.refreshTick()
                     // A minimized stream drops to its sound away, its lowest video back.
@@ -168,6 +176,10 @@ final class MusicPlayerService: ObservableObject {
                     if background { ValueStreamService.shared.leftForeground() }
                 }
             })
+        }
+        // Low data turned on or off (or the link became constrained) mid-stream.
+        lowDataWatch = LightMediaMode.shared.$lowData.dropFirst().removeDuplicates().sink { [weak self] low in
+            MainActor.assumeIsolated { self?.applyLiveQuality(lowData: low) }
         }
         AudioSessionManager.shared.pauseAppAudio = { [weak self] in
             MainActor.assumeIsolated { self?.pause() }
@@ -447,12 +459,6 @@ final class MusicPlayerService: ObservableObject {
         applyLiveQuality()
     }
 
-    /// The current live item's caps for where it shows now.
-    private func applyLiveQuality() {
-        guard current?.isLive == true, let item = player.currentItem else { return }
-        LiveQuality.plan(shown: liveShowsVideo, background: inBackground, lowData: LowDataNow.isOn).apply(to: item)
-    }
-
     /// Stops and clears the queue; the mini player goes away.
     func stop() {
         // ✕ on a web page closes it: paused, blanked and let go.
@@ -624,29 +630,6 @@ final class MusicPlayerService: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.trackEnded() }
         }
-    }
-
-    /// A live HLS stream plays through `HLSLowLatencyStripper`: zap.stream's
-    /// low-latency playlists fail outright in AVPlayer, and plain live HLS
-    /// plays everywhere, a couple of seconds further behind.
-    ///
-    /// A stream's HLS variants carry its video, and AVPlayer picks the best
-    /// one the network allows, kept running by the audio background mode.
-    /// The master keeps every variant, so the same item can show video again
-    /// at any time; `LiveQuality` caps it for where it shows.
-    private func makeItem(url: URL, isLive: Bool) -> AVPlayerItem {
-        let item: AVPlayerItem
-        if isLive, url.pathExtension.lowercased() == "m3u8", let wrapped = HLSLowLatencyStripper.wrap(url) {
-            let asset = AVURLAsset(url: wrapped)
-            asset.resourceLoader.setDelegate(HLSLowLatencyStripper.shared, queue: HLSLowLatencyStripper.shared.queue)
-            item = AVPlayerItem(asset: asset)
-        } else {
-            item = AVPlayerItem(url: url)
-        }
-        if isLive {
-            LiveQuality.plan(shown: liveShowsVideo, background: inBackground, lowData: LowDataNow.isOn).apply(to: item)
-        }
-        return item
     }
 
     /// The position tick: twice a second for the bar's clock, every ten in

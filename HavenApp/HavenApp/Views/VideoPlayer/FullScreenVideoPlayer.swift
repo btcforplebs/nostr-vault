@@ -147,6 +147,12 @@ struct FullScreenVideoPlayer: View {
             rejoinLive()
         }
         #endif
+        // Low data flipped while this window plays its own stream (E1, Tron
+        // #3826). A shared player is the mini player's, which follows it itself.
+        .onReceive(LightMediaMode.shared.$lowData.dropFirst().removeDuplicates()) { low in
+            guard isLive, sharedPlayer == nil, let item = player?.currentItem else { return }
+            LiveQuality.plan(shown: true, background: false, lowData: low).set(on: item)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
             guard showsLive, let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
             streamEnded = true

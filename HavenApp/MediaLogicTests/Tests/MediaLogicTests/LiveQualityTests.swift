@@ -19,7 +19,7 @@ final class LiveQualityTests: XCTestCase {
     }
 
     /// Minimized in front: the lowest video variant, not audio only, so a
-    /// reopened window has frames at once and the bar's circle moves.
+    /// reopened window has frames at once.
     func testMinimizedInFrontKeepsTheLowestVideo() {
         for lowData in [false, true] {
             XCTAssertEqual(LiveQuality.plan(shown: false, background: false, lowData: lowData), .lowestVideo)
@@ -28,10 +28,14 @@ final class LiveQualityTests: XCTestCase {
         let known = LiveQuality.lowestVideo.caps(lowestVideoPeak: 658_000)
         XCTAssertEqual(known.peakBitRate, 658_000)
         XCTAssertEqual(known.maxResolution, .zero)
-        // Not yet: no bitrate cap, which would reach the audio-only variant.
-        let unknown = LiveQuality.lowestVideo.caps()
-        XCTAssertEqual(unknown.peakBitRate, 0)
-        XCTAssertEqual(unknown.maxResolution, CGSize(width: 1, height: 1))
+        // Not read yet: hold the variant playing (no bitrate cap, which
+        // would switch to audio and back).
+        let pending = LiveQuality.lowestVideo.caps()
+        XCTAssertEqual(pending.peakBitRate, 0)
+        XCTAssertEqual(pending.maxResolution, CGSize(width: 1, height: 1))
+        // Never readable, or no video in it: the sound alone, never the
+        // top variant a 1x1 size cap alone climbs to (Tron #3826).
+        XCTAssertEqual(LiveQuality.unreadableLadder, .soundOnly)
     }
 
     /// Audio only happens in the background, and only there.
