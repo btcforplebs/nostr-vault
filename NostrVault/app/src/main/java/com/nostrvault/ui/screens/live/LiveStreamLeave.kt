@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.live
 
+import androidx.media3.exoplayer.ExoPlayer
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.service.music.PlayerTrack
@@ -18,24 +19,30 @@ internal object LiveStreamLeave {
     /**
      * The stream keeps playing as sound in the mini player and the notification.
      * [alreadyMini] is true when the mini player was playing this stream when the
-     * screen opened: it simply carries on.
+     * screen opened: it simply carries on. Otherwise the screen's own [player] goes
+     * to the mini player as it is, so the sound never stops; the screen must then
+     * leave it playing ([MusicPlayer.holds]). Without one, the mini player opens the stream itself.
      */
-    fun minimize(stream: LiveStream, hostName: String?, artworkUrl: String?, alreadyMini: Boolean) {
+    fun minimize(
+        stream: LiveStream,
+        hostName: String?,
+        artworkUrl: String?,
+        alreadyMini: Boolean,
+        player: ExoPlayer? = null,
+    ) {
         if (alreadyMini) return
         val url = stream.streamingUrl ?: return
-        MusicPlayer.playLive(
-            stream,
-            PlayerTrack(
-                id = "live:${stream.address}",
-                title = stream.title ?: "Live stream",
-                artist = hostName ?: ("npub…" + stream.hostPubkey.takeLast(6)),
-                artworkUrl = stream.imageUrl ?: stream.previewImageUrls.firstOrNull() ?: artworkUrl,
-                audioUrl = url,
-                durationSec = null,
-                isLive = true,
-                hostPubkey = stream.hostPubkey,
-            ),
+        val track = PlayerTrack(
+            id = "live:${stream.address}",
+            title = stream.title ?: "Live stream",
+            artist = hostName ?: ("npub…" + stream.hostPubkey.takeLast(6)),
+            artworkUrl = stream.imageUrl ?: stream.previewImageUrls.firstOrNull() ?: artworkUrl,
+            audioUrl = url,
+            durationSec = null,
+            isLive = true,
+            hostPubkey = stream.hostPubkey,
         )
+        if (player != null) MusicPlayer.adoptLive(stream, track, player) else MusicPlayer.playLive(stream, track)
     }
 
     /** Opens [pubkey]'s profile behind the player. The caller closes the player after. */
