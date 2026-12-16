@@ -10,6 +10,7 @@ import { isPublicRelayUrl } from "./public-relay.js"
 import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
+import { freshLightningAddress } from "./profile-reach.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
 import { WalletTimeout, isMinibits, payInvoice, walletApp, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
@@ -185,7 +186,9 @@ export const zapRequestTemplate = ({ recipient, noteId, address, amountMsat, rel
  * Zap `recipient` (and `note`, when it is a note zap) `sats` from the connected wallet. Nothing is paid unless the
  * invoice asks for exactly the amount the user chose. -> { preimage }
  */
-export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => lightningAddressOf(ctx, pk) } = {}) {
+export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => freshLightningAddress(ctx, pk, lightningOf) } = {}) {
+  // The address is read fresh from their write relays and the profile indexers, not the copy held: a changed lud16
+  // paid the old one (net/profile-reach.js).
   if (wallet.status !== "ready") throw new Error("Connect a wallet first.")
   if (!(Number.isInteger(sats) && sats >= 1 && sats <= MAX_ZAP_SATS)) throw new Error("A zap is 1 to 10,000,000 sats.")
   const ln = await lnOf(recipient)

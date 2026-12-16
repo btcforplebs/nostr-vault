@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { formFields, hasChanges, latestProfile, localProfile, removedNotice, saveProfile } from "../net/profile-edit.js"
 import { showToast } from "../components/Toast.jsx"
+import { toastSaveResult } from "../components/profile-save-toast.js"
 import { mediaServers, uploadPhoto } from "../net/upload.js"
 import { PROFILE_BANNER, PROFILE_PICTURE, jpegOrAsIs } from "../net/image-compress.js"
 import "../styles/profile-edit.css"
@@ -51,7 +52,9 @@ export function EditProfile({ ctx, onClose }) {
   const save = async () => {
     setErr(""); setSaving(true)
     try {
-      const { removed } = await saveProfile(ctx, initial, form)
+      const { removed, settled } = await saveProfile(ctx, initial, form)
+      // Once every relay answered: how many took it, and a warning when fewer than two did.
+      toastSaveResult(settled)
       // A key the form didn't show was left out of what was published: say where, never what (net/profile-edit.js).
       if (removed?.length) showToast({ key: "profile-key", message: removedNotice(removed), tone: "error", icon: "warn", seconds: 8 })
       onClose()
