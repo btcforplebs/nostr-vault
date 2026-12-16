@@ -97,6 +97,8 @@ struct FeedNoteRow: View {
             }
         }
         .environment(\.openURL, OpenURLAction { url in
+            // A group's naddr opens the group, not a note page.
+            if GroupLinkTap.open(url) { return .handled }
             if url.scheme == "nostr" {
                 let identifier = url.absoluteString.replacingOccurrences(of: "nostr:", with: "")
                 if identifier.hasPrefix("npub1") || identifier.hasPrefix("nprofile1") {

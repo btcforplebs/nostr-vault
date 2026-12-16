@@ -27,6 +27,8 @@ enum InAppBrowser {
 
     /// The answer for an `OpenURLAction`.
     static func route(_ url: URL) -> OpenURLAction.Result {
+        // A group link (web page, app link or naddr): the group, not the page.
+        if GroupLinkTap.open(url) { return .handled }
         switch FipsURL.route(url, inApp: opensLinksInApp) {
         case .mesh(let viewer): open(viewer)
         case .web(let page): open(page)
