@@ -236,11 +236,7 @@ struct PersonProfileView: View, Equatable {
 
     private var lightningAddress: String? {
         guard let profile else { return nil }
-        if let lud06 = profile.lud06, !lud06.isEmpty { return "lnurl:" + lud06 }
-        if let lud16 = profile.lud16, !lud16.isEmpty { return lud16 }
-        // NIP-05 resolves to /.well-known/nostr.json — a completely different endpoint
-        // from the LUD-16 /.well-known/lnurlp/ path. Do NOT use NIP-05 as a lightning address.
-        return nil
+        return ZapAddress.of(lud16: profile.lud16, lud06: profile.lud06)
     }
 
     /// Tap zaps the default amount; long-press picks one.
