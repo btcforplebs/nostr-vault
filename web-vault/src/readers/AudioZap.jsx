@@ -9,6 +9,7 @@ import { ZapButton } from "../components/ZapButton.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { actionContext } from "../net/actions.js"
 import { fetchProfiles } from "../net/profiles.js"
+import { lightningOf } from "../net/zaps.js"
 import { audioZapItem } from "./audio-zap-item.js"
 
 export function AudioZap({ pubkey, target = null, commentId = null, linkedByFeed = false, explain = false, name = null }) {
@@ -21,7 +22,7 @@ export function AudioZap({ pubkey, target = null, commentId = null, linkedByFeed
     return () => { live = false }
   }, [pubkey])
   if (!pubkey) return null
-  if (!(profile?.lud16 || profile?.lud06)) return explain && asked === pubkey ? <NoZapNote name={profile?.name || name} /> : null
+  if (!lightningOf(profile)) return explain && asked === pubkey ? <NoZapNote name={profile?.name || name} /> : null
   const item = audioZapItem(target, commentId)
   // A comment's zap counts on the comment, as a note's does (ZapButton totals by note id).
   const note = commentId ? { id: commentId, pubkey } : undefined

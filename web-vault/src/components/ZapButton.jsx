@@ -4,7 +4,7 @@ import { formatSats } from "../net/notifications.js"
 import { WalletTimeout, ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
 import { beginPending, endPending, isZapPending, pendingKey, waitForReceipt } from "../net/zap-receipt-watch.js"
 import { canZap, onZapButton, zapButtonOn } from "../net/post-buttons.js"
-import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, zap, zapComment, zapTotal } from "../net/zaps.js"
+import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, lightningOf, zap, zapComment, zapTotal } from "../net/zaps.js"
 import { ZappersList } from "./ZappersList.jsx"
 import { useProfile } from "./useProfile.js"
 import { showToast } from "./Toast.jsx"
@@ -116,7 +116,7 @@ export function ZapButton({ note, pubkey, pickFirst = false, item = null }) {
   const hold = useRef(null), held = useRef(false)
   // No lightning address on a loaded profile: the bolt dims and a tap says why, as on the iPhone, rather than failing.
   const profile = useProfile(recipient)
-  const noLightning = !!profile && !profile.lud16 && !profile.lud06
+  const noLightning = !!profile && !lightningOf(profile)
 
   useEffect(() => {
     if (!id) return

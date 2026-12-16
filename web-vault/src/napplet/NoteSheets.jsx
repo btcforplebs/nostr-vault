@@ -7,6 +7,7 @@ import { Dialog, BlockDialog, UnblockDialog, ReportDialog, DeleteDialog } from "
 import { BookmarkMenuItem } from "../components/BookmarkMenuItem.jsx"
 import { AmountPicker, useWallet, useZapButtonOn, zapWithFeedback } from "../components/ZapButton.jsx"
 import { canZap } from "../net/post-buttons.js"
+import { lightningOf } from "../net/zaps.js"
 import { useProfile } from "../components/useProfile.js"
 import { zapDefault } from "../net/wallet.js"
 import { useBlocks } from "../components/useBlocks.js"
@@ -33,7 +34,7 @@ export function ZapSheet({ ctx, note, onClose, quick = false }) {
   const p = useAuthor(ctx, note.pubkey)
   const name = nameOf(p, note.pubkey)
   const fired = useRef(false)
-  const ready = canZap({ wallet, readOnly: ctx.signer?.readOnly, on }) && !!p && !!(p.lud16 || p.lud06)
+  const ready = canZap({ wallet, readOnly: ctx.signer?.readOnly, on }) && !!p && !!lightningOf(p)
   useEffect(() => {
     if (!quick || fired.current || !ready) return
     fired.current = true
@@ -43,7 +44,7 @@ export function ZapSheet({ ctx, note, onClose, quick = false }) {
   const why = ctx.signer?.readOnly ? "This sign-in can't sign a zap request."
     : wallet.status !== "ready" ? "Connect a wallet in Wallet & Zaps to zap."
     : !on ? "Zap buttons are off. Turn them on in Wallet & Zaps."
-    : p && !p.lud16 && !p.lud06 ? `${name} has no lightning address, so they can't receive zaps.` : ""
+    : p && !lightningOf(p) ? `${name} has no lightning address, so they can't receive zaps.` : ""
   if (why) return (
     <Dialog label={`Zap ${name}`} onClose={onClose}>
       <h3>Zap {name}</h3>
