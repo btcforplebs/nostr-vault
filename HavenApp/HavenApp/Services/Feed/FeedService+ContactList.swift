@@ -295,7 +295,7 @@ extension FeedService {
                     guard !completed, self != nil else { return }
                     guard let data = msg.data(using: .utf8),
                           let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
-                          let type = json[0] as? String else { return }
+                          let type = json.first as? String else { return }
 
                     if type == "EVENT", json.count >= 3,
                        let subId = json[1] as? String, tally.isAnswer(from: url.absoluteString, subId: subId),

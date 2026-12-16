@@ -139,7 +139,7 @@ extension FeedService {
                     guard !completed else { return }
                     guard let data = msg.data(using: .utf8),
                           let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
-                          let type = json[0] as? String else { return }
+                          let type = json.first as? String else { return }
 
                     if type == "EVENT", json.count >= 3,
                        let eventDict = json[2] as? [String: Any],

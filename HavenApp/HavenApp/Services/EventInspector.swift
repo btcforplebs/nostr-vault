@@ -125,7 +125,7 @@ final class EventInspector: ObservableObject {
                 guard let self, self.presence[relay] == .checking,
                       let msgData = message.data(using: .utf8),
                       let json = try? JSONSerialization.jsonObject(with: msgData) as? [Any],
-                      json.count >= 2, let type = json[0] as? String,
+                      json.count >= 2, let type = json.first as? String,
                       json[1] as? String == subId else { return }
                 switch type {
                 case "EVENT":
