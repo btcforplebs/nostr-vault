@@ -112,7 +112,7 @@ class FipsStatusTest {
         val obj = Json.parseToJsonElement(encoded).jsonObject
 
         assertEquals(
-            setOf("peers", "relays", "udp_port", "lan", "max_serve_bytes", "public_seeds", "relay_socket", "own_devices", "strangers_port", "read_anyone"),
+            setOf("peers", "relays", "udp_port", "lan", "max_serve_bytes", "public_seeds", "relay_socket", "own_devices", "strangers_port", "read_anyone", "nostr_off"),
             obj.keys,
         )
         assertEquals("true", obj["public_seeds"]!!.jsonPrimitive.content)

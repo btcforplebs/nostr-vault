@@ -8,7 +8,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** FIPS signer links (Clave FIPS): no relay, a node npub and UDP addresses. Twin of BunkerURIFipsTests.swift. */
+/**
+ * FIPS signer links (Clave FIPS): no relay, a node npub, and either a mesh port
+ * (`fips_port`, found by npub) or UDP addresses (`fips_addr`, older links, port 80).
+ * Twin of BunkerURIFipsTests.swift.
+ */
 class FipsSignerLinkTest {
     private val signer = "ab".repeat(32)
     private val node = "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut"
@@ -20,6 +24,8 @@ class FipsSignerLinkTest {
         assertEquals(signer, l!!.signerPubkey)
         assertEquals(node, l.node)
         assertEquals(listOf("192.168.1.5:47911", "[fd00::1]:47911"), l.addrs)
+        // An older link names no port: the signer is on mesh port 80.
+        assertEquals(80, l.port)
         assertNotNull(FipsSignerLink.parse("bunker:$signer?fips=$node&fips_addr=10.0.0.2:4000"))
         // No usable address: never looked up through Nostr, so not a link.
         assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node"))
@@ -62,5 +68,46 @@ class FipsSignerLinkTest {
     fun identityInputTakesAFipsLink() {
         assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&secret=x") is IdentityInput.RemoteSigner)
         assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&secret=x") is IdentityInput.Unrecognised)
+    }
+
+    // ── fips_port (Clave FIPS on the FIPS Node app) ──────────────────────
+
+    @Test
+    fun parsesAPortOnlyLinkRoutedByNpub() {
+        val l = FipsSignerLink.parse("bunker://$signer?fips=$node&fips_port=4846&secret=s1")!!
+        assertEquals(node, l.node)
+        assertEquals(emptyList<String>(), l.addrs)
+        assertEquals(4846, l.port)
+        assertNotNull(FipsSignerLink.parse("bunker:$signer?fips=$node&fips_port=4846"))
+        assertTrue(IdentityInput.parse("bunker://$signer?fips=$node&fips_port=4846&secret=x") is IdentityInput.RemoteSigner)
+    }
+
+    @Test
+    fun portAndAddressesTogetherDialThatPort() {
+        val l = FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&fips_port=4846")!!
+        assertEquals(listOf("10.0.0.2:4000"), l.addrs)
+        assertEquals(4846, l.port)
+    }
+
+    @Test
+    fun aBadPortIsABrokenLinkNotPort80() {
+        // ("+80" is not here: form decoding reads "+" as a space, so it is " 80".)
+        for (bad in listOf("0", "65536", "-1", "80x", "8%2B0", "", "%20")) {
+            assertNull(bad, FipsSignerLink.parse("bunker://$signer?fips=$node&fips_port=$bad"))
+            assertNull(bad, FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&fips_port=$bad"))
+        }
+    }
+
+    @Test
+    fun meshRelayDropsThePortToo() {
+        val out = FipsSignerLink.withMeshRelay("bunker://$signer?fips=$node&fips_port=4846&secret=s1", "ws://127.0.0.1:5555/tok")
+        assertFalse(out, out.contains("fips"))
+        assertTrue(out.endsWith("&secret=s1"))
+    }
+
+    @Test
+    fun theSignerOnlyEngineTakesTheSeedsOnlyWhenFoundByNpub() {
+        assertTrue(FipsSignerLink.startOptions(seeds = true).let { it.nostrOff && it.publicSeeds })
+        assertTrue(FipsSignerLink.startOptions(seeds = false).let { it.nostrOff && !it.publicSeeds })
     }
 }

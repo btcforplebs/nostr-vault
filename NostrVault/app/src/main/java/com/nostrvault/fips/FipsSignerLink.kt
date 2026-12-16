@@ -6,25 +6,30 @@ import java.net.URLEncoder
 
 /**
  * Sign-in to a FIPS-only NIP-46 signer (Clave FIPS): a bunker link with
- * `fips=<node npub>` and `fips_addr=<ip:port>` instead of a relay. Twin of
+ * `fips=<node npub>` instead of a relay, and either `fips_port=<mesh port>`
+ * (the node is found by its npub over the mesh) or `fips_addr=<ip:port>`
+ * (older links: the node is dialed there, signer on mesh port 80). Twin of
  * Apple's `FipsSignerLink.swift`.
  *
- * The signer's node is dialed at its addresses through this app's FIPS engine
+ * The signer is reached through this app's FIPS engine
  * ([FipsBridge.signerIngress], no Nostr), and Go logs in with the loopback URL
  * of that mesh path as the link's only relay. No relay carries the signer.
  *
  * With no engine running (Mesh off), one is started for the signer alone,
- * Nostr off, throwaway node key. [FipsMeshManager] stops it ([yieldEngine])
+ * Nostr off, throwaway node key; for a link with no address it also peers
+ * with the fixed public seeds, which is how a node is found by npub without Nostr. [FipsMeshManager] stops it ([yieldEngine])
  * before starting its own.
  */
 object FipsSignerLink {
     private const val TAG = "FipsSignerLink"
 
     /** The parts of a FIPS link. */
-    data class Link(val signerPubkey: String, val node: String, val addrs: List<String>)
+    data class Link(val signerPubkey: String, val node: String, val addrs: List<String>, val port: Int = 80)
 
     private val lock = Any()
     private var ownsEngine = false
+    /** The signer-only engine was started with the public seeds. */
+    private var ownsSeeds = false
     /** The mesh URL Go was last given, per signer pubkey. */
     private val given = HashMap<String, String>()
 
@@ -47,10 +52,14 @@ object FipsSignerLink {
         val node = params.firstOrNull { it.first == "fips" }?.second?.trim().orEmpty()
         if (node.isEmpty() || !isNpub(node)) return null
         val addrs = params.filter { it.first == "fips_addr" }.map { it.second.trim() }.filter(::isHostPort)
-        // No address = the node could only be found through Nostr: refused,
-        // the signer path never touches a relay (Tron, #3816 item 1).
-        if (addrs.isEmpty()) return null
-        return Link(pubkey, node, addrs)
+        val rawPort = params.firstOrNull { it.first == "fips_port" }?.second
+        // A port that is there but bad is a broken link, not port 80.
+        val port = rawPort?.let { r -> r.trim().takeIf { t -> t.all { it in '0'..'9' } }?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null }
+        // Neither an address nor a port: not a link either form knows how to
+        // dial. (A port-only link is routed by npub through the public seeds;
+        // the signer is never looked up through Nostr, Tron #3816 item 1.)
+        if (addrs.isEmpty() && port == null) return null
+        return Link(pubkey, node, addrs, port ?: 80)
     }
 
     /**
@@ -61,7 +70,7 @@ object FipsSignerLink {
     fun withMeshRelay(uri: String, meshRelay: String): String {
         val text = uri.trim()
         val head = text.substringBefore("?")
-        val kept = query(text.substringAfter("?", "")).filter { it.first !in setOf("relay", "fips", "fips_addr") }
+        val kept = query(text.substringAfter("?", "")).filter { it.first !in setOf("relay", "fips", "fips_addr", "fips_port") }
         val all = listOf("relay" to meshRelay) + kept
         return head + "?" + all.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
     }
@@ -95,15 +104,22 @@ object FipsSignerLink {
      */
     fun goLink(uri: String): GoLink {
         val link = parse(uri) ?: return GoLink(uri, false)
-        ensureEngine()
-        var res = FipsBridge.signerIngress(link.node, link.addrs)
-        // The node may still be taking the link: a few tries.
-        repeat(3) {
-            if (res.url != null) return@repeat
+        val byNpub = link.addrs.isEmpty()
+        ensureEngine(seeds = byNpub)
+        var res = FipsBridge.signerIngress(link.node, link.addrs, link.port)
+        // The node may still be taking the link: a few tries. Found by npub, a
+        // fresh engine first needs a place in the tree (NO_TREE): up to ~20 s.
+        val deadline = System.currentTimeMillis() + if (byNpub) 20_000 else 0
+        var attempt = 1
+        while (res.url == null && (attempt < 4 || (res.error == FipsBridge.ERR_NO_TREE && System.currentTimeMillis() < deadline))) {
             Thread.sleep(500)
-            res = FipsBridge.signerIngress(link.node, link.addrs)
+            res = FipsBridge.signerIngress(link.node, link.addrs, link.port)
+            attempt++
         }
-        val base = res.url ?: throw Failure("Could not reach the signer over FIPS (${res.error}). Open the signer app on a device on the same network.")
+        val base = res.url ?: throw Failure(
+            if (res.error == FipsBridge.ERR_NO_TREE) "Could not join the FIPS mesh to find the signer (${res.error}). Check this device's internet, then try again."
+            else "Could not reach the signer over FIPS (${res.error}). Open the signer app on a device on the same network."
+        )
         if (!base.startsWith("http://")) throw Failure("Bad mesh URL")
         val ws = "ws://" + base.removePrefix("http://")
         synchronized(lock) {
@@ -113,23 +129,34 @@ object FipsSignerLink {
         }
     }
 
+    /** The signer-only engine's options: Nostr always off; the public seeds (fixed addresses) only when found by npub. */
+    fun startOptions(seeds: Boolean) = FipsStartOptions(nostrOff = true, publicSeeds = seeds)
+
     /** The mesh service is about to start its own engine: stop the signer-only one. */
     fun yieldEngine() {
         val mine = synchronized(lock) {
             val m = ownsEngine
             ownsEngine = false
-            if (m) given.clear()
+            if (m) { given.clear(); ownsSeeds = false }
             m
         }
         if (mine) FipsBridge.stop()
     }
 
-    private fun ensureEngine() {
+    private fun ensureEngine(seeds: Boolean) {
+        // The signer-only engine started for an addressed link has no seeds:
+        // a link found by npub needs them, so start it again with them.
+        val restart = synchronized(lock) {
+            val r = ownsEngine && seeds && !ownsSeeds
+            if (r) { ownsEngine = false; given.clear() }
+            r
+        }
+        if (restart) FipsBridge.stop()
         if (FipsBridge.status().running) return
         val nsec = FipsBridge.generateNsec() ?: throw Failure("The FIPS mesh is not available in this build")
-        val rc = FipsBridge.start(nsec, FipsStartOptions(nostrOff = true))
+        val rc = FipsBridge.start(nsec, startOptions(seeds))
         if (rc != 0) throw Failure("The FIPS mesh did not start ($rc)")
-        synchronized(lock) { ownsEngine = true }
+        synchronized(lock) { ownsEngine = true; ownsSeeds = seeds }
         Log.i(TAG, "engine started for the signer alone (Nostr off)")
     }
 }

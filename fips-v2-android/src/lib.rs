@@ -690,6 +690,11 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
 /// A loopback listener spliced to `peer`'s mesh port, on the strangers'
 /// stack when `via_mesh` (own-devices mode, someone else), else the owner's.
 fn open_reader(npub: &str, peer: &PeerIdentity, via_mesh: bool) -> Result<String, i32> {
+    open_reader_to(npub, peer, via_mesh, MESH_PORT)
+}
+
+/// [`open_reader`] to `peer`:`far` (a signer's door is not on MESH_PORT).
+fn open_reader_to(npub: &str, peer: &PeerIdentity, via_mesh: bool, far: u16) -> Result<String, i32> {
     let mut state = state();
     let Some(run) = state.as_mut() else { return Err(ERR_NOT_RUNNING) };
     let ctl = match (via_mesh, run.strangers.as_ref()) {
@@ -698,7 +703,7 @@ fn open_reader(npub: &str, peer: &PeerIdentity, via_mesh: bool) -> Result<String
         // read_anyone always starts the strangers' stack.
         (true, None) => return Err(ERR_START),
     };
-    match ctl.connect_port(peer.address().to_ipv6()) {
+    match ctl.connect_port_to(peer.address().to_ipv6(), far) {
         Ok(reader) => {
             let port = reader.port;
             // Most recently read last; past the cap the stalest listener goes,
@@ -725,19 +730,32 @@ fn open_reader(npub: &str, peer: &PeerIdentity, via_mesh: bool) -> Result<String
 }
 
 /// Reach a NIP-46 signer's node (the FIPS-only signer, Clave on a phone)
-/// with no Nostr relay: each `addrs` entry (`host:port`, UDP) is dialed
-/// directly. At least one address is required: with none the node could
-/// only be found through a Nostr advert, and the signer path must never
-/// touch a relay (Tron, #3816 review item 1). Like [`ingress`] it returns a
-/// loopback URL base; the signer's NIP-46 door answers a WebSocket on it.
+/// with no Nostr relay, at mesh port 80 (an older Clave FIPS link); see
+/// [`signer_ingress_port`].
+pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
+    signer_ingress_port(npub, addrs, MESH_PORT)
+}
+
+/// Reach a NIP-46 signer's door at `npub`:`port` with no Nostr relay. Like
+/// [`ingress`] it returns a loopback URL base; the door answers a WebSocket
+/// on it.
+///
+/// - With `addrs` (`host:port`, UDP: an older link's `fips_addr=`), each is
+///   dialed directly.
+/// - With none (`fips=<npub>&fips_port=`: Clave FIPS on the phone's FIPS
+///   Node), the signer's node is reached by npub through this node's tree,
+///   the way a vault is read through the seeds: its key goes in the identity
+///   cache and nothing else (no dial, no offer, no advert lookup), so the
+///   signer is never looked up through Nostr (Tron, #3816 item 1). With no
+///   tree parent and no direct link it is refused (`ERR_NO_TREE`).
 ///
 /// A signer is not one of the owner's devices: in own-devices mode it is
 /// reached on the strangers' capped stack, so it never gets the owner's
 /// uncapped relay port, and with no strangers' stack it is refused.
 /// Waits up to 10 s per address: call it off the UI thread.
-pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
+pub fn signer_ingress_port(npub: &str, addrs: &[String], port: u16) -> Result<String, i32> {
     let Ok(peer) = PeerIdentity::from_npub(npub) else { return Err(ERR_BAD_NPUB) };
-    if addrs.is_empty() {
+    if port == 0 {
         return Err(ERR_CONFIG);
     }
     for a in addrs {
@@ -753,6 +771,17 @@ pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
     if own_mode && !has_strangers {
         return Err(ERR_NOT_OWN);
     }
+    if addrs.is_empty() {
+        let tree = || control_request(&control, "show_tree", serde_json::json!({}));
+        if !nearby::is_direct_peer(&control, &peer.npub()) && !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
+            return Err(ERR_NO_TREE);
+        }
+        if let Err(e) = seed_identity(&control, npub) {
+            tracing::warn!("mesh signer seed identity {npub}: {e:#}");
+            return Err(ERR_START);
+        }
+        return open_reader_to(npub, &peer, own_mode, port);
+    }
     let mut linked = false;
     for a in addrs {
         let params = serde_json::json!({ "npub": peer.npub(), "address": a, "transport": "udp" });
@@ -764,7 +793,7 @@ pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
     if !linked {
         return Err(ERR_START);
     }
-    open_reader(npub, &peer, own_mode)
+    open_reader_to(npub, &peer, own_mode, port)
 }
 
 /// How `ingress` reaches a vault.
@@ -1086,8 +1115,9 @@ mod jni_api {
         out(&mut env, result.unwrap_or_else(|code| code.to_string()))
     }
 
-    /// [`signer_ingress`]: the URL, or a negative code as a string, the way
-    /// `nativeIngress` answers. `addrs_json` is a JSON list of `host:port`.
+    /// [`signer_ingress_port`]: the URL, or a negative code as a string, the
+    /// way `nativeIngress` answers. `addrs_json` is a JSON list of
+    /// `host:port` (may be empty: reached by npub); `port` the door's port.
     /// Blocks up to ~10 s per address: call it off the main thread.
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_com_nostrvault_fips_FipsBridge_nativeSignerIngress(
@@ -1095,6 +1125,7 @@ mod jni_api {
         _class: JClass,
         npub: JString,
         addrs_json: JString,
+        port: jni::sys::jint,
     ) -> jstring {
         let addrs: Option<Vec<String>> = match jstr(&mut env, &addrs_json) {
             None => Some(Vec::new()),
@@ -1104,7 +1135,10 @@ mod jni_api {
         let result = match (jstr(&mut env, &npub), addrs) {
             (None, _) => Err(ERR_BAD_NPUB),
             (_, None) => Err(ERR_CONFIG),
-            (Some(npub), Some(addrs)) => guarded(Err(ERR_START), move || signer_ingress(&npub, &addrs)),
+            (Some(npub), Some(addrs)) => match u16::try_from(port) {
+                Ok(port) => guarded(Err(ERR_START), move || signer_ingress_port(&npub, &addrs, port)),
+                Err(_) => Err(ERR_CONFIG),
+            },
         };
         out(&mut env, result.unwrap_or_else(|code| code.to_string()))
     }
@@ -1433,13 +1467,13 @@ mod tests {
         }
     }
 
-    /// No address: refused before anything is dialed, never found through
-    /// a Nostr advert (Tron, #3816 item 1). Runs with no engine at all.
+    /// Bad input is refused before anything is dialed. Runs with no engine.
     #[test]
-    fn signer_ingress_needs_an_address() {
+    fn signer_ingress_refuses_bad_input() {
         let npub = Identity::generate().npub();
-        assert_eq!(signer_ingress(&npub, &[]), Err(ERR_CONFIG));
         assert_eq!(signer_ingress(&npub, &["nope".into()]), Err(ERR_CONFIG));
+        assert_eq!(signer_ingress_port(&npub, &[], 0), Err(ERR_CONFIG), "port 0");
+        assert_eq!(signer_ingress_port("npub1nope", &[], 4846), Err(ERR_BAD_NPUB));
     }
 
     #[test]

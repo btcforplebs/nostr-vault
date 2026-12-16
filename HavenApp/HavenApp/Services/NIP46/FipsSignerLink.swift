@@ -1,20 +1,25 @@
 import Foundation
 
 /// Sign-in to a FIPS-only NIP-46 signer (Clave FIPS): a bunker link with
-/// `fips=<node npub>` and `fips_addr=<ip:port>` instead of a relay.
+/// `fips=<node npub>` instead of a relay, and either `fips_port=<mesh port>`
+/// (the node is found by its npub over the mesh) or `fips_addr=<ip:port>`
+/// (older links: the node is dialed there, signer on mesh port 80).
 ///
-/// The link is reached through this app's FIPS engine (libnvfips): the
-/// signer's node is dialed at its addresses (`NvFipsSignerIngress`, no
-/// Nostr), and Go logs in with the loopback URL of that mesh path as its only
-/// "relay". No relay is ever dialed for the signer.
+/// The link is reached through this app's FIPS engine (libnvfips,
+/// `NvFipsSignerIngressPort`, no Nostr), and Go logs in with the loopback URL
+/// of that mesh path as its only "relay". No relay is ever dialed for the signer.
 ///
 /// If no engine is running (Mesh is off), one is started for the signer
-/// alone, with Nostr off and a throwaway node key. The mesh service stops it
+/// alone, with Nostr off and a throwaway node key; for a link with no
+/// address it also peers with the fixed public seeds, which is how a node
+/// is found by npub without Nostr. The mesh service stops it
 /// before starting its own (`yieldEngine`), and the next sign-in or app
 /// return reaches the signer again on the new engine.
 enum FipsSignerLink {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var ownsEngine = false
+    /// The signer-only engine was started with the public seeds.
+    nonisolated(unsafe) private static var ownsSeeds = false
     /// The mesh URL Go was last given, per signer session key.
     nonisolated(unsafe) private static var given: [String: String] = [:]
 
@@ -24,6 +29,8 @@ enum FipsSignerLink {
         var errorDescription: String? {
             switch self {
             case .engine(let rc): return "The FIPS mesh did not start (\(rc))."
+            case .unreachable(let rc) where rc == -10:
+                return "Could not join the FIPS mesh to find the signer (\(rc)). Check this device's internet, then try again."
             case .unreachable(let rc): return "Could not reach the signer over FIPS (\(rc)). Open the signer app on a device on the same network."
             }
         }
@@ -34,7 +41,7 @@ enum FipsSignerLink {
     /// ~10 s per address: call it off the main thread.
     nonisolated static func goLink(for link: String) throws -> (link: String, pathChanged: Bool) {
         guard let info = BunkerURI.parse(link), info.isFips else { return (link, false) }
-        let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs)
+        let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs, port: info.fipsPort)
         guard let ws = websocketURL(base: url),
               let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }
         lock.lock(); defer { lock.unlock() }
@@ -51,23 +58,31 @@ enum FipsSignerLink {
         lock.lock()
         let mine = ownsEngine
         ownsEngine = false
-        if mine { given.removeAll() }
+        if mine { given.removeAll(); ownsSeeds = false }
         lock.unlock()
         if mine { NvFipsStop() }
     }
 
     // MARK: - Engine
 
-    nonisolated private static func ingress(node: String, addrs: [String]) throws -> String {
-        try ensureEngine()
+    nonisolated private static func ingress(node: String, addrs: [String], port: UInt16) throws -> String {
+        let byNpub = addrs.isEmpty
+        try ensureEngine(seeds: byNpub)
         let addrsJSON = (try? JSONSerialization.data(withJSONObject: addrs)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
         var out: UnsafeMutablePointer<CChar>?
         var rc: Int32 = -5
-        // The node may still be taking the link: a few tries, as the engine's own reads do.
-        for attempt in 0..<4 {
-            rc = NvFipsSignerIngress(node, addrsJSON, &out)
+        // The node may still be taking the link: a few tries, as the engine's
+        // own reads do. Found by npub, a fresh engine first needs a place in
+        // the tree (-10): wait for it, up to ~20 s.
+        let deadline = Date().addingTimeInterval(byNpub ? 20 : 0)
+        var attempt = 0
+        while true {
+            rc = NvFipsSignerIngressPort(node, addrsJSON, port, &out)
             if rc == 0 { break }
-            if attempt < 3 { Thread.sleep(forTimeInterval: 0.5) }
+            attempt += 1
+            let more = attempt < 4 || (rc == -10 && Date() < deadline)
+            if !more { break }
+            Thread.sleep(forTimeInterval: 0.5)
         }
         guard rc == 0, let out else { throw Failure.unreachable(rc) }
         defer { NvFipsFreeString(out) }
@@ -75,14 +90,27 @@ enum FipsSignerLink {
         return String(cString: out)
     }
 
-    nonisolated private static func ensureEngine() throws {
+    nonisolated private static func ensureEngine(seeds: Bool) throws {
+        lock.lock()
+        // The signer-only engine started for an addressed link has no seeds:
+        // a link found by npub needs them, so start it again with them.
+        let restart = ownsEngine && seeds && !ownsSeeds
+        if restart { ownsEngine = false; given.removeAll() }
+        lock.unlock()
+        if restart { NvFipsStop() }
         if engineRunning() { return }
         guard let raw = NvFipsGenerateNsec() else { throw Failure.engine(-1) }
         let nsec = String(cString: raw)
         NvFipsFreeString(raw)
-        let rc = NvFipsStart(nsec, #"{"nostr_off":true}"#)
+        let rc = NvFipsStart(nsec, startOptions(seeds: seeds))
         guard rc == 0 else { throw Failure.engine(rc) }
-        lock.lock(); ownsEngine = true; lock.unlock()
+        lock.lock(); ownsEngine = true; ownsSeeds = seeds; lock.unlock()
+    }
+
+    /// The signer-only engine's options: Nostr always off; the public seeds
+    /// (fixed addresses) only when the signer must be found by npub.
+    nonisolated static func startOptions(seeds: Bool) -> String {
+        seeds ? #"{"nostr_off":true,"public_seeds":true}"# : #"{"nostr_off":true}"#
     }
 
     nonisolated private static func engineRunning() -> Bool {

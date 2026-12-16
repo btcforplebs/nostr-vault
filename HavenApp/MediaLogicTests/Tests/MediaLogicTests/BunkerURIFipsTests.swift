@@ -1,8 +1,9 @@
 import XCTest
 @testable import MediaLogic
 
-/// FIPS links from a FIPS-only signer (Clave FIPS): no relay, a node npub and
-/// UDP addresses.
+/// FIPS links from a FIPS-only signer (Clave FIPS): no relay, a node npub, and
+/// either a mesh port (`fips_port`, found by npub) or UDP addresses
+/// (`fips_addr`, older links, mesh port 80).
 final class BunkerURIFipsTests: XCTestCase {
     let signer = String(repeating: "ab", count: 32)
     let node = "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut"
@@ -14,6 +15,8 @@ final class BunkerURIFipsTests: XCTestCase {
         XCTAssertEqual(info?.fipsNode, node)
         XCTAssertEqual(info?.fipsAddrs, ["192.168.1.5:47911", "[fd00::1]:47911"])
         XCTAssertEqual(info?.secret, "s1")
+        // An older link names no port: the signer is on mesh port 80.
+        XCTAssertEqual(info?.fipsPort, 80)
         XCTAssertNotNil(BunkerURI.normalized("nostr:bunker:\(signer)?fips=\(node)&fips_addr=10.0.0.2:4000"))
     }
 
@@ -41,5 +44,40 @@ final class BunkerURIFipsTests: XCTestCase {
         XCTAssertEqual(info.secret, "s1")
         XCTAssertEqual(info.signerPubkey, signer)
         XCTAssertFalse(out.contains("fips"))
+    }
+
+    // MARK: - fips_port (Clave FIPS on the FIPS Node app)
+
+    func testParsesAPortOnlyLinkRoutedByNpub() throws {
+        let info = try XCTUnwrap(BunkerURI.parse("bunker://\(signer)?fips=\(node)&fips_port=4846&secret=s1"))
+        XCTAssertTrue(info.isFips)
+        XCTAssertEqual(info.relayURL, "")
+        XCTAssertEqual(info.fipsNode, node)
+        XCTAssertEqual(info.fipsAddrs, [], "no address: found by npub")
+        XCTAssertEqual(info.fipsPort, 4846)
+        XCTAssertEqual(info.secret, "s1")
+        XCTAssertNotNil(BunkerURI.normalized("nostr:bunker:\(signer)?fips=\(node)&fips_port=4846"))
+    }
+
+    func testPortAndAddressesTogetherDialThatPort() {
+        let info = BunkerURI.parse("bunker://\(signer)?fips=\(node)&fips_addr=10.0.0.2:4000&fips_port=4846")
+        XCTAssertEqual(info?.fipsAddrs, ["10.0.0.2:4000"])
+        XCTAssertEqual(info?.fipsPort, 4846)
+    }
+
+    func testABadPortIsABrokenLinkNotPort80() {
+        for bad in ["0", "65536", "-1", "+80", "80x", "", "%20"] {
+            XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=\(node)&fips_port=\(bad)"), bad)
+            XCTAssertNil(BunkerURI.parse("bunker://\(signer)?fips=\(node)&fips_addr=10.0.0.2:4000&fips_port=\(bad)"), bad)
+        }
+    }
+
+    func testMeshRelayDropsThePortToo() throws {
+        let link = "bunker://\(signer)?fips=\(node)&fips_port=4846&secret=s1"
+        let out = try XCTUnwrap(BunkerURI.withMeshRelay(link, meshRelay: "ws://127.0.0.1:5555/tok"))
+        XCTAssertFalse(out.contains("fips"), out)
+        let info = try XCTUnwrap(BunkerURI.parse(out))
+        XCTAssertEqual(info.relayURL, "ws://127.0.0.1:5555/tok")
+        XCTAssertEqual(info.secret, "s1")
     }
 }
