@@ -7,6 +7,7 @@
 import { rememberRecent, trackArtist } from "./wavlake.js"
 import { attachHls, playMode } from "./hls.js"
 import { holdBlob, releaseBlob } from "./blob-hold.js"
+import { ROOM_HOLD_TEXT, onRoomHold, roomHoldsPlayer } from "./player-guard.js"
 import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, clampedSpeed, itemNoun, loadErrorText, nextSpeed, resumeStore, skipTarget, skipsBySeconds } from "./audio-playback.js"
 const listeners = new Map() // listener → wants the playing position (time) as it moves
 let audio = null
@@ -45,7 +46,8 @@ export function element(make = () => new Audio()) {
   audio.preload = "none"
   globalThis.document?.addEventListener?.("visibilitychange", catchUp)
   // Playing takes the lock screen and media keys back (a live window may have cleared them, see makeWayForLive).
-  audio.addEventListener("play", () => { set({ playing: true, error: "" }); if (current()) nowPlaying(current()); playbackState("playing") })
+  // A live voice room holds the player (player-guard.js): anything that starts it anyway (media keys) stops at once.
+  audio.addEventListener("play", () => { if (roomHoldsPlayer()) { audio.pause(); set({ playing: false, error: ROOM_HOLD_TEXT }); return } set({ playing: true, error: "" }); if (current()) nowPlaying(current()); playbackState("playing") })
   audio.addEventListener("pause", () => { set({ playing: false }); notePlace(true); if (current()) playbackState("paused") })
   audio.addEventListener("timeupdate", () => { set({ time: audio.currentTime || 0 }); notePlace(false) })
   audio.addEventListener("durationchange", () => set({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }))
@@ -78,12 +80,14 @@ function load(index) {
     a.pause()
     a.removeAttribute?.("src")
     a.load?.()
-    a.addEventListener?.("loadedmetadata", () => { if (current() === t) a.play()?.catch?.(() => {}) }, { once: true })
+    a.addEventListener?.("loadedmetadata", () => { if (current() === t && !roomHoldsPlayer()) a.play()?.catch?.(() => {}) }, { once: true })
     // Sound only: the audio rendition (or the smallest picture), not the full video (perf review 2026-12-02 #2).
     stopHls = attachHls(a, t.mediaUrl, () => { hlsGaveUp = true; set({ playing: false, error: "The stream didn't load." }) }, hlsLoad, { soundOnly: true })
     return
   }
   a.src = t.mediaUrl
+  // In a voice room the song loads paused, ready to play once the room is left (player-guard.js).
+  if (roomHoldsPlayer()) { a.preload = "metadata"; a.load?.(); set({ playing: false, error: ROOM_HOLD_TEXT }); return }
   const p = a.play()
   if (p?.catch) p.catch(e => { if (e?.name !== "AbortError") set({ playing: false, error: `Press play to start the ${itemNoun(current())}.` }) })
 }
@@ -280,9 +284,17 @@ function ended() {
 /** A minimized stream whose hls.js gave up: Play (the bar's, the lock screen's) starts it over with a new one. */
 const restartDeadStream = () => (current()?.live && hlsGaveUp ? (load(state.index), true) : false)
 
+/** In a live voice room Play says why it waits instead of playing (player-guard.js). -> held */
+const heldByRoom = () => { if (!roomHoldsPlayer() || !current()) return false; set({ playing: false, error: ROOM_HOLD_TEXT }); return true }
+// The room going live pauses the player; leaving clears the "after you leave" line.
+onRoomHold(on => {
+  if (on) { if (audio && !audio.paused) audio.pause() }
+  else if (state.error === ROOM_HOLD_TEXT) set({ error: "" })
+})
+
 export function play() {
   const a = element()
-  if (restartDeadStream() || !current() || !a.paused) return
+  if (heldByRoom() || restartDeadStream() || !current() || !a.paused) return
   const p = a.play()
   if (p?.catch) p.catch(() => {})
 }
@@ -291,7 +303,9 @@ export function pause() { const a = element(); if (current() && !a.paused) a.pau
 
 export function toggle() {
   const a = element()
-  if (!current() || restartDeadStream()) return
+  if (!current()) return
+  if (a.paused && heldByRoom()) return
+  if (restartDeadStream()) return
   if (a.paused) { const p = a.play(); if (p?.catch) p.catch(() => {}) } else a.pause()
 }
 

@@ -17,6 +17,9 @@
 //   joins with the microphone off and no way to turn it on.
 import { groupKey, groupRelay, isValidGroupId, relayReason } from "./group-ref.js"
 import { REACTION_TOPIC, decodeRoomReaction, encodeRoomReaction } from "./voice-reactions.js"
+import { NOWPLAYING_TOPIC, decodeNowPlaying, encodeNowPlaying, keepPresent, withNowPlaying } from "./room-nowplaying.js"
+import { roomMusic } from "./room-music.js"
+import { holdPlayerForRoom } from "../readers/player-guard.js"
 
 export const VOICE_KINDS = Object.freeze({ participants: 39004, auth: 27235 })
 /** pyramid refuses an auth event more than 60 s from its clock. */
@@ -271,7 +274,9 @@ export async function requestToken({ ref, signer, account, checkSigned, allowLoo
  * One LiveKit room, audio only. `livekit` is the livekit-client module (passed in so tests use a fake and the boot
  * bundle never imports it). `onChange(state)` gets { phase: "connecting" | "live" | "left" | "failed", reason, muted,
  * canPublish, speakers: [pubkey], here: [pubkey], micOn: [pubkey] } after every change. `micOn`: the others whose
- * microphone is on (a published, unmuted mic track: LiveKit isMicrophoneEnabled, as Apple #3293 and Android read it). -> { leave(), setMuted(on), react(emoji), state }.
+ * microphone is on (a published, unmuted mic track: LiveKit isMicrophoneEnabled, as Apple #3293 and Android read it).
+ * Room music (net/room-nowplaying.js, net/room-music.js): `music` is ours ({ link, title } or null), `nowPlaying` the
+ * others' ([{ from, link, at }], newest first). -> { leave(), setMuted(on), react(emoji), playMusic(), stopMusic(), state }.
  * A listen-only pass joins muted and setMuted(false) does nothing.
  */
 let current = null
@@ -307,7 +312,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
   // Muting stops the microphone track (the browser's mic light goes off), not just its sending.
   const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, publishDefaults: { stopMicTrackOnMute: true } })
   const audioEls = new Map() // track sid -> <audio>
-  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], micOn: [], ref, name: String(name ?? ""), account: account ?? "" }
+  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], micOn: [], music: null, nowPlaying: [], ref, name: String(name ?? ""), account: account ?? "" }
   const me = pubkeyFromIdentity(creds.identity)
   const emit = () => { try { onChange({ ...state }) } catch {} tell() }
   const people = () => {
@@ -324,11 +329,33 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     state.micOn = on
   }
   const micChanged = () => { mics(); emit() }
+  // Room music: our song mixed into the microphone, and what each other person says they are playing.
+  let music = null
+  const sendNowPlaying = async (link, to = null) => {
+    const bytes = encodeNowPlaying(link)
+    if (!bytes) return
+    try { await room.localParticipant.publishData(bytes, { reliable: true, topic: NOWPLAYING_TOPIC, ...(to ? { destinationIdentities: [to] } : {}) }) } catch {}
+  }
+  const endMusic = async () => {
+    const m = music, had = state.music
+    if (!m) return
+    music = null
+    await m.stop()
+    state.music = null
+    if (had?.link) await sendNowPlaying("")
+    emit()
+  }
   const handle = {
     get state() { return { ...state } },
     room,
     async setMuted(on) {
       if (!state.canPublish || state.phase !== "live") { state.muted = true; emit(); return }
+      // While music plays the published track stays on (it carries the song): only the voice in the mix goes.
+      if (music) {
+        try { await music.setMicOn(!on); state.muted = !!on; state.reason = "" }
+        catch (e) { state.muted = true; state.reason = micReason(e) }
+        emit(); return
+      }
       try { await room.localParticipant.setMicrophoneEnabled(!on); state.muted = !!on; state.reason = "" }
       catch (e) { state.muted = true; state.reason = micReason(e) }
       emit()
@@ -344,10 +371,30 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
       tellReaction({ id: reactionId(), from: me, emoji: sent.emoji, ...(sent.custom ? { custom: sent.custom } : {}), at: Date.now(), mine: true })
       try { await room.localParticipant.publishData(bytes, { reliable: true, topic: REACTION_TOPIC }); return true } catch { return false }
     },
+    /** Plays `url` into the room as our voice, mic left as it is; tells the room `link` (a song naddr or https URL,
+     *  "" for none) on nv.nowplaying. Not while someone else's now-playing is live (one at a time), not on a listen-only
+     *  pass. -> null, or why not (a sentence). */
+    async playMusic({ url, link = "", title = "" }) {
+      if (!state.canPublish || state.phase !== "live" || !me) return "You can't play music in this room."
+      if (state.nowPlaying.length) return "Someone else is playing music. Wait for them to stop."
+      if (music) await endMusic()
+      const m = roomMusic({ room, Track, onEnd: () => { if (music === m) endMusic() } })
+      try { await m.start(url, { micOn: !state.muted }) } catch { return "That song didn't load. Try another." }
+      if (state.phase !== "live") { m.dispose(); return null }
+      music = m
+      state.music = { link: link || "", title: String(title ?? "") }
+      emit()
+      if (link) await sendNowPlaying(link)
+      return null
+    },
+    /** Stops our song; the room hears an empty now-playing. */
+    stopMusic: () => endMusic(),
     async leave() {
       if (current === handle) current = null
       if (state.phase === "left") return
       state.phase = "left"
+      if (music) { music.dispose(); music = null; state.music = null }
+      holdPlayerForRoom(false)
       for (const el of audioEls.values()) { try { el.remove() } catch {} }
       audioEls.clear()
       try { await room.disconnect() } catch {}
@@ -370,20 +417,34 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
       audioEls.set(pub.trackSid, el)
     })
     .on(RoomEvent.TrackUnsubscribed, (track, pub) => { const el = audioEls.get(pub.trackSid); if (el) { track.detach(el); el.remove(); audioEls.delete(pub.trackSid) } })
-    .on(RoomEvent.ParticipantConnected, () => { people(); emit() })
-    .on(RoomEvent.ParticipantDisconnected, () => { people(); emit() })
+    // A newcomer hears what we are playing (data messages aren't kept for late joiners); someone leaving takes theirs.
+    .on(RoomEvent.ParticipantConnected, p => { people(); emit(); if (state.music?.link && p?.identity) sendNowPlaying(state.music.link, p.identity) })
+    .on(RoomEvent.ParticipantDisconnected, () => { people(); state.nowPlaying = keepPresent(state.nowPlaying, state.here); emit() })
     .on(RoomEvent.ActiveSpeakersChanged, list => { state.speakers = list.map(p => pubkeyFromIdentity(p.identity)).filter(Boolean); emit() })
     // Reactions (NIP-29 AV reactions, nips#2583): one data message on nostr.reaction. The sender is the packet's
     // LiveKit identity (pyramid-signed token) as a pubkey; livekit-client passes no participant while it doesn't know
     // the sender yet, and then the reaction is dropped.
     .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {
+      if (topic === NOWPLAYING_TOPIC) {
+        const from = pubkeyFromIdentity(participant?.identity)
+        const got = decodeNowPlaying(payload, topic)
+        if (!got || !from || from === me) return
+        state.nowPlaying = withNowPlaying(state.nowPlaying, from, got.link)
+        return emit()
+      }
       if (topic !== REACTION_TOPIC || !participant?.identity) return
       const from = pubkeyFromIdentity(participant.identity)
       const got = decodeRoomReaction(payload, topic)
       if (!got || !from || from === me) return
       tellReaction({ id: reactionId(), from, emoji: got.emoji, ...(got.custom ? { custom: got.custom } : {}), at: Date.now(), mine: false })
     })
-    .on(RoomEvent.Disconnected, () => { if (state.phase !== "left") { state.phase = "left"; if (current === handle) current = null; emit() } })
+    .on(RoomEvent.Disconnected, () => {
+      if (state.phase === "left") return
+      state.phase = "left"; if (current === handle) current = null
+      if (music) { music.dispose(); music = null; state.music = null }
+      holdPlayerForRoom(false)
+      emit()
+    })
   emit()
   try {
     await room.connect(creds.serverUrl, creds.token, { autoSubscribe: false })
@@ -395,6 +456,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
   }
   if (state.phase === "left") { try { await room.disconnect() } catch {} return handle }
   state.phase = "live"
+  holdPlayerForRoom(true) // the Music player waits until the room is left (readers/player-guard.js)
   for (const p of room.remoteParticipants?.values?.() ?? []) for (const pub of p.trackPublications?.values?.() ?? []) takeAudio(pub)
   people()
   // Everyone joins muted (Logen 1ec19747; Apple GroupVoiceSession.connected): walking in never puts your voice in the
