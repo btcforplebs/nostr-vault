@@ -384,6 +384,12 @@ class NostrService @Inject constructor(
 
     fun postEvent(event: NostrEvent, onBroadcastOutcome: ((BroadcastTally.Outcome) -> Unit)? = null) { postEventImpl(event, onBroadcastOutcome) }
 
+    /** [postEvent] for your kind 0; [onReach] gets the relays that took it once your relays accepted it (see [sendTracked]). */
+    fun postProfile(event: NostrEvent, onBroadcastOutcome: (BroadcastTally.Outcome) -> Unit, onReach: (List<String>) -> Unit) { postEventImpl(event, onBroadcastOutcome, onReach) }
+
+    /** Your newest relay list (kind 10002), unchanged, to the profile indexers that lack it. */
+    fun sendRelayListToIndexers(pubkey: String) { sendRelayListToIndexersImpl(pubkey) }
+
     suspend fun publishAwaitingOk(event: NostrEvent, relayUrl: String, timeoutMs: Long = 15_000): Pair<Boolean, String> = publishAwaitingOkImpl(event, relayUrl, timeoutMs)
 
     fun sendProfileTo(pubkey: String, relayUrl: String) { sendProfileToImpl(pubkey, relayUrl) }

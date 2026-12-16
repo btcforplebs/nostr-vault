@@ -43,6 +43,8 @@ class ZapSendService @Inject constructor(
     companion object {
         private const val TAG = "ZapSendService"
         private const val MAX_ZAP_SATS = 10_000_000
+        /** The longest a zap waits for the recipient's newest profile before using the cached one. */
+        private const val ZAP_PROFILE_WAIT_MS = 5_000L
     }
 
     sealed class ZapError(message: String) : Exception(message) {
@@ -112,8 +114,10 @@ class ZapSendService @Inject constructor(
         }
         val amountMsat = amountSats.toLong() * 1000
 
-        // 1. Resolve the recipient's lightning address (LUD-16 or LUD-06).
-        val profile = nostrService.profiles.value[notePubkey]
+        // 1. Resolve the recipient's lightning address (LUD-16 or LUD-06),
+        //    asked fresh of their own relays and the indexers: the cached
+        //    copy can hold an address they've since changed.
+        val profile = freshZapProfile(notePubkey) ?: nostrService.profiles.value[notePubkey]
         val lud16 = profile?.lud16?.takeIf { it.isNotBlank() }
         val lud06 = profile?.lud06?.takeIf { it.isNotBlank() }
         val lnurlResponse = try {
@@ -245,6 +249,18 @@ class ZapSendService @Inject constructor(
      * The wallet's answer, or the receipt if it comes first. No answer within
      * the wallet wait, or one without a preimage, is [Payment.Unconfirmed].
      */
+    /** [pubkey]'s newest profile, or null when none came back within [ZAP_PROFILE_WAIT_MS]. */
+    private suspend fun freshZapProfile(pubkey: String): com.nostrvault.data.model.FeedProfile? = try {
+        kotlinx.coroutines.withTimeoutOrNull(ZAP_PROFILE_WAIT_MS) {
+            nostrService.refreshAuthorProfile(pubkey, force = true, timeoutMs = 3_000)
+        }
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Fresh profile before zap failed: ${e.message}")
+        null
+    }
+
     private suspend fun pay(invoice: String, receipt: ReceiptWatch?, zapRequest: String?): Payment = coroutineScope {
         val wallet = async {
             try {

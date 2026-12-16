@@ -89,7 +89,7 @@ class ProfileEditWrongAccountTest {
         vm.setName("a-edited")
         vm.save()
         scope.advanceUntilIdle()
-        verify(exactly = 0) { nostr.postEvent(any(), any()) }
+        verify(exactly = 0) { nostr.postProfile(any(), any(), any()) }
 
         active.value = "hex-b"
         vm.open()
@@ -113,7 +113,7 @@ class ProfileEditWrongAccountTest {
         vm.save()
         scope.advanceUntilIdle()
 
-        verify(exactly = 0) { nostr.postEvent(any(), any()) }
+        verify(exactly = 0) { nostr.postProfile(any(), any(), any()) }
     }
 
     @Test fun theSaveButtonPublishesAsTheFormsAccount() {
@@ -126,7 +126,7 @@ class ProfileEditWrongAccountTest {
         vm.save()
         scope.advanceUntilIdle()
 
-        verify(exactly = 1) { nostr.postEvent(match { it.pubkey == "hex-a" && it.kind == 0 }, any()) }
+        verify(exactly = 1) { nostr.postProfile(match { it.pubkey == "hex-a" && it.kind == 0 }, any(), any()) }
     }
 
     /** Swipe, Back or a tap outside close without saving; only the Save button saves. */
@@ -141,7 +141,7 @@ class ProfileEditWrongAccountTest {
         scope.advanceUntilIdle()
 
         coVerify(exactly = 0) { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { nostr.postEvent(any(), any()) }
+        verify(exactly = 0) { nostr.postProfile(any(), any(), any()) }
         // A changed form can't be swiped or backed away by accident.
         assertFalse(ProfileEditGuard.closesOnSwipe(hasChanges = true, uploading = false))
         assertTrue(ProfileEditGuard.closesOnSwipe(hasChanges = false, uploading = false))

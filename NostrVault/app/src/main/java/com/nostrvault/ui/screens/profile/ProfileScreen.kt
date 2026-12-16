@@ -218,6 +218,7 @@ fun ProfileScreen(
     // come back empty.
     var editingProfile by remember { mutableStateOf(false) }
     var sharingProfile by remember { mutableStateOf(false) }
+    var showingRelays by remember { mutableStateOf(false) }
     val openEditor = { editViewModel.open(); editingProfile = true }
     // A read-only sign-in can't sign a post or a kind 0: no Post, no Edit
     // Profile (iOS and the web hide both too).
@@ -401,6 +402,7 @@ fun ProfileScreen(
                     onShareProfile = { sharingProfile = true },
                     webLink = brainstormLink,
                     onOpenWebLink = { brainstormLink?.let { NostrWebLinks.open(context, it.url) } },
+                    onShowRelays = { showingRelays = true },
                     onOpenMyProfile = if (isTab) null else onOpenMyProfile,
                     zapBursts = viewModel.zapBursts,
                 )
@@ -669,6 +671,9 @@ fun ProfileScreen(
         ProfileEditSheet(viewModel = editViewModel, onClose = { editingProfile = false })
     }
 
+    if (showingRelays) {
+        ProfileRelaysSheet(pubkey = pubkey, name = profile?.bestName, onDismiss = { showingRelays = false })
+    }
     if (sharingProfile) {
         npub?.let { ShareProfileSheet(npub = it, name = profile?.bestName, onDismiss = { sharingProfile = false }) }
     }

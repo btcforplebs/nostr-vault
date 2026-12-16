@@ -67,9 +67,16 @@ class ProfileMetadataPublisher @Inject constructor(
         // The signer's word is not taken for whose key it used: a kind 0
         // under any other key would replace that account's profile.
         if (!ProfileEditGuard.maySign(signer = event.pubkey, editedProfile = pubkey, formAccount = lock.hex)) return null
-        nostrService.postEvent(event) { outcome ->
+        nostrService.postProfile(event, onBroadcastOutcome = { outcome ->
             if (outcome == BroadcastTally.Outcome.REFUSED) onRefused()
-        }
+        }, onReach = { accepted ->
+            // Where it landed; fewer than 2 relays means others may keep the old one.
+            val reach = ProfileIndexers.reach(accepted)
+            if (reach.thin) notificationManager.showError(reach.message, ErrorStyle.WARNING)
+            else notificationManager.showToast(reach.message)
+        })
+        // The relay list too, so a client asking an indexer finds where this profile lives.
+        nostrService.sendRelayListToIndexers(pubkey)
         if (stripped.removed.isNotEmpty()) {
             notificationManager.showError(ProfileSecretKeyStrip.message(stripped.removed), ErrorStyle.WARNING)
         }
