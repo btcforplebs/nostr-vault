@@ -88,6 +88,34 @@ pub extern "C" fn NvFipsIngress(npub: *const c_char, url_out: *mut *mut c_char) 
     }
 }
 
+/// Reach a NIP-46 signer's node; see [`signer_ingress`]. `addrs_json` is a
+/// JSON list of `host:port` strings (may be empty or NULL). 0 and `*url_out`
+/// set (free it with `NvFipsFreeString`), or a negative code. Blocks: call it
+/// off the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsSignerIngress(npub: *const c_char, addrs_json: *const c_char, url_out: *mut *mut c_char) -> i32 {
+    if url_out.is_null() {
+        return ERR_CONFIG;
+    }
+    let Some(npub) = arg(npub) else { return ERR_BAD_NPUB };
+    let addrs: Vec<String> = match arg(addrs_json) {
+        None => Vec::new(),
+        Some(raw) if raw.trim().is_empty() => Vec::new(),
+        Some(raw) => match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(_) => return ERR_CONFIG,
+        },
+    };
+    match guarded(Err(ERR_START), move || signer_ingress(&npub, &addrs)) {
+        Ok(url) => {
+            // SAFETY: checked non-null above; the caller owns the slot.
+            unsafe { *url_out = out(url) };
+            0
+        }
+        Err(code) => code,
+    }
+}
+
 /// Hand signed events to a browser relay page; see [`relay_push`]. 0 and
 /// `*result_out` set to the result JSON (free it with `NvFipsFreeString`),
 /// or a negative code and `*result_out` left alone. Blocks up to

@@ -92,6 +92,25 @@ pub struct StartOptions {
     /// offers still go unanswered: the engine is never open. For a phone that
     /// reads its follows' photos (client engine).
     pub read_anyone: bool,
+    /// Never touch a Nostr relay: no advert, no rendezvous, no signaling.
+    /// Peers are reached only at `static_peers` addresses (and through them,
+    /// over the tree). For the FIPS-only NIP-46 signer and its clients: zero
+    /// relays. `peers` (found through Nostr) is refused with it.
+    pub nostr_off: bool,
+    /// Peers dialed at a fixed UDP address, with or without Nostr.
+    pub static_peers: Vec<StaticPeer>,
+    /// IP the UDP transport binds. Empty binds every interface (0.0.0.0);
+    /// "127.0.0.1" keeps a test node on loopback.
+    pub udp_bind: String,
+}
+
+/// A peer at a fixed address: `addr` is `host:port`, where host is an IP or
+/// a DNS name.
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct StaticPeer {
+    pub npub: String,
+    pub addr: String,
 }
 
 /// What sharing gives the mesh before it stops, unless the app sets its own.
@@ -347,8 +366,12 @@ fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
     // Strangers can fill the session table (1024 entries, free keys): own
     // devices keep a slot past it (attack review 2026-11-12, item 2).
     let limits = own.as_ref().map(|o| o.reserved_yaml()).unwrap_or_default();
+    // Peers by npub alone are found through a Nostr advert.
+    anyhow::ensure!(!opts.nostr_off || opts.peers.is_empty(), "peers need Nostr; use static_peers");
+    let nostr_on = !opts.nostr_off;
+    let bind_ip = udp_bind_ip(&opts.udp_bind)?;
     let mut dialed: Vec<String> = Vec::new();
-    for npub in opts.peers.iter().chain(own.iter().flat_map(|o| o.npubs.iter())) {
+    for npub in opts.peers.iter().chain(own.iter().flat_map(|o| o.npubs.iter()).filter(|_| nostr_on)) {
         // A peer typed by hand into the config must not stop the engine.
         let npub = match PeerIdentity::from_npub(npub) {
             Ok(id) => id.npub(),
@@ -373,6 +396,9 @@ fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
             peers.push_str(&relay_link::seed_yaml(seed)?);
         }
     }
+    for p in &opts.static_peers {
+        peers.push_str(&static_peer_yaml(p)?);
+    }
     let peers = if peers.is_empty() { "peers: []\n".to_string() } else { format!("peers:\n{peers}") };
     let native_api = relay_link::native_api_yaml(&opts.relay_socket)?;
     // The control socket binds under /tmp, which an app sandbox cannot write.
@@ -385,24 +411,60 @@ fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
     max_inbound_fpr: {MAX_INBOUND_FPR}
 {native_api}  rendezvous:
     nostr:
-      enabled: true
-      advertise: true
+      enabled: {nostr_on}
+      advertise: {nostr_on}
       policy: configured_only
       share_local_candidates: {lan}
 {lan_ips}{relays}dns:
   enabled: false
 transports:
   udp:
-    bind_addr: "0.0.0.0:{port}"
-    advertise_on_nostr: true
+    bind_addr: "{bind_ip}:{port}"
+    advertise_on_nostr: {nostr_on}
     public: false
 {ble}{peers}"#,
         lan = opts.lan, ble = nearby::ble_radio::yaml(),
+        nostr_on = nostr_on,
+        bind_ip = bind_ip,
         lan_ips = lan_ips,
         port = opts.udp_port,
         native_api = native_api,
         limits = limits,
     )))
+}
+
+/// The `peers:` entry for a peer at a fixed address. The npub is re-encoded
+/// from its key and the address parsed, so no input can add keys.
+fn static_peer_yaml(p: &StaticPeer) -> Result<String> {
+    let npub = PeerIdentity::from_npub(&p.npub).with_context(|| format!("static peer {:?}", p.npub))?.npub();
+    let (host, port) = p.addr.rsplit_once(':').context("static peer address needs host:port")?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let ip_ok = host.parse::<std::net::IpAddr>().is_ok();
+    anyhow::ensure!(
+        !host.is_empty() && (ip_ok || host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')),
+        "static peer host {host:?}"
+    );
+    let port: u16 = port.parse().context("static peer port")?;
+    anyhow::ensure!(port != 0, "static peer port 0");
+    let addr = match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => format!("[{v6}]:{port}"),
+        _ => format!("{host}:{port}"),
+    };
+    Ok(format!(
+        "  - npub: \"{npub}\"\n    addresses:\n      - transport: udp\n        addr: \"{addr}\"\n    connect_policy: auto_connect\n"
+    ))
+}
+
+/// The UDP bind IP: every interface, or the one IP given.
+fn udp_bind_ip(raw: &str) -> Result<String> {
+    if raw.trim().is_empty() {
+        return Ok("0.0.0.0".into());
+    }
+    let ip: std::net::IpAddr = raw.trim().parse().context("udp_bind must be an IP address")?;
+    Ok(match ip {
+        std::net::IpAddr::V4(v4) => v4.to_string(),
+        std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+    })
 }
 
 pub fn generate_nsec() -> String {
@@ -622,9 +684,14 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
             }
         }
     }
+    open_reader(npub, &peer, route == IngressRoute::ViaMesh)
+}
+
+/// A loopback listener spliced to `peer`'s mesh port, on the strangers'
+/// stack when `via_mesh` (own-devices mode, someone else), else the owner's.
+fn open_reader(npub: &str, peer: &PeerIdentity, via_mesh: bool) -> Result<String, i32> {
     let mut state = state();
     let Some(run) = state.as_mut() else { return Err(ERR_NOT_RUNNING) };
-    let via_mesh = route == IngressRoute::ViaMesh;
     let ctl = match (via_mesh, run.strangers.as_ref()) {
         (false, _) => run.ctl.clone(),
         (true, Some(s)) => s.ctl.clone(),
@@ -655,6 +722,59 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
             Err(ERR_START)
         }
     }
+}
+
+/// Reach a NIP-46 signer's node (the FIPS-only signer, Clave on a phone)
+/// with no Nostr relay: each `addrs` entry (`host:port`, UDP) is dialed
+/// directly. With none, an open node finds it through its advert and an
+/// own-devices node over the tree. Like [`ingress`] it returns a loopback URL
+/// base; the signer's NIP-46 door answers a WebSocket on it.
+///
+/// A signer is not one of the owner's devices: in own-devices mode it is
+/// reached on the strangers' capped stack, so it never gets the owner's
+/// uncapped relay port, and with no strangers' stack it is refused.
+/// Waits up to 10 s per address: call it off the UI thread.
+pub fn signer_ingress(npub: &str, addrs: &[String]) -> Result<String, i32> {
+    let Ok(peer) = PeerIdentity::from_npub(npub) else { return Err(ERR_BAD_NPUB) };
+    for a in addrs {
+        // Same checks as a configured static peer: no input reaches the node unparsed.
+        if static_peer_yaml(&StaticPeer { npub: npub.to_string(), addr: a.clone() }).is_err() {
+            return Err(ERR_CONFIG);
+        }
+    }
+    let (own_mode, has_strangers, control) = match state().as_ref() {
+        Some(run) => (run.own.is_some(), run.strangers.is_some(), run.control.clone()),
+        None => return Err(ERR_NOT_RUNNING),
+    };
+    if own_mode && !has_strangers {
+        return Err(ERR_NOT_OWN);
+    }
+    let mut linked = false;
+    for a in addrs {
+        let params = serde_json::json!({ "npub": peer.npub(), "address": a, "transport": "udp" });
+        match control_request(&control, "connect", params) {
+            Ok(_) => linked = true,
+            Err(e) => tracing::warn!("mesh signer connect {npub}: {e:#}"),
+        }
+    }
+    if !linked {
+        if !addrs.is_empty() {
+            return Err(ERR_START);
+        }
+        if own_mode {
+            let tree = || control_request(&control, "show_tree", serde_json::json!({}));
+            if !has_tree_parent(tree().as_ref().ok().and_then(|d| d.as_ref())) {
+                return Err(ERR_NO_TREE);
+            }
+            if seed_identity(&control, npub).is_err() {
+                return Err(ERR_START);
+            }
+        } else if let Err(e) = add_peer(&control, npub) {
+            tracing::warn!("mesh add signer {npub}: {e:#}");
+            return Err(ERR_START);
+        }
+    }
+    open_reader(npub, &peer, own_mode)
 }
 
 /// How `ingress` reaches a vault.
@@ -1255,6 +1375,71 @@ mod tests {
         assert!(peer_npubs(Some(&json!({"peers": []}))).is_empty());
         assert!(peer_npubs(Some(&json!({}))).is_empty());
         assert!(peer_npubs(None).is_empty());
+    }
+
+    /// `nostr_off`: the app's own config never enables Nostr, and two such
+    /// nodes link over loopback through `static_peers` alone (zero relays,
+    /// the FIPS-only signer).
+    #[test]
+    fn nostr_off_links_through_static_peers_with_no_relay() {
+        let b_port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let (a_nsec, b_nsec) = (generate_nsec(), generate_nsec());
+        let a_npub = Identity::from_secret_key(decode_nsec(&a_nsec).unwrap()).npub();
+        let b_npub = Identity::from_secret_key(decode_nsec(&b_nsec).unwrap()).npub();
+        let b_opts = StartOptions { nostr_off: true, udp_bind: "127.0.0.1".into(), udp_port: b_port, ..Default::default() };
+        let a_opts = StartOptions {
+            nostr_off: true,
+            udp_bind: "127.0.0.1".into(),
+            static_peers: vec![StaticPeer { npub: b_npub.clone(), addr: format!("127.0.0.1:{b_port}") }],
+            ..Default::default()
+        };
+        for o in [&a_opts, &b_opts] {
+            let y = config_yaml(o).unwrap();
+            assert!(y.contains("      enabled: false\n      advertise: false\n"), "{}", y.as_str());
+            assert!(y.contains("advertise_on_nostr: false"), "{}", y.as_str());
+            assert!(y.contains("bind_addr: \"127.0.0.1:"), "{}", y.as_str());
+            assert!(!y.contains("via_nostr"), "{}", y.as_str());
+        }
+        let b = node::spawn(Identity::from_secret_key(decode_nsec(&b_nsec).unwrap()), mesh_config(&config_yaml(&b_opts).unwrap()).unwrap(), "fips-test-nostroff-b").expect("node b");
+        let a = node::spawn(Identity::from_secret_key(decode_nsec(&a_nsec).unwrap()), mesh_config(&config_yaml(&a_opts).unwrap()).unwrap(), "fips-test-nostroff-a").expect("node a");
+        let end = Instant::now() + Duration::from_secs(15);
+        let (mut on_a, mut on_b) = (Vec::new(), Vec::new());
+        while Instant::now() < end {
+            on_a = mesh_peers(&a.control).unwrap();
+            on_b = mesh_peers(&b.control).unwrap();
+            if on_a.contains(&b_npub) && on_b.contains(&a_npub) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(on_a, vec![b_npub], "a lists b");
+        assert_eq!(on_b, vec![a_npub], "b lists a");
+        for n in [a, b] {
+            let _ = n.stop.send(());
+            let _ = n.thread.join();
+        }
+    }
+
+    #[test]
+    fn nostr_off_refuses_nostr_peers_and_bad_static_input() {
+        let npub = Identity::generate().npub();
+        let peers = StartOptions { nostr_off: true, peers: vec![npub.clone()], ..Default::default() };
+        assert!(config_yaml(&peers).is_err(), "an npub-only peer needs Nostr");
+        for addr in ["127.0.0.1", "host:0", "evil\"\n  x: 1:51820", "host:99999", ":4000", ""] {
+            let o = StartOptions { static_peers: vec![StaticPeer { npub: npub.clone(), addr: addr.into() }], ..Default::default() };
+            assert!(config_yaml(&o).is_err(), "{addr:?}");
+        }
+        let bad_npub = StartOptions { static_peers: vec![StaticPeer { npub: "npub1nope".into(), addr: "127.0.0.1:1".into() }], ..Default::default() };
+        assert!(config_yaml(&bad_npub).is_err());
+        assert!(config_yaml(&StartOptions { udp_bind: "localhost".into(), ..Default::default() }).is_err());
+        for good in ["127.0.0.1:4000", "[::1]:4000", "fips.example.com:2121"] {
+            let o = StartOptions { static_peers: vec![StaticPeer { npub: npub.clone(), addr: good.into() }], ..Default::default() };
+            let y = config_yaml(&o).unwrap();
+            assert!(mesh_config(&y).is_ok(), "{good}: {}", y.as_str());
+        }
+        // Default: Nostr stays on, every interface, as before.
+        let y = config_yaml(&StartOptions::default()).unwrap();
+        assert!(y.contains("      enabled: true\n      advertise: true\n") && y.contains("bind_addr: \"0.0.0.0:0\""));
     }
 
     /// Two offline nodes on loopback UDP, one dialing the other: each lists
