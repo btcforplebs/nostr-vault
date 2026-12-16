@@ -457,7 +457,7 @@ struct ProfileEditView: View {
         nostrService.postEvent(signed, onBroadcastOutcome: { outcome in
             guard outcome == .refused else { return }
             Task { @MainActor in onRefused?() }
-        })
+        }, reach: ProfileReachFeedback.tracker())
 
         if let removed = stripped.message {
             Task { @MainActor in ErrorNotificationManager.shared.show(removed, style: .warning) }

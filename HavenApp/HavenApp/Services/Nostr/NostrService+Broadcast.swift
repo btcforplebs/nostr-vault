@@ -9,8 +9,11 @@ extension NostrService {
     /// `onBroadcastOutcome`, when given, is called once on the main thread:
     /// `.accepted` as soon as one broadcast relay takes the event, `.refused`
     /// if none has after a few quiet retries. Without it, nothing changes.
+    /// `reach`, when given, is told every relay the direct broadcast goes to
+    /// and each one's answer (a profile save's "Sent to N relays").
     func postEvent(_ event: NostrEvent, directBroadcast: Bool = true,
-                   onBroadcastOutcome: ((BroadcastTally.Outcome) -> Void)? = nil) {
+                   onBroadcastOutcome: ((BroadcastTally.Outcome) -> Void)? = nil,
+                   reach: ProfileReachTracker? = nil) {
         #if DEBUG
         print("NostrService: postEvent called – id=\(event.id.prefix(8)) kind=\(event.kind) sig=\(event.sig.prefix(8))")
         #endif
@@ -88,7 +91,7 @@ extension NostrService {
         if let handoff {
             postThroughVault(event, eventDict: eventDict, message: str, handoff: handoff, onBroadcastOutcome: onBroadcastOutcome)
         } else if directBroadcast {
-            broadcastDirect(event, eventDict: eventDict, onBroadcastOutcome: onBroadcastOutcome)
+            broadcastDirect(event, eventDict: eventDict, onBroadcastOutcome: onBroadcastOutcome, reach: reach)
         } else {
             onBroadcastOutcome?(.refused)
         }
@@ -137,18 +140,21 @@ extension NostrService {
     /// too, not only through the local relay. See
     /// RelayConfiguration.directBroadcastRelays for why.
     private func broadcastDirect(_ event: NostrEvent, eventDict: [String: Any],
-                                 onBroadcastOutcome: ((BroadcastTally.Outcome) -> Void)?) {
+                                 onBroadcastOutcome: ((BroadcastTally.Outcome) -> Void)?,
+                                 reach: ProfileReachTracker? = nil) {
         let relays = directBroadcastRelays(for: event)
         // The author's own kind 10002 write relays decide "Posted"; the
         // relays above still get it. See PublishTargets.
         let send: ([String]?) -> Void = { [weak self] authorWrite in
             guard let self else { return }
             let plan = PublishTargets.plan(authorWriteRelays: authorWrite, appWriteRelays: relays)
+            reach?.begin(relays: plan.all)
+            let observe: ((String, Bool, String) -> Void)? = reach.map { r in { r.record(relay: $0, success: $1, message: $2) } }
             if let onBroadcastOutcome {
-                if !plan.alsoSend.isEmpty { self.broadcastRawEvent(eventDict, to: plan.alsoSend) }
-                self.broadcastConfirmed(eventDict, to: plan.confirmed, attemptsLeft: 3, completion: onBroadcastOutcome)
+                if !plan.alsoSend.isEmpty { self.broadcastRawEvent(eventDict, to: plan.alsoSend, onRelayResult: observe) }
+                self.broadcastConfirmed(eventDict, to: plan.confirmed, attemptsLeft: 3, observe: observe, completion: onBroadcastOutcome)
             } else {
-                self.broadcastRawEvent(eventDict, to: plan.all)
+                self.broadcastRawEvent(eventDict, to: plan.all, onRelayResult: observe)
             }
         }
         if event.kind == 10002 {
@@ -193,7 +199,9 @@ extension NostrService {
     /// Sends to `relays` and reports a single outcome. When every relay
     /// refuses or times out it tries again, a little later each time, before
     /// giving up: a slow relay shouldn't read as a failed post.
+    /// `observe` hears every relay's answer, on every attempt.
     func broadcastConfirmed(_ eventDict: [String: Any], to relays: [String], attemptsLeft: Int,
+                                    observe: ((String, Bool, String) -> Void)? = nil,
                                     completion: @escaping (BroadcastTally.Outcome) -> Void) {
         var tally = BroadcastTally(relayCount: relays.count)
         if tally.outcome != nil {
@@ -201,13 +209,14 @@ extension NostrService {
             return
         }
         broadcastRawEvent(eventDict, to: relays) { [weak self] relay, success, message in
+            observe?(relay, success, message)
             switch tally.record(relay: relay, success: success, message: message) {
             case .accepted?:
                 completion(.accepted)
             case .refused? where attemptsLeft > 1:
                 let delay: TimeInterval = attemptsLeft > 2 ? 3 : 8
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    self?.broadcastConfirmed(eventDict, to: relays, attemptsLeft: attemptsLeft - 1, completion: completion)
+                    self?.broadcastConfirmed(eventDict, to: relays, attemptsLeft: attemptsLeft - 1, observe: observe, completion: completion)
                 }
             case .refused?:
                 completion(.refused)
