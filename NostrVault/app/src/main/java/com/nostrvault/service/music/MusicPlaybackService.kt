@@ -22,6 +22,8 @@ class MusicPlaybackService : MediaSessionService() {
     private var exoForSession: Player? = null
     /** The minimized web page's player while a page is the source (Audio plan B9). */
     private var web: WebPagePlayer? = null
+    /** The stream window's own player, carried on in the mini player ([adoptLive]). */
+    private var adopted: ExoPlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -63,6 +65,7 @@ class MusicPlaybackService : MediaSessionService() {
         val s = session ?: return
         val pagePlayer = web ?: WebPagePlayer(commands).also { web = it }
         if (s.player !== pagePlayer) {
+            endAdopted()
             exo?.run { stop(); clearMediaItems() }
             s.player = pagePlayer
         }
@@ -75,6 +78,36 @@ class MusicPlaybackService : MediaSessionService() {
         web?.clear()
         exoForSession?.let { if (s.player !== it) s.player = it }
     }
+
+    /**
+     * A live stream minimized from its window: the window's own player becomes the session's, as it is,
+     * so the sound never stops and the broadcast never jumps (a second player started cold: ~1-2 s of
+     * silence and a different place in the stream). [item] only gives it the mini player's id and the
+     * notification's title and art: same link, so the stream is not loaded again. ExoPlayer stops first.
+     */
+    fun adoptLive(player: ExoPlayer, item: androidx.media3.common.MediaItem) {
+        val s = session ?: return
+        if (adopted !== player) endAdopted()
+        exo?.run { stop(); clearMediaItems() }
+        // Screen off with the stream in the background: keep the CPU and Wi-Fi up, as for ExoPlayer.
+        player.setWakeMode(C.WAKE_MODE_NETWORK)
+        if (player.mediaItemCount > 0) player.replaceMediaItem(player.currentMediaItemIndex, item)
+        else player.setMediaItem(item)
+        adopted = player
+        s.player = LiveSafePlayer(player)
+    }
+
+    /** The adopted stream ends (✕, another item, a failure): it is let go and ExoPlayer has the session again. */
+    fun endAdopted() {
+        val p = adopted ?: return
+        adopted = null
+        val s = session
+        exoForSession?.let { if (s != null && s.player !== it) s.player = it }
+        p.release()
+    }
+
+    /** Whether [player] is the session's adopted live player. */
+    fun owns(player: Player): Boolean = adopted === player
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
@@ -94,6 +127,8 @@ class MusicPlaybackService : MediaSessionService() {
         session?.release()
         exo?.release()
         web?.release()
+        adopted?.release()
+        adopted = null
         exo = null
         exoForSession = null
         web = null

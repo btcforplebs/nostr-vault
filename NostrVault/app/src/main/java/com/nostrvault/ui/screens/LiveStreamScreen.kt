@@ -198,7 +198,8 @@ fun LiveStreamScreen(
         }
         onDispose {
             session?.release()
-            ownPlayer?.release()
+            // Minimized, the same player plays on in the mini player (LiveStreamLeave.minimize).
+            if (ownPlayer != null && !MusicPlayer.holds(ownPlayer)) ownPlayer.release()
         }
     }
     val player: Player? = sharedPlayer ?: ownPlayer
@@ -285,7 +286,7 @@ fun LiveStreamScreen(
     // in the mini player, the player closes, and the nav host opens the route.
     fun leaveFor(open: () -> Unit) {
         val s = stream ?: return
-        LiveStreamLeave.minimize(s, hostName, chatProfiles[s.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null)
+        LiveStreamLeave.minimize(s, hostName, chatProfiles[s.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null, player = ownPlayer)
         open()
         onBack()
     }
@@ -368,6 +369,9 @@ fun LiveStreamScreen(
                         .aspectRatio(16f / 9f)
                         .background(Color.Black),
                 )
+                com.nostrvault.ui.screens.live.LivePoster(
+                    player, stream.imageUrl ?: stream.previewImageUrls.firstOrNull(), lowData = false, modifier = Modifier.matchParentSize(),
+                )
                 // Minimize: the stream's sound carries on in the mini player and
                 // the notification while you browse; tapping the mini player
                 // brings the video back. iOS: listenInBackground. It says
@@ -388,6 +392,7 @@ fun LiveStreamScreen(
                                 // Already the mini player's stream: it plays on as it is.
                                 LiveStreamLeave.minimize(
                                     stream, hostName, chatProfiles[stream.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null,
+                                    player = ownPlayer,
                                 )
                                 onBack()
                             }
