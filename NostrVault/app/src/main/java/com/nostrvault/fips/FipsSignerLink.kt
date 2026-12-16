@@ -70,8 +70,10 @@ object FipsSignerLink {
     fun withMeshRelay(uri: String, meshRelay: String): String {
         val text = uri.trim()
         val head = text.substringBefore("?")
-        val kept = query(text.substringAfter("?", "")).filter { it.first !in setOf("relay", "fips", "fips_addr", "fips_port") }
-        val all = listOf("relay" to meshRelay) + kept
+        val kept = query(text.substringAfter("?", "")).filter { it.first !in setOf("relay", "fips", "fips_addr", "fips_port", "mesh") }
+        // mesh=1 tells Go this signer may be a locked phone waking up: a
+        // longer first-connect wait (haven-go nip46_connect_wait.go).
+        val all = listOf("relay" to meshRelay) + kept + listOf("mesh" to "1")
         return head + "?" + all.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
     }
 

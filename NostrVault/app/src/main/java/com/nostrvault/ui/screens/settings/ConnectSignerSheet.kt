@@ -15,8 +15,10 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.BunkerSecret
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -89,6 +91,7 @@ internal fun ConnectSignerSheet(
                     Spacer(Modifier.width(8.dp))
                     Text("Approve the connection in your signer app", color = SecondaryText, fontSize = 12.sp)
                 }
+                SignerWakingNote(color = SecondaryText)
             }
             error?.let {
                 Spacer(Modifier.height(8.dp))
@@ -184,16 +187,17 @@ internal object SignerPairing {
             clientPubkey = clientPubkey,
         )
         val connected = if (expected == activeHexPubkey) {
-            NIP46Service.connectForAccount(cfg, expected) != null
+            NIP46Service.connectForAccount(cfg, expected, pairing = true) != null
         } else {
-            NIP46Service.connectInBackground(cfg, expected)
+            NIP46Service.connectInBackground(cfg, expected, pairing = true)
         }
         if (!connected) {
             // The active path says why (a signer answering as another key);
             // a background login only says no.
             return NIP46Service.lastError.value?.takeIf { expected == activeHexPubkey } ?: NOT_REACHED
         }
-        store.setBunkerConfig(npub, cfg)
+        // Stored without the secret this pairing just spent.
+        store.setBunkerConfig(npub, cfg.copy(bunkerURI = BunkerSecret.withoutSecret(cfg.bunkerURI)))
         store.setSigningMode(npub, "nip46")
         return null
     }

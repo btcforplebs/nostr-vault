@@ -41,10 +41,11 @@ object NIP46Service {
 
     private object NativeBridge : Bridge {
         // A FIPS signer link logs in over the mesh path, never a relay (FipsSignerLink).
-        override fun connect(clientSecretKey: String, bunkerUrl: String): String? {
-            val link = goLink(bunkerUrl) ?: return null
-            return HavenBridge.nip46Connect(clientSecretKey, link)
-        }
+        override fun connect(clientSecretKey: String, bunkerUrl: String): String? =
+            SignerWaking.around(bunkerUrl) {
+                val link = goLink(bunkerUrl) ?: return@around null
+                HavenBridge.nip46Connect(clientSecretKey, link)
+            }
         override fun connectBackground(clientSecretKey: String, bunkerUrl: String): String? {
             val link = goLink(bunkerUrl) ?: return null
             return HavenBridge.nip46ConnectBackground(clientSecretKey, link)
@@ -107,8 +108,9 @@ object NIP46Service {
     suspend fun connect(clientSecretKey: String, bunkerUrl: String): String? =
         withContext(Dispatchers.IO) {
             try {
-                val link = goLink(bunkerUrl) ?: return@withContext null
-                val pubkey = HavenBridge.nip46Connect(clientSecretKey, link)
+                val pubkey = SignerWaking.around(bunkerUrl) {
+                    goLink(bunkerUrl)?.let { HavenBridge.nip46Connect(clientSecretKey, it) }
+                } ?: return@withContext null
                 connectedPubkey = pubkey
                 activeSignerKey = if (pubkey != null) bunkerHost(bunkerUrl) else null
                 _isConnected.value = pubkey != null
@@ -127,10 +129,12 @@ object NIP46Service {
      * disconnected with an error; it is never kept as connected.
      * @return [expectedPubkey] on success, null otherwise.
      */
-    suspend fun connectForAccount(cfg: AccountBunkerConfig, expectedPubkey: String): String? =
+    suspend fun connectForAccount(cfg: AccountBunkerConfig, expectedPubkey: String, pairing: Boolean = false): String? =
         connectMutex.withLock {
             withContext(Dispatchers.IO) {
-                if (_isConnected.value && connectedPubkey == expectedPubkey) return@withContext expectedPubkey
+                // A pairing must reach the signer: its new client key and secret
+                // are what gets stored, so a live session is never the answer.
+                if (!pairing && _isConnected.value && connectedPubkey == expectedPubkey) return@withContext expectedPubkey
                 _isConnected.value = false
                 connectedPubkey = null
                 activeSignerKey = null
@@ -140,7 +144,7 @@ object NIP46Service {
                 // session points at a dead loopback port, so log in again.
                 val meshMoved = FipsSignerLink.parse(cfg.bunkerURI) != null && fipsPathChanged(cfg.bunkerURI)
                 val reused = try {
-                    if (signer.isEmpty() || meshMoved) null else bridge.activate(signer)
+                    if (pairing || signer.isEmpty() || meshMoved) null else bridge.activate(signer)
                 } catch (e: Exception) { null }
                 if (reused != null) {
                     // No ping first: the session's relay pool redials a dropped
@@ -154,7 +158,9 @@ object NIP46Service {
                 }
 
                 val pubkey = try {
-                    bridge.connect(cfg.clientSecretKey, cfg.bunkerURI)
+                    // A stored link's secret was spent by the pairing that stored
+                    // it; only a pairing ([pairing], a link just pasted) sends one.
+                    bridge.connect(cfg.clientSecretKey, BunkerSecret.forConnect(cfg.bunkerURI, pairing))
                 } catch (e: Exception) {
                     Log.e(TAG, "NIP-46 connect failed: ${e.message}")
                     null
@@ -186,12 +192,17 @@ object NIP46Service {
      * share one bunker host, the live session answers as the active account
      * and must stay. True when the session is live for [expectedPubkey].
      */
-    suspend fun connectInBackground(cfg: AccountBunkerConfig, expectedPubkey: String): Boolean =
+    suspend fun connectInBackground(cfg: AccountBunkerConfig, expectedPubkey: String, pairing: Boolean = false): Boolean =
         backgroundConnectMutex.withLock {
             withContext(Dispatchers.IO) {
                 val signer = signerKey(cfg)
+                // Go answers a background login from a live session without
+                // sending anything, so a pairing drops that session first: the
+                // signer must see the new client key and secret being stored.
+                // The active signer's session is never dropped from here.
+                if (pairing && signer.isNotEmpty() && signer != activeSignerKey) bridge.drop(signer)
                 val pubkey = try {
-                    bridge.connectBackground(cfg.clientSecretKey, cfg.bunkerURI)
+                    bridge.connectBackground(cfg.clientSecretKey, BunkerSecret.forConnect(cfg.bunkerURI, pairing))
                 } catch (e: Exception) {
                     Log.e(TAG, "NIP-46 background connect failed: ${e.message}")
                     null
