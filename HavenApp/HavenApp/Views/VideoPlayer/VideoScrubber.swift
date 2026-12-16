@@ -12,7 +12,9 @@ struct VideoScrubber: View {
 
     @State private var progress: Double = 0
     @State private var isDragging: Bool = false
-    @State private var timeObserver: Any?
+    /// The token plus the player that issued it: after a mesh rescue swaps
+    /// `player`, the token must go back to the old one (AVFoundation throws).
+    @State private var timeObserver: (player: AVPlayer, token: Any)?
 
     var body: some View {
         GeometryReader { geo in
@@ -45,11 +47,17 @@ struct VideoScrubber: View {
         .frame(height: 20) // generous hit target
         .onAppear { startObserving() }
         .onDisappear { stopObserving() }
+        .onChange(of: ObjectIdentifier(player)) { _, _ in
+            stopObserving()
+            startObserving()
+        }
     }
 
     private func startObserving() {
+        guard timeObserver == nil else { return }
         let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+        let player = player
+        let token = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             guard !isDragging else { return }
             guard let duration = player.currentItem?.duration,
                   duration.isValid, !duration.isIndefinite else { return }
@@ -57,11 +65,12 @@ struct VideoScrubber: View {
             guard total > 0 else { return }
             progress = CMTimeGetSeconds(time) / total
         }
+        timeObserver = (player, token)
     }
 
     private func stopObserving() {
         if let observer = timeObserver {
-            player.removeTimeObserver(observer)
+            observer.player.removeTimeObserver(observer.token)
             timeObserver = nil
         }
     }
