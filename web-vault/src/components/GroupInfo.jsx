@@ -1,13 +1,12 @@
 // A group's info (groups rebuild W2; Apple Views/Groups/GroupInfoView.swift): name, about, picture and flags from its
-// 39000, admins (39001) and members (39002), read-only in v1, and Leave. A relay that hides the member list says so
+// 39000, admins (39001) and members (39002), read-only in v1, as a tree of who invited whom (GroupMemberTree.jsx), and Leave. A relay that hides the member list says so
 // instead of showing 0. Notifications (per-group mute, GroupMuteMenu.jsx) sits above Leave. A leave the relay refused keeps the row, says why, and offers to remove it here only.
 import { useState } from "preact/hooks"
-import { Avatar } from "./Avatar.jsx"
-import { AuthorName } from "./NoteCard.jsx"
 import { forgetGroup, getGroups, leaveGroup } from "../net/groups.js"
 import { canonicalId } from "../net/group-ref.js"
 import { GroupFace } from "./GroupsSection.jsx"
-import { GroupAdminTools, RemoveMemberButton } from "./GroupAdminTools.jsx"
+import { GroupAdminTools } from "./GroupAdminTools.jsx"
+import { GroupMemberTree } from "./GroupMemberTree.jsx"
 import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupShareButton } from "./GroupShareButton.jsx"
 import { GroupMuteMenu } from "./GroupMuteMenu.jsx"
@@ -25,7 +24,6 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
-  const follows = new Set(ctx.account?.follows ?? [])
   const name = st?.info?.name ?? ref.id
   const rows = memberRows(st)
   // Admin tools only for an account in the relay-signed 39001 (net/groups.js keeps no other).
@@ -51,15 +49,7 @@ export function GroupInfo({ ctx, groupRef: ref, st, inGroup, canSign, onLeft }) 
       <h4>Members{rows ? ` (${rows.length})` : ""}</h4>
       {rows === null
         ? <p class="status-line muted small">{st?.metadataLoaded ? "Members hidden by the relay." : "Loading…"}</p>
-        : <ul class="group-members">
-          {rows.map(r => (
-            <li key={r.pubkey}>
-              <a href={`#/profile/${r.pubkey}`}><Avatar pubkey={r.pubkey} size={28} load={follows.has(r.pubkey)} /><AuthorName pubkey={r.pubkey} /></a>
-              {r.roles.length > 0 && <span class="group-role small">{r.roles.join(", ")}</span>}
-              {admin && r.pubkey !== ctx.session.pubkey && <RemoveMemberButton groupRef={ref} pubkey={r.pubkey} />}
-            </li>
-          ))}
-        </ul>}
+        : <GroupMemberTree ctx={ctx} groupRef={ref} rows={rows} admin={admin} canSign={canSign} />}
       {inGroup && <GroupShareButton name={name} groupRef={ref} relayKey={getGroups().relayKey(ref.relay)} />}
       {inGroup && <GroupMuteMenu me={ctx.session.pubkey} groupKey={groupKey(ref)} name={name} variant="info" />}
       {admin && <GroupAdminTools ctx={ctx} groupRef={ref} st={st} onDeleted={onLeft} />}
