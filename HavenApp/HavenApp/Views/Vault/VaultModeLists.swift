@@ -93,6 +93,7 @@ extension VaultView {
                 return .handled
             }
             guard url.scheme == "nostr" else { return InAppBrowser.route(url) }
+            if GroupLinkTap.open(url) { return .handled }
             let id = url.absoluteString.replacingOccurrences(of: "nostr:", with: "")
             if id.hasPrefix("npub1") || id.hasPrefix("nprofile1") {
                 if let pubkey = QuoteReference.profilePubkey(fromBech32: id) {

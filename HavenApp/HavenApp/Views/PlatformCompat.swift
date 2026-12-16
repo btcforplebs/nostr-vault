@@ -283,6 +283,8 @@ struct PlatformURL {
     /// signer, `intent:` or unknown link.
     @MainActor
     static func openLink(_ url: URL) {
+        // A group link opens the group, whatever the browser setting.
+        if GroupLinkTap.open(url) { return }
         if FipsURL.route(url, inApp: InAppBrowser.opensLinksInApp) == .system {
             InAppBrowser.handOff(url)
         } else {
