@@ -62,7 +62,8 @@ extension NostrService {
             dms: dms.filter { !Self.isLoopbackRelay($0) }.filter(notVault),
             relayListKnown: RelayDraft.settled(found: rl.event != nil, answeredBy: rl.answeredBy),
             dmListKnown: RelayDraft.settled(found: dl.event != nil, answeredBy: dl.answeredBy),
-            relayListNoneFound: RelayDraft.noneFound(found: rl.event != nil, heldSignedAt: relayListCreatedAt[owner]),
+            relayListNoneFound: RelayDraft.noneFound(found: rl.event != nil, heldSignedAt: relayListCreatedAt[owner],
+                                                   answeredBy: rl.answeredBy),
             kept: kept,
             vaultRelays: vaultRelays,
             vaultInboxes: vaultInboxes)

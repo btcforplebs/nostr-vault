@@ -17,9 +17,30 @@ final class RelayDraftNoListTests: XCTestCase {
     }
 
     func testNoneFoundOnlyWithNoCopyAnywhere() {
-        XCTAssertTrue(RelayDraft.noneFound(found: false, heldSignedAt: nil))
-        XCTAssertFalse(RelayDraft.noneFound(found: true, heldSignedAt: nil))
-        XCTAssertFalse(RelayDraft.noneFound(found: false, heldSignedAt: 1_700_000_000), "a copy seen this session is a list")
+        let purple: Set<String> = ["wss://purplepag.es/"]
+        XCTAssertTrue(RelayDraft.noneFound(found: false, heldSignedAt: nil, answeredBy: purple))
+        XCTAssertTrue(RelayDraft.noneFound(found: false, heldSignedAt: nil, answeredBy: ["wss://user.kindpag.es"]))
+        XCTAssertFalse(RelayDraft.noneFound(found: true, heldSignedAt: nil, answeredBy: purple))
+        XCTAssertFalse(RelayDraft.noneFound(found: false, heldSignedAt: 1_700_000_000, answeredBy: purple),
+                       "a copy seen this session is a list")
+    }
+
+    /// Tron's must-fix on #3785: every relay failed or timed out, so nothing
+    /// was looked at. The list stays held and is never confirmable.
+    func testNobodyAnsweredIsNeverNoneFound() {
+        XCTAssertFalse(RelayDraft.noneFound(found: false, heldSignedAt: nil, answeredBy: []))
+        XCTAssertFalse(RelayDraft.noneFound(found: false, heldSignedAt: nil, answeredBy: ["wss://relay.damus.io", "wss://relay.primal.net"]),
+                       "only an indexer's answer counts")
+        let noneFound = RelayDraft.noneFound(found: false, heldSignedAt: nil, answeredBy: [])
+        let s = state(known: RelayDraft.settled(found: false, answeredBy: []), noneFound: noneFound)
+        let plan = RelayDraft.plan(s, ownRelays: [], ownInbox: "")
+        XCTAssertTrue(plan.relayListHeld)
+        XCTAssertFalse(plan.relayListConfirmable)
+        XCTAssertNil(RelayDraft.plan(s, ownRelays: [], ownInbox: "", confirmedNoList: true).relayListTags)
+        // Save's re-read uses the same rule: a fresh lookup nobody answered refuses.
+        let confirmed = RelayDraft.plan(state(known: false, noneFound: true), ownRelays: [], ownInbox: "", confirmedNoList: true)
+        let silent = RelayDraft.Published(dmListKnown: true, relayListNoneFound: noneFound)
+        XCTAssertEqual(RelaysPageLogic.checks(opened: s.published, fresh: silent, plan: confirmed).relayList, .unknown)
     }
 
     func testUnsettledNoListIsHeldButConfirmable() {
