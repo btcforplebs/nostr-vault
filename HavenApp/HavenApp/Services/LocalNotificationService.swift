@@ -473,8 +473,10 @@ final class LocalNotificationService {
                 self?.fileMissed(key: key, id: id, type: type, title: title, body: body, npub: npub, extra: extra)
             }
         }
+        // Every pill tap lands on Vault › Vault at the top, newest first,
+        // whatever came in (Logen 2026-12-16). The push tap keeps `navigate`.
         RelayActivityNotificationManager.shared.show(icon: icon, title: title, body: body, color: color, onTap: {
-            Self.navigate(type: type, id: id, npub: npub, carried: carried)
+            Self.openVaultTop(npub: npub)
         }, onRead: { [weak self] in
             self?.markRead(key)
         }, onMissed: onMissed)
@@ -585,12 +587,17 @@ final class LocalNotificationService {
         }
     }
 
-    /// Navigates to the destination for a tapped relay-event notification. Called from
-    /// AppDelegate's notification-tap handler via the `notif_type`/`notif_id`/`notif_npub`
-    /// userInfo this service attaches in `post()`. Switches to the tagged account first —
-    /// without this, tapping a notification for a non-active whitelisted account would
-    /// open the right tab but show the wrong account's data.
-    static func navigate(type: String, id: String, npub: String? = nil, carried: [AnyHashable: Any] = [:]) {
+    /// The in-app pill's tap: the tagged account, then the Vault tab on its
+    /// Vault list, scrolled to the top where the newest is.
+    static func openVaultTop(npub: String?) {
+        switchAccount(to: npub)
+        RelayFocus.request(type: RelayFocusRequest.vaultTop, eventId: "")
+        NotificationCenter.default.post(name: .havenOpenVault, object: nil)
+    }
+
+    /// A tap for an account that is not on show switches to it first, or
+    /// the right page would show the wrong account's data.
+    private static func switchAccount(to npub: String?) {
         let currentNpub = ConfigService.shared.config.activeAccountNpub.isEmpty
             ? ConfigService.shared.config.ownerNpub
             : ConfigService.shared.config.activeAccountNpub
@@ -601,6 +608,15 @@ final class LocalNotificationService {
             if let hex = Bech32.decode(npub)?.hexString { AccountSwitchFlash.shared.show(hex: hex) }
             #endif
         }
+    }
+
+    /// Navigates to the destination for a tapped relay-event notification. Called from
+    /// AppDelegate's notification-tap handler via the `notif_type`/`notif_id`/`notif_npub`
+    /// userInfo this service attaches in `post()`. Switches to the tagged account first —
+    /// without this, tapping a notification for a non-active whitelisted account would
+    /// open the right tab but show the wrong account's data.
+    static func navigate(type: String, id: String, npub: String? = nil, carried: [AnyHashable: Any] = [:]) {
+        switchAccount(to: npub)
         // Every relay-event notification lands on its line in Vault › Vault,
         // outlined and marked seen, with the post one tap away (Logen
         // 2026-12-07; it used to open the post in the Feed tab, leaving the
