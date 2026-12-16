@@ -88,12 +88,20 @@ pub extern "C" fn NvFipsIngress(npub: *const c_char, url_out: *mut *mut c_char) 
     }
 }
 
-/// Reach a NIP-46 signer's node; see [`signer_ingress`]. `addrs_json` is a
-/// JSON list of `host:port` strings (may be empty or NULL). 0 and `*url_out`
-/// set (free it with `NvFipsFreeString`), or a negative code. Blocks: call it
-/// off the main thread.
+/// Reach a NIP-46 signer's node at mesh port 80 (an older Clave FIPS link);
+/// see [`NvFipsSignerIngressPort`].
 #[unsafe(no_mangle)]
 pub extern "C" fn NvFipsSignerIngress(npub: *const c_char, addrs_json: *const c_char, url_out: *mut *mut c_char) -> i32 {
+    NvFipsSignerIngressPort(npub, addrs_json, crate::MESH_PORT, url_out)
+}
+
+/// Reach a NIP-46 signer's door at `npub`:`port`; see
+/// [`signer_ingress_port`]. `addrs_json` is a JSON list of `host:port`
+/// strings (may be empty or NULL: reached by npub through the tree). 0 and
+/// `*url_out` set (free it with `NvFipsFreeString`), or a negative code.
+/// Blocks: call it off the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsSignerIngressPort(npub: *const c_char, addrs_json: *const c_char, port: u16, url_out: *mut *mut c_char) -> i32 {
     if url_out.is_null() {
         return ERR_CONFIG;
     }
@@ -106,7 +114,7 @@ pub extern "C" fn NvFipsSignerIngress(npub: *const c_char, addrs_json: *const c_
             Err(_) => return ERR_CONFIG,
         },
     };
-    match guarded(Err(ERR_START), move || signer_ingress(&npub, &addrs)) {
+    match guarded(Err(ERR_START), move || signer_ingress_port(&npub, &addrs, port)) {
         Ok(url) => {
             // SAFETY: checked non-null above; the caller owns the slot.
             unsafe { *url_out = out(url) };

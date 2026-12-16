@@ -111,14 +111,17 @@ object FipsBridge {
     }
 
     /**
-     * Reach a FIPS-only NIP-46 signer's node (Clave FIPS) at [addrs]
-     * (`host:port`, UDP), with no Nostr. Like [ingress], a loopback URL base
+     * Reach a FIPS-only NIP-46 signer (Clave FIPS) on mesh TCP [port] of its
+     * node, with no Nostr: dialed at [addrs] (`host:port`, UDP), or with no
+     * addresses found by npub through the tree ([ERR_NO_TREE] until this node
+     * has a place in it). Like [ingress], a loopback URL base
      * on success; open a WebSocket on it. Never log the URL. Blocks up to
      * ~10 s per address: call it off the main thread.
      */
-    fun signerIngress(npub: String, addrs: List<String>): FipsIngress {
+    fun signerIngress(npub: String, addrs: List<String>, port: Int = 80): FipsIngress {
         if (!isAvailable) return FipsIngress(error = ERR_UNAVAILABLE)
-        val result = nativeSignerIngress(npub, json.encodeToString(addrs)) ?: return FipsIngress(error = ERR_START)
+        if (port !in 1..65535) return FipsIngress(error = ERR_CONFIG)
+        val result = nativeSignerIngress(npub, json.encodeToString(addrs), port) ?: return FipsIngress(error = ERR_START)
         return result.toIntOrNull()?.let { FipsIngress(error = it) } ?: FipsIngress(url = result)
     }
 
@@ -181,7 +184,7 @@ object FipsBridge {
     private external fun nativeRelayPush(relayNpub: String, eventsJson: String, timeoutMs: Int): String?
     private external fun nativeStop()
     // The URL, or the negative code as text.
-    private external fun nativeSignerIngress(npub: String, addrsJson: String): String?
+    private external fun nativeSignerIngress(npub: String, addrsJson: String, port: Int): String?
     private external fun nativeConnectLocal(npub: String, addr: String): Int
     private external fun nativeUdpPort(): Int
 }
