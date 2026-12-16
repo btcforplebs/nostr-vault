@@ -13,7 +13,7 @@ struct RelaySaveSheet: View {
     let save: () -> Void
     /// False in setup's Change sheet: the key isn't stored yet, and setup publishes on Continue.
     var hasAccount = true
-    /// Publishes a relay list found nowhere (`Plan.relayListConfirmable`):
+    /// Publishes a list found nowhere (`Plan.asksNoList`):
     /// Save planned again with `confirmedNoList`. Nil where it can't apply.
     var publishAnyway: (() -> Void)? = nil
 
@@ -21,8 +21,8 @@ struct RelaySaveSheet: View {
 
     private var held: Bool { plan.relayListHeld || plan.dmListHeld }
 
-    /// No relay list anywhere: ask once, instead of keeping it here for good.
-    private var asksNoList: Bool { hasAccount && plan.relayListConfirmable && publishAnyway != nil }
+    /// No relay list or DM inbox anywhere: ask once, instead of keeping it here for good.
+    private var asksNoList: Bool { hasAccount && plan.asksNoList && publishAnyway != nil }
 
     var body: some View {
         if asksNoList { noListBody } else { standardBody }
@@ -35,13 +35,13 @@ struct RelaySaveSheet: View {
                 Text(W.publishTitle)
                     .font(.appTitle3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(W.noListConfirm)
+                Text(W.noListAsk(plan) ?? W.noListConfirm)
                     .font(.appBody.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(W.publishBody)
                     .font(.appBody)
                     .fixedSize(horizontal: false, vertical: true)
-                if plan.dmListHeld {
+                if plan.heldForGood {
                     Text(W.held)
                         .font(.appCaption)
                         .foregroundColor(.orange)

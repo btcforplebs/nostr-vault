@@ -8,9 +8,10 @@ import Foundation
 extension NostrService {
 
     /// The owner's published relay list and DM inbox, for Settings > Relays.
-    /// A list counts as known when both indexer relays answered
-    /// (`RelayDraft.settled`); otherwise the cached copy
-    /// is shown and Save won't publish over it.
+    /// A list counts as known when both indexer relays answered or a copy
+    /// came back from any relay (`RelayDraft.known`, Logen 98fe1822);
+    /// otherwise the cached copy is shown and Save won't publish over it,
+    /// unless none was found anywhere and the user confirms.
     @MainActor
     func lookupOwnerRelayLists() async -> RelayDraft.Published {
         let config = ConfigService.shared.config
@@ -18,9 +19,11 @@ extension NostrService {
         let ask = Array(config.readRelays.prefix(3)) + RelayIndexers.ownListLookups
         let wait = RelayIndexers.ownListTimeout
         let settling = RelayDraft.settlingIndexers
-        async let relayList = lookupNewestReplaceable(kind: 10002, for: owner, alsoAsk: ask, timeout: wait, endOnceFoundAndAnswered: settling)
+        let grace = RelayIndexers.ownListFoundGrace
+        async let relayList = lookupNewestReplaceable(kind: 10002, for: owner, alsoAsk: ask, timeout: wait, endOnceFoundAndAnswered: settling,
+                                                      endAfterFound: grace)
         async let dmList = lookupNewestReplaceable(kind: 10050, for: owner, alsoAsk: ask + config.dmInboxRelays, timeout: wait,
-                                                   endOnceFoundAndAnswered: settling)
+                                                   endOnceFoundAndAnswered: settling, endAfterFound: grace)
         let rl = await relayList
         let dl = await dmList
         let lists = rl.event.map { ProfileRepository.parseRelayListTags($0.tags) }
@@ -60,10 +63,12 @@ extension NostrService {
             read: read.filter(RelayDraft.listable).filter(notVault),
             write: write.filter(RelayDraft.listable).filter(notVault),
             dms: dms.filter { !Self.isLoopbackRelay($0) }.filter(notVault),
-            relayListKnown: RelayDraft.settled(found: rl.event != nil, answeredBy: rl.answeredBy),
-            dmListKnown: RelayDraft.settled(found: dl.event != nil, answeredBy: dl.answeredBy),
+            relayListKnown: RelayDraft.known(foundAt: rl.event?.created_at, heldSignedAt: relayListCreatedAt[owner], answeredBy: rl.answeredBy),
+            dmListKnown: RelayDraft.known(foundAt: dl.event?.created_at, heldSignedAt: dmRelayListCreatedAt[owner], answeredBy: dl.answeredBy),
             relayListNoneFound: RelayDraft.noneFound(found: rl.event != nil, heldSignedAt: relayListCreatedAt[owner],
                                                    answeredBy: rl.answeredBy),
+            dmListNoneFound: RelayDraft.noneFound(found: dl.event != nil, heldSignedAt: dmRelayListCreatedAt[owner],
+                                                answeredBy: dl.answeredBy),
             kept: kept,
             vaultRelays: vaultRelays,
             vaultInboxes: vaultInboxes)

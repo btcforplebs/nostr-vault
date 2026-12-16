@@ -20,4 +20,9 @@ enum RelayIndexers {
     /// (measured 2026-12-16), so 6 s never settled one and the list could
     /// never be published.
     static let ownListTimeout: TimeInterval = 10
+
+    /// After the first copy of an owner's list arrives, how long the lookup
+    /// still waits for a newer one before it ends (Logen 98fe1822: a list
+    /// found anywhere is known, no waiting for silent indexers).
+    static let ownListFoundGrace: TimeInterval = 1.5
 }
