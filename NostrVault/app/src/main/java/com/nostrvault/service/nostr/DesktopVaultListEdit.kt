@@ -159,8 +159,8 @@ object DesktopVaultListEdit {
     private suspend fun newest(nostr: NostrService, list: DesktopVaultList, owner: String): Base? = when (list) {
         DesktopVaultList.RELAYS, DesktopVaultList.INBOX -> {
             val lookup = runCatching { nostr.lookupNewestReplaceable(list.kind, owner, nostr.relayListLookupRelays()) }.getOrNull()
-            // Both indexers must answer: a lagging relay's older copy, re-signed, would roll the list back.
-            if (lookup == null || !RelayDraft.settled(lookup.event != null, lookup.answeredBy, lookup.ahead)) null
+            // Found on any relay (newest wins), or none with both indexers answering (Logen 98fe1822).
+            if (lookup == null || !RelayDraft.known(lookup.event != null, lookup.answeredBy, lookup.ahead)) null
             else Base(lookup.event?.tags, lookup.event)
         }
         DesktopVaultList.MEDIA -> {

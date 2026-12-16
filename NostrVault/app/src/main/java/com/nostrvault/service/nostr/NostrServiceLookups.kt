@@ -272,11 +272,12 @@ internal const val RELAY_LIST_BATCH_MS = 50L
     /**
      * [fetchNewestReplaceable], also saying whether "none" was confirmed. [endWhen] (found, relays answered so far)
      * ends the lookup early, the relays still asking counted as silent (Settings > Relays: a copy found and both
-     * settling indexers answered, [com.nostrvault.relay.RelayDraft.canEndEarly]).
+     * settling indexers answered, [com.nostrvault.relay.RelayDraft.canEndEarly]). [graceAfterFoundMs]: once a copy is
+     * found, end that long after, newest found winning, silent relays given up on (Logen 98fe1822).
      */
     internal suspend fun NostrService.lookupNewestReplaceableImpl(
         kind: Int, pubkey: String, alsoAsk: List<String>, timeoutMs: Long = 6_000, dTag: String? = null,
-        endWhen: ((Boolean, Set<String>) -> Boolean)? = null,
+        endWhen: ((Boolean, Set<String>) -> Boolean)? = null, graceAfterFoundMs: Long? = null,
     ): ReplaceableLookup {
         val targets = (configStore.config.value.activeBlastrRelays + alsoAsk)
             .map { it.trim() }
@@ -291,6 +292,8 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         val newestBy = java.util.concurrent.ConcurrentHashMap<String, NostrEvent>()
         coroutineScope {
             val jobs = java.util.concurrent.CopyOnWriteArrayList<kotlinx.coroutines.Job>()
+            val lookup = this
+            val grace = java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null)
             targets.map { url ->
                 launch(Dispatchers.IO) {
                     val client = WebSocketClient(url = url, scope = this, autoReconnect = false, answersAuth = true)
@@ -302,6 +305,13 @@ internal const val RELAY_LIST_BATCH_MS = 50L
                         if (!ListMerge.notAhead(ev.createdAt)) { ahead.set(true); return@askReplaceable }
                         best.updateAndGet { cur -> if (cur == null || ev.createdAt > cur.createdAt) ev else cur }
                         newestBy.merge(url, ev) { a, b -> if (b.createdAt > a.createdAt) b else a }
+                        if (graceAfterFoundMs != null && grace.get() == null) {
+                            val g = lookup.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                                kotlinx.coroutines.delay(graceAfterFoundMs)
+                                jobs.forEach { it.cancel() }
+                            }
+                            if (grace.compareAndSet(null, g)) g.start() else g.cancel()
+                        }
                     }
                     if (ask.answered) {
                         answered.incrementAndGet()
@@ -313,6 +323,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
                     }
                 }.also(jobs::add)
             }.joinAll()
+            grace.get()?.cancel()
         }
         val newest = best.get()
         val from = newestBy.filterValues { newest != null && it.id == newest.id }.keys
