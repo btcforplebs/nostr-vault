@@ -313,7 +313,7 @@ export function followersOf(lists, me, blocked = new Set()) {
     if (!cur || ev.created_at > cur.created_at) newest.set(ev.pubkey, ev)
   }
   // `followedAt`: when this browser first saw them follow (mergeLists), kept when they later edit their list.
-  return [...newest.values()].filter(ev => tagsMe(ev, me) && !blocked.has(ev.pubkey)).map(ev => ({ pubkey: ev.pubkey, at: followedAtOf(ev) ?? ev.created_at })).sort((a, b) => b.at - a.at)
+  return [...newest.values()].filter(ev => tagsMe(ev, me) && !blocked.has(ev.pubkey)).map(ev => ({ pubkey: ev.pubkey, at: followedAtOf(ev) ?? ev.created_at, ...(ev.news === true ? { news: true, back: ev.back === true } : {}) })).sort((a, b) => b.at - a.at)
 }
 
 /** Followers in your web (no filter, "") or the rest ("outside"), by the Vault list's rule (activityRows `out`): it
@@ -566,9 +566,9 @@ async function pageLists(url, me, { authors, probe, hand, query, maxWait = 8000 
 export async function fetchFollowerLists(me, relays, { limit = FULL_LISTS_LIMIT, since, on = () => {}, query = (r, f, o) => pool.querySync(r, f, o), onSettled, storage = globalThis.localStorage } = {}) {
   // Safe only because this event came through pool.js (nostr-tools SimplePool passes verifyEvent).
   // If you ever call this with an event from another source, check `signed` first — a forged kind 3 invents followers.
-  // `followedAt` is this browser's own note (mergeLists): a relay can add any key to an event's JSON, and the
+  // `followedAt`, `news` and `back` are this browser's own notes (mergeLists): a relay can add any key to an event's JSON, and the
   // signature does not cover it.
-  const hand = evs => on(compactLists(evs.map(({ followedAt, ...ev }) => ev), me))
+  const hand = evs => on(compactLists(evs.map(({ followedAt, news, back, ...ev }) => ev), me))
   const urls = uniq(relays), marks = listsChecked(me, storage), seen = new Set(), all = []
   const watch = onSettled ? settleWatch(urls.length, onSettled) : null
   const fromOf = url => since || (marks[url] ? marks[url] - 60 : 0)
@@ -674,8 +674,11 @@ export function compactLists(lists, me, at = nowSec()) {
     const cur = newest.get(ev.pubkey)
     if (!cur || ev.created_at > cur.created_at) newest.set(ev.pubkey, ev)
   }
-  return [...newest.values()].map(ev => ({ id: ev.id, kind: 3, pubkey: ev.pubkey, created_at: ev.created_at, tags: tagsMe(ev, me) ? [["p", me]] : [], ...(followedAtOf(ev) ? { followedAt: ev.followedAt } : {}) }))
+  return [...newest.values()].map(ev => ({ id: ev.id, kind: 3, pubkey: ev.pubkey, created_at: ev.created_at, tags: tagsMe(ev, me) ? [["p", me]] : [], ...(followedAtOf(ev) ? { followedAt: ev.followedAt } : {}), ...newsOf(ev, me) }))
 }
+// This browser's own marks on a kept list that still names the user (mergeLists): `news`, a follow it watched happen
+// (FollowerSnapshot.isNews), and `back`, one who had left and came back (isReturning). Only a literal true counts.
+const newsOf = (ev, me) => ev.news === true && tagsMe(ev, me) ? (ev.back === true ? { news: true, back: true } : { news: true }) : {}
 // A list dated MAX_SKEW or more ahead of now is skipped, as newestList does (follows.js): signed far in the future, it
 // would pin its author on top and, as the newest follow seen, keep "new followers" from ever showing anyone again.
 const nowSec = () => Math.floor(Date.now() / 1000)
@@ -689,11 +692,20 @@ const followedAtOf = ev => Number.isInteger(ev.followedAt) && ev.followedAt > 0 
  * their line to the top. -> compact lists
  */
 export function mergeLists(prev, fresh, me) {
-  const by = new Map(compactLists(prev, me).map(l => [l.pubkey, l]))
+  const held = compactLists(prev, me)
+  const by = new Map(held.map(l => [l.pubkey, l]))
+  // A follow is news (the phone's New / Returning) only when this browser watched it happen: a list naming the user
+  // that is newer than every list already held, from someone it held no list for, or held one without the user
+  // (they came back). The first lists a browser keeps are the baseline: none of them is news.
+  const top = held.reduce((t, l) => Math.max(t, l.created_at), 0)
   for (const l of compactLists(fresh, me)) {
     const cur = by.get(l.pubkey)
     if (cur && cur.created_at >= l.created_at) continue
-    by.set(l.pubkey, cur?.tags.length && l.tags.length ? { ...l, followedAt: followedAtOf(cur) ?? cur.created_at } : l)
+    const { news, back, ...plain } = l
+    if (cur?.tags.length && l.tags.length) by.set(l.pubkey, { ...plain, followedAt: followedAtOf(cur) ?? cur.created_at, ...(cur.news ? { news: true } : {}), ...(cur.back ? { back: true } : {}) })
+    else if (l.tags.length && cur) by.set(l.pubkey, { ...plain, news: true, back: true })
+    else if (l.tags.length && held.length && l.created_at > top) by.set(l.pubkey, { ...plain, news: true })
+    else by.set(l.pubkey, plain)
   }
   return [...by.values()]
 }

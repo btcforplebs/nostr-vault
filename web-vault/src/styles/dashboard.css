@@ -13,7 +13,11 @@
 .dash-scroll.napp { display: flex; padding: 0; overflow: hidden; }
 .dash-napplet { flex: 1; min-height: 0; padding: 0; }
 .dash-napplet .napplet-frame { border: 0; border-radius: 0; background: var(--bg); }
-.dash-link { background: none; border: 0; padding: 6px 2px; color: var(--accent-text); font: var(--t-body); cursor: pointer; text-decoration: none; }
+.dash-link { background: none; border: 0; padding: 6px 10px; border-radius: 999px; color: var(--accent-text); font: var(--t-body); cursor: pointer; text-decoration: none; }
+/* The sheet opens with focus on its title (a screen reader reads where it is), not on Done: a ring cut through the
+   word on open. A keyboard still gets a ring on the buttons, clear of their text. */
+.dash-bar-top h2:focus { outline: none; }
+.dash-link:focus-visible { outline-offset: 0; }
 
 .dash-section { display: grid; gap: 8px; }
 .dash-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px; }

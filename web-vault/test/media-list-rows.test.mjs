@@ -73,7 +73,9 @@ test("MediaListRows draws one row per file with the grid's thumbnail, and a tap 
 test("the gallery offers the Grid/List toggle and draws MediaListRows in list layout, the mosaic otherwise", () => {
   const src = readFileSync(new URL("../src/screens/BlossomGallery.jsx", import.meta.url), "utf8")
   assert.match(src, /layout === "list" \? <MediaListRows blobs=\{g\.blobs\} servers=\{servers\} thumb=\{b => <Thumb blob=\{b\} \/>\} onOpen=\{setOpen\} \/> : <Mosaic/)
-  assert.match(src, /onClick=\{\(\) => \{ setLayout\(l\); saveLayout\(l\) \}\}/)
+  assert.match(src, /onLayout=\{l => \{ setLayout\(l\); saveLayout\(l\) \}\}/)
+  assert.match(src, /onSort=\{x => \{ setSort\(x\); saveSort\(x\) \}\}/)
+  assert.doesNotMatch(src, /<select/, "Sort is the app's menu pill, not the browser's select")
 })
 
 test("Z1: a row shows a size learned from its server where the list gave none", () => {
