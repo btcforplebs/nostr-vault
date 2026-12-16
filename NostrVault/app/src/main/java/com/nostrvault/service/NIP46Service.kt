@@ -132,7 +132,9 @@ object NIP46Service {
     suspend fun connectForAccount(cfg: AccountBunkerConfig, expectedPubkey: String, pairing: Boolean = false): String? =
         connectMutex.withLock {
             withContext(Dispatchers.IO) {
-                if (_isConnected.value && connectedPubkey == expectedPubkey) return@withContext expectedPubkey
+                // A pairing must reach the signer: its new client key and secret
+                // are what gets stored, so a live session is never the answer.
+                if (!pairing && _isConnected.value && connectedPubkey == expectedPubkey) return@withContext expectedPubkey
                 _isConnected.value = false
                 connectedPubkey = null
                 activeSignerKey = null
@@ -142,7 +144,7 @@ object NIP46Service {
                 // session points at a dead loopback port, so log in again.
                 val meshMoved = FipsSignerLink.parse(cfg.bunkerURI) != null && fipsPathChanged(cfg.bunkerURI)
                 val reused = try {
-                    if (signer.isEmpty() || meshMoved) null else bridge.activate(signer)
+                    if (pairing || signer.isEmpty() || meshMoved) null else bridge.activate(signer)
                 } catch (e: Exception) { null }
                 if (reused != null) {
                     // No ping first: the session's relay pool redials a dropped
@@ -194,6 +196,11 @@ object NIP46Service {
         backgroundConnectMutex.withLock {
             withContext(Dispatchers.IO) {
                 val signer = signerKey(cfg)
+                // Go answers a background login from a live session without
+                // sending anything, so a pairing drops that session first: the
+                // signer must see the new client key and secret being stored.
+                // The active signer's session is never dropped from here.
+                if (pairing && signer.isNotEmpty() && signer != activeSignerKey) bridge.drop(signer)
                 val pubkey = try {
                     bridge.connectBackground(cfg.clientSecretKey, BunkerSecret.forConnect(cfg.bunkerURI, pairing))
                 } catch (e: Exception) {
