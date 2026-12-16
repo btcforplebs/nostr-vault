@@ -1,0 +1,189 @@
+import Foundation
+import LiveKit
+
+/// Music in the voice room (RESEARCH/NV_ROOM_MUSIC_2026_12_16.md): you play
+/// one of your own songs into the room and everyone hears it as you, mixed
+/// into your microphone track by LiveKit's SoundPlayer (`.localAndRemote`:
+/// you hear it too). No second track, no server change, no sliders. Your
+/// microphone stays live, so your face lights up while it plays; muting it,
+/// leaving, or the song ending stops the music. `nv.nowplaying`
+/// (RoomNowPlaying) says who plays what; a newcomer gets it resent.
+///
+/// Its own object, so the now-playing row redraws without everything that
+/// watches GroupVoiceService. Android twin: service/groups/RoomMusic.kt;
+/// web: net/room-music.js.
+@MainActor
+final class RoomMusic: ObservableObject {
+    /// Your own music, from the tap to Stop.
+    enum Mine: Equatable {
+        case idle
+        case loading(title: String)
+        case playing(NostrTrack, link: String)
+    }
+
+    @Published private(set) var mine: Mine = .idle
+    /// Who in the room is playing what, you included.
+    @Published private(set) var room = RoomNowPlaying()
+    /// Why the last start failed, for the room screen; cleared on the next try.
+    @Published private(set) var failure: String?
+
+    /// Sends `nv.nowplaying` bytes to everyone (nil) or these identities.
+    var publish: (Data, [String]?) async -> Bool = { _, _ in false }
+    /// Turns your microphone on (false when it stays off); set by the room.
+    var micOn: () async -> Bool = { false }
+
+    private static let soundName = "nv-room-music"
+    private var handle: SoundHandle?
+    private var file: URL?
+    private var watch: Task<Void, Never>?
+    private var run = 0
+    private var me = ""
+
+    var isPlayingMine: Bool { if case .playing = mine { return true } else { return false } }
+    var isBusy: Bool { mine != .idle }
+
+    /// Whether you may start music now: nobody else's is playing.
+    func canStart(me: String) -> Bool { mine == .idle && room.canStart(me: me.lowercased()) }
+
+    // MARK: - Your music
+
+    /// Plays `track` into the room as `me`: microphone on, song fetched to a
+    /// file, decoded and played to you and the room, then announced.
+    func play(_ track: NostrTrack, me: String) async {
+        let me = me.lowercased()
+        guard canStart(me: me) else { return }
+        run += 1
+        let thisRun = run
+        self.me = me
+        failure = nil
+        mine = .loading(title: track.title)
+
+        guard await micOn() else { return fail(thisRun, "Music plays through your microphone. Turn it on to play.") }
+        guard thisRun == run else { return }
+        guard let local = await Self.fetch(track) else { return fail(thisRun, "Couldn't get that song.") }
+        guard thisRun == run else { try? FileManager.default.removeItem(at: local); return }
+        file = local
+        do {
+            let sound = try await SoundPlayer.shared.prepare(fileURL: local, named: Self.soundName)
+            guard thisRun == run else { await sound.release(); return }
+            handle = sound
+            try await sound.play(options: SoundPlaybackOptions(mode: .replace, destination: .localAndRemote))
+        } catch {
+            return fail(thisRun, "Couldn't play that song.")
+        }
+        guard thisRun == run else { return }
+        let link = Self.link(track)
+        mine = .playing(track, link: link)
+        room.apply(.playing(link), from: me)
+        if let data = RoomNowPlaying.encode(link) { _ = await publish(data, nil) }
+        watchForEnd(thisRun)
+    }
+
+    /// Stops your music and tells the room. Safe when nothing plays.
+    func stop() async {
+        guard mine != .idle else { return }
+        let announced = isPlayingMine
+        await silence()
+        if announced { _ = await publish(Data(), nil) }
+    }
+
+    // MARK: - Room events
+
+    /// A `nv.nowplaying` packet from someone else.
+    func received(_ wire: RoomNowPlaying.Wire, from pubkey: String) {
+        room.apply(wire, from: pubkey)
+    }
+
+    /// Someone came in: if you are playing, they hear what (only them).
+    func newcomer(_ identity: String) async {
+        guard case .playing(_, let link) = mine, let data = RoomNowPlaying.encode(link) else { return }
+        _ = await publish(data, [identity])
+    }
+
+    /// The people in the room now (others, as pubkeys); anyone gone is cleared.
+    func roster(_ pubkeys: Set<String>, me: String) {
+        var keep = pubkeys
+        keep.insert(me.lowercased())
+        var next = room
+        next.keepOnly(keep)
+        if next != room { room = next }
+    }
+
+    /// The room is gone: stop without telling anyone (nobody is there).
+    func roomGone() async {
+        await silence()
+        room.clear()
+        failure = nil
+    }
+
+    // MARK: - Helpers
+
+    private func fail(_ thisRun: Int, _ why: String) {
+        guard thisRun == run else { return }
+        mine = .idle
+        failure = why
+        Task { await silence() }
+    }
+
+    private func silence() async {
+        run += 1
+        watch?.cancel()
+        watch = nil
+        let sound = handle
+        handle = nil
+        if let sound { await sound.release() }
+        if let file { try? FileManager.default.removeItem(at: file) }
+        file = nil
+        if !me.isEmpty { room.apply(.stopped, from: me) }
+        mine = .idle
+    }
+
+    /// SoundPlayer says nothing when a song ends: look once a second.
+    private func watchForEnd(_ thisRun: Int) {
+        watch?.cancel()
+        watch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let self, thisRun == self.run, let sound = self.handle else { return }
+                if await !sound.isPlaying() {
+                    guard thisRun == self.run else { return }
+                    await self.stop()
+                    return
+                }
+            }
+        }
+    }
+
+    /// `nostr:naddr1…` with up to 3 of your write relays as hints.
+    static func link(_ track: NostrTrack) -> String {
+        SongShare.naddr(track, relays: ConfigService.shared.config.writeRelays).map { "nostr:" + $0 } ?? ""
+    }
+
+    /// The song as a local file (SoundPlayer reads files only): its own
+    /// file, else downloaded from its link or a fallback into the caches folder.
+    private static func fetch(_ track: NostrTrack) async -> URL? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("room-music", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for url in [track.audioURL] + track.fallbacks {
+            let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
+            let target = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+            do {
+                if url.isFileURL {
+                    try FileManager.default.copyItem(at: url, to: target)
+                    return target
+                }
+                guard url.scheme == "https" || url.scheme == "http" else { continue }
+                let (tmp, response) = try await URLSession.shared.download(from: url)
+                guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else {
+                    try? FileManager.default.removeItem(at: tmp)
+                    continue
+                }
+                try FileManager.default.moveItem(at: tmp, to: target)
+                return target
+            } catch {
+                continue
+            }
+        }
+        return nil
+    }
+}
