@@ -48,12 +48,14 @@ export const retryDelay = n => 1000 * 2 ** n
  *  are for tests. `soundOnly`: only the sound is wanted (a minimized stream), so it loads the audio rendition, or the
  *  lowest level where there is none, without low-latency mode. */
 export function attachHls(video, url, onFail, load = () => import("hls.js"), { soundOnly = false, fetchText, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  let hls = null, stopped = false, recovered = false, retries = 0, timer = null
+  let hls = null, stopped = false, recovered = false, retries = 0, timer = null, capped = false
   const source = soundOnly ? soundOnlySource(url, fetchText) : Promise.resolve(url)
   const start = (Hls, src, resume) => {
     hls = new Hls(soundOnly ? SOUND_ONLY_CONFIG : HLS_CONFIG)
     // No audio rendition to switch to: the smallest picture (hls.js keeps its levels lowest bitrate first).
     if (soundOnly && src === url) hls.on(Hls.Events.MANIFEST_PARSED, () => { if (hls) hls.autoLevelCapping = 0 })
+    // Capped (a minimized stream's held element, live-video.js): the smallest picture from the start.
+    if (capped) hls.on(Hls.Events.MANIFEST_PARSED, () => { if (hls && capped) hls.autoLevelCapping = 0 })
     hls.on(Hls.Events.FRAG_LOADED, () => { retries = 0 })
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (!data?.fatal) return
@@ -80,6 +82,12 @@ export function attachHls(video, url, onFail, load = () => import("hls.js"), { s
     start(Hls, src, false)
   }).catch(() => { if (!stopped) onFail?.() })
   const stop = () => { stopped = true; if (timer != null) clearTimer(timer); timer = null; hls?.destroy(); hls = null }
+  // The smallest picture (on) or any (off), on the same hls.js: it switches at the next fragment, with no reload, so
+  // the sound never stops. A sound-only one is already as small as it gets.
+  stop.cap = on => {
+    capped = !!on
+    if (hls && !soundOnly) hls.autoLevelCapping = capped ? 0 : -1
+  }
   return stop
 }
 
@@ -91,7 +99,7 @@ export const HIDDEN_SOUND_ONLY_MS = 30_000
  *  attachHls); when the tab is shown again it goes back to the full stream. Returns a stop function. `doc`, `load`,
  *  `fetchText` and the timers are for tests. */
 export function attachLiveVideo(video, url, onFail, { doc = globalThis.document, after = HIDDEN_SOUND_ONLY_MS, load, fetchText, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  let soundOnly = false, timer = null
+  let soundOnly = false, timer = null, capped = false
   let stopHls = attachHls(video, url, onFail, load)
   const swap = on => {
     soundOnly = on
@@ -99,6 +107,7 @@ export function attachLiveVideo(video, url, onFail, { doc = globalThis.document,
     // The new source plays as soon as there is something, as the one before it was playing.
     video.addEventListener?.("loadedmetadata", () => { video.play?.()?.catch?.(() => {}) }, { once: true })
     stopHls = attachHls(video, url, onFail, load, { soundOnly: on, fetchText })
+    stopHls.cap?.(capped)
   }
   const hiddenLong = () => {
     timer = null
@@ -110,9 +119,12 @@ export function attachLiveVideo(video, url, onFail, { doc = globalThis.document,
     else if (soundOnly) swap(false)
   }
   doc?.addEventListener?.("visibilitychange", changed)
-  return () => {
+  const stop = () => {
     if (timer != null) clearTimer(timer)
     doc?.removeEventListener?.("visibilitychange", changed)
     stopHls()
   }
+  /** Minimized (on) or back in the window (off): see attachHls's cap. */
+  stop.cap = on => { capped = !!on; stopHls.cap?.(capped) }
+  return stop
 }
