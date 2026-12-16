@@ -60,7 +60,12 @@ extension MusicPlayerService {
         if AudioSessionManager.shared.callIsActive { return }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
+        // Already .playback (a stream window's .moviePlayback, adopted on
+        // Minimize): changing the mode on a live session reroutes the
+        // sound and can click. Only an .ambient session needs switching.
+        if session.category != .playback {
+            try? session.setCategory(.playback, mode: .default, options: [])
+        }
         try? session.setActive(true)
         #endif
     }

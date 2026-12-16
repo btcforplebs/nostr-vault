@@ -32,9 +32,8 @@ struct MiniPlayerBar: View {
                     // moving, over its image (the fallback while it loads).
                     .overlay {
                         if let visible = player.visiblePlayer {
-                            InlinePlayerLayer(player: visible, videoGravity: .resizeAspectFill,
-                                              keepsPlayingInBackground: true)
-                                .allowsHitTesting(false)
+                            MiniPlayerVideo(player: visible)
+                                .id(ObjectIdentifier(visible))
                         }
                     }
                     .clipShape(Circle())
@@ -144,5 +143,21 @@ struct LiveBadge: View {
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(Capsule().fill(Color.red))
+    }
+}
+
+/// The bar's moving picture: hidden over the artwork until a frame is on
+/// it, then faded in, so the circle never flashes black (media engine E2).
+private struct MiniPlayerVideo: View {
+    let player: AVPlayer
+    @State private var frameReady = false
+
+    var body: some View {
+        InlinePlayerLayer(player: player, videoGravity: .resizeAspectFill, keepsPlayingInBackground: true,
+                          onReadyForDisplay: { ready in
+                              withAnimation(.easeOut(duration: 0.15)) { frameReady = ready }
+                          })
+            .opacity(frameReady ? 1 : 0)
+            .allowsHitTesting(false)
     }
 }

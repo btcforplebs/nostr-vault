@@ -68,6 +68,15 @@ class VideoPlayerCache: ObservableObject {
         }
     }
 
+    /// Takes one player out, still playing, for a new owner: a live
+    /// stream's window hands its player to the mini player on Minimize.
+    func detach(_ url: URL) -> AVPlayer? {
+        lock.lock()
+        defer { lock.unlock() }
+        accessOrder.removeAll { $0 == url }
+        return cache.removeValue(forKey: url)
+    }
+
     /// Removes one player (its ladder is invalidated by the service).
     func removePlayer(for url: URL) {
         lock.lock()

@@ -61,7 +61,7 @@ struct LiveStreamPlayerView: View {
                 FullScreenVideoPlayer(url: url, onPiPStart: { dismiss() },
                                       sharedPlayer: miniPlayer,
                                       onSharedResume: { MusicPlayerService.shared.resume() },
-                                      liveTitle: stream.title)
+                                      liveTitle: stream.title, posterURL: artURL)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .overlay(alignment: .topLeading) { if !isFullScreen { videoControlsLeading } }
                     .overlay(alignment: .topTrailing) { if !isFullScreen { videoControlsTrailing } }
@@ -176,7 +176,7 @@ struct LiveStreamPlayerView: View {
         .onAppear {
             let mini = MusicPlayerService.shared
             if miniPlayer == nil { mini.pause() } else {
-                // Its video loads for this window (sound only until now).
+                // Same player, same item: only its quality goes back up.
                 mini.liveVideoShown(true)
                 if !mini.isPlaying { mini.resume() }
             }
@@ -410,24 +410,44 @@ struct LiveStreamPlayerView: View {
             PiPManager.shared.stop()
         }
         #endif
-        // This window's own player goes quiet before the mini player starts:
-        // left playing until the window closes, the two copies overlapped,
-        // out of sync (Logen 2026-12-11).
-        if let url = stream.streamingURL, let own = VideoPlayerCache.shared.storedPlayer(for: url) {
-            own.isMuted = true
-            own.pause()
-        }
-        MusicPlayerService.shared.playLive(stream: stream, item: PlayerTrack(
+        let track = PlayerTrack(
             id: "live:\(stream.address)",
             title: stream.title ?? "Live stream",
             artist: hostName,
-            artworkURL: stream.imageURL ?? stream.previewImageURLs.first ?? profile?.pictureURL,
+            artworkURL: artURL,
             audioURL: stream.streamingURL,
             duration: nil,
             isLive: true,
             hostPubkey: stream.hostPubkey
-        ))
+        )
+        let mini = MusicPlayerService.shared
+        guard let url = stream.streamingURL, let own = VideoPlayerCache.shared.detach(url) else {
+            mini.playLive(stream: stream, item: track)
+            return dismiss()
+        }
+        if own.currentItem == nil || own.currentItem?.status == .failed {
+            // Nothing worth keeping: the mini player opens the stream itself.
+            own.isMuted = true
+            own.pause()
+            VideoPlaybackService.shared.invalidateLadder(for: url)
+            mini.playLive(stream: stream, item: track)
+            return dismiss()
+        }
+        // One player for the whole trip (Logen 2026-12-16): this window's own,
+        // still playing, becomes the mini player's. No second player, no
+        // pause, no reload, so no gap and no jump; reopening shares it again.
+        // The lock screen goes to the music player, which takes it next.
+        VideoNowPlaying.shared.end(player: own)
+        VideoPlaybackService.shared.invalidateLadder(for: url)
+        mini.adoptLive(own, stream: stream, track: track)
         dismiss()
+    }
+
+    /// The stream's picture for the bar, the lock screen and the window's
+    /// poster: its image, or the host's avatar in Low data (E4).
+    var artURL: URL? {
+        LiveArt.url(streamImage: stream.imageURL, preview: stream.previewImageURLs.first,
+                    avatar: profile?.pictureURL, lowData: LowDataNow.isOn)
     }
 
     /// Stops the stream's video once its player has gone. `FullScreenVideoPlayer`
