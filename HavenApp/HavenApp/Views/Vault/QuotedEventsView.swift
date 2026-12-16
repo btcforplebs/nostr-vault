@@ -17,8 +17,12 @@ struct QuotedEventsView: View {
     @EnvironmentObject var nostrService: NostrService
 
     var body: some View {
-        if !identifiers.isEmpty {
+        // A group's naddr is a card that opens the group (GroupLinkCard).
+        let groupLinks = GroupLinkCard.groupLinks(in: content)
+        let identifiers = identifiers.filter { !GroupLinkCard.isGroupQuote($0) }
+        if !groupLinks.isEmpty || !identifiers.isEmpty {
             VStack(spacing: 8) {
+                ForEach(groupLinks, id: \.ref) { GroupLinkCard(link: $0) }
                 ForEach(identifiers, id: \.self) { identifier in
                     if let quoted = nostrService.storedEvent(matching: identifier)?.asFeedNote
                         ?? FeedService.shared.findNote(id: identifier) {
