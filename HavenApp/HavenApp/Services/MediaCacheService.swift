@@ -121,7 +121,10 @@ class MediaCacheService: ObservableObject, @unchecked Sendable {
             // Migrate the old un-dated [String] format; stamp with now so
             // existing entries age out on the normal schedule.
             let now = Date()
-            notFoundURLs = Dictionary(uniqueKeysWithValues: legacy.map { ($0, now) })
+            // Not uniqueKeysWithValues: that traps on a link listed twice,
+            // here in init at every launch, before the re-persist below, so
+            // such a list crashed the app on every launch until a reinstall.
+            notFoundURLs = Dictionary(legacy.map { ($0, now) }, uniquingKeysWith: { first, _ in first })
         }
         // Re-persist so expiry and the legacy-format migration stick.
         UserDefaults.standard.set(notFoundURLs, forKey: notFoundDefaultsKey)

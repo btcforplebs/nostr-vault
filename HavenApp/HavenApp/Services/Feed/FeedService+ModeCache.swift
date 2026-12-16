@@ -88,6 +88,39 @@ extension FeedService {
         return age
     }
 
+    // MARK: - Memory (background and memory warning)
+
+    /// Backgrounded (iOS): keep the few newest feed copies still young
+    /// enough to show, and only the on-screen account's snapshot. The Mac
+    /// lets go of the whole feed in its own background mode
+    /// (`releaseForBackground`).
+    func trimForBackground() {
+        trimModeCaches(keep: FeedMemoryTrim.backgroundModeCacheKeep)
+        trimAccountSnapshots()
+    }
+
+    /// Memory warning: every feed copy goes (Discover's and Popular's come
+    /// back from disk), and every other account's snapshot.
+    func trimForMemoryWarning() {
+        trimModeCaches(keep: 0)
+        trimAccountSnapshots()
+    }
+
+    /// Memory only: the disk copies (FeedSpeedPolicy.persistsModeCache) stay.
+    func trimModeCaches(keep: Int) {
+        guard !modeCaches.isEmpty else { return }
+        let kept = FeedMemoryTrim.modeCacheKeysToKeep(
+            capturedAt: modeCaches.mapValues(\.capturedAt),
+            now: Date(),
+            keep: keep,
+            maxAge: { key in
+                let persisted = FeedMemoryTrim.feedName(inModeCacheKey: key).map(FeedSpeedPolicy.persistsModeCache) ?? false
+                return FeedSpeedPolicy.modeCacheMaxAge(persisted: persisted)
+            }
+        )
+        modeCaches = modeCaches.filter { kept.contains($0.key) }
+    }
+
     // MARK: - Disk (Discover and Popular)
 
     private struct DiskModeFeedCache: Codable {
