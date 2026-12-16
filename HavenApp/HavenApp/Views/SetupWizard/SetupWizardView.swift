@@ -510,7 +510,10 @@ struct SetupWizardView: View {
         configService.config.macRelayURL = macRelayURL
 
         if signingMode == "nip46" {
-            configService.config.nip46BunkerURI = bunkerURI
+            // The pasted link still holds its single-use secret. Once the
+            // sign-in spent it (nip46Secret cleared), it must not come back.
+            configService.config.nip46BunkerURI = configService.config.nip46Secret.isEmpty
+                ? NIP46Service.withoutSecret(bunkerURI) : bunkerURI
         }
         // The saved owner key must be this npub's: write this run's, or clear
         // one left from another account (SetupOwnerKey). Only looked at when

@@ -166,6 +166,11 @@ class NIP46Service: ObservableObject {
             bunkerURL = urlStr
         }
 
+        // A pairing in progress keeps its secret in nip46Secret; with that
+        // empty, a secret still in the stored link is a spent one (a link
+        // saved as pasted): never send it again.
+        if config.nip46Secret.isEmpty { bunkerURL = Self.withoutSecret(bunkerURL) }
+
         // A FIPS-only signer: Go logs in over the mesh path, never a relay.
         let waking = startWakingHint(link: bunkerURL)
         defer { endWakingHint(waking) }
