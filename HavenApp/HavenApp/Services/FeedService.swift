@@ -561,6 +561,20 @@ class FeedService: ObservableObject {
             }
             .store(in: &configCancellables)
 
+        // Saved feed copies and other accounts' snapshots are let go on
+        // background and on a memory warning (FeedService+ModeCache). Before,
+        // FeedService had no memory-warning handler at all.
+        #if os(iOS)
+        NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.trimForMemoryWarning() }
+            .store(in: &configCancellables)
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.trimForBackground() }
+            .store(in: &configCancellables)
+        #endif
+
         // Blocking someone (here, or a mute list synced from another client)
         // must drop their posts now. Nothing listened for this before, so a
         // blocked author stayed on screen until some unrelated note arrived.

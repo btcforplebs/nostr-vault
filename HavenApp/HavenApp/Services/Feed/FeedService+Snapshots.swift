@@ -53,6 +53,15 @@ extension FeedService {
         saveDiskSnapshot(forKey: key)
     }
 
+    /// Drops every other account's in-memory snapshot (FeedMemoryTrim): an
+    /// account switch falls back to the copy captureSnapshot wrote to disk.
+    func trimAccountSnapshots() {
+        let current = loadedSnapshotNpub.isEmpty ? currentSnapshotKey() : loadedSnapshotNpub
+        for key in FeedMemoryTrim.accountSnapshotKeysToDrop(Array(accountSnapshots.keys), current: current) {
+            accountSnapshots.removeValue(forKey: key)
+        }
+    }
+
     /// Restore a previously captured snapshot into published state. Returns
     /// true if a snapshot existed and was restored.
     @discardableResult
@@ -153,7 +162,11 @@ extension FeedService {
         )
         DispatchQueue.global(qos: .utility).async {
             if let data = try? JSONEncoder().encode(disk) {
-                try? data.write(to: Self.diskSnapshotURL(forKey: key))
+                // Atomic: the timer, backgrounding and an account switch can
+                // write at once, and a torn file decodes as nothing, a cold
+                // load instead of the instant restore. Now also the only copy
+                // of an account whose memory snapshot was trimmed.
+                try? data.write(to: Self.diskSnapshotURL(forKey: key), options: .atomic)
             }
         }
     }

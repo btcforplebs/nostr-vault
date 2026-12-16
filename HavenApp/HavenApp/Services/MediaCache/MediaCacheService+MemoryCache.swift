@@ -45,11 +45,17 @@ extension MediaCacheService {
         #endif
     }
 
-    /// Shrink the suspended-app footprint: drop the large full-res image cache and
-    /// video buffers, but keep the small thumbnail cache so the feed scrolls
-    /// instantly when the user returns. Everything dropped reloads from disk.
+    /// Shrink the suspended-app footprint: drop the large full-res image cache,
+    /// the media engine's sized feed photos and video buffers, but keep the
+    /// small thumbnail cache so the feed scrolls instantly when the user
+    /// returns. Everything dropped reloads from disk.
     func handleBackgrounding() {
         imageCache.removeAllObjects()
+        // Feed photos load through the media engine now (up to 96 MB decoded,
+        // MediaPixelStore), not imageCache, and a suspended app gets no memory
+        // warning to empty it: it sat at full size, first in line for jetsam.
+        // Its disk copies stay, so the feed redraws from disk on return.
+        MediaPixelStore.shared.handleMemoryPressure()
         VideoPlayerCache.shared.evictAll()
         #if DEBUG
         print("MediaCacheService: Dropped full-res image/video caches on backgrounding")
