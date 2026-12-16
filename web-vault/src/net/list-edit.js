@@ -30,6 +30,12 @@ const listRelays = ctx => uniq([...ctx.account.relays.read, ...ctx.account.relay
 export const LIST_ASK_MS = 10_000
 const askList = (url, filter) => askRelay(url, filter, LIST_ASK_MS)
 
+/** The relay list and the DM inbox (Logen 2026-12-16, 98fe1822): a copy found on any relay is known, so it can be
+ *  edited and published without waiting for silent indexers or own relays; the newest created_at wins. */
+export const FOUND_ANYWHERE_KINDS = new Set([10002, 10050])
+/** Once a relay sent a copy of such a list, how long the others still get to send a newer one. */
+export const FOUND_GRACE_MS = 1000
+
 /**
  * Whether the newest list is known: the follow list's rule (follows.js followListKnown, Logen 2026-11-27 b6e725ef),
  * counting the account's own relays: its 10002's write relays (`asked`), those that connected (`reached`: an own
@@ -52,7 +58,8 @@ export function listKnown({ asked, reached = asked, answered, found, indexAnswer
 
 /**
  * The newest `kind` list the account signed. -> { event, checked, asked, reached, answered, noRelayList, noneFound };
- * `noneFound`: no copy anywhere, neither in Haven nor from any relay that answered (false offline). `checked`
+ * `noneFound`: no copy anywhere, neither in Haven nor from any relay, and at least one relay answered (false offline or
+ * with every relay silent: a device that reached nobody must never publish over a real list). `checked`
  * is listKnown. Offline, or with the user's relays not answering, it is false, and a page must not save: its copy may
  * be old, or "no list" may be a list nobody could reach. Each relay is asked with follows.js's askRelay, which counts
  * only a real EOSE (a relay that never connected, closed the subscription or timed out is not an answer) and says when
@@ -65,7 +72,7 @@ export function listKnown({ asked, reached = asked, answered, found, indexAnswer
  * newer copy after that is still kept in Haven, and Save's own read (publishList) finds it and refuses the stale edit.
  * `ask` and `at` are for tests.
  */
-export async function latestList(ctx, kind, { ask = askList, online = globalThis.navigator?.onLine !== false, on, at = now() } = {}) {
+export async function latestList(ctx, kind, { ask = askList, online = globalThis.navigator?.onLine !== false, on, at = now(), graceMs = FOUND_GRACE_MS } = {}) {
   const me = ctx.session.pubkey
   const filter = { kinds: [kind], authors: [me] }
   const ok = e => e?.kind === kind && e.pubkey === me && e.created_at < at + MAX_SKEW && verifiedCopy(e)
@@ -82,15 +89,20 @@ export async function latestList(ctx, kind, { ask = askList, online = globalThis
   if (!online) return { event: local, checked: false, asked: own.length, reached: own.length, answered: 0, noRelayList }
   if (local) on?.({ event: local })
   const relays = listRelays(ctx)
-  let best = local, answered = 0, failed = 0, left = relays.length, indexAnswered = false, settled = false, eose = 0
-  const known = (reached = own.length - failed) => listKnown({ asked: own.length, reached, answered, found: !!best, indexAnswered, standIns })
+  let best = local, answered = 0, failed = 0, left = relays.length, indexAnswered = false, settled = false, eose = 0, fromRelay = false, grace
+  // Found anywhere (FOUND_ANYWHERE_KINDS): a copy a relay sent, or Haven's copy once any relay answered, is known.
+  const anywhere = FOUND_ANYWHERE_KINDS.has(kind)
+  const foundAnywhere = () => anywhere && !!best && (fromRelay || eose > 0)
+  const ownKnown = (reached = own.length - failed) => listKnown({ asked: own.length, reached, answered, found: !!best, indexAnswered, standIns })
+  const known = reached => foundAnywhere() || ownKnown(reached)
   // `everyAnswered`: every relay asked sent its EOSE (none failed or timed out), so an absent list is absent everywhere
   // this page looks (relays-open-cache.js keeps that answer; a relay that failed gets asked again next open).
-  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList, everyAnswered: relays.length > 0 && eose === relays.length, noneFound: !best })
+  const result = () => ({ event: best, checked: known(), asked: own.length, reached: own.length - failed, answered, noRelayList, everyAnswered: relays.length > 0 && eose === relays.length, noneFound: !best && eose > 0 })
   return new Promise(resolve => {
     const finish = () => {
       if (settled) return
       settled = true
+      clearTimeout(grace)
       if (best && best !== local) ctx.vault.outbox.event(best).catch(() => {})
       resolve(result())
     }
@@ -102,14 +114,17 @@ export async function latestList(ctx, kind, { ask = askList, online = globalThis
         if (r?.answered) { if (mine) answered++; else if (relay === INDEX_RELAY) indexAnswered = true }
         else if (mine && r?.connected === false) failed++
         const ev = newest((r?.events ?? []).filter(ok))
+        if (ev) fromRelay = true
         if (ev && (!best || ev.created_at > best.created_at)) {
           best = ev
           if (settled) ctx.vault.outbox.event(ev).catch(() => {}) // a straggler's newer copy: kept for Save's re-read
           else on?.({ event: ev })
         }
         left--
-        // Early: a found copy is known even if every own relay still asking turns out silent.
-        if (!left || (best && known())) finish()
+        // Early: a found copy is known even if every own relay still asking turns out silent. Found anywhere: the
+        // other relays get FOUND_GRACE_MS to send a newer copy, then it settles without them.
+        if (!left || (best && ownKnown())) finish()
+        else if (best && anywhere && !settled && grace === undefined && foundAnywhere()) grace = setTimeout(finish, graceMs)
       })
     }
   })

@@ -21,9 +21,9 @@ export function useUrlList(ctx, kind, { needsOne = false } = {}) {
   const saved = urlEntries(loaded?.event)
   const dirty = !!loaded && !sameRows(urls, saved)
   const problem = needsOne && loaded && !urls.length ? NEEDS_ONE : ""
-  const save = async ({ also, urls: next = urls } = {}) => {
+  const save = async ({ also, urls: next = urls, confirmedNoList = false } = {}) => {
     try {
-      const { event, relays } = await publishList(ctx, kind, urlTags(next, loaded.event), { previous: loaded.event, also })
+      const { event, relays } = await publishList(ctx, kind, urlTags(next, loaded.event), { previous: loaded.event, also, confirmedNoList })
       setLoaded({ event, checked: true }); setUrls(urlEntries(event)); keepList(ctx, kind, event)
       return publishedLine(relays)
     } catch (e) {
