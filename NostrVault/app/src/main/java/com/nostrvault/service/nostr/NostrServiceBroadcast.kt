@@ -87,7 +87,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * With a vault on the mesh ([VaultPublishHandoff]) the vault may send it
      * instead ([postThroughVault]).
      */
-    internal fun NostrService.postEventImpl(event: NostrEvent, onBroadcastOutcome: ((BroadcastTally.Outcome) -> Unit)? = null) {
+    internal fun NostrService.postEventImpl(event: NostrEvent, onBroadcastOutcome: ((BroadcastTally.Outcome) -> Unit)? = null, onReach: ((List<String>) -> Unit)? = null) {
         val eventJson = serializeEvent(event)
         stampOwnRelayListPost(event)
 
@@ -111,7 +111,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         scope.launch(Dispatchers.IO) {
             // The author's own relays first: inbox copies queue for the same
             // temp sockets and must not hold up the author's fan-out.
-            blastToAuthorRelays(event, onBroadcastOutcome)
+            blastToAuthorRelays(event, onBroadcastOutcome, onReach)
             sendToRecipients(event)
         }
     }
@@ -140,12 +140,21 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * The author's own write relays (kind 10002) and Blastr: they decide
      * "Posted"; see PublishTargets.
      */
-    internal suspend fun NostrService.blastToAuthorRelays(event: NostrEvent, onBroadcastOutcome: ((BroadcastTally.Outcome) -> Unit)?) {
+    internal suspend fun NostrService.blastToAuthorRelays(
+        event: NostrEvent,
+        onBroadcastOutcome: ((BroadcastTally.Outcome) -> Unit)?,
+        onReach: ((List<String>) -> Unit)? = null,
+    ) {
         val plan = PublishTargets.plan(authorWriteRelays(event), configStore.config.value.activeBlastrRelays)
+        // A profile also goes to the profile indexers, so none keeps serving the old one.
+        val indexers = ProfileIndexers.extraTargets(event.kind, plan.all)
+        if (onReach != null && event.kind == 0) {
+            sendTracked(event, plan, indexers, onBroadcastOutcome, onReach)
+            return
+        }
         sendConfirmed(event, plan.confirmed, onBroadcastOutcome)
         plan.alsoSend.forEach { fireAndForgetPublish(event, it) }
-        // A profile also goes to the profile indexers, so none keeps serving the old one.
-        ProfileIndexers.extraTargets(event.kind, plan.all).forEach { fireAndForgetPublish(event, it) }
+        indexers.forEach { fireAndForgetPublish(event, it) }
     }
 
     /**

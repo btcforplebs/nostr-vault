@@ -26,4 +26,56 @@ class ProfileIndexersTest {
         assertFalse(ProfileIndexers.isNewer(1_797_338_700, 1_797_340_320)) // an older copy never replaces it
         assertTrue(ProfileIndexers.isNewer(1, null))
     }
+
+    @Test
+    fun someoneElsesProfileIsAskedOfTheirOwnWriteRelaysFirst() {
+        val write = (1..8).map { "wss://w$it.example" }
+        val ask = ProfileIndexers.authorLookupRelays(write, listOf("wss://mine.example", "wss://relay.primal.net/", "wss://b", "wss://c", "wss://d"))
+        // Their first 6 write relays, both indexers, then 3 of ours (primal only once).
+        assertEquals(write.take(6) + ProfileIndexers.RELAYS + listOf("wss://mine.example", "wss://b"), ask)
+        // No relay list known: the indexers still answer.
+        assertEquals(ProfileIndexers.RELAYS, ProfileIndexers.authorLookupRelays(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun relayListGoesOnlyToIndexersThatLackIt() {
+        assertEquals(listOf("wss://relay.primal.net"), ProfileIndexers.missingFrom(setOf("wss://purplepag.es/", "wss://x")))
+        assertEquals(ProfileIndexers.RELAYS, ProfileIndexers.missingFrom(emptySet()))
+        assertEquals(emptyList<String>(), ProfileIndexers.missingFrom(ProfileIndexers.RELAYS))
+    }
+
+    @Test
+    fun relayRowsListWriteRelaysFirstAndMarkBothJobs() {
+        val rows = ProfileIndexers.relayRows(
+            read = listOf("wss://inbox.example", "wss://both.example/"),
+            write = listOf("wss://both.example", "wss://out.example"),
+        )
+        assertEquals(
+            listOf(
+                ProfileIndexers.RelayRow("wss://both.example", write = true, read = true),
+                ProfileIndexers.RelayRow("wss://out.example", write = true, read = false),
+                ProfileIndexers.RelayRow("wss://inbox.example", write = false, read = true),
+            ),
+            rows,
+        )
+        assertEquals("Posts · Mentions", com.nostrvault.ui.screens.profile.relayJob(rows[0]))
+        assertEquals("Posts", com.nostrvault.ui.screens.profile.relayJob(rows[1]))
+        assertEquals("Mentions", com.nostrvault.ui.screens.profile.relayJob(rows[2]))
+    }
+
+    @Test
+    fun saveSaysWhereItLandedAndWarnsBelowTwo() {
+        val both = ProfileIndexers.reach(listOf("wss://own.example", "wss://purplepag.es", "wss://relay.primal.net/"))
+        assertEquals("Saved to 3 relays, including purplepag.es and Primal", both.message)
+        assertFalse(both.thin)
+        val one = ProfileIndexers.reach(listOf("wss://own.example", "wss://purplepag.es"))
+        assertEquals("Saved to 2 relays, including purplepag.es", one.message)
+        assertFalse(one.thin)
+        assertEquals("Saved to 2 relays", ProfileIndexers.reach(listOf("wss://a", "wss://b")).message)
+        val thin = ProfileIndexers.reach(listOf("wss://own.example"))
+        assertTrue(thin.thin)
+        assertEquals("Saved to only 1 relay. Others may still see your old profile.", thin.message)
+        // The same relay answering twice counts once.
+        assertTrue(ProfileIndexers.reach(listOf("wss://own.example", "wss://own.example/")).thin)
+    }
 }

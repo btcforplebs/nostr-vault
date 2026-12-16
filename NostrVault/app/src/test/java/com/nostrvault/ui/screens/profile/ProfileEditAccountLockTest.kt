@@ -133,7 +133,7 @@ class ProfileEditAccountLockTest {
         scope.advanceUntilIdle()
 
         coVerify(exactly = 0) { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { nostr.postEvent(any(), any()) }
+        verify(exactly = 0) { nostr.postProfile(any(), any(), any()) }
         vm.open()
         assertEquals("b", vm.name.value)
     }

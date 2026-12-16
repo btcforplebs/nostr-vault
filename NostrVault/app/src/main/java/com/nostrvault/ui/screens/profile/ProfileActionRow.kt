@@ -54,6 +54,8 @@ internal fun ProfileActionRow(
     /** Their page on the web (Brainstorm), to check trust off the device. */
     webLink: com.nostrvault.ui.components.NostrWebLinks.WebLink? = null,
     onOpenWebLink: () -> Unit = {},
+    /** ··· › Relays: the relays they publish to (their kind 10002). */
+    onShowRelays: () -> Unit = {},
     /** ··· › Nuclear unfollow; null hides it (your own profile). */
     onNuclearUnfollow: (() -> Unit)? = null,
     /** ··· › Private block; null hides it. Hidden while they're blocked: Unblock is there instead. */
@@ -126,6 +128,11 @@ internal fun ProfileActionRow(
                             text = { Text("Copy npub") },
                             leadingIcon = { Icon(NostrVaultIcons.Copy, contentDescription = null, modifier = Modifier.size(20.dp)) },
                             onClick = { menuOpen = false; onCopyNpub() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Relays") },
+                            leadingIcon = { Icon(NostrVaultIcons.Relay, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            onClick = { menuOpen = false; onShowRelays() },
                         )
                         webLink?.let { link ->
                             DropdownMenuItem(
