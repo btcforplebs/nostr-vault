@@ -246,11 +246,17 @@ internal fun VaultActivityScreen(
     LaunchedEffect(Unit) {
         TabReselect.of(Screen.Dashboard).collect { listState.animateScrollToItem(0) }
     }
-    // A Vault triple-tap: this list, at its top, even if it only just opened.
-    LaunchedEffect(com.nostrvault.ui.navigation.VaultTopRequest.pending) {
-        if (!com.nostrvault.ui.navigation.VaultTopRequest.pending) return@LaunchedEffect
-        com.nostrvault.ui.navigation.VaultTopRequest.pending = false
-        listState.animateScrollToItem(0)
+    // A Vault triple-tap or an in-app notification tap: this list, at its
+    // top, even if it only just opened. Collected rather than keyed on the
+    // flag: clearing a key restarts the effect and cancelled the scroll
+    // whenever the list was already on screen.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { com.nostrvault.ui.navigation.VaultTopRequest.pending }
+            .collect { pending ->
+                if (!pending) return@collect
+                com.nostrvault.ui.navigation.VaultTopRequest.pending = false
+                listState.animateScrollToItem(0)
+            }
     }
     // New lines (a refresh on coming back to the tab, a tick) land above the
     // top line: show them rather than keep the old top line in place.
