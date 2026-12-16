@@ -23,11 +23,28 @@ class LinkPreviewService {
     private let memoryCache = NSCache<NSString, Box>()
     // Disk cache directory
     private let cacheDirectory: URL
-    // Request coalescing: avoid duplicate fetches for the same URL
-    private var inFlightRequests: [URL: [CheckedContinuation<LinkPreviewMetadata?, Never>]] = [:]
+    // Request coalescing: avoid duplicate fetches for the same URL. When
+    // every card waiting on a fetch has scrolled away, the fetch is cancelled.
+    private var inFlightRequests: [URL: InFlight] = [:]
     private let lock = NSLock()
     // Negative cache: URLs that returned no useful OG data
     private var failedURLs: Set<String> = []
+
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<LinkPreviewMetadata?, Never>
+    }
+
+    private struct InFlight {
+        let token: UUID
+        var task: Task<Void, Never>?
+        var waiters: [Waiter]
+    }
+
+    /// Most of a page read for its OG tags; the tags sit in <head>.
+    static let maxPageBytes = 50_000
+    /// A page that trickles in slower than this is dropped.
+    private static let pageDeadline: TimeInterval = 15
 
     private final class Box {
         let value: LinkPreviewMetadata?
@@ -79,24 +96,57 @@ class LinkPreviewService {
         failedURLs.insert(urlString)
     }
 
-    /// Returns `true` if the continuation joined an existing in-flight request (caller should just wait).
-    /// Returns `false` if the caller is the leader and should start the fetch.
-    private func addContinuation(_ continuation: CheckedContinuation<LinkPreviewMetadata?, Never>, for url: URL) -> Bool {
+    /// Adds a waiter for `url`. Returns the new fetch's token when the caller
+    /// is the leader and should start the fetch, nil when it joined one.
+    private func addWaiter(_ waiter: Waiter, for url: URL) -> UUID? {
         lock.lock()
         defer { lock.unlock() }
-        if var waiters = inFlightRequests[url] {
-            waiters.append(continuation)
-            inFlightRequests[url] = waiters
-            return true
+        if var entry = inFlightRequests[url] {
+            entry.waiters.append(waiter)
+            inFlightRequests[url] = entry
+            return nil
         }
-        inFlightRequests[url] = []
-        return false
+        let token = UUID()
+        inFlightRequests[url] = InFlight(token: token, task: nil, waiters: [waiter])
+        return token
     }
 
-    private func takeWaiters(for url: URL) -> [CheckedContinuation<LinkPreviewMetadata?, Never>] {
+    private func setTask(_ task: Task<Void, Never>, for url: URL, token: UUID) {
         lock.lock()
         defer { lock.unlock() }
-        return inFlightRequests.removeValue(forKey: url) ?? []
+        guard inFlightRequests[url]?.token == token else { return }
+        inFlightRequests[url]?.task = task
+    }
+
+    /// The waiters of the fetch `token`; empty when that fetch was cancelled
+    /// (a newer fetch for the URL keeps its own waiters).
+    private func takeWaiters(for url: URL, token: UUID) -> [Waiter] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard inFlightRequests[url]?.token == token else { return [] }
+        return inFlightRequests.removeValue(forKey: url)?.waiters ?? []
+    }
+
+    /// A card went away: it stops waiting, and the fetch stops when no card
+    /// is left waiting on it.
+    private func cancelWaiter(_ id: UUID, for url: URL) {
+        lock.lock()
+        guard var entry = inFlightRequests[url],
+              let index = entry.waiters.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return
+        }
+        let waiter = entry.waiters.remove(at: index)
+        var orphaned: Task<Void, Never>?
+        if entry.waiters.isEmpty {
+            inFlightRequests.removeValue(forKey: url)
+            orphaned = entry.task
+        } else {
+            inFlightRequests[url] = entry
+        }
+        lock.unlock()
+        orphaned?.cancel()
+        waiter.continuation.resume(returning: nil)
     }
 
     // MARK: - Public API
@@ -124,36 +174,42 @@ class LinkPreviewService {
         }
 
         // 4. Fetch with coalescing
-        return await withCheckedContinuation { continuation in
-            let isJoining = addContinuation(continuation, for: url)
-            if isJoining { return }
-
-            // We're the leader — start the fetch
-            Task.detached(priority: .utility) { [weak self] in
-                guard let self = self else {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // Already gone (the card scrolled away first): no fetch.
+                if Task.isCancelled {
                     continuation.resume(returning: nil)
                     return
                 }
+                guard let token = addWaiter(Waiter(id: id, continuation: continuation), for: url) else { return }
 
-                let (metadata, keep) = await self.fetch(url)
+                // We're the leader — start the fetch
+                let task = Task.detached(priority: .utility) { [weak self] in
+                    guard let self = self else { return }
+                    let (metadata, keep) = await self.fetch(url)
 
-                // Cache the result. A YouTube card built without its title
-                // stays in memory only, so the next launch asks again.
-                self.memoryCache.setObject(Box(metadata), forKey: key)
-                if let metadata = metadata {
-                    if keep { self.saveToDisk(metadata, for: url) }
-                } else {
-                    self.markURLFailed(url.absoluteString)
+                    // Cancelled because every card left: cache nothing, the
+                    // next card asks again.
+                    if Task.isCancelled { return }
+
+                    // Cache the result. A YouTube card built without its title
+                    // stays in memory only, so the next launch asks again.
+                    self.memoryCache.setObject(Box(metadata), forKey: key)
+                    if let metadata = metadata {
+                        if keep { self.saveToDisk(metadata, for: url) }
+                    } else {
+                        self.markURLFailed(url.absoluteString)
+                    }
+
+                    for waiter in self.takeWaiters(for: url, token: token) {
+                        waiter.continuation.resume(returning: metadata)
+                    }
                 }
-
-                // Resume all waiting continuations
-                let waiters = self.takeWaiters(for: url)
-
-                continuation.resume(returning: metadata)
-                for waiter in waiters {
-                    waiter.resume(returning: metadata)
-                }
+                setTask(task, for: url, token: token)
             }
+        } onCancel: {
+            self.cancelWaiter(id, for: url)
         }
     }
 
@@ -205,7 +261,12 @@ class LinkPreviewService {
             // again; drop the page unless the address it connected to (and
             // every redirect hop's) was public too.
             let peerCheck = PeerCheckingDelegate()
-            let (data, response) = try await MediaSessionService.shared.session.data(for: request, delegate: peerCheck)
+            // Streamed: the type is checked on the response before any of
+            // the body is read, and reading stops at `maxPageBytes`. A link
+            // to an APK, an ISO or a radio stream was downloaded whole into
+            // memory before (crash review R1).
+            let (bytes, response) = try await MediaSessionService.shared.session.bytes(for: request, delegate: peerCheck)
+            defer { bytes.task.cancel() }
             guard peerCheck.peersWerePublic else { return nil }
 
             // Only parse HTML responses
@@ -216,9 +277,7 @@ class LinkPreviewService {
                 return nil
             }
 
-            // Only parse the first 50KB to avoid downloading huge pages
-            let limit = min(data.count, 50_000)
-            let htmlData = data.prefix(limit)
+            let htmlData = try await Self.readPrefix(of: bytes, limit: Self.maxPageBytes, deadline: Self.pageDeadline)
 
             guard let html = String(data: htmlData, encoding: .utf8)
                     ?? String(data: htmlData, encoding: .isoLatin1) else {
@@ -237,6 +296,23 @@ class LinkPreviewService {
         } catch {
             return nil
         }
+    }
+
+    /// Reads at most `limit` bytes, and gives up (throws) once `deadline`
+    /// seconds pass or the task is cancelled.
+    private static func readPrefix(of bytes: URLSession.AsyncBytes, limit: Int, deadline: TimeInterval) async throws -> Data {
+        let start = Date()
+        var data = Data()
+        data.reserveCapacity(limit)
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count >= limit { break }
+            if data.count % 4096 == 0 {
+                try Task.checkCancellation()
+                if Date().timeIntervalSince(start) > deadline { throw CancellationError() }
+            }
+        }
+        return data
     }
 
     private func parseOGTags(from html: String, sourceURL: URL) -> LinkPreviewMetadata? {
