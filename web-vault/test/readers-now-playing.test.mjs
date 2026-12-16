@@ -84,7 +84,8 @@ test("Now Playing's artist and album links open the Music pages", () => {
 
 test("wiring: the bar opens Now Playing; Live has Minimize, the bar, and the window takes the sound back", () => {
   const live = readFileSync(new URL("../src/readers/LiveScreen.jsx", import.meta.url), "utf8")
-  assert.match(live, /onClick=\{minimize\}[^>]*>Minimize<\/button>/)
+  // Minimize in words (the arrow alone read as nothing), and that is its accessible name.
+  assert.match(live, /onClick=\{minimize\} aria-label="Minimize"[^>]*><svg class="live-min-chevron" aria-hidden="true"[^]*?<\/svg> Minimize<\/button>/)
   assert.match(live, /<PlayerBar onOpenLive=\{st => setOpen\(st\)\} \/>/)
   assert.match(live, /useEffect\(\(\) => \{ makeWayForLive\(\) \}, \[s\.address\]\)/)
   const np = readFileSync(new URL("../src/readers/NowPlaying.jsx", import.meta.url), "utf8")

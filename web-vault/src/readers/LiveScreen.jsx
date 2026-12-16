@@ -136,7 +136,7 @@ export function LivePlayer({ ctx, stream: s, onBack }) {
     <div class="reader live-player">
       <div class="reader-bar">
         <button type="button" class="small" onClick={onBack}>‹ Back</button>
-        {s.streaming && <button type="button" class="small" onClick={minimize} title="Keep listening while you browse">Minimize</button>}
+        {s.streaming && <button type="button" class="small" onClick={minimize} aria-label="Minimize" title="Keep listening while you browse"><svg class="live-min-chevron" aria-hidden="true" viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg> Minimize</button>}
         <LiveMoreMenu ctx={ctx} stream={s} />
       </div>
       <div class={`live-stage${full ? " full" : ""}${full && chatOver ? " with-chat" : ""}`} ref={stage}>
