@@ -38,6 +38,7 @@ import { GroupReplyBar, GroupReplyQuote } from "../components/GroupReply.jsx"
 import { groupReplyOf } from "../net/group-reply.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { ChatFace } from "../components/ChatFace.jsx"
+import { useChatScroll } from "../components/chat-scroll.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
 export const MEMBER_NAMES_MAX = 300
@@ -116,7 +117,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded, revealed })
   // A parent folded again (a new block list) is no longer one to answer: its words would sit in the reply bar.
   const replyTo = replying && folds.get(replying.id) === FOLDS.shown ? replying : null
-  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }) }, [rows.length])
+  // Opens at the newest message and stays there while you read it; scrolled up, nothing moves you (chat-scroll.js).
+  useChatScroll({ end, thread, rows, me: ctx.session.pubkey, key })
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at
   useEffect(() => { if (ref && newest) markGroupSeen(ctx.session.pubkey, groupKey(ref), newest) }, [key, newest])
