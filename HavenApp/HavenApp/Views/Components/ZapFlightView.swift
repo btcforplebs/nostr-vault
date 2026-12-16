@@ -308,7 +308,9 @@ struct ZapFlightStage: View {
     private static let violet = Color(red: 0.72, green: 0.6, blue: 1)
 
     private func draw(_ flight: ZapFlightCoordinator.Flight, at date: Date, on stage: CGRect, in context: inout GraphicsContext) {
-        let elapsed = date.timeIntervalSince(flight.launchedAt)
+        // The timeline can redraw with a tick older than a flight launched just
+        // now: a negative time would index the channels at -1.
+        let elapsed = max(0, date.timeIntervalSince(flight.launchedAt))
         let start = CGPoint(x: flight.origin.midX, y: flight.origin.midY)
         let targetFrame = flight.target.frame
         let end = targetFrame == .zero ? start : CGPoint(x: targetFrame.midX, y: targetFrame.midY)
