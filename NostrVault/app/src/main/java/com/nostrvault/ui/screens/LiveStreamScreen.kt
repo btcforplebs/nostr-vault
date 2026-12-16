@@ -76,6 +76,9 @@ import com.nostrvault.ui.screens.live.LiveShareButton
 import com.nostrvault.ui.screens.live.LiveStreamLeave
 import com.nostrvault.ui.screens.live.LiveStreamShare
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Fullscreen
 import com.nostrvault.ui.screens.live.LiveStreamViewModel
@@ -367,32 +370,41 @@ fun LiveStreamScreen(
                 )
                 // Minimize: the stream's sound carries on in the mini player and
                 // the notification while you browse; tapping the mini player
-                // brings the video back. iOS: listenInBackground.
-                IconButton(
-                    onClick = {
-                        // Already the mini player's stream: it plays on as it is.
-                        LiveStreamLeave.minimize(
-                            stream, hostName, chatProfiles[stream.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null,
-                        )
-                        onBack()
-                    },
-                    modifier = Modifier.padding(6.dp),
+                // brings the video back. iOS: listenInBackground. It says
+                // "Minimize" in words: nobody read the bare arrow as minimize.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp),
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(36.dp)
-                            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                            .heightIn(min = 36.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            // One node for TalkBack: the clickable's own, named "Minimize".
+                            .semantics { contentDescription = "Minimize" }
+                            .clickable(onClickLabel = "Keep listening while you browse", role = Role.Button) {
+                                // Already the mini player's stream: it plays on as it is.
+                                LiveStreamLeave.minimize(
+                                    stream, hostName, chatProfiles[stream.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null,
+                                )
+                                onBack()
+                            }
+                            .padding(start = 8.dp, end = 12.dp),
                     ) {
                         Icon(
                             NostrVaultIcons.ChevronDown,
-                            contentDescription = "Minimize, keep listening while you browse",
+                            contentDescription = null,
                             tint = Color.White,
+                            modifier = Modifier.size(20.dp),
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Minimize", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
+                    LivePlayerBadge(Modifier.padding(start = 10.dp))
                 }
                 com.nostrvault.ui.screens.live.LiveReactionOverlay(stream, reactions, viewModel, Modifier.matchParentSize().padding(top = 48.dp))
-                LivePlayerBadge(Modifier.align(Alignment.TopStart).padding(start = 58.dp, top = 18.dp))
                 Row(modifier = Modifier.align(Alignment.TopEnd)) {
                 // Picture-in-picture: the stream floats over other screens and apps.
                 if (supportsPiP) {

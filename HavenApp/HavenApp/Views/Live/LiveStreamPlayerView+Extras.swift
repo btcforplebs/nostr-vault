@@ -31,10 +31,9 @@ extension LiveStreamPlayerView {
             } else {
                 // Minimize: the stream's sound carries on in the mini player
                 // and on the lock screen while you browse; tap Watch in the
-                // player to get the video back.
-                LiveVideoOverlayButton(systemImage: "chevron.down", label: "Minimize",
-                                       action: listenInBackground)
-                    .accessibilityHint("Keeps playing the sound while you browse")
+                // player to get the video back. It says "Minimize" in words:
+                // nobody read the bare arrow as minimize.
+                LiveVideoMinimizeButton(action: listenInBackground)
             }
         }
         .padding(6)
@@ -162,5 +161,36 @@ extension LiveStreamPlayerView {
             FeedMediaViewer(url: url, onDismiss: { sheet = nil })
                 .environmentObject(configService)
         }
+    }
+}
+
+/// The live player's Minimize: the chevron and the word, on the same dark
+/// pill as the round controls, with a 44 pt tall target.
+struct LiveVideoMinimizeButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.down")
+                    .font(.appSystem(size: 13, weight: .bold))
+                Text("Minimize")
+                    .font(.appSystem(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundColor(.white)
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .frame(height: 36)
+            .background(Capsule().fill(Color.black.opacity(0.45)))
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Minimize")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Keeps playing the sound while you browse")
     }
 }
