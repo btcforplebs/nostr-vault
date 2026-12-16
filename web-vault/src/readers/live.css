@@ -55,3 +55,4 @@ a.live-who:hover { text-decoration: underline; }
 /* Dialogs (Mute, Share as a note): Moderation.jsx's native <dialog>, with these inside it. */
 .live-note-text { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--hair); background: var(--s2); color: var(--text); font: var(--t-sub); resize: vertical; }
 .live-dialog-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.live-stage.full .live-video-box { width: 100%; height: 100%; }

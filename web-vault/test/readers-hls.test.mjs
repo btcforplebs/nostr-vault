@@ -147,7 +147,8 @@ test("falls back when hls.js is unsupported or fails to load; stopping first mea
 test("the player: src only for Safari's own player, hls.js attached for the rest, the link out when it gives up", () => {
   // No DOM in these tests, so the wiring is pinned in the source; hls.js itself is exercised above.
   const src = readFileSync(new URL("../src/readers/LiveScreen.jsx", import.meta.url), "utf8")
-  assert.match(src, /src=\{mode === "native" \? s\.streaming : undefined\}/)
-  assert.match(src, /if \(mode !== "hlsjs" \|\| !ref\.current\) return\n\s*return attachLiveVideo\(ref\.current, s\.streaming, \(\) => setMode\("none"\)\)/)
+  // The element itself is made in live-video.js (src for "native", attachLiveVideo for "hlsjs"; see
+  // readers-live-one-video.test.mjs); the window takes it and falls back to the link out when it gives up.
+  assert.match(src, /const h = takeLive\(s, mode\)\n\s*h\.onFail = \(\) => setMode\("none"\)/)
   assert.match(src, /if \(mode === "none"\) return \([\s\S]*?class="live-out"/)
 })
