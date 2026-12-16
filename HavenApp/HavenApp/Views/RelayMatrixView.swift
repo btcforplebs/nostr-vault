@@ -46,6 +46,9 @@ struct RelayMatrixView: View {
         let next: RelayDraft.State
         let added: [String]
         let others: Int
+        /// "No relay list found anywhere. Publish this one?" when the fix
+        /// publishes a list found nowhere; "Add and publish" confirms both.
+        let noList: String?
         var id: String { added.joined() }
     }
 
@@ -199,11 +202,12 @@ struct RelayMatrixView: View {
         guard let state = draft, !checking else { return }
         let next = L.addRecommended(state, fix: fix)
         guard !next.added.isEmpty else { checkAgain(); return } // already there: ask them again
-        if let why = L.fixProblem(next.state, plan: plan(for: next.state), ownRelay: ownRelay, ownInboxes: ownInboxes) {
+        let nextPlan = plan(for: next.state)
+        if let why = L.fixProblem(next.state, plan: nextPlan, ownRelay: ownRelay, ownInboxes: ownInboxes) {
             ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: why, tone: .error, seconds: 6)
             return
         }
-        fixing = FixAsk(fix: fix, next: next.state, added: next.added, others: changes)
+        fixing = FixAsk(fix: fix, next: next.state, added: next.added, others: changes, noList: L.Words.noListAsk(nextPlan))
     }
 
     // MARK: - Blocked relays
@@ -367,11 +371,11 @@ struct RelayMatrixView: View {
             Button(L.Health.confirm) {
                 draft = ask.next
                 fixing = nil
-                save()
+                save(confirmedNoList: ask.noList != nil)
             }
             Button(L.Health.cancel, role: .cancel) { fixing = nil }
         } message: { ask in
-            Text(L.Health.confirmBody(ask.fix.carries) + (ask.others > 0 ? " " + L.Health.confirmAlso(ask.others) : ""))
+            Text(L.fixConfirmBody(fix: ask.fix, others: ask.others, noList: ask.noList))
         }
         .confirmationDialog(L.Words.discard(changes), isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button(L.Words.discardButton, role: .destructive) { dismiss() }

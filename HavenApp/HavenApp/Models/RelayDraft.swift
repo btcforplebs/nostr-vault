@@ -38,6 +38,8 @@ enum RelayDraft {
         /// list still isn't settled (an indexer too slow), Save asks once
         /// before publishing instead of keeping it on this device for good.
         var relayListNoneFound = false
+        /// The same for the DM inbox (kind 10050, Logen 98fe1822).
+        var dmListNoneFound = false
         /// Published 10002 tags this screen can't show or edit (ws://, home
         /// network, .local, CGNAT, .ts.net). Save carries them through as
         /// published, so editing one relay never drops another app's entries.
@@ -78,6 +80,17 @@ enum RelayDraft {
     static func settled(found: Bool, answeredBy: Set<String>) -> Bool {
         let answered = Set(answeredBy.map(RelayMatrix.key))
         return settlingIndexers.allSatisfy { answered.contains(RelayMatrix.key($0)) }
+    }
+
+    /// Whether the owner's list is known, so Save may publish over it (Logen
+    /// 98fe1822): both indexers answered (`settled`), or a copy came back
+    /// from any relay (`foundAt`, its created_at) that isn't older than the
+    /// copy held this session (`heldSignedAt`). The lookup keeps the newest
+    /// copy any relay sent, so a silent indexer no longer holds a found list.
+    static func known(foundAt: Int64?, heldSignedAt: Int64?, answeredBy: Set<String>) -> Bool {
+        if settled(found: foundAt != nil, answeredBy: answeredBy) { return true }
+        guard let foundAt else { return false }
+        return heldSignedAt.map { foundAt >= $0 } ?? true
     }
 
     /// No relay list anywhere: none came back from the lookup, no signed
@@ -352,6 +365,14 @@ enum RelayDraft {
         /// Planned with `confirmedNoList`: Save's re-read may still find no
         /// settled list, as long as it still finds none anywhere.
         var confirmedNoList = false
+        /// The same two for the DM inbox (`Published.dmListNoneFound`).
+        var dmListConfirmable = false
+        var confirmedNoDMList = false
+
+        /// A list Save holds that one confirm would publish.
+        var asksNoList: Bool { relayListConfirmable || dmListConfirmable }
+        /// A held list no confirm can publish: nobody answered, or a copy exists somewhere.
+        var heldForGood: Bool { (relayListHeld && !relayListConfirmable) || (dmListHeld && !dmListConfirmable) }
 
         var publishes: Bool { relayListTags != nil || dmRelays != nil }
     }
@@ -374,6 +395,8 @@ enum RelayDraft {
         var p = state.published
         let noListToOverwrite = p.hasAccount && !p.relayListKnown && p.relayListNoneFound
         if confirmedNoList && noListToOverwrite { p.relayListKnown = true }
+        let noDMListToOverwrite = p.hasAccount && !p.dmListKnown && p.dmListNoneFound
+        if confirmedNoList && noDMListToOverwrite { p.dmListKnown = true }
 
         let readNow = yoursOnly(draft.read, yours)
         let writeNow = yoursOnly(draft.write, yours)
@@ -417,7 +440,9 @@ enum RelayDraft {
             relayListHeld: relayListEdited && !p.relayListKnown,
             dmListHeld: dmEdited && !p.dmListKnown,
             relayListConfirmable: relayListEdited && !p.relayListKnown && noListToOverwrite && !relayListChanges.isEmpty,
-            confirmedNoList: confirmedNoList && noListToOverwrite)
+            confirmedNoList: confirmedNoList && noListToOverwrite,
+            dmListConfirmable: dmEdited && !p.dmListKnown && noDMListToOverwrite && !dmChanges.isEmpty,
+            confirmedNoDMList: confirmedNoList && noDMListToOverwrite)
     }
 
     private static func movedAny(_ state: State, _ wanted: Set<Job>) -> Bool {
@@ -441,7 +466,7 @@ enum RelayDraft {
                   opened.vaultRelays == fresh.vaultRelays else { return .changed }
         }
         if plan.dmRelays != nil {
-            guard fresh.dmListKnown else { return .unknown }
+            guard fresh.dmListKnown || (plan.confirmedNoDMList && fresh.dmListNoneFound) else { return .unknown }
             guard same(opened.dms, fresh.dms), opened.vaultInboxes == fresh.vaultInboxes else { return .changed }
         }
         return .ok
