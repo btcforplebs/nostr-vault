@@ -923,14 +923,8 @@ class ProfileViewModel @Inject constructor(
     /** A zap can be sent: an NWC wallet, zap buttons on and a signer. */
     val canZapFromWallet: Boolean get() = walletStatus.current().canZap
 
-    /** Resolved lightning address (LUD-16 or LUD-06), or null. Mirrors iOS. */
-    val lightningAddress: String?
-        get() {
-            val p = profile.value ?: return null
-            p.lud06?.takeIf { it.isNotBlank() }?.let { return "lnurl:$it" }
-            p.lud16?.takeIf { it.isNotBlank() }?.let { return it }
-            return null
-        }
+    /** The profile's zap address: lud16 when set, else lud06 ([ZapAddress]). */
+    val lightningAddress: String? get() = com.nostrvault.service.ZapAddress.of(profile.value)
 
     val website: String? get() = profile.value?.website?.takeIf { it.isNotBlank() }
 

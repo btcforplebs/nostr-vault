@@ -175,12 +175,8 @@ fun ProfileScreen(
     // From the argument, not the view model: the Profile tab's model has no
     // pubkey until the effect above sets it.
     val npub = remember(pubkey) { viewModel.npubOf(pubkey) }
-    val lightningAddress = remember(profile) {
-        profile?.let { p ->
-            p.lud06?.takeIf { it.isNotBlank() }?.let { "lnurl:$it" }
-                ?: p.lud16?.takeIf { it.isNotBlank() }
-        }
-    }
+    // lud16 when set, else lud06: an old lud06 left behind must not win.
+    val lightningAddress = remember(profile) { com.nostrvault.service.ZapAddress.of(profile) }
     val website = remember(profile) { profile?.website?.takeIf { it.isNotBlank() } }
     val canZap = viewModel.canZapFromWallet && lightningAddress != null
 
