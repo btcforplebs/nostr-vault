@@ -51,6 +51,8 @@ object RelaysPageModel {
         fun published(list: String) = "$list: published."
         fun notSaved(list: String, why: String) = "$list not saved: $why"
         const val HELD = "Saved on this device, not published: your relays didn't send your latest list, and publishing now could overwrite one set in another app."
+        // Nothing found anywhere (Logen "fix fully" 2026-12-16): one confirm, then the first list goes out.
+        const val NO_LIST_CONFIRM = "No relay list found anywhere. Publish this one?"
         // The Save bar's rules, the web's words (list-edit.js relayProblem, RelayUrlList.jsx NEEDS_ONE).
         const val NO_POSTS = "No relay for your posts. Turn one on, or nobody can read what you post."
         const val NO_MENTIONS = "No relay for mentions. Replies and tags from other people won't reach you."

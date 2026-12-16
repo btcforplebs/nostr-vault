@@ -230,6 +230,11 @@ fun RelaysSimpleScreen(
                 onSaved(plan.relayListTags != null)
             },
             onDismiss = { confirming = false },
+            onPublishFirstList = {
+                viewModel.save(confirmedNoList = true)
+                confirming = false
+                onSaved(true)
+            },
         )
     }
 

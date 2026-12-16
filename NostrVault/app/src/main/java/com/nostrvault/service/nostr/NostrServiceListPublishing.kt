@@ -98,12 +98,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     internal suspend fun NostrService.lookupRelayListsImpl(owner: String): com.nostrvault.relay.RelayDraft.Published = coroutineScope {
         if (owner.isBlank()) return@coroutineScope com.nostrvault.relay.RelayDraft.Published()
         val config = configStore.config.value
-        val ask = (config.writeRelays + config.readRelays.take(3) + NostrService.PROFILE_RELAYS + com.nostrvault.relay.RelayDraft.INDEXERS)
+        val ask = (config.writeRelays + config.readRelays.take(3) + NostrService.PROFILE_RELAYS + com.nostrvault.relay.RelayDraft.INDEXERS + com.nostrvault.relay.RelayDraft.LIST_LOOKUPS)
             .filterNot { isLoopbackRelay(it) || com.nostrvault.relay.RelayBlocklist.isBlocked(it, config.blockedRelays) }.distinctBy(com.nostrvault.relay.RelayMatrix::key)
-        val relayList = async { runCatching { lookupNewestReplaceable(10002, owner, ask) }.getOrNull() }
+        // Up to 10 s, or until a copy is found and both settling indexers answered (Logen "fix fully" 2026-12-16).
+        val wait = com.nostrvault.relay.RelayDraft.LIST_LOOKUP_TIMEOUT_MS
+        val relayList = async { runCatching { lookupNewestReplaceableImpl(10002, owner, ask, wait, endWhen = com.nostrvault.relay.RelayDraft::canEndEarly) }.getOrNull() }
         val dmList = async {
             runCatching {
-                lookupNewestReplaceable(10050, owner, (ask + config.dmInboxRelays).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key))
+                lookupNewestReplaceableImpl(10050, owner, (ask + config.dmInboxRelays).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key), wait, endWhen = com.nostrvault.relay.RelayDraft::canEndEarly)
             }.getOrNull()
         }
         val rl = relayList.await()
@@ -135,6 +137,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             dmListAt = dl?.event?.createdAt,
             vaultRelays = vaultRelays.filter { it[0] == "r" },
             vaultInboxes = vaultInboxes.map { it[1] }.filterNot(::isLoopbackRelay),
+            relayListNoneFound = rl != null && com.nostrvault.relay.RelayDraft.noneFound(rl.event != null, rl.ahead, rl.answeredBy, relayListCreatedAt[owner]),
         ).also {
             Log.i(TAG, "Relay lists looked up: 10002 ${rl?.answered}/${rl?.asked} found=${rl?.event != null}, " +
                 "10050 ${dl?.answered}/${dl?.asked} found=${dl?.event != null}")
@@ -157,12 +160,15 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         before: List<List<String>>,
         openedAt: Long?,
         onDone: (String?) -> Unit = {},
+        confirmedNoList: Boolean = false,
     ) {
         val owner = ownerHexPubkey
         if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
         scope.launch(Dispatchers.IO) {
-            val lookup = runCatching { lookupNewestReplaceable(10002, owner, relayListLookupRelays()) }.getOrNull()
-            if (lookup == null || !com.nostrvault.relay.RelayDraft.settled(lookup.event != null, lookup.answeredBy, lookup.ahead)) {
+            val lookup = runCatching { lookupNewestReplaceable(10002, owner, relayListLookupRelays(), com.nostrvault.relay.RelayDraft.LIST_LOOKUP_TIMEOUT_MS) }.getOrNull()
+            // A confirmed first list ([publishFirstRelayList]) goes out unsettled only while still nothing is found.
+            val firstList = confirmedNoList && lookup != null && lookup.event == null && !lookup.ahead
+            if (lookup == null || !firstList && !com.nostrvault.relay.RelayDraft.settled(lookup.event != null, lookup.answeredBy, lookup.ahead)) {
                 Log.w(TAG, "kind 10002: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
                 return@launch onDone(RelayListPublish.NOT_READ)
             }
@@ -203,7 +209,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     internal fun NostrService.relayListLookupRelays(): List<String> {
         val config = configStore.config.value
         return (config.writeRelays + config.readRelays.take(3) + NostrService.PROFILE_RELAYS + com.nostrvault.relay.RelayDraft.INDEXERS +
-            config.dmInboxRelays).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)
+            com.nostrvault.relay.RelayDraft.LIST_LOOKUPS + config.dmInboxRelays).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)
     }
 
     /**
@@ -243,7 +249,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val owner = ownerHexPubkey
         if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
         scope.launch(Dispatchers.IO) {
-            val lookup = runCatching { lookupNewestReplaceable(10050, owner, relayListLookupRelays()) }.getOrNull()
+            val lookup = runCatching { lookupNewestReplaceable(10050, owner, relayListLookupRelays(), com.nostrvault.relay.RelayDraft.LIST_LOOKUP_TIMEOUT_MS) }.getOrNull()
             if (lookup == null || !com.nostrvault.relay.RelayDraft.settled(lookup.event != null, lookup.answeredBy, lookup.ahead)) {
                 Log.w(TAG, "kind 10050: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
                 return@launch onDone(RelayListPublish.NOT_READ)

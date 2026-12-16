@@ -269,8 +269,15 @@ internal const val RELAY_LIST_BATCH_MS = 50L
     internal suspend fun NostrService.fetchNewestReplaceableImpl(kind: Int, pubkey: String, alsoAsk: List<String>, timeoutMs: Long = 6_000): NostrEvent? =
         lookupNewestReplaceable(kind, pubkey, alsoAsk, timeoutMs).event
 
-    /** [fetchNewestReplaceable], also saying whether "none" was confirmed. */
-    internal suspend fun NostrService.lookupNewestReplaceableImpl(kind: Int, pubkey: String, alsoAsk: List<String>, timeoutMs: Long = 6_000, dTag: String? = null): ReplaceableLookup {
+    /**
+     * [fetchNewestReplaceable], also saying whether "none" was confirmed. [endWhen] (found, relays answered so far)
+     * ends the lookup early, the relays still asking counted as silent (Settings > Relays: a copy found and both
+     * settling indexers answered, [com.nostrvault.relay.RelayDraft.canEndEarly]).
+     */
+    internal suspend fun NostrService.lookupNewestReplaceableImpl(
+        kind: Int, pubkey: String, alsoAsk: List<String>, timeoutMs: Long = 6_000, dTag: String? = null,
+        endWhen: ((Boolean, Set<String>) -> Boolean)? = null,
+    ): ReplaceableLookup {
         val targets = (configStore.config.value.activeBlastrRelays + alsoAsk)
             .map { it.trim() }
             .filter { it.isNotEmpty() && !isLoopbackRelay(it) }
@@ -283,6 +290,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         val ahead = java.util.concurrent.atomic.AtomicBoolean(false)
         val newestBy = java.util.concurrent.ConcurrentHashMap<String, NostrEvent>()
         coroutineScope {
+            val jobs = java.util.concurrent.CopyOnWriteArrayList<kotlinx.coroutines.Job>()
             targets.map { url ->
                 launch(Dispatchers.IO) {
                     val client = WebSocketClient(url = url, scope = this, autoReconnect = false, answersAuth = true)
@@ -300,7 +308,10 @@ internal const val RELAY_LIST_BATCH_MS = 50L
                         answeredBy.add(url)
                     }
                     if (ask.reached) reachedBy.add(url)
-                }
+                    if (endWhen != null && endWhen(best.get() != null, answeredBy.toSet())) {
+                        jobs.filter { it != coroutineContext[kotlinx.coroutines.Job] }.forEach { it.cancel() }
+                    }
+                }.also(jobs::add)
             }.joinAll()
         }
         val newest = best.get()
