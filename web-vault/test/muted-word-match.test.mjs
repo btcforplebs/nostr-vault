@@ -69,5 +69,5 @@ test("messages: the badge, the peek and notifications leave the muted conversati
   assert.deepEqual(peekRows(messages, ME, blocked, trusted, new Map()).map(r => r.peer), [Q])
   const hidden = hiddenFromUnread(messages, ME, blocked, trusted)
   const { notices } = dmNotices(messages, ME, { mark: 0, hidden, now: 100 })
-  assert.deepEqual(notices.map(n => n.href), [`#/dm/${Q}`])
+  assert.equal(notices.length, 1); assert.equal(notices[0].href, undefined, "a click goes to the Vault list, not the chat")
 })
