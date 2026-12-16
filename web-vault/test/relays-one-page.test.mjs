@@ -61,8 +61,9 @@ test("the Save bar counts one change per relay moved, and a removed row stays in
 test("one Save bar after one confirm; nothing else publishes but the fix; Recommended is a section; Advanced is a page", () => {
   const page = src("screens/RelaysPage.jsx")
   assert.equal((page.match(/publishList\(/g) ?? []).length, 1, "the page publishes the 10002 in one place")
-  assert.match(page, /setAsking\(\{ publish: true \}\)/, "Save asks first")
-  assert.match(page, /<RelaysPublishDialog[^>]*onConfirm=\{\(\) => publish\(\)\}/)
+  assert.match(page, /setAsking\(\{ publish: true, firstList: !checked && firstList \}\)/, "Save asks first")
+  // One confirm either way: "Publish your relays?", or for a list found nowhere "No relay list found anywhere" (12-16).
+  assert.match(page, /<RelaysPublishDialog[^>]*onConfirm=\{\(\) => publish\(rows, inbox\.urls, \{ confirmedNoList: !!asking\.firstList \}\)\}/)
   assert.match(page, /<RelaysFixDialog[\s\S]*publish\(asking\.rows, asking\.urls\)/)
   assert.doesNotMatch(page, /role="tablist"|nv-relays-advanced|ADVANCED_KEY/, "no tabs, no Advanced toggle")
   assert.match(page, /<RelaysRecommended /)

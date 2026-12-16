@@ -35,6 +35,9 @@ export const RELAYS_WORDS = {
   discard: "Discard changes",
   publishTitle: "Publish your relays?",
   publishBody: "Other Nostr apps will use these lists too. Nothing else changes.",
+  // No relay list anywhere (Logen 2026-12-16): the relays never said "none" in time, so Save asks once, then publishes.
+  noListTitle: "No relay list found anywhere. Publish this one?",
+  noListBody: "None of your relays or the list indexers sent a relay list for your account. Publishing makes this your relay list, and other Nostr apps will use it.",
   publish: "Publish",
   keepEditing: "Keep editing",
   // Each list's Save reported on its own, so one that went out is never called unchanged (Tron #3508 1).
