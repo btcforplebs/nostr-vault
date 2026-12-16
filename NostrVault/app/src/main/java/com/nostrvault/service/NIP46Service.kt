@@ -129,7 +129,7 @@ object NIP46Service {
      * disconnected with an error; it is never kept as connected.
      * @return [expectedPubkey] on success, null otherwise.
      */
-    suspend fun connectForAccount(cfg: AccountBunkerConfig, expectedPubkey: String): String? =
+    suspend fun connectForAccount(cfg: AccountBunkerConfig, expectedPubkey: String, pairing: Boolean = false): String? =
         connectMutex.withLock {
             withContext(Dispatchers.IO) {
                 if (_isConnected.value && connectedPubkey == expectedPubkey) return@withContext expectedPubkey
@@ -156,8 +156,9 @@ object NIP46Service {
                 }
 
                 val pubkey = try {
-                    // The stored link's secret was spent by the pairing that stored it.
-                    bridge.connect(cfg.clientSecretKey, BunkerSecret.withoutSecret(cfg.bunkerURI))
+                    // A stored link's secret was spent by the pairing that stored
+                    // it; only a pairing ([pairing], a link just pasted) sends one.
+                    bridge.connect(cfg.clientSecretKey, BunkerSecret.forConnect(cfg.bunkerURI, pairing))
                 } catch (e: Exception) {
                     Log.e(TAG, "NIP-46 connect failed: ${e.message}")
                     null
@@ -189,12 +190,12 @@ object NIP46Service {
      * share one bunker host, the live session answers as the active account
      * and must stay. True when the session is live for [expectedPubkey].
      */
-    suspend fun connectInBackground(cfg: AccountBunkerConfig, expectedPubkey: String): Boolean =
+    suspend fun connectInBackground(cfg: AccountBunkerConfig, expectedPubkey: String, pairing: Boolean = false): Boolean =
         backgroundConnectMutex.withLock {
             withContext(Dispatchers.IO) {
                 val signer = signerKey(cfg)
                 val pubkey = try {
-                    bridge.connectBackground(cfg.clientSecretKey, BunkerSecret.withoutSecret(cfg.bunkerURI))
+                    bridge.connectBackground(cfg.clientSecretKey, BunkerSecret.forConnect(cfg.bunkerURI, pairing))
                 } catch (e: Exception) {
                     Log.e(TAG, "NIP-46 background connect failed: ${e.message}")
                     null

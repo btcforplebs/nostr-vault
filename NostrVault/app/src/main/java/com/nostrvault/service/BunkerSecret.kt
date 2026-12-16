@@ -11,6 +11,12 @@ import java.net.URLDecoder
  * iOS: NIP46Service+Secret.swift (spends it when the signer first answers).
  */
 object BunkerSecret {
+    /**
+     * The link a connect sends: as written for a [pairing] (a link just
+     * pasted, its secret not yet used), else without its secret.
+     */
+    fun forConnect(uri: String, pairing: Boolean): String = if (pairing) uri else withoutSecret(uri)
+
     /** [uri] with its `secret` parameter(s) removed; every other part kept as written. */
     fun withoutSecret(uri: String): String {
         val q = uri.indexOf('?')
