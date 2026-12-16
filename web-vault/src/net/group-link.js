@@ -89,3 +89,37 @@ export function parseGroupLink(text, opts) {
   if (!found) return null
   return { ref: found.ref, code: found.code || code }
 }
+
+/** The hosts whose /g/ links are group links inside a post: the site, and this page's own (a self-hosted copy). */
+const linkHosts = () => {
+  const hosts = new Set(["nostrvault.app", "www.nostrvault.app"])
+  try { if (globalThis.location?.host) hosts.add(globalThis.location.host.toLowerCase()) } catch {}
+  return hosts
+}
+
+/**
+ * A group link standing in a post (Logen 12-16: a link in a post opens the group's preview, one Join opens the chat;
+ * Apple GroupLinkTap): https://nostrvault.app/g/… (or this page's own host) and nostrvault://group?ref=…. -> { ref, code }
+ * | null. Another site's /g/ path is an ordinary link. (A group's nostr:naddr is NoteText's nostr: path.)
+ */
+export function postGroupLink(url, opts) {
+  const s = String(url ?? "").trim()
+  if (/^nostrvault:\/\/group\?/i.test(s)) return parseGroupLink(s, opts)
+  let u
+  try { u = new URL(s) } catch { return null }
+  if (!/^https?:$/.test(u.protocol) || !linkHosts().has(u.host.toLowerCase()) || !/^\/g\/[^/]+$/.test(u.pathname)) return null
+  return parseGroupLink(s, opts)
+}
+
+const POST_TOKEN = /https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+|nostr:naddr1[a-z0-9]+/gi
+/** Every group link in a post's text, once each by group: [{ link, ref, code }]. The nostr: naddr counts only for kind
+ *  39000 (an article's naddr is not a group). For a one-line row, which can't draw the link inline (CondensedNote). */
+export function groupLinksInText(text, opts) {
+  const out = []
+  for (const m of String(text ?? "").matchAll(POST_TOKEN)) {
+    const link = m[0].replace(/[.,;:!?)]+$/, "")
+    const g = /^nostr:/i.test(link) ? parseGroupLink(link, opts) : postGroupLink(link, opts)
+    if (g && !out.some(o => groupKey(o.ref) === groupKey(g.ref))) out.push({ link, ref: g.ref, code: g.code })
+  }
+  return out
+}

@@ -9,7 +9,8 @@ import { useProfile } from "./useProfile.js"
 import { getQuote, onQuotes, parseRef, quoteSource } from "../net/quotes.js"
 import { QuotedNote } from "./QuotedNote.jsx"
 import { GROUP_KINDS, canonicalId, parseGroupRef } from "../net/group-ref.js"
-import { groupPageHash } from "../net/group-link.js"
+import { groupPageHash, postGroupLink } from "../net/group-link.js"
+import { groupRefOptions } from "../net/groups.js"
 import { splitHashtags } from "../net/hashtags.js"
 import { mediaType } from "../net/media.js"
 import { meshHost } from "../net/fips-ref.js"
@@ -32,7 +33,8 @@ import { clean } from "../net/clean-mode.js"
 
 // A BUD-10 blossom:<sha256>.<ext>?… link is one token too, so its query never reads as text (BlossomMedia).
 // An htree://nhash1…/<name> link (Iris hashtree) is one token as well (HtreeMedia).
-const TOKEN = /(https?:\/\/[^\s<>"]+|nostr:[a-z0-9]+|blossom:[0-9a-fA-F]{64}\.[A-Za-z0-9]{1,10}(?:\?[^\s<>"]*)?|htree:\/\/nhash1[02-9ac-hj-np-z]{20,}(?:\/[^\s<>"]*)?)/gi
+// A group's app link (nostrvault://group?ref=…) is one token too, so it opens the group (postGroupLink).
+const TOKEN = /(https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+|nostr:[a-z0-9]+|blossom:[0-9a-fA-F]{64}\.[A-Za-z0-9]{1,10}(?:\?[^\s<>"]*)?|htree:\/\/nhash1[02-9ac-hj-np-z]{20,}(?:\/[^\s<>"]*)?)/gi
 const MAX_QUOTE_DEPTH = 1
 
 /** `dm`: the text is a private message, so nothing in it reaches the network on its own: video links stay links
@@ -81,6 +83,10 @@ export function NoteText(props) {
       {parts.map((s, i) => {
         if (i % 2 === 0) return withMarks(s, i, emoji)
         if (s.startsWith("nostr:")) return nostrRef(s.slice(6), i, depth, dm, memoryOnly, trusted)
+        // A group link (the site's /g/ page or the app link): this page's group preview, whose one Join opens the chat.
+        const gl = postGroupLink(s, groupRefOptions())
+        if (gl) return groupLinkNode(gl, i)
+        if (/^nostrvault:/i.test(s)) return <span key={i}>{s}</span>
         if (/^htree:/i.test(s)) { const h = parseHtree(s); return h ? <HtreeMedia key={i} h={h} author={author} images={images} /> : <span key={i}>{s}</span> }
         if (/^blossom:/i.test(s)) { const b = parseBlossomUri(s); return b ? <BlossomMedia key={i} b={b} author={author} images={images} dm={dm} /> : <span key={i}>{s}</span> }
         // A .fips link left in the text (a DM, or images off) stays plain text: as an <img>, <video> or <a> it would
@@ -115,7 +121,7 @@ export function cardLinks(parts) {
   const out = []
   for (let i = 1; i < parts.length; i += 2) {
     const s = parts[i]
-    if (/^https?:\/\//i.test(s) && !mediaType(s) && !meshHost(s) && !out.includes(s)) out.push(s)
+    if (/^https?:\/\//i.test(s) && !mediaType(s) && !meshHost(s) && !postGroupLink(s, groupRefOptions()) && !out.includes(s)) out.push(s)
   }
   return out.slice(0, MAX_LINK_CARDS)
 }
@@ -167,10 +173,15 @@ export function TapImage({ src }) {
 function nostrRef(ref, key, depth, dm, memoryOnly, trusted) {
   const q = parseRef(ref)
   // A NIP-29 group's naddr (kind 39000, what other clients share): its page here, with Join (one-tap join).
-  if (q?.type === "addr" && q.kind === GROUP_KINDS.metadata) { const g = parseGroupRef(ref); if (g.ref) return <a key={key} class="mention group-link" href={groupPageHash(g.ref)} onClick={e => e.stopPropagation()}>Group {canonicalId(g.ref)}</a> }
+  if (q?.type === "addr" && q.kind === GROUP_KINDS.metadata) { const g = parseGroupRef(ref, groupRefOptions()); if (g.ref) return groupLinkNode({ ref: g.ref, code: "" }, key) }
   if (q?.type === "profile") return dm ? <KnownMention key={key} pubkey={q.pubkey} /> : <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
   if (q && depth < MAX_QUOTE_DEPTH) return <QuotedNote key={key} q={q} short={shortRef(ref)} depth={depth} memoryOnly={memoryOnly} trusted={trusted} />
   return <span key={key} class="mention">{shortRef(ref)}</span>
+}
+
+/** A group link in a post: the group's page here (its preview with Join, or the chat once you're in), code kept. */
+function groupLinkNode({ ref, code }, key) {
+  return <a key={key} class="mention group-link" href={groupPageHash(ref, code)} onClick={e => e.stopPropagation()}>Group {canonicalId(ref)}</a>
 }
 
 /** @name for a pubkey, linking to their profile. Unknown names are fetched once the vault is registered. On a

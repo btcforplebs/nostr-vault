@@ -86,3 +86,7 @@
   background: var(--s2); border: 1px solid var(--hair); color: var(--text); font: var(--t-sub); text-align: left; cursor: pointer; }
 .group-mute-title { flex: 1; font-weight: 600; }
 .group-mute-note { margin: 4px 12px; }
+/* Group info's members as a tree of who invited whom (GroupMemberTree.jsx). */
+.group-member-tree .tree-arrow { flex: none; width: 14px; text-align: center; }
+.group-members .tree-name { display: inline-flex; flex-direction: column; min-width: 0; }
+.group-members .tree-also { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
