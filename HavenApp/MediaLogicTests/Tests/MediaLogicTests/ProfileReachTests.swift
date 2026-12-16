@@ -65,10 +65,21 @@ final class ProfileReachTests: XCTestCase {
 }
 
 final class ZapAddressTests: XCTestCase {
-    func testOfPrefersLud06ThenLud16() {
-        XCTAssertEqual(ZapAddress.of(lud16: "a@b.com", lud06: "lnurl1x"), "lnurl:lnurl1x")
+    func testBothSetGivesLud16() {
+        // Binsky's shape: a profile carrying both a lud16 and a lud06.
+        XCTAssertEqual(ZapAddress.of(lud16: "a@b.com", lud06: "lnurl1x"), "a@b.com")
+    }
+
+    func testLud06OnlyGivesTheLnurl() {
+        XCTAssertEqual(ZapAddress.of(lud16: nil, lud06: "lnurl1x"), "lnurl:lnurl1x")
+        XCTAssertEqual(ZapAddress.of(lud16: "", lud06: "lnurl1x"), "lnurl:lnurl1x")
+    }
+
+    func testLud16OnlyGivesLud16() {
+        XCTAssertEqual(ZapAddress.of(lud16: "a@b.com", lud06: nil), "a@b.com")
         XCTAssertEqual(ZapAddress.of(lud16: "a@b.com", lud06: ""), "a@b.com")
         XCTAssertNil(ZapAddress.of(lud16: nil, lud06: nil))
+        XCTAssertNil(ZapAddress.of(lud16: "", lud06: ""))
     }
 
     func testFreshReplacesTheCachedAddress() {
