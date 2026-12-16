@@ -140,10 +140,34 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         //    past iOS's 5s termination budget — the 0x8BADF00D watchdog kills.
         // stopRelay() runs the Go shutdown on a background queue and resets
         // state to .idle when done.
-        RelayProcessManager.shared.stopRelay()
+        // A scene discarded in the background (the process lives on for the
+        // music player) still holds its wind-down task: end it once the stop
+        // has finished, through the box, since this delegate is freed next.
+        let windDown = self.windDown
+        RelayProcessManager.shared.stopRelay {
+            windDown.end()
+        }
     }
 
-    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    /// The open relay wind-down task. A box, not a plain id on the delegate:
+    /// the expiry handler and the stop above hold the box, so the task is
+    /// still ended after iOS discards this scene and frees its delegate.
+    /// Before, the handler went through `[weak self]`, found nil, and the
+    /// task was never ended: iOS kills an app whose task expires.
+    @MainActor
+    private final class WindDownTask {
+        var id: UIBackgroundTaskIdentifier = .invalid
+
+        /// Ends the task once; a second call (expiry after the stop, or the
+        /// other way round) does nothing.
+        func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+    }
+
+    private let windDown = WindDownTask()
 
     /// Widget tap while the app is already running.
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -337,9 +361,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // left it running, and iOS kills the app 30 s into this background
         // when an expired task is never ended (Tidy's 118 review, item 2).
         endBackgroundTask()
-        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "relay-wind-down") { [weak self] in
-            // Expiry handler: iOS is about to suspend us. Wrap up.
-            self?.endBackgroundTask()
+        let windDown = self.windDown
+        windDown.id = UIApplication.shared.beginBackgroundTask(withName: "relay-wind-down") {
+            // Expiry handler: iOS is about to suspend us. Wrap up, through
+            // the box: this delegate may already be gone.
+            windDown.end()
         }
 
         // Also schedule a BGProcessingTask so iOS can wake us later
@@ -350,9 +376,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // MARK: - Helpers
 
     private func endBackgroundTask() {
-        guard backgroundTaskID != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTaskID)
-        backgroundTaskID = .invalid
+        windDown.end()
     }
 }
 
