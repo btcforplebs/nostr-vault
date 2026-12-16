@@ -26,13 +26,21 @@ extension NostrService {
     /// every relay asked answered EOSE for this request without the event.
     /// `skipAhead`: copies dated ListMerge.maxSkew or more ahead are left out
     /// (and `ahead` set), for a list about to be edited (ListMerge.editBase).
-    func lookupNewestReplaceable(kind: Int, for pubkey: String, alsoAsk: [String], dTag: String? = nil, timeout: TimeInterval = 6, skipAhead: Bool = false) async -> ReplaceableLookup<NostrEvent> {
+    /// `endOnceFoundAndAnswered`: end early, without waiting for slow relays,
+    /// once a copy was found and every one of these relays answered EOSE
+    /// (the owner's lists: a found list needs no long wait).
+    func lookupNewestReplaceable(kind: Int, for pubkey: String, alsoAsk: [String], dTag: String? = nil, timeout: TimeInterval = 6, skipAhead: Bool = false,
+                                 endOnceFoundAndAnswered: [String] = []) async -> ReplaceableLookup<NostrEvent> {
         var urls = ConfigService.shared.config.writeRelays
         for extra in alsoAsk + (outboxRelays[pubkey] ?? []) where !urls.contains(extra) {
             urls.append(extra)
         }
         let targets = urls.filter { !Self.isLoopbackRelay($0) }.compactMap { URL(string: $0) }
         guard !targets.isEmpty else { return ReplaceableLookup(event: nil, asked: 0, answered: 0) }
+        let endKeys = Set(endOnceFoundAndAnswered.map(RelayMatrix.key))
+        let endIndexes = Set(targets.indices.filter { endKeys.contains(RelayMatrix.key(targets[$0].absoluteString)) })
+        // Only when every one of them is asked: otherwise the early end never applies.
+        let canEndEarly = !endKeys.isEmpty && endIndexes.count == endKeys.count
 
         return await withCheckedContinuation { (continuation: CheckedContinuation<ReplaceableLookup<NostrEvent>, Never>) in
             let lock = NSLock()
@@ -78,8 +86,14 @@ extension NostrService {
                 if didAnswer, !finished.contains(index) { answered.insert(index) }
                 finished.insert(index)
                 let all = finished.count >= targets.count
+                let early = foundAndAnswered()
                 lock.unlock()
-                if all { finish() }
+                if all || early { finish() }
+            }
+
+            /// Under `lock`: a copy is in and every `endOnceFoundAndAnswered` relay answered.
+            func foundAndAnswered() -> Bool {
+                canEndEarly && best != nil && endIndexes.isSubset(of: answered)
             }
 
             DispatchQueue.main.async {
@@ -107,7 +121,9 @@ extension NostrService {
                                     if best == nil || event.created_at > best!.created_at { best = event }
                                     if newestBy[index].map({ event.created_at > $0.created_at }) ?? true { newestBy[index] = event }
                                 }
+                                let early = foundAndAnswered()
                                 lock.unlock()
+                                if early { finish() }
                             } else if type == "EOSE" || type == "CLOSED" {
                                 relayDone(index, answered: type == "EOSE")
                             }

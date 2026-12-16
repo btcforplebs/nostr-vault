@@ -130,16 +130,16 @@ struct RelayMatrixView: View {
         }
     }
 
-    private var plan: RelayDraft.Plan? { draft.map(plan(for:)) }
+    private var plan: RelayDraft.Plan? { draft.map { plan(for: $0) } }
 
-    private func plan(for state: RelayDraft.State) -> RelayDraft.Plan {
+    private func plan(for state: RelayDraft.State, confirmedNoList: Bool = false) -> RelayDraft.Plan {
         // On a phone the Vault entries go out as published (Published
         // .vaultRelays/.vaultInboxes), not from this device's own copy.
         #if os(iOS)
-        RelayDraft.plan(state, ownRelays: [], ownInbox: "")
+        RelayDraft.plan(state, ownRelays: [], ownInbox: "", confirmedNoList: confirmedNoList)
         #else
         RelayDraft.plan(state, ownRelays: configService.config.ownPublicRelays,
-                        ownInbox: configService.config.ownHavenDMInboxURL)
+                        ownInbox: configService.config.ownHavenDMInboxURL, confirmedNoList: confirmedNoList)
         #endif
     }
 
@@ -151,9 +151,11 @@ struct RelayMatrixView: View {
     /// publishes first reads the published lists again: if another app
     /// changed one since this page opened, or the relays can't say, nothing
     /// is saved or published, and the words name the list (Tron #3508 1).
-    private func save() {
+    /// `confirmedNoList`: the user said Publish to "No relay list found
+    /// anywhere" (`RelaySaveSheet.publishAnyway`).
+    private func save(confirmedNoList: Bool = false) {
         guard let state = draft else { return }
-        let plan = plan(for: state)
+        let plan = plan(for: state, confirmedNoList: confirmedNoList)
         guard plan.publishes else { commit(state, plan: plan); return }
         Task {
             let fresh = await NostrService.shared.lookupOwnerRelayLists()
@@ -356,7 +358,8 @@ struct RelayMatrixView: View {
                 readOnly: readOnly)
         }
         .sheet(isPresented: $confirming) {
-            if let plan { RelaySaveSheet(plan: plan, changes: changes, save: save, hasAccount: draft?.published.hasAccount ?? true) }
+            if let plan { RelaySaveSheet(plan: plan, changes: changes, save: { save() }, hasAccount: draft?.published.hasAccount ?? true,
+                                          publishAnyway: { save(confirmedNoList: true) }) }
         }
         .confirmationDialog(fixing.map { L.Health.confirmTitle($0.added.map(RelayMatrix.label)) } ?? "",
                             isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } }),

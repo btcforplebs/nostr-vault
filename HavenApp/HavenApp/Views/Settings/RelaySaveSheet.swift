@@ -13,12 +13,81 @@ struct RelaySaveSheet: View {
     let save: () -> Void
     /// False in setup's Change sheet: the key isn't stored yet, and setup publishes on Continue.
     var hasAccount = true
+    /// Publishes a relay list found nowhere (`Plan.relayListConfirmable`):
+    /// Save planned again with `confirmedNoList`. Nil where it can't apply.
+    var publishAnyway: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
     private var held: Bool { plan.relayListHeld || plan.dmListHeld }
 
+    /// No relay list anywhere: ask once, instead of keeping it here for good.
+    private var asksNoList: Bool { hasAccount && plan.relayListConfirmable && publishAnyway != nil }
+
     var body: some View {
+        if asksNoList { noListBody } else { standardBody }
+    }
+
+    /// The one confirm for an account with no relay list found anywhere.
+    private var noListBody: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(W.publishTitle)
+                    .font(.appTitle3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(W.noListConfirm)
+                    .font(.appBody.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(W.publishBody)
+                    .font(.appBody)
+                    .fixedSize(horizontal: false, vertical: true)
+                if plan.dmListHeld {
+                    Text(W.held)
+                        .font(.appCaption)
+                        .foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    publishAnyway?()
+                    dismiss()
+                } label: {
+                    Text(W.publish)
+                        .font(.appBody.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.havenPurple)
+                Button {
+                    save()
+                    dismiss()
+                } label: {
+                    Text(W.keepOnDevice)
+                        .font(.appBody)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(20)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(W.keepEditing) { dismiss() }
+                }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium])
+        #else
+        .frame(minWidth: 420, minHeight: 280)
+        #endif
+    }
+
+    private var standardBody: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 Text(plan.publishes ? W.publishTitle : W.deviceTitle)
