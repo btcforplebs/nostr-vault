@@ -162,6 +162,7 @@ object MusicPlayer {
 
     /** A page that plays was minimized: it becomes the one item. [swap] puts its player in the session. */
     internal fun startWeb(track: PlayerTrack, swap: () -> Unit) {
+        dropHanded()
         _liveStream.value = null
         queue = listOf(track)
         _isShuffled.value = false
@@ -358,6 +359,59 @@ object MusicPlayer {
     }
 
     /**
+     * The stream window's own [player] handed over on minimize, between the screen and the service.
+     * The screen must not release it once it is here ([holds]).
+     */
+    private var handed: androidx.media3.exoplayer.ExoPlayer? = null
+
+    /** Whether [player] went to the mini player, so its screen leaves it playing. */
+    fun holds(player: Player): Boolean = handed === player
+
+    /**
+     * Minimizes a live stream with the window's own [player]: it carries on in the mini player as the
+     * same player, sound only, with no gap and no jump in the broadcast (a fresh player took 1-2 s and
+     * joined at a different place). Replaces whatever was queued. iOS: MusicPlayerService.adoptLive.
+     */
+    fun adoptLive(stream: LiveStream, track: PlayerTrack, player: androidx.media3.exoplayer.ExoPlayer) {
+        closeWebPage()
+        dropHanded()
+        handed = player
+        queue = listOf(track)
+        _isShuffled.value = false
+        unshuffledQueue = emptyList()
+        _current.value = track
+        lastItem = track
+        player.setSoundOnly(true)
+        if (!player.playWhenReady) {
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.play()
+        }
+        withController { c ->
+            // Something else started while the service was connecting: this one is already let go.
+            if (handed !== player) return@withController
+            val service = MusicPlaybackService.instance
+            if (service == null) {
+                handed = null
+                player.release()
+                playLive(stream, track)
+                return@withController
+            }
+            service.adoptLive(player, item(track))
+            _liveStream.value = stream
+            applyRepeat(c)
+            sync()
+        }
+    }
+
+    /** Lets go of a handed-over stream player: something else plays now, or the mini player closed. */
+    private fun dropHanded() {
+        val p = handed ?: return
+        handed = null
+        val service = MusicPlaybackService.instance
+        if (service != null && service.owns(p)) service.endAdopted() else p.release()
+    }
+
+    /**
      * Carries a full-screen video on in the mini player from [positionMs]:
      * sound only (the video track is off, as for a minimized live stream),
      * played once, from the same cache the viewer filled. Replaces whatever
@@ -366,6 +420,7 @@ object MusicPlayer {
      */
     fun playVideo(track: PlayerTrack, positionMs: Long) {
         closeWebPage()
+        dropHanded()
         _liveStream.value = null
         queue = listOf(track)
         _isShuffled.value = false
@@ -383,6 +438,7 @@ object MusicPlayer {
     fun playTracks(tracks: List<PlayerTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         closeWebPage()
+        dropHanded()
         _liveStream.value = null
         queue = tracks
         _isShuffled.value = false
@@ -530,6 +586,7 @@ object MusicPlayer {
         unshuffledQueue = emptyList()
         _liveStream.value = null
         _current.value = null
+        dropHanded()
         withController { c ->
             c.stop()
             c.clearMediaItems()

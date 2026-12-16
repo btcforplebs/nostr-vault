@@ -164,6 +164,8 @@ fun LiveStreamScreen(
     // player's video instead of opening the stream again, so popping out of
     // the mini player and going back never stops the sound. iOS #301.
     val sharedPlayer = remember(stream?.address) { stream?.let { MusicPlayer.livePlayer(it.address) } }
+    // Low data caps the picture (SoundOnlyStream); it is read again whenever it changes, below.
+    val lowData = com.nostrvault.service.rememberLowData()
     val ownPlayer = remember(stream?.streamingUrl, sharedPlayer) {
         if (sharedPlayer != null) return@remember null
         val url = stream?.streamingUrl ?: return@remember null
@@ -198,7 +200,8 @@ fun LiveStreamScreen(
         }
         onDispose {
             session?.release()
-            ownPlayer?.release()
+            // Minimized, the same player plays on in the mini player (LiveStreamLeave.minimize).
+            if (ownPlayer != null && !MusicPlayer.holds(ownPlayer)) ownPlayer.release()
         }
     }
     val player: Player? = sharedPlayer ?: ownPlayer
@@ -219,6 +222,11 @@ fun LiveStreamScreen(
             VideoPiPBridge.clearActive(p)
         }
     }
+    // The picture on screen follows Low data both ways, from the first frame and as it changes.
+    // Off screen it stays sound only (below).
+    LaunchedEffect(player, lowData) {
+        if (chatLifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) player?.setSoundOnly(false, lowData)
+    }
     val isInPiP by VideoPiPBridge.isInPiP.collectAsState()
     val supportsPiP = remember {
         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -229,7 +237,7 @@ fun LiveStreamScreen(
         val p = sharedPlayer ?: return@LaunchedEffect
         // Minimized, the stream played sound only (MiniPlayerBar); the window
         // shows the picture, so the video track goes back on.
-        p.setSoundOnly(false)
+        p.setSoundOnly(false, com.nostrvault.service.LowData.isOn)
         if (!p.playWhenReady) {
             if (p.playbackState == Player.STATE_IDLE) p.prepare()
             p.play()
@@ -248,7 +256,7 @@ fun LiveStreamScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> p.setSoundOnly(true)
-                Lifecycle.Event.ON_START -> p.setSoundOnly(false)
+                Lifecycle.Event.ON_START -> p.setSoundOnly(false, com.nostrvault.service.LowData.isOn)
                 else -> Unit
             }
         }
@@ -285,7 +293,7 @@ fun LiveStreamScreen(
     // in the mini player, the player closes, and the nav host opens the route.
     fun leaveFor(open: () -> Unit) {
         val s = stream ?: return
-        LiveStreamLeave.minimize(s, hostName, chatProfiles[s.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null)
+        LiveStreamLeave.minimize(s, hostName, chatProfiles[s.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null, player = ownPlayer)
         open()
         onBack()
     }
@@ -368,6 +376,9 @@ fun LiveStreamScreen(
                         .aspectRatio(16f / 9f)
                         .background(Color.Black),
                 )
+                com.nostrvault.ui.screens.live.LivePoster(
+                    player, stream.imageUrl ?: stream.previewImageUrls.firstOrNull(), lowData, Modifier.matchParentSize(),
+                )
                 // Minimize: the stream's sound carries on in the mini player and
                 // the notification while you browse; tapping the mini player
                 // brings the video back. iOS: listenInBackground. It says
@@ -388,6 +399,7 @@ fun LiveStreamScreen(
                                 // Already the mini player's stream: it plays on as it is.
                                 LiveStreamLeave.minimize(
                                     stream, hostName, chatProfiles[stream.hostPubkey]?.pictureURL, alreadyMini = sharedPlayer != null,
+                                    player = ownPlayer,
                                 )
                                 onBack()
                             }
