@@ -593,6 +593,7 @@ final class FipsMeshService: ObservableObject {
     nonisolated private static func startClientWithRelayLink(closeDoor: Bool, clientOptions: String) -> Bool {
         guard let nsec = meshNsec() else { return false }
         // While sharing, the kiosk's engine is reused (start keeps a running one).
+        FipsSignerLink.yieldEngine()
         guard NvFipsStart(nsec, clientOptions) == 0 else { return false }
         if closeDoor { SetMeshServingC(0) }
         if closeDoor, !engineHasRelayLink() {
@@ -671,6 +672,7 @@ final class FipsMeshService: ObservableObject {
         // reused. A client answers and dials only My Devices; anyone else's
         // vault is read through the seeds without learning this phone's
         // address (MeshDevicesLogic.clientEngineOptions).
+        FipsSignerLink.yieldEngine()
         guard NvFipsStart(nsec, clientOptions) == 0 else { return .failed }
         if closeDoor { SetMeshServingC(0) }
         var out: UnsafeMutablePointer<CChar>?
@@ -765,6 +767,7 @@ final class FipsMeshService: ObservableObject {
         guard let port = UInt16(exactly: port) else {
             return .failure(MeshError(message: "Relay port \(port) is out of range"))
         }
+        FipsSignerLink.yieldEngine()
         let rc = NvFipsStart(nsec, options)
         guard rc == 0 else { return .failure(MeshError(message: "Mesh did not start (\(rc))")) }
         // The relay's mesh port listens only while sharing.
