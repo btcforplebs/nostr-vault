@@ -52,7 +52,7 @@
 .dm-bubble .mention-stub, .dm-bubble.mine .mention-stub { color: inherit; opacity: .75; text-decoration: none; }
 .dm-meta { display: block; margin-top: 2px; font: var(--t-cap); color: var(--text-3); text-align: right; }
 .dm-bubble.mine .dm-meta { color: rgb(255 255 255 / .7); }
-.dm-compose { position: sticky; bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + env(safe-area-inset-bottom)); display: grid; gap: 6px;
+.dm-compose { position: sticky; bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); display: grid; gap: 6px;
   margin: 0 var(--gutter); padding: 8px 0; background: var(--bg); }
 /* A phone keyboard up (ConversationScreen keyboardLift): just above it, not under it; the tab bar is behind the keyboard. */
 .dm-compose.kb { bottom: calc(var(--kb-lift) + 8px); }
@@ -75,18 +75,19 @@
 .dm-bubble.failed .dm-meta { color: var(--danger, #ff453a); }
 .dm-failed button.link { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
-/* Desktop: no tab bar under the conversation pane, so the message box sits on the pane's floor, over the thread. */
+/* Desktop: no tab bar under the conversation pane, so the message box sits on the pane's floor, over the thread; with a
+   floating bar up (--float-bars, group-voice.css) its glass reaches under the bar and the box sits above it. */
 .desk-pane .dm-screen { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
 .desk-pane .dm-thread { flex: 1; }
-.desk-pane .dm-compose { bottom: 0; margin: 0; padding: 10px var(--gutter) 14px; background: rgb(0 0 0 / .86);
+.desk-pane .dm-compose { bottom: 0; margin: 0; padding: 10px var(--gutter) calc(14px + var(--float-bars, 0px)); background: rgb(0 0 0 / .86);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-top: 1px solid var(--hair); }
 
 /* Requests (DMInboxView): one row under the conversations' head, an inbox glyph in a round tile. */
 .dm-requests-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 999px; background: var(--s2); color: var(--text-2); }
 
 /* The thread's end scrolls to just above the message box (and the phone's tab bar), never under it. */
-.dm-end { scroll-margin-bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 96px + env(safe-area-inset-bottom)); }
-.desk-pane .dm-end { scroll-margin-bottom: 96px; }
+.dm-end { scroll-margin-bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 96px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); }
+.desk-pane .dm-end { scroll-margin-bottom: calc(96px + var(--float-bars, 0px)); }
 .dm-compose > .status-line { margin: 0; }
 /* A locked DM video: plays silently in the bubble, a tap opens it full screen; while it arrives, its size and a bar. */
 .dm-video { cursor: zoom-in; background: #000; }
