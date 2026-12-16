@@ -6,6 +6,7 @@ import { ZapButton } from "../components/ZapButton.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { actionContext } from "../net/actions.js"
 import { fetchProfiles } from "../net/profiles.js"
+import { lightningOf } from "../net/zaps.js"
 import { artistKey } from "./wavlake.js"
 
 export function ArtistZap({ track }) {
@@ -22,7 +23,7 @@ export function ArtistZap({ track }) {
     return () => { live = false }
   }, [track?.id])
   const profile = useProfile(hex)
-  if (!hex || !(profile?.lud16 || profile?.lud06)) return null
+  if (!hex || !lightningOf(profile)) return null
   // In a .note-actions span for the notes' bolt capsule (note-actions.css, wallet.css).
   return <span class="note-actions artist-zap"><ZapButton pubkey={hex} /></span>
 }

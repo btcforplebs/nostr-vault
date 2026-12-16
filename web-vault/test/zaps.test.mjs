@@ -45,8 +45,17 @@ function fakeService({ invoiceFor = msat => `lnbc${msat / 100}n1qqqqfake`, pay =
 const payer = () => { const paid = []; return { paid, pay: async (conn, pr) => { paid.push({ conn, pr }); return "ab".repeat(32) } } }
 const bobLn = async () => ({ lud16: "Bob@Zaps.example" })
 
-test("lud06 comes before lud16, as on the iPhone", () => {
-  assert.deepEqual(lightningOf({ lud06: "LNURL1ABC", lud16: "bob@zaps.example" }), { lud06: "lnurl1abc" })
+test("both set: lud16 wins, so an old lud06 left in the profile is never paid (Logen 8884cdf6)", () => {
+  assert.deepEqual(lightningOf({ lud06: "LNURL1ABC", lud16: "bob@zaps.example" }), { lud16: "bob@zaps.example" })
+  assert.deepEqual(lightningOf({ lud06: "LNURL1ABC", lud16: "  " }), { lud06: "lnurl1abc" })
+})
+
+test("lud06 only gives the LNURL", () => {
+  assert.deepEqual(lightningOf({ lud06: " LNURL1ABC " }), { lud06: "lnurl1abc" })
+  assert.deepEqual(lightningOf({ lud06: "LNURL1ABC", lud16: "" }), { lud06: "lnurl1abc" })
+})
+
+test("lud16 only gives lud16; nothing gives null", () => {
   assert.deepEqual(lightningOf({ lud16: " bob@zaps.example " }), { lud16: "bob@zaps.example" })
   assert.equal(lightningOf({}), null)
   assert.equal(lightningOf(undefined), null)
@@ -268,12 +277,12 @@ test("totals are asked in groups of ten, every group a filter of one ask to all 
   assert.deepEqual(calls[0].relays, ["wss://relay.example.com", "wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.btcforplebs.com"])
 })
 
-test("the lightning address comes from the newest kind 0 in Haven, lud06 included", async () => {
+test("the lightning address comes from the newest kind 0 in Haven, lud16 ahead of lud06", async () => {
   const old = finalizeEvent({ kind: 0, created_at: now - 100, tags: [], content: JSON.stringify({ lud16: "old@zaps.example" }) }, bob)
   const cur = finalizeEvent({ kind: 0, created_at: now, tags: [], content: JSON.stringify({ lud06: "LNURL1XYZ", lud16: "bob@zaps.example" }) }, bob)
   const ctx = { ...ctxFor(), vault: { feed: { query: async () => [old, cur] } } }
   let asked = false
-  assert.deepEqual(await lightningAddressOf(ctx, pk(bob), { query: async () => { asked = true; return [] } }), { lud06: "lnurl1xyz" })
+  assert.deepEqual(await lightningAddressOf(ctx, pk(bob), { query: async () => { asked = true; return [] } }), { lud16: "bob@zaps.example" })
   assert.ok(!asked, "Haven had it")
   const empty = { ...ctxFor(), vault: { feed: { query: async () => [] } } }
   assert.deepEqual(await lightningAddressOf(empty, pk(bob), { query: async () => [old] }), { lud16: "old@zaps.example" })

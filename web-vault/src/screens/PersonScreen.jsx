@@ -9,6 +9,7 @@ import { OutsideWebBanner } from "../components/OutsideWebBanner.jsx"
 import { ProfileTabs, useNoteStream } from "./ProfileTabs.jsx"
 import { ZapButton, useWallet, useZapButtonOn } from "../components/ZapButton.jsx"
 import { canZap } from "../net/post-buttons.js"
+import { lightningOf } from "../net/zaps.js"
 import { MoreMenu, UnblockDialog } from "../components/Moderation.jsx"
 import { ShareProfileButton } from "../components/ShareProfile.jsx"
 import { useBlocks } from "../components/useBlocks.js"
@@ -183,7 +184,7 @@ export function PersonScreen({ ctx, pubkey }) {
             Message
           </a>
           {/* Only when you can zap (a wallet, zap buttons on, a sign-in that signs) and they have an address to pay to. */}
-          {canZap({ wallet, readOnly: ctx.signer?.readOnly, on: zapOn }) && !!(p?.lud16 || p?.lud06) && <ZapButton pubkey={pubkey} />}
+          {canZap({ wallet, readOnly: ctx.signer?.readOnly, on: zapOn }) && !!lightningOf(p) && <ZapButton pubkey={pubkey} />}
           <WotButton pubkey={pubkey} hint="Shows how you're connected to them" />
           <ShareProfileButton pubkey={pubkey} />
           <MoreMenu pubkey={pubkey} className="more-btn" />
