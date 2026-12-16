@@ -80,10 +80,15 @@ enum RelayDraft {
         return settlingIndexers.allSatisfy { answered.contains(RelayMatrix.key($0)) }
     }
 
-    /// No relay list anywhere: none came back from the lookup and no signed
-    /// copy is held (`heldSignedAt`, the newest one seen this session).
-    static func noneFound(found: Bool, heldSignedAt: Int64?) -> Bool {
-        !found && heldSignedAt == nil
+    /// No relay list anywhere: none came back from the lookup, no signed
+    /// copy is held (`heldSignedAt`, the newest one seen this session), and
+    /// at least one of the `settlingIndexers` answered. With nobody
+    /// answering (offline, every relay down) nothing was looked at, so a
+    /// list may exist and must not be overwritten (Tron, #3785; Android
+    /// #3786 twin).
+    static func noneFound(found: Bool, heldSignedAt: Int64?, answeredBy: Set<String>) -> Bool {
+        let answered = Set(answeredBy.map(RelayMatrix.key))
+        return !found && heldSignedAt == nil && settlingIndexers.contains { answered.contains(RelayMatrix.key($0)) }
     }
 
     /// A 10050 a relay sends goes into the DM-list cache only signed by its
