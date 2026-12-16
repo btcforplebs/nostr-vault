@@ -1519,8 +1519,8 @@ func nip46Login(goSK, goURL string, background bool) *C.char {
 
 	// The connect RPC itself gets a timeout so we don't block forever when
 	// the signer is offline. No lock is held while waiting.
-	log.Printf("NIP46ConnectC: sending connect RPC to %s via %v (secret=%d chars, background=%v)", targetPubkey[:8], relays, len(secret), background)
-	connectCtx, connectCancel := context.WithTimeout(ctx, 60*time.Second)
+	log.Printf("NIP46ConnectC: sending connect RPC to %s via %v (secret=%d chars, background=%v, wait=%v)", targetPubkey[:8], relays, len(secret), background, nip46ConnectWait(parsed.Query()))
+	connectCtx, connectCancel := context.WithTimeout(ctx, nip46ConnectWait(parsed.Query()))
 	defer connectCancel()
 
 	result, err := bunker.RPC(connectCtx, "connect", []string{targetPubkey, secret, nip46Perms, nip46ClientMetadata})
