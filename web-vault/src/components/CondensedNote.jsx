@@ -22,8 +22,11 @@ import { gateIds } from "../net/actions.js"
 import { rememberNote } from "../desktop/noteIndex.js"
 import { replyRefs, repostedId } from "../net/thread.js"
 import { displayTitle } from "../readers/longform.js"
+import { groupLinksInText, groupPageHash, postGroupLink } from "../net/group-link.js"
+import { groupRefOptions } from "../net/groups.js"
+import { canonicalId } from "../net/group-ref.js"
 
-const URL_RE = /https?:\/\/[^\s<>"]+/gi
+const URL_RE = /https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+/gi
 const NOSTR_RE = /nostr:(npub|nprofile|note|nevent|naddr)1[a-z0-9]+/gi
 
 /** The text as one plain paragraph: links and media URLs out (media shows as the thumbnail), nostr: refs shortened. */
@@ -62,7 +65,7 @@ function mentionPubkey(ref) {
 /** Links in the text that aren't media, once each: the condensed stand-in for link cards. */
 export function linkUrls(note) {
   const urls = (String(note.content ?? "").match(URL_RE) ?? []).map(u => u.replace(/[.,;:!?)]+$/, ""))
-  return [...new Set(urls)].filter(u => !mediaType(u))
+  return [...new Set(urls)].filter(u => /^https?:/i.test(u) && !mediaType(u) && !postGroupLink(u, groupRefOptions()))
 }
 
 export const domainOf = url => { try { return new URL(url).hostname.replace(/^www\./, "") } catch { return url } }
@@ -98,6 +101,8 @@ function Row({ event, note, placeholder, depth = 0, lines, onOpen }) {
   if (!placeholder) rememberNote(note)
   const media = placeholder ? [] : mediaUrls(note)
   const links = placeholder ? [] : linkUrls(note)
+  // A group link (the site's /g/ page, the app link, a kind 39000 naddr): its own chip, opening the group's preview here.
+  const group = placeholder ? null : groupLinksInText(note.content, groupRefOptions())[0] ?? null
   const parts = placeholder ? [placeholder] : note.kind === 30023 ? [displayTitle(note)] : textParts(note.content)
   const root = depth === 0
   const go = onOpen && !placeholder ? tap(note.id, () => onOpen(note)) : open(note.id)
@@ -122,9 +127,11 @@ function Row({ event, note, placeholder, depth = 0, lines, onOpen }) {
         {parts.length > 0 && <p class={`condensed-text${placeholder ? " muted" : ""}`} style={`-webkit-line-clamp: ${lines ?? 3}`}>
           {parts.map((p, i) => typeof p === "string" ? p : p.pubkey ? <Mention key={i} pubkey={p.pubkey} memoryOnly /> : <span key={i} class="mention">@…</span>)}
         </p>}
-        {!parts.length && !media.length && !links.length && <p class="condensed-text muted">(no text)</p>}
+        {!parts.length && !media.length && !links.length && !group && <p class="condensed-text muted">(no text)</p>}
         {links.length > 0 && <a class="condensed-link" href={links[0]} target="_blank" rel="noopener noreferrer" title={links.join("\n")}
           onClick={e => e.stopPropagation()}><LinkIcon />{domainOf(links[0])}{links.length > 1 && <b>+{links.length - 1}</b>}</a>}
+        {group && <a class="condensed-link condensed-group group-link" href={groupPageHash(group.ref, group.code)}
+          onClick={e => e.stopPropagation()}><LinkIcon />Group {canonicalId(group.ref)}</a>}
       </div>
       {media.length > 0 && <Thumb url={media[0]} note={note} more={media.length - 1} big={root} media={media} />}
     </div>
