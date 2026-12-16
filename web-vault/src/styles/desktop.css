@@ -135,7 +135,10 @@
 .vault-modes button.on { background: var(--accent-pale); color: var(--accent-light); }
 .vault-modes button:hover:not(.on) { color: var(--text); }
 .desk-list .vault-head { flex-wrap: wrap; }
-@container (max-width: 520px) { .vault-modes button span { display: none; } }
+/* Nine modes with labels need ~1,100px: narrower, only the open mode keeps its label (the rest say theirs on hover),
+   so Followers and Bookmarks never fall off the end; a mouse wheel still scrolls it sideways (VaultScreen sideways). */
+@container (max-width: 1180px) { .vault-modes button:not(.on) span:not(.vault-new-dot) { display: none; } }
+@container (max-width: 520px) { .vault-modes button span:not(.vault-new-dot) { display: none; } }
 .desk-list { container-type: inline-size; }
 
 /* Compose dialog (New Post, Quote, a card's Reply). */
