@@ -125,6 +125,8 @@ fun NostrTrackRow(
             Text(com.nostrvault.ui.components.VideoPlayerControls.clock(secs * 1000L), color = SecondaryText, fontSize = 12.sp)
         }
         Spacer(Modifier.width(6.dp))
+        // In a voice room: play this song into the room (room music step 2); a normal tap is unchanged.
+        com.nostrvault.ui.screens.groups.PlayInRoomButton({ com.nostrvault.ui.screens.groups.RoomMusicChoices.nostr(track, artist) })
         NostrTrackZapButton(track, artist)
         NostrSongMenu(track.address, track.title, artist, onPostAbout)
     }

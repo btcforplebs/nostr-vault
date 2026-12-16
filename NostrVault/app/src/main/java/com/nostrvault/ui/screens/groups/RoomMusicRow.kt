@@ -1,8 +1,5 @@
 package com.nostrvault.ui.screens.groups
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -22,9 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -40,7 +34,9 @@ import com.nostrvault.relay.HavenQuoteDecoder
 import com.nostrvault.service.groups.GroupVoiceService
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.service.music.PlayerTrack
+import com.nostrvault.data.music.WavlakeLink
 import com.nostrvault.ui.screens.audio.NostrSongQuoteCard
+import com.nostrvault.ui.screens.music.WavlakeTrackCard
 import com.nostrvault.ui.theme.BorderStrong
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
@@ -52,15 +48,19 @@ import com.nostrvault.ui.theme.TertiaryGroupedBg
 /**
  * Room music under the talking faces (RESEARCH/NV_ROOM_MUSIC_2026_12_16.md, Narrowed scope). Playing yourself: the
  * song's name and Stop. Someone else playing: "▶ name · song" and the song card; a tap loads it in NV's player,
- * paused while the room is live (RoomAudioGuard). Nobody playing, and you may talk: Play music opens the picker.
+ * paused while the room is live (RoomAudioGuard). Nobody playing, and you may talk: Play music opens the Audio tab,
+ * where each song has "Play in room" (room music step 2).
  * Apple twin: RoomNowPlayingRow.swift; web: RoomMusic.jsx.
  */
 @Composable
-fun RoomMusicRow(inRoom: GroupVoiceService.State.InRoom, viewModel: RoomMusicViewModel = hiltViewModel()) {
+fun RoomMusicRow(
+    inRoom: GroupVoiceService.State.InRoom,
+    /** Play music: the Audio tab, where each song has "Play in room" ([PlayInRoomButton]). */
+    onOpenAudio: () -> Unit,
+    viewModel: RoomMusicViewModel = hiltViewModel(),
+) {
     val mine = inRoom.music
     val other = NowPlayingWire.shown(inRoom.nowPlaying)
-    var picking by remember { mutableStateOf(false) }
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) picking = true }
     val pad = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
     when {
         mine != null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = pad) {
@@ -73,16 +73,12 @@ fun RoomMusicRow(inRoom: GroupVoiceService.State.InRoom, viewModel: RoomMusicVie
             TextButton(onClick = viewModel::stop) { Text("Stop", color = ErrorRed, fontWeight = FontWeight.SemiBold) }
         }
         other != null -> NowPlaying(other, inRoom, viewModel, pad)
-        inRoom.canPublish -> OutlinedButton(
-            onClick = { if (viewModel.voice.hasMic()) picking = true else askMic.launch(Manifest.permission.RECORD_AUDIO) },
-            modifier = pad,
-        ) {
+        inRoom.canPublish -> OutlinedButton(onClick = onOpenAudio, modifier = pad) {
             Text("♪", fontSize = 15.sp)
             Spacer(Modifier.size(6.dp))
             Text("Play music")
         }
     }
-    if (picking) RoomMusicPicker(viewModel, onDismiss = { picking = false })
 }
 
 @Composable
@@ -96,6 +92,7 @@ private fun NowPlaying(entry: NowPlayingWire.Entry, inRoom: GroupVoiceService.St
         val song = resolved[entry.link]
         val songName = when {
             song != null -> song.title
+            link is NowPlayingWire.Link.Web && WavlakeLink.trackId(link.url) != null -> "a Wavlake song"
             link is NowPlayingWire.Link.Web -> NowPlayingWire.webTitle(link.url)
             else -> "a song"
         }
@@ -105,6 +102,9 @@ private fun NowPlaying(entry: NowPlayingWire.Entry, inRoom: GroupVoiceService.St
         )
         when {
             song != null -> NostrSongQuoteCard(song, profiles[song.pubkey])
+            // A Wavlake page: the playable Wavlake card, as a posted Wavlake link shows.
+            link is NowPlayingWire.Link.Web && WavlakeLink.trackId(link.url) != null ->
+                WavlakeTrackCard(WavlakeLink.trackId(link.url)!!, fallbackUrl = link.url)
             link is NowPlayingWire.Link.Web -> WebSongCard(link.url, songName, name)
         }
     }

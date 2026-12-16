@@ -151,6 +151,8 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.Center,
             ) {
+                // In a voice room: play the song on screen into the room (room music step 2).
+                com.nostrvault.ui.screens.groups.PlayInRoomButton({ com.nostrvault.ui.screens.groups.RoomMusicChoices.of(t) }, chip = true)
                 t.wavlake?.let { song ->
                     MusicPage.artistOf(song)?.let { page ->
                         AssistChip(onClick = { go(page) }, label = { Text("Artist") },
