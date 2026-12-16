@@ -111,6 +111,18 @@ object FipsBridge {
     }
 
     /**
+     * Reach a FIPS-only NIP-46 signer's node (Clave FIPS) at [addrs]
+     * (`host:port`, UDP), with no Nostr. Like [ingress], a loopback URL base
+     * on success; open a WebSocket on it. Never log the URL. Blocks up to
+     * ~10 s per address: call it off the main thread.
+     */
+    fun signerIngress(npub: String, addrs: List<String>): FipsIngress {
+        if (!isAvailable) return FipsIngress(error = ERR_UNAVAILABLE)
+        val result = nativeSignerIngress(npub, json.encodeToString(addrs)) ?: return FipsIngress(error = ERR_START)
+        return result.toIntOrNull()?.let { FipsIngress(error = it) } ?: FipsIngress(url = result)
+    }
+
+    /**
      * Hand signed events (one JSON object or a list) to the browser relay page
      * [relayNpub] over the mesh. Blocks up to [timeoutMs]: call it off the main
      * thread. The library's result JSON, or a negative code. Needs a node
@@ -168,6 +180,8 @@ object FipsBridge {
     // The result JSON, or the negative code as text.
     private external fun nativeRelayPush(relayNpub: String, eventsJson: String, timeoutMs: Int): String?
     private external fun nativeStop()
+    // The URL, or the negative code as text.
+    private external fun nativeSignerIngress(npub: String, addrsJson: String): String?
     private external fun nativeConnectLocal(npub: String, addr: String): Int
     private external fun nativeUdpPort(): Int
 }
@@ -214,6 +228,8 @@ data class FipsStartOptions(
      * public seeds with no dial, so it never gets this device's address.
      */
     @SerialName("read_anyone") val readAnyone: Boolean = false,
+    /** No Nostr advert, rendezvous or signal: peers only at fixed addresses (the FIPS signer path). */
+    @SerialName("nostr_off") val nostrOff: Boolean = false,
     /**
      * Carry a Bluetooth LE transport (Find phones nearby, with Bluetooth allowed). Not sent to the library as JSON:
      * [FipsBridge.start] hands it over separately (BleBridge.setWanted).

@@ -187,6 +187,7 @@ class FipsMeshManager @Inject constructor(
             return@withContext false
         }
 
+        FipsSignerLink.yieldEngine()
         val rc = FipsBridge.start(nsec, startOptions())
         if (rc == 0) {
             // Share on: full sharing. Off: own devices still get the vault while a phone is linked (its sends must

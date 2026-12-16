@@ -1,6 +1,7 @@
 package com.nostrvault.service
 
 import android.util.Log
+import com.nostrvault.fips.FipsSignerLink
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +40,15 @@ object NIP46Service {
     }
 
     private object NativeBridge : Bridge {
-        override fun connect(clientSecretKey: String, bunkerUrl: String) = HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
-        override fun connectBackground(clientSecretKey: String, bunkerUrl: String) = HavenBridge.nip46ConnectBackground(clientSecretKey, bunkerUrl)
+        // A FIPS signer link logs in over the mesh path, never a relay (FipsSignerLink).
+        override fun connect(clientSecretKey: String, bunkerUrl: String): String? {
+            val link = goLink(bunkerUrl) ?: return null
+            return HavenBridge.nip46Connect(clientSecretKey, link)
+        }
+        override fun connectBackground(clientSecretKey: String, bunkerUrl: String): String? {
+            val link = goLink(bunkerUrl) ?: return null
+            return HavenBridge.nip46ConnectBackground(clientSecretKey, link)
+        }
         override fun activate(signerPubkey: String) = HavenBridge.nip46Activate(signerPubkey)
         override fun drop(signerPubkey: String) = HavenBridge.nip46Drop(signerPubkey)
         override fun ping() = HavenBridge.nip46Ping()
@@ -99,7 +107,8 @@ object NIP46Service {
     suspend fun connect(clientSecretKey: String, bunkerUrl: String): String? =
         withContext(Dispatchers.IO) {
             try {
-                val pubkey = HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
+                val link = goLink(bunkerUrl) ?: return@withContext null
+                val pubkey = HavenBridge.nip46Connect(clientSecretKey, link)
                 connectedPubkey = pubkey
                 activeSignerKey = if (pubkey != null) bunkerHost(bunkerUrl) else null
                 _isConnected.value = pubkey != null
@@ -127,8 +136,11 @@ object NIP46Service {
                 activeSignerKey = null
                 val signer = signerKey(cfg)
 
+                // A FIPS link whose mesh path moved (engine restarted): the live
+                // session points at a dead loopback port, so log in again.
+                val meshMoved = FipsSignerLink.parse(cfg.bunkerURI) != null && fipsPathChanged(cfg.bunkerURI)
                 val reused = try {
-                    if (signer.isEmpty()) null else bridge.activate(signer)
+                    if (signer.isEmpty() || meshMoved) null else bridge.activate(signer)
                 } catch (e: Exception) { null }
                 if (reused != null) {
                     // No ping first: the session's relay pool redials a dropped
@@ -232,6 +244,25 @@ object NIP46Service {
         _isConnected.value = true
         _lastError.value = null
         return pubkey
+    }
+
+    /**
+     * [FipsSignerLink.goLink] for Go, or null (with [lastError] set) when a
+     * FIPS signer is out of reach. A relay link comes back unchanged.
+     */
+    internal fun goLink(bunkerUrl: String): String? = try {
+        FipsSignerLink.goLink(bunkerUrl).link
+    } catch (e: FipsSignerLink.Failure) {
+        Log.e(TAG, "NIP-46 FIPS: ${e.message}")
+        _lastError.value = e.message
+        null
+    }
+
+    /** Resolves the FIPS path now; true when it differs from the one Go has. */
+    private fun fipsPathChanged(bunkerUrl: String): Boolean = try {
+        FipsSignerLink.goLink(bunkerUrl).pathChanged
+    } catch (e: FipsSignerLink.Failure) {
+        true
     }
 
     private fun bunkerHost(uri: String): String =

@@ -1086,6 +1086,29 @@ mod jni_api {
         out(&mut env, result.unwrap_or_else(|code| code.to_string()))
     }
 
+    /// [`signer_ingress`]: the URL, or a negative code as a string, the way
+    /// `nativeIngress` answers. `addrs_json` is a JSON list of `host:port`.
+    /// Blocks up to ~10 s per address: call it off the main thread.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_nostrvault_fips_FipsBridge_nativeSignerIngress(
+        mut env: JNIEnv,
+        _class: JClass,
+        npub: JString,
+        addrs_json: JString,
+    ) -> jstring {
+        let addrs: Option<Vec<String>> = match jstr(&mut env, &addrs_json) {
+            None => Some(Vec::new()),
+            Some(raw) if raw.trim().is_empty() => Some(Vec::new()),
+            Some(raw) => serde_json::from_str(&raw).ok(),
+        };
+        let result = match (jstr(&mut env, &npub), addrs) {
+            (None, _) => Err(ERR_BAD_NPUB),
+            (_, None) => Err(ERR_CONFIG),
+            (Some(npub), Some(addrs)) => guarded(Err(ERR_START), move || signer_ingress(&npub, &addrs)),
+        };
+        out(&mut env, result.unwrap_or_else(|code| code.to_string()))
+    }
+
     /// The result JSON of [`relay_push`], or a negative code as a string, the
     /// way `nativeIngress` answers. Blocks up to `timeout_ms`: call it off the
     /// main thread.
