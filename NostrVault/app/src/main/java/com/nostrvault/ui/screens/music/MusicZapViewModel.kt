@@ -79,4 +79,4 @@ class MusicZapViewModel @Inject constructor(
 
 /** Whether [profile] can be zapped: a lightning address (lud16) or LNURL (lud06). iOS: ArtistZapPill.lightningAddress. */
 internal fun takesZaps(profile: FeedProfile?): Boolean =
-    !profile?.lud16.isNullOrBlank() || !profile?.lud06.isNullOrBlank()
+    com.nostrvault.service.ZapAddress.of(profile) != null

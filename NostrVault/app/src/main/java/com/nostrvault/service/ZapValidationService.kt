@@ -57,11 +57,7 @@ object ZapValidationService {
         // recipient unresolved for the whole session once it loads.
         val profile = profiles[recipientPubkey] ?: return null
         val resolved = try {
-            when {
-                !profile.lud16.isNullOrEmpty() -> LNURLService.resolveAddress(profile.lud16!!).nostrPubkey
-                !profile.lud06.isNullOrEmpty() -> LNURLService.resolveRawLNURL(profile.lud06!!).nostrPubkey
-                else -> null
-            }
+            ZapAddress.of(profile)?.let { ZapAddress.resolve(it).nostrPubkey }
         } catch (e: Exception) {
             null
         }

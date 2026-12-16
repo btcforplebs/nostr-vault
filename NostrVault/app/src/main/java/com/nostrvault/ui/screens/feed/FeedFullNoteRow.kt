@@ -214,7 +214,7 @@ private fun FeedFullNoteRowContent(
     // the author has no lightning address.
     val canZap by viewModel.canZap.collectAsState()
     val authorProfile = cardProfiles[note.pubkey]
-    val hasLightning = !authorProfile?.lud16.isNullOrBlank() || !authorProfile?.lud06.isNullOrBlank()
+    val hasLightning = com.nostrvault.service.ZapAddress.of(authorProfile) != null
 
     NoteCard(
         note = note,
