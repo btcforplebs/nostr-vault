@@ -5,7 +5,6 @@ import com.nostrvault.data.model.ReturnWindow
 import com.nostrvault.ui.navigation.DeepLinkTarget
 import com.nostrvault.ui.navigation.PendingDeepLink
 import com.nostrvault.ui.navigation.Screen
-import com.nostrvault.ui.navigation.VaultSection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,7 +104,7 @@ object ReturnPillManager {
     /**
      * The pill was tapped. Only messages: the DM inbox, or the one group's
      * chat over it when only that group's messages came in (Apple #3183).
-     * Anything else: the Vault's "Vault" list, everything new.
+     * Anything else: the Vault's "Vault" list at its top, everything new.
      */
     fun open() {
         val group = synchronized(lock) { summary.onlyGroup?.let { groupTargets[it] } }
@@ -115,10 +114,8 @@ object ReturnPillManager {
         when {
             ref != null -> PendingDeepLink.post(DeepLinkTarget(Screen.GroupChat.createRoute(ref), overTab = Screen.DMInbox.route))
             messages -> PendingDeepLink.post(DeepLinkTarget(Screen.DMInbox.route))
-            else -> {
-                VaultSection.showActivity()
-                PendingDeepLink.post(DeepLinkTarget(Screen.Dashboard.route))
-            }
+            // At the top, where the newest is, as a top pill's tap (Logen 01642618).
+            else -> PendingDeepLink.post(DeepLinkTarget(Screen.Dashboard.route, vaultTop = true))
         }
     }
 
