@@ -44,6 +44,15 @@ final class BunkerURIFipsTests: XCTestCase {
         XCTAssertEqual(info.secret, "s1")
         XCTAssertEqual(info.signerPubkey, signer)
         XCTAssertFalse(out.contains("fips"))
+        XCTAssertTrue(out.hasSuffix("&mesh=1"), out)
+    }
+
+    /// mesh=1 buys the 120 s first connect in Go; a pasted mesh= is not kept.
+    func testTheMeshMarkIsOursAndOnlyOnce() throws {
+        let link = "bunker://\(signer)?fips=\(node)&fips_port=4846&mesh=0&secret=s1"
+        let out = try XCTUnwrap(BunkerURI.withMeshRelay(link, meshRelay: "ws://127.0.0.1:5555/tok"))
+        XCTAssertEqual(out.components(separatedBy: "mesh=").count, 2, out)
+        XCTAssertTrue(out.hasSuffix("&mesh=1"), out)
     }
 
     // MARK: - fips_port (Clave FIPS on the FIPS Node app)

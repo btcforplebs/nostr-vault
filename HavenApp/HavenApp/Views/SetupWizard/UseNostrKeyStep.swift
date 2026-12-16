@@ -68,6 +68,9 @@ struct UseNostrKeyStep: View {
                 action: handleContinue,
                 disabled: !canContinue || isWorking
             )
+            if isWorking {
+                SignerWakingNote(color: WizardColors.textSecondary, font: .appSystem(size: 12))
+            }
 
             Text("Your private key stays on this device. It's never sent anywhere.")
                 .font(.appSystem(size: 12))
@@ -392,6 +395,8 @@ struct UseNostrKeyStep: View {
     /// Same storage as the full-setup bunker field (`testBunkerConnection`).
     private func connectBunker(_ uri: String) {
         isWorking = true
+        // A retry: the last try's error is not this one's.
+        errorText = nil
         Task {
             defer { isWorking = false }
             do {

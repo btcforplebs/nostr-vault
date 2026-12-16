@@ -21,3 +21,26 @@ extension NIP46Service {
         }
     }
 }
+
+extension NIP46Service {
+    /// How long a FIPS sign-in may wait before the screen says the signer is
+    /// waking: an awake signer answers in about a second, a locked phone in
+    /// about 40 (Go waits 120 for a mesh link, nip46_connect_wait.go).
+    static let wakingHintDelay: UInt64 = 4_000_000_000
+
+    /// Starts the "waking your signer" hint for a FIPS link; nil for a relay link.
+    func startWakingHint(link: String) -> Task<Void, Never>? {
+        guard BunkerURI.parse(link)?.isFips == true else { return nil }
+        return Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.wakingHintDelay)
+            guard !Task.isCancelled else { return }
+            self?.wakingSigner = true
+        }
+    }
+
+    func endWakingHint(_ hint: Task<Void, Never>?) {
+        guard let hint else { return }
+        hint.cancel()
+        wakingSigner = false
+    }
+}

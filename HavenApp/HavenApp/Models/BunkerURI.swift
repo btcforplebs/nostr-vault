@@ -103,8 +103,11 @@ enum BunkerURI {
     static func withMeshRelay(_ uri: String, meshRelay: String) -> String? {
         guard var c = URLComponents(string: uri.hasPrefix("bunker:") && !uri.hasPrefix("bunker://")
                                     ? "bunker://" + uri.dropFirst("bunker:".count) : uri) else { return nil }
-        var items = (c.queryItems ?? []).filter { !["relay", "fips", "fips_addr", "fips_port"].contains($0.name) }
+        var items = (c.queryItems ?? []).filter { !["relay", "fips", "fips_addr", "fips_port", "mesh"].contains($0.name) }
         items.insert(URLQueryItem(name: "relay", value: meshRelay), at: 0)
+        // Tells Go this signer may be a locked phone waking up: a longer
+        // first-connect wait (haven-go nip46_connect_wait.go).
+        items.append(URLQueryItem(name: "mesh", value: "1"))
         c.queryItems = items
         return c.string
     }

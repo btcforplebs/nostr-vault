@@ -28,6 +28,9 @@ class NIP46Service: ObservableObject {
     /// `signerWaitHintDelay`: the pill lane says so (SignerWaitPill).
     @Published var waitingForSigner = false
     static let signerWaitHintDelay: UInt64 = 3_000_000_000
+    /// A sign-in over FIPS is still waiting after a few seconds: the signer
+    /// may be a locked phone waking up (SignerWakingNote).
+    @Published var wakingSigner = false
     var userRequestsWaiting = 0
 
     var outstandingRequests = 0
@@ -59,6 +62,12 @@ class NIP46Service: ObservableObject {
     ///   it was paired to.
     @discardableResult
     func connect(adoptSignerAccount: Bool = false) async throws -> String {
+        // A link still holding its single-use secret is sent once. A connect
+        // already out (an earlier tap, a resume) gets its answer first; if
+        // it spent the secret, this one goes without it.
+        if !ConfigService.shared.config.nip46Secret.isEmpty, let running = connectTask {
+            _ = try? await running.value
+        }
         let task = Task { try await self.performConnect(adoptSignerAccount: adoptSignerAccount) }
         connectTask = task
         return try await task.value
@@ -84,6 +93,14 @@ class NIP46Service: ObservableObject {
             print(line)
             RelayProcessManager.shared.addLog(line, level: "ERROR")
             throw NIP46Error.invalidBunkerURI
+        }
+        // Before setup finishes, only the sign-in itself connects. Anything
+        // else (launch, a return to the app, a request) would spend the
+        // link's single-use secret on an answer it can only refuse: there is
+        // no account yet to check the signer against.
+        guard config.hasCompletedSetup || adoptSignerAccount else {
+            RelayProcessManager.shared.addLog("NIP-46: not connecting before setup's sign-in", level: "INFO")
+            throw NIP46Error.notConnected
         }
 
         // The client key the signer was paired with. A blank live key is
@@ -150,6 +167,8 @@ class NIP46Service: ObservableObject {
         }
 
         // A FIPS-only signer: Go logs in over the mesh path, never a relay.
+        let waking = startWakingHint(link: bunkerURL)
+        defer { endWakingHint(waking) }
         let fips = try await resolveFipsLink(&bunkerURL)
 
         let clientSK = ConfigService.shared.config.nip46ClientSecretKey
@@ -214,6 +233,9 @@ class NIP46Service: ObservableObject {
             #endif
             throw Self.lastBridgeError() ?? NIP46Error.notConnected
         }
+        // The signer answered, so a secret in the link is spent even if the
+        // answer is refused below: never send it again.
+        spendBunkerSecret(accountNpub: accountNpub)
 
         // Refuse a signer that answers for a different account, and a connect
         // that finished after the user switched away from its account.
@@ -250,31 +272,6 @@ class NIP46Service: ObservableObject {
         // Requests start it again while they wait (signerRequest).
         if outstandingRequests == 0 { stopAuthURLPoller() }
 
-        // Clear the bunker secret after successful pairing — it's one-time-use
-        // and must not be re-sent on reconnection attempts. The signer already
-        // paired our client pubkey; future connects work without a secret.
-        if !ConfigService.shared.config.nip46Secret.isEmpty {
-            #if DEBUG
-            print("[NIP46] Clearing consumed bunker secret from config")
-            #endif
-            ConfigService.shared.config.nip46Secret = ""
-            // Strip secret from the stored bunker URI so reconnection doesn't re-send it
-            if var components = URLComponents(string: ConfigService.shared.config.nip46BunkerURI) {
-                components.queryItems = components.queryItems?.filter { $0.name != "secret" }
-                if components.queryItems?.isEmpty == true { components.queryItems = nil }
-                if let stripped = components.url?.absoluteString {
-                    ConfigService.shared.config.nip46BunkerURI = stripped
-                }
-            }
-            // Also clear secret in the per-account bunker config
-            if var bunkerCfg = ConfigService.shared.config.accountBunkerConfigs[accountNpub] {
-                bunkerCfg.secret = ""
-                bunkerCfg.bunkerURI = ConfigService.shared.config.nip46BunkerURI
-                ConfigService.shared.config.accountBunkerConfigs[accountNpub] = bunkerCfg
-            }
-            ConfigService.shared.save()
-        }
-
         #if DEBUG
         print("[NIP46] connect() SUCCESS — pubkey=\(pubkey.prefix(8))...")
         #endif
@@ -294,6 +291,8 @@ class NIP46Service: ObservableObject {
         let config = ConfigService.shared.config
         guard config.activeSigningMode() == "nip46",
               !config.nip46BunkerURI.isEmpty || (!config.nip46SignerPubkey.isEmpty && !config.nip46RelayURL.isEmpty) else { return }
+        // No auto-connect during setup: the sign-in screen connects, once.
+        guard config.hasCompletedSetup else { return }
 
         // Prevent duplicate connections — if already connected or a connect is in-flight, skip.
         if connectionState == .connected || connectionState == .connecting {

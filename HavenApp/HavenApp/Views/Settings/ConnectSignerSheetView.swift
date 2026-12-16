@@ -64,6 +64,7 @@ struct ConnectSignerSheetView: View {
                         ProgressView().controlSize(.small)
                         Text("Connecting...").font(.appCaption).foregroundColor(.secondary)
                     }
+                    SignerWakingNote(font: .appCaption)
                 }
             }
             .padding()
@@ -124,6 +125,7 @@ struct ConnectSignerSheetView: View {
                         Text("Approve the connection in your signer app")
                             .font(.caption)
                             .foregroundColor(.secondary)
+                        SignerWakingNote()
                     }
                 }
             }
