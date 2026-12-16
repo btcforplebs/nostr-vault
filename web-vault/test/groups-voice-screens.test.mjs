@@ -68,11 +68,20 @@ test("the group chat: Join sits in the header beside Info, the Join bar is gone,
   assert.match(src, /<GroupPresenceStrip st=\{st\} groupRef=\{ref\} active=\{active\}/)
 })
 
+test("the room grid: ♪ by whoever plays music, ours from `music`, theirs from now-playing; the room draws RoomMusic", () => {
+  const room = { ref, phase: "live", here: [p("a"), p("b"), p("c")], speakers: [], canPublish: true, muted: true, reason: "", account: p("a"),
+    music: { link: "", title: "x" }, nowPlaying: [{ from: p("b"), link: "https://x.example/b.mp3", at: 1 }] }
+  assert.deepEqual(roomView(room, ref).people.map(x => x.music), [true, true, false])
+  assert.deepEqual(roomView({ ...room, music: null, nowPlaying: [] }, ref).people.map(x => x.music), [false, false, false])
+  const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
+  assert.match(src, /<RoomMusic ctx=\{ctx\} room=\{room\} listenOnly=\{view\.listenOnly\} blocked=\{blocked\} \/>/)
+})
+
 test("the room: listen-only has no Unmute; speakers are marked; another group's room isn't shown", () => {
   const room = { ref, phase: "live", here: [p("a"), p("b")], speakers: [p("b")], canPublish: false, muted: true, reason: "" }
   const v = roomView(room, ref)
   assert.equal(v.listenOnly, true); assert.equal(v.muted, true)
-  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false, micOff: false, mine: false, href: `#/profile/${p("a")}`, face: false }, { pubkey: p("b"), speaking: true, micOff: false, mine: false, href: `#/profile/${p("b")}`, face: false }],
+  assert.deepEqual(v.people, [{ pubkey: p("a"), speaking: false, micOff: false, mine: false, music: false, href: `#/profile/${p("a")}`, face: false }, { pubkey: p("b"), speaking: true, micOff: false, mine: false, music: false, href: `#/profile/${p("b")}`, face: false }],
     "no trust given: nobody's own picture")
   assert.equal(roomView(room, other), null)
   assert.equal(roomView({ ...room, phase: "left" }, ref), null)

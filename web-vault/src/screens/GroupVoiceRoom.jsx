@@ -18,6 +18,7 @@ import { lineFor, TalkingFaces, useTalkers } from "../components/VoiceTalkers.js
 import { useDmTrust } from "../components/useDmTrust.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { getGroups } from "../net/groups.js"
+import { RoomMusic } from "../components/RoomMusic.jsx"
 import { VOICE_HANDOFF_NOTE, voiceHandoffUrl, voiceNeedsBrowser } from "../net/voice-handoff.js"
 
 /** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
@@ -47,6 +48,9 @@ export function roomView(room, ref, trust = null) {
   const self = room.account || trust?.me || ""
   const micOn = Array.isArray(room.micOn) ? new Set(room.micOn) : null
   const micOff = pk => pk === self ? !!room.muted : !!micOn && !micOn.has(pk)
+  // Who is playing music (room music): ours from `music`, the others' from their now-playing.
+  const playing = new Set((room.nowPlaying ?? []).map(p => p.from))
+  if (room.music) playing.add(self)
   return {
     connecting: room.phase === "connecting",
     failed: room.phase === "failed" ? room.reason : "",
@@ -55,7 +59,7 @@ export function roomView(room, ref, trust = null) {
     note: room.reason,
     // A tap on a face opens that person's profile (#/profile/, as on a note). Leaving the group chat keeps the room
     // live: the app-wide mini bar takes over with Mute and Back to room (net/voice-minimise.js).
-    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), micOff: micOff(pk), mine: pk === self, href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
+    people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), micOff: micOff(pk), mine: pk === self, music: playing.has(pk), href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
   }
 }
 
@@ -131,10 +135,12 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
               <a class="author-link" href={p.href}><span class="group-voice-tile">{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}{reactions.faces.has(p.pubkey) ? <FaceReaction key={reactions.faces.get(p.pubkey).key} r={reactions.faces.get(p.pubkey)} load={p.face} /> : p.micOff && <MicOff mine={p.mine} />}</span><AuthorName pubkey={p.pubkey} /></a>
+              {p.music && <span class="group-voice-music" role="img" aria-label="playing music" title="Playing music">♪</span>}
               {p.speaking && <span class="small group-voice-speaking">talking</span>}
             </li>
           ))}
         </ul>
+        <RoomMusic ctx={ctx} room={room} listenOnly={view.listenOnly} blocked={blocked} />
         {!view.listenOnly && <RoomReactionBar ctx={ctx} onPick={react} />}
         <div class="group-voice-controls">
           {!view.listenOnly && <button type="button" class={view.muted ? "primary" : ""} aria-pressed={view.muted} onClick={toggleMute}>{view.muted ? "Unmute" : "Mute"}</button>}
