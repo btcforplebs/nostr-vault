@@ -10,6 +10,11 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.ReactionBurst
 import com.nostrvault.data.model.ReactionWire
+import com.nostrvault.data.model.groups.NowPlayingWire
+import com.nostrvault.relay.HavenQuoteDecoder
+import com.nostrvault.service.music.MusicPlayer
+import com.nostrvault.service.music.RoomAudioGuard
+import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.DataPublishReliability
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -66,6 +71,9 @@ class GroupVoiceService @Inject constructor(
         val micOn: Boolean,
     )
 
+    /** The song you play into the room: its title and its now-playing link (null = none sent). */
+    data class RoomMusic(val title: String, val link: String?)
+
     sealed class State {
         abstract val ref: GroupRef?
 
@@ -85,6 +93,10 @@ class GroupVoiceService @Inject constructor(
             val noMicPermission: Boolean = false,
             /** Who is talking, loudest first (LiveKit's activeSpeakers), as pubkeys: the voice circle's face. */
             val speakingOrder: List<String> = emptyList(),
+            /** The song this device plays into the room, or null. */
+            val music: RoomMusic? = null,
+            /** Who else says they are playing a song ([NowPlayingWire]); the newest is shown. */
+            val nowPlaying: List<NowPlayingWire.Entry> = emptyList(),
         ) : State()
         data class Failed(override val ref: GroupRef, val reason: String) : State()
     }
@@ -104,6 +116,8 @@ class GroupVoiceService @Inject constructor(
     private var room: Room? = null
     private var roomJob: Job? = null
     private var joinJob: Job? = null
+    /** The song playing into the room through the microphone, or null. */
+    private var music: RoomMusicSession? = null
     /** Bumped by every join and leave, so a late step of an old join does nothing. */
     private var attempt = 0
     private var account = ""
@@ -159,6 +173,9 @@ class GroupVoiceService @Inject constructor(
         // permission prompt, wait for the first Unmute (setMuted).
         // Apple: GroupVoiceSession.connected (#3343); web: joinVoiceRoom (#3346).
         _state.value = State.InRoom(ref = ref, canPublish = credentials.canPublish, muted = true, people = people(r))
+        // NV's player never plays over a room: a song playing now pauses, and Play waits for Leave.
+        RoomAudioGuard.setCallActive(true)
+        if (MusicPlayer.isPlaying.value) MusicPlayer.pause()
         GroupVoiceForegroundService.start(context, title(ref), GroupVoice.foregroundUsesMicrophone(credentials.canPublish, muted = true, micAllowed = hasMic()))
     }
 
@@ -167,6 +184,12 @@ class GroupVoiceService @Inject constructor(
         val s = _state.value as? State.InRoom ?: return
         val r = room ?: return
         if (!s.canPublish) return
+        // With music on the track stays published: Mute only silences the voice under the song.
+        music?.let { m ->
+            m.setMicSilenced(muted)
+            _state.value = s.copy(muted = muted, noMicPermission = false)
+            return
+        }
         if (!muted && !hasMic()) {
             _state.value = s.copy(noMicPermission = true)
             return
@@ -204,6 +227,9 @@ class GroupVoiceService @Inject constructor(
 
     private fun leaveNow() {
         attempt++
+        music?.stop()
+        music = null
+        RoomAudioGuard.setCallActive(false)
         joinJob?.cancel()
         joinJob = null
         closeRoom()
@@ -231,7 +257,20 @@ class GroupVoiceService @Inject constructor(
             }
             is RoomEvent.Reconnecting -> _state.value = s.copy(reconnecting = true)
             is RoomEvent.Reconnected -> _state.value = s.copy(reconnecting = false, people = people(r), speakingOrder = speakingOrder(r))
-            is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
+            is RoomEvent.ParticipantConnected -> {
+                // Data messages aren't stored: a newcomer hears what you play from you, to them only.
+                val newcomer = event.participant.identity
+                val link = music?.choice?.link
+                if (link != null && newcomer != null) sendNowPlaying(r, link, listOf(newcomer))
+                subscribeAudio(r)
+                _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r))
+            }
+            is RoomEvent.ParticipantDisconnected -> {
+                val gone = event.participant.identity?.value?.let(GroupVoice::pubkeyFromIdentity)
+                val stillHere = r.remoteParticipants.values.any { it.identity?.value?.let(GroupVoice::pubkeyFromIdentity) == gone }
+                val playing = if (gone == null || stillHere) s.nowPlaying else s.nowPlaying.filter { it.pubkey != gone }
+                _state.value = s.copy(people = people(r), speakingOrder = speakingOrder(r), nowPlaying = playing)
+            }
             is RoomEvent.ActiveSpeakersChanged, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
             is RoomEvent.TrackPublished -> {
                 subscribeAudio(r)
@@ -242,6 +281,11 @@ class GroupVoiceService @Inject constructor(
                 // LiveKit identity, never the payload; no participant identity
                 // (not known yet) means the packet is dropped.
                 val pk = event.participant?.identity?.value?.let(GroupVoice::pubkeyFromIdentity) ?: return
+                if (event.topic == NowPlayingWire.TOPIC) {
+                    val m = NowPlayingWire.decode(event.data, event.topic, HavenQuoteDecoder) ?: return
+                    _state.value = s.copy(nowPlaying = NowPlayingWire.apply(s.nowPlaying, pk, m, System.currentTimeMillis()))
+                    return
+                }
                 val w = ReactionWire.decode(event.data, event.topic) ?: return
                 _reactions.tryEmit(
                     ReactionBurst.Arrival("$pk:${java.util.UUID.randomUUID()}", pk, w.emoji, System.currentTimeMillis(), image = w.image),
@@ -279,6 +323,75 @@ class GroupVoiceService @Inject constructor(
                 .onFailure { if (it is CancellationException) throw it; log("reaction send failed: ${it.message}") }
         }
         return true
+    }
+
+    /**
+     * Plays [choice] into the room on your microphone track (room music, RESEARCH/NV_ROOM_MUSIC_2026_12_16.md):
+     * muted, the track is published with your voice silenced, so only the song goes out; you hear it on this
+     * device too. Everyone gets its link on `nv.nowplaying`. Only one at a time: refused while someone else's
+     * is live, on a listen-only pass, or without the microphone. -> false when it didn't start.
+     */
+    fun playMusic(choice: RoomMusicChoice): Boolean {
+        val s = _state.value as? State.InRoom ?: return false
+        val r = room ?: return false
+        if (!s.canPublish || !hasMic() || NowPlayingWire.shown(s.nowPlaying) != null) return false
+        if (choice.file == null && choice.url == null) return false
+        music?.stop()
+        music = null
+        val mine = attempt
+        // A tap in the visible app: the microphone type now, as for Unmute.
+        GroupVoiceForegroundService.start(context, title(s.ref), GroupVoice.foregroundUsesMicrophone(true, false, true))
+        _state.value = s.copy(music = RoomMusic(choice.title, choice.link))
+        scope.launch {
+            val published = runCatching {
+                r.localParticipant.getTrackPublication(Track.Source.MICROPHONE) != null || r.localParticipant.setMicrophoneEnabled(true)
+            }.getOrDefault(false)
+            if (mine != attempt) return@launch
+            val now = _state.value as? State.InRoom ?: return@launch
+            val track = r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+            if (!published || track == null || now.music == null) {
+                log("room music: no microphone track")
+                _state.value = now.copy(music = null)
+                if (now.muted) stopMic(r)
+                GroupVoiceForegroundService.start(context, title(now.ref), GroupVoice.foregroundUsesMicrophone(now.canPublish, now.muted, true))
+                return@launch
+            }
+            lateinit var session: RoomMusicSession
+            session = RoomMusicSession(track, choice, micSilenced = now.muted) { _ ->
+                // The song ended or couldn't be read: the same as Stop.
+                scope.launch { if (music === session) stopMusic() }
+            }
+            music = session
+            session.start()
+            choice.link?.let { sendNowPlaying(r, it, null) }
+            _state.value = now.copy(people = people(r), speakingOrder = speakingOrder(r))
+        }
+        return true
+    }
+
+    /** Stops your song: the room hears that it stopped, and Mute is a real mute again. */
+    fun stopMusic() {
+        val m = music ?: run {
+            (_state.value as? State.InRoom)?.let { if (it.music != null) _state.value = it.copy(music = null) }
+            return
+        }
+        m.stop()
+        music = null
+        val s = _state.value as? State.InRoom ?: return
+        val r = room ?: return
+        if (m.choice.link != null) sendNowPlaying(r, null, null)
+        if (s.muted) stopMic(r)
+        GroupVoiceForegroundService.start(context, title(s.ref), GroupVoice.foregroundUsesMicrophone(s.canPublish, s.muted, hasMic()))
+        _state.value = s.copy(music = null, people = people(r), speakingOrder = speakingOrder(r))
+    }
+
+    /** [link] (null = stopped) on `nv.nowplaying`, to [to] only or to everyone. */
+    private fun sendNowPlaying(r: Room, link: String?, to: List<Participant.Identity>?) {
+        val bytes = NowPlayingWire.encode(link, HavenQuoteDecoder) ?: return
+        scope.launch {
+            runCatching { r.localParticipant.publishData(bytes, DataPublishReliability.RELIABLE, NowPlayingWire.TOPIC, to).getOrThrow() }
+                .onFailure { if (it is CancellationException) throw it; log("now playing send failed: ${it.message}") }
+        }
     }
 
     /** Subscribes to every remote microphone track not subscribed yet; video and data are never pulled. */

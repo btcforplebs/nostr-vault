@@ -154,6 +154,7 @@ object MusicPlayer {
         appContext = context.applicationContext
         WebPageSource.install()
         OtherAppAudio.install(context)
+        RoomAudioGuard.install(context)
         com.nostrvault.service.audio.AudioResumeStore.init(context)
     }
 
