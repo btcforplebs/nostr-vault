@@ -185,6 +185,10 @@ fun MusicTrackRow(
                 Spacer(Modifier.width(8.dp))
             }
             track.duration?.takeIf { it > 0 }?.let { Text(formatTime(it.toLong()), color = SecondaryText, fontSize = 12.sp) }
+            // In a voice room: play this song into the room (room music step 2); a normal tap is unchanged.
+            com.nostrvault.ui.screens.groups.PlayInRoomButton(
+                { com.nostrvault.ui.screens.groups.RoomMusicChoices.wavlake(track) }, Modifier.padding(start = 8.dp),
+            )
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             MusicPage.artistOf(track)?.takeIf { MusicFeedState.showingArtistId != track.artistId }?.let { page ->

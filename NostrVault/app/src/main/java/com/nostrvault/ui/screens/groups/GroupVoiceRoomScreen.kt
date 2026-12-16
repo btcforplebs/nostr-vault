@@ -80,6 +80,8 @@ fun GroupVoiceRoomScreen(
     ref: GroupRef,
     onBack: () -> Unit,
     onProfileClick: (String) -> Unit = {},
+    /** Play music: the Audio tab, the room minimized and still going (room music step 2). */
+    onOpenAudio: () -> Unit = {},
     viewModel: GroupVoiceViewModel = hiltViewModel(),
     webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
@@ -139,7 +141,7 @@ fun GroupVoiceRoomScreen(
                     if (!inRoom.canPublish) Notice("You're listening. Only members can talk.", SecondaryText)
                     if (inRoom.noMicPermission) Notice("Allow the microphone to talk.", ErrorRed)
                     VoiceRoomTalkingRow(inRoom, viewModel, webFold, profiles, groupPicture)
-                    RoomMusicRow(inRoom)
+                    RoomMusicRow(inRoom, onOpenAudio)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(96.dp),

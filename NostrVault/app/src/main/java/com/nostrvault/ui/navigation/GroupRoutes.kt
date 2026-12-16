@@ -44,6 +44,16 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
             onBack = { navController.popBackStack() },
             // Pushed over the room, so Back returns to it; the room keeps going.
             onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
+            // Play music: the Feed tab on Audio (Music), as the bottom bar would show it; the room stays minimized.
+            onOpenAudio = {
+                com.nostrvault.ui.screens.audio.AudioTabState.select(com.nostrvault.ui.screens.audio.AudioTab.MUSIC)
+                FeedTabPicker.request.value = com.nostrvault.data.model.FeedMode.MUSIC
+                navController.navigate(Screen.Feed.route) {
+                    popUpTo(Screen.Feed.route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
         )
     }
 
