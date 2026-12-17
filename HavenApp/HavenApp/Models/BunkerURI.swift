@@ -43,7 +43,8 @@ enum BunkerURI {
 
         guard let components = URLComponents(string: workingURI) else { return nil }
 
-        let signerPubkey = components.host ?? components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // Hex is case-insensitive; we keep it lowercase.
+        let signerPubkey = (components.host ?? components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
         guard !signerPubkey.isEmpty,
               signerPubkey.count == 64,
               signerPubkey.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
@@ -51,34 +52,18 @@ enum BunkerURI {
         }
 
         guard let queryItems = components.queryItems else { return nil }
-        let secret = queryItems.first(where: { $0.name == "secret" })?.value ?? ""
 
-        // FIPS-only signer (Clave FIPS): the node's npub and where to dial it.
-        if let node = queryItems.first(where: { $0.name == "fips" })?.value?
-            .trimmingCharacters(in: .whitespacesAndNewlines), !node.isEmpty {
-            guard node.hasPrefix("npub1"), node.count == 63,
-                  node.dropFirst(5).allSatisfy({ "023456789acdefghjklmnpqrstuvwxyz".contains($0) }) else { return nil }
-            let addrs = queryItems.filter { $0.name == "fips_addr" }
-                .map { ($0.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-            // Each address is dialed over UDP, so whoever wrote the link would
-            // choose where this device sends packets. Only a few private or
-            // mesh IPs; one that is not makes the whole link broken (Tron's
-            // Clave FIPS audit N1).
-            guard addrs.count <= maxFipsAddrs, addrs.allSatisfy(isMeshHostPort) else { return nil }
-            var port: UInt16?
-            if let raw = queryItems.first(where: { $0.name == "fips_port" })?.value {
-                // A port that is there but bad is a broken link, not port 80.
-                let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard t.allSatisfy(\.isASCII), t.allSatisfy(\.isNumber), let p = UInt16(t), p > 0 else { return nil }
-                port = p
-            }
-            // Neither an address nor a port: not a link either form knows how
-            // to dial. (A port-only link is routed by npub through the public
-            // seeds; the signer is never looked up through Nostr, Tron #3816 item 1.)
-            guard !addrs.isEmpty || port != nil else { return nil }
-            return Info(signerPubkey: signerPubkey, relayURL: "", secret: secret,
-                        fipsNode: node, fipsAddrs: addrs, fipsPort: port ?? 80)
+        // FIPS-only signer (Meshign / Clave FIPS): the node's npub and how to
+        // reach it. Keys are matched case-insensitively and after decoding
+        // (`FIPS=`, `%66ips=`), as `namesFips` does, so a link can't hide its
+        // FIPS part from one check and show it to another.
+        if namesFips(trimmed) {
+            // A bad escape (`%zz`) is a broken link; URLComponents would quietly re-escape it.
+            guard hasOnlyGoodEscapes(trimmed) else { return nil }
+            return parseFips(components.percentEncodedQueryItems ?? [], signerPubkey: signerPubkey)
         }
+
+        let secret = queryItems.first(where: { $0.name == "secret" })?.value ?? ""
 
         guard let relayString = queryItems.first(where: { $0.name == "relay" })?.value,
               !relayString.isEmpty else {
@@ -90,6 +75,70 @@ enum BunkerURI {
             relayURL: relayString.trimmingCharacters(in: .whitespacesAndNewlines),
             secret: secret
         )
+    }
+
+    /// A FIPS link's parts, or nil when any of them is broken (fips-signer-kit
+    /// `vectors/links.json`): a bad or missing node, one bad address, more
+    /// than four, a bad port, neither an address nor a port, or `fips`,
+    /// `fips_port` or `secret` given twice (no first- or last-wins: two
+    /// answers is a broken link). A `relay=` beside it is never dialed.
+    private static func parseFips(_ encodedItems: [URLQueryItem], signerPubkey: String) -> Info? {
+        var single: [String: String] = [:]
+        var addrs: [String] = []
+        for item in encodedItems {
+            // A bad escape (`%zz`) is a broken link, never kept as text.
+            guard let name = item.name.removingPercentEncoding,
+                  let raw = (item.value ?? "").removingPercentEncoding else { return nil }
+            let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch key {
+            case "fips_addr":
+                addrs.append(value)
+            case "fips", "fips_port", "secret":
+                guard single[key] == nil else { return nil }
+                single[key] = value
+            default:
+                continue
+            }
+        }
+        guard let node = single["fips"], node.hasPrefix("npub1"), node.count == 63,
+              node.dropFirst(5).allSatisfy({ "023456789acdefghjklmnpqrstuvwxyz".contains($0) }) else { return nil }
+        // Each address is dialed over UDP, so whoever wrote the link would
+        // choose where this device sends packets. Only a few private or
+        // mesh IPs; one that is not makes the whole link broken (Tron's
+        // Clave FIPS audit N1).
+        guard addrs.count <= maxFipsAddrs, addrs.allSatisfy(isMeshHostPort) else { return nil }
+        var port: UInt16?
+        if let t = single["fips_port"] {
+            // A port that is there but bad is a broken link, not port 80.
+            guard t.allSatisfy(\.isASCII), t.allSatisfy(\.isNumber), let p = UInt16(t), p > 0 else { return nil }
+            port = p
+        }
+        // Neither an address nor a port: not a link either form knows how
+        // to dial. (A port-only link is routed by npub; the signer is never
+        // looked up through Nostr, Tron #3816 item 1.)
+        guard !addrs.isEmpty || port != nil else { return nil }
+        return Info(signerPubkey: signerPubkey, relayURL: "", secret: single["secret"] ?? "",
+                    fipsNode: node, fipsAddrs: addrs, fipsPort: port ?? 80)
+    }
+
+    /// Every `%` starts a two-hex-digit escape.
+    static func hasOnlyGoodEscapes(_ s: String) -> Bool {
+        let b = Array(s.utf8)
+        var i = 0
+        while i < b.count {
+            if b[i] == UInt8(ascii: "%") {
+                guard i + 2 < b.count, isHex(b[i + 1]), isHex(b[i + 2]) else { return false }
+                i += 3
+            } else {
+                i += 1
+            }
+        }
+        return true
+    }
+
+    private static func isHex(_ c: UInt8) -> Bool {
+        (0x30...0x39).contains(c) || (0x41...0x46).contains(c) || (0x61...0x66).contains(c)
     }
 
     /// The most `fips_addr` entries a link may carry.
@@ -139,7 +188,8 @@ enum BunkerURI {
     /// it may still carry (Tron's Clave FIPS audit N6).
     static func namesFips(_ uri: String) -> Bool {
         let text = uri.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let q = text.firstIndex(of: "?") else { return false }
+        // Only a bunker link can name a FIPS signer (a web page's ?fips= can't).
+        guard text.lowercased().hasPrefix("bunker:"), let q = text.firstIndex(of: "?") else { return false }
         return text[text.index(after: q)...].split(separator: "&").contains { part in
             let rawKey = String(part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
             let key = (rawKey.removingPercentEncoding ?? rawKey).trimmingCharacters(in: .whitespaces).lowercased()
@@ -152,7 +202,9 @@ enum BunkerURI {
     static func withMeshRelay(_ uri: String, meshRelay: String) -> String? {
         guard var c = URLComponents(string: uri.hasPrefix("bunker:") && !uri.hasPrefix("bunker://")
                                     ? "bunker://" + uri.dropFirst("bunker:".count) : uri) else { return nil }
-        var items = (c.queryItems ?? []).filter { !["relay", "fips", "fips_addr", "fips_port", "mesh"].contains($0.name) }
+        var items = (c.queryItems ?? []).filter {
+            !["relay", "fips", "fips_addr", "fips_port", "mesh"].contains($0.name.trimmingCharacters(in: .whitespaces).lowercased())
+        }
         items.insert(URLQueryItem(name: "relay", value: meshRelay), at: 0)
         // Tells Go this signer may be a locked phone waking up: a longer
         // first-connect wait (haven-go nip46_connect_wait.go).

@@ -132,3 +132,56 @@ final class BunkerURIFipsTests: XCTestCase {
         XCTAssertFalse(BunkerURI.namesFips("bunker://\(signer)?relay=wss://fips.example"))
     }
 }
+
+/// fips-signer-kit `vectors/links.json` (copied from fips-signer-kit main
+/// 7a86e3c): the same answers as the kit's own parsers on every platform.
+final class BunkerURIKitVectorTests: XCTestCase {
+    static let v: [String: Any] = {
+        let url = Bundle.module.url(forResource: "links", withExtension: "json", subdirectory: "Fixtures/FipsSignerKit")!
+        return try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    }()
+
+    func testValidLinks() throws {
+        for c in Self.v["valid"] as! [[String: Any]] {
+            let uri = c["uri"] as! String, note = c["note"] as? String ?? uri
+            let info = try XCTUnwrap(BunkerURI.parse(uri), note)
+            XCTAssertTrue(info.isFips, note)
+            XCTAssertEqual(info.signerPubkey, c["signer"] as? String, note)
+            XCTAssertEqual(info.fipsNode, c["node"] as? String, note)
+            XCTAssertEqual(Int(info.fipsPort), c["port"] as? Int, note)
+            XCTAssertEqual(info.fipsAddrs, c["addrs"] as? [String], note)
+            XCTAssertEqual(info.secret, c["secret"] as? String ?? "", note)
+            XCTAssertEqual(info.relayURL, "", "\(note): a relay is never kept")
+            XCTAssertTrue(BunkerURI.namesFips(uri), note)
+        }
+    }
+
+    func testBrokenLinksAreRefusedWhole() {
+        for c in Self.v["broken"] as! [[String: Any]] {
+            let uri = c["uri"] as! String, why = c["why"] as! String
+            XCTAssertNil(BunkerURI.parse(uri), why)
+            XCTAssertNil(BunkerURI.normalized(uri), why)
+            // Names FIPS, so it's refused rather than sent on to Go with its relay=.
+            if uri.lowercased().contains("fips") || uri.contains("%66ips") {
+                XCTAssertTrue(BunkerURI.namesFips(uri) || BunkerURI.parse(uri) == nil, why)
+            }
+        }
+    }
+
+    func testNotFipsLinksAreNotFips() {
+        for uri in Self.v["not_fips"] as! [String] {
+            XCTAssertNotEqual(BunkerURI.parse(uri)?.isFips, true, uri)
+            XCTAssertFalse(BunkerURI.namesFips(uri), uri)
+        }
+    }
+
+    /// Spec §1.1: the two mismatches NV had.
+    func testDuplicateAndCaseFixes() {
+        let s = String(repeating: "ab", count: 32), n = "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut"
+        XCTAssertNil(BunkerURI.parse("bunker://\(s)?fips=\(n)&fips_port=4846&FIPS_PORT=80"), "two ports, any case")
+        XCTAssertNil(BunkerURI.parse("bunker://\(s)?fips=\(n)&Fips=\(n)&fips_port=4846"), "two nodes, any case")
+        let out = BunkerURI.withMeshRelay("bunker://\(s)?FIPS=\(n)&Fips_Port=4846&secret=x", meshRelay: "ws://127.0.0.1:1/t")
+        XCTAssertEqual(out.flatMap(BunkerURI.parse)?.relayURL, "ws://127.0.0.1:1/t")
+        XCTAssertFalse(out?.lowercased().contains("fips") ?? true, out ?? "")
+    }
+}

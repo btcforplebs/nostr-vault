@@ -160,7 +160,7 @@ struct ConnectSignerSheetView: View {
     /// pasted bunker link (with the pairing's own client key), then connected.
     private func pairWithClave(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
         let bunkerConfig = AccountBunkerConfig(
-            bunkerURI: NIP46Service.bunkerURI(signerPubkey: signerPubkey, relays: request.relays),
+            bunkerURI: NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey),
             signerPubkey: signerPubkey,
             relayURL: request.relays.first ?? "",
             secret: "",

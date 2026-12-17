@@ -640,7 +640,7 @@ struct IdentityStepView: View {
     /// bunker link is stored, then connect, adopting the signer's key as the
     /// new account.
     private func signInWithClave(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
-        let uri = NIP46Service.bunkerURI(signerPubkey: signerPubkey, relays: request.relays)
+        let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
         let config = ConfigService.shared
         config.config.nip46SignerPubkey = signerPubkey
         config.config.nip46RelayURL = request.relays.first ?? ""
