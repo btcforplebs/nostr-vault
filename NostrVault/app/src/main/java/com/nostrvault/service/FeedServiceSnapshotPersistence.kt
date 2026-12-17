@@ -37,7 +37,7 @@ import com.nostrvault.service.FeedService.Companion.TAG
             try {
                 val dir = configStore.config.value.appSupportDir ?: return@launch
                 val file = File(dir, "feed_snapshot_$key.json")
-                file.writeText(json.encodeToString(DiskFeedSnapshot.serializer(), snapshot))
+                FeedAtomicFile.write(file, json.encodeToString(DiskFeedSnapshot.serializer(), snapshot))
             } catch (e: Exception) {
                 Log.w(TAG, "Snapshot save failed: ${e.message}")
             }
