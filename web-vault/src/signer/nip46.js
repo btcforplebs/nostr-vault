@@ -7,6 +7,7 @@ import { bytesToHex, hexToBytes, normalizeURL } from "nostr-tools/utils"
 import { checkedPubkey, loadSession, saveSession, rememberAccount } from "../session.js"
 import { seal, unseal, assertCanSeal } from "./keyring.js"
 import { assertNoSecretKey } from "../net/secret-key-leak.js"
+import { parseFipsLink, fipsRelayUrl, fipsPageProblem, isFipsRelayUrl } from "./fips-link.js"
 
 // The bunker sends this URL, and a hostile bunker link is how a phishing attempt would start, so only web pages
 // are shown. The scheme check is what keeps a javascript: URL out; noopener only cuts the new page off from this one.
@@ -54,15 +55,37 @@ export function cleanBunkerInput(input) {
 export async function bunkerSignIn(input, pool) {
   assertCanSeal()
   const text = cleanBunkerInput(input)
-  const bp = await parseBunkerInput(text)
-  const refused = bunkerInputError(text, bp)
-  if (refused) throw new Error(refused)
+  const bp = await bunkerPointer(text)
   const clientSk = generateSecretKey()
   pool.keepForSigner?.(bp.relays)
-  const signer = BunkerSigner.fromBunker(clientSk, bp, { pool, onauth: openAuthUrl })
+  const signer = meshOnly(BunkerSigner.fromBunker(clientSk, bp, { pool, onauth: openAuthUrl }), bp)
   // On any failure close the signer, so a timed-out sign-in doesn't leave its subscription and grant open.
   try { await answered(signer.connect()) } catch (e) { signer.close(); throw e }
   return finishSignIn(signer, clientSk, bp)
+}
+
+/**
+ * The bunker pointer for a cleaned link. A FIPS link (fips=, fips_port=, fips_addr=) is reached only on its node's
+ * mesh URL: its relay= is never kept, a broken FIPS part refuses the whole link, and nothing falls back to a relay
+ * (fips-link.js). Any other link goes through nostr-tools as before.
+ */
+export async function bunkerPointer(text, loc = globalThis.location) {
+  const fips = parseFipsLink(text) // throws for a broken FIPS link
+  if (fips) {
+    const problem = fipsPageProblem(loc)
+    if (problem) throw new Error(problem)
+    return { pubkey: fips.signer, relays: [fipsRelayUrl(fips)], secret: fips.secret }
+  }
+  const bp = await parseBunkerInput(text)
+  const refused = bunkerInputError(text, bp)
+  if (refused) throw new Error(refused)
+  return bp
+}
+
+/** A FIPS signer never moves this client to relays: switch_relays is not asked. */
+function meshOnly(signer, bp) {
+  if (bp.relays.length && bp.relays.every(isFipsRelayUrl)) signer.switchRelays = async () => false
+  return signer
 }
 
 // The signer answered: ask whose key it holds, seal this browser's client key, and make the session.
@@ -159,7 +182,7 @@ export function bunkerSigner(session, pool, storage = globalThis.localStorage) {
     if (hex) await resealSession(session, storage).catch(() => {}) // next boot tries again; signing still works
     else hex = await unseal(session.clientSkSealed, keyStore)
     pool.keepForSigner?.(session.bunker.relays)
-    return BunkerSigner.fromBunker(hexToBytes(hex), session.bunker, { pool, onauth: openAuthUrl })
+    return meshOnly(BunkerSigner.fromBunker(hexToBytes(hex), session.bunker, { pool, onauth: openAuthUrl }), session.bunker)
   })()
   ready.catch(() => {}) // reported by whatever signs next, not as an unhandled rejection at boot
   return wrap(ready, { pubkey: session.pubkey })
