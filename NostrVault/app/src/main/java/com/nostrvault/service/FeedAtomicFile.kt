@@ -12,8 +12,12 @@ import java.io.IOException
  * (#3845).
  */
 internal object FeedAtomicFile {
+    /** A temp file older than this is a write that a kill cut short. */
+    const val ORPHAN_AGE_MS = 60_000L
+
     fun write(target: File, text: String) {
         val dir = target.absoluteFile.parentFile ?: throw IOException("no folder for ${target.name}")
+        sweepOrphans(dir, target.name)
         // Unique per write, so two writers never share a temp file.
         val tmp = File.createTempFile("${target.name}.", ".tmp", dir)
         try {
@@ -22,5 +26,16 @@ internal object FeedAtomicFile {
         } finally {
             if (tmp.exists()) tmp.delete()
         }
+    }
+
+    /**
+     * Deletes temp files a kill left behind (it skips the `finally`). Only
+     * ones older than [ORPHAN_AGE_MS], so a writer still running keeps its own.
+     */
+    fun sweepOrphans(dir: File, name: String, nowMs: Long = System.currentTimeMillis()) {
+        val prefix = "$name."
+        dir.listFiles { f -> f.name.startsWith(prefix) && f.name.endsWith(".tmp") }
+            ?.filter { nowMs - it.lastModified() > ORPHAN_AGE_MS }
+            ?.forEach { it.delete() }
     }
 }
