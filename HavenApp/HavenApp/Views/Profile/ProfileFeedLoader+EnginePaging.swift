@@ -45,7 +45,7 @@ extension ProfileFeedLoader {
         let token = olderPageToken
         let section = selectedSection
         let visibleBefore = currentSectionNotes.count
-        let until = Int64(bottom.createdAt.timeIntervalSince1970)
+        let until = FeedEventTime.seconds(bottom.createdAt)
         let pubkey = pubkey
         Task { [weak self] in
             let res = await EngineProfile.load(pubkey, until: until)

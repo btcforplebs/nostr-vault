@@ -99,4 +99,41 @@ final class FeedCrashGuardsTests: XCTestCase {
         let past = ByPersonFeed.markedSeen("alice", notes: [note("3", "alice", -1e300)], lastSeen: [:])
         XCTAssertEqual(past["alice"], 0)
     }
+
+    // MARK: Repost inner created_at
+
+    private func repost(innerCreatedAt: String) -> FeedNote {
+        let inner = #"{"id":"\#(String(repeating: "a", count: 64))","pubkey":"\#(String(repeating: "b", count: 64))","#
+            + #""created_at":\#(innerCreatedAt),"kind":1,"tags":[],"content":"hello","sig":"\#(String(repeating: "c", count: 128))"}"#
+        return FeedNote(id: String(repeating: "d", count: 64), pubkey: String(repeating: "e", count: 64),
+                        content: inner, createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                        tags: [["e", String(repeating: "a", count: 64)]], kind: 6, verify: { _ in true })
+    }
+
+    func testRepostInnerDateIsKeptWhenSane() {
+        let note = repost(innerCreatedAt: "1600000000")
+        XCTAssertEqual(note.content, "hello")
+        XCTAssertEqual(note.originalCreatedAt, Date(timeIntervalSince1970: 1_600_000_000))
+    }
+
+    func testRepostInnerDateOutOfRangeIsDropped() {
+        for bad in ["9223372036854775807", "-9223372036854775808", "-1", "1e300"] {
+            let note = repost(innerCreatedAt: bad)
+            XCTAssertEqual(note.content, "hello", bad)
+            // Before: kept as-is, and Broadcast's Int(...) trapped on it.
+            XCTAssertNil(note.originalCreatedAt, bad)
+            let shown = note.originalCreatedAt ?? note.createdAt
+            XCTAssertEqual(Int(FeedEventTime.seconds(shown)), 1_700_000_000, bad)
+        }
+    }
+
+    func testSavedOutOfRangeRepostDateIsDroppedOnDecode() throws {
+        let saved = try JSONEncoder().encode(repost(innerCreatedAt: "1600000000"))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        // Date's default Codable is seconds since 2001.
+        json["originalCreatedAt"] = Double(Int64.max)
+        let tampered = try JSONSerialization.data(withJSONObject: json)
+        let note = try JSONDecoder().decode(FeedNote.self, from: tampered)
+        XCTAssertNil(note.originalCreatedAt)
+    }
 }
