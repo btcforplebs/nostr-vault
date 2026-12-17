@@ -280,16 +280,12 @@ extension VaultView {
             await withTaskGroup(of: (String, [VaultActivity], Bool).self) { group in
                 for hex in wanted {
                     group.addTask {
-                        async let mine = service.vaultAccountEvents(
-                            filter: ["authors": [hex], "kinds": noteKinds, "limit": limit],
-                            from: [base])
-                        async let tagged = service.vaultAccountEvents(
-                            filter: ["#p": [hex], "kinds": noteKinds + [16], "limit": limit],
-                            from: [base + "/inbox"])
-                        async let reactions = service.vaultAccountEvents(
-                            filter: ["#p": [hex], "kinds": [7, 9735], "limit": limit],
-                            from: [base + "/inbox"])
-                        let reads = await [mine, tagged, reactions]
+                        // One store read for the three (mine, tagged, reactions).
+                        let reads = await service.vaultAccountEvents(reads: [
+                            (["authors": [hex], "kinds": noteKinds, "limit": limit], [base]),
+                            (["#p": [hex], "kinds": noteKinds + [16], "limit": limit], [base + "/inbox"]),
+                            (["#p": [hex], "kinds": [7, 9735], "limit": limit], [base + "/inbox"]),
+                        ])
                         let full = reads.contains { $0.count >= limit }
                         let events = reads.flatMap { $0 }
                         let follows = FollowerSnapshot.load(owner: hex)?.current
@@ -381,16 +377,12 @@ extension VaultView {
             await withTaskGroup(of: (String, [NostrEvent], FollowerSnapshot?).self) { group in
                 for hex in wanted {
                     group.addTask {
-                        async let mine = service.vaultAccountEvents(
-                            filter: ["authors": [hex], "kinds": noteKinds + [7], "limit": limit],
-                            from: [base])
-                        async let tagged = service.vaultAccountEvents(
-                            filter: ["#p": [hex], "kinds": noteKinds + [6, 7, 9735], "limit": limit],
-                            from: [base + "/inbox"])
-                        async let sent = service.vaultAccountEvents(
-                            filter: ["#P": [hex], "kinds": [9735], "limit": limit],
-                            from: [base, base + "/inbox"])
-                        let first = await [mine, tagged, sent].flatMap { $0 }
+                        // One store read for the three (mine, tagged, sent).
+                        let first = await service.vaultAccountEvents(reads: [
+                            (["authors": [hex], "kinds": noteKinds + [7], "limit": limit], [base]),
+                            (["#p": [hex], "kinds": noteKinds + [6, 7, 9735], "limit": limit], [base + "/inbox"]),
+                            (["#P": [hex], "kinds": [9735], "limit": limit], [base, base + "/inbox"]),
+                        ]).flatMap { $0 }
                         // The posts they liked or zapped, for My Likes / My Zaps.
                         let have = Set(first.map(\.id))
                         let wantIds = VaultAccountChips.givenTargets(
