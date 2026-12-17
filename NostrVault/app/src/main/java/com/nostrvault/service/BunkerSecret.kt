@@ -1,13 +1,16 @@
 package com.nostrvault.service
 
+import com.nostrvault.relay.AccountBunkerConfig
+import com.nostrvault.relay.HavenConfig
 import java.net.URLDecoder
 
 /**
  * A bunker link's `secret` is single-use: the connect that paired this app
- * spent it, and the signer knows this app's client key from then on. The
- * stored link still carries it (it is stored as pasted), so every later
- * connect (a launch, a sign, an account switch) goes without it; sending a
- * spent secret again can leave the signer not answering at all.
+ * spent it, and the signer knows this app's client key from then on. A link
+ * is stored only after that connect, and stored without it ([storedForm],
+ * Tron's Clave FIPS audit N7); every later connect (a launch, a sign, an
+ * account switch) goes without it; sending a spent secret again can leave the
+ * signer not answering at all.
  * iOS: NIP46Service+Secret.swift (spends it when the signer first answers).
  */
 object BunkerSecret {
@@ -28,5 +31,17 @@ object BunkerSecret {
         }
         val head = uri.substring(0, q)
         return if (kept.isEmpty()) head else head + "?" + kept.joinToString("&")
+    }
+
+    /** [cfg] as it is stored: no secret, in the link or beside it. */
+    fun storedForm(cfg: AccountBunkerConfig): AccountBunkerConfig {
+        val uri = withoutSecret(cfg.bunkerURI)
+        return if (uri == cfg.bunkerURI && cfg.secret.isEmpty()) cfg else cfg.copy(bunkerURI = uri, secret = "")
+    }
+
+    /** [config] with every stored bunker link in its [storedForm]; the same instance when none held a secret. */
+    fun storedForm(config: HavenConfig): HavenConfig {
+        val cleaned = config.accountBunkerConfigs.mapValues { storedForm(it.value) }
+        return if (cleaned == config.accountBunkerConfigs) config else config.copy(accountBunkerConfigs = cleaned)
     }
 }

@@ -1491,9 +1491,9 @@ func nip46Login(goSK, goURL string, background bool) *C.char {
 		storeError("error:invalid signer key in bunker link")
 		return nil
 	}
-	if len(relays) == 0 {
-		slog.Error("NIP46ConnectC: no relay in bunker URL")
-		storeError("error:no relay in bunker link")
+	if msg := nip46LinkProblem(relays, parsed.Query()); msg != "" {
+		slog.Error("NIP46ConnectC: " + msg)
+		storeError("error:" + msg)
 		return nil
 	}
 
@@ -1515,11 +1515,11 @@ func nip46Login(goSK, goURL string, background bool) *C.char {
 	// ConnectBunker which also fed into NewBunker → pool.SubscribeMany; when
 	// the timeout fired (or defer-cancel ran), the subscription died and all
 	// subsequent RPCs (sign_event, encrypt, etc.) would never receive a reply.
-	bunker := nip46.NewBunker(ctx, goSK, targetPubkey, relays, pool, onAuth)
+	bunker := nip46NewBunker(ctx, goSK, targetPubkey, relays, pool, onAuth, parsed.Query())
 
 	// The connect RPC itself gets a timeout so we don't block forever when
 	// the signer is offline. No lock is held while waiting.
-	log.Printf("NIP46ConnectC: sending connect RPC to %s via %v (secret=%d chars, background=%v, wait=%v)", targetPubkey[:8], relays, len(secret), background, nip46ConnectWait(parsed.Query()))
+	log.Print(nip46ConnectLogLine(targetPubkey, relays, secret, background, nip46ConnectWait(parsed.Query())))
 	connectCtx, connectCancel := context.WithTimeout(ctx, nip46ConnectWait(parsed.Query()))
 	defer connectCancel()
 
@@ -1530,19 +1530,19 @@ func nip46Login(goSK, goURL string, background bool) *C.char {
 		cancel()
 		return nil
 	}
-	// NIP-46: connect answers "ack" or echoes the secret. With a secret in
-	// play, anything else did not come from the signer we paired with.
-	if !nip46ConnectConfirmed(result, secret) {
-		slog.Warn("NIP46ConnectC: connect result is neither ack nor our secret; accepting (response is signer-encrypted)")
+	if msg := nip46ConnectProblem(result, secret); msg != "" {
+		slog.Error("NIP46ConnectC: " + msg)
+		storeError("error:" + msg)
+		cancel()
+		return nil
 	}
 
 	log.Printf("NIP46ConnectC: connect RPC succeeded, requesting public key...")
 
-	// GetPublicKey also gets a timeout to prevent hanging indefinitely
 	pkCtx, pkCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer pkCancel()
 
-	pubkey, err := bunker.GetPublicKey(pkCtx)
+	pubkey, err := nip46UserPubkey(pkCtx, bunker)
 	if err != nil {
 		slog.Error("NIP46ConnectC: GetPublicKey failed", "error", err)
 		recordError(pkCtx, err)

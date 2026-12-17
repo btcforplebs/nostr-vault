@@ -14,6 +14,7 @@ import com.nostrvault.relay.RelayConfigApplier
 import com.nostrvault.relay.RelayBlocklist
 import com.nostrvault.relay.RelayConfiguration
 import com.nostrvault.relay.RelayForegroundService
+import com.nostrvault.service.BunkerSecret
 import com.nostrvault.service.ContactManager
 import com.nostrvault.service.FreshAccountKeys
 import com.nostrvault.service.InterestListService
@@ -280,6 +281,10 @@ class ConfigStore @Inject constructor(
         // The vault reads the owner's own list; saved import seeds keep only their picks.
         loaded = VaultSeedRelays.keepingOnlyPicks(loaded)
         val droppedDamus = loaded !== beforeDamus
+        // Links stored before 2026-12-17 kept their spent secret (Tron's audit N7): drop it, and save.
+        val spentSecrets = BunkerSecret.storedForm(loaded)
+        val droppedSecrets = spentSecrets !== loaded
+        loaded = spentSecrets
 
         // Multi-account migration: seed the owner's signing mode so
         // activeSigningMode() is stable for legacy single-owner configs. The
@@ -317,7 +322,7 @@ class ConfigStore @Inject constructor(
         val vaultsTaken = withVaults != loaded
         loaded = withVaults
         setConfig(loaded)
-        if (vaultsTaken || removedStarterPicks || droppedDamus || condensedLayouts != null || repliesBackOn || publicFallbackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
+        if (vaultsTaken || removedStarterPicks || droppedDamus || droppedSecrets || condensedLayouts != null || repliesBackOn || publicFallbackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
 
     }
 
@@ -672,7 +677,9 @@ class ConfigStore @Inject constructor(
         // Paired again with another signer: close the old live session, or it
         // lingers (and, if it was the active one, keeps answering).
         NIP46Service.sessionToClose(_config.value.accountBunkerConfigs[npub], bunker)?.let(NIP46Service::dropSession)
-        update { it.copy(accountBunkerConfigs = it.accountBunkerConfigs + (npub to bunker)) }
+        // Stored only after its pairing connect, so its secret is spent: never kept (Tron's audit N7).
+        val stored = BunkerSecret.storedForm(bunker)
+        update { it.copy(accountBunkerConfigs = it.accountBunkerConfigs + (npub to stored)) }
     }
 
     fun removeBunkerConfig(npub: String) {

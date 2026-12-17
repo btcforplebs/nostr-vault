@@ -75,8 +75,9 @@ sealed class IdentityInput {
             val query = body.substringAfter("?", "")
             return pubkey.length == 64 &&
                 pubkey.lowercase().all { it in '0'..'9' || it in 'a'..'f' } &&
-                (query.split("&").any { it.startsWith("relay=") && it.length > 6 } ||
-                    com.nostrvault.fips.FipsSignerLink.parse(text) != null)
+                // A link naming a FIPS part must parse as one: never its relay= instead (Tron's audit N6).
+                if (com.nostrvault.fips.FipsSignerLink.namesFips(text)) com.nostrvault.fips.FipsSignerLink.parse(text) != null
+                else query.split("&").any { it.startsWith("relay=") && it.length > 6 }
         }
 
         /** user@domain.tld, or a bare domain.tld (NIP-05 `_@domain`). */

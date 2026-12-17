@@ -65,6 +65,7 @@ extension NIP46Service {
     static func dropSession(signerKey: String) {
         guard !signerKey.isEmpty else { return }
         withCStrings([signerKey], { p in NIP46DropC(p[0]) })
+        FipsSignerLink.release(signer: signerKey)
     }
 
     /// A post the signer never answered may mean a broken session: a relay can

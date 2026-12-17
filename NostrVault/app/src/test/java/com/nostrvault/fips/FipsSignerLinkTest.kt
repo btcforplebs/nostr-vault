@@ -33,9 +33,10 @@ class FipsSignerLinkTest {
     }
 
     @Test
-    fun dropsBadAddressesAndRefusesABadNode() {
-        val l = FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=nope&fips_addr=1.2.3.4:0&fips_addr=a%22b:1&fips_addr=10.0.0.2:4000")
-        assertEquals(listOf("10.0.0.2:4000"), l!!.addrs)
+    fun aBadAddressBreaksTheLinkAndABadNodeToo() {
+        // One bad address is a broken link, not a link with fewer addresses (Tron's audit N1).
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=nope&fips_addr=1.2.3.4:0&fips_addr=a%22b:1&fips_addr=10.0.0.2:4000"))
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=10.0.0.2:4000&fips_addr=&fips_port=4846"))
         assertNull(FipsSignerLink.parse("bunker://$signer?fips=npub1short&fips_addr=10.0.0.2:4000"))
         assertNull(FipsSignerLink.parse("bunker://$signer?relay=wss://relay.example.com"))
     }
@@ -117,5 +118,60 @@ class FipsSignerLinkTest {
     fun theSignerOnlyEngineTakesTheSeedsOnlyWhenFoundByNpub() {
         assertTrue(FipsSignerLink.startOptions(seeds = true).let { it.nostrOff && it.publicSeeds })
         assertTrue(FipsSignerLink.startOptions(seeds = false).let { it.nostrOff && !it.publicSeeds })
+    }
+
+    // ── Tron's Clave FIPS audit (2026-12-17) ─────────────────────────────
+
+    /** N1: fips_addr is dialed over UDP, so only private or mesh IPs. */
+    @Test
+    fun onlyPrivateOrMeshAddressesAreDialed() {
+        for (ok in listOf("10.0.0.2:4000", "172.16.0.1:1", "172.31.255.255:65535", "192.168.1.5:47911",
+                "100.64.0.1:2121", "100.127.255.254:2121", "[fd00::1]:47911", "[fc12:3456::9]:80",
+                "[fd8f:1d2c:aa00::7]:2121")) {
+            assertTrue(ok, FipsSignerLink.isMeshHostPort(ok))
+            assertNotNull(ok, FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=${java.net.URLEncoder.encode(ok, "UTF-8")}"))
+        }
+        for (bad in listOf("1.2.3.4:2121", "8.8.8.8:53", "172.32.0.1:1", "172.15.0.1:1", "100.128.0.1:1", "100.63.0.1:1",
+                "127.0.0.1:2121", "169.254.1.1:2121", "0.0.0.0:1", "255.255.255.255:1",
+                "[::1]:2121", "[fe80::1]:2121", "[fd00::1%en0]:80", "[dead]:80", "[]:80", "[2001:db8::1]:2121", "[::ffff:10.0.0.1]:2121", "[fd00::1%eth0]:1",
+                "relay.example.com:2121", "localhost:2121", "box.fips:2121", "10.0.0.2", "10.0.0.2:0",
+                "10.0.0.2:65536", "10.0.0.2:+80", "fd00::1:2121", "[10.0.0.2]:1", "10.0.0.2.:1", "010.0.0.2:1")) {
+            assertFalse(bad, FipsSignerLink.isMeshHostPort(bad))
+            assertNull(bad, FipsSignerLink.parse("bunker://$signer?fips=$node&fips_addr=${java.net.URLEncoder.encode(bad, "UTF-8")}&fips_port=4846"))
+        }
+    }
+
+    @Test
+    fun atMostFourAddresses() {
+        val four = (1..4).joinToString("&") { "fips_addr=10.0.0.$it:4000" }
+        assertEquals(4, FipsSignerLink.parse("bunker://$signer?fips=$node&$four")!!.addrs.size)
+        assertNull(FipsSignerLink.parse("bunker://$signer?fips=$node&$four&fips_addr=10.0.0.9:4000"))
+    }
+
+    /** N6: a link that names a FIPS part but does not parse is refused, never dialed at its relay=. */
+    @Test
+    fun aBrokenFipsLinkIsRefusedNotSentToItsRelay() {
+        val broken = listOf(
+            "bunker://$signer?relay=wss://r.example&fips=$node&fips_port=0",
+            "bunker://$signer?relay=wss://r.example&fips=npub1short&fips_port=4846",
+            "bunker://$signer?relay=wss://r.example&%66ips=$node",
+            "bunker://$signer?relay=wss://r.example&FIPS_ADDR=1.2.3.4:1",
+            "bunker://$signer?relay=wss://r.example&fips=$node&fips_addr=8.8.8.8:53",
+        )
+        for (link in broken) {
+            assertTrue(link, FipsSignerLink.namesFips(link))
+            assertNull(link, FipsSignerLink.parse(link))
+            try {
+                FipsSignerLink.goLink(link)
+                throw AssertionError("goLink handed a broken FIPS link on: $link")
+            } catch (_: FipsSignerLink.Failure) {
+            }
+            assertTrue(link, IdentityInput.parse(link) is IdentityInput.Unrecognised)
+        }
+        // A relay link is untouched, a "fips" value is not a fips key.
+        val relay = "bunker://$signer?relay=wss://fips.example&secret=fips"
+        assertFalse(FipsSignerLink.namesFips(relay))
+        assertEquals(relay, FipsSignerLink.goLink(relay).link)
+        assertTrue(IdentityInput.parse(relay) is IdentityInput.RemoteSigner)
     }
 }

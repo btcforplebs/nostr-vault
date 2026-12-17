@@ -1,6 +1,8 @@
 package com.nostrvault.fips
 
 import android.util.Log
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -51,7 +53,12 @@ object FipsSignerLink {
         val params = try { query(body.substringAfter("?", "")) } catch (_: IllegalArgumentException) { return null }
         val node = params.firstOrNull { it.first == "fips" }?.second?.trim().orEmpty()
         if (node.isEmpty() || !isNpub(node)) return null
-        val addrs = params.filter { it.first == "fips_addr" }.map { it.second.trim() }.filter(::isHostPort)
+        val addrs = params.filter { it.first == "fips_addr" }.map { it.second.trim() }
+        // Each address is dialed over UDP, so whoever wrote the link would
+        // choose where this device sends packets. Only a few private or mesh
+        // IPs; one that is not makes the whole link broken (Tron's Clave FIPS
+        // audit N1).
+        if (addrs.size > MAX_FIPS_ADDRS || !addrs.all(::isMeshHostPort)) return null
         val rawPort = params.firstOrNull { it.first == "fips_port" }?.second
         // A port that is there but bad is a broken link, not port 80.
         val port = rawPort?.let { r -> r.trim().takeIf { t -> t.all { it in '0'..'9' } }?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null }
@@ -77,15 +84,55 @@ object FipsSignerLink {
         return head + "?" + all.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
     }
 
-    fun isHostPort(s: String): Boolean {
+    /** The most `fips_addr` entries a link may carry. */
+    const val MAX_FIPS_ADDRS = 4
+
+    /**
+     * `ip:port` (IPv6 as `[ip]:port`) with a port 1-65535 and an IP that stays
+     * off the internet: 10/8, 172.16/12, 192.168/16, 100.64/10 (carrier NAT,
+     * Tailscale), or IPv6 fc00::/7 (which holds the FIPS mesh's fd::/8). No DNS
+     * names, no public, loopback or link-local addresses. Twin of Apple's
+     * `BunkerURI.isMeshHostPort`.
+     */
+    fun isMeshHostPort(s: String): Boolean {
         val colon = s.lastIndexOf(':')
         if (colon <= 0) return false
-        val port = s.substring(colon + 1).toIntOrNull() ?: return false
+        val portText = s.substring(colon + 1)
+        if (portText.isEmpty() || !portText.all { it in '0'..'9' }) return false
+        val port = portText.toIntOrNull() ?: return false
         if (port !in 1..65535) return false
-        var host = s.substring(0, colon)
-        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length - 1)
-        return host.isNotEmpty() && host.all { it.isLetterOrDigit() && it.code < 128 || it == '.' || it == '-' || it == ':' }
+        val host = s.substring(0, colon)
+        if (host.startsWith("[") && host.endsWith("]")) {
+            val v6 = host.substring(1, host.length - 1)
+            // Literal only: hex and colons, no zone, no embedded IPv4.
+            // InetAddress never looks up a string with ':' in it.
+            // A ':' is required too: "dead" alone is all hex but would be looked up as a name.
+            if (':' !in v6 || !v6.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) return false
+            val a = runCatching { InetAddress.getByName(v6) }.getOrNull() as? Inet6Address ?: return false
+            return a.address[0].toInt() and 0xfe == 0xfc
+        }
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        // Dotted decimal as written by the signer, no leading zeros (010.x).
+        val b = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 && it.toString() == p } ?: return false }
+        return b[0] == 10 ||
+            (b[0] == 172 && b[1] and 0xf0 == 16) ||
+            (b[0] == 192 && b[1] == 168) ||
+            (b[0] == 100 && b[1] and 0xc0 == 64)
     }
+
+    /**
+     * Whether [uri] names a FIPS part at all (`fips`, `fips_addr`,
+     * `fips_port`), parseable or not. One that does but fails [parse] is a
+     * broken FIPS link: refused, never sent on to Go, whose `relay=` it may
+     * still carry (Tron's Clave FIPS audit N6).
+     */
+    fun namesFips(uri: String): Boolean =
+        uri.trim().substringAfter("?", "").split("&").any { part ->
+            val raw = part.substringBefore("=")
+            val key = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw).trim().lowercase()
+            key == "fips" || key == "fips_addr" || key == "fips_port"
+        }
 
     private fun isNpub(s: String): Boolean =
         s.length == 63 && s.startsWith("npub1") && s.drop(5).all { it in "023456789acdefghjklmnpqrstuvwxyz" }
@@ -105,7 +152,9 @@ object FipsSignerLink {
      * Blocks up to ~10 s per address: off the main thread.
      */
     fun goLink(uri: String): GoLink {
-        val link = parse(uri) ?: return GoLink(uri, false)
+        val link = parse(uri)
+            ?: if (namesFips(uri)) throw Failure("This FIPS signer link is broken. Copy a new one from the signer app.")
+            else return GoLink(uri, false)
         val byNpub = link.addrs.isEmpty()
         ensureEngine(seeds = byNpub)
         var res = FipsBridge.signerIngress(link.node, link.addrs, link.port)
@@ -143,6 +192,21 @@ object FipsSignerLink {
             m
         }
         if (mine) FipsBridge.stop()
+    }
+
+    /**
+     * The signer's session is gone (sign-out, or a dropped session): forget its
+     * mesh path, and stop the signer-only engine once no signer uses it. An
+     * engine [FipsMeshManager] started is never stopped here (Tron's audit N7).
+     */
+    fun release(signer: String) {
+        val stop = synchronized(lock) {
+            given.remove(signer)
+            val s = ownsEngine && given.isEmpty()
+            if (s) { ownsEngine = false; ownsSeeds = false }
+            s
+        }
+        if (stop) FipsBridge.stop()
     }
 
     private fun ensureEngine(seeds: Boolean) {

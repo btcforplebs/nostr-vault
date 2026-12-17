@@ -2,8 +2,9 @@ package nip46
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
-	"math/rand"
 	"net/url"
 	"slices"
 	"strconv"
@@ -39,6 +40,28 @@ type BunkerClient struct {
 
 	// SkipSignatureCheck can be set if you don't want to double-check incoming signatures
 	SkipSignatureCheck bool
+
+	// noNIP04, when set, drops replies that are not NIP-44: a FIPS mesh
+	// signer (Clave FIPS) always answers NIP-44, so a NIP-04 reply on that
+	// path is not one it sent. See DisableNIP04.
+	noNIP04 atomic.Bool
+}
+
+// DisableNIP04 makes the client accept NIP-44 replies only.
+func (bunker *BunkerClient) DisableNIP04() { bunker.noNIP04.Store(true) }
+
+// NIP04Disabled reports DisableNIP04, for code that reads replies itself.
+func (bunker *BunkerClient) NIP04Disabled() bool { return bunker.noNIP04.Load() }
+
+// newIDPrefix is 128 random bits: request ids must not be guessable, or a
+// reply to one request could be steered onto another (Tron's audit N4; the
+// old prefix was rand.Intn(65536)).
+func newIDPrefix() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("nip46: no randomness for request ids: " + err.Error())
+	}
+	return "gn-" + hex.EncodeToString(b[:])
 }
 
 // ConnectBunker establishes an RPC connection to a NIP-46 signer using the relays and secret provided in the bunkerURL.
@@ -119,7 +142,7 @@ func NewBunker(
 		listeners:       xsync.NewMapOf[string, chan Response](),
 		expectingAuth:   xsync.NewMapOf[string, struct{}](),
 		onAuth:          onAuth,
-		idPrefix:        "gn-" + strconv.Itoa(rand.Intn(65536)),
+		idPrefix:        newIDPrefix(),
 	}
 
 	go func() {
@@ -148,6 +171,12 @@ func (bunker *BunkerClient) handleReply(ie *nostr.Event, sharedSecret []byte, co
 	if ie.Kind != nostr.KindNostrConnect {
 		return
 	}
+	// Only the signer we asked answers. Anyone else's event, even one that
+	// decrypts (someone who captured a reply and re-signed it under their own
+	// key), is not an answer (Tron's audit N4).
+	if ie.PubKey != bunker.target {
+		return
+	}
 	// The same reply can come in on the long listener and on a request's own
 	// subscription (and from more than one relay). Handle it once, so an
 	// auth_url doesn't open twice.
@@ -174,6 +203,9 @@ func (bunker *BunkerClient) handleReply(ie *nostr.Event, sharedSecret []byte, co
 	var resp Response
 	plain, err := nip44.Decrypt(ie.Content, conversationKey)
 	if err != nil {
+		if bunker.noNIP04.Load() {
+			return
+		}
 		plain, err = nip04.Decrypt(ie.Content, sharedSecret)
 		if err != nil {
 			return
