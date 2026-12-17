@@ -41,6 +41,14 @@ class ZapSendService @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
+        /**
+         * A wallet error whose code doesn't prove the wallet refused before
+         * paying (PAYMENT_FAILED, INTERNAL, OTHER, unknown) may still settle:
+         * treat it like no proof, so the zap isn't offered again and paid twice.
+         */
+        internal fun paymentAfterError(e: Exception): Payment =
+            if (NWCService.mayStillSettle(e)) Payment.Unconfirmed(walletSilent = false) else Payment.Failed(e)
+
         private const val TAG = "ZapSendService"
         private const val MAX_ZAP_SATS = 10_000_000
         /** The longest a zap waits for the recipient's newest profile before using the cached one. */
@@ -64,7 +72,7 @@ class ZapSendService @Inject constructor(
     }
 
     /** The outcome of asking the wallet, or of seeing the receipt first. */
-    private sealed interface Payment {
+    internal sealed interface Payment {
         data object Paid : Payment
         /** [walletSilent]: the wallet never answered at all (no reply in the whole wait). */
         data class Unconfirmed(val walletSilent: Boolean) : Payment
@@ -267,7 +275,7 @@ class ZapSendService @Inject constructor(
                 Payment.Unconfirmed(walletSilent = false)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Payment.Failed(e)
+                paymentAfterError(e)
             }
         }
         if (receipt == null) return@coroutineScope wallet.await()
