@@ -9,7 +9,7 @@ import { naddrEncode } from "nostr-tools/nip19"
 import { NOWPLAYING_TOPIC, cleanLink, decodeNowPlaying, encodeNowPlaying, keepPresent, linkTarget, withNowPlaying } from "../src/net/room-nowplaying.js"
 import { isPlayingChoice, trackChoice, urlItem, wavlakeTrackId } from "../src/net/room-music-pick.js"
 import { joinVoiceRoom } from "../src/net/groups-voice.js"
-import { roomMusic } from "../src/net/room-music.js"
+import { ROOM_MUSIC_GAIN, roomMusic } from "../src/net/room-music.js"
 import { ROOM_HOLD_TEXT, holdPlayerForRoom, roomHoldsPlayer } from "../src/readers/player-guard.js"
 import { element, playList, playerState, play, toggle, resetPlayer } from "../src/readers/player.js"
 
@@ -81,14 +81,14 @@ test("a Wavlake page link from another app names its track", () => {
 // ---- WebAudio and LiveKit, in memory ----
 
 function fakeWebAudio() {
-  const log = []
-  const node = name => ({ name, to: [], connect(n) { this.to.push(n.name ?? n); log.push(`${name}->${n.name ?? n}`) }, disconnect() { log.push(`${name}-x`) } })
+  const log = [], gains = []
+  const node = name => ({ name, gain: { value: 1 }, to: [], connect(n) { this.to.push(n.name ?? n); log.push(`${name}->${n.name ?? n}`) }, disconnect() { log.push(`${name}-x`) } })
   const mixed = { kind: "audio", readyState: "live", stop() { this.readyState = "ended" } }
   class AudioContext {
     constructor() { this.destination = { name: "speakers" }; this.closed = false }
     createMediaElementSource() { return node("song") }
     createMediaStreamDestination() { const n = node("dest"); n.stream = { getAudioTracks: () => [mixed] }; return n }
-    createGain() { return node(`gain${log.filter(x => x === "gain").length}`) }
+    createGain() { const n = node(`gain${this.gains?.length ?? 0}`); (this.gains ??= []).push(n); gains.push(n); return n }
     createMediaStreamSource() { return node("mic") }
     async resume() {}
     close() { this.closed = true; log.push("closed") }
@@ -105,7 +105,7 @@ function fakeWebAudio() {
   const getUserMedia = async () => { gum++; return { getAudioTracks: () => [{ kind: "audio", readyState: "live", stop() { this.readyState = "ended" } }] } }
   globalThis.MediaStream = class { constructor(t) { this.tracks = t } }
   Object.defineProperty(globalThis, "navigator", { value: { ...(globalThis.navigator ?? {}), mediaDevices: { getUserMedia } }, configurable: true, writable: true })
-  return { deps: { AudioContext, Audio, getUserMedia }, log, mixed, gum: () => gum, failNext: v => { failPlay = v } }
+  return { deps: { AudioContext, Audio, getUserMedia }, log, gains, mixed, gum: () => gum, failNext: v => { failPlay = v } }
 }
 
 function fakeLivekit() {
@@ -183,6 +183,11 @@ test("room: music with the mic on mixes it in; Mute stops only the voice; Stop p
   assert.equal(room.micTrack.pub.isMuted, false, "the published track stays on: it carries the music")
   await h.setMuted(false)
   assert.equal(wa.gum(), 1, "unmute asks for the mic again")
+  const songGain = wa.gains.find(g => wa.log.includes(`song->${g.name}`)), micGain = wa.gains.find(g => wa.log.includes(`mic->${g.name}`))
+  assert.equal(ROOM_MUSIC_GAIN, 0.35)
+  assert.equal(songGain.gain.value, ROOM_MUSIC_GAIN, "the song goes in at 0.35 (about -9 dB)")
+  assert.ok(songGain.to.includes("dest"), "before it mixes into the mic")
+  assert.equal(micGain.gain.value, 1, "the voice level is unchanged")
   await h.stopMusic()
   const [back, opts] = room.micTrack.replaced.at(-1)
   assert.equal(back.readyState, "live"); assert.deepEqual(opts, { userProvidedTrack: false })
