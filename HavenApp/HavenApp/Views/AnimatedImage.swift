@@ -499,23 +499,36 @@ struct AnimatedImage: UIViewRepresentable {
     /// load ended, for the caller's placeholder.
     var onPhase: ((MeshMediaPhase) -> Void)? = nil
 
-    func makeUIView(context: Context) -> UIImageView {
-        let view = UIImageView()
+    func makeUIView(context: Context) -> LoadCancellingImageView {
+        let view = LoadCancellingImageView()
         view.contentMode = contentMode == .fill ? .scaleAspectFill : .scaleAspectFit
         view.clipsToBounds = true
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentHuggingPriority(.defaultLow, for: .vertical)
-        loadAsync(url: url, into: view, meshNote: context.environment.meshMediaNote)
+        let meshNote = context.environment.meshMediaNote
+        // Off screen, an animated image's frames are dropped and any decode
+        // still running is cancelled; back on screen it loads again.
+        view.reload = { [weak view] in
+            guard let view else { return }
+            self.loadAsync(url: self.url, into: view, meshNote: meshNote)
+        }
+        loadAsync(url: url, into: view, meshNote: meshNote)
         return view
     }
 
-    func updateUIView(_ uiView: UIImageView, context: Context) {
+    func updateUIView(_ uiView: LoadCancellingImageView, context: Context) {
         uiView.contentMode = contentMode == .fill ? .scaleAspectFill : .scaleAspectFit
     }
 
-    private func loadAsync(url: URL, into view: UIImageView, meshNote: MeshMediaNote?) {
+    static func dismantleUIView(_ uiView: LoadCancellingImageView, coordinator: ()) {
+        uiView.cancelLoad()
+        uiView.reload = nil
+        uiView.image = nil
+    }
+
+    private func loadAsync(url: URL, into view: LoadCancellingImageView, meshNote: MeshMediaNote?) {
         // Check in-memory cache first for instant rendering. Skipped when animation
         // is requested: the cache may hold a static first-frame decode left behind
         // by a non-animating caller (e.g. a grid thumbnail) for the same URL.
@@ -526,7 +539,8 @@ struct AnimatedImage: UIViewRepresentable {
         }
 
         let phase = MeshPhaseBox()
-        Task.detached(priority: .utility) {
+        view.cancelLoad()
+        view.loadTask = Task.detached(priority: .utility) {
             let data: Data?
             if let cached = MediaCacheService.shared.loadFromCache(url: url) {
                 data = cached
@@ -539,6 +553,7 @@ struct AnimatedImage: UIViewRepresentable {
                 )?.data
             }
 
+            if Task.isCancelled { return }
             guard let data else {
                 await MainActor.run {
                     self.onPhase?(.failed(after: phase.value, meshOnly: MediaCacheService.isMeshOnly(url)))
@@ -573,6 +588,7 @@ struct AnimatedImage: UIViewRepresentable {
                 image = await ImageDownsampler.downsampleToScreen(data: data) ?? UIImage(data: data)
             }
 
+            if Task.isCancelled { return }
             guard let image else {
                 await self.loadFallback(into: view)
                 return
@@ -586,6 +602,7 @@ struct AnimatedImage: UIViewRepresentable {
             }
 
             await MainActor.run {
+                guard !Task.isCancelled else { return }
                 view.image = image
                 self.onLoad?(image.size)
             }
@@ -604,33 +621,59 @@ struct AnimatedImage: UIViewRepresentable {
 
     /// Decodes all GIF frames via CGImageSource and returns an animating UIImage.
     /// UIImage(data:) only decodes the first frame, so looping requires this.
+    /// Same memory budget as the Mac (`MacAnimatedFrames`): at most
+    /// `byteBudget` decoded bytes and `maxFrames` frames per GIF. Over it,
+    /// frames shrink first (down to `minSide`), then the GIF stops at the
+    /// last frame that fits and loops from there (`UIImage.animatedImage`
+    /// spreads its time evenly over the frames it has, so counting the
+    /// dropped frames' time would play the kept ones slowed). Without it a 1080 px,
+    /// 200-frame GIF held ~930 MB and scrolling past a few was a jetsam.
+    static let byteBudget = 24 * 1024 * 1024
+    static let maxFrames = 300
+    private static let minSide = 160
+
     nonisolated private static func makeAnimatedGIF(data: Data, maxPixelSize: Int? = nil) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let count = CGImageSourceGetCount(source)
         guard count > 1 else { return UIImage(data: data) }
+
+        var side = maxPixelSize ?? Int.max
+        let props0 = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+        if let w = props0?[kCGImagePropertyPixelWidth as String] as? Int,
+           let h = props0?[kCGImagePropertyPixelHeight as String] as? Int, w > 0, h > 0 {
+            let longest = max(w, h)
+            side = max(1, min(side, longest))
+            let ratio = Double(side) / Double(longest)
+            let frameBytes = Double(w) * ratio * Double(h) * ratio * 4
+            let keptFrames = Double(min(count, maxFrames))
+            if frameBytes * keptFrames > Double(byteBudget) {
+                let shrink = (Double(byteBudget) / (frameBytes * keptFrames)).squareRoot()
+                side = max(min(minSide, side), Int(Double(side) * shrink))
+            }
+        } else if side == Int.max {
+            // Unknown size and no cap from the caller: a conservative side.
+            side = 1024
+        }
+
         // ShouldCacheImmediately decodes each frame here, in the caller's
         // background task. Without it the frames stay undecoded and Core
         // Animation decodes all of them on the main thread at the layer's
         // first commit: 36-95 ms per GIF while the feed coasts (Tom, coast
         // hitch 11-26 #2).
-        let thumbnailOptions = maxPixelSize.map {
-            [
-                kCGImageSourceCreateThumbnailFromImageAlways: kCFBooleanTrue,
-                kCGImageSourceCreateThumbnailWithTransform: kCFBooleanTrue,
-                kCGImageSourceShouldCacheImmediately: kCFBooleanTrue,
-                kCGImageSourceThumbnailMaxPixelSize: $0 as NSNumber
-            ] as CFDictionary
-        }
-        let fullOptions = [kCGImageSourceShouldCacheImmediately: kCFBooleanTrue] as CFDictionary
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: kCFBooleanTrue,
+            kCGImageSourceCreateThumbnailWithTransform: kCFBooleanTrue,
+            kCGImageSourceShouldCacheImmediately: kCFBooleanTrue,
+            kCGImageSourceThumbnailMaxPixelSize: side as NSNumber
+        ] as CFDictionary
 
         var frames: [UIImage] = []
         var totalDuration: Double = 0
+        var bytes = 0
 
         for i in 0..<count {
-            let frame = thumbnailOptions.map { CGImageSourceCreateThumbnailAtIndex(source, i, $0) }
-                ?? CGImageSourceCreateImageAtIndex(source, i, fullOptions)
-            guard let cgImage = frame else { continue }
-            frames.append(UIImage(cgImage: cgImage))
+            // The row scrolled away: stop decoding.
+            if Task.isCancelled { return nil }
             let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [String: Any]
             let gifDict = props?[kCGImagePropertyGIFDictionary as String] as? [String: Any]
             let webpDict = props?[kCGImagePropertyWebPDictionary as String] as? [String: Any]
@@ -639,9 +682,17 @@ struct AnimatedImage: UIViewRepresentable {
                      ?? webpDict?[kCGImagePropertyWebPUnclampedDelayTime as String] as? Double
                      ?? webpDict?[kCGImagePropertyWebPDelayTime as String] as? Double
                      ?? 0.1
+            // Over the frame or byte cap: the loop ends here, at normal speed.
+            if frames.count >= maxFrames || bytes >= byteBudget, !frames.isEmpty {
+                break
+            }
+            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, i, options) else { continue }
+            frames.append(UIImage(cgImage: cgImage))
+            bytes += cgImage.bytesPerRow * cgImage.height
             totalDuration += max(delay, 0.011)
         }
 
+        guard !frames.isEmpty else { return nil }
         return UIImage.animatedImage(with: frames, duration: totalDuration)
     }
 
