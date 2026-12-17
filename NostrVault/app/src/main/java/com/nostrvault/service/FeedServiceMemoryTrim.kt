@@ -16,7 +16,10 @@ internal object FeedMemoryTrim {
     /** Tab copies kept after the pause grace: the newest ones still young enough to show. */
     const val BACKGROUND_MODE_CACHE_KEEP = 3
 
-    /** Notes left in memory under memory pressure; the full list is on disk (pauseFeed's snapshot). */
+    /**
+     * Notes left in memory under memory pressure. Older ones come back only
+     * by scrolling back: the next snapshot saves these 500.
+     */
     const val NOTES_KEPT_UNDER_PRESSURE = 500
 
     /**
@@ -28,7 +31,13 @@ internal object FeedMemoryTrim {
     @Volatile
     internal var paused: FeedService? = null
 
-    /** NostrVaultApp.onTrimMemory, on Main. Only background levels (>= 40) do anything. */
+    /**
+     * NostrVaultApp.onTrimMemory, on Main. Only background levels (>= 40) do
+     * anything. From Android 14 the system sends only UI_HIDDEN and
+     * BACKGROUND, and the relay's foreground service may keep the process
+     * below 40, so the MODERATE branch runs mainly on Android 13 and older;
+     * the pause grace's [trimForBackground] is the path every version takes.
+     */
     @Suppress("DEPRECATION")
     fun onTrimMemory(level: Int) {
         val feed = paused ?: return
@@ -62,10 +71,13 @@ internal fun FeedService.trimForMemoryPressure() {
         val ids = kept.mapTo(HashSet()) { it.id }
         // A merge in flight sees the list changed under it and merges again onto this one.
         _notes.value = kept
-        // Seen = exactly what was kept: a dropped note can come back from relays.
+        // Seen = what was kept plus what waits behind the new-posts pill (as
+        // the overflow rebuild in FeedServiceNoteBatching keeps): a dropped
+        // note can come back from relays, a pending one is not staged twice.
         seenIdsLock.withLock {
             seenIds.clear()
             seenIds.addAll(ids)
+            _pendingNotes.value.mapTo(seenIds) { it.id }
         }
         recomputeFilteredNotes()
         if (BuildConfig.DEBUG) Log.d(FeedService.TAG, "trimForMemoryPressure: notes ${notes.size} -> ${kept.size}")
