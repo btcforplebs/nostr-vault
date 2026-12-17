@@ -395,9 +395,26 @@ enum RelayConfiguration {
     /// and then the collector runs back to back: on Logen's iPhone 18 Pro
     /// (2026-10-21, build 39) 69% of all CPU samples were Go GC mark workers
     /// with almost no other Go work, ~420% CPU, thermal state Serious.
-    static func goMemLimitMB(physicalMemory: UInt64) -> Int {
+    ///
+    /// A phone stops at 768 MiB, not 3 GiB: the Go heap and the app's own
+    /// memory share one jetsam budget, and with GOGC 100 nothing pushes Go
+    /// back until the limit, so on a 12 GB phone Go could reach 2-3 GiB
+    /// beside the app (memory hunt 2026-12-17, 132 crash). 768 MiB is still
+    /// three times the 256 MiB that ran the collector back to back.
+    static func goMemLimitMB(physicalMemory: UInt64, phone: Bool = runsOnPhone) -> Int {
         let quarter = Int(physicalMemory / 4 / (1 << 20))
-        return min(max(quarter, 256), 3072)
+        return min(max(quarter, 256), phone ? phoneGoMemCapMB : 3072)
+    }
+
+    /// The most the Go relay's soft memory limit reaches on a phone.
+    static let phoneGoMemCapMB = 768
+
+    static var runsOnPhone: Bool {
+        #if os(iOS)
+        return true
+        #else
+        return false
+        #endif
     }
 
     /// Build the full environment dictionary from a HavenConfig.
