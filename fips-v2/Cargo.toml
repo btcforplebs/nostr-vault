@@ -13,7 +13,7 @@ publish = false
 # local_candidate_ips). Must be the same rev in fips-v2, fips-v2-android,
 # web-relay-vault and linux/mesh (and nix/packages/nv-mesh.nix's hash), so the
 # app links one fips.
-fips = { package = "fips-mesh", git = "https://github.com/btcforplebs/fips", rev = "22897aa7" }
+fips = { package = "fips-mesh", git = "https://github.com/btcforplebs/fips", rev = "1db5cbc8" }
 smoltcp = { version = "0.13.1", default-features = false, features = ["std", "medium-ip", "proto-ipv6", "socket-tcp"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 anyhow = "1"

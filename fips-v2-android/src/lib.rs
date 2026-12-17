@@ -272,8 +272,13 @@ impl PeerWatch {
                         *sessions.lock().unwrap_or_else(|e| e.into_inner()) = now;
                     }
                     let end = Instant::now() + PEER_WATCH_EVERY;
+                    let mut tick = 0u32;
                     while Instant::now() < end && !flag.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(100));
+                        tick += 1;
+                        if tick % 5 == 0 {
+                            reset_stalled(&control);
+                        }
                     }
                 }
             })
@@ -286,6 +291,42 @@ impl PeerWatch {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.thread.join();
     }
+}
+
+/// End the session with each peer a read stalled on (its SYN unanswered,
+/// [`stack::Control::take_stalled`]), so the read's next SYN opens a fresh
+/// one. A peer whose node restarted (Clave FIPS's FIPS Node after an update or
+/// a crash) no longer holds the session and silently drops what is sent on
+/// it; without this an open signer or vault read stayed blind for minutes.
+/// The node leaves a session still opening alone (fork patch K).
+fn reset_stalled(control: &crate::node::NodeControl) {
+    let npubs = {
+        let st = state();
+        let Some(run) = st.as_ref() else { return };
+        let mut addrs = run.ctl.take_stalled();
+        if let Some(s) = &run.strangers {
+            addrs.extend(s.ctl.take_stalled());
+        }
+        stalled_npubs(&run.reading, &addrs)
+    };
+    for npub in npubs {
+        match control_request_within(control, "reset_session", serde_json::json!({ "npub": npub }), STATUS_PEERS_TIMEOUT) {
+            Ok(d) => tracing::info!("mesh read {npub}: no answer, session reset ({})", d.map(|d| d["closed"].to_string()).unwrap_or_default()),
+            Err(e) => tracing::warn!("mesh read {npub}: session reset failed: {e:#}"),
+        }
+    }
+}
+
+/// The npubs, among the reads open now, at the stalled mesh addresses.
+fn stalled_npubs(reading: &[Reading], addrs: &[Ipv6Addr]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in reading {
+        let Ok(id) = PeerIdentity::from_npub(&r.npub) else { continue };
+        if addrs.contains(&id.address().to_ipv6()) && !out.contains(&r.npub) {
+            out.push(r.npub.clone());
+        }
+    }
+    out
 }
 
 impl Running {
@@ -1468,6 +1509,21 @@ mod tests {
     }
 
     /// Bad input is refused before anything is dialed. Runs with no engine.
+    #[test]
+    fn stalled_reads_name_their_npubs_once() {
+        let a = PeerIdentity::from_npub(&Identity::generate().npub()).unwrap();
+        let b = PeerIdentity::from_npub(&Identity::generate().npub()).unwrap();
+        let reading = vec![
+            Reading { npub: a.npub(), port: 1, via_mesh: false },
+            Reading { npub: b.npub(), port: 2, via_mesh: true },
+        ];
+        let a6 = a.address().to_ipv6();
+        let other: Ipv6Addr = "fd00::9".parse().unwrap();
+        assert_eq!(stalled_npubs(&reading, &[a6, a6, other]), vec![a.npub()]);
+        assert_eq!(stalled_npubs(&reading, &[b.address().to_ipv6()]), vec![b.npub()]);
+        assert!(stalled_npubs(&reading, &[other]).is_empty(), "not a read: nothing to reset");
+    }
+
     #[test]
     fn signer_ingress_refuses_bad_input() {
         let npub = Identity::generate().npub();

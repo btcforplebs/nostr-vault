@@ -129,6 +129,9 @@ pub struct Control {
     cap_reached: AtomicBool,
     /// Sockets the stack holds, listeners included; a leak shows up here.
     sockets: AtomicU64,
+    /// Peers a read's SYN went unanswered to for [`STALL_AFTER`], oldest
+    /// first, for the embedder to end their session ([`Self::take_stalled`]).
+    stalled: Mutex<Vec<Ipv6Addr>>,
     pub counters: Counters,
     /// Tests: the stack panics at its next turn.
     #[cfg(test)]
@@ -159,6 +162,15 @@ impl Control {
             std::thread::sleep(Duration::from_millis(1));
         }
         self.serve_applied.load(Ordering::SeqCst) >= want
+    }
+
+    /// Peers a read's SYN has gone unanswered to for [`STALL_AFTER`] since the
+    /// last call: each at most once per [`STALL_EVERY`]. A peer whose node
+    /// restarted no longer holds the session and drops what is sent on it
+    /// without a word, so the embedder ends the session (the node's
+    /// `reset_session`) and the read's next SYN opens a fresh one.
+    pub fn take_stalled(&self) -> Vec<Ipv6Addr> {
+        std::mem::take(&mut *self.stalled.lock().unwrap())
     }
 
     /// The forward and the generation it belongs to, read together.
@@ -271,6 +283,51 @@ struct ChannelDevice {
     from_mesh: Receiver<Vec<u8>>,
     mtu: usize,
     rx_queue: VecDeque<Vec<u8>>,
+    syns: SynSeen,
+}
+
+/// One SYN's copies. The mesh holds SYNs while it finds a route and then
+/// lets them all go, and a slow path makes the client resend: the same SYN
+/// (same source, ports and sequence number) arrives two or three times.
+/// smoltcp hands a SYN to the first socket that accepts it, and a listener
+/// armed after the first copy can sit in a lower slot than the flow's own
+/// socket: it answers the copy with a second SYN-ACK and resets the client's
+/// ACK, so the client's connection is reset (seen on Clave FIPS's FIPS Node,
+/// which serves the same way). Only the first copy goes in; the flow's
+/// socket drops a copy itself anyway. A new connection has a new sequence
+/// number, so it is never taken for a copy.
+#[derive(Default)]
+struct SynSeen(VecDeque<([u8; 40], std::time::Instant)>);
+
+/// How long a SYN's copies are dropped: past any client's connect timeout.
+const SYN_COPY_WINDOW: Duration = Duration::from_secs(120);
+/// First SYNs remembered at once; past it the oldest is forgotten.
+const SYN_SEEN_MAX: usize = 1024;
+
+impl SynSeen {
+    /// `pkt` (IPv6, from the mesh) is a copy of a SYN already let in.
+    fn is_copy(&mut self, pkt: &[u8], now: std::time::Instant) -> bool {
+        // TCP with no extension headers, SYN alone (no ACK or RST).
+        if pkt.len() < 60 || pkt[6] != 6 || pkt[53] & 0x16 != 0x02 {
+            return false;
+        }
+        // Source address, both ports and the sequence number.
+        let mut key = [0u8; 40];
+        key[..16].copy_from_slice(&pkt[8..24]);
+        key[16..24].copy_from_slice(&pkt[40..48]);
+        key[24..40].copy_from_slice(&pkt[24..40]);
+        while self.0.front().is_some_and(|(_, at)| now.duration_since(*at) > SYN_COPY_WINDOW) {
+            self.0.pop_front();
+        }
+        if self.0.iter().any(|(k, _)| *k == key) {
+            return true;
+        }
+        if self.0.len() >= SYN_SEEN_MAX {
+            self.0.pop_front();
+        }
+        self.0.push_back((key, now));
+        false
+    }
 }
 
 struct Rx(Vec<u8>);
@@ -316,8 +373,11 @@ impl Device for ChannelDevice {
     type TxToken<'a> = Tx<'a>;
 
     fn receive(&mut self, _: Instant) -> Option<(Rx, Tx<'_>)> {
+        let now = std::time::Instant::now();
         while let Ok(pkt) = self.from_mesh.try_recv() {
-            self.rx_queue.push_back(pkt);
+            if !self.syns.is_copy(&pkt, now) {
+                self.rx_queue.push_back(pkt);
+            }
         }
         let pkt = self.rx_queue.pop_front()?;
         pktlog("in ", &pkt);
@@ -353,6 +413,10 @@ struct Splice {
     remote: Option<IpAddress>,
     /// Over a cap: cut after this poll.
     over: bool,
+    /// When the splice began: a read still in SYN-SENT past [`STALL_AFTER`]
+    /// is reported once ([`Control::take_stalled`]).
+    opened: std::time::Instant,
+    stall_noted: bool,
 }
 
 impl Splice {
@@ -367,6 +431,8 @@ impl Splice {
             local_shut: false,
             remote: None,
             over: false,
+            opened: std::time::Instant::now(),
+            stall_noted: false,
         }
     }
 }
@@ -488,6 +554,15 @@ fn local_ready(stream: &TcpStream) -> std::io::Result<()> {
     stream.set_nodelay(true)
 }
 
+/// How long a read's SYN goes unanswered before its peer is reported as
+/// stalled. Past the first SYN retry on a slow path (~1 s RTT), well short of
+/// [`CONNECT_TIMEOUT`], so the same read still connects once the session is
+/// fresh. The node leaves a session still opening alone, so a first dial
+/// that waits on discovery is not set back.
+const STALL_AFTER: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 3_000 });
+/// A peer is reported at most this often, however many reads stall on it.
+const STALL_EVERY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
+
 fn new_socket() -> tcp::Socket<'static> {
     let mut s = tcp::Socket::new(
         tcp::SocketBuffer::new(vec![0; 256 * 1024]),
@@ -561,7 +636,7 @@ pub fn run_with(
     from_mesh: Receiver<Vec<u8>>,
     ctl: &Control,
 ) -> Result<()> {
-    let mut dev = ChannelDevice { to_mesh, from_mesh, mtu, rx_queue: VecDeque::new() };
+    let mut dev = ChannelDevice { to_mesh, from_mesh, mtu, rx_queue: VecDeque::new(), syns: SynSeen::default() };
     // A panic in the stack (smoltcp 0.12's sequence underflow, LogePad
     // 2026-11-05) used to end this thread and leave the mesh dead until the
     // app restarted. Now the stack starts over on the same channels.
@@ -602,6 +677,8 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
     let mut session_gen = u64::MAX;
     let mut session_tx: u64 = 0;
     let mut peer_tx: HashMap<IpAddress, u64> = HashMap::new();
+    // When each peer was last reported stalled ([`STALL_EVERY`]).
+    let mut stall_noted_at: HashMap<Ipv6Addr, std::time::Instant> = HashMap::new();
     let mut capped_gen: Option<u64> = None;
 
     let mut buf = vec![0u8; 64 * 1024];
@@ -820,6 +897,21 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
             if sp.kind == Kind::Read && s.may_send() && s.timeout() != Some(IDLE_TIMEOUT.into()) {
                 // Connected: from here the idle timeout decides when a friend is gone.
                 s.set_timeout(Some(IDLE_TIMEOUT.into()));
+            }
+            if sp.kind == Kind::Read
+                && !sp.stall_noted
+                && s.state() == tcp::State::SynSent
+                && sp.opened.elapsed() >= STALL_AFTER
+            {
+                sp.stall_noted = true;
+                if let Some(IpAddress::Ipv6(peer)) = s.remote_endpoint().map(|e| e.addr) {
+                    let now = std::time::Instant::now();
+                    if stall_noted_at.get(&peer).is_none_or(|t| now.duration_since(*t) >= STALL_EVERY) {
+                        stall_noted_at.insert(peer, now);
+                        println!("mesh read [{peer}]: no answer to the SYN, asking for a fresh session");
+                        ctl.stalled.lock().unwrap().push(peer);
+                    }
+                }
             }
             let (rx, tx) = match sp.kind {
                 Kind::Served => (&c.served_rx, &c.served_tx),
@@ -1195,6 +1287,71 @@ mod tests {
         assert!(ctl.connect_ports().is_empty(), "both listeners closed");
         ctl.stop();
         assert!(thread.join().unwrap().is_ok());
+    }
+
+    /// A read whose SYN goes unanswered reports its peer once, and again
+    /// only after STALL_EVERY, so the embedder can end a session the peer
+    /// (restarted) no longer holds.
+    #[test]
+    fn a_read_with_no_answer_reports_its_peer() {
+        let (to_mesh, mut out) = tokio::sync::mpsc::channel::<Vec<u8>>(1024);
+        let (_to_stack, from_mesh) = std::sync::mpsc::channel::<Vec<u8>>();
+        let ctl = Control::new();
+        let c = ctl.clone();
+        let me: Ipv6Addr = "fd00::1".parse().unwrap();
+        let peer: Ipv6Addr = "fd00::2".parse().unwrap();
+        let thread = std::thread::spawn(move || run_with(me, 1280, to_mesh, from_mesh, &c));
+        let signer = ctl.connect_port_to(peer, 4846).unwrap();
+        let open = || {
+            let mut s = TcpStream::connect(("127.0.0.1", signer.port)).unwrap();
+            s.write_all(format!("GET /{} HTTP/1.1\r\n\r\n", token_hex(&signer.token.unwrap())).as_bytes()).unwrap();
+            s
+        };
+        let _a = open();
+        std::thread::sleep(STALL_AFTER / 2);
+        assert!(ctl.take_stalled().is_empty(), "not yet");
+        std::thread::sleep(STALL_AFTER);
+        assert_eq!(ctl.take_stalled(), vec![peer], "the SYN went unanswered");
+        let _b = open();
+        std::thread::sleep(STALL_AFTER * 2);
+        assert!(ctl.take_stalled().is_empty(), "a second read inside STALL_EVERY adds nothing");
+        std::thread::sleep(STALL_EVERY);
+        let _c = open();
+        std::thread::sleep(STALL_AFTER * 2);
+        assert_eq!(ctl.take_stalled(), vec![peer], "reported again after STALL_EVERY");
+        while out.try_recv().is_ok() {}
+        ctl.stop();
+        assert!(thread.join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn only_a_syns_own_copies_are_dropped() {
+        let pkt = |sport: u16, seq: u32, fl: u8| {
+            let mut p = vec![0u8; 60];
+            p[0] = 0x60;
+            p[6] = 6;
+            p[8] = 0xfd;
+            p[24] = 0xfd;
+            p[40..42].copy_from_slice(&sport.to_be_bytes());
+            p[42..44].copy_from_slice(&MESH_PORT.to_be_bytes());
+            p[44..48].copy_from_slice(&seq.to_be_bytes());
+            p[53] = fl;
+            p
+        };
+        let mut seen = SynSeen::default();
+        let t0 = std::time::Instant::now();
+        assert!(!seen.is_copy(&pkt(5555, 7, 0x02), t0), "first SYN goes in");
+        assert!(seen.is_copy(&pkt(5555, 7, 0x02), t0), "its copy is dropped");
+        assert!(!seen.is_copy(&pkt(5555, 8, 0x02), t0), "new sequence: a new connection");
+        assert!(!seen.is_copy(&pkt(5556, 7, 0x02), t0), "other source port");
+        assert!(!seen.is_copy(&pkt(5555, 7, 0x12), t0), "a SYN-ACK is not a first contact");
+        assert!(!seen.is_copy(&pkt(5555, 7, 0x10), t0), "nor an ACK");
+        let later = t0 + SYN_COPY_WINDOW + Duration::from_secs(1);
+        assert!(!seen.is_copy(&pkt(5555, 7, 0x02), later), "past the window it is new again");
+        for i in 0..SYN_SEEN_MAX as u32 + 10 {
+            seen.is_copy(&pkt(6000, i, 0x02), later);
+        }
+        assert_eq!(seen.0.len(), SYN_SEEN_MAX, "bounded");
     }
 
     /// The stack dies; it starts over by itself, and the loopback port handed

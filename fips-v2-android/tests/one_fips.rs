@@ -18,15 +18,17 @@ fn one_fips_in_the_lock() {
     assert_eq!(sources.len(), 1, "{sources:#?}");
 }
 
-/// The engine is the fork's `nv/master` (upstream master plus our patches,
-/// §4 of the upstream-move plan), not a tag: pin the exact commit.
+/// The engine is the fork's `nv/master` 22897aa7 (upstream master plus our
+/// patches, §4 of the upstream-move plan) plus NV patch K (`reset_session`,
+/// branch `tal/reset-session`), not a tag: pin the exact commit. `nv/master`
+/// fast-forwards to it once this merges.
 #[test]
-fn fips_is_nv_master_22897aa7() {
+fn fips_is_nv_engine_1db5cbc8() {
     let pkg = LOCK
         .split("[[package]]")
         .find(|pkg| pkg.contains("\nname = \"fips-mesh\"\n"))
         .expect("fips-mesh in Cargo.lock");
-    assert!(pkg.contains("#22897aa75e1a21c34cfae44d213cee75f1c36952\""), "{pkg}");
+    assert!(pkg.contains("#1db5cbc8f734d9c6c2333b9a7b524d6bb1f591ad\""), "{pkg}");
 }
 
 /// fips v0.5.3 moved rustls to 0.23.46 for RUSTSEC-2026-0346..0349. A rev bump
