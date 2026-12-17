@@ -210,6 +210,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // The feed's lists: tab copies on background, notes and replies under pressure.
+        com.nostrvault.service.FeedMemoryTrim.onTrimMemory(level)
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
                 Log.w("NostrVaultApp", "Critical memory pressure (level=$level), evicting all caches")

@@ -540,6 +540,7 @@ class FeedService @Inject constructor(
      */
     internal val pauseGrace = PauseGrace(scope, PAUSE_GRACE_MS) {
         teardownAllFeedClients()
+        trimForBackground() // FeedServiceMemoryTrim.kt
         _connectionStatus.value = "Paused"
         _connectionColor.value = "gray"
     }
