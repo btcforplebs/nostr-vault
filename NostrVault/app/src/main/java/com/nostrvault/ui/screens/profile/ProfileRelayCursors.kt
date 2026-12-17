@@ -75,6 +75,9 @@ class ProfileRelayCursors(private val pageLimit: Int = PAGE_LIMIT) {
     @Synchronized fun untilFor(relayUrl: String, fallback: Long): Long? {
         val r = relay(relayUrl)
         if (r.done) return null
+        // Paged from the fallback (it sent nothing yet, e.g. it dropped on the opening page): its first notes may all
+        // be ones already shown, so it must never hold other relays' older notes back (Tron, #3881).
+        if (r.oldest == null) r.settled = true
         val until = r.oldest ?: fallback
         r.askedUntil = until; r.round = true; r.sent = 0; r.progressed = false
         return until

@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -128,6 +129,8 @@ class EmojiListRepository @Inject constructor(
         val ask = askRelays(owner)
         val list = nostrService.lookupNewestReplaceable(10030, owner, ask).event ?: return null
         if (nostrService.activeHexPubkey != owner) return null
+        // A replaced read (refresh cancelled it) must not write its older list over the new one (Tron, #3881).
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         listEvent = list
         val parsed = EmojiListParse.list(list.tags)
         val sets = kotlinx.coroutines.coroutineScope {
