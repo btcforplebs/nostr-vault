@@ -339,6 +339,18 @@ pub const ERR_NO_TREE: i32 = -10;
 /// ~2,500 entries. A saturated, poisoned filter (fpr near 1) is still refused.
 const MAX_INBOUND_FPR: f64 = 0.30;
 
+/// The UDP transport MTU the app pins. Upstream's default rose to 1357 (a
+/// full 1280-byte IPv6 packet inside FIPS), which needs a 1385-byte IPv4
+/// underlay; a phone on a narrower carrier path loses those datagrams. 1280
+/// is the size NV sent before 12-04, at the cost of a mesh IPv6 MTU below
+/// 1280 (fine: the app's own smoltcp stack uses the mesh MTU as is).
+///
+/// Outbound only: path MTU folds in each sender's own link MTU, so a peer on
+/// upstream's 1357 default (seeds, droplets) still sends 1357-byte frames to
+/// the phone. The phone's receive buffer takes them; a narrow carrier path
+/// on the way in can still drop them.
+const UDP_MTU: u16 = 1280;
+
 /// Every caller string is decoded or quoted before it reaches the template:
 /// npubs are re-encoded from their decoded keys, and relay URLs are JSON
 /// strings (valid YAML), so no input can add keys or peers.
@@ -352,13 +364,6 @@ const MAX_INBOUND_FPR: f64 = 0.30;
 /// traversal, which here are the dialed npubs (own devices and
 /// `StartOptions::peers`). The public seeds are configured with fixed
 /// addresses, so they are not answered by offer.
-/// The UDP transport MTU the app pins. Upstream's default rose to 1357 (a
-/// full 1280-byte IPv6 packet inside FIPS), which needs a 1385-byte IPv4
-/// underlay; a phone on a narrower carrier path loses those datagrams. 1280
-/// keeps the packet size NV has always sent, at the cost of a mesh IPv6 MTU
-/// below 1280 (fine: the app's own smoltcp stack uses the mesh MTU as is).
-const UDP_MTU: u16 = 1280;
-
 fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
     let lan_ips = lan_addrs::candidates_yaml(&opts.lan_addrs, opts.lan)?;
     let relays = if opts.relays.is_empty() {
