@@ -9,6 +9,7 @@ import * as wl from "./wavlake.js"
 import { current, onPlayer, playList, playShuffled, playerState } from "./player.js"
 import { decode } from "nostr-tools/nip19"
 import { PlayerBar } from "./PlayerBar.jsx"
+import { PlayInRoom, useRoomForMusic } from "../components/PlayInRoom.jsx"
 import { Waiting } from "../components/Loading.jsx"
 import { NostrMusicSection } from "./NostrMusicSection.jsx"
 import { NostrListeningNow } from "./NostrListeningNow.jsx"
@@ -234,14 +235,16 @@ export function Row({ items }) {
 
 /** Songs; pressing one plays the list from there (or pauses the one playing). */
 /** `extra(track)`: something beside a row's play button (a Nostr song's Zap, NostrMusicSection). */
+/** In a voice room each row also has Play in room (components/PlayInRoom.jsx); a press on the row is unchanged. */
 export function Tracks({ tracks, numbered = false, extra = null }) {
   const [s, setS] = useState(playerState)
   useEffect(() => onPlayer(setS), [])
+  const room = useRoomForMusic()
   const now = current(s)
   return <ol class="music-tracks">{tracks.map((t, i) => {
     const on = now?.id === t.id
     return (
-      <li key={t.id} class={`${on ? "on" : ""}${extra ? " has-extra" : ""}`}>
+      <li key={t.id} class={`${on ? "on" : ""}${extra || room ? " has-extra" : ""}`}>
         <button type="button" class="music-track" onClick={() => playList(tracks, i)} aria-label={`${on && s.playing ? "Pause" : "Play"} ${t.title} by ${t.artist}`}>
           {numbered ? <span class="music-num">{on && s.playing ? "▮▮" : i + 1}</span>
             : <span class="music-cover">{t.art ? <img src={t.art} alt="" loading="lazy" referrerpolicy="no-referrer" /> : <div class="music-art small" />}
@@ -250,6 +253,7 @@ export function Tracks({ tracks, numbered = false, extra = null }) {
           {t.sats > 0 && <span class="music-sats small">⚡ {formatSats(t.sats)}</span>}
           <span class="muted small">{wl.clock(t.duration)}</span>
         </button>
+        {room && <PlayInRoom track={t} />}
         {extra?.(t)}
       </li>
     )

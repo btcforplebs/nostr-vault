@@ -74,7 +74,7 @@ test("the room grid: ♪ by whoever plays music, ours from `music`, theirs from 
   assert.deepEqual(roomView(room, ref).people.map(x => x.music), [true, true, false])
   assert.deepEqual(roomView({ ...room, music: null, nowPlaying: [] }, ref).people.map(x => x.music), [false, false, false])
   const src = readFileSync(new URL("../src/screens/GroupVoiceRoom.jsx", import.meta.url), "utf8")
-  assert.match(src, /<RoomMusic ctx=\{ctx\} room=\{room\} listenOnly=\{view\.listenOnly\} blocked=\{blocked\} \/>/)
+  assert.match(src, /<RoomMusic room=\{room\} listenOnly=\{view\.listenOnly\} blocked=\{blocked\} \/>/)
 })
 
 test("the room: listen-only has no Unmute; speakers are marked; another group's room isn't shown", () => {
