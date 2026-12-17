@@ -86,6 +86,12 @@ final class ZapFlightCoordinator: ObservableObject {
         let start = CGPoint(x: originFrame.midX, y: originFrame.midY)
         let end = CGPoint(x: target.frame.midX, y: target.frame.midY)
         let length = hypot(end.x - start.x, end.y - start.y)
+        // A frame caught mid-teardown can be NaN or infinite: random(in:) on a
+        // NaN range traps, so skip the strike and let the caller burst.
+        guard length.isFinite else {
+            Self.logger.notice("Zap flight skipped: non-finite length")
+            return false
+        }
 
         let flight = Flight(
             launchedAt: Date(),
