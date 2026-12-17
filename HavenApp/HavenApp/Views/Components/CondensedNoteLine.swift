@@ -523,7 +523,9 @@ enum CondensedQuote: Equatable, Identifiable {
     /// repost passes the note it carries, whose quotes are the ones shown.
     static func resolve(for note: FeedNote, find: (String) -> FeedNote?,
                         unavailable: Set<String>) -> [CondensedQuote] {
-        note.quotedEventIds.filter { !GroupLinkCard.isGroupQuote($0) }.map { id in
+        // Unique ids for the ForEach (crash review R2).
+        var seen = Set<String>()
+        return note.quotedEventIds.filter { !GroupLinkCard.isGroupQuote($0) && seen.insert($0).inserted }.map { id in
             if let quoted = find(id) { return .loaded(quoted) }
             return unavailable.contains(id) ? .unavailable(id) : .loading(id)
         }

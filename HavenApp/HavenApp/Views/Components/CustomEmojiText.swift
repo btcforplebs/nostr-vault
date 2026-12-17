@@ -61,22 +61,32 @@ struct CustomEmojiText: View {
         return out
     }
 
+    /// Emoji are decoded no bigger than this many pixels across: a line of
+    /// text at 3x. A full decode of a huge emoji PNG held its whole bitmap
+    /// (crash review R4).
+    static let maxPixels = 96
+
+    /// Larger than any sane emoji file.
+    private static let maxBytes = 2_000_000
+
     /// Off the main thread: a view's static method runs on the main actor,
-    /// and this reads and decodes a whole file.
+    /// and this reads and decodes a whole file. The small decode is kept in
+    /// the memory cache under its own key, so a full-size user of the same
+    /// URL never gets it.
     private static func image(at url: URL) async -> PlatformImage? {
-        if let cached = MediaCacheService.shared.cachedImage(for: url) { return cached }
-        return await Task.detached(priority: .utility) { () -> PlatformImage? in
+        let key = CardThumbnailImage<EmptyView>.memoryKey(url, maxSide: CGFloat(maxPixels))
+        if let cached = MediaCacheService.shared.cachedImage(for: key) { return cached }
+        let data: Data? = await Task.detached(priority: .utility) { () -> Data? in
             let cache = MediaCacheService.shared
-            if let data = cache.loadFromCache(url: url), let image = PlatformImage(data: data) {
-                cache.cacheImage(image, for: url)
-                return image
-            }
+            if let data = cache.loadFromCache(url: url) { return data }
             guard let (data, _) = try? await MediaSessionService.shared.session.data(from: url),
-                  let image = PlatformImage(data: data) else { return nil }
+                  !data.isEmpty, data.count <= maxBytes else { return nil }
             cache.saveToCache(url: url, data: data)
-            cache.cacheImage(image, for: url)
-            return image
+            return data
         }.value
+        guard let data, let image = await ImageDownsampler.downsample(data: data, maxPixels: maxPixels) else { return nil }
+        MediaCacheService.shared.cacheImage(image, for: key)
+        return image
     }
 
     /// `Text(Image)` draws at the image's own size, so it is drawn to fit a

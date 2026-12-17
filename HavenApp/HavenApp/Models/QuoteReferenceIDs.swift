@@ -9,8 +9,14 @@ extension QuoteReference {
     /// decoding is app-target code; the parsing it feeds is pure and tested.
     /// It is the single definition — a feed note and a relay-tab event must not
     /// disagree about what a note quotes.
+    ///
+    /// Repeats are dropped by the decoded id, not the bech32 text: a note that
+    /// quotes one event as both `note1…` and `nevent1…` (or as two `nevent1…`
+    /// with different relay hints) names one card, and the row's `ForEach`
+    /// needs unique ids (crash review R2).
     static func resolvedIdentifiers(in content: String) -> [String] {
-        identifiers(in: content).compactMap { identifier -> String? in
+        var seen = Set<String>()
+        return identifiers(in: content).compactMap { identifier -> String? in
             guard let decoded = Bech32.decode(identifier) else { return nil }
             if identifier.hasPrefix("note1") {
                 return decoded.hexString
@@ -23,6 +29,7 @@ extension QuoteReference {
             }
             return nil
         }
+        .filter { seen.insert($0).inserted }
     }
 
     /// The pointer a bare `note1…` / `nevent1…` identifier (an optional

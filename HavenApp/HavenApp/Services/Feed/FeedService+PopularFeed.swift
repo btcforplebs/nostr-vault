@@ -89,7 +89,10 @@ extension FeedService {
             // Convert to FeedNote and build score map
             var feedNotes: [FeedNote] = []
             var scores: [String: Double] = [:]
-            for pn in dvmNotes {
+            // The engine's list can name one id twice; the rows' ForEach
+            // needs unique ids (crash review R6). The first (higher) rank wins.
+            var seenIds = Set<String>()
+            for pn in dvmNotes where seenIds.insert(pn.id).inserted {
                 let note = FeedNote(
                     id: pn.id,
                     pubkey: pn.pubkey,
@@ -150,6 +153,23 @@ extension FeedService {
         }
     }
 
+    /// Most threaded replies kept under Popular / Global posts. They were
+    /// cleared only by a refresh or a mode switch, so a long session grew
+    /// them without end, and every regroup copied them all (crash review
+    /// sources #5).
+    static let maxFeedThreadReplies = 5_000
+
+    /// Keeps the newest `maxFeedThreadReplies` replies, in list order, and
+    /// forgets requested roots that left the feed.
+    func trimFeedThreadReplies() {
+        guard feedThreadReplies.count > Self.maxFeedThreadReplies else { return }
+        let kept = Set(feedThreadReplies.sorted { $0.createdAt > $1.createdAt }
+            .prefix(Self.maxFeedThreadReplies).map(\.id))
+        feedThreadReplies = feedThreadReplies.filter { kept.contains($0.id) }
+        let shown = Set(notes.map(\.id))
+        threadRepliesRequested = threadRepliesRequested.filter { shown.contains($0) }
+    }
+
     func resetFeedThreadReplies() {
         threadRepliesGeneration += 1
         threadRepliesRequested.removeAll()
@@ -204,7 +224,10 @@ extension FeedService {
                                     createdAt: Date(timeIntervalSince1970: TimeInterval(createdAt)),
                                     tags: tags, kind: kind)
                 }
-                if !replies.isEmpty { self.feedThreadReplies.append(contentsOf: replies) }
+                if !replies.isEmpty {
+                    self.feedThreadReplies.append(contentsOf: replies)
+                    self.trimFeedThreadReplies()
+                }
                 if !replies.isEmpty {
                     let missing = Set(replies.map(\.pubkey)).filter { NostrService.shared.profiles[$0] == nil }
                     if !missing.isEmpty { NostrService.shared.fetchMissingProfiles(for: Array(missing)) }
