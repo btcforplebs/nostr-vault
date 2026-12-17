@@ -467,8 +467,8 @@ abstract class HashtagNotesViewModel(
                     } catch (e: Exception) {
                         null
                     } ?: return@collect
-                    if (array.size < 2 || array[1].jsonPrimitive.contentOrNull != subId) return@collect
-                    when (array[0].jsonPrimitive.contentOrNull) {
+                    if (array.size < 2 || (array[1] as? JsonPrimitive)?.contentOrNull != subId) return@collect
+                    when ((array[0] as? JsonPrimitive)?.contentOrNull) {
                         "EOSE" -> {
                             val done = synchronized(lock) { pending.remove(url); pending.isEmpty() }
                             if (done) finish()
@@ -588,8 +588,8 @@ abstract class HashtagNotesViewModel(
             Log.w(TAG, "unparseable relay message: ${e.message}")
             null
         } ?: return
-        if (array.size < 2 || array[1].jsonPrimitive.contentOrNull != subId) return
-        when (array[0].jsonPrimitive.contentOrNull) {
+        if (array.size < 2 || (array[1] as? JsonPrimitive)?.contentOrNull != subId) return
+        when ((array[0] as? JsonPrimitive)?.contentOrNull) {
             "EOSE" -> if (gen == generation) {
                 firstPageGen = gen
                 firstPageDone = true
