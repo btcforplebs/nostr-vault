@@ -43,7 +43,7 @@ enum ByPersonFeed {
         return byAuthor.compactMap { pubkey, notes -> ByPersonRow? in
             guard let latest = notes.max(by: { $0.createdAt < $1.createdAt }) else { return nil }
             let seen = lastSeen[pubkey] ?? 0
-            let newCount = notes.filter { Int64($0.createdAt.timeIntervalSince1970) > seen }.count
+            let newCount = notes.filter { FeedEventTime.seconds($0.createdAt) > seen }.count
             return ByPersonRow(pubkey: pubkey, latest: latest, newCount: newCount, totalCount: notes.count)
         }
         .sorted { a, b in
@@ -72,7 +72,7 @@ enum ByPersonFeed {
     static func markedSeen(_ pubkey: String, notes: [FeedNote], lastSeen: [String: Int64]) -> [String: Int64] {
         var next = lastSeen
         let newest = notes.filter { $0.pubkey == pubkey && $0.repostedBy == nil }
-            .map { Int64($0.createdAt.timeIntervalSince1970) }.max() ?? 0
+            .map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
         next[pubkey] = max(lastSeen[pubkey] ?? 0, newest)
         return next
     }
