@@ -3,6 +3,11 @@ package com.nostrvault.ui.components
 import com.nostrvault.util.ParseCache
 import com.nostrvault.util.findAllOnce
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -49,6 +54,55 @@ import com.nostrvault.ui.theme.*
  */
 @Composable
 fun NostrContentText(
+    content: String,
+    profiles: Map<String, FeedProfile>,
+    mediaURLs: Set<String> = emptySet(),
+    linkURLs: Set<String> = emptySet(),
+    onProfileClick: (String) -> Unit = {},
+    onPlainTextClick: (() -> Unit)? = null,
+    textColor: Color = PrimaryText,
+    fontSize: TextUnit = 15.sp,
+    lineHeight: TextUnit = 21.sp,
+    modifier: Modifier = Modifier,
+    selectable: Boolean = false,
+    /** The note's NIP-30 emoji: `:shortcode:` in the text draws as the image. */
+    emojis: Map<String, CustomEmoji> = emptyMap(),
+    /**
+     * Cut a huge text at [HugeNoteClamp.MAX_CHARACTERS] with a "Show more"
+     * line that taps like plain text (opens the note). On by default for the
+     * feed's rows, which open the note on a plain-text tap; the opened note
+     * (selectable) shows the whole text, and so does text with no tap to open.
+     */
+    clampLong: Boolean = !selectable && onPlainTextClick != null,
+) {
+    val shown = remember(content, clampLong) {
+        if (clampLong) HugeNoteClamp.clamp(content) else HugeNoteClamp.Clamped(content, false)
+    }
+    if (!shown.clamped) {
+        NostrContentTextBody(
+            shown.text, profiles, mediaURLs, linkURLs, onProfileClick, onPlainTextClick,
+            textColor, fontSize, lineHeight, modifier, selectable, emojis,
+        )
+        return
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        NostrContentTextBody(
+            shown.text, profiles, mediaURLs, linkURLs, onProfileClick, onPlainTextClick,
+            textColor, fontSize, lineHeight, Modifier, selectable, emojis,
+        )
+        val showMore = onPlainTextClick?.let { Modifier.clickable(onClick = it) } ?: Modifier
+        Text(
+            text = "Show more",
+            color = LocalNostrVaultColors.current.primary,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            modifier = showMore,
+        )
+    }
+}
+
+@Composable
+private fun NostrContentTextBody(
     content: String,
     profiles: Map<String, FeedProfile>,
     mediaURLs: Set<String> = emptySet(),
@@ -295,6 +349,17 @@ internal fun parseContentSegments(
     data class Match(val range: IntRange, val segment: ContentSegment)
 
     val matches = mutableListOf<Match>()
+    // Characters already inside a match. A per-match `matches.any { overlaps }`
+    // was quadratic: a note of 20k hashtags hung the main thread (crash review A3).
+    val taken = BooleanArray(content.length)
+    fun overlaps(r: IntRange): Boolean {
+        for (i in r) if (taken[i]) return true
+        return false
+    }
+    fun add(match: Match) {
+        for (i in match.range) taken[i] = true
+        matches.add(match)
+    }
 
     // nostr: mentions (npub, nprofile). Display-name resolution is deferred to
     // render time so this parse stays content-only (and memoizable).
@@ -302,7 +367,7 @@ internal fun parseContentSegments(
         val identifier = m.groupValues[1]
         val pubkey = NostrMentions.resolvePubkey(identifier)
         if (pubkey != null) {
-            matches.add(Match(m.range, ContentSegment.Mention(pubkey, identifier)))
+            add(Match(m.range, ContentSegment.Mention(pubkey, identifier)))
         }
     }
 
@@ -311,50 +376,50 @@ internal fun parseContentSegments(
         // A group's naddr (kind 39000) is a link to the group, not a quote (GroupPostLinks).
         val group = com.nostrvault.data.model.groups.GroupPostLinks.invite("nostr:" + m.groupValues[1])
         if (group != null) {
-            matches.add(Match(m.range, ContentSegment.Url("nostr:" + m.groupValues[1], com.nostrvault.data.model.groups.GroupPostLinks.label(group))))
+            add(Match(m.range, ContentSegment.Url("nostr:" + m.groupValues[1], com.nostrvault.data.model.groups.GroupPostLinks.label(group))))
             continue
         }
-        matches.add(Match(m.range, ContentSegment.QuoteRef(m.groupValues[1])))
+        add(Match(m.range, ContentSegment.QuoteRef(m.groupValues[1])))
     }
 
     // A group's app link (`nostrvault://group?ref=…`) taps like a web link.
     for (m in com.nostrvault.data.model.groups.GroupPostLinks.APP_LINK.findAllOnce(content)) {
         val group = com.nostrvault.data.model.groups.GroupPostLinks.invite(m.value) ?: continue
-        matches.add(Match(m.range, ContentSegment.Url(m.value, com.nostrvault.data.model.groups.GroupPostLinks.label(group))))
+        add(Match(m.range, ContentSegment.Url(m.value, com.nostrvault.data.model.groups.GroupPostLinks.label(group))))
     }
 
     // URLs — split into media (stripped) vs regular (clickable)
     for (m in URL_REGEX.findAllOnce(content)) {
         val url = m.value
         // Skip if this range overlaps a nostr: mention/quote already captured
-        if (matches.any { it.range.first <= m.range.last && it.range.last >= m.range.first }) continue
+        if (overlaps(m.range)) continue
 
         if (url in strippedURLs) {
-            matches.add(Match(m.range, ContentSegment.MediaUrl(url)))
+            add(Match(m.range, ContentSegment.MediaUrl(url)))
         } else {
             val group = com.nostrvault.data.model.groups.GroupPostLinks.invite(url)
-            matches.add(Match(m.range, ContentSegment.Url(url, group?.let { com.nostrvault.data.model.groups.GroupPostLinks.label(it) } ?: linkDisplayLabel(url))))
+            add(Match(m.range, ContentSegment.Url(url, group?.let { com.nostrvault.data.model.groups.GroupPostLinks.label(it) } ?: linkDisplayLabel(url))))
         }
     }
 
     // BUD-10 `blossom:` links drawn as media are dropped too; others stay text.
     for (m in com.nostrvault.data.model.BlossomUri.TOKEN.findAllOnce(content)) {
         if (m.value !in strippedURLs) continue
-        if (matches.any { it.range.first <= m.range.last && it.range.last >= m.range.first }) continue
-        matches.add(Match(m.range, ContentSegment.MediaUrl(m.value)))
+        if (overlaps(m.range)) continue
+        add(Match(m.range, ContentSegment.MediaUrl(m.value)))
     }
 
     // htree:// photos drawn as media are dropped too; others stay text.
     for (m in com.nostrvault.data.model.HtreeLink.TOKEN.findAllOnce(content)) {
         if (m.value !in strippedURLs) continue
-        if (matches.any { it.range.first <= m.range.last && it.range.last >= m.range.first }) continue
-        matches.add(Match(m.range, ContentSegment.MediaUrl(m.value)))
+        if (overlaps(m.range)) continue
+        add(Match(m.range, ContentSegment.MediaUrl(m.value)))
     }
 
     // Hashtags
     for (m in HASHTAG_REGEX.findAllOnce(content)) {
-        if (matches.any { it.range.first <= m.range.last && it.range.last >= m.range.first }) continue
-        matches.add(Match(m.range, ContentSegment.Hashtag(m.value, m.groupValues[1].lowercase())))
+        if (overlaps(m.range)) continue
+        add(Match(m.range, ContentSegment.Hashtag(m.value, m.groupValues[1].lowercase())))
     }
 
     // Sort by position and build segment list
@@ -426,3 +491,28 @@ internal fun linkDisplayLabel(url: String): String {
 internal fun mentionFallbackLabel(segment: ContentSegment.Mention): String =
     if (segment.identifier.isNotEmpty()) segment.identifier.take(12) + "..."
     else segment.pubkey.take(8) + "..."
+
+/**
+ * A huge note's first part for a feed row: the text is parsed on the main
+ * thread and drawn with no length cap, so a 64 KB note (or one with thousands
+ * of hashtags or links) stalled every scroll past it (crash review A3/A4).
+ * Same rule as iOS `HugeNoteClamp` (#3847); the opened note shows it whole.
+ */
+object HugeNoteClamp {
+    const val MAX_CHARACTERS = 3_000
+
+    data class Clamped(val text: String, val clamped: Boolean)
+
+    /** [text] cut at the last whitespace before [limit] (with "…"), and whether it was cut. */
+    fun clamp(text: String, limit: Int = MAX_CHARACTERS): Clamped {
+        if (text.length <= limit) return Clamped(text, false)
+        // Never split a surrogate pair at the cut.
+        var end = limit
+        if (Character.isHighSurrogate(text[end - 1])) end -= 1
+        var cut = text.substring(0, end)
+        // Never split a word or a URL; a single 3,000-character word is cut as is.
+        val space = cut.indexOfLast { it.isWhitespace() }
+        if (space > limit / 2) cut = cut.substring(0, space)
+        return Clamped(cut + "…", true)
+    }
+}

@@ -168,17 +168,7 @@ fun NoteDetailScreen(
             parentNotes
         } else {
             // Build parent chain up to focusedNoteId
-            val chain = mutableListOf<FeedNote>()
-            val allNotes = parentNotes + listOfNotNull(note) + allReplies
-            var currentId: String? = allNotes.find { it.id == focusedNoteId }?.parentEventId
-            while (currentId != null) {
-                val parent = allNotes.find { it.id == currentId }
-                if (parent != null) {
-                    chain.add(0, parent)
-                    currentId = parent.parentEventId
-                } else break
-            }
-            chain
+            focusedParentChain(focusedNoteId, parentNotes + listOfNotNull(note) + allReplies)
         }
     }
 
@@ -832,3 +822,31 @@ private const val KEY_CONDENSED_REPLIES = "condensedReplies"
  * the focused card (iOS pads both .horizontal 16).
  */
 internal val ThreadSideInset = 16.dp
+
+/** Most parents drawn above a focused note, as FeedThreadGrouping and iOS (#3850) allow. */
+internal const val MAX_FOCUSED_PARENTS = 64
+
+/**
+ * The notes above [focusedId], root first, walked by `parentEventId` through
+ * [pool]. Thread events are not signature-checked, so a relay can send a
+ * parent whose `e` points back into the chain: each id is visited once and
+ * the walk stops at [maxDepth], so a loop ends instead of spinning the main
+ * thread until it runs out of memory (crash review A2).
+ */
+internal fun focusedParentChain(
+    focusedId: String,
+    pool: List<FeedNote>,
+    maxDepth: Int = MAX_FOCUSED_PARENTS,
+): List<FeedNote> {
+    val byId = HashMap<String, FeedNote>(pool.size)
+    for (n in pool) byId.putIfAbsent(n.id, n)
+    val chain = ArrayDeque<FeedNote>()
+    val seen = hashSetOf(focusedId)
+    var currentId = byId[focusedId]?.parentEventId
+    while (currentId != null && chain.size < maxDepth && seen.add(currentId)) {
+        val parent = byId[currentId] ?: break
+        chain.addFirst(parent)
+        currentId = parent.parentEventId
+    }
+    return chain.toList()
+}
