@@ -87,23 +87,15 @@ final class FipsNodePairing: ObservableObject {
     nonisolated static func reach(signerNode: String, port: UInt16, installed: Bool)
         -> (FipsSignerState, FipsBridgeV2Client.StreamGrant?) {
         guard let client = client() else { return (.unreachable(lastReached: lastReached), nil) }
-        // Link B never came back: an `ok` auth with `expect_node` pins it (Step 4).
-        var pinnedNode = pinned
-        if pinnedNode == nil, let p = pendingNow(), (try? client.connect(node: p.expectNode)) != nil {
-            pinned = p.expectNode
-            UserDefaults.standard.removeObject(forKey: pendingKey)
-            pinnedNode = p.expectNode
-        }
+        // Only a good link B pins (Step 4): it alone proves FIPS Node said
+        // Allow. Whoever answered `hello` at startPairing could be a squatter
+        // on :4240 that answers its own auth, so expect_node is never pinned
+        // by a reach. No B: the pill says to pair again.
+        let pinnedNode = pinned
         let out = FipsSignerStateLogic.reach(client, pinned: pinnedNode, signerNode: signerNode, port: port,
                                              installed: installed, lastReached: lastReached)
         if out.0 == .ready { lastReached = Date() }
         return out
-    }
-
-    nonisolated private static func pendingNow() -> FipsNodePairingLogic.Pending? {
-        guard let d = UserDefaults.standard.data(forKey: pendingKey),
-              let p = try? JSONDecoder().decode(FipsNodePairingLogic.Pending.self, from: d), p.live(at: Date()) else { return nil }
-        return p
     }
 
     func show(_ s: FipsSignerState) { state = s }

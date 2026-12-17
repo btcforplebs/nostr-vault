@@ -167,7 +167,9 @@ enum FipsURL {
         /// signer link (`lightning:`, `bitcoin:`, `nostr+walletconnect:`,
         /// `nostrconnect:`), `intent:`, or any scheme not listed.
         case ask
-        /// Never handed on from content: `fipsnode:` and `meshign:`. FIPS Node
+        /// Never handed on from content: `fipsnode:`, `meshign:`, and our own
+        /// `nostrvault:` (a `nostrvault://signer?link=` in a note would answer
+        /// a pending Meshign sign-in with a stranger's signer). FIPS Node
         /// and Meshign trust a link Nostr Vault opens as Nostr Vault's own
         /// (same-team opener ✓), so a note or page holding one would pair a
         /// stranger's key, or bind a stranger's client, in our name (Tron's
@@ -176,7 +178,7 @@ enum FipsURL {
     }
 
     /// Schemes content can never send to another app (`Handoff.refuse`).
-    static let refusedHandoffSchemes: Set<String> = ["fipsnode", "meshign"]
+    static let refusedHandoffSchemes: Set<String> = ["fipsnode", "meshign", "nostrvault"]
 
     /// The only schemes handed to the system without asking. A page or a
     /// note can fake a tap, so a link that makes another app act (pay,
