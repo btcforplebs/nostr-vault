@@ -10,7 +10,7 @@ NIP-F1 now says a client reaches a `fipsmesh://` entry only through the device's
 What does not change:
 
 - **Listing stays opt-in.** A `fipsmesh` entry goes into the user's media server list only from that Vault's own switch in Media Servers, never automatically. The user's own devices pair privately through FIPS Node and need no public entry.
-- **No advertising from home devices.** A listed mesh npub ties that node to the account. A node that only dials out never exposes its IP address; only its entry nodes see it. A node that advertises (`kind:37195`) publishes its IP address, so phones, tablets, laptops and home computers never advertise. Only a server the user is fine having public may. A FIPS Node rule that refuses `advertise: true` in any config is in review.
+- **No advertising from home devices.** A listed mesh npub ties that node to the account. A node that only dials out never exposes its IP address; only its entry nodes see it. A node that advertises (`kind:37195`) publishes its IP address, so phones, tablets, laptops and home computers never advertise. Only a server the user is fine having public may. The guard is in FIPS Node: on iPhone and Mac its config rules refuse `advertise` or `advertise_on_nostr` set to anything but `false`, anywhere in a starter, an upgrade or a user edit (fips-apple merge commit `f6af86e`).
 - **Reading old entries.** Existing `fipsmesh://` entries keep working; they are read through FIPS Node once the app-embedded nodes are gone.
 
 ## Status
