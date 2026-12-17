@@ -118,6 +118,8 @@ private struct NostrTrackRow: View {
                     .font(.appSystem(size: 12).monospacedDigit())
                     .foregroundColor(.secondary)
             }
+            // In a voice room: play it into the room; a normal tap is unchanged.
+            PlayInRoomButton(song: { RoomSong(track, artist: artist, relays: ConfigService.shared.config.writeRelays) })
             // Zap the artist (the song's signer) right from the list; the zap names the song (`a`).
             SongZapButton(address: track.address, author: track.pubkey, artist: artist,
                           zapTags: track.zapTags, inset: 8, compact: true)
