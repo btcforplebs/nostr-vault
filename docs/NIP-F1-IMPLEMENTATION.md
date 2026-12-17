@@ -1,3 +1,5 @@
+> **Retired (2026-12-17).** Nostr Vault no longer builds on NIP-F1, and it will not be submitted. A public `fipsmesh://<npub>/` entry in a relay or media list ties the account to the node keys of its devices, and for a device that hosts, to that device's IP address. Instead, a person's own devices pair privately, and FIPS Node gives every app `<npub>.fips`. Apps still read old `fipsmesh://` entries for now; the code that writes and reads them is removed in a later cleanup (wave 3). This text is kept for the record only.
+
 NIP-F1 implementation note: Nostr Vault
 =======================================
 
