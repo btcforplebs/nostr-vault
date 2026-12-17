@@ -43,8 +43,9 @@ class ProfileRelayCursorsTest {
         }
 
         fun open(silent: Set<Relay> = emptySet()) = relays.forEach {
-            // A silent relay misses the opening page (it timed out): nothing seen, settled, not done.
-            if (it in silent) { cursors.untilFor(it.url, 0); cursors.missed(it.url) } else deliver(it, it.page(Long.MAX_VALUE))
+            // A silent relay dropped on the opening page: as in ProfileViewModel, only onRelayFailed runs, so the
+            // cursors never hear of it (no seen, no answered, no missed).
+            if (it !in silent) deliver(it, it.page(Long.MAX_VALUE))
         }
 
         /** One older page, each relay from the cursor [untilFor] gives (null skips it); the fallback is ProfileViewModel's. */
@@ -108,6 +109,22 @@ class ProfileRelayCursorsTest {
             screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
         }
         assertTrue(screen.shown.containsAll(silent.times))
+    }
+
+    // Tron's #3881 find: a mirror that dropped on the opening page, asked from the newest note, sent a page of notes
+    // already shown and stayed unsettled near the top, so it held every older note back and paging ended at 99 of 1000.
+    @Test fun aMirrorThatDroppedOnTheOpeningPageNeverStopsPaging() {
+        val a = Relay("wss://a", (0 until 1000).map { day(12, 10) - it * 3600L })
+        val mirror = Relay("wss://mirror", a.times)
+        val screen = Screen(listOf(a, mirror))
+        screen.open(silent = setOf(mirror))
+        var pages = 0
+        while (screen.shown.size < 1000 && pages++ < 40) {
+            val before = screen.shown.size
+            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
+            assertTrue("paging stalled at ${screen.shown.size}", screen.shown.size > before)
+        }
+        assertEquals(1000, screen.shown.size)
     }
 
     @Test fun theSparseRelaysOlderNotesWaitUntilTheDenseRelayCatchesUp() {
