@@ -191,8 +191,7 @@ extension NostrService {
     nonisolated static func queryVaultStore(filters: [[String: Any]], ifNot: String? = nil) -> VaultStoreRead? {
         guard let request = VaultStoreRead.request(filters: filters, ifNot: ifNot) else { return nil }
         guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
-        defer { free(ptr) }
-        let answer = Data(bytes: ptr, count: strlen(ptr))
+        let answer = VaultStoreBytes.take(ptr)
         RelayProcessManager.startupMarkOffMain("vault store bytes \(answer.count / 1024) KB")
         return VaultStoreRead(answer)
     }
@@ -200,14 +199,17 @@ extension NostrService {
     /// One filter's events from the store, read and decoded off the main
     /// thread: another account's lines for the Vault chips. Nil when the
     /// store can't answer now (the caller reads over the socket instead).
+    /// A few at a time (VaultStoreReadGate): an account switch starts
+    /// several per account at once.
     nonisolated static func storeEvents(filter: [String: Any]) async -> [NostrEvent]? {
-        await Task.detached(priority: .userInitiated) { () -> [NostrEvent]? in
-            guard let body = try? JSONSerialization.data(withJSONObject: ["filters": [filter]]),
-                  let request = String(data: body, encoding: .utf8) else { return nil }
-            guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
-            defer { free(ptr) }
-            return VaultStoreAnswer.events(Data(bytes: ptr, count: strlen(ptr)), as: NostrEvent.self)
-        }.value
+        guard let body = try? JSONSerialization.data(withJSONObject: ["filters": [filter]]),
+              let request = String(data: body, encoding: .utf8) else { return nil }
+        return await VaultStoreReadGate.shared.run {
+            await Task.detached(priority: .userInitiated) { () -> [NostrEvent]? in
+                guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
+                return VaultStoreAnswer.events(VaultStoreBytes.take(ptr), as: NostrEvent.self)
+            }.value
+        }
     }
 
     /// The Vault chips' read: the store when it can answer, else the
