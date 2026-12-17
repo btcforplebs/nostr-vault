@@ -49,6 +49,9 @@ enum FipsSignerLink {
             if BunkerURI.namesFips(link) { throw Failure.brokenLink }
             return (link, false)
         }
+        // FIPS Node running: through its bridge (spec L5). Otherwise this
+        // app's own engine, below.
+        if let viaNode = try FipsNodeSignerRoute.goLink(for: link, info: info) { return viaNode }
         let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs, port: info.fipsPort)
         guard let ws = websocketURL(base: url),
               let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }
@@ -75,6 +78,7 @@ enum FipsSignerLink {
     /// its mesh path, and stop the signer-only engine once no signer uses it.
     /// An engine the mesh service started is never stopped here.
     nonisolated static func release(signer: String) {
+        FipsNodeSignerRoute.release(signer: signer)
         lock.lock()
         given.removeValue(forKey: signer)
         let stop = ownsEngine && given.isEmpty
