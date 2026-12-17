@@ -6,9 +6,10 @@ import LiveKit
 /// a song from the Audio tab or the player ("Play in room", RoomSong) into
 /// the room and everyone hears it as you, mixed
 /// into your microphone track by LiveKit's SoundPlayer (`.localAndRemote`:
-/// you hear it too). No second track, no server change, no sliders. Your
-/// microphone stays live, so your face lights up while it plays; muting it,
-/// leaving, or the song ending stops the music. `nv.nowplaying`
+/// you hear it too), scaled by RoomMusicGain.roomMusicGain. No second track,
+/// no server change, no sliders. Your microphone stays live, so your face
+/// lights up while it plays; muting it, leaving, or the song ending stops the
+/// music. `nv.nowplaying`
 /// (RoomNowPlaying) says who plays what; a newcomer gets it resent.
 ///
 /// Its own object, so the now-playing row redraws without everything that
@@ -99,10 +100,16 @@ final class RoomMusic: ObservableObject {
         guard thisRun == run else { return }
         guard let local = await Self.fetch(song.urls) else { return fail(thisRun, "Couldn't get that song.") }
         guard thisRun == run else { try? FileManager.default.removeItem(at: local); return }
-        file = local
-        let length = Self.seconds(of: local)
+        // Quieter than the voice under it (RoomMusicGain.roomMusicGain); the
+        // original is not needed once the scaled copy exists.
+        let scaled = await Task.detached(priority: .userInitiated) { RoomMusicGain.scaledCopy(of: local) }.value
+        try? FileManager.default.removeItem(at: local)
+        guard let scaled else { return fail(thisRun, "Couldn't play that song.") }
+        guard thisRun == run else { try? FileManager.default.removeItem(at: scaled); return }
+        file = scaled
+        let length = Self.seconds(of: scaled)
         do {
-            let sound = try await SoundPlayer.shared.prepare(fileURL: local, named: Self.soundName)
+            let sound = try await SoundPlayer.shared.prepare(fileURL: scaled, named: Self.soundName)
             guard thisRun == run else { await sound.release(); return }
             handle = sound
             try await sound.play(options: SoundPlaybackOptions(mode: .replace, destination: .localAndRemote))
