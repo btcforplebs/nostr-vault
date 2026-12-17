@@ -8,7 +8,7 @@ extension DMService {
         do {
             guard let json = try JSONSerialization.jsonObject(with: data) as? [Any],
                   json.count >= 2,
-                  let type = json[0] as? String else {
+                  let type = json.first as? String else {
                 return
             }
 
@@ -161,7 +161,7 @@ extension DMService {
         do {
             guard let json = try JSONSerialization.jsonObject(with: data) as? [Any],
                   json.count >= 2,
-                  let type = json[0] as? String else {
+                  let type = json.first as? String else {
                 return
             }
 

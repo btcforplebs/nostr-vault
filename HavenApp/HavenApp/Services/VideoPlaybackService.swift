@@ -187,7 +187,12 @@ final class VideoPlaybackService: @unchecked Sendable {
             invalidateLadder(for: url)
         }
 
-        let resolved = candidates ?? resolveCandidates(for: url, mimeHint: mimeHint)
+        var resolved = candidates ?? resolveCandidates(for: url, mimeHint: mimeHint)
+        // Never an empty ladder: a lone candidate that fails sends the view
+        // to its failure state (and mesh rescue) instead of trapping here.
+        if resolved.isEmpty {
+            resolved = [Candidate(assetURL: url, mimeOverride: nil, label: "no playable source")]
+        }
         let ladder = Ladder(sourceURL: url, candidates: resolved)
         let player = AVPlayer(playerItem: makeItem(for: resolved[0]))
         applyMutePolicy(to: player, intent: intent)
@@ -241,7 +246,9 @@ final class VideoPlaybackService: @unchecked Sendable {
         }
 
         // A `.fips` vault is reachable only over the mesh: a cached copy or nothing.
-        if MediaCacheService.isMeshOnly(url) { return out }
+        if MediaCacheService.isMeshOnly(url) {
+            return out.isEmpty ? [Candidate(assetURL: url, mimeOverride: nil, label: ".fips link, mesh off")] : out
+        }
         // A `blossom:` link plays only from its hash-checked file. Until that
         // is read, a candidate AVFoundation refuses, so the ladder fails
         // into the view's failure state instead of an empty ladder.

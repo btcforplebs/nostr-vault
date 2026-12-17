@@ -200,7 +200,7 @@ extension NostrService {
                     guard let data = message.data(using: .utf8),
                           let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
                           json.count >= 2, json[1] as? String == subId,
-                          let type = json[0] as? String else { return }
+                          let type = json.first as? String else { return }
                     if type == "EVENT" {
                         let id = (json[safe: 2] as? [String: Any])?["id"] as? String
                         DispatchQueue.main.async { if let id { page.ids.insert(id) } }
@@ -402,7 +402,7 @@ extension NostrService {
                                 guard let data = msg.data(using: .utf8),
                                       let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
                                       json.count >= 3,
-                                      let type = json[0] as? String,
+                                      let type = json.first as? String,
                                       let subId = json[1] as? String,
                                       subId == subscriptionId else {
                                     return
