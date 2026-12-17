@@ -7,18 +7,38 @@ import XCTest
 final class GoMemLimitTests: XCTestCase {
     private let gib: UInt64 = 1 << 30
 
-    func testAQuarterOfTheRAM() {
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 4 * gib), 1024)  // iPhone 12 mini
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 6 * gib), 1536)
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 8 * gib), 2048)
+    func testAQuarterOfTheRAMUpToThePhoneCap() {
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 2 * gib, phone: true), 512)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 3 * gib, phone: true), 768)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 4 * gib, phone: true), 768)  // iPhone 12 mini
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 8 * gib, phone: true), 768)
     }
 
-    /// Never below the old 256 MiB, never above 3 GiB on a 12 GiB+ phone.
-    func testClampedBothWays() {
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 512 << 20), 256)
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 0), 256)
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 12 * gib), 3072)  // iPhone 18 Pro
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 64 * gib), 3072)
+    /// Memory hunt 2026-12-17: a 12 GB phone gave Go 3 GiB beside the app.
+    func testABigPhoneStopsAt768() {
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 12 * gib, phone: true), 768)  // iPhone 18 Pro
+        XCTAssertEqual(RelayConfiguration.phoneGoMemCapMB, 768)
+    }
+
+    /// Never below the old 256 MiB, which ran the collector back to back.
+    func testNeverBelow256() {
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 512 << 20, phone: true), 256)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 0, phone: true), 256)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 0, phone: false), 256)
+    }
+
+    /// A Mac keeps a quarter of its RAM, up to 3 GiB.
+    func testAMacKeepsAQuarterUpTo3GiB() {
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 4 * gib, phone: false), 1024)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 6 * gib, phone: false), 1536)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 12 * gib, phone: false), 3072)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 64 * gib, phone: false), 3072)
+    }
+
+    /// This test bundle runs on the Mac, so the platform default is the Mac's.
+    func testThePlatformDefault() {
+        XCTAssertFalse(RelayConfiguration.runsOnPhone)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 12 * gib), 3072)
     }
 }
 
@@ -35,6 +55,6 @@ final class GoMemLimitEnvTests: XCTestCase {
     }
 
     func testAnEightGigabyteMacGetsTwoGigabytes() {
-        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 8 << 30), 2048)
+        XCTAssertEqual(RelayConfiguration.goMemLimitMB(physicalMemory: 8 << 30, phone: false), 2048)
     }
 }
