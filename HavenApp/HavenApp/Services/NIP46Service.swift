@@ -391,7 +391,10 @@ class NIP46Service: ObservableObject {
         authPollerTask?.cancel()
         authPollerTask = nil
 
+        let signer = Self.activeSignerKey()
         NIP46DisconnectC()
+        // A FIPS signer's engine started for it alone stops with it (Tron's audit N7).
+        FipsSignerLink.release(signer: signer)
 
         connectionState = .disconnected
         connectedSignerPubkey = nil
