@@ -87,4 +87,31 @@ class FeedModeCachesTest {
         )
         assertEquals(mapOf("top" to 1, "second" to 2), ranks)
     }
+
+    @Test
+    fun `trim keeps the newest feeds still young enough to show`() {
+        caches.put("me|FOLLOWING", listOf(note("a", 1)), emptyMap(), emptyMap())
+        clock = 10
+        caches.put("me|GLOBAL", listOf(note("b", 1)), emptyMap(), emptyMap())
+        clock = 20
+        caches.put("me|DISCOVERY", listOf(note("c", 1)), emptyMap(), emptyMap())
+        clock = 30
+        caches.put("me|POPULAR", listOf(note("d", 1)), emptyMap(), emptyMap())
+        caches.trim(keep = 2)
+        assertEquals(2, caches.size)
+        assertNull(caches.take("me|FOLLOWING"))
+        assertNull(caches.take("me|GLOBAL"))
+        assertTrue(caches.take("me|POPULAR") != null)
+    }
+
+    @Test
+    fun `trim drops a stale feed even under the keep count, and keep 0 drops all`() {
+        caches.put("me|FOLLOWING", listOf(note("a", 1)), emptyMap(), emptyMap())
+        clock = FeedModeCaches.MAX_AGE_MS
+        caches.put("me|GLOBAL", listOf(note("b", 1)), emptyMap(), emptyMap())
+        caches.trim(keep = 3)
+        assertEquals(1, caches.size)
+        caches.trim(keep = 0)
+        assertEquals(0, caches.size)
+    }
 }
