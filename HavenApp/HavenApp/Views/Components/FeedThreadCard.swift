@@ -300,8 +300,30 @@ struct FeedThreadCard: View {
 
     private var collapseButton: some View {
         threadButton(icon: "chevron.up", title: "Show fewer replies") {
-            setExpanded(false)
+            // A note opened in place that the fold hides closes with it:
+            // left open it stayed the feed's open note while hidden, holding
+            // back auto-load and the room under the last posts, and came back
+            // open on the next Show (Tom 12-16 expand hunt).
+            let hidesOpen = openNoteId.map { !foldedLineIds.contains($0) } ?? false
+            withAnimation(Motion.panel) {
+                if hidesOpen { setOpenNoteId(nil) }
+                setExpanded(false)
+            }
         }
+    }
+
+    /// The lines a folded card shows: the root and the latest replies with
+    /// their parents (`visibleReplies` when not expanded).
+    private var foldedLineIds: Set<String> {
+        var ids = Set(thread.latestReplies(limit: Self.collapsedReplyLimit).map(\.note.id))
+        if let root = thread.root { ids.insert(root.id) }
+        return ids
+    }
+
+    /// The line a fold brings back into view: the root when it has loaded,
+    /// otherwise the first line the folded card shows.
+    static func foldLandingId(of thread: FeedThread<FeedNote>) -> String? {
+        thread.root?.id ?? thread.latestReplies(limit: collapsedReplyLimit).first?.note.id
     }
 
     private func threadButton(icon: String, title: String, action: @escaping () -> Void) -> some View {

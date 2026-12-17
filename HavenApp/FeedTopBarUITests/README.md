@@ -112,3 +112,16 @@ xcrun simctl spawn $SIM log show --last 5m --predicate 'category == "CleanTap"' 
 ```
 
 `down still=false` is a finger that landed on a moving list.
+
+## Thread fold (iPhone)
+
+`ThreadFoldTests` (scheme `UIT`) checks the threaded view's "Show fewer
+replies": the folded card's first line stays on screen (it used to leave the
+screen with the rows above it), and a reply opened in place that the fold
+hides does not come back open on the next Show. It needs a live Following
+feed with a thread of 6+ replies; the default read-only npub is a
+well-followed one (override with `TEST_RUNNER_FOLD_NPUB`). With another Nostr
+Vault sim running, give this one its own relay port first (set `relayPort` in
+the app's `Application Support/Haven/config.json`; two sims can't share 3355).
+`TEST_RUNNER_FOLD_SHOTS=<dir>` saves before/after screenshots. Run it alone
+with `-only-testing:UIT/ThreadFoldTests`.
