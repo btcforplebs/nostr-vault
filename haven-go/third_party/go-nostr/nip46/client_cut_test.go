@@ -248,6 +248,7 @@ func TestDuplicateReplyIsDroppedOnce(t *testing.T) {
 	}
 	sk := nostr.GeneratePrivateKey()
 	pk, _ := nostr.GetPublicKey(sk)
+	b.target = pk
 	ck, _ := nip44.GenerateConversationKey(pk, sk)
 	ch := make(chan Response, 1)
 	b.listeners.Store("x", ch)
