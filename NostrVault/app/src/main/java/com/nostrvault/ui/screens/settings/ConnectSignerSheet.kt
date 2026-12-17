@@ -184,16 +184,17 @@ internal object SignerPairing {
             clientPubkey = clientPubkey,
         )
         val connected = if (expected == activeHexPubkey) {
-            NIP46Service.connectForAccount(cfg, expected) != null
+            NIP46Service.connectForAccount(cfg, expected, pairing = true) != null
         } else {
-            NIP46Service.connectInBackground(cfg, expected)
+            NIP46Service.connectInBackground(cfg, expected, pairing = true)
         }
         if (!connected) {
             // The active path says why (a signer answering as another key);
             // a background login only says no.
             return NIP46Service.lastError.value?.takeIf { expected == activeHexPubkey } ?: NOT_REACHED
         }
-        store.setBunkerConfig(npub, cfg)
+        // Stored without the secret this pairing just spent.
+        store.setBunkerConfig(npub, cfg.copy(bunkerURI = com.nostrvault.service.BunkerSecret.withoutSecret(cfg.bunkerURI)))
         store.setSigningMode(npub, "nip46")
         return null
     }

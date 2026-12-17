@@ -24,10 +24,11 @@ class SignerPairingTest {
 
     private class FakeBridge(val answersAs: String?) : NIP46Service.Bridge {
         val dropped = mutableListOf<String>()
+        val links = mutableListOf<String>()
         var connects = 0
         var backgroundConnects = 0
-        override fun connect(clientSecretKey: String, bunkerUrl: String): String? { connects++; return answersAs }
-        override fun connectBackground(clientSecretKey: String, bunkerUrl: String): String? { backgroundConnects++; return answersAs }
+        override fun connect(clientSecretKey: String, bunkerUrl: String): String? { connects++; links += bunkerUrl; return answersAs }
+        override fun connectBackground(clientSecretKey: String, bunkerUrl: String): String? { backgroundConnects++; links += bunkerUrl; return answersAs }
         override fun activate(signerPubkey: String): String? = null
         override fun drop(signerPubkey: String) { dropped += signerPubkey }
         override fun ping() = 0
@@ -106,5 +107,22 @@ class SignerPairingTest {
         assertEquals(SignerPairing.BAD_NPUB, SignerPairing.pair("npub1nope", uri, "sk", "pk", accountHex, store.store))
         assertEquals(0, fake.connects + fake.backgroundConnects)
         assertTrue(store.bunkers.isEmpty())
+    }
+
+    /** A pasted link's single-use secret reaches the signer on the pairing, once: stored without it, never resent. */
+    @Test fun thePairingSendsTheSecretAndNothingAfterDoes() {
+        val fake = FakeBridge(answersAs = accountHex).also { NIP46Service.bridge = it }
+        val store = FakeStore()
+        val withSecret = "$uri&secret=s1"
+        assertNull(runBlocking { SignerPairing.pair(npub, withSecret, "sk", "pk", activeHexPubkey = accountHex, store = store.store) })
+        assertNull(runBlocking { SignerPairing.pair(npub, withSecret, "sk", "pk", activeHexPubkey = otherHex, store = store.store) })
+        assertEquals(listOf(withSecret, withSecret), fake.links)
+        val cfg = store.bunkers.getValue(npub)
+        assertEquals(uri, cfg.bunkerURI)
+        // A later reconnect of a link stored with a secret (an older install) leaves it out.
+        NIP46Service.disconnectForTest()
+        NIP46Service.bridge = fake
+        runBlocking { NIP46Service.connectForAccount(cfg.copy(bunkerURI = withSecret), accountHex) }
+        assertEquals(uri, fake.links.last())
     }
 }

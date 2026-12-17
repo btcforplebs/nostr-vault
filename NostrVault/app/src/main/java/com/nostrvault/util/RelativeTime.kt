@@ -12,13 +12,22 @@ import kotlin.math.roundToLong
  */
 object RelativeTime {
 
+    /** Year 1 and year 9999: any signed created_at is clamped into these before Instant sees it. */
+    private const val MIN_SEC = -62_135_596_800L
+    private const val MAX_SEC = 253_402_300_799L
+
+    /** [sec] clamped so Instant.ofEpochSecond and ChronoUnit math can't throw. */
+    private fun clamp(sec: Long): Long = sec.coerceIn(MIN_SEC, MAX_SEC)
+
     /**
      * iOS `RelativeDateTimeFormatter`, `.abbreviated`: "30s ago", "5m ago",
      * "2h ago", "3d ago", "1w ago", "1mo ago", "2y ago". Calendar units,
      * truncated, so 89 s is "1m ago" and 23 h 59 m is "23h ago". A time in
      * the future (clock skew) reads "in 1m"; iOS shows "in 0s" for now.
      */
-    fun abbreviated(epochSec: Long, nowSec: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun abbreviated(rawEpochSec: Long, rawNowSec: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val epochSec = clamp(rawEpochSec)
+        val nowSec = clamp(rawNowSec)
         val future = epochSec >= nowSec
         val a = Instant.ofEpochSecond(minOf(epochSec, nowSec)).atZone(zone)
         val b = Instant.ofEpochSecond(maxOf(epochSec, nowSec)).atZone(zone)
@@ -47,7 +56,9 @@ object RelativeTime {
      * once 20 days into the next one, then whole years. Fitted to Foundation's
      * output; a time right on a unit boundary can differ by one.
      */
-    fun numeric(epochSec: Long, nowSec: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun numeric(rawEpochSec: Long, rawNowSec: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val epochSec = clamp(rawEpochSec)
+        val nowSec = clamp(rawNowSec)
         val diff = nowSec - epochSec
         val s = abs(diff).toDouble()
         val days = s / 86_400

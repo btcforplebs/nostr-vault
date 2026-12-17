@@ -240,9 +240,7 @@ import com.nostrvault.ui.components.ReactionChoice
             // NIP-18: e tag MUST include a relay URL as its third entry: the
             // original's author's first outbox, where readers look for it.
             val authorHint = com.nostrvault.relay.OutboxHints.of(originalPubkey, nostrService.outboxRelays.value)
-            val relayHint = authorHint ?: config.activeFeedRelays.firstOrNull()
-                ?: config.activeBlastrRelays.firstOrNull()
-                ?: (config.nostrURL ?: "")
+            val relayHint = repostRelayHint(authorHint, config)
 
             // NIP-18: kind 6 is reserved for reposting kind-1 notes. Anything else
             // (e.g. a kind-30023 long-form article) needs kind 16 with a "k" tag
@@ -275,3 +273,16 @@ import com.nostrvault.ui.components.ReactionChoice
         stats[noteId] = existing2.copy(repostCount = existing2.repostCount + 1)
         _noteStats.value = stats
     }
+
+/**
+ * A repost's NIP-18 `e` hint: the author's outbox, then the first feed relay
+ * others can reach (public `wss://`, no desktop Vault), then
+ * [com.nostrvault.relay.ReplyRelayHint.pick] (an external relay, then the
+ * write relays). Never this phone's own ws://127.0.0.1 relay or a LAN host:
+ * no one else can reach them. Twin of iOS replyRelayHint (#2642).
+ */
+internal fun repostRelayHint(authorHint: String?, config: com.nostrvault.relay.HavenConfig): String =
+    authorHint
+        ?: (config.feedRelays ?: config.activeInboxRelays)
+            .firstNotNullOfOrNull(com.nostrvault.relay.ReplyRelayHint::reachable)
+        ?: com.nostrvault.relay.ReplyRelayHint.pick(config)
