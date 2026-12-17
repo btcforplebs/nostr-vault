@@ -55,7 +55,7 @@ final class FipsNodePairing: ObservableObject {
         var to = sockaddr_in()
         to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         to.sin_family = sa_family_t(AF_INET)
-        to.sin_port = FipsNodeProbeLogic.bridgePort.bigEndian
+        to.sin_port = FipsBridgeV2.port.bigEndian
         to.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
         let sent = out.withUnsafeBytes { b in
             withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

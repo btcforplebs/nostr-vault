@@ -11,6 +11,8 @@ import CryptoKit
 /// (`haven-go/fips_bridge_keys.go`) as closures, see `FipsBridgeV2Client.AppKeys`.
 enum FipsBridgeV2 {
     static let api = 1
+    /// The bridge: UDP 127.0.0.1:4240.
+    static let port: UInt16 = 4240
 
     static let tagNode = Data("fipsnode-bridge/1/node".utf8)
     static let tagApp = Data("fipsnode-bridge/1/app".utf8)
