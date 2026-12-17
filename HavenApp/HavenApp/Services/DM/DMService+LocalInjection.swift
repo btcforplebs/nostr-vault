@@ -45,8 +45,11 @@ extension DMService {
 
         client.$connectionState
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] state in
-                guard let self = self else { return }
+            // Weak client: the sink is stored in `cancellables`, which is
+            // never cleared, so a strong capture kept every round's client
+            // (and its socket) for the life of the app (memory hunt 2026-12-17).
+            .sink { [weak self, weak client] state in
+                guard let self = self, let client else { return }
                 if state == .connected {
                     for pending in self.pendingChatInjections {
                         self.sendEventToClient(client, pending)
@@ -77,8 +80,11 @@ extension DMService {
 
         client.$connectionState
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] state in
-                guard let self = self else { return }
+            // Weak client: the sink is stored in `cancellables`, which is
+            // never cleared, so a strong capture kept every round's client
+            // (and its socket) for the life of the app (memory hunt 2026-12-17).
+            .sink { [weak self, weak client] state in
+                guard let self = self, let client else { return }
                 if state == .connected {
                     for pending in self.pendingInboxInjections {
                         self.sendEventToClient(client, pending)

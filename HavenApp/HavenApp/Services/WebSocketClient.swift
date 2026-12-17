@@ -111,7 +111,96 @@ class MediaSessionService {
     }
 }
 
-class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+/// The one URLSession every `WebSocketClient` dials through, and the
+/// delegate that hands each socket's callbacks to the client that owns it.
+///
+/// Each client used to make its own session on every dial. The system keeps
+/// a WebSocket task alive after it opened and was cancelled, and the task
+/// holds its session, so every dial left a whole session behind even after
+/// `invalidateAndCancel()` finished: about 210 an hour in a sim run
+/// (memory hunt 2026-12-17; WebSocketClientSessionLeakTests). With one
+/// session only the task stays, and nothing is ever invalidated, so the
+/// teardown order that once freed a session mid-cleanup (an
+/// OS_dispatch_mach_msg use-after-free) no longer exists.
+final class WebSocketSessionRouter: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    static let shared = WebSocketSessionRouter()
+
+    /// taskIdentifier -> the client that dialled it, held until the task
+    /// completes. Strong on purpose: each client's own session held it as
+    /// its delegate the same way, so a client nobody else keeps (a sink's
+    /// capture, a fire-and-forget read) still lives while its socket does.
+    private var owners: [Int: WebSocketClient] = [:]
+    private let lock = NSLock()
+
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = .infinity
+        // Per-client sessions never shared a host limit; many sockets dial
+        // the same relay (this device's own relay above all). Defensive:
+        // 16 sockets to one host opened under the default limit too (macOS
+        // test), but the limit is per session and now every socket shares one.
+        config.httpMaximumConnectionsPerHost = 512
+        // Serial, like each client's own session was: a socket's open,
+        // frames and close reach the client in order.
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    private override init() { super.init() }
+
+    /// A new socket for `client`. Its callbacks go to `client` until it completes.
+    func webSocketTask(with request: URLRequest, for client: WebSocketClient) -> URLSessionWebSocketTask {
+        lock.lock()
+        defer { lock.unlock() }
+        let task = session.webSocketTask(with: request)
+        owners[task.taskIdentifier] = client
+        return task
+    }
+
+    /// Sockets whose end hasn't been delivered yet (tests).
+    var openTaskCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return owners.count
+    }
+
+    /// The session every client shares (tests).
+    var sessionForTests: URLSession {
+        lock.lock(); defer { lock.unlock() }
+        return session
+    }
+
+    private func owner(of task: URLSessionTask) -> WebSocketClient? {
+        lock.lock(); defer { lock.unlock() }
+        return owners[task.taskIdentifier]
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        LocalTLSTrust.handle(challenge, completionHandler: completionHandler)
+    }
+
+    // Task-level TLS challenge: iOS delivers WebSocket auth challenges here
+    // rather than the session-level delegate, so both must be implemented.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        LocalTLSTrust.handle(challenge, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        owner(of: webSocketTask)?.socketOpened(webSocketTask)
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        owner(of: webSocketTask)?.socketClosed(webSocketTask, closeCode: closeCode, reason: reason)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let client = owners.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        client?.socketCompleted(task, error: error)
+    }
+}
+
+class WebSocketClient: NSObject, ObservableObject, @unchecked Sendable {
     enum ConnectionState: String {
         case disconnected
         case connecting
@@ -216,13 +305,8 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
     private var pingTimer: DispatchSourceTimer?
     private static let pingInterval: TimeInterval = 25
 
-    // Per-instance URLSession so that WebSocket delegate callbacks (didOpen, didClose,
-    // didCompleteWithError) are delivered to THIS object, not a shared delegate.
-    // Created on connect, invalidated on disconnect to break the URLSession→delegate retain cycle.
-    private var session: URLSession?
-
     /// Serializes ALL access to the mutable connection state above
-    /// (`webSocketTask`, `session`, `url`, `isClosing`, `pingTimer`, `lastError`).
+    /// (`webSocketTask`, `url`, `isClosing`, `pingTimer`, `lastError`).
     /// These properties are touched from many threads — every caller of
     /// connect()/disconnect()/send() (40+ call sites) plus the URLSession
     /// delegate-queue callbacks. Without serialization, concurrent ARC
@@ -235,27 +319,15 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
 
     deinit {
         // disconnect()'s strong self-capture ensures disconnectLocked() runs
-        // before we get here. The session is only nil'd here (or in
-        // didBecomeInvalidWithError) — never in disconnectLocked() — so the
-        // session stays alive through its internal mach-port teardown.
+        // before we get here; this covers a client dropped without it.
+        // deinit means no other thread holds a strong ref, so no concurrent
+        // mutation. The shared session is never invalidated
+        // (WebSocketSessionRouter).
         pingTimer?.cancel()
         pingTimer = nil
         statusEndLocked(why: nil)
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
-        // Safe to nil here: deinit means no other thread holds a strong ref,
-        // so no concurrent mutation. If the session was already invalidated
-        // by disconnectLocked(), this drops the last external ref and the
-        // session finishes cleanup on its own internal retain.
-        session?.invalidateAndCancel()
-        session = nil
-    }
-
-    private func makeSession() -> URLSession {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = .infinity
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
     func connect(url: URL) {
@@ -296,9 +368,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
             var request = URLRequest(url: url)
             request.setValue(RelayUserAgent.value, forHTTPHeaderField: "User-Agent")
 
-            let sess = self.makeSession()
-            self.session = sess
-            let task = sess.webSocketTask(with: request)
+            let task = WebSocketSessionRouter.shared.webSocketTask(with: request, for: self)
             self.webSocketTask = task
             task.resume()
 
@@ -351,7 +421,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         }
     }
 
-    /// Tears down the active socket/session/ping timer. MUST run on `stateQueue`.
+    /// Tears down the active socket and ping timer. MUST run on `stateQueue`.
     private func disconnectLocked() {
         isClosing = true
         statusEndLocked(why: nil)
@@ -359,16 +429,6 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         stopPingTimerLocked()
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
-        // Invalidate the per-instance session to start async cleanup.
-        // Do NOT nil session here — invalidateAndCancel() tears down the
-        // session's internal dispatch_mach channels asynchronously. Dropping
-        // our reference immediately can free the session mid-cleanup, causing
-        // an OS_dispatch_mach_msg use-after-free crash. The session retains
-        // us as its delegate; once invalidation completes it calls
-        // urlSession(_:didBecomeInvalidWithError:) and releases the delegate
-        // ref, which naturally breaks the temporary retain cycle. The session
-        // property is then nil'd in that callback (or in deinit as a safety net).
-        session?.invalidateAndCancel()
         DispatchQueue.main.async { [weak self] in
             self?.connectionState = .disconnected
         }
@@ -564,23 +624,9 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         return false
     }
 
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        handleTLSChallenge(challenge, completionHandler: completionHandler)
-    }
+    // MARK: - Socket events (from WebSocketSessionRouter)
 
-    // Task-level TLS challenge — iOS delivers WebSocket auth challenges here
-    // rather than the session-level delegate, so both must be implemented.
-    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        handleTLSChallenge(challenge, completionHandler: completionHandler)
-    }
-
-    private func handleTLSChallenge(_ challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        LocalTLSTrust.handle(challenge, completionHandler: completionHandler)
-    }
-
-    // MARK: - URLSessionWebSocketDelegate
-
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+    fileprivate func socketOpened(_ webSocketTask: URLSessionWebSocketTask) {
         stateQueue.async { [weak self] in
             guard let self = self, self.webSocketTask === webSocketTask else { return }
             if self.statusPhase == .dialing {
@@ -598,7 +644,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         }
     }
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+    fileprivate func socketClosed(_ webSocketTask: URLSessionWebSocketTask, closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         stateQueue.async { [weak self] in
             // Only the socket in use. `connect` replaces the socket and the
             // old one's close (1001, our own `goingAway`) arrives after the
@@ -622,7 +668,7 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
         }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    fileprivate func socketCompleted(_ task: URLSessionTask, error: Error?) {
         stateQueue.async { [weak self] in
             // As for didClose: a replaced socket ends with "cancelled".
             guard let self = self, self.webSocketTask === task else { return }
@@ -641,17 +687,6 @@ class WebSocketClient: NSObject, ObservableObject, URLSessionWebSocketDelegate, 
                 self?.lastFailureTimedOut = (error as NSError).code == NSURLErrorTimedOut
                 self?.connectionState = .error
                 self?.lastError = error.localizedDescription
-            }
-        }
-    }
-
-    func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {
-        stateQueue.async { [weak self] in
-            guard let self = self else { return }
-            // Only nil the session if it's the one that just invalidated
-            // (connect() may have already replaced it with a new one).
-            if self.session === session {
-                self.session = nil
             }
         }
     }
