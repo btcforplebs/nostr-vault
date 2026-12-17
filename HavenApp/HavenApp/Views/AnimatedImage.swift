@@ -623,8 +623,10 @@ struct AnimatedImage: UIViewRepresentable {
     /// UIImage(data:) only decodes the first frame, so looping requires this.
     /// Same memory budget as the Mac (`MacAnimatedFrames`): at most
     /// `byteBudget` decoded bytes and `maxFrames` frames per GIF. Over it,
-    /// frames shrink first (down to `minSide`), then later frames are dropped
-    /// and their time goes to the last kept frame. Without it a 1080 px,
+    /// frames shrink first (down to `minSide`), then the GIF stops at the
+    /// last frame that fits and loops from there (`UIImage.animatedImage`
+    /// spreads its time evenly over the frames it has, so counting the
+    /// dropped frames' time would play the kept ones slowed). Without it a 1080 px,
     /// 200-frame GIF held ~930 MB and scrolling past a few was a jetsam.
     static let byteBudget = 24 * 1024 * 1024
     static let maxFrames = 300
@@ -680,11 +682,9 @@ struct AnimatedImage: UIViewRepresentable {
                      ?? webpDict?[kCGImagePropertyWebPUnclampedDelayTime as String] as? Double
                      ?? webpDict?[kCGImagePropertyWebPDelayTime as String] as? Double
                      ?? 0.1
-            // Over the frame or byte cap: the loop keeps its length, the
-            // last kept frame holds for the rest.
+            // Over the frame or byte cap: the loop ends here, at normal speed.
             if frames.count >= maxFrames || bytes >= byteBudget, !frames.isEmpty {
-                totalDuration += max(delay, 0.011)
-                continue
+                break
             }
             guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, i, options) else { continue }
             frames.append(UIImage(cgImage: cgImage))

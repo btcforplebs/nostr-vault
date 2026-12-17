@@ -36,6 +36,21 @@ final class PeerCheckingDelegate: NSObject, URLSessionTaskDelegate, @unchecked S
         lock.withLock { peers = seen }
     }
 
+    /// Waits until the metrics arrive, at most `timeout` seconds. A streamed
+    /// read (`session.bytes`) returns at the headers, but metrics come only
+    /// when the task ends, so a caller reads, cancels the task, then waits
+    /// here before `peersWerePublic` (which is false until they arrive).
+    /// Returns whether they arrived.
+    @discardableResult
+    func waitForPeers(timeout: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while collectedPeers == nil {
+            if Date() >= deadline { return false }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return true
+    }
+
     /// What the metrics reported, nil until they arrive. For tests.
     var collectedPeers: [PrivateHostGuard.Peer]? { lock.withLock { peers } }
 
