@@ -280,8 +280,8 @@ class HashtagsFeedViewModel @Inject constructor(
             Log.w(TAG, "unparseable relay message: ${e.message}")
             null
         } ?: return false
-        if (array.size < 2 || array[1].jsonPrimitive.contentOrNull != subId) return false
-        return when (array[0].jsonPrimitive.contentOrNull) {
+        if (array.size < 2 || (array[1] as? JsonPrimitive)?.contentOrNull != subId) return false
+        return when ((array[0] as? JsonPrimitive)?.contentOrNull) {
             "EOSE", "CLOSED" -> true
             "EVENT" -> {
                 try {
