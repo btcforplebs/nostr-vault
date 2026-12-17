@@ -214,7 +214,7 @@ extension LiveStream {
     init?(note: FeedNote) {
         guard note.kind == 30311 else { return nil }
         self.init(id: note.id, pubkey: note.pubkey,
-                  createdAt: Int64(note.createdAt.timeIntervalSince1970), tags: note.tags)
+                  createdAt: FeedEventTime.seconds(note.createdAt), tags: note.tags)
     }
 }
 

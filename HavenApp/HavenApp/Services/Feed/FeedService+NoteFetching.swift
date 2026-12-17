@@ -419,6 +419,14 @@ extension FeedService {
               let tags      = ev["tags"]       as? [[String]]
         else { return }
 
+        // A valid signature says nothing about the date: a quoted event
+        // dated Int64.max traps wherever it is drawn (FeedEventTime).
+        guard FeedEventTime.isSane(createdAt) else {
+            forgetParentFetchClaim(id)
+            unavailableNoteIds.insert(id)
+            return
+        }
+
         // Use findNote rather than seenIds: a note can be in seenIds but evicted from
         // notes[] by the 800-cap flush, in which case we still need it in parentNotesCache.
         guard findNote(id: id) == nil else { forgetParentFetchClaim(id); return }

@@ -14,7 +14,7 @@ struct NostrSongQuoteCard: View {
     static func track(of note: FeedNote) -> NostrTrack? {
         guard NostrTrack.kinds.contains(note.kind) else { return nil }
         let song = NostrTrack.parse(kind: note.kind, eventId: note.id, pubkey: note.pubkey,
-                                    createdAt: Int(note.createdAt.timeIntervalSince1970), tags: note.tags,
+                                    createdAt: Int(FeedEventTime.seconds(note.createdAt)), tags: note.tags,
                                     content: note.content)
         return song?.deleted == false ? song : nil
     }
