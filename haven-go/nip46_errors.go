@@ -36,9 +36,9 @@ func classifyNIP46Error(ctx context.Context, err error) string {
 // nip46ConnectConfirmed reports whether a connect result is one NIP-46
 // defines: "ack", or the pairing secret echoed back (Clave and nsec.app echo
 // it). Without a secret — a reconnect of an already-paired client — anything
-// goes. Callers only log a mismatch: go-nostr accepts a response only if it is
-// encrypted by the signer's own key, so the answer already came from the
-// signer, and Android re-sends its secret on every reconnect.
+// goes. A mismatch fails the login (Tron's Clave FIPS audit N3): both apps
+// send the secret only on the pairing connect (BunkerSecret.kt,
+// NIP46Service+Secret.swift).
 func nip46ConnectConfirmed(result, secret string) bool {
 	if secret == "" {
 		return true
