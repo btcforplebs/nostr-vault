@@ -249,9 +249,28 @@ final class FipsURLHandoffTests: XCTestCase {
         for link in ["lightning:lnbc10n1pexample", "LIGHTNING:LNBC1", "bitcoin:bc1qexample?amount=1",
                      "nostr+walletconnect://abc?relay=wss://r.example&secret=s",
                      "nostrconnect://abc?relay=wss://r.example", "intent://pay#Intent;scheme=x;end",
-                     "cashu:cashuAexample", "nostrvault:p/npub1", "javascript:alert(1)",
+                     "cashu:cashuAexample", "javascript:alert(1)",
                      "file:///etc/passwd", "data:text/html,hi", "someapp://do?x=1"] {
             XCTAssertEqual(FipsURL.handoff(for: URL(string: link)!), .ask, link)
+        }
+    }
+
+    /// A pair or connect link in a note, DM or page never reaches FIPS Node
+    /// or Meshign: they would take it as Nostr Vault's own (H5).
+    func testHandoffRefusesFipsNodeAndMeshignLinks() {
+        for link in ["fipsnode://pair?app=npub1x&name=Nostr%20Vault&n=00&return=nostrvault://fipsnode",
+                     "FIPSNODE://pair?app=npub1x", "fipsnode:", "meshign://connect?client=ab&return=nostrvault://signer",
+                     "MeshIgn://connect"] {
+            XCTAssertEqual(FipsURL.handoff(for: URL(string: link)!), .refuse, link)
+            XCTAssertEqual(FipsURL.route(URL(string: link)!, inApp: true), .system, "then handOff drops it: \(link)")
+        }
+    }
+
+    /// Our own scheme either: a `nostrvault://signer?link=` in a note would
+    /// answer a pending Meshign sign-in with someone else's signer.
+    func testHandoffRefusesNostrVaultLinks() {
+        for link in ["nostrvault://signer?link=bunker%3A%2F%2Fabc", "nostrvault:p/npub1", "NostrVault://fipsnode?node=npub1x", "nostrvault:"] {
+            XCTAssertEqual(FipsURL.handoff(for: URL(string: link)!), .refuse, link)
         }
     }
 

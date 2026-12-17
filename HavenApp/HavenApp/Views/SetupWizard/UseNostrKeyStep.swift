@@ -415,7 +415,7 @@ struct UseNostrKeyStep: View {
 
     /// Same storage as full setup's "Sign in with Clave".
     private func pairSigner(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
-        let uri = NIP46Service.bunkerURI(signerPubkey: signerPubkey, relays: request.relays)
+        let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
         let config = ConfigService.shared
         config.config.nip46SignerPubkey = signerPubkey
         config.config.nip46RelayURL = request.relays.first ?? ""
