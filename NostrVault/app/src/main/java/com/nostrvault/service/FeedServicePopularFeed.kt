@@ -38,6 +38,19 @@ import com.nostrvault.service.FeedService.Companion.THREAD_REPLIES_SETTLE_MS
         if (_feedThreadReplies.value.isNotEmpty()) _feedThreadReplies.value = emptyMap()
     }
 
+    /**
+     * Forgets requested roots that left the feed, so the set stays the size
+     * of the list rather than the session. A root that comes back is asked
+     * for again. iOS: `trimFeedThreadReplies`.
+     */
+    private fun FeedService.forgetRequestedRootsOffFeed() {
+        val shown = _notes.value.mapTo(HashSet()) { it.id }
+        synchronized(threadRepliesLock) {
+            if (threadRepliesRequested.size <= shown.size) return
+            threadRepliesRequested.retainAll { it in shown || it in threadRepliesPending }
+        }
+    }
+
     internal suspend fun FeedService.drainThreadReplies(generation: Int) {
         delay(THREAD_REPLIES_SETTLE_MS)
         while (true) {
@@ -74,7 +87,8 @@ import com.nostrvault.service.FeedService.Companion.THREAD_REPLIES_SETTLE_MS
             if (replies.isEmpty()) continue
             withContext(Dispatchers.Main.immediate) {
                 if (generation == threadRepliesGeneration) {
-                    _feedThreadReplies.update { it + replies.associateBy { reply -> reply.id } }
+                    _feedThreadReplies.update { FeedThreadReplies.trimmed(it + replies.associateBy { reply -> reply.id }) }
+                    forgetRequestedRootsOffFeed()
                 }
             }
             nostrService.fetchMissingProfiles(replies.map { it.pubkey }.distinct())
