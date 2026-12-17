@@ -104,9 +104,10 @@ object FipsSignerLink {
         val host = s.substring(0, colon)
         if (host.startsWith("[") && host.endsWith("]")) {
             val v6 = host.substring(1, host.length - 1)
-            // Literal only: hex, colons, no zone, no embedded IPv4. InetAddress
-            // never looks up a string with ':' in it.
-            if (v6.isEmpty() || !v6.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) return false
+            // Literal only: hex and colons, no zone, no embedded IPv4.
+            // InetAddress never looks up a string with ':' in it.
+            // A ':' is required too: "dead" alone is all hex but would be looked up as a name.
+            if (':' !in v6 || !v6.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) return false
             val a = runCatching { InetAddress.getByName(v6) }.getOrNull() as? Inet6Address ?: return false
             return a.address[0].toInt() and 0xfe == 0xfc
         }

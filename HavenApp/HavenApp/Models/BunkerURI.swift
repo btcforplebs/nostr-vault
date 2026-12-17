@@ -119,7 +119,8 @@ enum BunkerURI {
 
     /// A literal IP's bytes, or nil (a name, or the other family).
     private static func ipBytes(_ host: String, v6: Bool) -> [UInt8]? {
-        guard !host.isEmpty, host.allSatisfy(\.isASCII) else { return nil }
+        // No zone id (`%en0`): inet_pton takes one, Android refuses it.
+        guard !host.isEmpty, host.allSatisfy(\.isASCII), !host.contains("%") else { return nil }
         if v6 {
             var a = in6_addr()
             guard inet_pton(AF_INET6, host, &a) == 1 else { return nil }
