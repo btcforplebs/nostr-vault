@@ -36,16 +36,20 @@ class ProfileRelayCursorsTest {
                 cursors.release().forEach { shown.add(it.createdAt.time / 1000) }
             }
             cursors.answered(relay.url)
-            // An answer re-holds shown notes below the frontier, then releases (releaseHeld(clip = true)).
-            cursors.clip(shown.map(::note))?.let { kept -> shown.clear(); kept.forEach { shown.add(it.createdAt.time / 1000) } }
+            // An answer only releases; a shown note is never held again (iOS #3520).
+            val before = shown.size
             cursors.release().forEach { shown.add(it.createdAt.time / 1000) }
+            assertTrue("the list shrank on an answer", shown.size >= before)
         }
 
-        fun open() = relays.forEach { deliver(it, it.page(Long.MAX_VALUE)) }
+        fun open(silent: Set<Relay> = emptySet()) = relays.forEach {
+            // A silent relay misses the opening page (it timed out): nothing seen, settled, not done.
+            if (it in silent) { cursors.untilFor(it.url, 0); cursors.missed(it.url) } else deliver(it, it.page(Long.MAX_VALUE))
+        }
 
-        /** One older page, each relay from the cursor [untilFor] gives (null skips it). */
+        /** One older page, each relay from the cursor [untilFor] gives (null skips it); the fallback is ProfileViewModel's. */
         fun pageOlder(untilFor: (Relay, Long) -> Long?) {
-            val fallback = shown.last()
+            val fallback = shown.first()
             for (r in relays) untilFor(r, fallback)?.let { deliver(r, r.page(it)) }
         }
     }
@@ -77,17 +81,33 @@ class ProfileRelayCursorsTest {
 
     // On the emulator (2026-12-11) the sparse relay answered first: its notes back to
     // July were admitted before the dense relay had sent anything, so nothing held them.
-    @Test fun aSparseRelayAnsweringFirstStillLeavesNoGap() {
+    // Since iOS #3520 the sparse notes stay on screen (a late answer never pulls shown
+    // notes back), so the hole under Dec 3 is there until paging fills it from the dense
+    // relay's own cursor; it is filled without a skip.
+    @Test fun aSparseRelayAnsweringFirstKeepsItsNotesAndPagingFillsTheGap() {
         val screen = Screen(listOf(sparse, dense))
         screen.open()
-        assertTrue(screen.shown.last() >= day(12, 3))
-        assertNoHole(screen.shown)
-        while (screen.shown.last() > day(11, 5)) {
-            val before = screen.shown.size
+        val opened = screen.shown.toSet()
+        var pages = 0
+        while (dense.times.filter { it >= day(11, 5) }.any { it !in screen.shown } && pages++ < 20) {
             screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
-            assertTrue("paging stalled", screen.shown.size > before)
-            assertNoHole(screen.shown)
         }
+        assertTrue(screen.shown.containsAll(opened))
+        val window = everything.filter { it in day(11, 5)..day(12, 10) }
+        assertEquals(window.toSet(), screen.shown.filter { it in day(11, 5)..day(12, 10) }.toSet())
+    }
+
+    // iOS #3497: a relay that sent nothing on the first page is asked from the newest note
+    // on screen. From the oldest, it skipped everything it held in between.
+    @Test fun aSilentRelayIsAskedFromTheNewestNoteNotTheOldest() {
+        val silent = Relay("wss://silent", (0 until 40).map { day(12, 8) - it * 86_400L / 2 })
+        val screen = Screen(listOf(dense, sparse, silent))
+        screen.open(silent = setOf(silent))
+        var pages = 0
+        while (screen.shown.last() > silent.times.min() && pages++ < 20) {
+            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
+        }
+        assertTrue(screen.shown.containsAll(silent.times))
     }
 
     @Test fun theSparseRelaysOlderNotesWaitUntilTheDenseRelayCatchesUp() {

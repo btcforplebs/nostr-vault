@@ -581,7 +581,7 @@ class ProfileViewModel @Inject constructor(
             // The first page is over once their own relays answered, not on
             // the vault's instant empty EOSE (see ProfileFirstLoad). An
             // older page's EOSE ends that page (see loadOlder).
-            c.onEose(subId, relayUrl); releaseHeld(clip = true)
+            c.onEose(subId, relayUrl); releaseHeld() // never re-holds shown notes (iOS #3520)
             if (subId.startsWith("profile-")) settleFirstLoad(pk, load) { it.onEose(relayUrl) }
             olderPage?.onEose(subId)
         }
@@ -700,11 +700,10 @@ class ProfileViewModel @Inject constructor(
         olderPage?.onArrival()
     }
 
-    /** Shows held notes no relay can leave a gap above; [all] for a stream that is closing; [clip] on an answer re-holds shown notes below the frontier. */
+    /** Shows held notes no relay can leave a gap above; [all] for a stream that is closing. Shown notes are never held again. */
     @Synchronized
-    private fun releaseHeld(all: Boolean = false, clip: Boolean = false) {
+    private fun releaseHeld(all: Boolean = false) {
         val c = cursors
-        if (clip && !all) { c.notes.clip(_profileNotes.value)?.let { _profileNotes.value = it }; c.tagged.clip(_taggedNotes.value)?.let { _taggedNotes.value = it } }
         for (n in if (all) c.notes.flush() else c.notes.release()) _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, n)
         for (n in if (all) c.tagged.flush() else c.tagged.release()) _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, n)
     }
@@ -757,13 +756,13 @@ class ProfileViewModel @Inject constructor(
         val list = if (tagged) _taggedNotes else _profileNotes
         val hasMore = if (tagged) _hasMoreTagged else _hasMoreNotes
         if (!hasMore.value) return
-        val oldest = list.value.lastOrNull() ?: return
+        val newest = list.value.firstOrNull() ?: return
         _isLoadingOlder.value = true
         val before = list.value.size
         // Listening before the REQ goes out, so a fast EOSE can't be missed.
         val page = ProfileOlderPage().also { olderPage = it }
-        // Each relay from its own cursor; one that sent nothing yet from the oldest on screen.
-        val fallback = oldest.createdAt.time / 1000
+        // Each relay from its own cursor; one that sent nothing yet from the newest on screen (iOS #3497).
+        val fallback = newest.createdAt.time / 1000
         val c = cursors.of(tagged)
         val token = pageToken
         viewModelScope.launch {

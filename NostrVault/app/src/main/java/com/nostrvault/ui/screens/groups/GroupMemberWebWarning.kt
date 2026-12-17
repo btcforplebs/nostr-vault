@@ -40,6 +40,16 @@ fun GroupMemberWebWarning(members: List<String>?, viewModel: GroupsViewModel) {
         }
         return
     }
+    val ready by viewModel.webReady.collectAsState()
+    if (!ready) {
+        // iOS #3277: counted before the web loads, nearly everyone reads as outside it.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+            Icon(NostrVaultIcons.PeopleOutline, null, tint = SecondaryText, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(GroupMemberWebCheck.CHECKING_LINE, color = SecondaryText, fontSize = 13.sp)
+        }
+        return
+    }
     val counts = remember(members, trusted, blocked) {
         GroupMemberWebCheck.counts(members, trusted, blocked, viewModel.ownAccounts())
     } ?: return

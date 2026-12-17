@@ -113,12 +113,16 @@ internal fun prefetchItemsFor(
     listOfNotNull(note.pubkey, note.repostedBy).forEach { pubkey ->
         profiles[pubkey]?.pictureURL?.takeIf { it.isNotBlank() }?.let { add(FeedPrefetchItem.Avatar(it)) }
     }
-    for (url in note.mediaURLs) {
+    // iOS #3847: at most 10 media URLs per note are warmed; the rest load when drawn.
+    for (url in note.mediaURLs.take(MAX_PREFETCH_MEDIA)) {
         val model = feedImageModel(note.tags, url)
         if (isVideoUrl(model)) continue
         add(FeedPrefetchItem.Media(model, 800))
     }
 }
+
+/** Media URLs one note warms ahead of the scroll (iOS FeedPrefetcher). */
+internal const val MAX_PREFETCH_MEDIA = 10
 
 /** A threaded row: each line's avatar and its first photo's thumbnail (root 160, reply 112). */
 internal fun prefetchItemsForThread(
