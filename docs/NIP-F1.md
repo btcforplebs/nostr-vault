@@ -1,6 +1,4 @@
-> **Retired (2026-12-17).** Nostr Vault no longer builds on NIP-F1, and it will not be submitted. A public `fipsmesh://<npub>/` entry in a relay or media list ties the account to the node keys of its devices, and for a device that hosts, to that device's IP address. Instead, a person's own devices pair privately, and FIPS Node gives every app `<npub>.fips`. Apps still read old `fipsmesh://` entries for now; the code that writes and reads them is removed in a later cleanup (wave 3). This text is kept for the record only.
-
-> **Was a draft, never submitted.** This NIP has not been proposed to the [nostr-protocol/nips](https://github.com/nostr-protocol/nips) repository. How Nostr Vault implemented it is in [NIP-F1-IMPLEMENTATION.md](NIP-F1-IMPLEMENTATION.md).
+> **Draft, not yet submitted.** This NIP has not been proposed to the [nostr-protocol/nips](https://github.com/nostr-protocol/nips) repository. It lives here while Nostr Vault builds against it, and it may change. How Nostr Vault implements it is in [NIP-F1-IMPLEMENTATION.md](NIP-F1-IMPLEMENTATION.md).
 
 NIP-F1
 ======
@@ -28,6 +26,8 @@ FIPS is a mesh network where every node is identified by a Nostr key pair, and n
 ## Terms
 
 - **Mesh node:** a FIPS node. Its identity is a secp256k1 key pair, written as an npub.
+- **Device node:** the one FIPS node that runs on a device, such as a FIPS Node app or system service. It picks the device's entry nodes and routes all of the device's mesh traffic. Every other app on the device is a client of it.
+- **Entry node:** a mesh node that a device node dials out to in order to join the mesh.
 - **Mesh npub:** the npub of the mesh node that hosts the service. This SHOULD be a separate key from the user's Nostr identity key, so the user's main key never sits in a network daemon. The device SHOULD keep this key across restarts and only replace it when the user asks. A listed entry names the key, so a new key on every start would make every published list point at a node that no longer exists.
 - **Mesh address:** the network address FIPS derives from a mesh npub.
 - **Mesh service:** a relay and/or Blossom server listening on a port of its node's mesh address.
@@ -48,6 +48,14 @@ It means "connect to this npub over FIPS, on this TCP port." The port is 80 when
 - A query string MAY follow the `/`. This NIP defines no parameters. A client MUST ignore query parameters it doesn't know, and MUST ignore any fragment.
 
 A client MUST check that the address is well formed before using it, and MUST ignore any address that isn't. A client MUST NOT treat the npub as a DNS name, and MUST NOT turn the address into an `http(s)` or `ws(s)` URL on the public internet.
+
+## Reaching the mesh: the device node
+
+A client reaches a `fipsmesh` entry through its own device node. It hands the connection to the device node, for example as a TCP connection to the mesh address or to the name the device node gives that npub (such as `<npub>.fips`), and the device node does the routing.
+
+- A client MUST NOT run its own mesh node, pick its own entry nodes, or join the mesh any other way to reach a `fipsmesh` entry. One device has one device node, and every app shares it.
+- A client on a device with no device node, or whose device node is off, can't use `fipsmesh` entries. It MUST skip them and use the user's other relays and servers, as a client without FIPS support does.
+- The same holds for a device that serves: the mesh service listens behind the device node, which carries its traffic. The serving app does not run a node of its own.
 
 ## Transport
 
@@ -84,6 +92,8 @@ A Blossom authorization (`kind:24242`) is a signed event that can be replayed by
 A service SHOULD limit how much one mesh peer can take, in requests and in bytes. It SHOULD stop serving, or ask its owner, once its total upload passes a limit the owner sets.
 
 ## Listing
+
+Listing is opt-in only. A client MUST NOT add a `fipsmesh` entry to a user's list on its own, for example when the device starts serving or joins the mesh. It adds one only when the user turns that on for that one service, in the same place where the user picks their media servers or relays. The user's own devices pair with each other privately through their device nodes, and need no public entry to reach each other. Listing is only for a service the user wants others to reach.
 
 A user MAY list any number of mesh services, for example one per device. Each entry stands alone: it names one mesh service, and clients treat each entry as a separate relay or server.
 
@@ -145,7 +155,7 @@ Clients and servers that don't support this NIP, including servers mirroring by 
 ### Reading notes over the mesh
 
 1. Get the author's `kind:10002` and verify it (see "Client behaviour").
-2. For each `fipsmesh` entry the client chooses to use, if the author passes the dialing rule in "Client behaviour", connect to the mesh npub through FIPS, as the FIPS specification describes.
+2. For each `fipsmesh` entry the client chooses to use, if the author passes the dialing rule in "Client behaviour", connect to the mesh npub through the device node (see "Reaching the mesh").
 3. Open a WebSocket to `/` on the node's mesh address and the address's port, and send `REQ` as with any relay.
 4. Verify every event's signature as usual. A mesh relay is trusted no more than any other relay. Drop any event not signed by the author, and apply the stream limits in "Client behaviour".
 5. Treat a mesh relay as one more source, not a replacement. Query the author's public write relays as well, or fall back to them on any error or timeout.
@@ -173,7 +183,7 @@ Given a media URL in an event by author `P`:
 1. Take the SHA-256 from the URL path, as in [BUD-02](https://github.com/hzrd149/blossom/blob/master/buds/02.md): the last path segment is 64 hex characters, with an optional extension. If there isn't one, load the URL normally.
 2. Get `P`'s `kind:10063` and verify it (see "Client behaviour"). Clients SHOULD look on `P`'s NIP-65 write relays, not only their own relays.
 3. Take the well-formed `fipsmesh` server entries, in list order. If there are none, or `P` doesn't pass the dialing rule in "Client behaviour", load the URL normally. A client MAY try more than one entry, one after another or at the same time.
-4. Connect to the entry's mesh npub through FIPS.
+4. Connect to the entry's mesh npub through the device node.
 5. Send `GET /<sha256>` to the node's mesh address on the address's port.
 6. Without a `Range` header, accept only a `200` response. A client MAY fetch the blob in parts with `Range` requests, and then accepts only `206` responses for exactly the requested range. Any other status is a failure.
 7. The client SHOULD cap how many bytes it reads, no higher than it would accept for the same media from a public server. If `Content-Length` is over the cap, or the body grows past it, the client MUST abort.
@@ -184,12 +194,12 @@ Clients SHOULD cache the blob under the original URL or its hash, never under a 
 
 ### Reading in a web browser
 
-A web page can follow the steps above. It may reach the mesh by any means it has: a FIPS node running in the page that connects through another FIPS node accepting browser connections, a browser capability for FIPS addresses (such as the one proposed in [#2469](https://github.com/nostr-protocol/nips/pull/2469)), or anything else FIPS allows. These rules hold for all of them:
+A web page can follow the steps above only when the browser can reach the device node, for example through a name the device node resolves (such as `<npub>.fips`) or a browser capability for FIPS addresses (such as the one proposed in [#2469](https://github.com/nostr-protocol/nips/pull/2469)) that hands the connection to the device node. A page MUST NOT run a FIPS node of its own. Without a device node, a page skips `fipsmesh` entries. These rules hold whenever a page reads over the mesh:
 
 - The page shows the hash-checked bytes through a local handle, such as a `blob:` URL (`URL.createObjectURL`). That handle is not the blob's address. A client MUST NOT publish it, put it in an event, or cache under it. The blob's address stays the original URL and its hash.
 - If a server prepares the page, it MAY look up the author's `kind:10063` for the page. It MUST verify it as in "Client behaviour" and MUST pick `P` by the author rule above. It SHOULD NOT keep a copy of the blob. The reader's browser does the read and the hash check.
 - A client MUST NOT hand a `fipsmesh` address, or a URL built from one, to a user agent, media element or other software that doesn't itself do the hash check above.
-- Any node the page connects through sees the reader's IP address and that it talks to the mesh, as any server the page connects to would.
+- The device node's entry nodes see the reader's IP address and that it talks to the mesh, as for any other app on the device.
 
 ## Client behaviour
 
@@ -202,11 +212,23 @@ These rules apply to both relays and media:
 - **Fail fast.** Clients SHOULD keep the wait for the mesh short, so an unreachable node doesn't slow anything down, and SHOULD remember for a short time that a mesh npub was unreachable, so a dead node costs one timeout rather than one per request.
 - **Protect local access.** An implementation that exposes mesh connections to other software on the same device, such as a loopback proxy, SHOULD protect them with an unguessable token. Otherwise other apps could use the user's mesh connections.
 
-How a client reaches a mesh npub (directly, through other FIPS nodes, over a kept connection, with which key of its own) is a FIPS choice. It changes nothing in this NIP: the same request, the same checks.
+How the device node reaches a mesh npub (which entry nodes, which route, over a kept connection) is a FIPS choice, made by the device node and not by the client. It changes nothing in this NIP: the same request, the same checks.
 
 ## Serving from a battery-powered device
 
-Serving SHOULD be off by default and turned on only by the user. On a battery-powered or metered device, the FIPS node SHOULD be set up so that it doesn't relay other nodes' traffic, and SHOULD cap its number of peers. The FIPS specification describes how. Before serving starts, the user SHOULD be told what "Linkability" below means for them.
+Serving SHOULD be off by default and turned on only by the user. On a battery-powered or metered device, the device node SHOULD be set up so that it doesn't relay other nodes' traffic, and SHOULD cap its number of peers. The FIPS specification describes how. Before serving starts, the user SHOULD be told what "Security and privacy" below means for them.
+
+## Serving without advertising
+
+A device node can join the mesh in two ways:
+
+- **Dial out.** It connects out to its entry nodes. Peers reach it by its npub, routed through the mesh. Its IP address is never published; only its entry nodes see it.
+- **Advertise.** It publishes a FIPS node advertisement (`kind:37195`) with its own network endpoints, so other nodes can dial it directly. That advertisement makes its IP address public.
+
+A mesh service needs only dial-out: readers reach it by its npub through their own device nodes. So:
+
+- A home or personal device (phone, tablet, laptop, home computer) MUST NOT advertise, and a client or device node MUST NOT turn advertising on for it, whether it serves or not.
+- Only a server whose IP address the user is fine having public MAY advertise, and only when the user turns it on.
 
 ## Extending this NIP
 
@@ -222,8 +244,9 @@ So that later features don't need changes to these rules:
 
 - **Integrity** comes from signatures (notes) and the hash check (media), not from the transport.
 - **Lost devices:** a lost or stolen device's mesh key can't sign the owner's notes, so as a server it can only serve stale data or nothing. But if the owner authorized that mesh npub on their other services, the key is a live credential there until revoked. Owners SHOULD revoke it on every service and remove its entries at once.
-- **Linkability:** a `fipsmesh` entry publicly links the user's Nostr identity to a mesh npub. Depending on the FIPS setup, that npub's discovery data can reveal the device's network endpoints, including LAN addresses. Removing the entry later does not undo this: older versions of a replaceable event can survive on relays and in archives.
-- **Reader exposure:** reaching a mesh npub directly reveals the reader's own mesh endpoints to that node, just as connecting to any server reveals the reader's IP address. A reader MAY reach the node through other FIPS nodes instead. Then those nodes learn the reader's endpoints, and the author's node doesn't, unless the author also runs one of them.
+- **Linkability:** listing a `fipsmesh` entry publicly ties that mesh npub to the user's account. Anyone can see that this account runs that node. Removing the entry later does not undo this: older versions of a replaceable event can survive on relays and in archives. This is why listing is opt-in only, and why the user's own devices pair privately instead of listing each other.
+- **IP addresses:** a device node that only dials out never exposes its IP address. Only its entry nodes see it, as any server a device connects to would. A device node that advertises (`kind:37195`) publishes its IP address, and a listed entry then ties that address to the account. Home devices MUST NOT advertise (see "Serving without advertising"). Only servers the user is fine having public may.
+- **Reader exposure:** a reader reaches a mesh service through its own device node and that node's entry nodes. The entry nodes see the reader's IP address; the author's node sees the reader's mesh npub, not its IP address, unless the author also runs one of the reader's entry nodes.
 - **Routing to the wrong node:** a reader that picked a node from anything other than the author of the event being rendered could be tricked. One note quoting a popular blob URL could make every reader reach an attacker's node. That would expose the readers' endpoints, and without the hash check it would let the attacker swap the media. The author rule under "Reading a blob over the mesh" prevents this.
 - **Private data:** a device's relay often holds data meant only for its owner. "Mesh peers are strangers" and "Mesh relay policy" keep it private.
 - **Forged lists:** a reader that trusts an unsigned or wrongly signed list can be sent to any node. The "Verify the list" rule in "Client behaviour" prevents this.
