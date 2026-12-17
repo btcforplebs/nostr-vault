@@ -416,7 +416,9 @@ enum InlineVideoControls {
 private struct InlineTimeLeftPill: View {
     let player: AVPlayer
     @State private var label: String?
-    @State private var observer: Any?
+    /// The token plus the player that issued it: a mesh rescue swaps
+    /// `player` under this view, and the token must go back to the old one.
+    @State private var observer: (player: AVPlayer, token: Any)?
 
     var body: some View {
         // Always in the tree, only hidden: an empty view never appears, and
@@ -432,14 +434,20 @@ private struct InlineTimeLeftPill: View {
             .accessibilityHidden(label == nil)
             .onAppear(perform: start)
         .onDisappear(perform: stop)
+        .onChange(of: ObjectIdentifier(player)) { _, _ in
+            stop()
+            start()
+        }
     }
 
     private func start() {
         guard observer == nil else { return }
         update()
-        observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { _ in
+        let player = player
+        let token = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { _ in
             update()
         }
+        observer = (player, token)
     }
 
     private func update() {
@@ -448,7 +456,7 @@ private struct InlineTimeLeftPill: View {
     }
 
     private func stop() {
-        if let observer { player.removeTimeObserver(observer) }
+        if let observer { observer.player.removeTimeObserver(observer.token) }
         observer = nil
     }
 }

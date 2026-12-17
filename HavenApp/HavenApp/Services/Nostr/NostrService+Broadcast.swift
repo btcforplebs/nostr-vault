@@ -261,7 +261,7 @@ extension NostrService {
                           let msgData = message.data(using: .utf8),
                           let json = try? JSONSerialization.jsonObject(with: msgData) as? [Any],
                           json.count >= 3,
-                          let type = json[0] as? String,
+                          let type = json.first as? String,
                           type == "OK" else { return }
                     // This event's OK only: the relay also answers our AUTH with one.
                     if let eventId, (json[1] as? String) != eventId { return }

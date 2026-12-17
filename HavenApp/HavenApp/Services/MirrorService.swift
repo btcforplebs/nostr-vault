@@ -57,11 +57,20 @@ class MirrorService: ObservableObject {
             // Request background execution time on iOS so the mirror completes
             // even if the user switches apps mid-operation.
             #if os(iOS)
-            let bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "BlossomMirrorSync", expirationHandler: nil)
+            // The expiration handler must end the task, or the watchdog kills
+            // the app when a long mirror outlives its background time. Ends once.
+            let bgLock = NSLock()
+            var bgTaskId = UIBackgroundTaskIdentifier.invalid
+            let endBackgroundTask = {
+                bgLock.lock(); let current = bgTaskId; bgTaskId = .invalid; bgLock.unlock()
+                if current != .invalid { UIApplication.shared.endBackgroundTask(current) }
+            }
+            let started = UIApplication.shared.beginBackgroundTask(withName: "BlossomMirrorSync", expirationHandler: endBackgroundTask)
+            bgLock.lock(); bgTaskId = started; bgLock.unlock()
             #endif
             defer {
                 #if os(iOS)
-                UIApplication.shared.endBackgroundTask(bgTaskId)
+                endBackgroundTask()
                 #endif
                 // Guarantee state resets even if the operation fails or is cancelled
                 if state == .mirroring {
