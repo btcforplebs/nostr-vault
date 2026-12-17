@@ -22,8 +22,8 @@ class RoomMusicMixer : MixerAudioBufferCallback() {
 
     @Volatile var micSilenced: Boolean = false
 
-    /** The song's level under the voice: room to talk over it without clipping. */
-    @Volatile var gain: Float = 0.5f
+    /** The song's level under the voice; the voice itself is never scaled. */
+    @Volatile var gain: Float = SONG_GAIN
 
     private var scratch = FloatArray(0)
     private var out: ByteBuffer = ByteBuffer.allocateDirect(0)
@@ -57,7 +57,8 @@ class RoomMusicMixer : MixerAudioBufferCallback() {
         out.order(ByteOrder.nativeOrder()).clear()
         val g = gain
         for (f in 0 until frames) {
-            val v = scratch[f] * g
+            // Clamped here (toShort / coerceIn); LiveKit clamps the song + voice sum again when it mixes.
+            val v = (scratch[f] * g).coerceIn(-1f, 1f)
             for (c in 0 until channels) {
                 if (bytesPerSample == 2) out.putShort(RoomMusicPcm.toShort(v)) else out.putFloat(v.coerceIn(-1f, 1f))
             }
@@ -67,6 +68,9 @@ class RoomMusicMixer : MixerAudioBufferCallback() {
     }
 
     companion object {
+        /** Song level in the mic mix: 0.35 is about -9 dB. Same value on Apple (Tidy) and web (Tara). */
+        const val SONG_GAIN = 0.35f
+
         /** How far ahead of the microphone the song may run before the oldest samples are dropped. */
         const val MAX_AHEAD_MS = 300
     }
