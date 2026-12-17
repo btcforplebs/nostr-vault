@@ -502,7 +502,10 @@ enum DraftParentLoader {
         let relays = [config.nostrURL, config.nostrURL + "/inbox"] + config.readRelays
         let events = await NostrService.shared.fetchEvents(filter: ["ids": [id], "limit": 1], from: relays,
                                                            timeout: 6, includeLoopback: true)
-        guard let ev = events.first(where: { $0.id == id }) else { return nil }
+        // A parent dated out of range is not kept: it would trap in date
+        // math wherever it is drawn or broadcast (FeedEventTime).
+        guard let ev = events.first(where: { $0.id == id }),
+              FeedEventTime.isSane(ev.created_at) else { return nil }
         let note = FeedNote(id: ev.id, pubkey: ev.pubkey, content: ev.content, createdAt: ev.createdAtDate,
                             tags: ev.tags, kind: ev.kind)
         feed.parentNotesCache[id] = note
