@@ -135,8 +135,8 @@ struct GroupVoiceRoomView: View {
                 .frame(minHeight: 160, alignment: .top)
                 if let playing = music.room.current {
                     RoomNowPlayingRow(entry: playing, me: groups.account) { dismiss() }
-                } else if case .loading(let title) = music.mine {
-                    Label("Getting \(title)…", systemImage: "music.note").font(.appSystem(size: 13)).foregroundColor(.secondary)
+                } else if case .loading(let song) = music.mine {
+                    Label("Getting \(song.title)…", systemImage: "music.note").font(.appSystem(size: 13)).foregroundColor(.secondary)
                 }
                 if let why = music.failure {
                     Text(why).font(.appSystem(size: 13)).foregroundColor(.red).multilineTextAlignment(.center)
@@ -246,7 +246,7 @@ struct GroupVoiceRoomView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(session.muted ? "Unmute" : "Mute")
                 .keyboardShortcut("m", modifiers: [.command, .shift])
-                RoomMusicButton()
+                RoomMusicButton { dismiss() }
             }
             if inThisRoom && session.isActive {
                 Button {

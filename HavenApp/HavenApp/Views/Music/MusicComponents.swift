@@ -49,6 +49,9 @@ struct MusicTrackList: View {
                             player.play(tracks, startAt: offset)
                         }
                     }
+                // In a voice room: play it into the room; a normal tap is unchanged.
+                PlayInRoomButton(song: { RoomSong(track) })
+                    .padding(.leading, 6)
                 // The same actions as a long-press, in plain sight.
                 MusicMoreMenu(label: "More for \(track.title)") {
                     MusicTrackActions(track: track, sheet: $sheet)
