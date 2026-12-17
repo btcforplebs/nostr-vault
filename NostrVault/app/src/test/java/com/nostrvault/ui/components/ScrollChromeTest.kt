@@ -74,4 +74,23 @@ class ScrollChromeTest {
         ScrollChrome.reset()
         assertEquals(0f, ScrollChrome.progress, 0f)
     }
+
+    @Test fun `a fold spring overshoot never makes the folded width negative`() {
+        // The crash: 250 px piece, spring peaks just past folded.
+        for (p in listOf(1.0001f, 1.002f, 1.005f, 1.05f, 2f)) {
+            assertEquals("p=$p", 0, chromeFoldWidth(250, p))
+            assertEquals("p=$p", 0, chromeFoldWidth(84, p))
+        }
+    }
+
+    @Test fun `a show spring overshoot never makes the piece wider than itself`() {
+        for (p in listOf(-0.0001f, -0.005f, -0.5f)) assertEquals("p=$p", 250, chromeFoldWidth(250, p))
+    }
+
+    @Test fun `the folded width follows progress inside 0 to 1`() {
+        assertEquals(250, chromeFoldWidth(250, 0f))
+        assertEquals(125, chromeFoldWidth(250, 0.5f))
+        assertEquals(0, chromeFoldWidth(250, 1f))
+        assertEquals(0, chromeFoldWidth(0, 1.005f))
+    }
 }
