@@ -140,7 +140,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
             </li>
           ))}
         </ul>
-        <RoomMusic ctx={ctx} room={room} listenOnly={view.listenOnly} blocked={blocked} />
+        <RoomMusic room={room} listenOnly={view.listenOnly} blocked={blocked} />
         {!view.listenOnly && <RoomReactionBar ctx={ctx} onPick={react} />}
         <div class="group-voice-controls">
           {!view.listenOnly && <button type="button" class={view.muted ? "primary" : ""} aria-pressed={view.muted} onClick={toggleMute}>{view.muted ? "Unmute" : "Mute"}</button>}

@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { naddrEncode } from "nostr-tools/nip19"
 import { NOWPLAYING_TOPIC, cleanLink, decodeNowPlaying, encodeNowPlaying, keepPresent, linkTarget, withNowPlaying } from "../src/net/room-nowplaying.js"
-import { blobChoice, songChoice, urlItem } from "../src/net/room-music-pick.js"
+import { isPlayingChoice, trackChoice, urlItem, wavlakeTrackId } from "../src/net/room-music-pick.js"
 import { joinVoiceRoom } from "../src/net/groups-voice.js"
 import { roomMusic } from "../src/net/room-music.js"
 import { ROOM_HOLD_TEXT, holdPlayerForRoom, roomHoldsPlayer } from "../src/readers/player-guard.js"
@@ -50,14 +50,32 @@ test("wire: link targets, newest first, a leaver's entry goes", () => {
   assert.deepEqual(keepPresent(l, ["c"]), [])
 })
 
-test("picker choices: a song tells its naddr, a Vault file its public copy, a LAN-only file no link", () => {
-  const c = songChoice({ address: `36787:${me}:mine`, audioUrl: "https://cdn.example/m.mp3", title: "Mine", artist: "Me" }, ["wss://relay.example"])
-  assert.match(c.link, /^nostr:naddr1/); assert.equal(c.url, "https://cdn.example/m.mp3")
-  const sha = "b".repeat(64)
-  assert.equal(blobChoice({ sha256: sha, url: `https://blossom.example/${sha}.mp3`, servers: ["https://blossom.example"] }).link, `https://blossom.example/${sha}.mp3`)
-  assert.equal(blobChoice({ sha256: sha, url: `http://192.168.1.5:4024/${sha}.mp3`, servers: ["http://192.168.1.5:4024", "https://pub.example"] }).link, `https://pub.example/${sha}.mp3`)
-  assert.equal(blobChoice({ sha256: sha, url: `http://192.168.1.5:4024/${sha}.mp3`, servers: ["http://192.168.1.5:4024"] }).link, "")
+test("Play in room choices: any song in Audio or the player; a Nostr song tells its naddr, Wavlake its page, a file its URL", () => {
+  const nostr = trackChoice({ id: `36787:${me}:theirs`, title: "Theirs", artist: "Them", mediaUrl: "https://cdn.example/t.mp3", source: { kind: "nostrTrack", id: `36787:${me}:theirs` } })
+  assert.match(nostr.link, /^nostr:naddr1/); assert.equal(nostr.url, "https://cdn.example/t.mp3"); assert.equal(nostr.title, "Theirs")
+  const id = "47373ed5-c701-4f82-89c5-950f76e17b30"
+  const wl = trackChoice({ id, title: "W", artist: "A", mediaUrl: "https://op3.dev/e/https://cdn.example/w.mp3" })
+  assert.equal(wl.link, `https://wavlake.com/track/${id}`)
+  assert.equal(trackChoice(urlItem("https://x.example/a.mp3", "a")).link, "https://x.example/a.mp3")
+  assert.equal(trackChoice(urlItem("http://192.168.1.5/a.mp3", "a")).link, "") // plays, nobody else can open it
+  // Not into a room: live streams, videos, podcast episodes, web pages, nothing to play.
+  assert.equal(trackChoice({ id: "l", live: true, mediaUrl: "https://x/l.m3u8" }), null)
+  assert.equal(trackChoice({ id: "v", video: true, mediaUrl: "https://x/v.mp4" }), null)
+  assert.equal(trackChoice({ id: "e", mediaUrl: "https://x/e.mp3", source: { kind: "episode", id: "g" } }), null)
+  assert.equal(trackChoice({ id: "w", mediaUrl: "https://x/w", source: { kind: "web", id: "w" } }), null)
+  assert.equal(trackChoice({ id: "n", mediaUrl: "blob:x" }), null)
+  assert.equal(isPlayingChoice({ url: wl.url }, wl), true)
+  assert.equal(isPlayingChoice(null, wl), false)
   assert.equal(urlItem("https://x/a.mp3", "a").mediaUrl, "https://x/a.mp3")
+})
+
+test("a Wavlake page link from another app names its track", () => {
+  const id = "47373ed5-c701-4f82-89c5-950f76e17b30"
+  assert.equal(wavlakeTrackId(`https://wavlake.com/track/${id}`), id)
+  assert.equal(wavlakeTrackId(`https://embed.wavlake.com/track/${id.toUpperCase()}`), id)
+  assert.equal(wavlakeTrackId(`https://wavlake.com/album/${id}`), null)
+  assert.equal(wavlakeTrackId(`https://evilwavlake.com/track/${id}`), null)
+  assert.equal(wavlakeTrackId("https://wavlake.com/track/nope"), null)
 })
 
 // ---- WebAudio and LiveKit, in memory ----
@@ -131,7 +149,7 @@ test("room: Play music muted publishes the mix as the microphone, tells the room
   assert.equal(room.published.length, 1, "one track")
   assert.equal(room.published[0][1].source, "microphone")
   assert.equal(room.published[0][0], wa.mixed)
-  assert.deepEqual(h.state.music, { link: `nostr:${naddr}`, title: "Song" })
+  assert.deepEqual(h.state.music, { link: `nostr:${naddr}`, title: "Song", url: "https://cdn.example/m.mp3" })
   assert.equal(h.state.muted, true, "the mic stays muted")
   assert.equal(wa.gum(), 0, "and isn't asked for")
   assert.ok(wa.log.includes("gain1->speakers") || wa.log.some(x => x.endsWith("->speakers")), "the player hears it")

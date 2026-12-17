@@ -1,34 +1,45 @@
-// What "Play music" offers in a voice room, and what each choice plays and tells the room (RESEARCH
-// NV_ROOM_MUSIC_2026_12_16.md "Narrowed scope"): your own Nostr songs, and the audio files on your media servers (your
-// Vault). Pure, for tests; components/RoomMusic.jsx draws it, net/groups-voice.js playMusic plays it.
+// What "Play in room" plays and tells a voice room (room music step 2, Tod a04a8bbd; Android #3820 RoomMusicChoices):
+// any song in the Audio tab or the player, not only your own. Pure, for tests; components/PlayInRoom.jsx draws the
+// button, net/groups-voice.js playMusic plays it.
 import { songNaddr } from "../readers/song-share.js"
-import { latestSongs, parseSong, SONG_KINDS } from "../readers/nostr-music.js"
-import { publicSource } from "../box/box-media.js"
-import { cleanLink, linkTarget } from "./room-nowplaying.js"
+import { trackPage } from "../readers/wavlake.js"
+import { cleanLink } from "./room-nowplaying.js"
 
-/** A song (nostr-music.js parseSong) as a choice: plays its audio, tells the room its naddr (`relays`: hints, the
- *  account's write relays). -> { key, url, link, title, artist } */
-export function songChoice(song, relays = []) {
-  const naddr = songNaddr(song.address, relays)
-  return { key: song.address, url: song.audioUrl, link: cleanLink(naddr ? `nostr:${naddr}` : ""), title: song.title, artist: song.artist ?? "" }
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const httpUrl = u => typeof u === "string" && /^https?:\/\//i.test(u)
 
-/** An audio file on your media servers as a choice: plays from where Media lists it, and tells the room a link
- *  anyone can open (a public server's copy). One only the box on your LAN holds plays with no link: the room still
- *  hears it, nobody can open it. -> { key, url, link, title, artist } */
-export function blobChoice(blob) {
+/**
+ * A Music player item (readers/player.js: a Wavlake song, a Nostr song, a plain audio link) as a room choice, or null
+ * for what can't go into a room: a live stream, a minimized video, a podcast episode or web page, nothing to play.
+ * The link the room hears: a Nostr song's `nostr:naddr1…` (`relays`: hints), a Wavlake song's wavlake.com track page
+ * (as Android sends it), else the audio URL itself when it is https. -> { key, url, link, title }
+ */
+export function trackChoice(t, relays = []) {
+  if (!t || t.live || t.video || !httpUrl(t.mediaUrl)) return null
+  const kind = t.source?.kind
+  if (kind && kind !== "nostrTrack") return null // episode, web page
   let link = ""
-  try { link = cleanLink(publicSource(blob) ?? "") } catch {}
-  const title = linkTarget(blob.url)?.name ?? "Audio file"
-  return { key: blob.sha256, url: blob.url, link, title, artist: "" }
+  if (kind === "nostrTrack") { const naddr = songNaddr(t.source.id, relays); link = naddr ? `nostr:${naddr}` : "" }
+  else if (UUID.test(String(t.id ?? ""))) link = trackPage(t.id)
+  else link = t.mediaUrl
+  return { key: String(t.id ?? t.mediaUrl), url: t.mediaUrl, link: cleanLink(link), title: String(t.title ?? "") || "Song" }
 }
 
-/** Your own songs from what the vault and the relays returned (events), newest version each, deleted ones out. */
-export const ownSongs = (events, me) =>
-  latestSongs((events ?? []).filter(e => SONG_KINDS.includes(e?.kind) && e.pubkey === me).map(parseSong).filter(Boolean))
+/** Whether the room's own song is this choice (the button then reads "In room" and stops it). */
+export const isPlayingChoice = (music, choice) => !!music && !!choice && music.url === choice.url
 
-/** The audio files among Media's blobs (blossom-gallery.js listBlobs), newest first as listed. */
-export const audioBlobs = blobs => (blobs ?? []).filter(b => b?.kind === "audio")
+/** The Wavlake track id in a wavlake.com/track/<id> (or embed.wavlake.com) link, lowercased, else null. Android
+ *  WavlakeLink.trackId. */
+export function wavlakeTrackId(url) {
+  let u
+  try { u = new URL(String(url ?? "")) } catch { return null }
+  const host = u.hostname.toLowerCase()
+  if (host !== "wavlake.com" && !host.endsWith(".wavlake.com")) return null
+  const parts = u.pathname.split("/").filter(Boolean)
+  if (parts.length < 2 || parts[parts.length - 2].toLowerCase() !== "track") return null
+  const id = parts[parts.length - 1]
+  return UUID.test(id) ? id.toLowerCase() : null
+}
 
 /** A non-Nostr link as a Music player item (readers/player.js), for one tap from the room's now-playing row. */
 export const urlItem = (url, name, author = null) => ({ id: `url:${url}`, title: name || "Audio file", artist: "", author, art: null, mediaUrl: url, duration: null })
