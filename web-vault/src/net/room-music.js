@@ -12,6 +12,10 @@
 // the publication when it is on, else takes the track down, as a muted mic is.
 // `deps` is for tests: { AudioContext, Audio, getUserMedia }.
 
+/** The song's level going into the mix (and the player's speakers): 0.35, about -9 dB, so voices stay on top.
+ *  Apple (Tidy) and Android (Tao) use the same value. The microphone's level is not changed. */
+export const ROOM_MUSIC_GAIN = 0.35
+
 /** The microphone's processing while music plays: the room's own audioCaptureDefaults. */
 export const MIC_CAPTURE = Object.freeze({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
 
@@ -62,6 +66,7 @@ export function roomMusic({ room, Track, onEnd = () => {}, deps = browserDeps() 
       dest = ctx.createMediaStreamDestination()
       micGain = ctx.createGain()
       const musicGain = ctx.createGain()
+      musicGain.gain.value = ROOM_MUSIC_GAIN
       song.connect(musicGain)
       musicGain.connect(dest)
       musicGain.connect(ctx.destination)
