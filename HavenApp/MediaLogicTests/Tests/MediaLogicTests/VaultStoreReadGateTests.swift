@@ -76,4 +76,34 @@ final class VaultStoreReadGateTests: XCTestCase {
         let value = await gate.run { 42 }
         XCTAssertEqual(value, 42)
     }
+
+    // MARK: - A cancelled read is skipped
+
+    private actor Flag {
+        var value = false
+        func set() { value = true }
+    }
+
+    func testAReadCancelledWhileWaitingIsSkippedAndFreesItsSlot() async {
+        let gate = VaultStoreReadGate(limit: 1)
+        await gate.acquire() // the one slot is taken
+        let ran = Flag()
+        let waiter = Task { await gate.runUnlessCancelled { await ran.set(); return 1 } }
+        try? await Task.sleep(nanoseconds: 20_000_000) // let it queue
+        waiter.cancel()
+        await gate.release() // hand the slot to the cancelled read
+        let answer = await waiter.value
+        XCTAssertNil(answer, "a cancelled read gives no answer")
+        let didRun = await ran.value
+        XCTAssertFalse(didRun, "a cancelled read never runs its body")
+        // Its slot went back: the next read runs at once.
+        let next = await gate.runUnlessCancelled { 7 }
+        XCTAssertEqual(next, 7)
+    }
+
+    func testAReadNotCancelledStillRuns() async {
+        let gate = VaultStoreReadGate(limit: 1)
+        let answer = await gate.runUnlessCancelled { 5 }
+        XCTAssertEqual(answer, 5)
+    }
 }

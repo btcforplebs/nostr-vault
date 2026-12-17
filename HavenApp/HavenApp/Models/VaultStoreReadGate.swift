@@ -41,4 +41,18 @@ actor VaultStoreReadGate {
         release()
         return value
     }
+
+    /// Runs `body` inside a slot, unless the calling task was cancelled
+    /// while it waited (an account switch replaced by a newer one): then the
+    /// slot goes straight back and the answer is nil.
+    func runUnlessCancelled<T: Sendable>(_ body: @escaping @Sendable () async -> T) async -> T? {
+        await acquire()
+        if Task.isCancelled {
+            release()
+            return nil
+        }
+        let value = await body()
+        release()
+        return value
+    }
 }
