@@ -69,11 +69,15 @@ class ProfileRelayCursors(private val pageLimit: Int = PAGE_LIMIT) {
     /**
      * The `until` to page [relayUrl] from, opening its next round; null when
      * it has nothing older. A relay that has sent nothing yet is paged from
-     * [fallback], the oldest note on screen.
+     * [fallback], the NEWEST note on screen: from the oldest, everything it
+     * holds between the two would be skipped (iOS #3497).
      */
     @Synchronized fun untilFor(relayUrl: String, fallback: Long): Long? {
         val r = relay(relayUrl)
         if (r.done) return null
+        // Paged from the fallback (it sent nothing yet, e.g. it dropped on the opening page): its first notes may all
+        // be ones already shown, so it must never hold other relays' older notes back (Tron, #3881).
+        if (r.oldest == null) r.settled = true
         val until = r.oldest ?: fallback
         r.askedUntil = until; r.round = true; r.sent = 0; r.progressed = false
         return until
@@ -101,21 +105,6 @@ class ProfileRelayCursors(private val pageLimit: Int = PAGE_LIMIT) {
         val out = held.filter { f == null || seconds(it) >= f }
         held.removeAll(out)
         return out
-    }
-
-    /**
-     * [shown] without the notes below the frontier, which go back on hold
-     * (web's clip). A note admitted before a denser relay sent anything (a
-     * fast sparse relay's October notes, or the cached first page) would
-     * otherwise stay with a gap above it that paging never reaches; null
-     * when nothing moved.
-     */
-    @Synchronized fun clip(shown: List<FeedNote>): List<FeedNote>? {
-        val f = frontier() ?: return null
-        val below = shown.filter { seconds(it) < f }
-        if (below.isEmpty()) return null
-        held.addAll(below)
-        return shown - below.toSet()
     }
 
     /** Every held note, for a stream that is closing. */

@@ -484,6 +484,8 @@ class FeedService @Inject constructor(
 
     internal val _wotPubkeys = MutableStateFlow<Set<String>>(emptySet())
     val wotPubkeys: StateFlow<Set<String>> = _wotPubkeys.asStateFlow()
+    /** Whose web [wotPubkeys] is, and at how many follows (the group join warning's ready gate). */
+    internal val _wotWebFor = MutableStateFlow<WotWebFor?>(null); val wotWebFor: StateFlow<WotWebFor?> = _wotWebFor.asStateFlow()
     /** One hop past the open account's web ([com.nostrvault.data.model.WebGate.loose]); see FeedServiceWebGate.kt. */
     internal val _wotLoosePubkeys = MutableStateFlow<Set<String>>(emptySet())
     /** The relay's web as saved, every device account pooled ([trustedPubkeysFor] another account). */

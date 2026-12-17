@@ -24,6 +24,8 @@ object ImageHttp {
             .readTimeout(15, TimeUnit.SECONDS)
             // A photo whose URL fails may wait up to 90 s for its owner's vault over the mesh (FipsMeshInterceptor).
             .callTimeout(120, TimeUnit.SECONDS)
+            // A request's own download cap (custom emoji), around everything below.
+            .addInterceptor(ImageByteCap)
             // Blossom media through Morganite when it runs on this phone.
             .addInterceptor(LocalBlossomCache.interceptor)
             // A friend's vault on the FIPS mesh serves its blobs directly.

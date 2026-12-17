@@ -54,7 +54,12 @@ fun CustomEmojiImage(emoji: CustomEmoji, size: Dp, modifier: Modifier = Modifier
             )
         } else {
             AsyncImage(
-                model = remember(source) { ImageRequest.Builder(context).data(source).build() },
+                // iOS #3847: decoded at 96 px, and a file over 2 MB is not downloaded (ImageByteCap).
+                model = remember(source) {
+                    ImageRequest.Builder(context).data(source).size(CustomEmoji.DECODE_PX)
+                        .addHeader(com.nostrvault.service.ImageByteCap.HEADER, CustomEmoji.MAX_FILE_BYTES.toString())
+                        .build()
+                },
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 onError = { failed = true },
