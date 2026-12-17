@@ -352,6 +352,13 @@ const MAX_INBOUND_FPR: f64 = 0.30;
 /// traversal, which here are the dialed npubs (own devices and
 /// `StartOptions::peers`). The public seeds are configured with fixed
 /// addresses, so they are not answered by offer.
+/// The UDP transport MTU the app pins. Upstream's default rose to 1357 (a
+/// full 1280-byte IPv6 packet inside FIPS), which needs a 1385-byte IPv4
+/// underlay; a phone on a narrower carrier path loses those datagrams. 1280
+/// keeps the packet size NV has always sent, at the cost of a mesh IPv6 MTU
+/// below 1280 (fine: the app's own smoltcp stack uses the mesh MTU as is).
+const UDP_MTU: u16 = 1280;
+
 fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
     let lan_ips = lan_addrs::candidates_yaml(&opts.lan_addrs, opts.lan)?;
     let relays = if opts.relays.is_empty() {
@@ -422,6 +429,7 @@ transports:
     bind_addr: "{bind_ip}:{port}"
     advertise_on_nostr: {nostr_on}
     public: false
+    mtu: {UDP_MTU}
 {ble}{peers}"#,
         lan = opts.lan, ble = nearby::ble_radio::yaml(),
         nostr_on = nostr_on,
@@ -1195,6 +1203,22 @@ mod tests {
         for opts in shapes {
             let yaml = config_yaml(&opts).unwrap();
             mesh_config(&yaml).unwrap_or_else(|e| panic!("{e:#}\n{}", yaml.as_str()));
+        }
+    }
+
+    /// Every app config pins the UDP MTU at 1280, not upstream's 1357 default,
+    /// so phones on narrow carrier paths keep today's packet size.
+    #[test]
+    fn every_app_config_pins_udp_mtu_1280() {
+        let phone = Identity::generate().npub();
+        for opts in [
+            StartOptions::default(),
+            StartOptions { peers: vec![phone.clone()], lan: true, ..Default::default() },
+            StartOptions { own_devices: vec![phone], public_seeds: true, read_anyone: true, ..Default::default() },
+        ] {
+            let config = mesh_config(&config_yaml(&opts).unwrap()).unwrap();
+            let udp: Vec<u16> = config.transports.udp.iter().map(|(_, u)| u.mtu()).collect();
+            assert_eq!(udp, vec![1280], "udp mtu");
         }
     }
 
