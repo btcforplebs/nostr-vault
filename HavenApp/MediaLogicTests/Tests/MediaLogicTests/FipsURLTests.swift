@@ -251,6 +251,17 @@ final class FipsURLHandoffTests: XCTestCase {
         }
     }
 
+    /// A pair or connect link in a note, DM or page never reaches FIPS Node
+    /// or Meshign: they would take it as Nostr Vault's own (H5).
+    func testHandoffRefusesFipsNodeAndMeshignLinks() {
+        for link in ["fipsnode://pair?app=npub1x&name=Nostr%20Vault&n=00&return=nostrvault://fipsnode",
+                     "FIPSNODE://pair?app=npub1x", "fipsnode:", "meshign://connect?client=ab&return=nostrvault://signer",
+                     "MeshIgn://connect"] {
+            XCTAssertEqual(FipsURL.handoff(for: URL(string: link)!), .refuse, link)
+            XCTAssertEqual(FipsURL.route(URL(string: link)!, inApp: true), .system, "then handOff drops it: \(link)")
+        }
+    }
+
     /// The browser hands back every non-web scheme; none of the dangerous
     /// ones may then go straight through.
     func testEveryExternalNavigationOfAWalletLinkAsks() {
