@@ -65,6 +65,10 @@ class ConfigStoreSecretsTest {
 
     private val secrets = FakeSecrets()
 
+    /** The wallet link, and each signer's link and client key: 1 + 2 × 2. The
+     *  fixture's spent pairing secrets are dropped on open (Tron's audit N7). */
+    private val SECRETS_KEPT = 5
+
     @After
     fun tearDown() {
         filesDir.deleteRecursively()
@@ -96,12 +100,17 @@ class ConfigStoreSecretsTest {
         val disk = configFile.readText()
         assertTrue("the signer's pubkey stays: it tells a signing account", disk.contains("fixture-signer-pubkey"))
         assertTrue(disk.contains("ncryptsec1fixtureencryptedkey"))
-        assertEquals(7, secrets.items.size)
+        assertEquals(SECRETS_KEPT, secrets.items.size)
 
-        // Next open: the file is blank there; the store fills it all back in.
+        // Next open: the file is blank there; the store fills it all back in,
+        // except each link's spent pairing secret (Tron's audit N7).
         val reopened = store().config.value
         assertEquals(before.nwcURI, reopened.nwcURI)
-        assertEquals(before.accountBunkerConfigs, reopened.accountBunkerConfigs)
+        assertEquals(before.accountBunkerConfigs.mapValues { com.nostrvault.service.BunkerSecret.storedForm(it.value) }, reopened.accountBunkerConfigs)
+        for (b in reopened.accountBunkerConfigs.values) {
+            assertEquals("", b.secret)
+            assertFalse(b.bunkerURI, b.bunkerURI.contains("secret="))
+        }
         assertEquals("signing still goes to the signer", "nip46", reopened.activeSigningMode())
         assertTrue(reopened.bunkerConfig(second) != null)
     }
@@ -143,14 +152,14 @@ class ConfigStoreSecretsTest {
         val store = store()
         store.save()
         assertNoSecrets(configFile.readText(), "nostrvault_config.json")
-        assertEquals(7, secrets.items.size)
+        assertEquals(SECRETS_KEPT, secrets.items.size)
     }
 
     @Test
     fun `a store that cannot be read is never emptied`() = runBlocking {
         configFile.writeText(fixture)
         store().save()
-        assertEquals(7, secrets.items.size)
+        assertEquals(SECRETS_KEPT, secrets.items.size)
 
         secrets.open = false
         val closed = store()
@@ -174,7 +183,7 @@ class ConfigStoreSecretsTest {
         store.updateAsync { it.copy(nwcURI = null, accountBunkerConfigs = it.accountBunkerConfigs - second) }
 
         assertEquals(
-            setOf(ConfigSecrets.bunkerURI(owner), ConfigSecrets.bunkerSecret(owner), ConfigSecrets.clientSecretKey(owner)),
+            setOf(ConfigSecrets.bunkerURI(owner), ConfigSecrets.clientSecretKey(owner)),
             secrets.items.keys,
         )
         assertNull(store().config.value.nwcURI)
