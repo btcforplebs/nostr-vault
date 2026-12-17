@@ -22,6 +22,7 @@ import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.FeedThread
 import com.nostrvault.ui.components.AvatarMenuActions
+import com.nostrvault.ui.components.COLLAPSED_REPLY_LIMIT
 import com.nostrvault.ui.components.CondensedQuoteActions
 import com.nostrvault.ui.components.FeedThreadCard
 import com.nostrvault.ui.components.RepostPlaceholder
@@ -32,6 +33,7 @@ import com.nostrvault.ui.components.rememberCondensedQuotes
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.nostrvault.ui.theme.*
+import kotlinx.coroutines.launch
 
 /**
  * The note list of the text feeds: threaded cards, or expanded rows (iOS FeedView's list).
@@ -128,7 +130,16 @@ internal fun FeedNoteList(
                         expandedNoteId = id
                     },
                     isExpanded = threadFolds[thread.rootId] ?: false,
-                    onExpandedChange = { expanded -> threadFolds[thread.rootId] = expanded },
+                    onExpandedChange = { expanded ->
+                        threadFolds[thread.rootId] = expanded
+                        if (!expanded) {
+                            // iOS #3863: a fold closes the note it hides, and Show fewer
+                            // (at a tall card's bottom) brings the card's top back on screen.
+                            expandedNoteId = thread.openAfterFold(expandedNoteId, COLLAPSED_REPLY_LIMIT)
+                            val card = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == thread.rootId }
+                            if (card != null && card.offset < 0) scope.launch { listState.animateScrollToItem(card.index) }
+                        }
+                    },
                     onProfileClick = openProfile,
                     avatarMenu = feedAvatarMenu,
                     onTrustWeb = { author -> trustWebAuthor = author },

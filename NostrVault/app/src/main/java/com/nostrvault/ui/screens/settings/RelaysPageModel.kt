@@ -216,8 +216,13 @@ object RelaysPageModel {
      * names, added, never replacing anything. -> the next draft and the relays it added.
      */
     fun addRecommended(state: RelayDraft.State, fix: Fix): Pair<RelayDraft.State, List<String>> {
+        // An account with no list has no reading relays either: posts alone would stop Save on "needs a relay for
+        // mentions", so the posts fix adds reading too when the list started with none (iOS #3796). Reading turned
+        // off by hand in this draft is left to Save to refuse (Tron 3508 3).
+        val noReading = state.start.read.none { RelayMatrix.key(it) in state.yours } &&
+            state.draft.read.none { RelayMatrix.key(it) in state.yours && RelayMatrix.key(it) !in state.removed }
         val jobs = when (fix) {
-            Fix.POSTS -> setOf(Job.WRITE)
+            Fix.POSTS -> if (noReading) setOf(Job.WRITE, Job.READ) else setOf(Job.WRITE)
             Fix.MESSAGES -> setOf(Job.DMS)
             Fix.ALL -> setOf(Job.WRITE, Job.READ, Job.DMS)
         }

@@ -59,6 +59,14 @@ class GroupsViewModel @Inject constructor(
     val memberTrust: StateFlow<Set<String>> = feedService.threadTrustGateSet
         .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.threadTrustSet())
 
+    /** Whether the open account's web is loaded enough for that warning to count (GroupMemberWebCheck.webReady). */
+    val webReady: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
+        feedService.followListIsKnown, feedService.followedPubkeys, feedService.wotPubkeys, feedService.wotWebFor,
+        feedService.configStore.activeAccountHexPubkey,
+    ) { known, follows, web, webFor, account ->
+        com.nostrvault.data.model.groups.GroupMemberWebCheck.webReady(account, known, follows.size, web.size, webFor?.owner, webFor?.follows)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** The open account's blocked people, hex, for the same warning. */
     val blocked: StateFlow<Set<String>> = feedService.configStore.config
         .map { feedService.blockedHexForActiveAccount() }

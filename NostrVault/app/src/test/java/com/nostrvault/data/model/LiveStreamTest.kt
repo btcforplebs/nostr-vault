@@ -92,6 +92,15 @@ class LiveStreamTest {
         assertFalse(s.isOnAirAt(1_700_000_000L + 60 * 60 + 1))
     }
 
+    @Test fun `a live event dated far ahead is not on air forever`() {
+        val far = LiveStream.from(host, 4_000_000_000L, listOf(listOf("d", "x"), listOf("status", "live")))!!
+        assertFalse(far.isOnAirAt(1_700_000_000L))
+        val drift = LiveStream.from(host, 1_700_000_000L + 600, listOf(listOf("d", "x")))!!
+        assertTrue(drift.isOnAirAt(1_700_000_000L))
+        val negative = LiveStream.from(host, -5L, listOf(listOf("d", "x")))!!
+        assertFalse(negative.isOnAirAt(0L))
+    }
+
     @Test fun `a stream past its ends time is off air`() {
         val s = stream("d" to "x", "streaming" to "https://e/x.m3u8", "ends" to "1700000100")!!
         assertTrue(s.isOnAirAt(1_700_000_099L))

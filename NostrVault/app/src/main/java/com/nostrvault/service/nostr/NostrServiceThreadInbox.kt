@@ -1,7 +1,6 @@
 package com.nostrvault.service
 
 import com.nostrvault.relay.DMInbox
-import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 
 /** Inbox relays asked per thread starter. Same cap as a send ([InboxTargets.RELAYS_PER_PERSON] on D-O1). */
 internal const val THREAD_AUTHOR_INBOX_RELAYS = 3
@@ -20,10 +19,19 @@ internal fun NostrService.threadAuthorInbox(rootAuthor: String?): List<String> {
         fetchRelayLists(listOf(rootAuthor))
         return emptyList()
     }
-    return list.asSequence()
+    return threadInboxRelays(list)
+}
+
+/**
+ * The relays of someone's inbox list a thread read may dial: only public
+ * `wss://` relays ([InboxTargets.isPublicRelay]), so a stranger's kind 10002
+ * can't point this device at the LAN, `.local`, 127.0.0.2 or an
+ * IPv4-mapped loopback. Up to [THREAD_AUTHOR_INBOX_RELAYS], no relay twice.
+ */
+internal fun threadInboxRelays(list: List<String>): List<String> =
+    list.asSequence()
         .map(DMInbox::normalizedRelayURL)
-        .filter { it.isNotEmpty() && !it.contains("blastr") && !isLoopbackRelay(it) && isValidRelayUrl(it) }
+        .filter { it.isNotEmpty() && !it.contains("blastr") && InboxTargets.isPublicRelay(it) }
         .distinctBy { it.lowercase() }
         .take(THREAD_AUTHOR_INBOX_RELAYS)
         .toList()
-}
