@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// "▶ Name · Song" under the room's faces while someone plays music into it
-/// (RoomMusic). Yours: Stop. Someone else's: one tap opens the song in the
+/// (RoomMusic). Yours: Stop. Someone else's (a Nostr song or a Wavlake
+/// page, looked up for its name and cover): one tap opens the song in the
 /// player, loaded and paused (the player keeps quiet while a room is live,
 /// MusicPlayerService.startPlayback), and the room is minimised and keeps
 /// going. Android twin: ui/screens/groups/RoomNowPlayingRow.kt.
@@ -13,19 +14,44 @@ struct RoomNowPlayingRow: View {
     @ObservedObject private var groups = GroupService.shared
     @EnvironmentObject var nostrService: NostrService
     @Environment(\.openURL) private var openURL
-    @State private var track: NostrTrack?
+    /// Someone else's song, once looked up.
+    @State private var track: Found?
+    /// Your own, as you started it.
+    @State private var own: RoomSong?
     @State private var opening = false
+
+    /// A looked-up song: a Nostr song or a Wavlake one.
+    enum Found {
+        case nostr(NostrTrack)
+        case wavlake(WavlakeTrack)
+
+        var title: String {
+            switch self {
+            case .nostr(let t): return t.title
+            case .wavlake(let t): return t.title
+            }
+        }
+
+        var artworkURL: URL? {
+            switch self {
+            case .nostr(let t): return t.artworkURL
+            case .wavlake(let t): return t.artworkURL
+            }
+        }
+    }
 
     private var mine: Bool { entry.pubkey == me.lowercased() }
     private var name: String { mine ? "You" : groups.memberName(entry.pubkey, profiles: nostrService.profiles) }
-    private var song: String { track?.title ?? (RoomNowPlaying.songAddress(of: entry.link) == nil ? "a song" : "…") }
+    private var song: String {
+        own?.title ?? track?.title ?? (Self.lookedUp(entry.link) ? "…" : "a song")
+    }
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "play.fill")
                 .font(.appSystem(size: 12, weight: .bold))
                 .foregroundColor(.green)
-            if let art = track?.artworkURL {
+            if let art = own?.artworkURL ?? track?.artworkURL {
                 MusicArtwork(url: art, size: 32).clipShape(RoundedRectangle(cornerRadius: 6))
             }
             Text("\(name) · \(song)")
@@ -54,9 +80,11 @@ struct RoomNowPlayingRow: View {
         .accessibilityIdentifier("roomNowPlaying")
         .task(id: entry.link) {
             // Your own song is known already; anyone else's is looked up.
-            if mine, case .playing(let own, _) = GroupVoiceService.shared.music.mine {
-                track = own
+            if mine, case .playing(let song) = GroupVoiceService.shared.music.mine, song.link == entry.link {
+                own = song
+                track = nil
             } else {
+                own = nil
                 track = await Self.resolve(entry.link)
             }
         }
@@ -65,7 +93,7 @@ struct RoomNowPlayingRow: View {
     private func open() {
         if let track {
             play(track)
-        } else if RoomNowPlaying.songAddress(of: entry.link) == nil, let url = URL(string: entry.link) {
+        } else if !Self.lookedUp(entry.link), let url = URL(string: entry.link) {
             minimise()
             openURL(url)
         } else {
@@ -79,18 +107,43 @@ struct RoomNowPlayingRow: View {
         }
     }
 
-    private func play(_ track: NostrTrack) {
-        let artist = track.artist ?? nostrService.profiles[track.pubkey]?.bestName
-        NostrSongZapTags.remember([track])
+    private func play(_ found: Found) {
+        let item: PlayerTrack
+        switch found {
+        case .nostr(let track):
+            let artist = track.artist ?? nostrService.profiles[track.pubkey]?.bestName
+            NostrSongZapTags.remember([track])
+            item = PlayerTrack(track, artistName: artist)
+        case .wavlake(let track):
+            item = PlayerTrack(track)
+        }
         let player = MusicPlayerService.shared
-        player.play(tracks: [PlayerTrack(track, artistName: artist)], startAt: 0)
+        player.play(tracks: [item], startAt: 0)
         minimise()
         player.showsPlayer = true
     }
 
+    /// Whether a link names a song this row looks up (else it opens as a page).
+    static func lookedUp(_ link: String) -> Bool {
+        RoomNowPlaying.songAddress(of: link) != nil || wavlakeId(link) != nil
+    }
+
+    private static func wavlakeId(_ link: String) -> String? {
+        URL(string: link).flatMap(WavlakeLink.trackId(from:))
+    }
+
+    /// The song a link names: a Wavlake track page from Wavlake, a
+    /// `nostr:naddr1…` from relays; nil for any other link or when nothing has it.
+    static func resolve(_ link: String) async -> Found? {
+        if let id = wavlakeId(link) {
+            return (try? await WavlakeAPI.track(id)).map(Found.wavlake)
+        }
+        return await resolveNostr(link).map(Found.nostr)
+    }
+
     /// The song a `nostr:naddr1…` link names, from the hint relays, your
     /// relay and a few read relays; nil for an https link or when nothing has it.
-    static func resolve(_ link: String) async -> NostrTrack? {
+    static func resolveNostr(_ link: String) async -> NostrTrack? {
         guard let address = RoomNowPlaying.songAddress(of: link),
               let parts = QuoteReference.parseCoordinate(address) else { return nil }
         let config = ConfigService.shared.config

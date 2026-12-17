@@ -23,7 +23,10 @@ import LiveKit
 final class GroupVoiceService: ObservableObject {
     static let shared = GroupVoiceService()
 
-    @Published private(set) var session = GroupVoiceSession()
+    @Published private(set) var session = GroupVoiceSession() {
+        // "Play in room" on song rows watches RoomMusic, not the session.
+        didSet { if music.canPlay != session.canToggleMute { music.canPlay = session.canToggleMute } }
+    }
     /// Emoji reactions on faces in the room now (Logen e11876a8): each one
     /// someone sends, and your own as you send it. Nothing is kept.
     let faceReactions = VoiceFaceReactions()
