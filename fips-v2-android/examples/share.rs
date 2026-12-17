@@ -11,6 +11,10 @@
 //! npubs reach the shared port. Add --strangers <port> to let everyone else
 //! reach <port> (Haven's mesh door in the app), capped, as the Mac app does;
 //! they need --seeds (both ends) to find it.
+//! With --static <npub>@<host:port>, Nostr is off and that peer is dialed at
+//! a fixed address; --bind <ip> and --udp-port <n> pin this node's UDP
+//! socket. Two of these on loopback link with no relay at all (sim and
+//! emulator checks).
 use std::io::{Read, Write};
 
 fn serve_file(port: u16, path: String) {
@@ -46,7 +50,7 @@ fn main() {
         std::thread::spawn(move || serve_file(port, path));
     }
     let opts = nvfips::StartOptions {
-        peers: if args.iter().any(|a| a == "--no-peers") { Vec::new() } else { vec![args[1].clone()] },
+        peers: if args.iter().any(|a| a == "--no-peers" || a == "--static") { Vec::new() } else { vec![args[1].clone()] },
         lan: args.iter().any(|a| a == "--lan"),
         relays: args.windows(2).filter(|w| w[0] == "--relay").map(|w| w[1].clone()).collect(),
         own_devices: args.windows(2).filter(|w| w[0] == "--own").map(|w| w[1].clone()).collect(),
@@ -55,6 +59,20 @@ fn main() {
             .find(|w| w[0] == "--strangers")
             .map_or(0, |w| w[1].parse().expect("--strangers <port>")),
         public_seeds: args.iter().any(|a| a == "--seeds"),
+        static_peers: args
+            .windows(2)
+            .filter(|w| w[0] == "--static")
+            .map(|w| {
+                let (npub, addr) = w[1].split_once('@').expect("--static <npub>@<host:port>");
+                nvfips::StaticPeer { npub: npub.into(), addr: addr.into() }
+            })
+            .collect(),
+        nostr_off: args.iter().any(|a| a == "--static"),
+        udp_bind: args.windows(2).find(|w| w[0] == "--bind").map_or(String::new(), |w| w[1].clone()),
+        udp_port: args
+            .windows(2)
+            .find(|w| w[0] == "--udp-port")
+            .map_or(0, |w| w[1].parse().expect("--udp-port <n>")),
         ..Default::default()
     };
     let nsec_path = std::env::var("NVFIPS_NSEC").unwrap_or_else(|_| "/tmp/nvfips-share.nsec".into());

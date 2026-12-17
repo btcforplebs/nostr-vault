@@ -18,15 +18,15 @@ fn one_fips_in_the_lock() {
     assert_eq!(sources.len(), 1, "{sources:#?}");
 }
 
-/// The engine is the fork's `nv/master` (upstream master plus our patches,
-/// §4 of the upstream-move plan), not a tag: pin the exact commit.
+/// The engine is the fork's `nv/master-2026-12-17` (upstream master 92e7b120,
+/// which carries v0.5.4, plus our patches), not a tag: pin the exact commit.
 #[test]
-fn fips_is_nv_master_22897aa7() {
+fn fips_is_nv_master_2026_12_17_ce539dbe() {
     let pkg = LOCK
         .split("[[package]]")
         .find(|pkg| pkg.contains("\nname = \"fips-mesh\"\n"))
         .expect("fips-mesh in Cargo.lock");
-    assert!(pkg.contains("#22897aa75e1a21c34cfae44d213cee75f1c36952\""), "{pkg}");
+    assert!(pkg.contains("#ce539dbe5da80e97b46b7c44e0d46db783a67b6c\""), "{pkg}");
 }
 
 /// fips v0.5.3 moved rustls to 0.23.46 for RUSTSEC-2026-0346..0349. A rev bump
