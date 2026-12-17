@@ -19,6 +19,8 @@ extension NIP46Service {
         let secret: String
         let relays: [String]
         let startedAt: Int
+        /// Meshign's FIPS bunker link (`MeshignSignInLink`): stored as is, no relay.
+        var bunkerLink: String? = nil
     }
 
     /// relay.powr.build is the relay Clave's push proxy watches, so a request
@@ -82,6 +84,12 @@ extension NIP46Service {
     /// The bunker:// form of a finished nostrconnect pairing: how every later
     /// reconnect reaches the signer. No secret — the pairing is already made,
     /// and Clave answers a paired app's connect with "ack".
+    /// The link to store for a finished sign-in: Meshign's own FIPS link, or
+    /// a relay link built from the nostrconnect request.
+    nonisolated static func bunkerURI(for request: NostrConnectRequest, signerPubkey: String) -> String {
+        request.bunkerLink ?? bunkerURI(signerPubkey: signerPubkey, relays: request.relays)
+    }
+
     nonisolated static func bunkerURI(signerPubkey: String, relays: [String]) -> String {
         var components = URLComponents()
         components.scheme = "bunker"
