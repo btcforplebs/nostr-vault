@@ -64,6 +64,24 @@ internal class FeedModeCaches(private val now: () -> Long = System::currentTimeM
         return cache to age
     }
 
+    /**
+     * Memory only (FeedServiceMemoryTrim.kt): keeps the [keep] newest feeds
+     * still young enough to show and drops the rest. Saved tabs stay on disk.
+     */
+    fun trim(keep: Int) {
+        if (caches.isEmpty()) return
+        val nowMs = now()
+        val kept = caches.entries
+            .filter { (_, c) -> nowMs - c.capturedAtMs < (if (c.fromDisk) DISK_MAX_AGE_MS else MAX_AGE_MS) }
+            .sortedByDescending { it.value.capturedAtMs }
+            .take(keep.coerceAtLeast(0))
+            .mapTo(HashSet()) { it.key }
+        caches.keys.retainAll(kept)
+    }
+
+    /** How many feeds are kept; for tests. */
+    val size: Int get() = caches.size
+
     /** Drops every account's feeds: on an account switch, nothing filed in the switch window survives. */
     fun clear() = caches.clear()
 

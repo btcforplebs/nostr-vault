@@ -117,4 +117,20 @@ class FeedThreadRepliesTest {
         assertEquals(null, FeedThreadReplies.trustFor(FeedMode.GLOBAL, global) { web })
         assertEquals(null, FeedThreadReplies.trustFor(FeedMode.FOLLOWING, global) { web })
     }
+
+    @Test
+    fun `trimmed keeps the newest replies past the cap`() {
+        val replies = (1..10).associate { n ->
+            val r = FeedNote.fromEvent("r$n", "bob", "hi", emptyList(), n.toLong(), 1)
+            r.id to r
+        }
+        val kept = FeedThreadReplies.trimmed(replies, max = 3)
+        assertEquals(setOf("r10", "r9", "r8"), kept.keys)
+    }
+
+    @Test
+    fun `trimmed returns the same map within the cap`() {
+        val replies = mapOf("r1" to note("r1"))
+        assertTrue(FeedThreadReplies.trimmed(replies, max = 3) === replies)
+    }
 }

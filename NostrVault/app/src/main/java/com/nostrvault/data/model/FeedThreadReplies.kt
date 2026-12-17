@@ -17,6 +17,20 @@ object FeedThreadReplies {
 
     const val TIMEOUT_MS = 6_000L
 
+    /**
+     * Most replies kept under Popular / Global posts. They were cleared only
+     * by a refresh or a mode switch, so a long session grew them without end
+     * and every regroup copied them all. iOS: `maxFeedThreadReplies`.
+     */
+    const val MAX_KEPT = 5_000
+
+    /** The newest [max] of [replies] by created time; the map itself when it is within the cap. */
+    fun trimmed(replies: Map<String, FeedNote>, max: Int = MAX_KEPT): Map<String, FeedNote> {
+        if (replies.size <= max) return replies
+        val kept = replies.values.sortedByDescending { it.createdAt.time }.take(max)
+        return kept.associateBy { it.id }
+    }
+
     /** The feeds whose replies are fetched rather than taken from the stream. */
     fun fetchesReplies(mode: FeedMode): Boolean =
         mode.isLocalDvm || mode == FeedMode.GLOBAL
