@@ -179,7 +179,11 @@ fun CondensedNoteLine(
     val authorPubkey = displayPubkey ?: note.pubkey
     val displayName = profile?.bestName ?: shortKey(authorPubkey)
     // An article's lines go on its title, a poll's on its question (iOS condensedTitle).
-    val displayContent = contentOverride ?: note.condensedTitle ?: note.content
+    // A huge note is parsed for its first part only: the line shows at most
+    // 12 lines, and the whole text parsed on the main thread stalled the
+    // scroll (crash review A4, iOS HugeNoteClamp #3847). Opened, it is whole.
+    val fullContent = contentOverride ?: note.condensedTitle ?: note.content
+    val displayContent = remember(fullContent) { HugeNoteClamp.clamp(fullContent).text }
 
     val avatarSize = if (isRoot) 32.dp else 26.dp
     val nameSize = if (isRoot) 13.sp else 12.sp
