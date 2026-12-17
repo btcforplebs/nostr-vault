@@ -72,6 +72,20 @@ final class FeedCrashGuardsTests: XCTestCase {
         XCTAssertFalse(LiveChat.isOnAir(status: "live", createdAt: now - 3601, ends: nil, now: now))
     }
 
+    // MARK: Parent fetches (note detail, reply drafts)
+
+    func testParentEventDatedOutOfRangeIsRejected() {
+        func event(_ createdAt: Int64) -> NostrEvent {
+            NostrEvent(id: "a", pubkey: "b", created_at: createdAt, kind: 1, tags: [], content: "", sig: "")
+        }
+        // The check NoteDetailView+Parents and DraftParentLoader run before
+        // a fetched parent goes into parentNotesCache.
+        XCTAssertTrue(FeedEventTime.isSane(event(1_700_000_000).created_at))
+        for bad: Int64 in [.max, .min, -1, FeedEventTime.nowSeconds() + 3600] {
+            XCTAssertFalse(FeedEventTime.isSane(event(bad).created_at), "\(bad)")
+        }
+    }
+
     // MARK: By person (Following "By person" rows and last-seen)
 
     private func note(_ id: String, _ author: String, _ at: TimeInterval) -> FeedNote {
