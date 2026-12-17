@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +71,10 @@ class EmojiListRepository @Inject constructor(
         private set
 
     private var refreshing: Job? = null
+
+    /** Whose list [refreshing] reads. */
+    @Volatile
+    private var refreshingOwner: String? = null
     private var lastRefreshMs = 0L
 
     /** The last load fetched up to [MAX_SETS_PAGE] sets (the Emoji page), not just [MAX_SETS_PICKER]. */
@@ -92,10 +97,19 @@ class EmojiListRepository @Inject constructor(
         if (force || (wide && !lastWide)) lastRefreshMs = 0
         val owner = nostrService.activeHexPubkey
         if (owner.isEmpty()) return
-        if (_library.value.owner.isNotEmpty() && _library.value.owner != owner) _library.value = Library(owner)
+        if (_library.value.owner.isNotEmpty() && _library.value.owner != owner) {
+            _library.value = Library(owner)
+            listEvent = null
+        }
         val now = System.currentTimeMillis()
-        if (refreshing?.isActive == true || now - lastRefreshMs < REFRESH_EVERY_MS) return
+        val inFlight = refreshingOwner.takeIf { refreshing?.isActive == true }
+        when (nextRead(inFlight, owner, force, now - lastRefreshMs >= REFRESH_EVERY_MS)) {
+            NextRead.SKIP -> return
+            NextRead.REPLACE -> refreshing?.cancel()
+            NextRead.START -> Unit
+        }
         lastRefreshMs = now
+        refreshingOwner = owner
         lastWide = wide
         val maxSets = if (wide) MAX_SETS_PAGE else MAX_SETS_PICKER
         val kept = _library.value.takeIf { it.owner == owner }?.sets.orEmpty()
@@ -114,6 +128,9 @@ class EmojiListRepository @Inject constructor(
     private suspend fun load(owner: String, maxSets: Int, kept: List<EmojiSet>): Library? {
         val ask = askRelays(owner)
         val list = nostrService.lookupNewestReplaceable(10030, owner, ask).event ?: return null
+        if (nostrService.activeHexPubkey != owner) return null
+        // A replaced read (refresh cancelled it) must not write its older list over the new one (Tron, #3881).
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         listEvent = list
         val parsed = EmojiListParse.list(list.tags)
         val sets = kotlinx.coroutines.coroutineScope {
@@ -135,7 +152,21 @@ class EmojiListRepository @Inject constructor(
         (nostrService.relayLists.value[pubkey].orEmpty() + configStore.config.value.readRelays +
             NostrService.PROFILE_RELAYS).distinct()
 
+    /** What a refresh does with the read in flight (iOS #3117). */
+    enum class NextRead { SKIP, START, REPLACE }
+
     companion object {
+        /**
+         * A read in flight for [inFlightOwner] (null: none) and a refresh asked for [owner]. Another account's read
+         * in flight is replaced, as is any read when [force]d (after a switch or a save it may hold the old list);
+         * otherwise a read starts only when [due] (a minute since the last one, or forced).
+         */
+        fun nextRead(inFlightOwner: String?, owner: String, force: Boolean, due: Boolean): NextRead = when {
+            inFlightOwner != null -> if (inFlightOwner != owner || force) NextRead.REPLACE else NextRead.SKIP
+            due || force -> NextRead.START
+            else -> NextRead.SKIP
+        }
+
         private const val TAG = "EmojiList"
         private const val REFRESH_EVERY_MS = 60_000L
         /** Sets fetched per refresh; each is a lookup across the relays. 100 for the Emoji page (plan §4.3), 20 for the picker. */

@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** Three replies is enough to show a conversation is happening without letting one thread own the screen. */
-private const val COLLAPSED_REPLY_LIMIT = 3
+internal const val COLLAPSED_REPLY_LIMIT = 3
 
 /**
  * One conversation in the feed: a root note plus its replies, drawn as a

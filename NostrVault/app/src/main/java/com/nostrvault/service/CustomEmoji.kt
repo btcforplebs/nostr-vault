@@ -50,6 +50,24 @@ data class CustomEmoji(
         }
 
         /**
+         * Most emoji one event draws as images; the rest stay text (iOS #3847).
+         * Each is a download and a decode, and nothing capped a note tagging
+         * hundreds. Emoji sets are not capped.
+         */
+        const val MAX_DRAWN_PER_EVENT = 30
+
+        /** Largest emoji file drawn, in bytes (iOS: 2 MB). */
+        const val MAX_FILE_BYTES = 2_000_000L
+
+        /** Decode size of an emoji image, in px (iOS: 96). */
+        const val DECODE_PX = 96
+
+        /** The first [MAX_DRAWN_PER_EVENT] of [emojis], the ones drawn as images. */
+        fun drawn(emojis: Map<String, CustomEmoji>): Map<String, CustomEmoji> =
+            if (emojis.size <= MAX_DRAWN_PER_EVENT) emojis
+            else emojis.entries.take(MAX_DRAWN_PER_EVENT).associateTo(LinkedHashMap()) { it.key to it.value }
+
+        /**
          * An event's emoji by shortcode. A shortcode tagged twice keeps the
          * first tag, so the same text always draws the same image.
          */

@@ -29,7 +29,8 @@ private const val EMOJI_ID_PREFIX = "nip30:"
  * content, read out as the shortcode. The rest keeps its inline markdown.
  */
 internal fun AnnotatedString.Builder.appendTextWithEmoji(text: String, emojis: Map<String, CustomEmoji>) {
-    for (segment in CustomEmoji.segments(text, emojis)) {
+    // Past the first 30 a shortcode stays text (CustomEmoji.drawn), the same set as the inline content.
+    for (segment in CustomEmoji.segments(text, CustomEmoji.drawn(emojis))) {
         when (segment) {
             is CustomEmoji.Segment.Text -> appendInlineMarkdown(segment.text)
             is CustomEmoji.Segment.Emoji ->
@@ -43,7 +44,7 @@ internal fun AnnotatedString.Builder.appendTextWithEmoji(text: String, emojis: M
  * tall, for the ids [appendTextWithEmoji] puts in. Empty with no emoji.
  */
 internal fun customEmojiInlineContent(emojis: Map<String, CustomEmoji>): Map<String, InlineTextContent> =
-    emojis.values.associate { emoji ->
+    CustomEmoji.drawn(emojis).values.associate { emoji ->
         (EMOJI_ID_PREFIX + emoji.shortcode) to
             InlineTextContent(Placeholder(1.25.em, 1.25.em, PlaceholderVerticalAlign.TextCenter)) {
                 // The placeholder's size bounds it; 64dp only asks for "as big as that".
