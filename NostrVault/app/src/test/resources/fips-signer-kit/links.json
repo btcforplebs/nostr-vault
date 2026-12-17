@@ -1,0 +1,345 @@
+{
+ "comment": "FIPS bunker links. valid: parse gives these parts. broken: names a FIPS key but must be refused whole (BrokenLink). not_fips: not a FIPS link at all (parse says so; the SDK has no relay path).",
+ "valid": [
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=192.168.1.5:47911&fips_addr=%5Bfd00::1%5D:47911&secret=s1",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "192.168.1.5:47911",
+    "[fd00::1]:47911"
+   ],
+   "secret": "s1",
+   "note": "older link: addresses, no port, so mesh port 80"
+  },
+  {
+   "uri": "bunker:abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2:4000",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "10.0.0.2:4000"
+   ],
+   "secret": null,
+   "note": "bunker: without //"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=4846&secret=s1",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 4846,
+   "addrs": [],
+   "secret": "s1",
+   "note": "Clave FIPS: found by npub on port 4846"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=80&secret=x",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [],
+   "secret": "x",
+   "note": "Amber FIPS: port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2:4000&fips_port=4846",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 4846,
+   "addrs": [
+    "10.0.0.2:4000"
+   ],
+   "secret": null,
+   "note": "port and address together"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?relay=wss%3A%2F%2Fr.example&fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=4846&secret=s1",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 4846,
+   "addrs": [],
+   "secret": "s1",
+   "note": "a relay= next to a good FIPS link is ignored, never dialed"
+  },
+  {
+   "uri": "  bunker://ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB?FIPS=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&Fips_Port=4846  ",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 4846,
+   "addrs": [],
+   "secret": null,
+   "note": "keys are case-insensitive, hex is lowered, spaces trimmed"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.1:4000&fips_addr=10.0.0.2:4000&fips_addr=10.0.0.3:4000&fips_addr=10.0.0.4:4000",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "10.0.0.1:4000",
+    "10.0.0.2:4000",
+    "10.0.0.3:4000",
+    "10.0.0.4:4000"
+   ],
+   "secret": null,
+   "note": "four addresses is the most"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=172.16.0.1%3A1",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "172.16.0.1:1"
+   ],
+   "secret": null,
+   "note": "private or mesh address"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=172.31.255.255%3A65535",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "172.31.255.255:65535"
+   ],
+   "secret": null,
+   "note": "private or mesh address"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=100.64.0.1%3A2121",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "100.64.0.1:2121"
+   ],
+   "secret": null,
+   "note": "private or mesh address"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=100.127.255.254%3A2121",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "100.127.255.254:2121"
+   ],
+   "secret": null,
+   "note": "private or mesh address"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5Bfc12%3A3456%3A%3A9%5D%3A80",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "[fc12:3456::9]:80"
+   ],
+   "secret": null,
+   "note": "private or mesh address"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5Bfd8f%3A1d2c%3Aaa00%3A%3A7%5D%3A2121",
+   "signer": "abababababababababababababababababababababababababababababababab",
+   "node": "npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "port": 80,
+   "addrs": [
+    "[fd8f:1d2c:aa00::7]:2121"
+   ],
+   "secret": null,
+   "note": "private or mesh address"
+  }
+ ],
+ "broken": [
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=1.2.3.4%3A2121&fips_port=4846",
+   "why": "address 1.2.3.4:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=8.8.8.8%3A53&fips_port=4846",
+   "why": "address 8.8.8.8:53 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=172.32.0.1%3A1&fips_port=4846",
+   "why": "address 172.32.0.1:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=172.15.0.1%3A1&fips_port=4846",
+   "why": "address 172.15.0.1:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=100.128.0.1%3A1&fips_port=4846",
+   "why": "address 100.128.0.1:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=100.63.0.1%3A1&fips_port=4846",
+   "why": "address 100.63.0.1:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=127.0.0.1%3A2121&fips_port=4846",
+   "why": "address 127.0.0.1:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=169.254.1.1%3A2121&fips_port=4846",
+   "why": "address 169.254.1.1:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=0.0.0.0%3A1&fips_port=4846",
+   "why": "address 0.0.0.0:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=255.255.255.255%3A1&fips_port=4846",
+   "why": "address 255.255.255.255:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5B%3A%3A1%5D%3A2121&fips_port=4846",
+   "why": "address [::1]:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5Bfe80%3A%3A1%5D%3A2121&fips_port=4846",
+   "why": "address [fe80::1]:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5Bfd00%3A%3A1%25en0%5D%3A80&fips_port=4846",
+   "why": "address [fd00::1%en0]:80 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5Bdead%5D%3A80&fips_port=4846",
+   "why": "address [dead]:80 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5B%5D%3A80&fips_port=4846",
+   "why": "address []:80 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5B2001%3Adb8%3A%3A1%5D%3A2121&fips_port=4846",
+   "why": "address [2001:db8::1]:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5B%3A%3Affff%3A10.0.0.1%5D%3A2121&fips_port=4846",
+   "why": "address [::ffff:10.0.0.1]:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=relay.example.com%3A2121&fips_port=4846",
+   "why": "address relay.example.com:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=localhost%3A2121&fips_port=4846",
+   "why": "address localhost:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=box.fips%3A2121&fips_port=4846",
+   "why": "address box.fips:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2&fips_port=4846",
+   "why": "address 10.0.0.2 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2%3A0&fips_port=4846",
+   "why": "address 10.0.0.2:0 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2%3A65536&fips_port=4846",
+   "why": "address 10.0.0.2:65536 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2%3A%2B80&fips_port=4846",
+   "why": "address 10.0.0.2:+80 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=fd00%3A%3A1%3A2121&fips_port=4846",
+   "why": "address fd00::1:2121 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=%5B10.0.0.2%5D%3A1&fips_port=4846",
+   "why": "address [10.0.0.2]:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2.%3A1&fips_port=4846",
+   "why": "address 10.0.0.2.:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=010.0.0.2%3A1&fips_port=4846",
+   "why": "address 010.0.0.2:1 is not private or mesh (audit N1)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=0",
+   "why": "bad port '0' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=65536",
+   "why": "bad port '65536' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=-1",
+   "why": "bad port '-1' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=80x",
+   "why": "bad port '80x' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=8%2B0",
+   "why": "bad port '8%2B0' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=",
+   "why": "bad port '' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=%20",
+   "why": "bad port '%20' is broken, not port 80"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "why": "no address and no port"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1short&fips_port=4846",
+   "why": "bad node npub"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.1:4000&fips_addr=10.0.0.2:4000&fips_addr=10.0.0.3:4000&fips_addr=10.0.0.4:4000&fips_addr=10.0.0.5:4000",
+   "why": "more than four addresses"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_addr=10.0.0.2:4000&secret=%zz",
+   "why": "a bad escape is a broken link, not a crash"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?relay=wss://r.example&fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=0",
+   "why": "broken FIPS part: refused as a whole, relay never dialed (audit N6)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?relay=wss://r.example&%66ips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut",
+   "why": "encoded fips key still names FIPS (audit N6)"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?relay=wss://r.example&FIPS_ADDR=1.2.3.4:1",
+   "why": "upper-case key still names FIPS"
+  },
+  {
+   "uri": "bunker://ababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=4846",
+   "why": "signer pubkey not 64 hex"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=4846&fips_port=80",
+   "why": "two ports"
+  },
+  {
+   "uri": "bunker://abababababababababababababababababababababababababababababababab?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut&fips_port=4846",
+   "why": "two nodes"
+  }
+ ],
+ "not_fips": [
+  "bunker://abababababababababababababababababababababababababababababababab?relay=wss://relay.example.com&secret=s1",
+  "bunker://abababababababababababababababababababababababababababababababab?relay=wss://fips.example&secret=fips",
+  "nostrconnect://abababababababababababababababababababababababababababababababab?relay=wss://r.example",
+  "npub1xyz",
+  "",
+  "https://example.com/?fips=npub1flm7qjj49h2uj72adtza5s5dytmu49c4mkfu4z4p9tewfcwhuy7s60nkut"
+ ]
+}

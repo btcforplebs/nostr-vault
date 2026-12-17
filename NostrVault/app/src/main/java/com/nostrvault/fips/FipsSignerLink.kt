@@ -51,6 +51,8 @@ object FipsSignerLink {
         if (pubkey.length != 64 || !pubkey.all { it in '0'..'9' || it in 'a'..'f' }) return null
         // A bad escape (`%zz`) in pasted text is "not a FIPS link", not a crash.
         val params = try { query(body.substringAfter("?", "")) } catch (_: IllegalArgumentException) { return null }
+        // fips, fips_port or secret given twice is a broken link, never first-wins (login spec §1.1, kit vectors).
+        if (listOf("fips", "fips_port", "secret").any { k -> params.count { it.first == k } > 1 }) return null
         val node = params.firstOrNull { it.first == "fips" }?.second?.trim().orEmpty()
         if (node.isEmpty() || !isNpub(node)) return null
         val addrs = params.filter { it.first == "fips_addr" }.map { it.second.trim() }
@@ -128,7 +130,7 @@ object FipsSignerLink {
      * still carry (Tron's Clave FIPS audit N6).
      */
     fun namesFips(uri: String): Boolean =
-        uri.trim().substringAfter("?", "").split("&").any { part ->
+        uri.trim().takeIf { it.startsWith("bunker:", ignoreCase = true) }.orEmpty().substringAfter("?", "").split("&").any { part ->
             val raw = part.substringBefore("=")
             val key = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw).trim().lowercase()
             key == "fips" || key == "fips_addr" || key == "fips_port"
