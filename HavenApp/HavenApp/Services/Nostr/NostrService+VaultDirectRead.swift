@@ -200,16 +200,18 @@ extension NostrService {
     /// thread: another account's lines for the Vault chips. Nil when the
     /// store can't answer now (the caller reads over the socket instead).
     /// A few at a time (VaultStoreReadGate): an account switch starts
-    /// several per account at once.
+    /// several per account at once. A read whose task was cancelled while
+    /// it waited is skipped.
     nonisolated static func storeEvents(filter: [String: Any]) async -> [NostrEvent]? {
         guard let body = try? JSONSerialization.data(withJSONObject: ["filters": [filter]]),
               let request = String(data: body, encoding: .utf8) else { return nil }
-        return await VaultStoreReadGate.shared.run {
+        let answer: [NostrEvent]?? = await VaultStoreReadGate.shared.runUnlessCancelled {
             await Task.detached(priority: .userInitiated) { () -> [NostrEvent]? in
                 guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
                 return VaultStoreAnswer.events(VaultStoreBytes.take(ptr), as: NostrEvent.self)
             }.value
         }
+        return answer ?? nil
     }
 
     /// The Vault chips' read: the store when it can answer, else the
