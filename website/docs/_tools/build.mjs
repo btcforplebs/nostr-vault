@@ -43,7 +43,7 @@ const SECTIONS = [
 
 const BANNERS = {
     '3.0': '<strong>3.0 coming soon.</strong> This page is about Nostr Vault 3.0, which is in testing. The apps you can download today are 2.7.2.',
-    '3.5': '<strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.',
+    '3.5': '<strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone and iPad 3.5.1, Android 3.5.0 and the web have it. The Mac App Store has 3.3.4 until Mac 3.5 passes review.',
 };
 
 const LABEL_SOURCES = {
