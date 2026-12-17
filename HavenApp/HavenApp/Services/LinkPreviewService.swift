@@ -45,6 +45,8 @@ class LinkPreviewService {
     static let maxPageBytes = 50_000
     /// A page that trickles in slower than this is dropped.
     private static let pageDeadline: TimeInterval = 15
+    /// How long to wait for the connected-peer metrics after the read.
+    private static let metricsWait: TimeInterval = 2
 
     private final class Box {
         let value: LinkPreviewMetadata?
@@ -267,9 +269,9 @@ class LinkPreviewService {
             // memory before (crash review R1).
             let (bytes, response) = try await MediaSessionService.shared.session.bytes(for: request, delegate: peerCheck)
             defer { bytes.task.cancel() }
-            guard peerCheck.peersWerePublic else { return nil }
 
-            // Only parse HTML responses
+            // Only read HTML responses. Nothing from the response is used
+            // until the peer check below passes.
             guard let httpResponse = response as? HTTPURLResponse,
                   (200..<300).contains(httpResponse.statusCode),
                   let contentType = httpResponse.value(forHTTPHeaderField: "Content-Type"),
@@ -278,6 +280,12 @@ class LinkPreviewService {
             }
 
             let htmlData = try await Self.readPrefix(of: bytes, limit: Self.maxPageBytes, deadline: Self.pageDeadline)
+
+            // The peer check needs the task's metrics, which arrive only when
+            // the task ends: end it, then wait for them (fails closed).
+            bytes.task.cancel()
+            await peerCheck.waitForPeers(timeout: Self.metricsWait)
+            guard peerCheck.peersWerePublic else { return nil }
 
             guard let html = String(data: htmlData, encoding: .utf8)
                     ?? String(data: htmlData, encoding: .isoLatin1) else {
@@ -299,20 +307,31 @@ class LinkPreviewService {
     }
 
     /// Reads at most `limit` bytes, and gives up (throws) once `deadline`
-    /// seconds pass or the task is cancelled.
+    /// seconds pass or the task is cancelled. A timer cancels the transfer at
+    /// the deadline, so a server dripping a byte every few seconds (under
+    /// the idle timeout) cannot hold the read open; the time and the
+    /// cancel flag are also checked on every byte.
     private static func readPrefix(of bytes: URLSession.AsyncBytes, limit: Int, deadline: TimeInterval) async throws -> Data {
-        let start = Date()
-        var data = Data()
-        data.reserveCapacity(limit)
-        for try await byte in bytes {
-            data.append(byte)
-            if data.count >= limit { break }
-            if data.count % 4096 == 0 {
-                try Task.checkCancellation()
-                if Date().timeIntervalSince(start) > deadline { throw CancellationError() }
-            }
+        let transfer = bytes.task
+        let timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
+            if !Task.isCancelled { transfer.cancel() }
         }
-        return data
+        defer { timer.cancel() }
+        let end = Date().addingTimeInterval(deadline)
+        return try await withTaskCancellationHandler {
+            var data = Data()
+            data.reserveCapacity(limit)
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count >= limit { break }
+                try Task.checkCancellation()
+                if Date() >= end { throw CancellationError() }
+            }
+            return data
+        } onCancel: {
+            transfer.cancel()
+        }
     }
 
     private func parseOGTags(from html: String, sourceURL: URL) -> LinkPreviewMetadata? {

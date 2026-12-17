@@ -41,7 +41,7 @@ struct CardThumbnailImage<Placeholder: View>: View {
         let fetches = !decor || MediaPolicy.loadsDecor(lowData: LightMediaMode.shared.lowData)
         let url = url
         let loader = loader
-        let data: Data? = await Task.detached(priority: .utility) {
+        let work = Task.detached(priority: .utility) { () -> Data? in
             if let data = MediaCacheService.shared.loadFromCache(url: url) { return data }
             // A `.fips` link is reachable only over the mesh; Low data skips a card picture.
             if MediaCacheService.isMeshOnly(url) || !fetches { return nil }
@@ -51,9 +51,11 @@ struct CardThumbnailImage<Placeholder: View>: View {
             } else {
                 fetched = await Self.download(url)
             }
-            if let fetched { MediaCacheService.shared.saveToCache(url: url, data: fetched) }
+            if let fetched, !Task.isCancelled { MediaCacheService.shared.saveToCache(url: url, data: fetched) }
             return fetched
-        }.value
+        }
+        // The card left the screen: the download stops too.
+        let data = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         guard let data, !Task.isCancelled else { return }
         guard let decoded = await ImageDownsampler.downsample(data: data, maxDimension: maxSide),
               !Task.isCancelled else { return }
