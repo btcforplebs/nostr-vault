@@ -275,7 +275,7 @@ export async function requestToken({ ref, signer, account, checkSigned, allowLoo
  * bundle never imports it). `onChange(state)` gets { phase: "connecting" | "live" | "left" | "failed", reason, muted,
  * canPublish, speakers: [pubkey], here: [pubkey], micOn: [pubkey] } after every change. `micOn`: the others whose
  * microphone is on (a published, unmuted mic track: LiveKit isMicrophoneEnabled, as Apple #3293 and Android read it).
- * Room music (net/room-nowplaying.js, net/room-music.js): `music` is ours ({ link, title } or null), `nowPlaying` the
+ * Room music (net/room-nowplaying.js, net/room-music.js): `music` is ours ({ link, title, url } or null), `nowPlaying` the
  * others' ([{ from, link, at }], newest first). -> { leave(), setMuted(on), react(emoji), playMusic(), stopMusic(), state }.
  * A listen-only pass joins muted and setMuted(false) does nothing.
  */
@@ -382,7 +382,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
       try { await m.start(url, { micOn: !state.muted }) } catch { return "That song didn't load. Try another." }
       if (state.phase !== "live") { m.dispose(); return null }
       music = m
-      state.music = { link: link || "", title: String(title ?? "") }
+      state.music = { link: link || "", title: String(title ?? ""), url: String(url ?? "") }
       emit()
       if (link) await sendNowPlaying(link)
       return null

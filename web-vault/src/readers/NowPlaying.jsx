@@ -17,6 +17,7 @@ import { DOWN, Glyph, QUEUE, REPEAT, REPEAT_LABEL, SHUFFLE } from "./PlayerIcons
 import { current, cycleRepeat, cycleSpeed, hasNext, next, previous, seek, skip, stop, toggle, toggleShuffle } from "./player.js"
 import { SKIP_BACK, SKIP_FORWARD, allowsSpeed, skipsBySeconds, speedLabel } from "./audio-playback.js"
 import { backToVideo } from "./VideoReopen.jsx"
+import { PlayInRoom } from "../components/PlayInRoom.jsx"
 
 /** The pages the artist and album links open: { artist } / { album } in the shape MusicScreen's pages take. */
 export function pagesOf(t) {
@@ -88,7 +89,8 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
             : t.live
             ? <>{onOpenLive && <button type="button" class="small" onClick={() => onOpenLive(t.stream)}>Back to the stream</button>}
                 <button type="button" class="small" onClick={stop}>Stop</button></>
-            : <><button type="button" class={`small ${queue ? "on" : ""}`} onClick={() => setQueue(!queue)} aria-pressed={queue}><Glyph d={QUEUE} size={16} /> Up Next</button>
+            : <><PlayInRoom track={t} label />
+                <button type="button" class={`small ${queue ? "on" : ""}`} onClick={() => setQueue(!queue)} aria-pressed={queue}><Glyph d={QUEUE} size={16} /> Up Next</button>
                 <ArtistZap track={t} />
                 {/* A Nostr song: pay its author and name the song's address (Audio plan B8). */}
                 {t.source?.kind === "nostrTrack" && playerTarget(t) && (t.splits?.length

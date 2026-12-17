@@ -119,12 +119,8 @@ html[data-fold="folded"] body:has(.fold-voice) .group-voice-mini { pointer-event
   background: var(--s1); border: 1px solid var(--accent-line); box-shadow: 0 6px 18px rgb(0 0 0 / .45); }
 .group-voice-mini-open { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 
-/* Room music (components/RoomMusic.jsx): the "▶ Name · song" line, Play music, Stop, the picker, the ♪ by a name. */
+/* Room music (components/RoomMusic.jsx): the "▶ Name · song" line, Play music, Stop, the ♪ by a name. */
 .room-music { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
 .room-music-line { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-music-mine .room-music-line { color: var(--accent, currentColor); }
 .group-voice-music { color: var(--accent, currentColor); }
-.room-music-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.room-music-choices { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
-.room-music-choice { display: block; width: 100%; text-align: left; padding: 8px 4px; background: none; border: 0; border-bottom: 1px solid var(--line, rgba(127, 127, 127, 0.2)); color: inherit; cursor: pointer; }
-.room-music-choice:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
