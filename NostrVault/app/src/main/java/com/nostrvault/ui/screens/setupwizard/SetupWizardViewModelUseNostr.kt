@@ -92,7 +92,8 @@ import kotlinx.coroutines.withContext
                             _error.value = "Could not create a client key for the signer"
                             false
                         } else if (!connectRemoteSignerOwner(input.uri.trim(), keypair[0], keypair[1])) {
-                            _error.value = "Couldn't connect to the signer. Check the link and that the signer is online."
+                            _error.value = if (com.nostrvault.fips.FipsSignerLink.namesFips(input.uri)) com.nostrvault.fips.FipsSignerLink.NEEDS_NEWER_BUILD
+                            else "Couldn't connect to the signer. Check the link and that the signer is online."
                             false
                         } else true
                     }

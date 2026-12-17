@@ -117,7 +117,7 @@ internal fun AddAccountSection(viewModel: AccountSettingsViewModel) {
     Button(
         onClick = {
             viewModel.connectSigner(bunkerInput.trim()) { result ->
-                if (result == null) error = "Could not connect signer"
+                if (result == null) error = if (com.nostrvault.fips.FipsSignerLink.namesFips(bunkerInput)) com.nostrvault.fips.FipsSignerLink.NEEDS_NEWER_BUILD else "Could not connect signer"
                 else { bunkerInput = ""; expanded = false }
             }
         },

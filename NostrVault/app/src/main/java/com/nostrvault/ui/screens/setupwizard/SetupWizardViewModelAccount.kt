@@ -158,7 +158,8 @@ import java.net.URL
                                 return@launch
                             }
                             if (!connectRemoteSignerOwner(uri, keypair[0], keypair[1])) {
-                                _error.value = "Could not reach that signer. Check the string and that the signer is online."
+                                _error.value = if (com.nostrvault.fips.FipsSignerLink.namesFips(uri)) com.nostrvault.fips.FipsSignerLink.NEEDS_NEWER_BUILD
+                                    else "Could not reach that signer. Check the string and that the signer is online."
                                 _isLoading.value = false
                                 return@launch
                             }

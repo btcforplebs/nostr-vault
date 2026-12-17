@@ -1,6 +1,7 @@
 package com.nostrvault.service
 
 import android.util.Log
+import com.nostrvault.fips.FipsSignerLink
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +40,11 @@ object NIP46Service {
     }
 
     private object NativeBridge : Bridge {
-        override fun connect(clientSecretKey: String, bunkerUrl: String) = HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
-        override fun connectBackground(clientSecretKey: String, bunkerUrl: String) = HavenBridge.nip46ConnectBackground(clientSecretKey, bunkerUrl)
+        // A FIPS link never reaches Go here: Go would dial its relay= (see [fipsRefused]).
+        override fun connect(clientSecretKey: String, bunkerUrl: String) =
+            if (FipsSignerLink.namesFips(bunkerUrl)) null else HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
+        override fun connectBackground(clientSecretKey: String, bunkerUrl: String) =
+            if (FipsSignerLink.namesFips(bunkerUrl)) null else HavenBridge.nip46ConnectBackground(clientSecretKey, bunkerUrl)
         override fun activate(signerPubkey: String) = HavenBridge.nip46Activate(signerPubkey)
         override fun drop(signerPubkey: String) = HavenBridge.nip46Drop(signerPubkey)
         override fun ping() = HavenBridge.nip46Ping()
@@ -98,6 +102,7 @@ object NIP46Service {
      */
     suspend fun connect(clientSecretKey: String, bunkerUrl: String): String? =
         withContext(Dispatchers.IO) {
+            if (fipsRefused(bunkerUrl)) return@withContext null
             try {
                 val pubkey = HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
                 connectedPubkey = pubkey
@@ -128,6 +133,7 @@ object NIP46Service {
                 connectedPubkey = null
                 activeSignerKey = null
                 val signer = signerKey(cfg)
+                if (fipsRefused(cfg.bunkerURI)) return@withContext null
 
                 val reused = try {
                     if (pairing || signer.isEmpty()) null else bridge.activate(signer)
@@ -181,6 +187,8 @@ object NIP46Service {
     suspend fun connectInBackground(cfg: AccountBunkerConfig, expectedPubkey: String, pairing: Boolean = false): Boolean =
         backgroundConnectMutex.withLock {
             withContext(Dispatchers.IO) {
+                // No lastError from here (see the doc above): just never log in.
+                if (FipsSignerLink.namesFips(cfg.bunkerURI)) return@withContext false
                 val signer = signerKey(cfg)
                 // Go answers a background login from a live session without
                 // sending anything, so a pairing drops that session first: the
@@ -241,6 +249,19 @@ object NIP46Service {
         _isConnected.value = true
         _lastError.value = null
         return pubkey
+    }
+
+    /**
+     * True (with [lastError] set) for a FIPS signer link: this build has no
+     * mesh route to one (master has), and Go must never get it, since it would
+     * dial the link's relay=. A relay link is false.
+     */
+    internal fun fipsRefused(bunkerUrl: String): Boolean {
+        if (!FipsSignerLink.namesFips(bunkerUrl)) return false
+        Log.w(TAG, "NIP-46: FIPS signer link refused in this build")
+        _lastError.value = FipsSignerLink.NEEDS_NEWER_BUILD
+        _isConnected.value = false
+        return true
     }
 
     private fun bunkerHost(uri: String): String =
