@@ -46,10 +46,20 @@ enum NWCBackup {
     }
 
     /// The string that goes into the encrypted content: trimmed, as Wisp
-    /// writes it. Nil for anything that is not a wallet string.
+    /// writes it. Nil for anything that is not a wallet string, and always
+    /// nil for a FIPSWC link (`isMeshOnly`).
     static func plaintext(forSaving uri: String) -> String? {
-        walletString(fromDecrypted: uri)
+        guard !isMeshOnly(uri) else { return nil }
+        return walletString(fromDecrypted: uri)
     }
+
+    /// A FIPSWC link (`nostr+fipswc://`, Zeus over the mesh) is never backed
+    /// up: this slot is signed by the account key and published to relays
+    /// (PLANS/FIPSWC_SPEC_2026_12_18.md §2.7, Logen Q3).
+    static func isMeshOnly(_ uri: String) -> Bool { FipswcLink.names(uri) }
+
+    /// What the backup row says for a FIPSWC wallet.
+    static let meshOnlyText = "Mesh wallets aren't backed up. Pair again on a new device."
 
     /// True only for something that may be published: never the wallet
     /// string itself, never empty.

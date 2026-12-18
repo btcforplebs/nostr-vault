@@ -51,7 +51,9 @@ struct WalletNWCCard: View {
                     .accessibilityLabel("Refresh balance")
                 }
             }
-            if let host = WalletRules.nwcRelayHost(configService.config.nwcURI) {
+            if FipswcLink.names(configService.config.nwcURI) {
+                NWCFipswcStatusRow()
+            } else if let host = WalletRules.nwcRelayHost(configService.config.nwcURI) {
                 Text("Connected through \(host)")
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)

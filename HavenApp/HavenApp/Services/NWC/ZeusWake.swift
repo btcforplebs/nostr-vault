@@ -63,8 +63,11 @@ final class ZeusWake: ObservableObject {
     /// The person left the app since this request was registered and hasn't come back.
     func isAway(_ id: String) -> Bool { entries[id]?.away ?? false }
 
-    func openZeus() {
-        guard let url = URL(string: ZeusWakeRules.openURL) else { return }
+    /// `fips`: the saved link is FIPSWC, so open Zeus's wake link (Zeus
+    /// answers over the mesh, then sends the person back to `nostrvault://wallet`).
+    func openZeus(fips: Bool? = nil) {
+        let fips = fips ?? FipswcLink.names(ConfigService.shared.config.nwcURI)
+        guard let url = URL(string: fips ? FipswcLink.wakeURL : ZeusWakeRules.openURL) else { return }
         RelayProcessManager.shared.addLog("NWC: Opening Zeus for an unanswered payment", level: "INFO")
         #if os(iOS)
         UIApplication.shared.open(url)

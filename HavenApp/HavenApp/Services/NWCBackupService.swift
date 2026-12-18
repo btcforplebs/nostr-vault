@@ -11,6 +11,7 @@ enum NWCBackupService {
         case notAWallet
         case encryptFailed
         case accountChanged
+        case meshWallet
 
         var errorDescription: String? {
             switch self {
@@ -18,6 +19,7 @@ enum NWCBackupService {
             case .notAWallet: return "That isn't a nostr+walletconnect:// link."
             case .encryptFailed: return "Couldn't encrypt the wallet. Nothing was saved."
             case .accountChanged: return "The account changed. Nothing was published; check again."
+            case .meshWallet: return NWCBackup.meshOnlyText
             }
         }
     }
@@ -56,6 +58,8 @@ enum NWCBackupService {
     /// the active account is no longer `lock`'s at any step.
     static func save(_ uri: String, lockedTo lock: PostingAccount.Lock,
                      nostrService: NostrService) async throws {
+        // A FIPSWC link never goes to relays, under the account key or otherwise.
+        guard !NWCBackup.isMeshOnly(uri) else { throw BackupError.meshWallet }
         guard let plaintext = NWCBackup.plaintext(forSaving: uri) else { throw BackupError.notAWallet }
         guard !lock.hex.isEmpty, nostrService.activeHexPubkey == lock.hex else { throw BackupError.accountChanged }
         let encrypted: String

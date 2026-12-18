@@ -15,6 +15,8 @@ enum WalletAppTag {
     /// The app behind `uri` (the saved link when nil).
     static func app(for uri: String? = nil, defaults: UserDefaults = .standard) -> WalletApp {
         let uri = uri ?? ConfigService.shared.config.nwcURI
+        // Only Zeus speaks FIPSWC.
+        if FipswcLink.names(uri) { return .zeus }
         var tag: WalletApp?
         if let saved = defaults.dictionary(forKey: key), let wallet = walletKey(uri),
            saved["wallet"] as? String == wallet, let raw = saved["app"] as? String {
