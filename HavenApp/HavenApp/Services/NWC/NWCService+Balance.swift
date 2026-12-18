@@ -19,11 +19,7 @@ extension NWCService {
         }
         
         // 2. Encrypt Payload using NIP-04
-        let encryptedPayload = try NIP04Service.encrypt(
-            plaintext: requestString,
-            remotePubkey: connData.pubkey,
-            localPrivkey: connData.secret
-        )
+        let encryptedPayload = try connData.encrypt(requestString)
         
         // 3. Create Nostr Event (Kind 23194)
         guard let localPubkeyCStr = withCStrings([connData.secret], { p in GetPublicKeyC(p[0]) }) else {
@@ -37,7 +33,7 @@ extension NWCService {
             "created_at": Int64(Date().timeIntervalSince1970),
             "kind": 23194,
             "content": encryptedPayload,
-            "tags": [["p", connData.pubkey]]
+            "tags": connData.requestTags
         ]
         
         guard let eventJsonData = try? JSONSerialization.data(withJSONObject: eventDict),
@@ -56,7 +52,9 @@ extension NWCService {
             throw NWCError.encryptionError
         }
         
-        // 4. Send via WebSocket
+        // 4. Send via WebSocket: the relay, or for FIPSWC the loopback stream to Zeus.
+        let socketURL = try await connData.socketURL()
+        let wait = connData.answerWait(timeout)
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
             wsClient.isTemporary = true
@@ -79,11 +77,7 @@ extension NWCService {
             }
             
             let subId = UUID().uuidString
-            let subFilter: [String: Any] = [
-                "kinds": [23195],
-                "authors": [connData.pubkey],
-                "#e": [signedEvent.id]
-            ]
+            let subFilter = connData.replyFilter(requestId: signedEvent.id, client: localPubkey)
             let subMsg = ["REQ", subId, subFilter] as [Any]
             guard let subData = try? JSONSerialization.data(withJSONObject: subMsg),
                   let subStr = String(data: subData, encoding: .utf8) else {
@@ -100,7 +94,13 @@ extension NWCService {
                        let array = try? JSONSerialization.jsonObject(with: data) as? [Any],
                        array.count >= 2,
                        let type = array[0] as? String {
-                        
+
+                        if let refused = connData.doorRefusal(array, requestId: signedEvent.id, subId: subId) {
+                            isCompleted = true
+                            wsClient.disconnect()
+                            continuation.resume(throwing: refused)
+                            return
+                        }
                         RelayProcessManager.shared.addLog("NWC: Received balance \(type) from relay", level: "INFO")
                         
                         if type == "EVENT",
@@ -113,11 +113,7 @@ extension NWCService {
                            let responseEvent = try? JSONDecoder().decode(NostrEvent.self, from: eventData) {
                             
                             do {
-                                let decryptedStr = try NIP04Service.decrypt(
-                                    ciphertext: responseEvent.content,
-                                    remotePubkey: connData.pubkey,
-                                    localPrivkey: connData.secret
-                                )
+                                let decryptedStr = try connData.decrypt(responseEvent.content)
                                 #if DEBUG
                                 print("NWC: Decrypted balance payload: \(decryptedStr)")
                                 #endif
@@ -127,6 +123,7 @@ extension NWCService {
                                     isCompleted = true
                                     wsClient.disconnect()
                                     _ = cancellable
+                                    connData.answered(errorCode: responseObj.error?.code)
                                     if let nwcErr = responseObj.error {
                                         RelayProcessManager.shared.addLog("NWC: Balance error from relay: \(nwcErr.message)", level: "ERROR")
                                         continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message, "code": nwcErr.code]))
@@ -149,7 +146,7 @@ extension NWCService {
                                 RelayProcessManager.shared.addLog("NWC: Balance decode failed: \(error)", level: "ERROR")
                                 isCompleted = true
                                 wsClient.disconnect()
-                                let nwcError: NWCError = (error is NIP04Service.NIP04Error) ? .encryptionError : .responseDecodeError
+                                let nwcError: NWCError = (error is NIP04Service.NIP04Error || error is NIP44Service.NIP44Error) ? .encryptionError : .responseDecodeError
                                 continuation.resume(throwing: nwcError)
                             }
                         } else if type == "NOTICE", array.count >= 2, let msg = array[1] as? String {
@@ -183,28 +180,28 @@ extension NWCService {
                         if !isCompleted {
                             isCompleted = true
                             RelayProcessManager.shared.addLog("NWC: Balance connection error", level: "ERROR")
-                            continuation.resume(throwing: NWCError.notConnected)
+                            continuation.resume(throwing: connData.notConnectedError())
                         }
                     } else if state == .disconnected {
                         if !isCompleted {
                             isCompleted = true
                             RelayProcessManager.shared.addLog("NWC: Balance WebSocket disconnected prematurely", level: "ERROR")
-                            continuation.resume(throwing: NWCError.notConnected)
+                            continuation.resume(throwing: connData.notConnectedError())
                         }
                     }
                 }
             
-            RelayProcessManager.shared.addLog("NWC: Connecting for balance to \(connData.relayURL.host ?? "relay")...", level: "INFO")
-            wsClient.connect(url: connData.relayURL)
+            RelayProcessManager.shared.addLog("NWC: Connecting for balance to \(connData.logHost)...", level: "INFO")
+            wsClient.connect(url: socketURL)
             
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
                 if !isCompleted {
                     isCompleted = true
                     wsClient.disconnect()
                     _ = cancellable
                     _ = stateCancellable
-                    RelayProcessManager.shared.addLog("NWC: Connection or response timeout after \(Int(timeout))s", level: "ERROR")
-                    continuation.resume(throwing: NWCError.timedOut)
+                    RelayProcessManager.shared.addLog("NWC: Connection or response timeout after \(Int(wait))s", level: "ERROR")
+                    continuation.resume(throwing: connData.noAnswerError())
                 }
             }
         }
