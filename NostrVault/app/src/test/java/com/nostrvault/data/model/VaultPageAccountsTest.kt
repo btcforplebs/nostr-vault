@@ -43,6 +43,16 @@ class VaultPageAccountsTest {
     }
 
     @Test
+    fun aQuoteThatTagsNoAccountIsForTheAccountWhosePostItQuotes() {
+        val own = mapOf("p1" to "bb")
+        assertEquals("bb", VaultPageAccounts.rowAccount("zz", listOf(listOf("q", "p1")), listOf("aa", "bb"), 1, own))
+        assertEquals("bb", VaultPageAccounts.rowAccount("zz", listOf(listOf("e", "p1", "", "mention")), listOf("aa", "bb"), 1, own))
+        // A reply's e tag is not a quote, and an account not shown gets no row.
+        assertNull(VaultPageAccounts.rowAccount("zz", listOf(listOf("e", "p1", "", "root")), listOf("aa", "bb"), 1, own))
+        assertNull(VaultPageAccounts.rowAccount("zz", listOf(listOf("q", "p1")), listOf("aa"), 1, own))
+    }
+
+    @Test
     fun subscriptionsAskForEveryAccount() {
         assertEquals(listOf("bb", "aa", "cc", "ww"), VaultPageAccounts.authors(accounts, "BB", listOf("ww")).toList())
         assertEquals(listOf("bb", "aa", "cc"), VaultPageAccounts.tagged(accounts, "bb"))

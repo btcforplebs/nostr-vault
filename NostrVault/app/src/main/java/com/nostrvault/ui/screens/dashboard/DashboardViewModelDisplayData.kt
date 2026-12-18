@@ -124,6 +124,8 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.TAG
                 val scopeKinds = _noteScope.value.kinds(RELAY_TAB_NOTE_KINDS)
                 val recipesOnly = _noteScope.value == VaultNoteScope.ARTICLES && _recipesOnly.value
 
+                // Your posts by id, so a quote of one that doesn't tag you still counts (QuoteOfMine).
+                val ownPostAuthor = noteEvents.filter { it.pubkey in ownerSet }.associate { it.id to it.pubkey }
                 val filtered = noteEvents.filter { event ->
                     // No per-event log here: it ran for every tagged note on each rebuild and filled logcat (Tao).
                     if (event.kind !in RELAY_TAB_NOTE_KINDS) return@filter false
@@ -131,7 +133,7 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.TAG
                     if (event.kind !in scopeKinds) return@filter false
                     if (recipesOnly && !VaultNoteScope.isRecipe(event.tags)) return@filter false
 
-                    val account = VaultPageAccounts.rowAccount(event.pubkey, event.tags, owners)
+                    val account = VaultPageAccounts.rowAccount(event.pubkey, event.tags, owners, event.kind, ownPostAuthor)
                     if (event.pubkey in blockedFor(account)) return@filter false
 
                     val isMine = event.pubkey in ownerSet
@@ -185,7 +187,7 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.TAG
                     }
                 }.filter { it.kind == 6 || it.publisher in ownerSet || !it.isNoiseOrSpam() }
                 for (event in filtered.take(cap)) {
-                    VaultPageAccounts.rowAccount(event.pubkey, event.tags, owners)?.let { accountOf[event.id] = it }
+                    VaultPageAccounts.rowAccount(event.pubkey, event.tags, owners, event.kind, ownPostAuthor)?.let { accountOf[event.id] = it }
                 }
                 // Reposts are headed by the reposter but show the original's author.
                 displaySlice.filter { it.repostedBy != null }

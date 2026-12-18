@@ -433,6 +433,8 @@ func subscribeInboxAndChat(ctx context.Context) {
 				state.setMark("given_zaps_full", int64(roundStart))
 			}
 		}
+		// Quotes of your notes that don't tag you (inbox_quotes.go).
+		pullOwnerQuotes(ctx, state, relays, pTags, roundStart, func(ev nostr.RelayEvent) { processInboxEvent(ctx, ev, wdbInbox, wdbChat, notifier, rejects, false) })
 		// Advance both watermarks to the start of this round regardless of
 		// whether anything was written. The fallback catch-up queries start from
 		// lastSeen-60; if the watermark only moved when an event was actually
@@ -654,21 +656,6 @@ const dailyPullEvery = 24 * time.Hour
 func dailyDue(state *syncState, key string, now time.Time) bool {
 	last := state.mark(key, 0, 0)
 	return now.Unix()-last >= int64(dailyPullEvery/time.Second)
-}
-
-// givenZapsSince is where the pull of receipts for zaps you sent starts: the
-// whole window when full (first pull, then once a day), else the last
-// answered round less 10 minutes. It used to fetch the whole 32 days from
-// every relay every round.
-func givenZapsSince(state *syncState, window nostr.Timestamp, full bool) nostr.Timestamp {
-	if full {
-		return window
-	}
-	since := nostr.Timestamp(state.mark("given_zaps", int64(window), int64(window)))
-	if since > window {
-		since -= 600
-	}
-	return since
 }
 
 // liveWrapSettle is how long a gift-wrap subscription waits for every relay's
