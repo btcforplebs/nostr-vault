@@ -4,7 +4,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  quoteFilters, quoteTarget, fetchQuotes, classify, groupNotifications, fetchNotificationEvents,
+  quoteFilters, quoteTarget, fetchQuotes, classify, groupNotifications, fetchNotificationEvents, replyTarget,
   QUOTE_IDS_PER_FILTER, QUOTE_KINDS, QUOTE_DAYS,
 } from "../src/net/notifications.js"
 import { activityRows, notesFor, readInbound, fetchInbound, myNoteIds, readQuotes, keepQuotes, fetchMyQuotes } from "../src/net/vault-lists.js"
@@ -156,4 +156,18 @@ test("live: once my note ids are in, a second REQ for quotes; a quote arrives, a
   watchMentions({ vault, me: ME, relays: ["wss://a"], subscribe: (u, f) => { f2.push(f); return { close() {} } }, quoteIds: async () => [] }).close()
   await new Promise(r => setTimeout(r, 5))
   assert.equal(f2.length, 1)
+})
+
+test("a Primal quote that does tag me (mention e + p) reads as a quote, not a reply (Tron, #3914)", () => {
+  const q = ev([["e", MINE.id, "", "mention"], ["p", ME]])
+  assert.deepEqual(classify(q, ME), { who: BOB, type: "quote", noteId: MINE.id, sats: 0, emoji: "", comment: "", created_at: q.created_at, event: q })
+  assert.deepEqual(activityRows([q], ME, { mine: [MINE] }).map(r => r.kind), ["quote"])
+  // A reply that also quotes: the reply's parent is the marked one, never the mention.
+  const parent = id()
+  assert.equal(replyTarget([["e", parent], ["e", MINE.id, "", "mention"]]), parent)
+  assert.equal(replyTarget([["e", MINE.id, "", "mention"]]), null)
+  const replyQuoting = ev([["e", parent, "", "reply"], ["e", MINE.id, "", "mention"], ["p", ME]])
+  assert.equal(classify(replyQuoting, ME).type, "reply")
+  assert.equal(classify(replyQuoting, ME).noteId, parent)
+  assert.deepEqual(activityRows([replyQuoting], ME, { mine: [MINE] }).map(r => r.kind), ["reply"])
 })

@@ -7,7 +7,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, uniq } from "./pool.js"
 import { settleWatch } from "./settle-early.js"
 import { MAX_SKEW } from "./follows.js"
-import { groupNotifications, replyTarget, reactionEmoji, zapRequest, zapSats, isOutside, quoteTarget, fetchQuotes } from "./notifications.js"
+import { groupNotifications, replyTarget, reactionEmoji, zapRequest, zapSats, isOutside, quoteTarget, fetchQuotes, mentionTarget } from "./notifications.js"
 import { myNoteIds, readQuotes, keepQuotes } from "./vault-quotes.js"
 import { isMutedNote } from "./blocks.js"
 import { imageItem } from "./note-media.js"
@@ -199,7 +199,9 @@ export function activityRows(inbound, me, { mine = [], follows = [], blocked = n
     else if (ev.kind === HIGHLIGHT_KIND) kind = "highlight"
     else {
       const quoted = tag(ev, "q")
-      if (quoted && myText.has(quoted)) kind = "quote"
+      // A Primal quote (`mention` `e` only); a reply that also quotes stays a reply.
+      const mentioned = ev.kind === 1 && !replyTarget(ev.tags) ? mentionTarget(ev.tags) : null
+      if ((quoted && myText.has(quoted)) || (mentioned && myText.has(mentioned))) kind = "quote"
       else if (ev.tags.some(t => (t[0] === "e" || t[0] === "E") && t[1])) kind = "reply"
     }
     singles.push({ id: ev.id, kind, actors: [ev.pubkey], created_at: ev.created_at, openId: ev.id, ...rowFields(ev), emojis: [], sats: 0, imagesBy: ev.pubkey })
