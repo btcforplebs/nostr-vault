@@ -229,3 +229,23 @@ func TestCopyOwnMediaFixtures(t *testing.T) {
 		t.Errorf("media part has %d files, want %d", len(got), len(fx.ExpectInMedia))
 	}
 }
+
+// A FIPS wallet connect link carries a wallet secret like NWC does; the
+// settings guard must refuse it in any case (FIPSWC follow-up).
+func TestCopySecretStringFipsWC(t *testing.T) {
+	for _, s := range []string{
+		"nostr+fipswc://abc?secret=s",
+		"NOSTR+FipsWC://abc?secret=s",
+		"see nostr+fipswc:abc",
+	} {
+		if !copySecretString(s) {
+			t.Errorf("%q not seen as a secret", s)
+		}
+	}
+	if !copySecretAnywhere(map[string]any{"wallets": []any{"nostr+fipswc://w?secret=s"}}) {
+		t.Error("fipswc link nested in a list not seen")
+	}
+	if copySecretString("https://fipswc.example/") {
+		t.Error("plain fipswc host refused")
+	}
+}
