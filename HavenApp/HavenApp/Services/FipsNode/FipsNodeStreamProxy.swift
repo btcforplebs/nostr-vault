@@ -8,9 +8,9 @@ import Network
 /// both ways. Go never sees the stream's token and nothing goes to a relay.
 final class FipsNodeStreamProxy: @unchecked Sendable {
     /// A grant for one new stream; nil when the signer can't be reached now.
-    typealias Grant = () -> FipsBridgeV2Client.StreamGrant?
+    typealias Grant = () -> FipsNodeBridge.StreamGrant?
 
-    let token = FipsBridgeV2.hex(FipsBridgeV2.randomBytes(16))
+    let token = FipsNodeBridge.hex(FipsNodeBridge.randomBytes(16))
     private let grant: Grant
     private let queue = DispatchQueue(label: "FipsNodeStreamProxy")
     private var listener: NWListener?

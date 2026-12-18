@@ -11,8 +11,15 @@ enum MeshignSignInLink {
 
     static func connectURL(clientPubkey: String) -> URL? {
         guard clientPubkey.count == 64, clientPubkey.allSatisfy({ "0123456789abcdef".contains($0) }) else { return nil }
-        return URL(string: "meshign://connect?client=\(clientPubkey)&name=\(FipsNodePairingLogic.strict("Nostr Vault"))"
-                   + "&return=\(FipsNodePairingLogic.strict(returnURL))")
+        return URL(string: "meshign://connect?client=\(clientPubkey)&name=\(strict("Nostr Vault"))"
+                   + "&return=\(strict(returnURL))")
+    }
+
+    /// Percent-encodes everything but RFC 3986 unreserved characters.
+    static func strict(_ s: String) -> String {
+        var allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        allowed.insert(charactersIn: "-._~")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
     /// Whether `url` is Meshign's answer at all (`nostrvault://signer…`).

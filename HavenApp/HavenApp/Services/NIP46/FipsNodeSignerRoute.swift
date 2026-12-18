@@ -1,11 +1,11 @@
 import Foundation
 
 /// A FIPS signer reached through the FIPS Node app (spec §1.3-1.4), the
-/// route `FipsSignerLink` takes first: bridge v2 with the pinned node, then
-/// `stream` to the signer's node (the pinned node itself hairpins to the door
-/// on this phone). A loopback proxy (`FipsNodeStreamProxy`) carries the
+/// route `FipsSignerLink` takes first: a plain v1 bridge `stream` to the
+/// signer's node (this phone's own node npub hairpins to the door here).
+/// A loopback proxy (`FipsNodeStreamProxy`) carries the
 /// stream, and Go logs in with its ws URL as the link's only "relay". When
-/// FIPS Node doesn't answer at all, `goLink` returns nil and `FipsSignerLink`
+/// FIPS Node doesn't answer at all (or has no streams, as on the Mac), `goLink` returns nil and `FipsSignerLink`
 /// uses this app's own engine (still mesh only). Once FIPS Node answers, any
 /// failure throws with the pill's text (§1.5); never a relay.
 enum FipsNodeSignerRoute {
@@ -29,9 +29,9 @@ enum FipsNodeSignerRoute {
     /// seconds at most: call it off the main thread.
     nonisolated static func goLink(for link: String, info: BunkerURI.Info, installed: Bool = true) throws
         -> (link: String, pathChanged: Bool)? {
-        let (state, first) = FipsNodePairing.reach(signerNode: info.fipsNode, port: info.fipsPort, installed: installed)
+        let (state, first) = FipsNodeBridgeClient.reach(signerNode: info.fipsNode, port: info.fipsPort, installed: installed)
         if state == .tunnelOff || state == .notInstalled { return nil }
-        Task { @MainActor in FipsNodePairing.shared.show(state) }
+        Task { @MainActor in FipsNodeBridgeClient.shared.show(state) }
         guard state == .ready, let first else { throw Failure.state(state) }
 
         lock.lock()
@@ -49,13 +49,13 @@ enum FipsNodeSignerRoute {
         let firstBox = GrantBox(first)
         let proxy = FipsNodeStreamProxy {
             if let g = firstBox.take() { return g }
-            let (s, g) = FipsNodePairing.reach(signerNode: info.fipsNode, port: info.fipsPort, installed: true)
-            Task { @MainActor in FipsNodePairing.shared.show(s) }
+            let (s, g) = FipsNodeBridgeClient.reach(signerNode: info.fipsNode, port: info.fipsPort, installed: true)
+            Task { @MainActor in FipsNodeBridgeClient.shared.show(s) }
             return g
         }
         guard let ws = proxy.start(), let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else {
             proxy.stop()
-            throw Failure.state(.unreachable(lastReached: FipsNodePairing.lastReached))
+            throw Failure.state(.unreachable(lastReached: FipsNodeBridgeClient.lastReached))
         }
         lock.lock()
         proxies[info.signerPubkey] = (proxy, ws)
@@ -75,10 +75,10 @@ enum FipsNodeSignerRoute {
     /// The grant from the check, used once within 8 s.
     private final class GrantBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var grant: FipsBridgeV2Client.StreamGrant?
+        private var grant: FipsNodeBridge.StreamGrant?
         private let made = Date()
-        init(_ g: FipsBridgeV2Client.StreamGrant) { grant = g }
-        func take() -> FipsBridgeV2Client.StreamGrant? {
+        init(_ g: FipsNodeBridge.StreamGrant) { grant = g }
+        func take() -> FipsNodeBridge.StreamGrant? {
             lock.lock(); defer { lock.unlock() }
             defer { grant = nil }
             return Date().timeIntervalSince(made) < 8 ? grant : nil
