@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"sort"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/barrydeen/haven/pkg/runsafe"
@@ -164,19 +164,34 @@ func (c *nip11Cache) trimLocked() {
 var nip11Client = &http.Client{
 	Timeout: nip11Timeout,
 	Transport: &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout: 5 * time.Second,
+			Control: func(_, address string, _ syscall.RawConn) error { return nip11DialCheck(address) },
+		}).DialContext,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Second,
 		IdleConnTimeout:       time.Second,
 		MaxIdleConnsPerHost:   1,
 	},
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 2 {
-			return errors.New("too many redirects")
-		}
-		return nil
-	},
+	// A redirect is never followed: the relay's own URL answers for it, or
+	// nothing does. The 3xx comes back as an HTTP error below.
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// nip11DialCheck runs on every connection the NIP-11 client opens, after
+// DNS has resolved the host, so a public name that resolves to this device
+// or its network is refused too: loopback, private, link-local, CGNAT, ULA
+// (forwardIPIsPrivate, blossom_forward.go). Swapped in tests.
+var nip11DialCheck = func(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); ip == nil || forwardIPIsPrivate(ip) {
+		return fmt.Errorf("NIP-11: refused non-public address %s", host)
+	}
+	return nil
 }
 
 // fetchNIP11 asks url (normalized, ws/wss) for its NIP-11 document.
