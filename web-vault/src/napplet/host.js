@@ -13,6 +13,10 @@ export { artifactHash }
 /** The loader page, beside index.html (web-vault/public/napplet-frame.html). */
 export const LOADER_PATH = LOADER_FILE
 
+/** The strip above every outside (third-party) napplet's frame. It is the shell's own element, beside the frame and
+ *  never inside it, so the napplet can't cover, move or restyle it; a fake PIN or key box it draws stays below it. */
+export const OUTSIDE_STRIP = "Third-party app, not Nostr Vault. Never enter your PIN or key here."
+
 // mountNapplet({ html, dTag, domains, handlers, container, expectHash?, onRevoke?, loader?, onClose? }) -> { frame, hash, napplet, send, close }
 //   loader:   the served loader page (/vault/napplet-frame.html, LOADER_PATH). With it the frame loads that page under
 //             its own CSP, which says "nv-loader.ready" once; the shell then posts it the document and it writes
@@ -24,10 +28,11 @@ export const LOADER_PATH = LOADER_FILE
 //             checked against that origin both ways.
 //   domains:  the NAP domains this napplet may use. Only these are injected AND only these are answered: hiding a
 //             shim object does not stop a napplet posting any envelope it likes.
+//   outside:  a third-party napplet (not one of ours): the shell puts OUTSIDE_STRIP above its frame, removed with it.
 //   head:     more for <head> after the bootstrap (runtime.js: the theme's first-paint block).
 //   handlers: { [domain]: (msg, napplet) => reply | Promise<reply> | undefined }. A reply object is posted back as is
 //             (it carries its own `type` and `id`); undefined means the handler answers later through napplet.send.
-export async function mountNapplet({ html, dTag, domains, handlers, container, expectHash, onRevoke, onClose, loader, origin, needGuards = !!origin, title = dTag, head = "" }) {
+export async function mountNapplet({ html, dTag, domains, handlers, container, expectHash, onRevoke, onClose, loader, origin, needGuards = !!origin, title = dTag, head = "", outside = false }) {
   if (origin && origin === globalThis.location?.origin) throw new Error("a napplet never runs on the vault's own origin")
   const hash = await artifactHash(html)
   if (expectHash && expectHash !== hash) throw new Error(`napplet ${dTag}: artifact hash ${hash} is not the manifest's ${expectHash}`)
@@ -39,6 +44,13 @@ export async function mountNapplet({ html, dTag, domains, handlers, container, e
   frame.setAttribute("referrerpolicy", "no-referrer")
   frame.title = title
   frame.className = "napplet-frame"
+  let strip = null
+  if (outside) {
+    strip = document.createElement("div")
+    strip.className = "napplet-outside"
+    strip.setAttribute("role", "note")
+    strip.textContent = OUTSIDE_STRIP
+  }
   let port = null, loads = 0, closed = false, ready = false, written = false
   let portUp
   // `ready`: resolves once the napplet has handed over its port (its one napplet.hello), so a send will arrive.
@@ -54,6 +66,7 @@ export async function mountNapplet({ html, dTag, domains, handlers, container, e
     window.removeEventListener("message", onWindow)
     try { port?.close() } catch {}
     frame.remove()
+    strip?.remove()
     try { onClose?.() } catch {}
     onRevoke?.(why)
   }
@@ -99,6 +112,7 @@ export async function mountNapplet({ html, dTag, domains, handlers, container, e
   frame.addEventListener("load", () => { if (++loads > maxLoads) return revoke("document replaced"); if (loader) write() })
   if (loader) frame.src = origin ? new URL(new URL(loader).pathname, origin).href : loader
   else frame.srcdoc = nappletSrcdoc(html, preludeFor(domains), frameCsp({ stream }), head) // TrustedHTML (CSP trusted-types)
+  if (strip) container.appendChild(strip)
   container.appendChild(frame)
   return { frame, hash, napplet, send: napplet.send, close: () => revoke("closed by shell") }
 }
