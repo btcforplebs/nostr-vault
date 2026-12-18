@@ -5,17 +5,17 @@ package main
 // address, not through NV's engine on loopback. So haven-go listens on its
 // own fd /128 and is itself the gate, by source address:
 //
-//   - a connection whose source is the fd address of a paired device's mesh
-//     key (mesh_devices.go), or of a FIPS Node key bound to one
-//     (meshBoundNodes, filled in by the binding store, P2), gets the relay;
-//   - everyone else gets the capped mesh door while this device shares
-//     (mesh_fd_strangers.go), and is closed before a byte is read otherwise.
+//   - a connection is accepted only when its source is the fd address of a
+//     paired device's mesh key (mesh_devices.go). There are no FIPS Node
+//     bindings: no other key is admitted as a device;
+//   - everyone else is closed before a byte is read.
 //
-// With FIPS Node's listen(port) (iOS and Android alike) any mesh node can
-// reach this port, so this gate is what splits own devices from strangers,
-// the way NV's engine does (fips-v2-android own_devices.rs).
+// On iOS FIPS Node already drops strangers (inbound_from + peers); on
+// Android upstream's listen(port) is open to every mesh node, so this gate
+// is the only thing between a stranger and the vault there. Strangers keep
+// using the engine's mesh door (mesh_door.go), which this does not touch.
 //
-// What the fd port serves a paired device is the own-device port: the relay in
+// What the fd port serves is the iPhone's own-device port: the relay in
 // full, plain HTTP, marked meshOwnPortKey, so every own-port rule holds
 // (the account key is refused for Blossom, writes are second-hand, blob
 // reads are not the owner's app). The source fd address is the only
@@ -32,12 +32,6 @@ import (
 	"net/netip"
 	"sync"
 )
-
-// meshBoundNodes returns the FIPS Node keys bound to paired devices, as
-// node key hex -> the mesh key hex it speaks for. P2 (binding storage) sets
-// it; until then no node key is admitted. A binding counts only while its
-// mesh key is still paired, so unpairing a device shuts its node out too.
-var meshBoundNodes = func() map[string]string { return nil }
 
 // fipsAddrOf: the fd address FIPS derives for an x-only key (hex): fd
 // followed by the first 15 bytes of SHA-256(key), as upstream
@@ -74,20 +68,10 @@ func meshFdAdmit(src netip.Addr) string {
 			return mesh
 		}
 	}
-	for node, mesh := range meshBoundNodes() {
-		node, mesh = meshKeyHex(node), meshKeyHex(mesh)
-		if node == "" || !meshDevices.paired(mesh) {
-			continue
-		}
-		if a, ok := fipsAddrOf(node); ok && a == src {
-			return mesh
-		}
-	}
 	return ""
 }
 
-// meshFdListener admits paired sources, hands strangers to the door while it
-// is open (paced, one slot each), and closes every other connection.
+// meshFdListener closes every connection whose source the gate refuses.
 // The pairing is read per accept, so an unpair takes effect for the next
 // connection (and the device's tokens are revoked at once anyway).
 type meshFdListener struct {
@@ -95,8 +79,7 @@ type meshFdListener struct {
 }
 
 // meshFdConn is an admitted connection, its source, and the device it was
-// admitted as ("" for a stranger at the door). Every open one is in
-// meshFdOpen until it closes.
+// admitted as. Every open one is in meshFdOpen until it closes.
 type meshFdConn struct {
 	net.Conn
 	src  netip.Addr
@@ -113,8 +96,7 @@ func (c *meshFdConn) Close() error {
 	return c.Conn.Close()
 }
 
-// stillAdmitted: the gate would still let this connection in now as a
-// paired device. Always false for a stranger.
+// stillAdmitted: the gate would still let this connection in now.
 func (c *meshFdConn) stillAdmitted() bool {
 	return c.mesh != "" && meshFdAdmit(c.src) == c.mesh
 }
@@ -127,12 +109,10 @@ var (
 	meshFdOpen   = map[*meshFdConn]struct{}{}
 )
 
-// meshFdSweep closes every open paired-device fd connection the gate would
-// now refuse. Strangers are untouched: they were never admitted as a device,
-// and an unpaired device keeps no relay access by staying on. Runs after each
-// change to the paired set; P2 calls it when bindings change.
+// meshFdSweep closes every open fd connection the gate would now refuse.
+// Runs after each change to the paired set.
 func meshFdSweep() {
-	meshFdCloseWhere(func(c *meshFdConn) bool { return c.mesh != "" && !c.stillAdmitted() })
+	meshFdCloseWhere(func(c *meshFdConn) bool { return !c.stillAdmitted() })
 }
 
 func meshFdCloseWhere(drop func(*meshFdConn) bool) {
@@ -159,28 +139,15 @@ func (l meshFdListener) Accept() (net.Conn, error) {
 		if ta, ok := c.RemoteAddr().(*net.TCPAddr); ok {
 			src = ta.AddrPort().Addr()
 		}
-		var fc *meshFdConn
 		if mesh := meshFdAdmit(src); mesh != "" {
-			fc = &meshFdConn{Conn: c, src: src, mesh: mesh}
-		} else if sess, ok := meshFdStrangers.admit(src); ok {
-			fc = &meshFdConn{Conn: newFdStrangerConn(c, src, meshFdStrangers, sess), src: src}
-		} else {
-			log.Printf("🛡️ fd port: refused %s (not a paired device; door shut or full)", c.RemoteAddr())
-			c.Close()
-			continue
+			fc := &meshFdConn{Conn: c, src: src, mesh: mesh}
+			meshFdOpenMu.Lock()
+			meshFdOpen[fc] = struct{}{}
+			meshFdOpenMu.Unlock()
+			return fc, nil
 		}
-		meshFdOpenMu.Lock()
-		meshFdOpen[fc] = struct{}{}
-		meshFdOpenMu.Unlock()
-		// A stranger admitted just before the door shut (or reopened as a
-		// new session) may have missed the shut's sweep: it was not in
-		// meshFdOpen yet. The shut flips the door before it sweeps, so
-		// checking after the add catches every such one.
-		if sc, ok := fc.Conn.(*fdStrangerConn); ok && !sc.door.current(sc.sess) {
-			fc.Close()
-			continue
-		}
-		return fc, nil
+		log.Printf("🛡️ fd port: refused %s (not a paired device)", c.RemoteAddr())
+		c.Close()
 	}
 }
 
@@ -218,9 +185,8 @@ func meshFdConnContext(ctx context.Context, c net.Conn) context.Context {
 	}
 }
 
-// meshFdHandler serves a paired device the relay as the own-device port does,
-// and a stranger the mesh door (meshHandler) while the door is open. It
-// refuses anything not admitted by the gate, or no longer admitted: the pairing is
+// meshFdHandler serves the relay as the own-device port does, refusing
+// anything not admitted by the gate, or no longer admitted: the pairing is
 // checked again per request, so a keep-alive connection from a device that
 // was unpaired since it connected is refused (Tron, #3495). Forwarding headers are dropped: the
 // source address is the identity here, and khatru would otherwise take the
@@ -229,20 +195,12 @@ func meshFdHandler(inner http.Handler) http.Handler {
 	own := markMeshOwnPort(inner)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, _ := r.Context().Value(meshFdPeerKey{}).(*meshFdConn)
-		for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded"} {
-			r.Header.Del(h)
-		}
-		if c != nil && c.mesh == "" {
-			if !meshFdStrangers.isOn() {
-				http.NotFound(w, r)
-				return
-			}
-			meshHandler(w, r)
-			return
-		}
 		if c == nil || !c.stillAdmitted() {
 			http.NotFound(w, r)
 			return
+		}
+		for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded"} {
+			r.Header.Del(h)
 		}
 		own.ServeHTTP(w, r)
 	})
@@ -313,7 +271,7 @@ func (c *relayCycle) startFdServer() {
 			log.Printf("🚫 fd HTTP server exited: %v", err)
 		}
 	})
-	log.Printf("🔗 own devices listening at http://%s (strangers get the mesh door while sharing)", addr)
+	log.Printf("🔗 own devices listening at http://%s (paired sources only)", addr)
 }
 
 // stopFdServer closes the fd port.

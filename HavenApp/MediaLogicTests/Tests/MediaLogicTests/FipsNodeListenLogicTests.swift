@@ -71,23 +71,7 @@ final class FipsNodeListenLogicTests: XCTestCase {
         }
     }
 
-    /// The door's total follows what is left of today, so the door and the
-    /// kiosk engine together never move more than the daily budget.
-    func testDoorTotalFollowsTheBudget() {
-        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 300, remaining: 700), 1000)
-        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 300, remaining: 0), 300, "spent: no more for the door")
-        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 0, remaining: 0), 0)
-        // The engine spends 400 between charges: the door's room shrinks by it.
-        var b = KioskDailyBudget(day: KioskDailyBudget.dayKey(Date()))
-        b.add(KioskDailyBudget.daily - 1000, now: Date())
-        let before = FipsNodeListenLogic.doorTotal(moved: 100, remaining: b.remaining)
-        b.record(engineTx: 400, now: Date())
-        XCTAssertEqual(FipsNodeListenLogic.doorTotal(moved: 100, remaining: b.remaining), before - 400)
-    }
-
-    func testDoorBytesAndBudget() {
-        XCTAssertEqual(FipsNodeListenLogic.newBytes(moved: 500, last: 200), 300)
-        XCTAssertEqual(FipsNodeListenLogic.newBytes(moved: 50, last: 200), 50, "new door session")
+    func testBudgetAdds() {
         var b = KioskDailyBudget(day: KioskDailyBudget.dayKey(Date()))
         b.add(1000, now: Date())
         b.add(-5, now: Date())

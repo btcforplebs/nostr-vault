@@ -6,8 +6,8 @@ import Foundation
 /// user added by hand, unless an app `listen`s on a port: then any mesh node
 /// may reach that port and the app decides who it serves (fips-apple
 /// docs/BRIDGE_CONTRACT.md "listen / unlisten"). haven-go's fd port does that
-/// deciding: paired devices get the relay, everyone else the capped mesh
-/// door (mesh_fd_strangers.go). Logen 2026-12-12: "anyone can read, but only
+/// deciding: paired devices get the relay, everyone else is closed at
+/// accept (mesh_fd_listener.go; this release has no stranger door). Logen 2026-12-12: "anyone can read, but only
 /// over the mesh, and only if the mobile vault is on". So NV listens only
 /// while this phone serves (the owner's kiosk, or sharing while open), and a
 /// plain reading iPhone answers no one: it starts its own copies.
@@ -15,12 +15,15 @@ enum FipsNodeListenLogic {
     /// The port NV serves the mesh on, the fd listener's port.
     static var port: Int { FipsNodeRouteLogic.meshPort }
 
+    /// The bridge `status` request, read only for `uptime_s` (restart check).
+    static let statusRequest = #"{"v":1,"op":"status","app":"Nostr Vault"}"#
+
     static func listenRequest(port: Int = port) -> String {
-        #"{"v":1,"op":"listen","port":\#(port),"app":"\#(FipsNodeProbeLogic.appName)"}"#
+        #"{"v":1,"op":"listen","port":\#(port),"app":"\#(FipsNodeBridge.appName)"}"#
     }
 
     static func unlistenRequest(port: Int = port) -> String {
-        #"{"v":1,"op":"unlisten","port":\#(port),"app":"\#(FipsNodeProbeLogic.appName)"}"#
+        #"{"v":1,"op":"unlisten","port":\#(port),"app":"\#(FipsNodeBridge.appName)"}"#
     }
 
     /// Whether this phone should hold the listen now: FIPS Node carries the
@@ -103,18 +106,5 @@ enum FipsNodeListenLogic {
         case (false, .listening): return .unlisten
         case (false, _): return .none
         }
-    }
-
-    /// Bytes strangers moved at the fd door since the last charge. A count
-    /// lower than the last one is a new door session, so all of it is new.
-    static func newBytes(moved: Int64, last: Int64) -> Int64 {
-        moved >= last ? moved - last : max(0, moved)
-    }
-
-    /// The door's session total after a charge: what strangers already moved
-    /// at it plus what is left of today, so the door never outruns the daily
-    /// budget the kiosk engine spends from too.
-    static func doorTotal(moved: Int64, remaining: Int64) -> Int64 {
-        max(0, moved) + max(0, remaining)
     }
 }

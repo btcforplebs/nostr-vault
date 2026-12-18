@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -13,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
 )
 
 // The fd port's source gate (mesh_fd_listener.go). All keys are throwaway.
@@ -24,14 +28,6 @@ func fdOf(t *testing.T, keyHex string) netip.Addr {
 		t.Fatalf("no fd address for %q", keyHex)
 	}
 	return a
-}
-
-// setBoundNodes points the P2 hook at a fixed node -> mesh map for one test.
-func setBoundNodes(t *testing.T, m map[string]string) {
-	t.Helper()
-	prev := meshBoundNodes
-	meshBoundNodes = func() map[string]string { return m }
-	t.Cleanup(func() { meshBoundNodes = prev })
 }
 
 // The generator key's address, pinned in fips-core's identity tests and in
@@ -96,42 +92,55 @@ func flipLastBit(a netip.Addr) netip.Addr {
 	return netip.AddrFrom16(b)
 }
 
-func TestMeshFdBoundNodeHook(t *testing.T) {
-	vault, phone, gone := newTestKey(t), newTestKey(t), newTestKey(t)
-	phoneNode, goneNode, orphanNode := newTestKey(t), newTestKey(t), newTestKey(t)
-	pairMeshDevices(t, vault, phone)
+// A device set entry that still carries a FIPS Node binding (an older app
+// build) admits nothing extra: the bound node key stays a stranger at the fd
+// gate, signed by the device or by the account key alike, and no binding is
+// kept across pushes.
+func TestMeshFdIgnoresNodeBindings(t *testing.T) {
+	vault, phone, node := newTestKey(t), newTestKey(t), newTestKey(t)
+	owner := newTestKey(t)
+	prevOwner := config.OwnerPubKey
+	config.OwnerPubKey = owner.pk
+	t.Cleanup(func() { config.OwnerPubKey = prevOwner })
 
-	// Before P2 fills the hook, a node key is a stranger.
-	if got := meshFdAdmit(fdOf(t, phoneNode.pk)); got != "" {
-		t.Fatalf("node admitted with no bindings: %q", got)
+	npub := func(pk string) string { n, _ := nip19.EncodePublicKey(pk); return n }
+	binding := func(signer testKey) json.RawMessage {
+		ev := nostr.Event{Kind: 30078, CreatedAt: nostr.Now(), Content: "",
+			Tags: nostr.Tags{{"d", "nostrvault/fips-node-binding"}, {"node", npub(node.pk)}}}
+		if err := ev.Sign(signer.sk); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(ev)
+		return raw
 	}
+	set := func(devices ...map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"self": npub(vault.pk), "devices": devices})
+		if err := meshDevices.set(string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prev := meshDevices
+	meshDevices = &meshDeviceSet{devices: map[string]string{}, seen: map[string]int64{}, now: time.Now}
+	t.Cleanup(func() { meshDevices = prev })
 
-	setBoundNodes(t, map[string]string{
-		phoneNode.pk:  phone.pk, // bound to a paired device
-		goneNode.pk:   gone.pk,  // bound to a device that is not paired
-		orphanNode.pk: "nonsense",
-		"not-a-key":   phone.pk,
-	})
-	if got := meshFdAdmit(fdOf(t, phoneNode.pk)); got != phone.pk {
-		t.Fatalf("bound node: admitted as %q, want the phone's mesh key", got)
+	// Signed by the paired device's mesh key.
+	set(map[string]any{"npub": npub(phone.pk), "role": "phone", "binding": binding(phone)})
+	if got := meshFdAdmit(fdOf(t, phone.pk)); got != phone.pk {
+		t.Fatalf("paired phone: admitted as %q", got)
 	}
-	if got := meshFdAdmit(fdOf(t, goneNode.pk)); got != "" {
-		t.Fatalf("node bound to an unpaired device admitted as %q", got)
+	if got := meshFdAdmit(fdOf(t, node.pk)); got != "" {
+		t.Fatalf("node key admitted through a binding: %q", got)
 	}
-	if got := meshFdAdmit(fdOf(t, orphanNode.pk)); got != "" {
-		t.Fatalf("node bound to a bad mesh key admitted as %q", got)
+	// The account key listed as a device and signing a binding.
+	set(map[string]any{"npub": npub(owner.pk), "role": "phone", "binding": binding(owner)})
+	if got := meshFdAdmit(fdOf(t, node.pk)); got != "" {
+		t.Fatalf("node key admitted through an account-key binding: %q", got)
 	}
-	// npub form works too, as P2 may hand either.
-	setBoundNodes(t, map[string]string{npubOf(t, phoneNode.pk): npubOf(t, phone.pk)})
-	if got := meshFdAdmit(fdOf(t, phoneNode.pk)); got != phone.pk {
-		t.Fatalf("npub binding: admitted as %q", got)
-	}
-	// Unpairing the phone takes its node with it.
-	if err := meshDevices.set(meshSetJSON(t, vault)); err != nil {
-		t.Fatal(err)
-	}
-	if got := meshFdAdmit(fdOf(t, phoneNode.pk)); got != "" {
-		t.Fatalf("node of an unpaired phone admitted as %q", got)
+	// Omitted on the next push: nothing was kept to win.
+	set(map[string]any{"npub": npub(phone.pk), "role": "phone"})
+	if got := meshFdAdmit(fdOf(t, node.pk)); got != "" {
+		t.Fatalf("node key admitted after the binding was omitted: %q", got)
 	}
 }
 

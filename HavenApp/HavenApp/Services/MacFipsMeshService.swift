@@ -107,7 +107,7 @@ final class MacFipsMeshService: ObservableObject {
         lastError = nil
         let config = ConfigService.shared.config
         let options = enabled
-            ? MeshDevicesLogic.macEngineOptions(devices: FipsNodeBindings.attach(config.meshDevices), ownNpub: ownNpub, relays: [],
+            ? MeshDevicesLogic.macEngineOptions(devices: config.meshDevices, ownNpub: ownNpub, relays: [],
                                                 meshDoorPort: config.meshPlainPort)
                 .map { MeshDevicesLogic.withMacUdpPort($0, override: UserDefaults.standard.object(forKey: "meshUdpPort")) }
                 // FIPS Node's two join.fips.network nodes beside the seeds.

@@ -1,6 +1,17 @@
 import CryptoKit
 import Foundation
 
+/// What FIPS Node looks like to the switch. Nothing reports it on this
+/// release: the status probe trusted an unauthenticated loopback reply, so it
+/// was removed, and `FipsNodeSwitch` stays on the engine until a trusted
+/// source exists.
+enum FipsNodeState: Equatable {
+    case absent
+    case installedIdle
+    /// The node is up at this device's fd /128.
+    case running(npub: String?, address: String)
+}
+
 /// Which way this device reaches the mesh: NV's own engine (libnvfips), or
 /// the FIPS Node app's tunnel (plan P4, RESEARCH/NV_NEXT_VERSION_WITH_FIPS_NODE
 /// §5). Set only by `FipsNodeSwitch`; read from any thread.
@@ -80,6 +91,18 @@ enum FipsNodeRouteLogic {
     /// `url` is a base `ingressBase` makes: plain HTTP to an npub's `.fips`
     /// name or to an fd literal, default port, no path. For the checks that
     /// used to accept only a loopback ingress.
+    /// A FIPS mesh address: IPv6 in fd00::/8, but not Tailscale's
+    /// fd7a:115c:a1e0::/48, which also sits on a utun with a /128.
+    static func isFipsAddress(_ text: String) -> Bool {
+        let bare = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
+        var a = in6_addr()
+        guard inet_pton(AF_INET6, bare, &a) == 1 else { return false }
+        let b = withUnsafeBytes(of: a) { Array($0) }
+        guard b[0] == 0xfd else { return false }
+        let tailscale: [UInt8] = [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0]
+        return Array(b[0..<6]) != tailscale
+    }
+
     static func isFipsNodeBase(_ url: URL) -> Bool {
         guard url.scheme == "http", url.port == nil, url.path.isEmpty || url.path == "/",
               url.query == nil, url.user == nil, let host = url.host?.lowercased() else { return false }
@@ -88,12 +111,11 @@ enum FipsNodeRouteLogic {
             return fipsAddress(npub: npub) != nil
         }
         let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return FipsNodeProbeLogic.isFipsAddress(bare) && !bare.contains("%")
+        return isFipsAddress(bare) && !bare.contains("%")
     }
 }
 
-/// What the app does when FIPS Node's state settles (FipsNodeProbe, two
-/// matching answers). Pure, so the switch and the hand back are tested.
+/// What the app does when FIPS Node's state settles. Pure, so the switch and the hand back are tested.
 enum FipsNodeSwitchLogic {
     enum Step: Equatable {
         case none
@@ -231,7 +253,7 @@ final class FipsNodeSwitcher {
         self.now = now
     }
 
-    /// FipsNodeProbe settled on `probe`. Returns the step taken.
+    /// FIPS Node's state settled on `probe`. Returns the step taken.
     @discardableResult
     func settled(_ probe: FipsNodeState) -> FipsNodeSwitchLogic.Step {
         var step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.busy())
