@@ -164,7 +164,7 @@ func (c *nip11Cache) trimLocked() {
 var nip11Client = &http.Client{
 	Timeout: nip11Timeout,
 	Transport: &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: nil, // a proxy would dial for us and hide the IP nip11DialCheck checks
 		DialContext: (&net.Dialer{
 			Timeout: 5 * time.Second,
 			Control: func(_, address string, _ syscall.RawConn) error { return nip11DialCheck(address) },
