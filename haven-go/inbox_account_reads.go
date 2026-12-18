@@ -111,7 +111,7 @@ func wireInboxReads(rl *khatru.Relay, db DBBackend) {
 	rl.RejectCountFilter = append(rl.RejectCountFilter, inboxUnscopedReadGate)
 	enableSearch(rl, db)
 	for i, q := range rl.QueryEvents {
-		rl.QueryEvents[i] = scopeInboxQuery(q)
+		rl.QueryEvents[i] = scopeInboxQuery(withOwnerQuotes(q))
 	}
 	hideBroughtOnInbox(rl)
 }

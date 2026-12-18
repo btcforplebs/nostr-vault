@@ -2941,6 +2941,7 @@
 		D06FA19A57D09637083B0301 /* MusicPlayerService+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = F41FA7DF59CFE78DEBD5B276 /* MusicPlayerService+Live.swift */; };
 		D070034EA54108DD16BD171F /* ListShrinkRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF690589679CB773B651985 /* ListShrinkRule.swift */; };
 		D09373E41A2F9A24A1A2D444 /* SearchView+Field.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487B81090AF550BD4B42CA2B /* SearchView+Field.swift */; };
+		D0C636F72DE50486C58B6AA4 /* QuoteOfMine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17CB11AAC3F426E79C226AE5 /* QuoteOfMine.swift */; };
 		D0EC0042596B84DA13F2FF6A /* VoiceTalkingFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = B804293B6ED982529E3C5657 /* VoiceTalkingFaces.swift */; };
 		D0F4BF03B5713D7425700D6C /* PodcastToolbarButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716C06B7A80E4FAA4A4D3E36 /* PodcastToolbarButtons.swift */; };
 		D0F68683E82D9F539CFDE57F /* LiveStreamFullScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D84FADCC2EC4A2CB21D6008 /* LiveStreamFullScreen.swift */; };
@@ -3655,6 +3656,7 @@
 		FFAF10F2042C64AE6A598D79 /* ZapComment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76AE561EEB95A58E4DD97077 /* ZapComment.swift */; };
 		FFB6AB9DB03EF093C9585F42 /* KeyStepsStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92EACD2F9FE85BFD35893DFB /* KeyStepsStrip.swift */; };
 		FFC02730B9B1426B8AA34C1F /* SearchOwnNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE10921D7E2D0DECA3F4188 /* SearchOwnNotes.swift */; };
+		FFC19833F95930FC54354D5B /* QuoteOfMine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17CB11AAC3F426E79C226AE5 /* QuoteOfMine.swift */; };
 		FFEA19EB5659CCFDB4E69ED7 /* SuggestedMediaServersSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0040BB6771C3E16494146D8E /* SuggestedMediaServersSection.swift */; };
 /* End PBXBuildFile section */
 
@@ -3867,6 +3869,7 @@
 		17B8F381B12507EAB82C2B43 /* DMTrustSplitMemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMTrustSplitMemo.swift; sourceTree = "<group>"; };
 		17BD202097026B7B7AE2D6F1 /* ArticleEngagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleEngagement.swift; sourceTree = "<group>"; };
 		17C6668582E73E7CA3BE3134 /* VaultActivityMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultActivityMedia.swift; sourceTree = "<group>"; };
+		17CB11AAC3F426E79C226AE5 /* QuoteOfMine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteOfMine.swift; sourceTree = "<group>"; };
 		17D5FD74D905BFF2FB07AFF4 /* VaultNoteScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultNoteScope.swift; sourceTree = "<group>"; };
 		1810634848EE1957C7E49DAF /* ConfigService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigService.swift; sourceTree = "<group>"; };
 		18605ACA49472CAC235200F3 /* VideoTimeLeft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTimeLeft.swift; sourceTree = "<group>"; };
@@ -7318,6 +7321,7 @@
 				32EA96B6514D35753903D9D6 /* QueuedMediaPost.swift */,
 				970FDDA6C665527B23121662 /* QuitGuard.swift */,
 				0B9C789185D79B88E229ACD9 /* QuoteFetchRelays.swift */,
+				17CB11AAC3F426E79C226AE5 /* QuoteOfMine.swift */,
 				528D1E62E799D477438A8E24 /* QuoteReference.swift */,
 				771CF9A4E3F7A9F3E2726673 /* QuoteReferenceIDs.swift */,
 				78FF5CDA9642898C97A55DBD /* ReactionGrouping.swift */,
@@ -9833,6 +9837,7 @@
 				4977B8CF6B918F5EA4F70BF1 /* QuietNavigationTitle.swift in Sources */,
 				AA1CE1E98B83995BB46C09A3 /* QuitGuard.swift in Sources */,
 				E9731974037D7730F8861183 /* QuoteFetchRelays.swift in Sources */,
+				D0C636F72DE50486C58B6AA4 /* QuoteOfMine.swift in Sources */,
 				CB6C6600EA69654CCD511E87 /* QuoteReference.swift in Sources */,
 				CF11F2A3B34BC8D6843AE229 /* QuoteReferenceIDs.swift in Sources */,
 				C0B9F2FE9E1B16B2EDA3FA29 /* QuotedEventsView.swift in Sources */,
@@ -11638,6 +11643,7 @@
 				0FE8F2D3C4275D9A807D6DFF /* QuietNavigationTitle.swift in Sources */,
 				7C08178B71259541EEB6E414 /* QuitGuard.swift in Sources */,
 				0A36F0A5BA26C625C6F50D1E /* QuoteFetchRelays.swift in Sources */,
+				FFC19833F95930FC54354D5B /* QuoteOfMine.swift in Sources */,
 				E215B1FE35EB9D31FF48C426 /* QuoteReference.swift in Sources */,
 				F11DF1086DA8F6B030403814 /* QuoteReferenceIDs.swift in Sources */,
 				363BC094743519D8269457BB /* QuotedEventsView.swift in Sources */,

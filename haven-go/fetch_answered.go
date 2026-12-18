@@ -14,6 +14,12 @@ import (
 // no relay was ever asked about. fn is called from one goroutine at a time,
 // once per event ID.
 func fetchAnswered(ctx context.Context, urls []string, filter nostr.Filter, fn func(nostr.RelayEvent)) int {
+	return fetchAnsweredFilters(ctx, urls, nostr.Filters{filter}, fn)
+}
+
+// fetchAnsweredFilters is fetchAnswered for several filters sent in one REQ
+// per relay.
+func fetchAnsweredFilters(ctx context.Context, urls []string, filters nostr.Filters, fn func(nostr.RelayEvent)) int {
 	var answered atomic.Int32
 	var mu sync.Mutex
 	seen := make(map[string]struct{})
@@ -26,7 +32,7 @@ func fetchAnswered(ctx context.Context, urls []string, filter nostr.Filter, fn f
 			if err != nil {
 				return
 			}
-			sub, err := relay.Subscribe(ctx, nostr.Filters{filter})
+			sub, err := relay.Subscribe(ctx, filters)
 			if err != nil {
 				return
 			}
