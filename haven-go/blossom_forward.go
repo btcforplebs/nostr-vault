@@ -167,9 +167,17 @@ var forwardHostRefused = forwardHostIsPrivate
 
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 
+// NAT64 prefixes (RFC 6052 well-known, RFC 8215 local-use): a translator
+// maps them onto IPv4, private addresses included.
+var nat64 = []*net.IPNet{
+	{IP: net.ParseIP("64:ff9b::"), Mask: net.CIDRMask(96, 128)},
+	{IP: net.ParseIP("64:ff9b:1::"), Mask: net.CIDRMask(48, 128)},
+}
+
 func forwardIPIsPrivate(ip net.IP) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsUnspecified() || ip.IsMulticast() || cgnat.Contains(ip)
+		ip.IsUnspecified() || ip.IsMulticast() || cgnat.Contains(ip) ||
+		nat64[0].Contains(ip) || nat64[1].Contains(ip)
 }
 
 // forwardDialControl refuses a connection to a private address, whatever name
@@ -189,6 +197,7 @@ func forwardDialControl(_, address string, _ syscall.RawConn) error {
 var forwardClient = &http.Client{
 	Timeout: 10 * time.Minute,
 	Transport: &http.Transport{
+		Proxy:               nil, // a proxy would dial for us and hide the IP forwardDialControl checks
 		DialContext:         (&net.Dialer{Timeout: 15 * time.Second, Control: forwardDialControl}).DialContext,
 		TLSHandshakeTimeout: 15 * time.Second,
 	},
