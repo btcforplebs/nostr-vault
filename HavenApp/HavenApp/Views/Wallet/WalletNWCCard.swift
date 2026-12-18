@@ -9,6 +9,7 @@ struct WalletNWCCard: View {
     @EnvironmentObject var nostrService: NostrService
     @ObservedObject private var wallet = WalletState.shared
     @ObservedObject private var store = NWCBalanceStore.shared
+    @ObservedObject private var fipswc = FipswcStatus.shared
 
     var body: some View {
         Group {
@@ -64,6 +65,9 @@ struct WalletNWCCard: View {
                 lightningLink("Send", systemImage: "arrow.up.circle.fill", tint: .orange)
                 lightningLink("Receive", systemImage: "arrow.down.circle.fill", tint: .green)
             }
+            // A FIPSWC wallet pays only over a live mesh path: grey these out otherwise.
+            .disabled(!sendReceiveOn)
+            .opacity(sendReceiveOn ? 1 : 0.4)
             NavigationLink {
                 WalletSettingsView()
                     .environmentObject(configService)
@@ -83,6 +87,10 @@ struct WalletNWCCard: View {
             .buttonStyle(.plain)
         }
         .walletCard()
+    }
+
+    private var sendReceiveOn: Bool {
+        FipswcState.sendReceiveOn(fipswc: FipswcLink.names(configService.config.nwcURI), state: fipswc.state)
     }
 
     private var balance: some View {
