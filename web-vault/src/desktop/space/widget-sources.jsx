@@ -10,14 +10,10 @@ import { badgeCount } from "../../components/useUnreadTotal.js"
 import { verb } from "../../screens/VaultScreen.jsx"
 import { useLiveVault } from "./LiveVault.jsx"
 import { usePeek } from "./MessagesPeek.jsx"
-import { useMyDevices } from "./MyDevices.jsx"
 import { useWotMini } from "./WotMini.jsx"
 import { rowText, facesText } from "./live-vault.js"
-import { deviceStatus, deviceName } from "./my-devices.js"
-import { pairedDevices } from "../../net/pair-devices.js"
-import { pageRows, statusWords } from "../../screens/devices/device-words.js"
 import { vouchText } from "./wot-mini.js"
-import { vaultData, devicesData, messagesData, wotData } from "./widget-answers.js"
+import { vaultData, messagesData, wotData } from "./widget-answers.js"
 
 /** Names and faces fill in as profiles land: a tick that moves when they do (at most every PROFILE_GAP_MS). */
 const PROFILE_GAP_MS = 500
@@ -56,20 +52,6 @@ function MessagesSource({ ctx, put }) {
   return null
 }
 
-function DevicesSource({ ctx, put }) {
-  const loaded = useMyDevices(ctx)
-  useEffect(() => {
-    // The same names and words as the Your devices page (screens/devices/device-words.js).
-    let paired = []
-    try { paired = pairedDevices() } catch {}
-    const names = new Map(pageRows(loaded?.devices, paired).map(r => [r.hex, r.title]))
-    const { data, onMesh, total } = devicesData(loaded, Math.floor(Date.now() / 1000),
-      { deviceStatus, statusLine: (s, now) => statusWords(s, now).text, deviceName: d => names.get(d.hex) ?? deviceName(d), header: "" })
-    put({ data, routes: new Map(), badge: total ? { text: `${onMesh}/${total}`, label: `${onMesh} of ${total} connected`, cls: "md-count" } : null })
-  }, [loaded])
-  return null
-}
-
 function WotSource({ ctx, open, put }) {
   const w = useWotMini(ctx)
   const tick = useProfilesTick()
@@ -82,4 +64,4 @@ function WotSource({ ctx, open, put }) {
 }
 
 /** The source for card `id`, or undefined (Live now and On this day ask the shell directly, WidgetCard.jsx). */
-export const SOURCES = { "live-vault": LiveVaultSource, messages: MessagesSource, "my-devices": DevicesSource, "wot-mini": WotSource }
+export const SOURCES = { "live-vault": LiveVaultSource, messages: MessagesSource, "wot-mini": WotSource }

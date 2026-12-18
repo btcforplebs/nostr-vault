@@ -2,7 +2,7 @@
 // its NIP-92 imeta urls not already there, each once. NoteText draws them under the text (NoteMedia) and leaves the
 // links out of it, as NostrContentFormatter strips mediaURLs.
 import { mediaType } from "./media.js"
-import { fipsRef } from "./fips-ref.js"
+import { meshHost } from "./mesh-host.js"
 
 // Nostr web clients serve a page, not a file, at /<64-hex> (SupportedMediaFormats.webPageHosts).
 const WEB_PAGE_HOSTS = new Set([
@@ -39,13 +39,14 @@ export function imetaType(url, mime = "") {
   return isWebPageHost(url) ? "" : "image"
 }
 
-/** The imeta media of a note, by url: { url, type, width?, height?, x? } (x: its sha256, for a mesh fallback). */
+/** The imeta media of a note, by url: { url, type, width?, height?, x? } (x: its sha256). A .fips url is left out:
+ *  the web has no mesh, and loading it would send the name to DNS (mesh-host.js). */
 export function imetaMedia(tags) {
   const out = new Map()
   for (const t of tags ?? []) {
     if (t?.[0] !== "imeta") continue
     const f = imetaFields(t)
-    if (!/^https?:\/\//i.test(f.url ?? "") || out.has(f.url)) continue
+    if (!/^https?:\/\//i.test(f.url ?? "") || meshHost(f.url) || out.has(f.url)) continue
     const type = imetaType(f.url, f.m)
     if (!type) continue
     const [, w, h] = /^(\d+)x(\d+)$/.exec(f.dim ?? "") ?? []
@@ -62,10 +63,10 @@ const pathHash = url => { try { return BLOSSOM_PATH.exec(new URL(url).pathname)?
 
 /** One image link of a note as a MediaImage item, for the places that draw a single picture (Media grid, thread-line
  *  thumbs, reply previews, Vault): its imeta entry when `tags` has one, else the link. With no imeta hash, the hash
- *  a Blossom path names, so a photo whose server lost it can still come from the author's mesh vault. */
+ *  a Blossom path names. */
 export function imageItem(url, tags) {
   const m = imetaMedia(tags).get(url) ?? { url, type: "image" }
-  const x = m.x ?? (fipsRef(url) ? undefined : pathHash(url))
+  const x = m.x ?? pathHash(url)
   return x && !m.x ? { ...m, x } : m
 }
 
@@ -76,8 +77,8 @@ export function noteMedia(links, tags) {
   const meta = imetaMedia(tags), seen = new Set(), out = []
   const add = m => { if (!seen.has(m.url)) { seen.add(m.url); out.push(m) } }
   for (const url of links) {
-    // A NIP-F1 link (http://<npub>.fips/<sha256>) is a photo on a mesh vault, extension or not.
-    const m = meta.get(url), type = m?.type || mediaType(url) || (fipsRef(url) ? "image" : "")
+    if (meshHost(url)) continue // a .fips link stays text (mesh-host.js)
+    const m = meta.get(url), type = m?.type || mediaType(url)
     if (type) add(m ?? { url, type })
   }
   for (const m of meta.values()) add(m)

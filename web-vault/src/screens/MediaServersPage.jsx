@@ -1,7 +1,7 @@
 // Settings › Media Servers (iPhone BlossomSettingsView, "Other Servers"): the account's Blossom servers (BUD-03,
 // kind 10063), where Compose uploads photos, with Remove and Add. Saving signs and publishes the new list. Each saved
-// server is tested as the page opens, as the phone's MediaServersPage does. Mesh vault entries (fipsmesh://) aren't
-// tested or shown with them: they get their own rows (MeshVaultRows.jsx). As on iPhone/Mac and Android, every add and
+// server is tested as the page opens, as the phone's MediaServersPage does. Mesh vault entries (fipsmesh://, the apps'
+// own) aren't tested or shown: the web has no mesh, and Save keeps them as they are. As on iPhone/Mac and Android, every add and
 // remove only changes the list on screen; Save publishes it once, and leaving with unsaved changes asks Save or Discard.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { READ_ONLY } from "../signer/readonly.js"
@@ -9,9 +9,7 @@ import { serverUrl, DEFAULT_MEDIA_SERVERS } from "../net/upload.js"
 import { testServer, SERVER_STATES } from "../net/blossom-gallery.js"
 import { latestList, publishList, ListNotSaved, NO_RELAY_LIST, serverEntries, serverTags, addServer, removeServer, serverProblem, sameRows, isMeshServer, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
-import { MeshPhotosSwitch } from "../components/MeshPhotosSwitch.jsx"
 import { SuggestedServers } from "../components/SuggestedServers.jsx"
-import { MeshVaultRows } from "./MeshVaultRows.jsx"
 import { MediaCopyRows } from "./MediaCopyRows.jsx"
 import { BOX } from "../box/mode.js"
 import { Dialog } from "../components/Moderation.jsx"
@@ -100,7 +98,6 @@ export function MediaServersPage({ ctx }) {
           </span>
         </div>
       ))}
-      <MeshVaultRows urls={urls} readOnly={readOnly} busy={busy} onRemove={url => { setUrls(removeServer(urls, url)); setErr(""); setStatus("") }} />
       {readOnly ? <p class="settings-note muted small">{READ_ONLY}</p> : (
         <>
           <form class="settings-row static relay-add" onSubmit={add}>
@@ -131,7 +128,6 @@ export function MediaServersPage({ ctx }) {
       {status && <p class="settings-note muted small">{status}</p>}
       {err && <p class="settings-note small error">{err}</p>}
       {BOX && <MediaCopyRows ctx={ctx} />}
-      <MeshPhotosSwitch />
     </>
   )
 }

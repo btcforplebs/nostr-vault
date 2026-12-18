@@ -13,7 +13,7 @@ import { groupPageHash, postGroupLink } from "../net/group-link.js"
 import { groupRefOptions } from "../net/groups.js"
 import { splitHashtags } from "../net/hashtags.js"
 import { mediaType } from "../net/media.js"
-import { meshHost } from "../net/fips-ref.js"
+import { meshHost } from "../net/mesh-host.js"
 import { noteMedia } from "../net/note-media.js"
 import { NoteMedia } from "./NoteMedia.jsx"
 import { inlineMarks } from "../net/inline-md.js"
@@ -45,7 +45,7 @@ const MAX_QUOTE_DEPTH = 1
  *  `memoryOnly`: a stranger's note (Global, Hashtag): quotes and @names it loads aren't written to Haven /feed.
  *  `tags`: the note's tags, for its NIP-92 imeta media. Outside a DM, with images on, the note's media (text links
  *  and imeta, noteMedia) go under the text as one picture or a carousel (NoteMedia) and their links leave the text,
- *  as iOS FeedNoteRow does. `author`: the note's pubkey, for a photo on the author's mesh vault (MediaImage). */
+ *  as iOS FeedNoteRow does. `author`: the note's pubkey. */
 /*  `linkCards`: a feed card's links (not media, not nostr:) become up to three link cards under the text and leave it,
  *  as iOS LinkCards does. */
 /*  `trusted(pubkey)`: given (the Vault lists), a quoted note's avatar and pictures load only for its author in it

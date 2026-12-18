@@ -6,7 +6,6 @@ import { npubEncode } from "nostr-tools/nip19"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { GUEST_ONLY, GUEST_RELAYS, guestContext, guestPerson, guestRelays, guestTarget } from "../src/guest/guest.js"
 import { memoryStore, memoryVault } from "../src/guest/memory-vault.js"
-import { createFipsMedia, setMeshPeople, meshAllowed } from "../src/net/fips-media.js"
 import { guestPostDeleted, readDeleted } from "../src/guest/deleted.js"
 
 const ID = "ab".repeat(32)
@@ -74,34 +73,6 @@ test("guestContext: nobody's account, follows no one, reads the given relays, an
   assert.deepEqual(ctx.account.follows, [])
   await assert.rejects(ctx.signer.signEvent({ kind: 1 }), new RegExp(GUEST_ONLY.slice(0, 20)))
   assert.equal(memoryVault().guest, true)
-})
-
-test("guest mesh gate: every thread author's photos may use the mesh, nobody else's", () => {
-  const other = "cd".repeat(32)
-  setMeshPeople(undefined, [PK])
-  assert.equal(meshAllowed(PK), true)
-  assert.equal(meshAllowed(other), false)
-  assert.equal(meshAllowed(""), false)
-  setMeshPeople(undefined, [])
-})
-
-test("warm: starts the reader for an allowed author with a vault, and only then", async () => {
-  const vault = "ef".repeat(32)
-  const list = finalizeEvent({ kind: 10063, created_at: 1, content: "", tags: [["server", `fipsmesh://${npubEncode(vault)}/`]] }, SK)
-  let starts = 0
-  const timers = []
-  const mk = (allow, lists) => createFipsMedia({
-    allow, query: async (_r, f) => (f.authors.includes(PK) ? lists : []),
-    startReader: async () => { starts++; return { getBlob: async () => { throw new Error("unused") }, stop() {} } },
-    setTimer: (fn, ms) => { timers.push(ms); return timers.length }, clearTimer: () => {},
-  })
-  await mk(() => false, [list]).warm([PK])
-  assert.equal(starts, 0, "not allowed: no reader")
-  await mk(() => true, []).warm([PK])
-  assert.equal(starts, 0, "no vault listed: no reader")
-  await mk(() => true, [list]).warm(["", PK, PK])
-  assert.equal(starts, 1, "allowed with a vault: one reader")
-  assert.equal(timers.length, 1, "and its idle stop is armed, so an unused reader doesn't run on")
 })
 
 test("a post its author deleted (kind 5) is found deleted; someone else's kind 5 or a forged one doesn't count", async () => {
