@@ -215,6 +215,31 @@ class VaultActivityTest {
         assertTrue(lines.isEmpty())
     }
 
+    /** Quotes that don't tag you (noStrudel q, Primal mention-e) still read "quoted your note". */
+    @Test fun `quotes of your note without a p tag get a quote line`() {
+        val lines = build(
+            listOf(
+                event("post", me, at = 100, content = "hello"),
+                event("theirs", bob, at = 101, content = "bob's"),
+                event("q-only", ann, at = 110, content = "look", tags = listOf(listOf("q", "post"))),
+                event("mention-e", bob, at = 120, content = "see", tags = listOf(listOf("e", "post", "", "mention"))),
+                event("mention-e-p", cat, at = 125, content = "see too", tags = listOf(listOf("e", "post", "", "mention"), listOf("p", me))),
+                event("reply-no-p", cat, at = 130, content = "hi", tags = listOf(listOf("e", "post", "", "root"))),
+                event("other-quote", ann, at = 140, content = "x", tags = listOf(listOf("q", "theirs"))),
+            ),
+        )
+        assertEquals(listOf("mention-e-p", "mention-e", "q-only"), lines.map { it.id })
+        assertTrue(lines.all { it.kind == VaultActivity.Kind.QUOTE })
+    }
+
+    @Test fun `QuoteOfMine reads q and mention e tags only`() {
+        val tags = listOf(listOf("q", "a"), listOf("e", "b", "", "mention"), listOf("e", "c", "", "root"), listOf("e", "d"), listOf("p", me))
+        assertEquals(listOf("a", "b"), QuoteOfMine.quotedIds(1, tags))
+        assertEquals(listOf("a"), QuoteOfMine.quotedIds(1111, tags))
+        assertTrue(QuoteOfMine.quotes(1, tags) { it == "b" })
+        assertTrue(!QuoteOfMine.quotes(1, tags) { it == "c" })
+    }
+
     @Test fun `replies, mentions and quotes each get a line, newest first`() {
         val lines = build(
             listOf(
