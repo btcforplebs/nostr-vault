@@ -6,7 +6,7 @@ import {
   aboutPreview, fetchNotificationEvents, fetchNotes, filterRows, followEvents, groupNotifications, insideRows,
   trustedWeb, visitNotifications,
 } from "../net/notifications.js"
-import { fetchFollowerLists, keepLists, mergeLists, readLists } from "../net/vault-lists.js"
+import { fetchFollowerLists, keepLists, mergeLists, readLists, myNoteIds, readQuotes, fetchMyQuotes } from "../net/vault-lists.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { receiptTrust } from "../net/zaps.js"
@@ -105,7 +105,11 @@ export function useNotifications(ctx, filter = "all") {
         for (const ev of fresh) seen.add(ev.id)
         if (fresh.length) fillIn(fresh).catch(() => {})
       }
-      const page = await fetchNotificationEvents(session.pubkey, relays, { limit: PAGE, trust: receiptTrust(ctx), onEvents: show })
+      // Quotes of your notes that don't tag you: the kept ones at once, then the relays' (fetchQuotes).
+      const held = readQuotes(session.pubkey)
+      if (held.length) show(held)
+      const page = await fetchNotificationEvents(session.pubkey, relays, { limit: PAGE, trust: receiptTrust(ctx), onEvents: show,
+        quoteIds: () => myNoteIds(vault, session.pubkey), quotes: (me, urls, ids, o) => fetchMyQuotes(vault, me, urls, { ...o, ids }) })
       if (g !== gen.current) return
       show(page.events)
       // A refresh keeps the older pages already loaded, so where they end still holds.

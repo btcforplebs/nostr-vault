@@ -7,7 +7,8 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, uniq } from "./pool.js"
 import { settleWatch } from "./settle-early.js"
 import { MAX_SKEW } from "./follows.js"
-import { groupNotifications, replyTarget, reactionEmoji, zapRequest, zapSats, isOutside } from "./notifications.js"
+import { groupNotifications, replyTarget, reactionEmoji, zapRequest, zapSats, isOutside, quoteTarget, fetchQuotes } from "./notifications.js"
+import { myNoteIds, readQuotes, keepQuotes } from "./vault-quotes.js"
 import { isMutedNote } from "./blocks.js"
 import { imageItem } from "./note-media.js"
 import { rememberEmoji } from "./custom-emoji.js"
@@ -80,6 +81,8 @@ const embeddedNote = ev => {
   try { const n = JSON.parse(ev.content || "null"); return n && typeof n.id === "string" && Array.isArray(n.tags) && verifyEvent(n) ? n : null } catch { return null }
 }
 const tagsMe = (ev, me) => ev.tags.some(t => t[0] === "p" && t[1] === me)
+/** Tags the user, or quotes one of their notes without tagging them (notifications.js quoteTarget; `mine`: their note ids). */
+const aboutMe = (ev, me, mine) => tagsMe(ev, me) || !!quoteTarget(ev, me, mine)
 const byNewest = (a, b) => b.created_at !== a.created_at ? b.created_at - a.created_at : (a.id < b.id ? -1 : 1)
 const dayOf = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` }
 
@@ -131,6 +134,7 @@ export function cutPreview(s, n = 140) {
 export function activityRows(inbound, me, { mine = [], follows = [], blocked = new Set(), trusted = null, outside = false } = {}) {
   const out = pk => !!trusted && isOutside(pk, me, new Set(), trusted)
   const myLook = new Map(mine.map(n => [n.id, rowFields(n)]))
+  const myIds = new Set(myLook.keys())
   const myText = new Map([...myLook].map(([id, l]) => [id, l.preview]))
   const NONE = { media: [], link: null, images: [] }
   const looked = l => ({ media: l.media, link: l.link, images: l.images }) // a line's thumbnails and card, from a look
@@ -152,7 +156,7 @@ export function activityRows(inbound, me, { mine = [], follows = [], blocked = n
     seen.add(ev.id)
     // Outside your web (the Vault page's ··· filter, Logen 2026-11-04): only what tags you from outside your network,
     // the lines the list otherwise leaves out. Likes, zaps, reposts and follows aren't in it.
-    if (outside && (ev.pubkey === me || blocked.has(ev.pubkey) || !TAGGING_KINDS.includes(ev.kind) || !tagsMe(ev, me)
+    if (outside && (ev.pubkey === me || blocked.has(ev.pubkey) || !TAGGING_KINDS.includes(ev.kind) || !aboutMe(ev, me, myIds)
       || isMutedNote(ev, blocked) || !out(ev.pubkey))) continue
     if (ev.kind === 7) {
       const target = firstE(ev)
@@ -186,10 +190,12 @@ export function activityRows(inbound, me, { mine = [], follows = [], blocked = n
       if (target && (myText.has(target) || (onMyNote(ev, me) && !out(ev.pubkey)))) fold("repost", target, ev.pubkey, ev.created_at)
       continue
     }
-    if (!TAGGING_KINDS.includes(ev.kind) || !tagsMe(ev, me)) continue
+    if (!TAGGING_KINDS.includes(ev.kind) || !aboutMe(ev, me, myIds)) continue
     if (!outside && (isMutedNote(ev, blocked) || out(ev.pubkey))) continue
     let kind = "mention"
-    if (ev.kind === ARTICLE_KIND) kind = "article"
+    // A quote of your note with no `p` for you (Primal's mention `e`, noStrudel's `q` alone): "quoted your note".
+    if (!tagsMe(ev, me)) kind = "quote"
+    else if (ev.kind === ARTICLE_KIND) kind = "article"
     else if (ev.kind === HIGHLIGHT_KIND) kind = "highlight"
     else {
       const quoted = tag(ev, "q")
@@ -229,7 +235,8 @@ const insideOf = (me, trusted) => (trusted ? pk => !isOutside(pk, me, new Set(),
 export function notesFor(own, inbound, me, filter, blocked = new Set(), trusted = null) {
   const mine = own.filter(e => NOTE_KINDS.includes(e.kind))
   const inside = insideOf(me, trusted)
-  const tagged = inbound.filter(e => e.kind === 1 && e.pubkey !== me && tagsMe(e, me) && !blocked.has(e.pubkey) && inside(e.pubkey))
+  const myIds = new Set(mine.map(e => e.id))
+  const tagged = inbound.filter(e => e.kind === 1 && e.pubkey !== me && aboutMe(e, me, myIds) && !blocked.has(e.pubkey) && inside(e.pubkey))
   const list = filter === "mine" ? mine : filter === "tagged" ? tagged : [...mine, ...tagged]
   return dedupe(list).sort(byNewest)
 }
@@ -361,10 +368,30 @@ export async function readOwn(vault, me, { until, limit = READ_PAGE, kinds = OWN
   return dedupe(present(evs))
 }
 
-/** What Haven's inbox already holds for the user (others' events that tag them), or [] when it has nothing. */
-export async function readInbound(vault, me, { until, limit = READ_PAGE } = {}) {
-  if (!vault.inbox) return []
-  return dedupe(present(await vault.inbox.query({ kinds: INBOUND_KINDS, "#p": [me], limit, ...untilOf(until) }).catch(() => [])))
+/** What Haven's inbox already holds for the user (others' events that tag them), or [] when it has nothing, with the
+ *  quotes of their notes this browser keeps (readQuotes: they don't tag the user, so `#p` never reads them back). */
+export async function readInbound(vault, me, { until, limit = READ_PAGE, storage } = {}) {
+  const quotes = readQuotes(me, storage).filter(e => !until || e.created_at <= until)
+  if (!vault.inbox) return dedupe(present(quotes))
+  return dedupe(present([...await vault.inbox.query({ kinds: INBOUND_KINDS, "#p": [me], limit, ...untilOf(until) }).catch(() => []), ...quotes]))
+}
+
+// ---- Quotes that don't tag the user (notifications.js fetchQuotes, vault-quotes.js) ----
+
+/**
+ * Quotes of the user's recent notes that don't tag them, from the network: kept in this browser (keepQuotes) and
+ * offered to Haven's inbox (an engine that counts them takes them; an older one says no, which is fine), each batch to
+ * `on`. -> events
+ */
+export async function fetchMyQuotes(vault, me, relays, { since, on = () => {}, ids, quotes = fetchQuotes, storage } = {}) {
+  const list = ids ?? await myNoteIds(vault, me)
+  if (!list.length) return []
+  const evs = (await quotes(me, relays, list, { since: clampSince(since) }).catch(() => [])).filter(e => !isFuture(e))
+  if (!evs.length) return []
+  keepQuotes(me, evs, { storage, mine: new Set(list) })
+  if (vault?.inbox) await storeEach(vault.inbox, evs)
+  on(evs)
+  return evs
 }
 
 /**
@@ -484,10 +511,12 @@ const isZap = e => e.kind === 9735
  * service), so a forged one is never drawn or kept. A receipt that can't be checked now is drawn, not kept: the
  * screen checks it again. -> events
  */
-export async function fetchInbound(vault, me, relays, { limit = 200, since, trust = async evs => evs, on = () => {}, query, onSettled, held = true, storage } = {}) {
+export async function fetchInbound(vault, me, relays, { limit = 200, since, trust = async evs => evs, on = () => {}, query, onSettled, held = true, storage, quotes = true } = {}) {
   const keep = async evs => !vault.inbox || (await storeEach(vault.inbox, evs)).every(r => r.ok)
   // Marks only when Haven's inbox keeps what came: a reload reads it from there (relayMarks).
   const m = vault.inbox ? marked(me, "inbound", { since, held, limit, storage }) : {}
+  // Quotes that don't tag the user, asked alongside (fetchMyQuotes); `quotes: false` leaves them out.
+  const quoting = quotes ? fetchMyQuotes(vault, me, relays, { since, on, storage, ...(quotes === true ? {} : { quotes }) }).catch(() => []) : Promise.resolve([])
   const evs = await eachRelay(relays, { kinds: INBOUND_KINDS, "#p": [me], limit, ...(m.sinceFor ? {} : sinceOf(since)) }, async fresh => {
     const rest = fresh.filter(e => !isZap(e)), zaps = fresh.filter(isZap)
     let kept = true
@@ -498,7 +527,7 @@ export async function fetchInbound(vault, me, relays, { limit = 200, since, trus
     // A receipt that couldn't be checked is drawn, not kept: this relay is asked for it again.
     return kept && checked.sure
   }, { ...m, ...(query ? { query } : {}), onSettled })
-  return dedupe(evs)
+  return dedupe([...evs, ...await quoting])
 }
 
 /**
@@ -792,3 +821,4 @@ export const keptVault = me => kept.get(me) ?? null
 export const sinceKept = k => k?.at ? clampSince(Math.max(0, k.at - 60)) : undefined
 
 export { replyTarget }
+export { myNoteIds, readQuotes, keepQuotes }
