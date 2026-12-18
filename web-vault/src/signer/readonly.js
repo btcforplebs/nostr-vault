@@ -13,6 +13,11 @@ export const READ_ONLY_SHORT = "Read-only: sign in with a signer to do this"
 const HEX = /^[0-9a-f]{64}$/i
 const NIP05_WAIT_MS = 8000
 
+/** A NIP-05 name on a FIPS mesh host (`name@host.fips`, or `host.fips`). The web vault has no mesh, and looking one
+ *  up would send the host name to DNS, so it is refused before any lookup. */
+export const fipsName = name => /\.fips\.?$/i.test(String(name ?? "").trim().split("@").pop())
+export const FIPS_NAME_REFUSED = "That's a FIPS mesh address (.fips), and the web vault has no mesh. Nothing was looked up. Use your npub instead."
+
 /** A NIP-05 host that never answers must not hold sign-in (every button waits on it): give up after `ms`. */
 export function withTimeout(promise, ms, message) {
   let t
@@ -33,6 +38,7 @@ export async function resolvePubkey(input, lookup = queryProfile, waitMs = NIP05
   if (/^nsec1/i.test(s)) throw new Error("That's a secret key. Never paste it here: use your npub instead.")
   if (/^([\w.+-]+@)?[\w-]+(\.[\w-]+)+$/.test(s)) {
     const name = s.toLowerCase() // NIP-05 names are lowercase; hosts answer "Logen@" with nothing
+    if (fipsName(name)) throw new Error(FIPS_NAME_REFUSED)
     let p = null
     try { p = await withTimeout(lookup(name), waitMs, "timeout") } catch (e) {
       if (e?.message === "timeout") throw new Error(`${name} didn't answer in ${waitMs / 1000} seconds. Try again, or use your npub.`)

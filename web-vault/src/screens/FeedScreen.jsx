@@ -517,7 +517,8 @@ export function FeedScreen({ ctx }) {
   const followSet = new Set(follows)
   // Every note drawn is judged once by the web-of-trust gate (net/feed-gate.js): outside ones fold, blocked ones go.
   const reach = feedReach(choice)
-  const gated = gateFeed(list && (media ? list : applyFilters(popular ? list.filter(n => audienceKeeps(n, audience, followSet)) : list, filters, { threaded })), gate, { reach })
+  // Media draws tiles, not rows, so it has no "Hidden: muted word" row: a note a muted word hides is left out there.
+  const gated = gateFeed(list && (media ? list : applyFilters(popular ? list.filter(n => audienceKeeps(n, audience, followSet)) : list, filters, { threaded })), gate, { reach, dropWordHidden: media })
   const shown = gated.shown, outside = media ? [] : gated.outside
   // What the pill holds: the notes a sync or a live watch brought that are not on screen yet (Auto-load off, or a post
   // open in place). Media shows no pill, as before.

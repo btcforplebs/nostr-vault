@@ -12,6 +12,7 @@ import { finalizeEvent, getPublicKey } from "nostr-tools/pure"
 import { encrypt, decrypt } from "nostr-tools/nip04"
 import { hexToBytes } from "nostr-tools/utils"
 import { invoiceAmountless, invoiceMsat } from "./bolt11.js"
+import { paymentHashOf } from "./wallet-zaps.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const SCHEME = "nostr+walletconnect:"
@@ -82,6 +83,15 @@ export class WalletTimeout extends Error {}
  *  fail, so it is never "paid": a zap waits for its receipt (net/zap-receipt-watch.js), as after a timeout. */
 export class WalletPending extends WalletTimeout {}
 
+/** A publish the relay refused outright, so nothing went on to the wallet: an OK false with a NIP-01 reason prefix
+ *  ("blocked:", "rate-limited:", ...; "duplicate:" means it already has it, so not a refusal), or a send on a socket
+ *  already closed. A timeout or a socket closing after the send is not one: the request may have gone through. */
+export function publishRefused(e) {
+  if (e?.name === "SendingOnClosedConnection") return true
+  const reason = typeof e?.message === "string" ? e.message : ""
+  return /^[a-z][a-z-]*:/.test(reason) && !reason.startsWith("duplicate:")
+}
+
 /**
  * One NIP-47 request -> its `result`. Opens the link's relay, subscribes for the wallet's answer, sends the request
  * and closes. Only a kind 23195 from the wallet's key that tags this request counts, and the relay checks its
@@ -93,6 +103,7 @@ export async function walletRequest(conn, method, params = {}, { timeoutMs = met
     kind: 23194, created_at: Math.floor(Date.now() / 1000), tags: [["p", conn.walletPubkey]],
     content: encrypt(sk, conn.walletPubkey, JSON.stringify({ method, params })),
   }, sk)
+  const pay = method === "pay_invoice"
   let relay
   try { relay = await connect(conn.relay) } catch { throw new Error("Couldn't reach your wallet's relay.") }
   try {
@@ -110,12 +121,21 @@ export async function walletRequest(conn, method, params = {}, { timeoutMs = met
           if (ev.pubkey !== conn.walletPubkey || !ev.tags.some(t => t[0] === "e" && t[1] === request.id)) return
           let answer
           try { answer = JSON.parse(decrypt(sk, conn.walletPubkey, ev.content)) } catch {
-            return done(reject)(new Error("Your wallet sent back something this app can't read."))
+            // The wallet got the request (it answered it): a payment may have gone out whatever the reply says.
+            return done(reject)(pay ? new WalletTimeout("Your wallet sent back something this app can't read. The payment may still go through: check your wallet before you zap again.")
+              : new Error("Your wallet sent back something this app can't read."))
           }
           if (answer?.error) done(reject)(new WalletError(answer.error.code ?? "OTHER", answer.error.message))
           else done(resolve)(answer?.result ?? {})
         },
-        oneose() { sent = true; relay.publish(request).catch(() => done(reject)(new Error("Your wallet's relay didn't take the request."))) },
+        oneose() {
+          sent = true
+          relay.publish(request).catch(e => done(reject)(pay && !publishRefused(e)
+            // A publish that timed out or lost its socket may still have reached the wallet: never "failed", which
+            // invites a second payment. Only a relay that said no (or a socket closed before sending) sent nothing.
+            ? new WalletTimeout("Your wallet's relay didn't confirm the request. The payment may still go through: check your wallet before you zap again.")
+            : new Error(pay ? "Your wallet's relay didn't take the request, so nothing was paid." : "Your wallet's relay didn't take the request.")))
+        },
       })
     })
   } finally {
@@ -157,8 +177,17 @@ export function sendCapRefusal(invoice) {
   return invoiceAmountless(invoice) ? "" : "Nostr Vault can't read this invoice's amount, so it won't pay it."
 }
 
+/** Whether sha256(`preimage`) is `invoice`'s payment hash. An invoice whose hash can't be read can't be checked: false. */
+export async function preimageMatches(preimage, invoice, subtle = globalThis.crypto.subtle) {
+  const hash = paymentHashOf(invoice)
+  if (!hash || !/^[0-9a-f]{64}$/i.test(preimage)) return false
+  const digest = new Uint8Array(await subtle.digest("SHA-256", hexToBytes(preimage.toLowerCase())))
+  return [...digest].map(b => b.toString(16).padStart(2, "0")).join("") === hash.toLowerCase()
+}
+
 /** Pay a bolt11 invoice (NIP-47 pay_invoice) -> the preimage. An answer with an empty or missing preimage throws
- *  WalletPending: the wallet hasn't paid yet (Zeus fit doc Z2), so it may still pay or fail. Nothing is asked
+ *  WalletPending: the wallet hasn't paid yet (Zeus fit doc Z2), so it may still pay or fail. So does a preimage whose
+ *  sha256 isn't the invoice's payment hash: that is no proof it paid this invoice. Nothing is asked
  *  of the wallet when sendCapRefusal refuses the invoice. `zapRequest`: a zap's signed 9734, the exact JSON string
  *  sent to the LNURL callback, sent along as `metadata.nostr` so the wallet's history shows the zap's note (fit doc
  *  M5: Minibits keeps it only when its hash matches the invoice's description_hash, so it must be byte-identical). */
@@ -173,7 +202,13 @@ export async function payInvoice(conn, invoice, { recheckMs = PAID_RECHECK_MS, z
     throw e
   }
   paid()
-  if (typeof preimage === "string" && preimage) return preimage
+  if (typeof preimage === "string" && preimage) {
+    // Minibits answers the literal "not-provided" only once a payment has completed (Minibits fit doc §3): kept as paid.
+    if (preimage === "not-provided" || await preimageMatches(preimage, invoice)) return preimage
+    // The wallet says paid, but its proof isn't this invoice's: neither "paid" nor "failed" (a second zap may pay twice).
+    setTimeout(paid, recheckMs).unref?.()
+    throw new WalletPending("Your wallet's proof of payment doesn't match this invoice. Check your wallet before you zap again.")
+  }
   setTimeout(paid, recheckMs).unref?.()
   throw new WalletPending("Your wallet hasn't finished paying yet. The payment may still go through: check your wallet before you zap again.")
 }

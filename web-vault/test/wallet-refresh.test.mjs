@@ -4,6 +4,8 @@
 // Vite's SSR loader, for the JSX) into a small fake DOM; the wallet is a fake relay with throwaway keys.
 import test from "node:test"
 import assert from "node:assert/strict"
+import { paidInvoice } from "./support/paid-invoice.mjs"
+const PAID = paidInvoice()
 import { fileURLToPath } from "node:url"
 import { createServer } from "vite"
 import { h, render } from "preact"
@@ -68,7 +70,7 @@ const paidCount = () => { const c = { n: 0 }; c.off = onPaid(() => c.n++); retur
 
 test("a payment that went through tells the wallet screens; one the wallet refused doesn't", async () => {
   const c = paidCount()
-  await payInvoice(conn, "lnbc210n1x", { connect: wallet({ result: { preimage: "ab" } }) })
+  await payInvoice(conn, PAID.invoice, { connect: wallet({ result: { preimage: PAID.preimage } }) })
   assert.equal(c.n, 1)
   await assert.rejects(payInvoice(conn, "lnbc210n1x", { connect: wallet({ error: { code: "INSUFFICIENT_BALANCE", message: "no" } }) }), e => e instanceof WalletError)
   assert.equal(c.n, 1)
@@ -91,7 +93,7 @@ test("History reloads from the top after a payment, so it shows the payment", as
   // The empty state shows on the first render, before the card's effects (its first load, its listener) have run.
   await until(() => calls === 1 && /No payments yet/.test(el.textContent), "the first load")
   await tick(20)
-  await payInvoice(conn, "lnbc210n1x", { connect: wallet({ result: { preimage: "ab" } }) })
+  await payInvoice(conn, PAID.invoice, { connect: wallet({ result: { preimage: PAID.preimage } }) })
   await until(() => /the payment/.test(el.textContent), "the payment in History")
   assert.equal(calls, 2)
   render(null, el)
@@ -104,9 +106,9 @@ test("the balance reads again after a payment", async () => {
   await until(() => /100 sats/.test(el.textContent), "the first balance")
   await tick(20)
   balance = 79_000
-  await payInvoice(conn, "lnbc210n1x", { connect: wallet({ result: { preimage: "ab" } }) })
+  await payInvoice(conn, PAID.invoice, { connect: wallet({ result: { preimage: PAID.preimage } }) })
   await until(() => /79 sats/.test(el.textContent), "the new balance")
   render(null, el)
   // Unmounted cards stop listening.
-  await payInvoice(conn, "lnbc210n1x", { connect: wallet({ result: { preimage: "ab" } }) })
+  await payInvoice(conn, PAID.invoice, { connect: wallet({ result: { preimage: PAID.preimage } }) })
 })
