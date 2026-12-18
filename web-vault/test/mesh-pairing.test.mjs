@@ -1,11 +1,10 @@
-// Two-scan pairing (src/net/mesh-pairing.js, mesh-pairing-session.js) against the fixtures iOS and Android read too
+// Two-scan pairing rules (src/net/mesh-pairing.js, which a box's Add a device uses) against the fixtures iOS and Android read too
 // (HavenApp/MediaLogicTests/Tests/MediaLogicTests/Fixtures/MeshPairing, made by reference.py).
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import * as P from "../src/net/mesh-pairing.js"
-import { PairingSession, PairingJoiner } from "../src/net/mesh-pairing-session.js"
 import { WORDS } from "../src/net/mesh-pairing-words.js"
 
 const dir = new URL("../../HavenApp/MediaLogicTests/Tests/MediaLogicTests/Fixtures/MeshPairing/", import.meta.url)
@@ -61,35 +60,6 @@ test("hello and ack builders", () => {
     const got = b.kind === "ack" ? P.ackJson(b.args.d, b.args.w) : P.helloJson(b.args)
     assert.equal(got, b.expect)
   }
-})
-
-for (const c of hello.cases) {
-  test(`session (${c.side}): ${c.name}`, async () => {
-    if (c.side === "joiner") {
-      const j = await PairingJoiner.start(P.parse(c.qr_a).ok, c.own_mesh, c.own_secret, c.scanned_at)
-      c.steps.forEach((st, i) => {
-        const got = st.op === "words" ? j.confirmWords(st.now) : j.receiveAck(st.sender, st.content, st.now)
-        assert.equal(got, st.expect, `step ${i}`)
-      })
-      return
-    }
-    const s = new PairingSession({ secret: c.secret, createdAt: c.created_at, ownMeshHex: c.own_mesh, active: c.active, accounts: c.accounts })
-    for (const [i, st] of c.steps.entries()) {
-      const got = st.op === "hello" ? s.receiveHello(st.sender, st.content, st.now)
-        : st.op === "qr" ? s.acceptSecondQR(st.uri, st.now) : s.acceptWithoutScan(st.now)
-      assert.equal(got, st.expect, `step ${i}`)
-      if (st.ack) assert.equal(await s.ack(), st.ack, `step ${i} ack`)
-    }
-  })
-}
-
-test("confirm carries the hello's device", () => {
-  const c = hello.cases.find(x => x.name.startsWith("happy path"))
-  const s = new PairingSession({ secret: c.secret, createdAt: c.created_at, ownMeshHex: c.own_mesh, active: c.active, accounts: c.accounts })
-  s.receiveHello(c.steps[0].sender, c.steps[0].content, c.steps[0].now)
-  assert.equal(s.acceptSecondQR(c.steps[1].uri, c.steps[1].now), "confirm")
-  assert.equal(P.npubHex(s.device.npub), c.steps[0].sender)
-  assert.deepEqual([s.device.name, s.device.role], ["Logen's iPhone", "phone"])
 })
 
 test("check words and ack digest", async () => {

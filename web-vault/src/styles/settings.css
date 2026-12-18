@@ -180,7 +180,6 @@ a.settings-row:hover { background: var(--s2); }
 .merge-peek .section-label { margin: 0; }
 .merge-peek-list { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .merge-peek-person { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
-.mesh-photos-switch { margin-top: 20px; cursor: pointer; }
 .notify-switch { cursor: pointer; }
 .notify-type .settings-title { padding-left: 12px; }
 /* Settings › Posting › Send Delay: the phone's segmented picker, a pill on the row's right. */

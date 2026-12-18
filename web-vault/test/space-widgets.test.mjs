@@ -4,7 +4,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
-import { surfaceAnswer, fitHeight, countOf, thisDayData, noteRoute, openRoute, vaultData, devicesData, messagesData, wotData, MIN_FIT_PX } from "../src/desktop/space/widget-answers.js"
+import { surfaceAnswer, fitHeight, countOf, thisDayData, noteRoute, openRoute, vaultData, messagesData, wotData, MIN_FIT_PX } from "../src/desktop/space/widget-answers.js"
 import { FIRST_PARTY_LIST } from "../src/napplet/first-party-list.js"
 import { PANEL_IDS } from "../src/desktop/space/panel-ids.js"
 import { manifestTemplate } from "../tools/napplet-release.mjs"
@@ -37,7 +37,7 @@ test("widgets: the release manifest carries ['surface','widget',...sizes] and co
 
 test("widgets: each napplet asks only for intents the shell answers, and reads nothing else", () => {
   const served = new Set(["napplet:shell/surface", "napplet:card/height", "napplet:card/count", "napplet:space/thisday", "napplet:note/show",
-    "napplet:space/vault", "napplet:space/messages", "napplet:space/devices", "napplet:space/wot", "napplet:space/open"])
+    "napplet:space/vault", "napplet:space/messages", "napplet:space/wot", "napplet:space/open"])
   for (const n of WIDGETS) {
     const html = read(`napplets/${n.file}/index.html`)
     const asked = [...html.matchAll(/"(napplet:[a-z]+\/[a-z]+)"/g)].map(m => m[1])
@@ -87,18 +87,6 @@ test("vault: rows carry who, verb, line, time, unread and an https face; the rou
   assert.deepEqual(data.faces, [{ name: "Ann", picture: "https://x/a.png" }, { name: "Bob", picture: "" }], "http pictures never cross")
   assert.equal(routes.get("r1"), `#/thread/${H("1")}`)
   assert.doesNotMatch(JSON.stringify(data), /#\//, "no route is handed to the card")
-})
-
-test("devices: null until the first look, then each row's state and line, and the on-the-mesh count", () => {
-  assert.deepEqual(devicesData(null, 0, {}), { data: null, onMesh: 0, total: 0 })
-  const loaded = { devices: [{ hex: H("c") }, { hex: H("d") }], adverts: new Map(), checked: true }
-  const states = { [H("c")]: "online", [H("d")]: "offline" }
-  const out = devicesData(loaded, 50, { deviceStatus: (_, __, o) => ({ state: o.checked ? "?" : "x" }), statusLine: s => s.state, deviceName: d => d.hex.slice(0, 2), header: "H" })
-  assert.equal(out.total, 2)
-  const real = devicesData({ ...loaded, adverts: new Map(Object.entries(states)) }, 50, { deviceStatus: a => ({ state: a }), statusLine: s => `is ${s.state}`, deviceName: d => d.hex.slice(0, 2), header: "H" })
-  assert.deepEqual(real.data, { header: "H", rows: [{ id: H("c"), name: "cc", line: "is online", state: "online" }, { id: H("d"), name: "dd", line: "is offline", state: "offline" }] })
-  assert.equal(real.onMesh, 1)
-  assert.equal(out.data.rows[0].state, "?")
 })
 
 test("messages: closed says why; open hands the name and last line only, a stranger's picture waits", () => {

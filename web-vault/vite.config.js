@@ -1,5 +1,5 @@
-// Nostr Vault on the web. Haven (haven.wasm) and the FIPS relay code are imported from ../web-relay, not copied:
-// build web-relay's wasm first (../web-relay/tools/build-haven-wasm.sh) and `npm ci` there for the @fips packages.
+// Nostr Vault on the web. Haven (haven.wasm) and its client are imported from ../web-relay, not copied:
+// build web-relay's wasm first (../web-relay/tools/build-haven-wasm.sh) and `npm ci` there.
 import { execSync } from "node:child_process"
 import { precompress } from "../web-relay/vite.config.js"
 import { preloadHaven, appModules } from "./nv-preload.js"

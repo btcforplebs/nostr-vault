@@ -13,7 +13,6 @@ export const ON_THIS_DAY_DTAG = "nv-on-this-day"
 export const LIVE_VAULT_DTAG = "nv-live-vault"
 export const WOT_MINI_DTAG = "nv-wot-mini"
 export const MESSAGES_PEEK_DTAG = "nv-messages-peek"
-export const MY_DEVICES_DTAG = "nv-my-devices"
 export const DASHBOARD_DTAG = "nv-dashboard"
 export const SETTINGS_DTAG = "nv-settings"
 
@@ -45,8 +44,6 @@ export const FIRST_PARTY_LIST = [
     summary: "A small globe of your web, how many people are in it, and who is new in it." },
   { dTag: MESSAGES_PEEK_DTAG, title: "Messages peek", file: "messages-peek", pane: true, widget: ["S", "M", "L"], card: "messages", domains: ["resource", "intent", "inc", "theme"], intents: [],
     summary: "Your chats, unread first, each with its last line. The shell reads them; this card sees names and last lines only." },
-  { dTag: MY_DEVICES_DTAG, title: "Vault Mesh", file: "my-devices", pane: true, widget: ["S", "M", "L"], card: "my-devices", domains: ["intent", "inc", "theme"], intents: [],
-    summary: "Which of your devices are connected, and when each one last was." },
   // One plan step 9: the Vault Dashboard (DashboardPane.jsx), drawn from what the shell reads with the sheet's own hooks
   // (dashboard-answer.js); pairing, the Clear cache ask, files and the clipboard stay the shell's.
   { dTag: DASHBOARD_DTAG, title: "Vault Dashboard", file: "dashboard", pane: true, domains: ["intent", "inc", "theme"], intents: [],

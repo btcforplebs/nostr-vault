@@ -63,14 +63,14 @@ test("removing another account deletes its leftovers too", async () => {
   assert.equal(accountKeys(ME, s).length, LEFTOVERS.length)
 })
 
-test("Reset Everything removes every account, this app's settings and the keyring; /relay/'s keys stay", async () => {
+test("Reset Everything removes every account, this app's settings, the keyring and old mesh keys; /relay/'s own keys stay", async () => {
   const s = storage(), session = storage(), db = idb()
   saveSession({ method: "nip07", pubkey: ME }, s)
   rememberAccount({ method: "nip07", pubkey: OTHER }, s)
   rememberAccount({ method: "nip46", pubkey: THIRD, bunker: "bunker://x" }, s)
   fill(s, ME); fill(s, OTHER); fill(s, THIRD)
   for (const k of ["post.sendDelaySeconds", "media.autoplayVideos", "display.compactLineLimit", "nv-notify-types", "nv-browser-notify", "nv-feed"]) s.setItem(k, "x")
-  s.setItem("nv-relay:fips-owners", "relay page's"); s.setItem("unrelated", "keep")
+  s.setItem("nv-relay:sk", "relay page's"); s.setItem("nv-relay:fips-owners", "old mesh"); s.setItem("unrelated", "keep")
   session.setItem("nv-feed-synced", "{}")
   let revokes = 0
   const out = await resetEverything({ vault: null, pubkey: ME, pool: null, storage: s, idb: db, session, waitMs: 50, sw: {},
@@ -79,7 +79,7 @@ test("Reset Everything removes every account, this app's settings and the keyrin
   assert.equal(out.revokeFailed, 1, "the bunker account was asked and didn't confirm")
   assert.equal(revokes, 1)
   assert.deepEqual(loadAccounts(s), [])
-  assert.deepEqual([...s.m.keys()].sort(), ["nv-relay:fips-owners", "unrelated"])
+  assert.deepEqual([...s.m.keys()].sort(), ["nv-relay:sk", "unrelated"])
   assert.equal(session.getItem("nv-feed-synced"), null)
   assert.ok(db.deleted.includes("nv-keyring"))
   for (const pk of [ME, OTHER, THIRD]) assert.ok(db.deleted.includes(`haven:${pk}:outbox`), pk)

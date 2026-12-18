@@ -4,15 +4,12 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { CREATE_ACCOUNT, BRING_ACCOUNT, TOUR, tourDone, markTourDone, notifyAction, notifyAsked, markNotifyAsked, QUIET_MS, NOTIFY_ASKED } from "../src/net/first-run.js"
-import { QUESTION, RELAYS, COPY, LOST_DEVICE } from "../src/net/setup-bring-over.js"
 
 const mem = () => { const m = new Map(); return { m, get length() { return m.size }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) } }
 const src = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
 
-test("the front door is two choices, in the apps' words, no question; the backup zip left setup", () => {
+test("the front door is two choices, in the apps' words, no question; setup goes straight to relays", () => {
   assert.deepEqual([CREATE_ACCOUNT, BRING_ACCOUNT], ["Create an account", "Bring an account"])
-  assert.deepEqual([QUESTION, RELAYS, COPY], ["New to Nostr Vault?", "Yes, bring my notes from relays", "No, copy from my other vault"])
-  assert.equal(LOST_DEVICE, "Lost your other device? We'll bring your notes from relays")
   const welcome = src("src/screens/WelcomeScreen.jsx")
   // Create leads into Create an account, Bring into sign-in, Create first; no "New to Nostr?" above them.
   assert.match(welcome, /onClick=\{onCreate\}>\{CREATE_ACCOUNT\}</)
@@ -22,8 +19,8 @@ test("the front door is two choices, in the apps' words, no question; the backup
   for (const f of ["src/signer/local.js", "src/screens/YourKeyPage.jsx", "src/screens/CreateAccount.jsx"]) {
     assert.ok(!src(f).includes("I already use Nostr"), `${f} names the button by its new words`)
   }
-  const setup = src("src/screens/SetupBringOver.jsx")
-  assert.ok(!/type="file"|restoreSetupBackup|BACKUP/.test(setup), "no backup restore in setup")
+  // No "copy from my other vault" question: that linked this browser over the mesh, which the web no longer has.
+  assert.ok(!/SetupBringOver|setAskOther/.test(src("main.jsx")), "setup asks nothing before the relay import")
   assert.match(src("src/components/dashboard/KeepFullSection.jsx"), /title="Restore from a backup" href="#\/settings\/backup"/)
 })
 
@@ -32,7 +29,6 @@ test("who showed you this app is only on the create-account path, and adds them 
   assert.match(create, /"profile", "referrer", "follows"/)
   assert.match(create, /<ReferrerStep onFollow=\{pk => \{ setPicked\(s => new Set\(\[\.\.\.s, pk\]\)\); next\(\) \}\} onSkip=\{next\} \/>/)
   assert.ok(!/ReferrerStep/.test(src("src/screens/SignInScreen.jsx")), "not for someone who already uses Nostr")
-  assert.ok(!/ReferrerStep/.test(src("src/screens/SetupBringOver.jsx")))
 })
 
 test("the tour: once per new account, kept per account so sign-out forgets it", async () => {

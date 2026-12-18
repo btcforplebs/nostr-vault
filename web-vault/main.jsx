@@ -12,7 +12,7 @@ import { clearAuthUrl } from "./src/signer/nip46.js"
 import { painted } from "./src/components/painted.js"
 import { startVault, forgetThisBrowser, onSignedOutElsewhere, preloadHaven, routeClient, deviceKey } from "./src/haven/vault.js"
 import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
-import { devicesRedirect, DEVICE_DEFAULTS } from "./src/screens/devices/device-words.js"
+import { devicesRedirect } from "./src/screens/devices/device-words.js"
 import { startBoxVault } from "./src/box/box-vault.js"
 import { readAccount, refreshAccount, fetchAccount } from "./src/net/sync.js"
 import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./src/net/pool.js"
@@ -25,7 +25,6 @@ import { stopBlocks } from "./src/net/blocks.js"
 import { setRelayAuth } from "./src/net/relay-auth.js"
 import { startGroups } from "./src/net/groups.js"
 import { setQuoteSource } from "./src/net/quotes.js"
-import { setMeshPeople } from "./src/net/fips-media.js"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
@@ -42,7 +41,7 @@ import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
 import { startSolidButtons } from "./src/net/solid-buttons.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, DevicesPage, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, SetupBringOver } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { TabBar, PostButton } from "./src/components/TabBar.jsx"
@@ -75,11 +74,12 @@ import { isPeerId } from "./src/net/dm-room.js"
 
 // The old napplet preview switch (?napplets=1 in a bookmark, the stored tick) is gone: the layout decides (plan step 11).
 forgetOldSwitch()
-const ROUTES = ["feed", "wot", "notifications", "compose", "profile", "devices", "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", "song", "show", "episode", ...(BOX ? ["box"] : [])]
+const ROUTES = ["feed", "wot", "notifications", "compose", "profile", ...(BOX ? ["devices"] : []), "thread", "messages", "dm", "group", "vault", "bookmarks", "emoji", "settings", "accounts", "wallet", "song", "show", "episode", ...(BOX ? ["box"] : [])]
 // "#/thread/<id>" -> { route: "thread", arg: "<id>" }; "#/profile/<pubkey>" is someone else's profile.
-// #/relay (Who Can Reach You, Mesh settings) is Your devices now (screens/devices/device-words.js devicesRedirect).
+// #/relay (Who Can Reach You, Mesh settings) is the box's Your devices, and the Vault Dashboard off a box
+// (screens/devices/device-words.js devicesRedirect).
 if (globalThis.location) {
-  const oldDevices = () => { const to = devicesRedirect(location.hash); if (to) location.replace(to) }
+  const oldDevices = () => { const to = devicesRedirect(location.hash, { box: BOX }); if (to) location.replace(to) }
   oldDevices()
   addEventListener("hashchange", oldDevices)
 }
@@ -176,10 +176,6 @@ function App() {
   const [leaving, setLeaving] = useState(null) // sign-out in progress: { busy } | { failed, revoked }
   // First sign-in on this browser: { [step]: { state, done, of, count } } while Haven fills (net/vault-ready.js).
   const [prep, setPrep] = useState(null)
-  // First sign-in: the import choice (relays, a backup, or copy from my other vault) before the steps ({ pubkey, liveOwners, done }), and
-  // the line it leaves for the steps screen.
-  const [askOther, setAskOther] = useState(null)
-  const [prepNote, setPrepNote] = useState(null)
   // A new account's short tour, once, after it's in; the notification question waits until it's closed.
   const [tour, setTour] = useState(false)
   // Held until a feed has drawn notes (net/feed-shown.js): never a tour card over an empty or failed first feed.
@@ -199,12 +195,6 @@ function App() {
   useEffect(() => { setRoute(settle(mode)) }, [mode === "phone"])
   // The phone's bars fold as you scroll, as on the iPhone (chrome-fold.js); the desktop layout has none.
   useEffect(() => mode === "phone" && session ? startChromeFold() : undefined, [mode === "phone", !!session])
-  // Your devices (the FIPS panel) is fetched, and mounted, the first time it is opened, then stays mounted: its panel
-  // finds its elements once, by id, and the link keeps running while the user is elsewhere in the app. With a device
-  // already added it mounts at start, so the link turns itself on (DEVICE_DEFAULTS.autoConnect, plan Q2).
-  const [devicesShown, setDevicesShown] = useState(route === "devices")
-  useEffect(() => { if (route === "devices") setDevicesShown(true) }, [route])
-  useEffect(() => { if (!BOX && DEVICE_DEFAULTS.autoConnect && vault?.owners?.size > 0) setDevicesShown(true) }, [vault])
 
   useEffect(() => {
     if (!session) return
@@ -255,13 +245,6 @@ function App() {
       shown = { ...local, loaded: !!local.contacts }
       if (firstTime && !opened && !(await hasLocalData(v, local))) {
         step("relay", { state: "done" })
-        // An account made here a moment ago has nothing to bring in; box mode has its own setup.
-        if (!BOX && !madeHere) {
-          const { note } = await new Promise(done => setAskOther({ pubkey: session.pubkey, vault: v, liveOwners: v.owners, done }))
-          setAskOther(null)
-          setPrepNote(note)
-          if (!live) return
-        }
         const { account: ready, fresh } = await prepareVault({ vault: v, pubkey: session.pubkey, local, early, log, onStep: step,
           setup: c => runAndWait(c, "setup"), onLate: lateAccount, onAccount: accountRead })
         if (!live) return
@@ -339,8 +322,7 @@ function App() {
   if (error) return <main class="screen">{networkBootError(error)
     && !vault ? <p class="muted">Waiting for the network to start your vault. It starts by itself once you're back online.</p>
     : <p class="error">Your relay didn't start: {error}</p>}<button onClick={() => location.reload()}>Try again</button></main>
-  if (askOther) return <SetupBringOver pubkey={askOther.pubkey} vault={askOther.vault} liveOwners={askOther.liveOwners} onDone={askOther.done} />
-  if (prep) return <VaultReady steps={prep} note={prepNote} onOpen={() => openNow.current ? openNow.current() : setPrep(null)} />
+  if (prep) return <VaultReady steps={prep} onOpen={() => openNow.current ? openNow.current() : setPrep(null)} />
   if ((!vault || !account) && !BOX && opensOnPerson(route, arg, session.pubkey)) return <EarlyPerson session={session} early={earlyAsk} pubkey={arg} />
   if (!vault || !account) return <Splash>Starting your relay…</Splash>
 
@@ -360,17 +342,14 @@ function App() {
   const reloadAccount = async () => setAccount({ ...(await readAccount(vault, session.pubkey)), loaded: true })
   const ctx = { vault, session, signer, account, signOut, reloadAccount }
   setActionContext(ctx)
-  setMeshPeople(session.pubkey, account.follows) // whose note photos may load over FIPS (MediaImage)
   const other = route === "profile" && arg && arg !== session.pubkey // someone else's profile: lights WoT
   const desk = mode !== "phone"
-  // Your devices stays mounted (its FIPS panel finds its elements once, by id), in the same place in both layouts.
   return (
     <div class={desk ? "app desk-app" : "app"}>
       <NotifyWatch ctx={ctx} />
       <LiveRingHost ctx={ctx} />
       {desk ? <DesktopShell ctx={ctx} mode={mode} hash={location.hash} lastList={lastList} /> : <PhoneScreens ctx={ctx} route={route} arg={arg} other={other} />}
-      {/* A box links with its own key and has no in-page relay: its Your devices is the box's (BoxDevicesPage.jsx). */}
-      {!BOX && <div class="relay-host" hidden={route !== "devices"}>{devicesShown && <DevicesPage ctx={ctx} log={log} arg={route === "devices" ? arg : ""} />}</div>}
+      {/* Your devices is the box's only (BoxDevicesPage.jsx): off a box this browser links to no device. */}
       {BOX && route === "devices" && <div class="relay-host"><BoxDevicesPage ctx={ctx} /></div>}
       {!desk && (route === "feed" || route === "profile" && !other) && !signer?.readOnly && <PostButton />}
       {!desk && <TabBar ctx={ctx} route={tabOf(route, other)} pubkey={session.pubkey} />}

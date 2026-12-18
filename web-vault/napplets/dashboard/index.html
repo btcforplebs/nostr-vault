@@ -308,7 +308,7 @@
     if (!d) return
     if (view === "activity") { root.replaceChildren(activityWindow(d.activity)); return }
     const parts = [
-      status(d.status), devices(d.devices), wipes(d.wipes),
+      status(d.status), d.devices && devices(d.devices), wipes(d.wipes),
       section("Is it safe?", d.safety.detail, d.safety.rows.map(r => row({ ...r, end: r.button ? btn(r.button.title, { busy: r.button.busy, onClick: () => ask("run", { job: r.button.job }) }) : null }))),
       section("Who can reach you", "", d.reach.map(r => row(r))),
       contents(d.contents), still(d.still), keep(d.keep),
