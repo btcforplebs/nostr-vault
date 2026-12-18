@@ -4,6 +4,7 @@ import SwiftUI
 /// §2.7 state in a few words and the one step that fixes it. Pay and balance
 /// never fall back to a relay, so this line is the only thing that changes.
 struct NWCFipswcStatusRow: View {
+    @EnvironmentObject private var configService: ConfigService
     @ObservedObject private var status = FipswcStatus.shared
 
     var body: some View {
@@ -14,10 +15,24 @@ struct NWCFipswcStatusRow: View {
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            if let title = status.state.actionTitle, status.state.action != .pairAgain {
-                Button(title) { status.act() }
+            if let title = status.state.actionTitle {
+                if status.state.opensConnectionSettings {
+                    // Revoked: the new link from Zeus is pasted in Connection & backup.
+                    NavigationLink {
+                        WalletSettingsView()
+                            .environmentObject(configService)
+                            .navigationTitle("Connection & backup")
+                    } label: {
+                        Text(title)
+                    }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityIdentifier("fipswcPasteNewLink")
+                } else {
+                    Button(title) { status.act() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
             }
         }
         .accessibilityElement(children: .combine)

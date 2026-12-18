@@ -78,6 +78,16 @@ enum FipswcState: Equatable {
     /// Pay and balance are on only when ready (and while checking).
     var paysOn: Bool { self == .ready || self == .connecting }
 
+    /// The card's step is a link to Connection & backup, where a new link
+    /// from Zeus is pasted, not a button that acts in place.
+    var opensConnectionSettings: Bool { action == .pairAgain }
+
+    /// Send and Receive on the wallet card. Always on for a relay NWC link;
+    /// for a FIPSWC link only while `paysOn`, so a dead mesh path greys them.
+    static func sendReceiveOn(fipswc: Bool, state: FipswcState) -> Bool {
+        !fipswc || state.paysOn
+    }
+
     /// Retry on a timer (`FipsSignerStateLogic.backoff`, 2-60 s).
     var retriesOnTimer: Bool {
         if case .unreachable = self { return true }
