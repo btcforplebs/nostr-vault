@@ -8,7 +8,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool } from "./pool.js"
 import { parseRef } from "./quotes.js"
 import { mediaType } from "./media.js"
-import { meshHost } from "./fips-ref.js"
+import { meshHost } from "./mesh-host.js"
 import { reactionCode, rememberEmoji, seenEmoji } from "./custom-emoji.js"
 import { queryMany } from "./query-many.js"
 

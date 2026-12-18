@@ -1,6 +1,6 @@
 // nostrvault.app/relay/ and nostrvault.app/vault/ are one origin, so they share one localStorage (and one IndexedDB).
 // Each page keeps its keys under its own prefix, so neither page's sign-out or reset reaches the other's: the
-// FIPS code (src/fips) is shared by both pages and takes the page's storage, never localStorage itself.
+// shared code takes the page's storage, never localStorage itself.
 export const RELAY_NS = "nv-relay:"
 export const VAULT_NS = "nv-vault:"
 
@@ -14,9 +14,9 @@ export function pageStorage(storage, ns) {
   }
 }
 
-// Before the prefixes, the relay page kept these unprefixed. They are the relay's (its FIPS key and paired vaults
-// above all: a new key is a new mesh address, and every vault would have to re-pair).
-const LEGACY_RELAY_KEYS = ["fips-relay-key", "fips-owners", "log", "hb", "sk", "seq", "saver", "gen"]
+// Before the prefixes, the relay page kept these unprefixed. They are the relay's. (Its old mesh keys are deleted
+// instead: old-mesh-data.js.)
+const LEGACY_RELAY_KEYS = ["log", "hb", "sk", "seq", "saver", "gen"]
 
 /** Moves the relay page's unprefixed keys under RELAY_NS, once. A key already moved is never overwritten. */
 export function migrateRelayKeys(storage) {

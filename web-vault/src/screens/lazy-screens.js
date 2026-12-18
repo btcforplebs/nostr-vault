@@ -9,7 +9,6 @@ import { Splash } from "../components/Loading.jsx"
 export const ComposeScreen = lazyScreen("ComposeScreen", () => import("./ComposeScreen.jsx"))
 export const ProfileScreen = lazyScreen("ProfileScreen", () => import("./ProfileScreen.jsx"))
 export const PersonScreen = lazyScreen("PersonScreen", () => import("./PersonScreen.jsx"))
-export const DevicesPage = lazyScreen("DevicesPage", () => import("./devices/DevicesPage.jsx"))
 export const BoxDevicesPage = lazyScreen("BoxDevicesPage", () => import("./devices/box/BoxDevicesPage.jsx"))
 export const NotificationsScreen = lazyScreen("NotificationsScreen", () => import("./NotificationsScreen.jsx"))
 export const ThreadScreen = lazyScreen("ThreadScreen", () => import("./ThreadScreen.jsx"))
@@ -27,7 +26,6 @@ export const PodcastEpisodeScreen = lazyScreen("PodcastEpisodeScreen", () => imp
 export const EmojiScreen = lazyScreen("EmojiScreen", () => import("./emoji/EmojiScreen.jsx"))
 export const SettingsScreen = lazyScreen("SettingsScreen", () => import("./SettingsScreen.jsx"))
 export const GuestApp = lazyScreen("GuestApp", () => import("../guest/GuestApp.jsx"), { fallback: () => h(Splash, null, "Opening Nostr Vault…") })
-export const SetupBringOver = lazyScreen("SetupBringOver", () => import("./SetupBringOver.jsx"), { fallback: () => h(Splash, null, "Opening Nostr Vault…") })
 // A sheet over the screen, not a screen: nothing in its place while it loads, as before.
 // Compose's "pick from your Vault" sheet (compose/VaultMediaPicker.jsx): Media's grid, loaded when it is opened.
 export const ComposeVaultPicker = lazyScreen("VaultMediaPicker", () => import("./compose/VaultMediaPicker.jsx"), { fallback: () => null, failed: () => null })

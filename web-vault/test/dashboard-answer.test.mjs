@@ -27,7 +27,7 @@ const dash = (over = {}) => ({
   jobs: { importing: null, media: false, export: false, status: null }, history: {}, historyRelays: true, items: [], startedInMs: 420, relayCount: 6,
   syncing: false, trusted: 1234, blocked: 1, ...over,
 })
-const base = (over = {}) => ({ dash: dash(), method: "nip07", devices: null, alarms: [], still: null, cache: { n: 3, busy: false, done: false }, ...over })
+const base = (over = {}) => ({ dash: dash(), method: "nip07", alarms: [], still: null, cache: { n: 3, busy: false, done: false }, ...over })
 
 test("status, safety, reach: the sections' own words; a fresh vault has two things to do", () => {
   const { data } = dashboardAnswer(base(), H)
@@ -63,13 +63,11 @@ test("keep it full: import progress and Skip; buttons wait while one job runs; t
   assert.match(idle.import.detail, /^Since Jan 2024\. Never ran\.$/); assert.equal(idle.import.progress, null); assert.equal(idle.history.on, true)
 })
 
-test("activity: health and the newest lines, capped; devices counted as connected; nothing that looks like a key", () => {
+test("activity: health and the newest lines, capped; no devices part (the browser links to none); nothing that looks like a key", () => {
   const items = Array.from({ length: ACTIVITY_CAP + 20 }, (_, i) => ({ level: i === ACTIVITY_CAP + 19 ? "problem" : "good", text: `line ${i}`, at: NOW - i }))
-  const { data } = dashboardAnswer(base({ dash: dash({ items }), devices: [{ state: "online" }, { state: "offline" }] }), H)
+  const { data } = dashboardAnswer(base({ dash: dash({ items }) }), H)
   assert.equal(data.activity.items.length, ACTIVITY_CAP); assert.equal(data.activity.health, "problem"); assert.equal(data.activity.pill, "Problem")
-  assert.deepEqual(data.devices, { value: "1 of 2 connected" }, "one link to Your devices: only the count goes over")
-  assert.equal(dashboardAnswer(base(), H).data.devices.value, null, "still checking")
-  assert.equal(dashboardAnswer(base({ devices: [] }), H).data.devices.value, "Add a device")
+  assert.equal(data.devices, undefined, "no Vault Mesh row: the napplet draws none")
   assert.doesNotMatch(JSON.stringify(data), /[0-9a-f]{64}|#\//)
 })
 
@@ -96,12 +94,11 @@ test("handlers: pages by name only, jobs by name, alarms and long jobs only once
   assert.equal((await ask("history", { on: "yes" })).ok, false)
   assert.equal((await ask("history", { on: false })).ok, true)
   assert.equal((await ask("keep", { id: alarm.after.id })).ok, true)
-  assert.equal((await ask("pair", { mode: "show" })).ok, true)
-  assert.equal((await ask("pair", { mode: "send" })).ok, false)
+  assert.equal((await ask("pair", { mode: "show" })).ok, false, "no Link a device: the browser mesh is gone")
   assert.equal((await ask("report", { how: "copy" })).ok, true)
   assert.deepEqual(answer.data.still.rows.map(r => [r.name, r.button]), [["replies", "Run"]])
   assert.equal((await ask("still", { name: "replies" })).ok, true)
   assert.equal((await ask("still", { name: "secret" })).ok, false, "not a long job")
-  assert.deepEqual(calls.map(c => c[0]), ["go", "go", "run", "history", "keep", "pair", "report", "still"])
+  assert.deepEqual(calls.map(c => c[0]), ["go", "go", "run", "history", "keep", "report", "still"])
   assert.equal(calls[0][1], GO.relays); assert.equal(calls[1][1], "#/settings/recover-list?kind=3")
 })

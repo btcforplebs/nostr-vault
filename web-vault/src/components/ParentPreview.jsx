@@ -14,7 +14,6 @@ import { plainText } from "./CondensedNote.jsx"
 import { mediaType, mediaUrls } from "../net/media.js"
 import { imageItem } from "../net/note-media.js"
 import { MediaImage } from "./MediaImage.jsx"
-import { fipsRef } from "../net/fips-ref.js"
 import { fetchQuote, forgetQuote, quoteSource } from "../net/quotes.js"
 
 export const PARENT_TIMEOUT_MS = 12_000
@@ -64,12 +63,11 @@ export function ParentPreview({ id, relays = [], author, memoryOnly = false, tru
 }
 
 /** The parent once loaded. `trusted(pubkey)` (the Vault lists): a stranger's avatar stays blank and their https photo
- *  is left out; a .fips one stays with MediaImage, whose mesh gate holds a stranger's back. Not given (the feeds), they
- *  load. */
+ *  is left out. Not given (the feeds), they load. */
 export function ParentCard({ ev, trusted }) {
   const ok = trusted ? !!trusted(ev.pubkey) : true
-  const media = mediaUrls(ev).filter(u => mediaType(u) !== "video") // a .fips photo link has no extension
-  const shown = !!media[0] && (ok || !!fipsRef(media[0]))
+  const media = mediaUrls(ev).filter(u => mediaType(u) !== "video")
+  const shown = !!media[0] && ok
   const text = plainText(ev.content)
   // Owns its clicks, so the reply card around it never opens the reply instead. A ⌘/Ctrl-click or a middle-click
   // opens the parent in a new tab, as the card does for its own note.

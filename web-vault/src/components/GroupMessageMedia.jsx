@@ -6,7 +6,7 @@
 import { NoteText } from "./NoteText.jsx"
 import { mediaType } from "../net/media.js"
 import { splitTrailingMedia } from "../net/group-photo.js"
-import { meshHost } from "../net/fips-ref.js"
+import { meshHost } from "../net/mesh-host.js"
 import { useGroupAttachStyles } from "./group-attach-styles.js"
 import { EngineVideo } from "./EngineVideo.jsx"
 import { EnginePhoto } from "./EnginePhoto.jsx"
