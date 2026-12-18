@@ -223,7 +223,9 @@ struct VaultActivity: Identifiable, Equatable {
                 continue
             }
 
-            guard event.tags.contains(where: { $0.count >= 2 && $0[0] == "p" && $0[1] == owner }),
+            // A quote of your note counts even without a `p` for you (QuoteOfMine).
+            let quotesMine = QuoteOfMine.quotes(kind: event.kind, tags: event.tags) { myText[$0] != nil }
+            guard quotesMine || event.tags.contains(where: { $0.count >= 2 && $0[0] == "p" && $0[1] == owner }),
                   isOutside(event.pubkey) == outsideOnly else { continue }
 
             let kind: Kind
@@ -231,7 +233,7 @@ struct VaultActivity: Identifiable, Equatable {
             case VaultNoteScope.articleKind: kind = .article
             case VaultNoteScope.highlightKind: kind = .highlight
             default:
-                if let quoted = firstTag("q", in: event.tags), myText[quoted] != nil {
+                if quotesMine {
                     kind = .quote
                 } else if event.tags.contains(where: { $0.count >= 2 && ($0[0] == "e" || $0[0] == "E") }) {
                     kind = .reply

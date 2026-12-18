@@ -562,6 +562,8 @@ extension VaultView {
                 }
             } else if currentMode == .notes {
                 // MARK: - Notes Mode (NostrService.relayTabNoteKinds)
+                // Quotes of your notes count as tagging you, `p` or not (QuoteOfMine).
+                let ownIds = Set(currentEvents.lazy.filter { isOwn($0.pubkey) }.map(\.id))
                 let filtered = currentEvents.filter { event in
                     if !scopeKinds.contains(event.kind) { return false }
                     if currentRecipesOnly && !VaultNoteScope.isRecipe(tags: event.tags) { return false }
@@ -570,6 +572,7 @@ extension VaultView {
 
                     let isMine = isOwn(event.pubkey)
                     let isTagged = event.tags.contains { $0.count >= 2 && $0[0] == "p" && owners.contains($0[1].lowercased()) }
+                        || (!isMine && QuoteOfMine.quotes(kind: event.kind, tags: event.tags, isMine: ownIds.contains))
                     let isWhitelisted = whitelist.contains(event.pubkey)
                     let isOutside = !isMine && isTagged && ContentFilter.isOutside(
                         author: event.pubkey, owner: owner, whitelist: whitelist, trusted: trusted)
