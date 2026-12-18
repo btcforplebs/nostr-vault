@@ -178,3 +178,42 @@ func TestBookResetsBackAtTheTop(t *testing.T) {
 		t.Fatal("a newer until (back at the top) kept the old cursors")
 	}
 }
+
+// Every filter loadThread sends has a limit, so the REQ the note's own
+// filter joins ends as soon as each filter is full instead of waiting out
+// EOSE or the idle timeout.
+func TestLoadThreadFiltersAllCapped(t *testing.T) {
+	withTestFeedDB(t)
+	withTestRelayDir(t, nil).canFetch = func() bool { return false }
+	author := newTestKey(t)
+	root := author.sign(t, nostr.Event{Kind: 1, CreatedAt: 1000, Content: "root"})
+	fr := &fakeRelays{held: map[string][]*nostr.Event{"wss://hint.example": {&root}}}
+	withFakePlanner(t, fr)
+	var mu sync.Mutex
+	var sent nostr.Filters
+	exec := relayPlan.exec
+	relayPlan.exec = func(ctx context.Context, relay string, fs nostr.Filters) relayAnswer {
+		mu.Lock()
+		sent = append(sent, fs...)
+		mu.Unlock()
+		return exec(ctx, relay, fs)
+	}
+	loadThread(context.Background(), root.ID, author.pk, "wss://hint.example")
+	mu.Lock()
+	defer mu.Unlock()
+	var sawSelf bool
+	for _, f := range sent {
+		if f.Limit <= 0 {
+			t.Errorf("filter %v has no limit", f)
+		}
+		if slices.Contains(f.IDs, root.ID) {
+			sawSelf = true
+			if f.Limit != 1 {
+				t.Errorf("self filter limit %d, want 1", f.Limit)
+			}
+		}
+	}
+	if !sawSelf {
+		t.Fatal("note's own filter never sent")
+	}
+}
