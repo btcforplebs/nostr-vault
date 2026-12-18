@@ -24,6 +24,26 @@ final class FipswcStateTests: XCTestCase {
         }
     }
 
+    func testRevokedOpensConnectionSettings() {
+        // Revoked: "Paste a new link" goes to Connection & backup.
+        XCTAssertTrue(FipswcState.revoked.opensConnectionSettings)
+        XCTAssertEqual(FipswcState.revoked.actionTitle, "Paste a new link")
+        for s in [FipswcState.connecting, .ready, .nodeOff, .notInstalled, .zeusAsleep, .unreachable(lastReached: nil)] {
+            XCTAssertFalse(s.opensConnectionSettings, "\(s)")
+        }
+    }
+
+    func testSendReceiveGreyedWhenFipswcCantPay() {
+        // Relay NWC: always on, whatever the FIPSWC status says.
+        XCTAssertTrue(FipswcState.sendReceiveOn(fipswc: false, state: .revoked))
+        // FIPSWC: on only while paysOn.
+        XCTAssertTrue(FipswcState.sendReceiveOn(fipswc: true, state: .ready))
+        XCTAssertTrue(FipswcState.sendReceiveOn(fipswc: true, state: .connecting))
+        for s in [FipswcState.nodeOff, .notInstalled, .zeusAsleep, .unreachable(lastReached: nil), .revoked] {
+            XCTAssertFalse(FipswcState.sendReceiveOn(fipswc: true, state: s), "\(s)")
+        }
+    }
+
     func testActionsAndRetries() {
         XCTAssertEqual(FipswcState.zeusAsleep.action, .openZeus)
         XCTAssertEqual(FipswcState.zeusAsleep.actionTitle, "Open Zeus")
