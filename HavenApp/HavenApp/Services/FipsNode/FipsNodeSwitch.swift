@@ -3,14 +3,19 @@ import Foundation
 
 /// Moves this device's mesh traffic onto the FIPS Node app when it runs, and
 /// back onto NV's engine when it stops (plan P4,
-/// RESEARCH/NV_NEXT_VERSION_WITH_FIPS_NODE §5). Follows FipsNodeProbe, which
-/// only settles after two matching answers about 5 s apart. The decisions
-/// are FipsNodeSwitchLogic; this applies them to the app.
+/// RESEARCH/NV_NEXT_VERSION_WITH_FIPS_NODE §5). The decisions are
+/// FipsNodeSwitchLogic; this applies them to the app.
+///
+/// DARK on this release: it followed FipsNodeProbe, which took the node's
+/// npub and address from an unauthenticated loopback reply, and reached paired
+/// devices at their FIPS Node binding. Both are gone, so nothing calls
+/// `settled` and the route stays on the engine. It turns on again only with a
+/// trusted source for FIPS Node's state.
 ///
 /// While FIPS Node runs: reads of other vaults go to their fd address
 /// (`ingressBase`), haven-go listens on this device's fd /128
-/// (SetMeshFdListenC: paired devices get the relay; strangers the capped
-/// mesh door, and only while this phone serves, FipsNodeListen), Nearby is off (FIPS Node has its own
+/// (SetMeshFdListenC: paired devices get the relay, everyone else is
+/// closed), Nearby is off (FIPS Node has its own
 /// links), and on iOS NV's engine is stopped, kiosk mode too (FIPS way
 /// only; FIPS Node's fd door takes strangers). The Mac keeps its engine: it is the strangers' door
 /// (Logen's decision 3).
@@ -19,16 +24,17 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
     static let shared = FipsNodeSwitch()
 
     private lazy var switcher = FipsNodeSwitcher(effects: self)
-    private var observers: Set<AnyCancellable> = []
     private var idleTimer: Timer?
 
-    /// Call once at launch, after FipsNodeProbe.shared.start().
-    func start() {
-        guard observers.isEmpty else { return }
-        FipsNodeProbe.shared.$state
-            .removeDuplicates()
-            .sink { [weak self] state in self?.settled(state) }
-            .store(in: &observers)
+    /// Call once at launch. Dark: no source feeds `settled` (see above).
+    func start() {}
+
+    /// Builds with FIPS Node bindings kept the paired devices' checked
+    /// bindings and this device's own in UserDefaults. Nothing reads them
+    /// now: removed at launch so no kept binding survives the update.
+    nonisolated static func forgetOldBindings() {
+        UserDefaults.standard.removeObject(forKey: "fipsNodeBindings.v1")
+        UserDefaults.standard.removeObject(forKey: "fipsNodeOwnBinding.v1")
     }
 
     /// The last step logged, so a wait is logged once, not on every retry.
@@ -75,11 +81,11 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
     // MARK: Ingress
 
     /// The base that reaches `meshNpub`'s vault through FIPS Node, or nil
-    /// while the engine is the path. Paired devices on FIPS Node are reached
-    /// at their bound node key, anyone else at their mesh key.
+    /// while the engine is the path. Every vault is reached
+    /// at their mesh key (no FIPS Node bindings on this release).
     nonisolated static func ingressBase(meshNpub: String) -> URL? {
         guard FipsNodePath.isActive else { return nil }
-        let bound = FipsNodeBindings.records.mapValues(\.node)
+        let bound: [String: String] = [:]
         #if os(iOS)
         return FipsNodeRouteLogic.ingressBase(meshNpub: meshNpub, boundNodes: bound, useDNS: true)
         #else

@@ -14,7 +14,7 @@ enum MeshDeviceSetSync {
         let devices = FipsMeshDevices.current(config)
         let own = FipsMeshService.shared.ownMeshNpub ?? MeshKeySigner.npub()
         #else
-        let devices = FipsNodeBindings.attach(config.meshDevices)
+        let devices = config.meshDevices
         let own = MacFipsMeshService.shared.ownNpub ?? MeshKeySigner.npub()
         #endif
         // The engine's status or the key itself, read only: asking the mesh

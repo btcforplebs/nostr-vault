@@ -35,7 +35,6 @@ struct DevicesMoreOptions: View {
                             .foregroundColor(.secondary)
                     }
                 }
-                FipsNodeStatusRow()
             } footer: {
                 Text("It turns on by itself when you add your first device. Your devices use their own keys for this, never your Nostr key.")
             }
@@ -147,7 +146,6 @@ struct DevicesMoreOptions: View {
                             .foregroundColor(.secondary)
                     }
                 }
-                FipsNodeStatusRow()
                 if let error = mesh.lastError {
                     Text(error).font(.appCaption).foregroundColor(.red)
                 }

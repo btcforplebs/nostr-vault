@@ -82,7 +82,7 @@ object MeshKeyAuth {
     }
 
     /** One device for the paired set: its mesh npub and role (the engine keeps the role). */
-    data class Device(val npub: String, val role: DeviceRole, val binding: String? = null)
+    data class Device(val npub: String, val role: DeviceRole)
 
     /**
      * The JSON for SetMeshDevicesC: this device's mesh npub and My Devices without it, each once, roles kept. Null when
@@ -99,8 +99,6 @@ object MeshKeyAuth {
                 buildMap {
                     put("npub", JsonPrimitive(npub))
                     put("role", JsonPrimitive(roleWire(d.role)))
-                    // The engine checks it again (haven-go mesh_node_binding.go).
-                    d.binding?.takeIf { it.isNotEmpty() }?.let { put("binding", JsonPrimitive(it)) }
                 },
             )
         }

@@ -4,8 +4,7 @@ import UIKit
 
 /// The engine's side of the FIPS Node switch (FipsNodeSwitch). While FIPS
 /// Node runs, NV's engine stays off, kiosk mode too (FIPS way only): FIPS
-/// Node's fd door serves the owner's devices and the capped strangers'
-/// door (FipsNodeListen). Two nodes on one phone cycled NV's on every
+/// Node's fd port serves the owner's devices only. Two nodes on one phone cycled NV's on every
 /// trip out (Tron, MESHIGN_FIRST_DEVICE_RUN_LOGS bug 3).
 extension FipsMeshService {
     /// FIPS Node took over: stop every engine use, and with it the relay's
@@ -31,15 +30,6 @@ extension FipsMeshService {
     }
 
     static let fipsNodeHoldsMessage = "FIPS Node is sharing this phone on the mesh now. Mobile vault mode comes back when FIPS Node stops."
-
-    /// FIPS Node's fd door spent today's strangers budget (FipsNodeListen).
-    /// The kiosk engine keeps the limit it started with, so the owner's
-    /// kiosk starts a new session: it takes today's spent budget and pauses
-    /// strangers until tomorrow. My Devices keep full access.
-    func fdDoorSpentBudget() {
-        guard kioskActive, pausedUntil == nil else { return }
-        shareAgain()
-    }
 
     /// FIPS Node stopped: start again what the engine did before.
     func fipsNodeLeft() {

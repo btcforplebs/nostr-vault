@@ -63,8 +63,7 @@ struct KioskDailyBudget: Codable, Equatable {
         return Self.nextDay(after: now, calendar: calendar)
     }
 
-    /// Adds bytes strangers moved at haven-go's fd door (FipsNodeListen),
-    /// which counts apart from the engine.
+    /// Adds bytes to today's use, apart from the engine's own count.
     mutating func add(_ bytes: Int64, now: Date, calendar: Calendar = .current) {
         roll(to: now, calendar: calendar)
         usedBytes = min(Self.daily, usedBytes + max(0, bytes))
