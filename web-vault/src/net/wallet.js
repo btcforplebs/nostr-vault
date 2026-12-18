@@ -203,8 +203,9 @@ export async function payInvoice(conn, invoice, { recheckMs = PAID_RECHECK_MS, z
   }
   paid()
   if (typeof preimage === "string" && preimage) {
-    // Minibits answers the literal "not-provided" only once a payment has completed (Minibits fit doc §3): kept as paid.
-    if (preimage === "not-provided" || await preimageMatches(preimage, invoice)) return preimage
+    // Minibits answers the literal "not-provided" only once a payment has completed (Minibits fit doc §3): kept as paid,
+    // from a Minibits link only. From any other wallet it proves nothing, so it waits, as on Apple and Android.
+    if ((preimage === "not-provided" && isMinibits(conn)) || await preimageMatches(preimage, invoice)) return preimage
     // The wallet says paid, but its proof isn't this invoice's: neither "paid" nor "failed" (a second zap may pay twice).
     setTimeout(paid, recheckMs).unref?.()
     throw new WalletPending("Your wallet's proof of payment doesn't match this invoice. Check your wallet before you zap again.")
