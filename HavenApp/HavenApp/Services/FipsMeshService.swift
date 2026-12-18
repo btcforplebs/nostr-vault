@@ -183,6 +183,11 @@ final class FipsMeshService: ObservableObject {
             lastError = Self.offMessage
             return
         }
+        // FIPS way only: no second node beside FIPS Node.
+        if holdKioskForFipsNode() {
+            lastError = Self.fipsNodeHoldsMessage
+            return
+        }
         // Own devices get the relay in full, as on the Mac, but on its plain
         // loopback port: the iPhone relay port is TLS, and the mesh splices
         // plain HTTP (a sender hitting the TLS port got Go's 400 and dropped
