@@ -10,7 +10,7 @@ extension NIP46Service {
         // namesFips, not parse: a broken FIPS link must fail here, not go on as a relay link.
         guard BunkerURI.namesFips(link) else { return (false, false) }
         let original = link
-        let installed = FipsNodePairing.fipsNodeInstalled
+        let installed = FipsNodeBridgeClient.fipsNodeInstalled
         do {
             let out = try await Task.detached(priority: .userInitiated) {
                 try FipsSignerLink.goLink(for: original, installed: installed)

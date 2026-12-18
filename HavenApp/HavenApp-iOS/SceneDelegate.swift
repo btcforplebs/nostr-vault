@@ -15,7 +15,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // NotificationCenter here would be dropped on the floor.
         if let url = connectionOptions.urlContexts.first?.url {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                if FipsNodePairing.shared.handleReturn(url) || MeshignSignIn.shared.handle(url) { return }
+                if MeshignSignIn.shared.handle(url) { return }
                 NVDeepLinkRouter.handle(url)
             }
         }
@@ -174,8 +174,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
         Task { @MainActor in
-            // FIPS Node's pair return and Meshign's sign-in answer (FIPS signer, spec §1.1-1.2).
-            if FipsNodePairing.shared.handleReturn(url) || MeshignSignIn.shared.handle(url) { return }
+            // Meshign's sign-in answer (FIPS signer, spec §1.1-1.2).
+            if MeshignSignIn.shared.handle(url) { return }
             NVDeepLinkRouter.handle(url)
         }
     }

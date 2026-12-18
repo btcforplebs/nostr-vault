@@ -50,14 +50,12 @@ struct SignInWithMeshignView: View {
             guard let answer else { return }
             finish(link: answer.link, pending: answer.pending)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .fipsNodePaired)) { _ in retry() }
     }
 
     @State private var lastLink: (String, MeshignSignIn.Pending)?
 
     private func start() {
         errorMessage = nil
-        FipsNodePairing.shared.pairMessage = nil
         guard let url = signIn.start() else {
             errorMessage = String(localized: "Couldn't create a sign-in request. Try again.")
             return
@@ -82,7 +80,7 @@ struct SignInWithMeshignView: View {
         connecting = true
         waiting = true
         errorMessage = nil
-        FipsNodePairing.shared.show(.connecting)
+        FipsNodeBridgeClient.shared.show(.connecting)
         guard let signer = BunkerURI.parse(link)?.signerPubkey else { return }
         let request = NIP46Service.NostrConnectRequest(
             uri: link, clientSecretKey: pending.clientSecretKey, clientPubkey: pending.clientPubkey,
