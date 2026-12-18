@@ -97,8 +97,8 @@ enum FipsNodeRouteLogic {
 enum FipsNodeSwitchLogic {
     enum Step: Equatable {
         case none
-        /// Move to FIPS Node: stop the engine (unless the owner's kiosk holds
-        /// it), close the mesh door, open the fd listener, restart the relay.
+        /// Move to FIPS Node: stop the engine (iOS, kiosk mode too), close
+        /// the mesh door, open the fd listener, restart the relay.
         case handOver(address: String)
         /// FIPS Node is running but a copy is moving: ask again when it ends.
         case waitForIdle
@@ -188,8 +188,8 @@ protocol FipsNodeSwitchEffects: AnyObject {
     func busy() -> Bool
     /// The app's Mesh switch is on. Off, the fd listener stays closed.
     func meshOn() -> Bool
-    /// Moving to FIPS Node: stop NV's engine (iOS, unless the owner's kiosk
-    /// holds it; the Mac keeps its engine as the strangers' door) and close
+    /// Moving to FIPS Node: stop NV's engine (iOS, kiosk mode too: FIPS
+    /// way only; the Mac keeps its engine as the strangers' door) and close
     /// the relay's mesh door with it (SetMeshServingC(0)).
     func stopEngine()
     /// Back on the engine: start again what was running before (kiosk mode
@@ -200,6 +200,12 @@ protocol FipsNodeSwitchEffects: AnyObject {
     func listenFd(address: String?)
     /// The relay dials the home Mac once per start: restart it on the new path.
     func restartRelay()
+    /// Where the running mesh copy is (stage, bytes, items), nil when none
+    /// runs. A mark that stays the same for `FipsNodeSwitcher.stallAfter`
+    /// is a stuck copy.
+    func copyMark() -> String?
+    /// Cancel the stuck mesh copy. It resumes later on the new path.
+    func cancelCopy()
 }
 
 /// Applies `FipsNodeSwitchLogic` steps in order. Not thread-safe: the live
@@ -209,16 +215,29 @@ final class FipsNodeSwitcher {
     private(set) var route: FipsNodeRoute = .engine
     /// The last settled probe state, kept while a copy delays the switch.
     private(set) var waiting: FipsNodeState?
+    /// A mesh copy that makes no progress this long is cancelled and the
+    /// switch goes ahead: on LogePhone a copy to an unreachable Mac held
+    /// it 11 minutes, with both nodes up (Tron, MESHIGN_FIRST_DEVICE_RUN_LOGS bug 1).
+    static let stallAfter: TimeInterval = 60
+    private let now: () -> Date
+    /// The copy's last mark and when it last changed, while waiting.
+    private var mark: (value: String, since: Date)?
 
-    init(effects: FipsNodeSwitchEffects) {
+    init(effects: FipsNodeSwitchEffects, now: @escaping () -> Date = Date.init) {
         self.effects = effects
+        self.now = now
     }
 
     /// FipsNodeProbe settled on `probe`. Returns the step taken.
     @discardableResult
     func settled(_ probe: FipsNodeState) -> FipsNodeSwitchLogic.Step {
-        let step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.busy())
+        var step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.busy())
+        if step == .waitForIdle, copyStalled() {
+            effects.cancelCopy()
+            step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: false)
+        }
         waiting = step == .waitForIdle ? probe : nil
+        if waiting == nil { mark = nil }
         switch step {
         case .none, .waitForIdle:
             break
@@ -249,6 +268,22 @@ final class FipsNodeSwitcher {
     func meshSwitchChanged() {
         guard case let .fipsNode(address) = route else { return }
         effects.listenFd(address: effects.meshOn() ? address : nil)
+    }
+
+    /// The mesh copy holding the switch has not moved for `stallAfter`.
+    /// Only a mesh copy has a mark: the Mac's full-history sync still holds
+    /// the switch until it ends.
+    private func copyStalled() -> Bool {
+        guard let current = effects.copyMark() else {
+            mark = nil
+            return false
+        }
+        let t = now()
+        guard let last = mark, last.value == current else {
+            mark = (current, t)
+            return false
+        }
+        return t.timeIntervalSince(last.since) >= Self.stallAfter
     }
 
     /// Asked again while a switch waits for a copy to end.

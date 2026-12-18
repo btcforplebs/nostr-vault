@@ -11,8 +11,8 @@ import Foundation
 /// (`ingressBase`), haven-go listens on this device's fd /128
 /// (SetMeshFdListenC: paired devices get the relay; strangers the capped
 /// mesh door, and only while this phone serves, FipsNodeListen), Nearby is off (FIPS Node has its own
-/// links), and on iOS NV's engine is stopped unless the owner's kiosk holds
-/// it for strangers. The Mac keeps its engine: it is the strangers' door
+/// links), and on iOS NV's engine is stopped, kiosk mode too (FIPS way
+/// only; FIPS Node's fd door takes strangers). The Mac keeps its engine: it is the strangers' door
 /// (Logen's decision 3).
 @MainActor
 final class FipsNodeSwitch: FipsNodeSwitchEffects {
@@ -31,6 +31,9 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
             .store(in: &observers)
     }
 
+    /// The last step logged, so a wait is logged once, not on every retry.
+    private var lastLogged: FipsNodeSwitchLogic.Step = .none
+
     private func settled(_ state: FipsNodeState) {
         let step = switcher.settled(state)
         log(step)
@@ -42,6 +45,8 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
         guard switcher.waiting != nil else {
             idleTimer?.invalidate()
             idleTimer = nil
+            // The wait is over: the next one is logged again.
+            if lastLogged == .waitForIdle { lastLogged = .none }
             return
         }
         guard idleTimer == nil else { return }
@@ -56,6 +61,8 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
 
     private func log(_ step: FipsNodeSwitchLogic.Step) {
         // print reaches relay.log, the file pulled off a device. No addresses.
+        if step == .waitForIdle, lastLogged == .waitForIdle { return }
+        if step != .none { lastLogged = step }
         switch step {
         case .none: break
         case .waitForIdle: print("FipsNode: running, switching once the copy in progress ends")
@@ -93,6 +100,18 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
         #else
         return false
         #endif
+    }
+
+    func copyMark() -> String? {
+        let copy = MeshCopyV2Service.shared
+        guard copy.isCopyActive else { return nil }
+        guard let p = copy.progress else { return "starting" }
+        return "\(p.stage) \(p.part) \(p.bytes.done) \(p.items.done)"
+    }
+
+    func cancelCopy() {
+        print("FipsNode: the copy in progress made no progress for \(Int(FipsNodeSwitcher.stallAfter)) s, cancelled so mesh traffic moves to FIPS Node")
+        MeshCopyV2Service.shared.cancel()
     }
 
     func meshOn() -> Bool {

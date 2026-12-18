@@ -94,6 +94,73 @@ final class FipsNodeRouteLogicTests: XCTestCase {
         func resumeEngine() { calls.append("resumeEngine") }
         func listenFd(address: String?) { calls.append("listenFd(\(address ?? "off"))") }
         func restartRelay() { calls.append("restartRelay") }
+        var mark: String?
+        func copyMark() -> String? { mark }
+        func cancelCopy() { calls.append("cancelCopy") }
+    }
+
+    /// A clock the test moves by hand.
+    private final class Clock {
+        var t = Date(timeIntervalSince1970: 1_000)
+        func advance(_ s: TimeInterval) { t = t.addingTimeInterval(s) }
+    }
+
+    func testStuckCopyIsCancelledAfter60sThenSwitches() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.mark = "fetching notes 100 3"
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        XCTAssertEqual(sw.settled(.running(npub: gNpub, address: gAddr)), .waitForIdle)
+        clock.advance(55)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle, "under 60 s: still waits")
+        XCTAssertEqual(fx.calls, [])
+        clock.advance(5)
+        XCTAssertEqual(sw.retryIfWaiting(), .handOver(address: gAddr))
+        XCTAssertEqual(fx.calls, ["cancelCopy", "stopEngine", "listenFd(\(gAddr))", "restartRelay"])
+        XCTAssertNil(sw.waiting)
+    }
+
+    func testMovingCopyIsNeverCancelled() {
+        let fx = Recorder()
+        fx.isBusy = true
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        fx.mark = "fetching notes 100 3"
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        for i in 1...10 {
+            clock.advance(30)
+            fx.mark = "fetching notes \(100 + i) 3"
+            XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
+        }
+        XCTAssertEqual(fx.calls, [], "5 min of progress: no cancel, no switch")
+    }
+
+    func testMacSyncAloneHasNoDeadline() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.mark = nil // the Mac's full-history sync, no mesh copy
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        clock.advance(600)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
+        XCTAssertEqual(fx.calls, [])
+    }
+
+    func testNewWaitStartsItsOwnClock() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.mark = "starting"
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        clock.advance(50)
+        sw.settled(.absent) // FIPS Node went away: the wait ends
+        clock.advance(50)
+        XCTAssertEqual(sw.settled(.running(npub: gNpub, address: gAddr)), .waitForIdle,
+                       "an old wait's time does not count")
+        XCTAssertEqual(fx.calls, [])
     }
 
     func testHandOverStopsEngineOpensFdAndRestartsRelay() {
