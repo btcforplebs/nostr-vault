@@ -52,7 +52,7 @@ enum CopySettings {
     ]
     static let wotDepthRange = 0...3
 
-    private static let secretMarkers = ["nsec1", "ncryptsec1", "nostr+walletconnect:", "bunker:"]
+    private static let secretMarkers = ["nsec1", "ncryptsec1", "nostr+walletconnect:", "nostr+fipswc:", "bunker:"]
 
     // MARK: Export (this app's config → the contract keys)
 
