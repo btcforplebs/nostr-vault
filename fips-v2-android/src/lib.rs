@@ -330,6 +330,18 @@ const MAX_INBOUND_FPR: f64 = 0.30;
 /// upstream's 1357 default (seeds, droplets) still sends 1357-byte frames to
 /// the phone. The phone's receive buffer takes them; a narrow carrier path
 /// on the way in can still drop them.
+///
+/// iOS and the Mac use 1357, as FIPS Node does: at 1280 the engine warns
+/// "Transport MTU too small" and fragments 1204-1280 byte packets (Logen
+/// "yes all 4", 2026-12-18, Tron's LogePhone run bug 4). This is every
+/// Apple engine, not only one waiting for FIPS Node: an iPhone without
+/// FIPS Node runs at 1357 all the time. fips does not probe the underlay,
+/// so a path narrower than 1385 (IPv4) or 1405 (IPv6) bytes drops
+/// full-size frames; seeds and droplets already send 1357 to phones.
+/// Android keeps 1280.
+#[cfg(target_vendor = "apple")]
+const UDP_MTU: u16 = 1357;
+#[cfg(not(target_vendor = "apple"))]
 const UDP_MTU: u16 = 1280;
 
 /// Every caller string is decoded or quoted before it reaches the template:
@@ -1044,10 +1056,12 @@ mod tests {
         }
     }
 
-    /// Every app config pins the UDP MTU at 1280, not upstream's 1357 default,
-    /// so phones on narrow carrier paths keep today's packet size.
+    /// Every app config pins the UDP MTU: 1357 on iOS and the Mac (FIPS
+    /// Node's), 1280 on Android so phones on narrow carrier paths keep
+    /// today's packet size.
     #[test]
-    fn every_app_config_pins_udp_mtu_1280() {
+    fn every_app_config_pins_udp_mtu() {
+        let want: u16 = if cfg!(target_vendor = "apple") { 1357 } else { 1280 };
         let phone = Identity::generate().npub();
         for opts in [
             StartOptions::default(),
@@ -1056,7 +1070,7 @@ mod tests {
         ] {
             let config = mesh_config(&config_yaml(&opts).unwrap()).unwrap();
             let udp: Vec<u16> = config.transports.udp.iter().map(|(_, u)| u.mtu()).collect();
-            assert_eq!(udp, vec![1280], "udp mtu");
+            assert_eq!(udp, vec![want], "udp mtu");
         }
     }
 
