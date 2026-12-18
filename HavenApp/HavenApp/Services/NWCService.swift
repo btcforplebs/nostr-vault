@@ -115,13 +115,23 @@ struct NWCService {
     }
     
     struct NWCConnectionData {
-        let relayURL: URL
+        /// The wallet's relay; nil for a FIPSWC link, which has none.
+        let relayURL: URL?
         let secret: String
         let pubkey: String
+        /// Set for a `nostr+fipswc://` link: reached through FIPS Node only
+        /// (`NWCService+Fipswc`), never a relay.
+        var fips: FipswcLink? = nil
     }
     
     static func parseURI(_ uri: String) throws -> NWCConnectionData {
         let trimmedURI = uri.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // FIPSWC first: a broken one is refused, never read as relay NWC.
+        if FipswcLink.names(trimmedURI) {
+            guard let link = FipswcLink.parse(trimmedURI) else { throw NWCError.invalidURI }
+            return NWCConnectionData(relayURL: nil, secret: link.secret, pubkey: link.walletPubkey, fips: link)
+        }
         
         // Handle both nostr+walletconnect:// and nostr+walletconnect:
         let scheme = "nostr+walletconnect"
