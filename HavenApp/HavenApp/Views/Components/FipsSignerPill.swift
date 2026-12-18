@@ -4,8 +4,8 @@ import SwiftUI
 /// state in a few words, and the one step that fixes it. Signing never falls
 /// back to a relay, so the pill is the only thing that changes.
 struct FipsSignerPill: View {
-    @ObservedObject var pairing = FipsNodePairing.shared
-    /// Retry the sign-in (`.retry`, and after pairing).
+    @ObservedObject var node = FipsNodeBridgeClient.shared
+    /// Retry the sign-in (`.retry`).
     var onRetry: () -> Void = {}
 
     static let fipsNodePage = URL(string: "https://btcforplebs.com/fips/")!
@@ -14,12 +14,12 @@ struct FipsSignerPill: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 icon
-                Text(pairing.state.text())
+                Text(node.state.text())
                     .font(.appCaption)
-                    .foregroundColor(pairing.state == .wrongNode ? .red : .primary)
+                    .foregroundColor(.primary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if let title = pairing.state.actionTitle {
+                if let title = node.state.actionTitle {
                     Button(title) { act() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -30,30 +30,22 @@ struct FipsSignerPill: View {
             .background(Capsule().fill(Color.secondary.opacity(0.12)))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("fipsSignerPill")
-            if let message = pairing.pairMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.appCaption)
-                    .foregroundColor(.red)
-            }
         }
     }
 
     @ViewBuilder private var icon: some View {
-        switch pairing.state.signing {
+        switch node.state.signing {
         case .on: Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
         case .pending, .queued: ProgressView().controlSize(.small)
-        case .off: Image(systemName: pairing.state == .wrongNode ? "xmark.octagon.fill" : "exclamationmark.circle")
-            .foregroundColor(pairing.state == .wrongNode ? .red : .orange)
+        case .off: Image(systemName: "exclamationmark.circle").foregroundColor(.orange)
         }
     }
 
     private func act() {
-        pairing.pairMessage = nil
-        switch pairing.state.action {
+        switch node.state.action {
         case .none: break
         case .installFipsNode: PlatformURL.open(Self.fipsNodePage)
         case .openFipsNode: if let u = URL(string: "fipsnode://") { PlatformURL.open(u) }
-        case .pair: pairing.startPairing()
         case .openMeshign: if let u = URL(string: "meshign://") { PlatformURL.open(u) }
         case .retry: onRetry()
         }

@@ -1,24 +1,61 @@
 import Foundation
-import CryptoKit
+import Security
 
-/// FIPS Node bridge v2 (api 1), the app side: the wire, the digests, the
-/// session keys, the MAC framing and the strict parser.
+/// Nostr Vault's side of the FIPS Node bridge, plain v1 (fips-apple
+/// `docs/BRIDGE_CONTRACT.md`): UDP 127.0.0.1:4240, one JSON request, one
+/// reply. Like upstream, any local app just asks; there is no pairing, no app
+/// key and no session. The only op used here is `stream`, which reaches the
+/// signer's `npub:port` over the mesh (the node's own npub hairpins to the
+/// door on this phone).
 ///
-/// Contract: fips-apple `docs/BRIDGE_CONTRACT.md` "Bridge v2" and
-/// `docs/PAIRING.md`. Vectors: MediaLogicTests `Fixtures/FipsBridge/
-/// BridgeV2Vectors.json` (copied from fips-apple). Pure Foundation +
-/// CryptoKit; the curve operations (BIP-340, ECDH) come from libhaven
-/// (`haven-go/fips_bridge_keys.go`) as closures, see `FipsBridgeV2Client.AppKeys`.
-enum FipsBridgeV2 {
-    static let api = 1
+/// Pure: the datagram exchange (`ask`) is injected, so the §1.5 states can be
+/// driven by a fake bridge in MediaLogicTests. The app wires `ask` to the
+/// real socket (`FipsNodeBridgeClient`). Blocking: call it off the main thread.
+enum FipsNodeBridge {
     /// The bridge: UDP 127.0.0.1:4240.
     static let port: UInt16 = 4240
+    /// The `app` name FIPS Node lists under "Apps using this node".
+    static let appName = "Nostr Vault"
 
-    static let tagNode = Data("fipsnode-bridge/1/node".utf8)
-    static let tagApp = Data("fipsnode-bridge/1/app".utf8)
-    static let tagPair = Data("fipsnode-pair/1".utf8)
-    static let infoApp = Data("fipsnode-bridge/1/mac/app".utf8)
-    static let infoNode = Data("fipsnode-bridge/1/mac/node".utf8)
+    enum Failure: Error, Equatable {
+        /// Nothing answered on :4240 in time: FIPS Node is off or not installed.
+        case noReply
+        /// An answer that isn't a well-formed `stream` reply.
+        case badReply
+        /// A named refusal (`not_connected`, `refused`, `no_service`,
+        /// `unsupported`, `invalid_name`, `invalid_input`, …).
+        case refused(String)
+    }
+
+    /// The reply to `stream`: connect to `127.0.0.1:local` within 10 s, send
+    /// `token\n`, expect `proof\n`.
+    struct StreamGrant: Equatable {
+        let local: UInt16
+        let token: String
+        let proof: String
+    }
+
+    /// `{"app":"Nostr Vault","npub":…,"op":"stream","port":…,"v":1}`.
+    static func streamRequest(npub: String, port: UInt16) -> Data {
+        body(["v": 1, "op": "stream", "npub": npub, "port": Int(port), "app": appName])
+    }
+
+    /// The grant in a `stream` reply. A named `error` throws `refused`.
+    static func streamGrant(_ reply: Data) throws -> StreamGrant {
+        guard let r = strictObject(reply), r["v"].flatMap(int) == 1, r["op"] as? String == "stream"
+        else { throw Failure.badReply }
+        if let e = r["error"] as? String { throw Failure.refused(e) }
+        guard r["ok"] as? String == "stream", let local = int(r["local"]), (1...65535).contains(local),
+              let token = r["token"] as? String, unhex(token, bytes: 16) != nil,
+              let proof = r["proof"] as? String, unhex(proof, bytes: 16) != nil
+        else { throw Failure.badReply }
+        return StreamGrant(local: UInt16(local), token: token, proof: proof)
+    }
+
+    /// `stream` to `npub:port`: one request, one reply.
+    static func stream(npub: String, port: UInt16, ask: (Data) throws -> Data) throws -> StreamGrant {
+        try streamGrant(ask(streamRequest(npub: npub, port: port)))
+    }
 
     // MARK: encodings
 
@@ -46,92 +83,10 @@ enum FipsBridgeV2 {
         }
     }
 
-    /// The 32-byte key of a lowercase npub with a valid checksum, or nil.
-    /// The bridge always writes keys lowercase; anything else is refused.
-    static func key(npub: String) -> Data? {
-        guard npub.count == 63, npub.hasPrefix("npub1"), npub.lowercased() == npub,
-              Bech32.hasValidChecksum(npub), let r = Bech32.decode(npub),
-              r.hrp == "npub", r.data.count == 32 else { return nil }
-        return r.data
-    }
-
-    static func npub(key: Data) -> String? { key.count == 32 ? Bech32.encode(hrp: "npub", data: key) : nil }
-
-    static func sha256(_ parts: Data...) -> Data {
-        var h = SHA256()
-        parts.forEach { h.update(data: $0) }
-        return Data(h.finalize())
-    }
-
     static func randomBytes(_ n: Int) -> Data {
         var b = [UInt8](repeating: 0, count: n)
         _ = SecRandomCopyBytes(kSecRandomDefault, n, &b)
         return Data(b)
-    }
-
-    // MARK: digests (docs/PAIRING.md "Encoding rules")
-
-    /// What the node key signs in `hello`.
-    static func helloDigest(nc: Data, ns: Data, app: Data) -> Data { sha256(tagNode, nc, ns, app) }
-    /// What the app key signs in `auth` (libhaven builds the same from `ns ‖ nc ‖ node`).
-    static func authDigest(ns: Data, nc: Data, node: Data) -> Data { sha256(tagApp, ns, nc, node) }
-    /// What the node key signs in the pair return link B.
-    static func pairDigest(app: Data, n: Data, node: Data) -> Data { sha256(tagPair, app, n, node) }
-
-    /// `k_app`, `k_node` from the ECDH x-coordinate.
-    static func sessionKeys(shared: Data, nc: Data, ns: Data) -> (app: SymmetricKey, node: SymmetricKey) {
-        let ikm = SymmetricKey(data: shared)
-        let salt = nc + ns
-        return (HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: salt, info: infoApp, outputByteCount: 32),
-                HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: salt, info: infoNode, outputByteCount: 32))
-    }
-
-    // MARK: MAC framing (docs/BRIDGE_CONTRACT.md "Session datagrams")
-
-    private static let macMarker = Array(#","mac":""#.utf8)
-
-    /// `body` (JSON ending in `}`) with `,"mac":"<hex>"}` in place of its last `}`.
-    static func seal(_ body: Data, key: SymmetricKey) -> Data {
-        let mac = Data(HMAC<SHA256>.authenticationCode(for: body, using: key))
-        return body.dropLast() + Data(#","mac":""#.utf8) + Data(hex(mac).utf8) + Data(#""}"#.utf8)
-    }
-
-    /// The body `B` and its MAC, or nil when the tail isn't exactly `,"mac":"<64 hex>"}`.
-    static func unseal(_ wire: Data) -> (body: Data, mac: Data)? {
-        let w = Array(wire)
-        let tail = macMarker.count + 64 + 2
-        guard w.count > tail, Array(w[(w.count - tail)..<(w.count - tail + macMarker.count)]) == macMarker,
-              w[w.count - 2] == UInt8(ascii: "\""), w[w.count - 1] == UInt8(ascii: "}"),
-              let mac = unhex(String(decoding: w[(w.count - 66)..<(w.count - 2)], as: UTF8.self), bytes: 32)
-        else { return nil }
-        return (Data(w[..<(w.count - tail)]) + Data("}".utf8), mac)
-    }
-
-    static func macOK(_ body: Data, _ mac: Data, key: SymmetricKey) -> Bool {
-        HMAC<SHA256>.isValidAuthenticationCode(mac, authenticating: body, using: key)
-    }
-
-    private static let sidMarker = Array(#""sid":""#.utf8)
-
-    /// `"sid":"` exactly once, then 16 lowercase hex and `"`; nil otherwise.
-    static func scanSid(_ body: Data) -> String? {
-        let b = Array(body)
-        var at: Int?
-        var i = 0
-        while i + sidMarker.count <= b.count {
-            if b[i] == sidMarker[0], Array(b[i..<(i + sidMarker.count)]) == sidMarker {
-                guard at == nil else { return nil }
-                at = i
-                i += sidMarker.count
-            } else {
-                i += 1
-            }
-        }
-        guard let at else { return nil }
-        let start = at + sidMarker.count
-        guard start + 17 <= b.count, b[start + 16] == UInt8(ascii: "\"") else { return nil }
-        let sid = String(decoding: b[start..<(start + 16)], as: UTF8.self)
-        return unhex(sid, bytes: 8) == nil ? nil : sid
     }
 
     /// One JSON object with no duplicate key at any depth, or nil

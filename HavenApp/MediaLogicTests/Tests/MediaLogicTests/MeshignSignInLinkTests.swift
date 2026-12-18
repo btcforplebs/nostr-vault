@@ -15,10 +15,10 @@ final class MeshignSignInLinkTests: XCTestCase {
 
     func testReturnTakesOneFipsLink() {
         let link = "bunker://\(signer)?fips=\(node)&fips_port=4846&secret=s1"
-        let enc = FipsNodePairingLogic.strict(link)
+        let enc = MeshignSignInLink.strict(link)
         XCTAssertEqual(MeshignSignInLink.bunkerLink(from: URL(string: "nostrvault://signer?link=\(enc)")!), link)
         XCTAssertNil(MeshignSignInLink.bunkerLink(from: URL(string: "nostrvault://signer?link=\(enc)&link=\(enc)")!), "two links")
-        let relay = FipsNodePairingLogic.strict("bunker://\(signer)?relay=wss://r.example&secret=s")
+        let relay = MeshignSignInLink.strict("bunker://\(signer)?relay=wss://r.example&secret=s")
         XCTAssertNil(MeshignSignInLink.bunkerLink(from: URL(string: "nostrvault://signer?link=\(relay)")!), "relay link")
         XCTAssertNil(MeshignSignInLink.bunkerLink(from: URL(string: "nostrvault://signer-return")!))
         XCTAssertFalse(MeshignSignInLink.isReturn(URL(string: "nostrvault://signer-return")!))
