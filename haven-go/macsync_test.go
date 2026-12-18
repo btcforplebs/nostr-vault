@@ -459,3 +459,26 @@ func TestMacCheckDuringCopyIsAnsweredByIt(t *testing.T) {
 		t.Fatal("a check was dropped although no copy ran")
 	}
 }
+
+// The failure line says why, without the Vault URLs (a loopback mesh base
+// holds an ingress token). LogePhone 2026-12-18 logged only "failed: 0 posts,
+// 0 mentions, missing 0 (negentropy)".
+func TestMacCopyResultLineCarriesTheError(t *testing.T) {
+	base := "http://127.0.0.1:41234/tok3n"
+	inbox := base + "/inbox"
+	st := macSyncStatus{State: "failed", Method: "negentropy",
+		Error: "posts: dial " + base + ": connection refused; mentions: dial " + inbox + ": connection refused"}
+	got := macCopyResultLine(st, base, inbox)
+	want := "🖥️ Mac relay copy failed: 0 posts, 0 mentions, missing 0 (negentropy): " +
+		"posts: dial <mac relay>: connection refused; mentions: dial <mac relay>: connection refused"
+	if got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	if strings.Contains(got, "tok3n") {
+		t.Fatal("token in the log line")
+	}
+	done := macSyncStatus{State: "done", Posts: 3, Mentions: 1, Method: "negentropy"}
+	if got := macCopyResultLine(done, base, inbox); got != "🖥️ Mac relay copy done: 3 posts, 1 mentions, missing 0 (negentropy)" {
+		t.Fatalf("done line changed: %q", got)
+	}
+}

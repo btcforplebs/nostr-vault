@@ -397,8 +397,30 @@ func (b *macBackfiller) run(ctx context.Context, base, inbox string) macSyncStat
 		st.State = "done"
 	}
 	st.Error = strings.Join(errs, "; ")
-	log.Printf("🖥️ Mac relay copy %s: %d posts, %d mentions, missing %d (%s)", st.State, st.Posts, st.Mentions, st.Missing, st.Method)
+	log.Println(macCopyResultLine(st, base, inbox))
 	return st
+}
+
+// macCopyResultLine is the copy's last log line. A failed or incomplete copy
+// carries its errors, so relay.log says why (it once said only "failed: 0
+// posts, 0 mentions"). The Vault URLs are cut from them: a loopback mesh base
+// holds an ingress token.
+func macCopyResultLine(st macSyncStatus, base, inbox string) string {
+	line := fmt.Sprintf("🖥️ Mac relay copy %s: %d posts, %d mentions, missing %d (%s)", st.State, st.Posts, st.Mentions, st.Missing, st.Method)
+	if st.Error == "" {
+		return line
+	}
+	reason := st.Error
+	urls := []string{inbox, base}
+	if len(base) > len(inbox) {
+		urls = []string{base, inbox} // the longer first: one may hold the other
+	}
+	for _, u := range urls {
+		if u != "" {
+			reason = strings.ReplaceAll(reason, u, "<mac relay>")
+		}
+	}
+	return line + ": " + reason
 }
 
 // errNotConverged: every pass still stored something new.
