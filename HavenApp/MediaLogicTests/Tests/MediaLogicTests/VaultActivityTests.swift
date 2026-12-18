@@ -144,6 +144,31 @@ final class VaultActivityTests: XCTestCase {
         XCTAssertEqual(lines.last?.preview, "hi back")
     }
 
+    /// Quotes that don't tag you (noStrudel `q`, Primal mention-`e`) still
+    /// read "quoted your note"; a p-less reply, or a quote of someone else's
+    /// note, gets no line.
+    func testQuotesOfYourNoteWithoutPTagGetAQuoteLine() {
+        let lines = build([
+            event("post", me, at: 100, content: "hello"),
+            event("theirs", bob, at: 101, content: "bob's"),
+            event("q-only", ann, at: 110, content: "look", tags: [["q", "post"]]),
+            event("mention-e", bob, at: 120, content: "see", tags: [["e", "post", "", "mention"]]),
+            event("mention-e-p", cat, at: 125, content: "see too", tags: [["e", "post", "", "mention"], ["p", me]]),
+            event("reply-no-p", cat, at: 130, content: "hi", tags: [["e", "post", "", "root"]]),
+            event("other-quote", ann, at: 140, content: "x", tags: [["q", "theirs"]]),
+        ])
+        XCTAssertEqual(lines.map(\.id), ["mention-e-p", "mention-e", "q-only"])
+        XCTAssertEqual(lines.map(\.kind), [.quote, .quote, .quote])
+    }
+
+    func testQuoteOfMineReadsQAndMentionETagsOnly() {
+        let tags = [["q", "a"], ["e", "b", "", "mention"], ["e", "c", "", "root"], ["e", "d"], ["p", me]]
+        XCTAssertEqual(QuoteOfMine.quotedIds(kind: 1, tags: tags), ["a", "b"])
+        XCTAssertEqual(QuoteOfMine.quotedIds(kind: 1111, tags: tags), ["a"])
+        XCTAssertTrue(QuoteOfMine.quotes(kind: 1, tags: tags) { $0 == "b" })
+        XCTAssertFalse(QuoteOfMine.quotes(kind: 1, tags: tags) { $0 == "c" })
+    }
+
     func testOwnEventsBlockedAndOutsideAuthorsAreLeftOut() {
         let lines = build([
             event("post", me, at: 100),
