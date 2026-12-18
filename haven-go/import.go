@@ -656,21 +656,6 @@ func dailyDue(state *syncState, key string, now time.Time) bool {
 	return now.Unix()-last >= int64(dailyPullEvery/time.Second)
 }
 
-// givenZapsSince is where the pull of receipts for zaps you sent starts: the
-// whole window when full (first pull, then once a day), else the last
-// answered round less 10 minutes. It used to fetch the whole 32 days from
-// every relay every round.
-func givenZapsSince(state *syncState, window nostr.Timestamp, full bool) nostr.Timestamp {
-	if full {
-		return window
-	}
-	since := nostr.Timestamp(state.mark("given_zaps", int64(window), int64(window)))
-	if since > window {
-		since -= 600
-	}
-	return since
-}
-
 // liveWrapSettle is how long a gift-wrap subscription waits for every relay's
 // EOSE before treating what arrives as live. A dead relay in the set never
 // sends EOSE, and without a cap no new DM would ever count as live.
