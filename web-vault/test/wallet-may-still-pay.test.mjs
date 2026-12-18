@@ -77,7 +77,15 @@ test("payInvoice returns only a preimage whose sha256 is the invoice's payment h
     assert.ok(zapMayStillPay(e), "neither paid nor failed")
     assert.match(e.message, /doesn't match this invoice/)
   }
-  assert.equal(await payInvoice(conn, P.invoice, { connect: relayWith({ result: { preimage: "not-provided" } }) }), "not-provided", "Minibits after a completed payment")
+  // "not-provided": paid from Minibits (it sends it only after a completed payment), pending from any other wallet.
+  for (const mb of [{ ...conn, relay: "wss://relay.minibits.cash" }, { ...conn, app: "minibits" }]) {
+    assert.equal(await payInvoice(mb, P.invoice, { connect: relayWith({ result: { preimage: "not-provided" } }) }), "not-provided", mb.relay)
+  }
+  for (const other of [conn, { ...conn, app: "zeus" }]) {
+    const e = await payInvoice(other, P.invoice, { connect: relayWith({ result: { preimage: "not-provided" } }), recheckMs: 1 }).catch(e => e)
+    assert.ok(e instanceof WalletPending, "another wallet's not-provided is no proof")
+    assert.ok(zapMayStillPay(e))
+  }
   assert.equal(await preimageMatches(P.preimage, invoiceWithHash("00".repeat(32))), false)
   assert.equal(await preimageMatches(P.preimage, "lnbc210n1fake"), false, "no readable hash: no proof")
 })
