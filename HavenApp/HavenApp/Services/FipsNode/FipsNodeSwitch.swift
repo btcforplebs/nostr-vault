@@ -92,6 +92,10 @@ final class FipsNodeSwitch: FipsNodeSwitchEffects {
     func busy() -> Bool {
         let copy = MeshCopyV2Service.shared
         if copy.progress != nil || copy.starting { return true }
+        return macSyncBusy()
+    }
+
+    func macSyncBusy() -> Bool {
         #if os(iOS)
         return RelayConfiguration.macSyncNeedsMesh(
             mesh: RelayConfiguration.macMeshRelay,

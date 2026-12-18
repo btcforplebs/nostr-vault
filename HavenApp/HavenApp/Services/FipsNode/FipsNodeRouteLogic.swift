@@ -186,6 +186,9 @@ enum FipsNodeRelayPush {
 protocol FipsNodeSwitchEffects: AnyObject {
     /// A copy or the Mac's full-history sync is running now.
     func busy() -> Bool
+    /// The Mac's full-history sync alone is running now (iOS; false on the
+    /// Mac). It still holds the switch after a stuck mesh copy is cancelled.
+    func macSyncBusy() -> Bool
     /// The app's Mesh switch is on. Off, the fd listener stays closed.
     func meshOn() -> Bool
     /// Moving to FIPS Node: stop NV's engine (iOS, kiosk mode too: FIPS
@@ -234,7 +237,9 @@ final class FipsNodeSwitcher {
         var step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.busy())
         if step == .waitForIdle, copyStalled() {
             effects.cancelCopy()
-            step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: false)
+            // The cancel waits its own 60 s again if the Mac sync holds on.
+            mark = nil
+            step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.macSyncBusy())
         }
         waiting = step == .waitForIdle ? probe : nil
         if waiting == nil { mark = nil }
@@ -272,7 +277,7 @@ final class FipsNodeSwitcher {
 
     /// The mesh copy holding the switch has not moved for `stallAfter`.
     /// Only a mesh copy has a mark: the Mac's full-history sync still holds
-    /// the switch until it ends.
+    /// the switch until it ends, also after a stuck copy is cancelled.
     private func copyStalled() -> Bool {
         guard let current = effects.copyMark() else {
             mark = nil

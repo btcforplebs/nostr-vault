@@ -95,6 +95,8 @@ final class FipsNodeRouteLogicTests: XCTestCase {
         func listenFd(address: String?) { calls.append("listenFd(\(address ?? "off"))") }
         func restartRelay() { calls.append("restartRelay") }
         var mark: String?
+        var macSync = false
+        func macSyncBusy() -> Bool { macSync }
         func copyMark() -> String? { mark }
         func cancelCopy() { calls.append("cancelCopy") }
     }
@@ -134,6 +136,26 @@ final class FipsNodeRouteLogicTests: XCTestCase {
             XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
         }
         XCTAssertEqual(fx.calls, [], "5 min of progress: no cancel, no switch")
+    }
+
+    func testMacSyncStillHoldsAfterAStuckCopyIsCancelled() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.macSync = true
+        fx.mark = "fetching notes 100 3"
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        clock.advance(60)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle, "the Mac sync holds the switch")
+        XCTAssertEqual(fx.calls, ["cancelCopy"])
+        clock.advance(5)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
+        XCTAssertEqual(fx.calls, ["cancelCopy"], "no cancel on every retry")
+        fx.mark = nil
+        fx.macSync = false
+        fx.isBusy = false
+        XCTAssertEqual(sw.retryIfWaiting(), .handOver(address: gAddr))
     }
 
     func testMacSyncAloneHasNoDeadline() {
