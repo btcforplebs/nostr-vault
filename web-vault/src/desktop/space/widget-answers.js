@@ -60,17 +60,6 @@ export function vaultData({ rows, unread, faces, facesLine, fetched }, { profile
   return { data, routes }
 }
 
-/** napplet:space/devices: my-devices.js loadMyDevices -> rows the card draws, with the header's "on the mesh" count. */
-export function devicesData(loaded, now, { deviceStatus, statusLine, deviceName, header }) {
-  if (!loaded) return { data: null, onMesh: 0, total: 0 }
-  const rows = loaded.devices.map(d => {
-    const s = deviceStatus(loaded.adverts.get(d.hex), now, { checked: loaded.checked })
-    return { id: d.hex, name: deviceName(d), line: statusLine(s, now), state: s.state }
-  })
-  const onMesh = rows.filter(r => r.state === "online" || r.state === "connected").length
-  return { data: { header, rows }, onMesh, total: rows.length }
-}
-
 /** napplet:space/messages: messages-peek.js peekRows -> the chats the card draws (the last line's preview only). A
  *  stranger's picture waits, as in the Messages list (`loadPic`: the peer is followed). */
 export function messagesData({ open, note, rows }, me, { profileOf, previewOf, loadPic }) {

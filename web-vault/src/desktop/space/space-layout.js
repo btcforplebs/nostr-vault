@@ -17,7 +17,7 @@ export const SYNC_D = "nostr-vault-space-layout"
 export const MAX_SKEW_S = 15 * 60
 
 /** The panels that start off (Logen 2026-11-19): in the list, so "+ add" offers them, but not drawn until added. */
-export const DEFAULT_OFF = ["wot-mini", "messages", "my-devices"]
+export const DEFAULT_OFF = ["wot-mini", "messages"]
 /** The `defaults` marker of a layout that has had DEFAULT_OFF applied once. Not `v`: an older app reads a higher `v`
  *  as a newer format and draws its own default instead (docs "Default panels"). */
 export const DEFAULTS_V = 2

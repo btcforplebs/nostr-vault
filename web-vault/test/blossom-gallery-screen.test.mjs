@@ -56,7 +56,7 @@ test("audio is told apart from other files", () => {
 const src = readFileSync(new URL("../src/screens/BlossomGallery.jsx", import.meta.url), "utf8")
 test("every tile shows how many servers hold it; the iPhone's loading and empty wording", () => {
   assert.match(src, /: servers\.length > 0 && <span class="blossom-badge"/)
-  // A file only a live note names (net/file-notes-live.js) says New instead: no server has listed it yet.
+  // A file only a note names says New instead: no server has listed it yet.
   assert.match(src, /\{b\.fromNote \? <span class="blossom-badge" title="Just added from one of your devices">New<\/span>/)
   for (const w of ["Loading media…", "No media found", "Try changing your filter settings"]) assert.ok(src.includes(w), w)
   assert.match(src, /listed\.length > 0 \? <p class="muted small">Try changing your filter settings/)

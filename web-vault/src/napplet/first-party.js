@@ -11,7 +11,6 @@ import onThisDay from "../../napplets/on-this-day/index.html?raw"
 import liveVault from "../../napplets/live-vault/index.html?raw"
 import wotMini from "../../napplets/wot-mini/index.html?raw"
 import messagesPeek from "../../napplets/messages-peek/index.html?raw"
-import myDevices from "../../napplets/my-devices/index.html?raw"
 import dashboard from "../../napplets/dashboard/index.html?raw"
 import settings from "../../napplets/settings/index.html?raw"
 import wotPure from "../net/wot-pure.js?raw"
@@ -22,9 +21,9 @@ import { injectWot } from "./wot-inject.js"
 import { injectTheme } from "./theme-inject.js"
 import { FIRST_PARTY_LIST } from "./first-party-list.js"
 
-export { EMOJI_DTAG, READER_DTAG, COMPOSE_DTAG, MEDIA_DTAG, WOT_DTAG, MESSAGES_DTAG, ON_THIS_DAY_DTAG, LIVE_VAULT_DTAG, WOT_MINI_DTAG, MESSAGES_PEEK_DTAG, MY_DEVICES_DTAG, DASHBOARD_DTAG, SETTINGS_DTAG } from "./first-party-list.js"
+export { EMOJI_DTAG, READER_DTAG, COMPOSE_DTAG, MEDIA_DTAG, WOT_DTAG, MESSAGES_DTAG, ON_THIS_DAY_DTAG, LIVE_VAULT_DTAG, WOT_MINI_DTAG, MESSAGES_PEEK_DTAG, DASHBOARD_DTAG, SETTINGS_DTAG } from "./first-party-list.js"
 
-const FILES = { "note-drafts": noteDrafts, emoji, reader, compose, media, wot, messages, "on-this-day": onThisDay, "live-vault": liveVault, "wot-mini": wotMini, "messages-peek": messagesPeek, "my-devices": myDevices, dashboard, settings }
+const FILES = { "note-drafts": noteDrafts, emoji, reader, compose, media, wot, messages, "on-this-day": onThisDay, "live-vault": liveVault, "wot-mini": wotMini, "messages-peek": messagesPeek, dashboard, settings }
 const withMaths = n => (n.maths ? injectWot(FILES[n.file], [wotPure, wotGlobe, peopleRank]) : FILES[n.file])
 export const FIRST_PARTY = FIRST_PARTY_LIST.map(n => ({ ...n, html: injectTheme(withMaths(n), themeClient) }))
 export const firstParty = dTag => FIRST_PARTY.find(n => n.dTag === dTag)

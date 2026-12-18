@@ -11,6 +11,7 @@ import { switchAccount } from "../signer/accounts.js"
 import { accountName, methodLabel } from "./account-label.js"
 import { Avatar } from "./Avatar.jsx"
 import { useProfile } from "./useProfile.js"
+import { BOX } from "../box/mode.js"
 import "../styles/account-switch.css"
 
 /** The phones' hold: iOS DockHoldMenu.holdDelay (0.12 s), Android DockHoldMenu holdDelay (120 ms). */
@@ -23,13 +24,16 @@ export const TAP_GRACE_MS = 300
 export const ROW_SIDE_SLOP_PX = 28
 const ROWS = ".account-switch [role=menuitemradio], .account-switch [role=menuitem]"
 
-/** The settings rows, top to bottom (iPhone ProfileMenuSettings, plus Relay settings). Vault Mesh opens the one
- *  devices page (#/devices), not Who Can Reach You (the inbox's trust rule). */
+/** The settings rows, top to bottom (iPhone ProfileMenuSettings, plus Relay settings). Vault Mesh opens a box's
+ *  devices page (#/devices), not Who Can Reach You (the inbox's trust rule); off a box there is none (menuSettings). */
 export const MENU_SETTINGS = [
   { id: "app", title: "App settings", href: "#/settings", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" },
   { id: "mesh", title: "Vault Mesh", href: "#/devices", icon: "M5 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.8 9.2l10.4-3.4M6.6 11.4l8.8 5.6" },
   { id: "relays", title: "Relay settings", href: "#/settings/relays", icon: "M5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6.5 6.5L17.5 6.5M6 7l5 10M18 7l-5 10" },
 ]
+
+/** The rows this page shows: Vault Mesh only on a box, where it has a devices page. */
+export const menuSettings = (box = BOX) => MENU_SETTINGS.filter(m => box || m.id !== "mesh")
 
 /** The menu row under (x, y), with the side slop, or null. */
 export function rowAt(x, y, doc = globalThis.document) {
@@ -147,7 +151,7 @@ function AccountMenu({ ctx, place, onClose }) {
   }
   return (
     <div class={`account-switch ${place}`} role="menu" aria-label="Switch Account" ref={ref}>
-      {MENU_SETTINGS.map(m => (
+      {menuSettings().map(m => (
         <button key={m.id} type="button" role="menuitem" class="account-switch-setting" onClick={() => { onClose(); location.hash = m.href }}>
           <span class="account-switch-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={m.icon} /></svg></span>
           <span class="account-switch-name">{m.title}</span>

@@ -1,5 +1,5 @@
 // The Vault Dashboard as a napplet (plan NV_WEB_ONE_PLAN.md step 9): the shell reads it with the sheet's own hooks
-// (screens/VaultDashboard.jsx useVaultDashboard, useMyDevices, useWipeAlarms, useImportJobs, useCache) and hands the
+// (screens/VaultDashboard.jsx useVaultDashboard, useWipeAlarms, useImportJobs, useCache) and hands the
 // Dashboard napplet only the words, numbers and states each section draws, worked out by the sections' own word
 // functions. No keys, ids or addresses cross: a row's link is a name from GO, a button is a job name, and a list alarm
 // is the one id handed out. Pairing a device, the Clear cache ask and saving files stay the shell's.
@@ -10,7 +10,6 @@
 //   napplet:dashboard/still { name }            -> Run / Run again / Cancel one long import job handed out
 //   napplet:dashboard/cache {}                  -> the shell's "Clear the cache?" ask
 //   napplet:dashboard/keep { id }               -> "Keep the new list" for an alarm handed out
-//   napplet:dashboard/pair { mode }             -> the shell's Link a device (show | scan)
 //   napplet:dashboard/report { how }            -> copy | export the activity report (the shell's clipboard and file)
 // A change comes as inc nv.dashboard.changed.
 import { keyRow } from "../components/dashboard/SafetySection.jsx"
@@ -26,14 +25,13 @@ import { LONG_JOBS } from "../net/import-jobs.js"
 import { JOB_ABOUT, JOB_TITLE, jobButton, jobLine, unreadLines } from "../net/import-jobs-words.js"
 import { alarmLine } from "../net/list-wipe-alarm.js"
 import { mergeKind } from "../net/list-version-merge.js"
-import { devicesLinkValue } from "../screens/devices/device-words.js"
 import { KEEP_IT } from "../components/StorageNote.jsx"
 
 export const DASHBOARD_TOPIC = "nv.dashboard.changed"
 /** The pages a row may open, by name. */
 export const GO = {
   accounts: "#/accounts", "following-backup": "#/settings/following-backup", wot: "#/wot", blocked: "#/settings/blocked",
-  relays: "#/settings/relays", devices: "#/devices", "relay-access": "#/settings/relay-access", "media-servers": "#/settings/media-servers", restore: "#/settings/backup", logs: "#/settings/logs",
+  relays: "#/settings/relays", "relay-access": "#/settings/relay-access", "media-servers": "#/settings/media-servers", restore: "#/settings/backup", logs: "#/settings/logs",
 }
 export const JOBS = ["import", "skip", "media", "export", "retry", "restart"]
 /** Activity lines handed over at most (View All draws them; the card the last three). */
@@ -44,7 +42,7 @@ const str = (v, n = 400) => String(v ?? "").slice(0, n)
 const num = v => (Number.isFinite(v) ? v : 0)
 
 /**
- * `x`: { dash: useVaultDashboard, method, devices: null | [{ state }] (my-devices.js deviceStatus), alarms, still: null | useImportJobs,
+ * `x`: { dash: useVaultDashboard, method, alarms, still: null | useImportJobs,
  *        cache: useCache }. `h`: { nowMs, start, safari }.
  * -> { data, alarms: Map id -> alarm handed out, still: Set of job names handed out }
  */
@@ -122,7 +120,6 @@ export function dashboardAnswer(x, h) {
     alarms, still,
     data: {
       status: { title: "Your vault is running", line: d.syncing ? "Updating who can reach you…" : uptimeLine(h.start, nowMs), note: NO_START_STOP },
-      devices: { value: devicesLinkValue(x.devices) }, // one link to Your devices (#/devices), as the sheet's own
       wipes, safety,
       reach: [
         { icon: "crowd", go: "wot", title: d.trusted ? `${d.trusted.toLocaleString()} people can reach your inbox` : "Trust list not built yet", detail: `People within ${WEB_HOPS} hops of you. Everyone else is kept out.` },
@@ -163,7 +160,6 @@ export function dashboardHandlers(pipe) {
     h("still", p => (handed.still.has(p.name) ? (pipe.ctl.still(p.name), ok) : { ok: false, error: "not a job this Dashboard shows" })),
     h("cache", () => { pipe.ctl.cache(); return ok }),
     h("keep", p => { const a = handed.alarms.get(p.id); if (!a) return { ok: false, error: "not an alarm this Dashboard shows" }; pipe.ctl.keep(a); return ok }),
-    h("pair", p => (p.mode === "show" || p.mode === "scan" ? (pipe.ctl.pair(p.mode), ok) : { ok: false, error: "show or scan" })),
     h("report", p => (p.how === "copy" || p.how === "export" ? (pipe.ctl.report(p.how), ok) : { ok: false, error: "copy or export" })),
   ]
 }

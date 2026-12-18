@@ -8,7 +8,7 @@
 // refusals: a group relay is `wss://` on a public host, never a `.fips` or mesh address (the npub in a .fips name would
 // go to DNS), and never this machine (127.0.0.1, localhost, ::1, 0.0.0.0), where a vault may listen.
 import { decode } from "nostr-tools/nip19"
-import { meshHost } from "./fips-ref.js"
+import { meshHost } from "./mesh-host.js"
 import { parseDeletion, parseReaction } from "./msg-reactions.js"
 
 export const GROUP_KINDS = Object.freeze({

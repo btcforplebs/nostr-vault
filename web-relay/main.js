@@ -1,10 +1,8 @@
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { bytesToHex, hexToBytes } from "nostr-tools/utils"
 import { npubEncode } from "nostr-tools/nip19"
-import { mountFipsPanel } from "./src/fips/panel.js"
-import { loadOwners, havenAuthors } from "./src/fips/owners.js"
-import { loadOwnerAccount } from "./src/fips/owner-proof.js"
 import { RELAY_NS, pageStorage, migrateRelayKeys } from "./src/page-storage.js"
+import { forgetMeshData } from "./src/old-mesh-data.js"
 import { loadHaven } from "./src/haven/haven.js"
 import { HavenClient } from "./src/haven/client.js"
 import { createKeepAwake, ensurePersisted } from "./src/keep-awake.js"
@@ -12,6 +10,7 @@ import { createKeepAwake, ensurePersisted } from "./src/keep-awake.js"
 const $ = id => document.getElementById(id)
 // /relay/ shares its origin, so its localStorage, with /vault/: every key here lives under RELAY_NS.
 migrateRelayKeys(localStorage)
+forgetMeshData(localStorage)
 const LS = pageStorage(localStorage, RELAY_NS)
 const pageStart = Date.now()
 const sid = Math.random().toString(36).slice(2, 8)
@@ -39,13 +38,13 @@ const prev = JSON.parse(LS.getItem("hb") || "null")
 const fmt = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}h${String(Math.floor(s / 60) % 60).padStart(2, "0")}m${String(s % 60).padStart(2, "0")}s` }
 
 // ---- throwaway key for synthetic test events (never a real account). Haven only stores outbox notes from its
-// owner or whitelist, so this key is whitelisted; it lives in this page's storage, same trust as the relay itself.
+// owner, so this key is the owner; it lives in this page's storage, same trust as the relay itself.
 let skHex = LS.getItem("sk")
 if (!skHex) { skHex = bytesToHex(generateSecretKey()); LS.setItem("sk", skHex) }
 const sk = hexToBytes(skHex), pk = getPublicKey(sk)
 
 // Haven runs in this page; the page reads and writes through its own stream on the outbox route, so its
-// writes pass the same policies as anyone else's and reach live FIPS subscriptions through Haven.
+// writes pass the same policies as anyone else's.
 let haven, relay
 let count = 0, seq = Number(LS.getItem("seq") || 0)
 
@@ -121,40 +120,27 @@ async function info() {
   return lines
 }
 
-// Haven needs its owner at start: the first saved owner is Haven's owner; any others, the owner's account (the
-// key the vault app signs pushed notes with) and the test key are whitelisted.
-async function startHaven(owners, account) {
+// Haven takes its owner at start: here the page's own test key. Nothing outside this page reaches it.
+async function startHaven() {
   const t = Date.now()
   haven = await loadHaven()
   const loadMs = Date.now() - t
   // Its own stores ("haven:relay:<route>"): the vault's are "haven:<pubkey>:<route>" on the same origin.
-  await haven.start({ ...havenAuthors({ owners, account, extra: [pk] }), storePrefix: "relay" })
+  await haven.start({ ownerNpub: npubEncode(pk), storePrefix: "relay" })
   relay = new HavenClient(haven.conn("page", { mode: "nip01", route: "/" }))
   return { loadMs, startMs: Date.now() - t - loadMs }
 }
 
 ;(async () => {
-  // The owner's account, proven by its signature (owner-proof.js): never taken as a vault's mesh address, neither from
-  // what was saved nor typed in the box (Web-L6). Proving another account reloads the page, so it is read once here.
-  const account = loadOwnerAccount(LS, { bind: pk, log })
-  const owners = loadOwners({ log, account, storage: LS })
-  // Photos come from the author's own 10063 vault; the separate photo addresses (blob nodes) are gone.
-  LS.removeItem("fips-photo-vaults")
   try {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(e => log("sw-error", { err: String(e) }))
     const persistGranted = await ensurePersisted()
-    if (!owners.size) {
-      $("status").textContent = "Add your vault's npub below to start Haven"
-      log("boot", { haven: false, persistGranted })
-    } else {
-      const ms = await startHaven(owners, account)
-      await refreshCount()
-      const i = await info()
-      log("boot", { haven: true, ...ms, count, persistGranted, quotaMB: i.quotaMB, usageMB: i.usageMB, prev: i.prevSession })
-      $("status").textContent = `Haven ready (owner ${npubEncode([...owners][0]).slice(0, 16)}…)`
-    }
+    const ms = await startHaven()
+    await refreshCount()
+    const i = await info()
+    log("boot", { haven: true, ...ms, count, persistGranted, quotaMB: i.quotaMB, usageMB: i.usageMB, prev: i.prevSession })
+    $("status").textContent = "Haven ready"
   } catch (e) { $("status").textContent = "HAVEN FAILED TO START: " + e; log("init-error", { err: String(e) }); haven = relay = undefined }
-  mountFipsPanel({ haven, owners, log, account, storage: LS, bind: pk, autoStart: true })
 
   // heartbeat every 5s; generator event every 10s; beacon a heartbeat every 60s
   let n = 0

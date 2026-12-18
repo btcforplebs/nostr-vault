@@ -6,8 +6,6 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { usePaneNapplet } from "./usePaneNapplet.js"
 import { DASHBOARD_DTAG } from "./first-party.js"
 import { dashboardAnswer, dashboardHandlers, DASHBOARD_TOPIC } from "./dashboard-answer.js"
-import { useYourDevices } from "../components/dashboard/YourDevicesSection.jsx"
-import { deviceStatus } from "../desktop/space/my-devices.js"
 import { useWipeAlarms } from "../components/dashboard/ListWipeBanner.jsx"
 import { useImportJobs } from "../components/dashboard/StillToBringIn.jsx"
 import { useCache, CLEAR_TITLE, CLEAR_TEXT } from "../components/dashboard/CacheRow.jsx"
@@ -19,18 +17,14 @@ import { saveFile } from "../net/save-file.js"
 import { IMPORT_START_DATE } from "../net/sync.js"
 import "./napplet.css"
 
-export function DashboardPane({ ctx, d, onPair, version = "" }) {
+export function DashboardPane({ ctx, d, version = "" }) {
   const host = useRef(null)
   const me = ctx.session.pubkey
-  const loaded = useYourDevices(ctx)
   const { alarms, keep } = useWipeAlarms(ctx)
   const still = useImportJobs(ctx) // shown only where the sheet shows it (no box vault)
   const cache = useCache(me)
   const [asking, setAsking] = useState(false)
-  const now = Math.floor(Date.now() / 1000)
-  // The devices part is one link to Your devices (#/devices): only how many are connected goes to the napplet.
-  const devices = loaded ? loaded.devices.map(x => ({ state: deviceStatus(loaded.adverts.get(x.hex), now, { checked: loaded.checked }).state })) : null
-  const x = { dash: d, method: ctx.session.method, devices, alarms, still: ctx.vault.box ? null : still, cache }
+  const x = { dash: d, method: ctx.session.method, alarms, still: ctx.vault.box ? null : still, cache }
   const latest = useRef(x)
   latest.current = x
   const pipe = useMemo(() => ({
@@ -46,7 +40,6 @@ export function DashboardPane({ ctx, d, onPair, version = "" }) {
     still: name => { const j = still.file.jobs.find(j => j.name === name); if (j) still.press(j) },
     cache: () => setAsking(true),
     keep: a => keep(a),
-    pair: mode => onPair(mode),
     report: how => (how === "copy" ? navigator.clipboard?.writeText(text()).catch(() => {})
       : saveFile(new Blob([text()], { type: "text/plain" }), `nostrvault-relay-report-${new Date().toISOString().slice(0, 10)}.txt`).catch(() => {})),
   }
