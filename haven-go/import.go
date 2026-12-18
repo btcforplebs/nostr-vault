@@ -433,6 +433,8 @@ func subscribeInboxAndChat(ctx context.Context) {
 				state.setMark("given_zaps_full", int64(roundStart))
 			}
 		}
+		// Quotes of your notes that don't tag you (inbox_quotes.go).
+		pullOwnerQuotes(ctx, state, relays, pTags, roundStart, func(ev nostr.RelayEvent) { processInboxEvent(ctx, ev, wdbInbox, wdbChat, notifier, rejects, false) })
 		// Advance both watermarks to the start of this round regardless of
 		// whether anything was written. The fallback catch-up queries start from
 		// lastSeen-60; if the watermark only moved when an event was actually
