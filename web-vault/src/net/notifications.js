@@ -277,7 +277,11 @@ export function classify(ev, pubkey) {
       // A quote names the quoted note in a `q` tag (NIP-18); the iPhone reads it before any `e` tag.
       const quoted = firstTag(ev.tags, "q")
       if (quoted) return { ...base, type: "quote", noteId: quoted }
+      // A kind 1's `mention` `e` (Primal) is a quote, never a parent (haven-go owner_posts.go isReplyNote; Apple and
+      // Android QuoteOfMine). A reply that also quotes a note is still a reply.
       const parent = replyTarget(ev.tags)
+      const mentioned = ev.kind === 1 && !parent ? mentionTarget(ev.tags) : null
+      if (mentioned) return { ...base, type: "quote", noteId: mentioned }
       return parent ? { ...base, type: "reply", noteId: parent } : { ...base, type: "mention" }
     }
     // A contact list that names the user: they follow them. It is replaceable, so this is when their list last
@@ -303,9 +307,13 @@ export function classify(ev, pubkey) {
   }
 }
 
-/** The note a kind 1 replies to: the NIP-10 `reply` marker, else `root`, else the last positional `e` tag. */
+/** The note a kind 1 quotes with a NIP-10 `mention` marker on an `e` tag (Primal), or null. */
+export const mentionTarget = tags => tags.find(t => t[0] === "e" && t[3] === "mention" && HEX64.test(t[1] ?? ""))?.[1] ?? null
+
+/** The note a kind 1 replies to: the NIP-10 `reply` marker, else `root`, else the last positional `e` tag. A
+ *  `mention` `e` is a quoted note, never the parent. */
 export function replyTarget(tags) {
-  const es = tags.filter(t => t[0] === "e" && HEX64.test(t[1] ?? ""))
+  const es = tags.filter(t => t[0] === "e" && HEX64.test(t[1] ?? "") && t[3] !== "mention")
   if (!es.length) return null
   const marked = m => es.find(t => t[3] === m)?.[1]
   return marked("reply") || marked("root") || es[es.length - 1][1]
