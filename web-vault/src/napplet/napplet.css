@@ -3,6 +3,13 @@
 .napplet-bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 var(--gutter) 10px; }
 .napplet-who, .napplet-note { padding: 0 var(--gutter); margin: 0 0 8px; }
 .napplet-host { flex: 1; display: flex; min-height: 70vh; padding: 0 var(--gutter) var(--gutter); }
+/* An outside napplet's strip (host.js OUTSIDE_STRIP): the shell's own row above the frame, in normal flow, so the frame
+   below can't draw over it. Only outside napplets have one, so only their hosts stack in a column. */
+.napplet-host:has(> .napplet-outside) { flex-direction: column; }
+.napplet-outside { flex: none; position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px;
+  background: var(--s2); color: var(--text); border-bottom: 1px solid var(--hair); font: 600 12px/1.35 var(--font); }
+.napplet-outside::before { content: "!"; flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--warn, #ff9f0a); color: #000; font: 800 11px var(--font); }
 .napplet-host .napplet-frame { flex: 1; width: 100%; border: 1px solid var(--hair); border-radius: 12px; background: var(--s1, var(--bg)); }
 .napplet-grants { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
 .napplet-grants label, .napplet-private { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
