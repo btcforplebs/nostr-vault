@@ -249,19 +249,18 @@ data class VaultActivity(
                     continue
                 }
 
-                val tagsYou = event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == owner }
+                // A quote of your note counts even without a `p` for you (QuoteOfMine).
+                val quotesMine = QuoteOfMine.quotes(event.kind, event.tags) { it in myText }
+                val tagsYou = quotesMine || event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == owner }
                 if (!tagsYou || isOutside(event.pubkey) != outsideOnly) continue
 
                 val kind = when (event.kind) {
                     VaultNoteScope.ARTICLE_KIND -> Kind.ARTICLE
                     VaultNoteScope.HIGHLIGHT_KIND -> Kind.HIGHLIGHT
-                    else -> {
-                        val quoted = firstTag("q", event.tags)
-                        when {
-                            quoted != null && quoted in myText -> Kind.QUOTE
-                            event.tags.any { it.size >= 2 && (it[0] == "e" || it[0] == "E") } -> Kind.REPLY
-                            else -> Kind.MENTION
-                        }
+                    else -> when {
+                        quotesMine -> Kind.QUOTE
+                        event.tags.any { it.size >= 2 && (it[0] == "e" || it[0] == "E") } -> Kind.REPLY
+                        else -> Kind.MENTION
                     }
                 }
                 singles += VaultActivity(
