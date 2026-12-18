@@ -58,7 +58,7 @@ struct WalletNWCConnectView: View {
         #if os(iOS)
         .sheet(isPresented: $showingScanner) {
             QRScannerView(title: "Scan a Wallet Connect QR",
-                          validate: { WalletRules.looksLikeNWC($0) ? nil : "That isn't a Wallet Connect link." }) { code in
+                          validate: { Self.acceptsLink($0) ? nil : "That isn't a Wallet Connect link." }) { code in
                 showingScanner = false
                 input = code
                 connectTapped()
@@ -248,12 +248,17 @@ struct WalletNWCConnectView: View {
         }
     }
 
+    /// A relay NWC link, or a FIPSWC one (Zeus over the mesh, `nostr+fipswc://`).
+    static func acceptsLink(_ text: String) -> Bool {
+        WalletRules.looksLikeNWC(text) || FipswcLink.parse(text) != nil
+    }
+
     private func pasteAndConnect() {
         guard let text = PlatformClipboard.getString()?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
             connectError = "Nothing copied yet. In Zeus, copy the connection link, then tap Paste link from Zeus."
             return
         }
-        guard WalletRules.looksLikeNWC(text) else {
+        guard Self.acceptsLink(text) else {
             connectError = "What you copied isn't a Zeus connection link. In Zeus, open the Nostr Vault connection and tap the copy icon."
             return
         }
@@ -264,7 +269,7 @@ struct WalletNWCConnectView: View {
 
     private func connectTapped() {
         let uri = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard WalletRules.looksLikeNWC(uri) else {
+        guard Self.acceptsLink(uri) else {
             connectError = "That isn't a Wallet Connect link. It starts with nostr+walletconnect://"
             return
         }
@@ -290,6 +295,9 @@ struct WalletNWCConnectView: View {
                 WalletAppTag.set(app, uri: uri)
                 wallet.connectNWC(uri)
                 input = ""
+            } catch let fips as FipswcFailure {
+                // FIPSWC: the §2.7 line (FIPS Node off, Zeus asleep…), not "check the relay".
+                connectError = fips.localizedDescription
             } catch NWCService.NWCError.timedOut {
                 connectError = WalletAppRules.connectTimedOut(app)
             } catch {
