@@ -1,6 +1,6 @@
 // The notify watch's loop (useNotifyWatch), outside the hook so it can be driven without a page.
 import { receiptTrust } from "./zaps.js"
-import { fetchInbound, fetchFollowerLists, readInbound, readOwn, readLists, keepLists, mergeLists, clampSince } from "./vault-lists.js"
+import { fetchInbound, fetchFollowerLists, readInbound, readOwn, readLists, keepLists, mergeLists, clampSince, myNoteIds } from "./vault-lists.js"
 import { readSeen, onSeen } from "./vault-new.js"
 import { getProfile, fetchProfiles } from "./profiles.js"
 import { getBlocks } from "./blocks.js"
@@ -71,6 +71,7 @@ export function startNotifyWatch({ me, relays, live, network }) {
   document.addEventListener("visibilitychange", back)
   // What tags the user as it is published (RT-1): filed, counted and raised at once; a reopen polls what was missed.
   const mentions = watchMentions({ vault: live.current.vault, me, relays, trust: evs => receiptTrust(live.current)(evs),
+    quoteIds: () => myNoteIds(live.current.vault, me),
     onArrive: async () => { if (stopped) return; await rebuild().catch(() => {}); await raise().catch(() => {}); roundDone({ live: true }) },
     onReopen: () => { if (!stopped && !polling) { clearTimeout(timer); poll() } } })
   rebuild().catch(() => {}).then(poll)
