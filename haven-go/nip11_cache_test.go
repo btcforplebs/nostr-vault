@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,7 +105,15 @@ func TestNIP11CacheSkipsHeldRelays(t *testing.T) {
 	}
 }
 
+// allowLoopbackNIP11 lets the NIP-11 client reach httptest servers.
+func allowLoopbackNIP11(t *testing.T) {
+	prev := nip11DialCheck
+	nip11DialCheck = func(string) error { return nil }
+	t.Cleanup(func() { nip11DialCheck = prev })
+}
+
 func TestFetchNIP11(t *testing.T) {
+	allowLoopbackNIP11(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Accept") != "application/nostr+json" {
 			http.Error(w, "no", http.StatusNotAcceptable)
@@ -127,5 +136,54 @@ func TestFetchNIP11(t *testing.T) {
 	}
 	if _, err := fetchNIP11(context.Background(), ws+"/big"); err == nil {
 		t.Fatal("oversized document accepted")
+	}
+}
+
+// The NIP-11 fetch never follows a redirect and never dials this device or
+// its network, even when the relay's name resolves there.
+func TestNIP11FetchRefusesRedirectsAndPrivateAddrs(t *testing.T) {
+	for addr, public := range map[string]bool{
+		"127.0.0.1": false, "::1": false, "10.1.2.3": false, "172.16.0.1": false,
+		"192.168.1.1": false, "169.254.169.254": false, "fe80::1": false,
+		"100.64.0.1": false, "100.127.255.254": false, "fd00::1": false, "fc00::1": false,
+		"0.0.0.0": false, "::": false, "::ffff:127.0.0.1": false, "::ffff:10.0.0.1": false,
+		"8.8.8.8": true, "100.128.0.1": true, "2606:4700::1111": true, "::ffff:1.1.1.1": true,
+	} {
+		err := nip11DialCheck(net.JoinHostPort(addr, "443"))
+		if (err == nil) != public {
+			t.Errorf("dial check %s: %v, want public=%v", addr, err, public)
+		}
+	}
+
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte(`{"name":"internal"}`))
+	}))
+	defer target.Close()
+	ws := "ws" + strings.TrimPrefix(target.URL, "http")
+
+	// The real dial check refuses the loopback test server.
+	if _, err := fetchNIP11(context.Background(), ws); err == nil || !strings.Contains(err.Error(), "non-public") {
+		t.Fatalf("loopback fetch: %v, want refused", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("loopback server was reached")
+	}
+
+	// With loopback allowed, a redirect is still not followed.
+	allowLoopbackNIP11(t)
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer redir.Close()
+	if _, err := fetchNIP11(context.Background(), "ws"+strings.TrimPrefix(redir.URL, "http")); err == nil || !strings.Contains(err.Error(), "HTTP 302") {
+		t.Fatalf("redirect fetch: %v, want HTTP 302", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("redirect was followed")
+	}
+	if info, err := fetchNIP11(context.Background(), ws); err != nil || info.Name != "internal" {
+		t.Fatalf("direct fetch with check off: %+v %v", info, err)
 	}
 }

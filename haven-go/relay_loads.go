@@ -331,7 +331,9 @@ func loadThread(ctx context.Context, id, author, hint string) loadResult {
 	env := routeEnvFor(listsCtx(ctx), pks, importSeedRelays())
 	relays := routeReplies(env, author, hint)
 	about := nostr.Filter{Tags: nostr.TagMap{"e": []string{id}}, Kinds: []int{nostr.KindTextNote, nostr.KindComment, nostr.KindRepost, nostr.KindGenericRepost, nostr.KindReaction, nostr.KindZap}, Limit: 500}
-	self := nostr.Filter{IDs: []string{id}}
+	// Limit 1 so the REQ this joins stays capped: one filter with no limit
+	// keeps the whole REQ open until EOSE or the idle timeout.
+	self := nostr.Filter{IDs: []string{id}, Limit: 1}
 	res := loadResult{Relays: len(relays), Done: true}
 	seen := map[string]bool{}
 	haveNote := storedEventByID(id) != nil
