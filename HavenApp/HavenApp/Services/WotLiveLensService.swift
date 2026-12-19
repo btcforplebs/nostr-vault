@@ -40,6 +40,8 @@ final class WotLiveLensService: ObservableObject {
             await refresh()
             try? await Task.sleep(for: Self.refreshEvery)
         }
+        // Off screen or covered: a ring must not come back stale (Tron, #3954).
+        stop()
     }
 
     /// Clears the lens when it turns off.

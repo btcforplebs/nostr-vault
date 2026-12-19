@@ -90,15 +90,16 @@ enum WotLiveSessions {
 
     /// Rooms worth asking `/api/list-users` about: the ones `list-rooms`
     /// says are running, then rooms announced open within `recent`, newest
-    /// first. Rooms whose newest 30312 is closed or private are skipped.
+    /// first. An announced room whose newest 30312 is closed or private is
+    /// skipped, but a room `list-rooms` reports running is always asked
+    /// about: anyone can post a 30312, so `status` must not hide a live room
+    /// (Tron, #3954).
     static func roomsToAsk(live: [String], announces: [String: RoomAnnounce], now: Int64,
                            recent: Int64 = 24 * 60 * 60, max: Int) -> [String] {
         let announced = announces.filter { !$0.value.isHidden && $0.value.createdAt >= now - recent }
             .sorted { $0.value.createdAt > $1.value.createdAt }.map(\.key)
         var seen = Set<String>()
-        return (live + announced).filter { name in
-            !(announces[name]?.isHidden ?? false) && seen.insert(name).inserted
-        }.prefix(max).map { $0 }
+        return (live + announced).filter { seen.insert($0).inserted }.prefix(max).map { $0 }
     }
 
     /// Room name to announcement, newest 30312 per room.
