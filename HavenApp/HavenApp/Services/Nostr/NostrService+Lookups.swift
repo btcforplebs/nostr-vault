@@ -160,7 +160,8 @@ extension NostrService {
         if RelayProcessManager.shared.isRunning, !RelayProcessManager.shared.isBooting {
             urls.append(ConfigService.shared.config.nostrURL)
         }
-        let feedRelays = ConfigService.shared.config.activeFeedRelays
+        // The active account's read relays, not the owner's (#3939).
+        let feedRelays = ConfigService.shared.config.accountFeedRelays
         urls += (feedRelays.isEmpty ? ["wss://relay.primal.net", "wss://relay.nos.social"] : Array(feedRelays.prefix(3)))
         urls += (outboxRelays[author] ?? []).prefix(3)
         var seen = Set<String>()

@@ -434,7 +434,7 @@ final class HashtagSuggestionsModel: ObservableObject {
             isLoading = false
             return
         }
-        let relays = ConfigService.shared.config.activeFeedRelays.compactMap(URL.init(string:))
+        let relays = ConfigService.shared.config.accountFeedRelays.compactMap(URL.init(string:))
         var answered = 0
         for relay in relays {
             let client = WebSocketClient()

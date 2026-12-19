@@ -113,18 +113,18 @@ extension HavenConfig {
     /// default broadcast list (`blastrRelays`).
     static let fallbackWriteRelays = starterRelays
 
-    /// The relays features read other people's events from: the feed relays
-    /// (Mac relay first), or `fallbackRelays` when there are none. Ask this
-    /// rather than building a list per feature.
+    /// The relays features read other people's events from: the active
+    /// account's feed relays (Mac relay first), or `fallbackRelays` when
+    /// there are none. Ask this rather than building a list per feature.
     var readRelays: [String] {
-        let relays = activeFeedRelays
+        let relays = accountFeedRelays
         return relays.isEmpty ? Self.fallbackRelays : relays
     }
 
-    /// The relays the owner's events are sent to: the broadcast relays (Mac
-    /// relay first), or `fallbackWriteRelays` when there are none.
+    /// The relays the active account's events are sent to: its broadcast
+    /// relays (Mac relay first), or `fallbackWriteRelays` when there are none.
     var writeRelays: [String] {
-        let relays = activeBlastrRelays
+        let relays = accountBlastrRelays
         return relays.isEmpty ? Self.fallbackWriteRelays : relays
     }
 
