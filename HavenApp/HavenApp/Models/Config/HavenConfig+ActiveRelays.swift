@@ -130,6 +130,15 @@ extension HavenConfig {
         return device.contains(key) ? key : activeRelayAccount
     }
 
+    /// Whether this device's relay (and the owner's vault) may send an event
+    /// by `author` (#3939, Tron M3): their blast list is the owner's
+    /// (`relays_blastr.json`, `publishForMe`), so only an event that goes out
+    /// on the owner's lists (`broadcastAccount(forAuthor:)`). Any other is
+    /// stored through `?pulled=1` and sent by the app alone.
+    func ownRelayBlasts(author: String) -> Bool {
+        isOwnerRelayAccount(broadcastAccount(forAuthor: author))
+    }
+
     /// The write relays an event by `author` is sent to
     /// (`broadcastAccount(forAuthor:)`), `fallbackWriteRelays` when empty.
     func writeRelays(forAuthor author: String) -> [String] {

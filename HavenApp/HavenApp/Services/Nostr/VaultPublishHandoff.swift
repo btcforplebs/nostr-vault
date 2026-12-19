@@ -189,8 +189,12 @@ extension NostrService {
     /// a regular kind (VaultHandoffDecision.handsOff), a mesh vault
     /// (VaultPublishHandoff.isEnabled), and the author's kind 10002 write
     /// relays known now (Tron, PR 1970 M1).
+    /// Only the owner's side: the vault sends on its own blast list, the
+    /// owner's (haven-go `publishForMe`), so another account's note never
+    /// goes there (#3939, Tron M3).
     func vaultHandoff(for event: NostrEvent) -> VaultPublishHandoff.Plan? {
         guard VaultHandoffDecision.handsOff(kind: event.kind),
+              ConfigService.shared.config.ownRelayBlasts(author: event.pubkey),
               let vault = VaultPublishHandoff.vault(config: ConfigService.shared.config),
               let relays = VaultHandoffDecision.handoffPlan(
                 authorWriteRelays: outboxRelays[event.pubkey], appWriteRelays: directBroadcastRelays(for: event))
@@ -232,6 +236,7 @@ extension NostrService {
     /// copy through `?pulled=1`, so it is stored here and never blasted
     /// (PulledInjection). Nothing is written while the relay is not up; the
     /// vault has the note.
+    /// Also another account's note (postEvent step 1, #3939).
     func keepHandedOffNote(_ eventDict: [String: Any]) {
         let relayReady = RelayProcessManager.shared.isRunning && !RelayProcessManager.shared.isBooting
         guard relayReady, let url = PulledInjection.url(ConfigService.shared.config.nostrURL) else { return }

@@ -72,8 +72,16 @@ extension NostrService {
         // 1. Post to local relay, unless the vault takes the note (sync
         //    pick 1, vaultHandoff(for:)): then steps 1, 1b and 3 wait for its
         //    answer, at most VaultHandoffDecision.hold.
+        //    Another account's note is only stored there (?pulled=1): the
+        //    relay blasts on the owner's list (#3939, Tron M3).
         let handoff = directBroadcast ? vaultHandoff(for: event) : nil
-        if handoff == nil { writeToOwnRelay(str, eventId: event.id) }
+        if handoff == nil {
+            if ConfigService.shared.config.ownRelayBlasts(author: event.pubkey) {
+                writeToOwnRelay(str, eventId: event.id)
+            } else {
+                keepHandedOffNote(eventDict)
+            }
+        }
 
         #if os(iOS)
         // 1b. A copy for the owner's home vault (a kiosk phone on the mesh), if one is set.
