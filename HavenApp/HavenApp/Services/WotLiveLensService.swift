@@ -54,6 +54,9 @@ final class WotLiveLensService: ObservableObject {
         let since = now - LiveChat.staleAfterSeconds - 60
         // Only the newest round's window is kept: an old event can't be live.
         streamEvents = streamEvents.filter { $0.value.createdAt >= since }
+        // Each round asks for the announcements again; a spammer's room
+        // names never pile up past one round (Tron, #3950).
+        roomEvents.removeAll()
         async let rooms = hiveRooms()
         queryStreams(since: since)
         queryRoomAnnounces()
