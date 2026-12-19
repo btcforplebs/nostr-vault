@@ -88,12 +88,12 @@ extension DMService {
     /// Does NOT block the caller — errors are logged but not propagated.
     /// This account's DM inbox list, minus loopback entries. For the owner
     /// that is the published list — the Haven inbox (Mac relay) first. Other
-    /// accounts use the plain DM relays: the owner's Haven inbox only takes
-    /// DMs addressed to the owner.
+    /// accounts use their own DM relays (#3939: they used the owner's), or
+    /// their last published kind 10050 seen: the owner's Haven inbox only
+    /// takes DMs addressed to the owner.
     func ownDMInboxRelays() -> [String] {
-        let config = ConfigService.shared.config
-        let ownerHex = Bech32.decode(config.ownerNpub)?.hexString ?? ""
-        let list = loadedAccountPubkey == ownerHex ? config.dmInboxRelays : config.dmRelays
+        let account = loadedAccountPubkey
+        let list = ConfigService.shared.config.dmInboxRelays(for: account, cached: NostrService.shared.dmRelayLists[account])
         return list.filter { !NostrService.isLoopbackRelay($0) }
     }
 

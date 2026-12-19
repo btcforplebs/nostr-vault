@@ -472,17 +472,28 @@ enum RelayDraft {
         return .ok
     }
 
-    /// Writes the draft's device lists into `config` (Search is the view's).
-    /// A Read/Write or DM edit is stamped as this device's newest change, so
-    /// an older published copy isn't adopted over it at the next launch;
-    /// before A5 only Read/Write was stamped and a kept DM edit was undone.
-    static func write(_ state: State, into config: inout HavenConfig, now: Int64) {
+    /// Writes the draft's device lists into `account`'s own lists in
+    /// `config` (nil = the owner; #3939: another account's Save used to land
+    /// in the owner's). Search is the view's; importing is the vault's, one
+    /// per device. A Read/Write or DM edit kept on this device (a held edit,
+    /// or rows that aren't published) is stamped `now` as this device's
+    /// newest change, so an older published copy isn't adopted over it at
+    /// the next launch (A5). A list `plan` publishes is not stamped here: it
+    /// is stamped from the signed event's created_at once it is signed, so a
+    /// signer that refuses leaves the stamp alone and the published list can
+    /// still be adopted.
+    static func write(_ state: State, plan: Plan? = nil, into config: inout HavenConfig, account: String? = nil, now: Int64) {
         let new = state.draft
-        config.feedRelays = new.read
-        config.blastrRelays = new.write
-        if new.read != state.start.read || new.write != state.start.write { config.relayListUpdatedAt = now }
-        config.dmRelays = new.dms
-        if new.dms != state.start.dms { config.dmRelaysUpdatedAt = now }
+        let who = account ?? config.ownerNpub
+        var lists = config.relayLists(for: who)
+        lists.read = new.read
+        lists.write = new.write
+        if (new.read != state.start.read || new.write != state.start.write) && plan?.relayListTags == nil {
+            lists.relayListUpdatedAt = now
+        }
+        lists.dms = new.dms
+        if new.dms != state.start.dms && plan?.dmRelays == nil { lists.dmRelaysUpdatedAt = now }
+        config.setRelayLists(lists, for: who)
         config.importSeedRelays = new.importing
     }
 
