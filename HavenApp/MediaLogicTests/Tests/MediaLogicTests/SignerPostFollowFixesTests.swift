@@ -50,6 +50,18 @@ final class SignerPostFollowFixesTests: XCTestCase {
 
     func testUserActionDeadlineIsThirtySeconds() {
         XCTAssertEqual(SignerAnswerDeadline.userActionSeconds, 30)
+        XCTAssertEqual(SignerAnswerDeadline.fipsUserActionSeconds, 60)
+    }
+
+    /// A locked phone over FIPS takes about 40 s to wake and still signs; a
+    /// relay signer keeps 30 s (Tron, #3940).
+    func testFipsSignerGetsLongerThanTheWake() {
+        let relay = "bunker://\(String(repeating: "a", count: 64))?relay=wss://relay.example.com"
+        let fips = "bunker://\(String(repeating: "a", count: 64))?fips=npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq&fips_port=4846"
+        XCTAssertEqual(SignerAnswerDeadline.userActionSeconds(bunkerLink: relay), 30)
+        XCTAssertEqual(SignerAnswerDeadline.userActionSeconds(bunkerLink: fips), 60)
+        XCTAssertGreaterThan(SignerAnswerDeadline.userActionSeconds(bunkerLink: fips), 40, "over the measured wake")
+        XCTAssertEqual(SignerAnswerDeadline.userActionSeconds(bunkerLink: ""), 30)
     }
 
     func testPostFailureKeepsTheNoteAndSaysWhy() {
@@ -85,7 +97,8 @@ final class SignerPostFollowFixesTests: XCTestCase {
     func testWiring() throws {
         let methods = try source("HavenApp/Services/NIP46/NIP46Service+Methods.swift")
         XCTAssertTrue(methods.contains("SignerAnswerDeadline.race("))
-        XCTAssertTrue(methods.contains("if wait?.abandoned == true { throw NIP46Error.noAnswer }"))
+        XCTAssertTrue(methods.contains("if let wait, wait.abandoned { throw NIP46Error.noAnswer(seconds: Int(wait.seconds)) }"))
+        XCTAssertTrue(methods.contains("SignerAnswerDeadline.userActionSeconds(bunkerLink: ConfigService.shared.config.nip46BunkerURI)"))
         let posting = try source("HavenApp/Views/Compose/ComposeView+Posting.swift")
         XCTAssertTrue(posting.contains("errorOffersRetry = true"))
         XCTAssertTrue(posting.contains("NotificationCenter.default.post(name: .havenOwnNotePosted, object: feedNote)"))

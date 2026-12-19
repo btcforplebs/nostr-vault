@@ -7,12 +7,23 @@ import Foundation
 /// for `connect` and 30 s for `get_public_key`, then `sign_event` waits 90 s.
 /// Stacked, a signer that never answered kept a post on "Waiting for your
 /// signer…" for about four minutes before it failed (meshign#33). The person
-/// now hears back after `userActionSeconds`, whatever step is stuck, and can
-/// try again. The bridge call is not cut short: it ends on its own timeout,
+/// now hears back after `userActionSeconds` (relay link) or
+/// `fipsUserActionSeconds` (FIPS link), whatever step is stuck, and can try
+/// again. The bridge call is not cut short: it ends on its own timeout,
 /// and its answer is dropped, so the session checks that run when it ends
 /// (`recheckSession`) still happen.
 enum SignerAnswerDeadline {
     static let userActionSeconds: Double = 30
+    /// A FIPS signer may be a locked phone that has to be woken first: that
+    /// takes about 40 s (15–32 s measured for Meshign), and it still signs.
+    /// Cut at 30 s, its answer was thrown away and Try Again woke it again,
+    /// so a phone that is always that slow could never post (Tron, #3940).
+    static let fipsUserActionSeconds: Double = 60
+
+    /// The deadline for a thing the person did, by the signer's link.
+    static func userActionSeconds(bunkerLink: String) -> Double {
+        BunkerURI.namesFips(bunkerLink) ? fipsUserActionSeconds : userActionSeconds
+    }
 
     /// Runs `work` and returns its answer, or throws `timeoutError` once
     /// `seconds` pass without one. `onDeadline` runs (once) when the time runs

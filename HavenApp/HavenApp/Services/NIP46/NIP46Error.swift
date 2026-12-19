@@ -6,7 +6,7 @@ enum NIP46Error: Error, LocalizedError {
     case notConnected
     case timeout
     /// A thing the person did got no answer within SignerAnswerDeadline.userActionSeconds.
-    case noAnswer
+    case noAnswer(seconds: Int)
     case rejected(String)
     case offline
     case signerError(String)
@@ -21,7 +21,7 @@ enum NIP46Error: Error, LocalizedError {
         switch self {
         case .notConnected: return "Not connected to remote signer"
         case .timeout: return "Your signer didn't answer in time. Open it and check for a pending request."
-        case .noAnswer: return "Your signer didn't answer in 30 seconds, so nothing was sent. Check that your signer is on and reachable, then try again."
+        case .noAnswer(let seconds): return "Your signer didn't answer in \(seconds) seconds, so nothing was sent. Check that your signer is on and reachable, then try again."
         case .rejected(let msg): return msg.isEmpty ? "Your signer declined the request" : "Your signer declined the request: \(msg)"
         case .offline: return "Couldn't reach your signer's relay. Check your connection."
         case .signerError(let msg): return "Signer error: \(msg)"

@@ -10,7 +10,9 @@ import UIKit
 /// were told it failed (SignerAnswerDeadline).
 @MainActor
 final class UserSignWait {
+    let seconds: Double
     var abandoned = false
+    init(seconds: Double) { self.seconds = seconds }
 }
 
 @MainActor
