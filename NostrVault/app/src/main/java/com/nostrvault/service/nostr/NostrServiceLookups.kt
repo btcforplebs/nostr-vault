@@ -37,20 +37,9 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         if (pubkey.isNotBlank() && pubkey.equals(ownerHexPubkey, ignoreCase = true)) {
             scope.launch(Dispatchers.Main.immediate) { adoptOwnerRelayList(readRelays, writeRelays, createdAt) }
         }
-    }
-
-    /**
-     * The owner's relay list going out from this app (a Save in Settings >
-     * Relays, a new account's starter list) is already what this device
-     * uses. Its date becomes the last change, so the copy coming back from
-     * the relays isn't adopted over the lists: Save keeps App default rows
-     * that the published list leaves out. Same as iOS.
-     */
-    internal fun NostrService.stampOwnRelayListPost(event: com.nostrvault.service.NostrEvent) {
-        if (event.kind != 10002 || ownerHexPubkey.isBlank() || !event.pubkey.equals(ownerHexPubkey, ignoreCase = true)) return
-        if (event.createdAt <= (configStore.config.value.relayListUpdatedAt ?: 0L)) return
-        configStore.update {
-            if (event.createdAt > (it.relayListUpdatedAt ?: 0L)) it.copy(relayListUpdatedAt = event.createdAt, relayListHeldAt = null) else it
+        // The active added account's own list goes into its own copy, never the owner's (#3939).
+        if (pubkey.isNotBlank()) activeAddedAccount()?.takeIf { it.first.equals(pubkey, ignoreCase = true) }?.let { (_, npub) ->
+            scope.launch(Dispatchers.Main.immediate) { adoptAccountRelayList(npub, readRelays, writeRelays, createdAt) }
         }
     }
 

@@ -17,7 +17,8 @@ import com.nostrvault.service.relayloading.engineOwnsFollowing
             // embedded relay (negentropy against the feed relays). Serves the
             // feed window from disk instantly on cold start and pagination.
             config.localRelayURL("feed")?.let { add(it) }
-            config.inboxRelays?.let { addAll(it) }
+            // The active account's own Read list (#3939): an added account never reads the owner's.
+            addAll(config.activeInboxRelays)
             // Follows publish to feed/blastr relays, not just the local + inbox
             // set. Mirror iOS (externalRelayURLs) and the fetchReplies fix so
             // follows who post elsewhere actually appear in the feed.

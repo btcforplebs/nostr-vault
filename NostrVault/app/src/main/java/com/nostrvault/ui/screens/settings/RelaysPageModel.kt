@@ -35,6 +35,9 @@ object RelaysPageModel {
         fun fastSub(ms: Int) = "Fast from here · $ms ms"
         const val ADVANCED = "Advanced"
         const val ADVANCED_SUB = "Relays used only on this device, blocked relays, starting over"
+        /** #3939 step 5: the device's copy went over the published lists without them going out. */
+        const val USE_PUBLISHED = "Use your published lists"
+        const val USE_PUBLISHED_SUB = "This phone's lists differ from the ones your account published. Tap to use the published ones here."
         fun save(n: Int) = "Save ($n ${if (n == 1) "change" else "changes"})"
         const val PUBLISH_TITLE = "Publish your relays?"
         const val PUBLISH_BODY = "Other Nostr apps will use these lists too. Nothing else changes."
