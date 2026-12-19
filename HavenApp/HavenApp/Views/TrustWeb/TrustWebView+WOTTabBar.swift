@@ -61,6 +61,7 @@ extension TrustWebView {
             ForEach(TrustMap.Filter.allCases, id: \.self) { filterButton($0) }
             Divider().frame(height: 20).padding(.horizontal, spacing == 0 ? 2 : 4)
             liveArcsButton
+            WotLiveLensButton()
         }
         .environment(\.filterButtonWidth, buttonWidth)
     }

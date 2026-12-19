@@ -73,6 +73,8 @@ struct TrustGlobeCanvas: View {
     @AppStorage(LiveArcsSetting.key) private var liveArcsOn = LiveArcsSetting.defaultOn
     @AppStorage(LiveArcsSetting.friendsKey) private var friendsOn = true
     @AppStorage(LiveArcsSetting.extrasKey) private var extrasOn = true
+    /// MOCKUP: the Live lens (`WotLiveLensMock`).
+    @AppStorage(WotLiveLensMock.key) private var liveLens = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.globeDay) private var day
     @State private var appIsActive = true
@@ -150,6 +152,12 @@ struct TrustGlobeCanvas: View {
                     }
                 }
             }
+            .overlay {
+                if liveArcs && liveLens {
+                    WotLiveLensLayer(point: { scene.screenPoint(of: $0, in: $1)?.point },
+                                     avatar: avatar, me: me)
+                }
+            }
             #if DEBUG
             .overlay(alignment: .topLeading) {
                 if liveArcs && liveArcsOn {
@@ -208,6 +216,9 @@ struct TrustGlobeCanvas: View {
         // dropped rather than piling up behind a sheet or another app.
         .onReceive(arrivals.arrived) { arrival in
             if clockAllowed { scene.arrive(arrival) }
+        }
+        .onChange(of: scene.faceKeys, initial: true) { _, keys in
+            WotLiveLensMock.seat(on: keys.filter { $0 != me && $0 != center })
         }
         .onChange(of: filterLit) { _, lit in scene.filter(lit) }
         .onChange(of: outer.outer) { _, _ in if showsOuterRings { scene.wake() } }
@@ -359,7 +370,13 @@ struct TrustGlobeCanvas: View {
                 // A hop's sphere is in front, except over the inner globe
                 // nested in its middle: there the globe's own faces come first.
                 let key: String?
-                if showsOuterRings, GlobeHopSphere.inHole(tap.location) {
+                if liveArcs && liveLens {
+                    // MOCKUP: the Live lens only answers live people.
+                    key = WotLiveLensMock.sessions.flatMap(\.members).first { member in
+                        guard let p = scene.screenPoint(of: member, in: size)?.point else { return false }
+                        return hypot(p.x - tap.location.x, p.y - tap.location.y) < 32
+                    }
+                } else if showsOuterRings, GlobeHopSphere.inHole(tap.location) {
                     key = scene.hit(tap.location, in: size) ?? GlobeHopSphere.hit(tap.location)
                 } else {
                     key = (showsOuterRings ? GlobeHopSphere.hit(tap.location) : nil) ?? scene.hit(tap.location, in: size)
