@@ -79,7 +79,7 @@ extension NIP46Service {
     /// - Parameter userAction: true for something the person did (a post, a
     ///   reaction); false for background work (decrypting the DM backlog,
     ///   relay AUTH).
-    func signerRequest<T>(userAction: Bool, queued: Bool = true, _ body: @escaping () async throws -> T) async throws -> T {
+    func signerRequest<T>(userAction: Bool, queued: Bool = true, showsWait: Bool = true, _ body: @escaping () async throws -> T) async throws -> T {
         // Background work (decrypting the DM backlog, relay AUTH, Blossom auth,
         // list syncs) goes to the signer one request at a time, however many
         // callers ask at once. Things the person did (userAction) skip the
@@ -125,26 +125,34 @@ extension NIP46Service {
             #endif
         }
         // Only things the person did: background requests (relay AUTH, DM
-        // decrypts) waiting on the signer are not theirs to wait for.
-        var hintTask: Task<Void, Never>?
-        if userAction {
-            userRequestsWaiting += 1
-            hintTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: Self.signerWaitHintDelay)
-                guard !Task.isCancelled else { return }
-                self?.waitingForSigner = true
-            }
-        }
-        defer {
-            if userAction {
-                hintTask?.cancel()
-                userRequestsWaiting -= 1
-                if userRequestsWaiting == 0 { waitingForSigner = false }
-            }
-        }
+        // decrypts) waiting on the signer are not theirs to wait for. A caller
+        // that already shows the wait (`signEvent`, from before its log-in)
+        // passes `showsWait: false`.
+        let hint: Task<Void, Never>? = userAction && showsWait ? beginUserWait() : nil
+        defer { if let hint { endUserWait(hint) } }
         let answer = try await body()
         lastSignerAnswer = Date()
         return answer
+    }
+
+    /// One thing the person did is now waiting on the signer: after
+    /// `signerWaitHintDelay` the pill says "Waiting for your signer…".
+    /// Pair with `endUserWait`.
+    func beginUserWait() -> Task<Void, Never> {
+        userRequestsWaiting += 1
+        return Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.signerWaitHintDelay)
+            guard !Task.isCancelled else { return }
+            self?.waitingForSigner = true
+        }
+    }
+
+    /// The wait `beginUserWait` started has ended (answered, failed or given
+    /// up on): the pill goes once no wait is left.
+    func endUserWait(_ hint: Task<Void, Never>) {
+        hint.cancel()
+        userRequestsWaiting -= 1
+        if userRequestsWaiting == 0 { waitingForSigner = false }
     }
 
     // MARK: - Auth URL Polling
