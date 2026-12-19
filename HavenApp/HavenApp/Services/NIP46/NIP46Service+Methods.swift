@@ -26,27 +26,41 @@ extension NIP46Service {
         // before connecting: a switch during the connect must not move it.
         let sessionKey = Self.activeSignerKey()
         guard Self.isUserAction(eventJSON: eventJSON) else {
-            return try await signThroughSession(eventJSON, sessionKey: sessionKey, wait: nil)
+            return try await signThroughSession(eventJSON, sessionKey: sessionKey, stillWanted: nil)
         }
-        // Something the person did: they hear back within
-        // SignerAnswerDeadline's time (longer for a FIPS signer that may need
-        // waking), from the log-in on, not
-        // after up to four minutes of stacked bridge timeouts (meshign#33).
+        // Something the person did. Each try gets SignerAnswerDeadline's time
+        // (longer for a FIPS signer that may need waking), not up to four
+        // minutes of stacked bridge timeouts (meshign#33). A try with no
+        // answer is asked again, quietly, for up to SignerRetryPlan's window:
+        // iOS closes Meshign's waits, and a request sent then lands only once
+        // iOS reopens one or the phone is used (Meshign e5c1199a step 3).
         lastUserActionError = nil
         let seconds = SignerAnswerDeadline.userActionSeconds(bunkerLink: ConfigService.shared.config.nip46BunkerURI)
-        let wait = UserSignWait(seconds: seconds)
+        let retry = SignerRetry()
         let hint = beginUserWait()
-        defer { endUserWait(hint) }
+        beginSignerRetry(retry)
+        defer {
+            endSignerRetry(retry)
+            endUserWait(hint)
+        }
         do {
-            return try await SignerAnswerDeadline.race(
-                seconds: seconds,
-                timeoutError: NIP46Error.noAnswer(seconds: Int(seconds)),
-                onDeadline: {
-                    wait.abandoned = true
-                    RelayProcessManager.shared.addLog("NIP-46: signer did not answer a request you made within \(Int(seconds)) s, told you so", level: "ERROR")
+            return try await retry.run(
+                tryDeadline: seconds,
+                cancelledError: NIP46Error.cancelled,
+                windowError: { _ in NIP46Error.noAnswer(seconds: Int(SignerRetryPlan.windowSeconds)) },
+                isRetryable: { NIP46Error.meansNoAnswer($0) },
+                onRetrying: {
+                    self.refreshSignerRetrying()
+                    RelayProcessManager.shared.addLog("NIP-46: signer did not answer a request you made within \(Int(seconds)) s, still trying", level: "WARN")
+                },
+                onLateAnswer: {
+                    RelayProcessManager.shared.addLog("NIP-46: dropped a signer answer that came after the request was settled or cancelled", level: "INFO")
                 }
-            ) {
-                try await self.signThroughSession(eventJSON, sessionKey: sessionKey, wait: wait)
+            ) { tryNumber, stillWanted in
+                if tryNumber > 1 {
+                    RelayProcessManager.shared.addLog("NIP-46: asking the signer again (try \(tryNumber))", level: "INFO")
+                }
+                return try await self.signThroughSession(eventJSON, sessionKey: sessionKey, stillWanted: stillWanted)
             }
         } catch {
             lastUserActionError = error as? NIP46Error
@@ -54,14 +68,15 @@ extension NIP46Service {
         }
     }
 
-    /// `signEvent` without the deadline. `wait`: the person's wait, for a
-    /// thing they did; once they were told it failed, nothing is sent.
-    private func signThroughSession(_ eventJSON: String, sessionKey: String, wait: UserSignWait?) async throws -> String {
+    /// `signEvent` without the deadline. `stillWanted`: for a thing the
+    /// person did, false once a newer try, an answer or Cancel took over;
+    /// then nothing is sent.
+    private func signThroughSession(_ eventJSON: String, sessionKey: String, stillWanted: (@MainActor () -> Bool)?) async throws -> String {
         try await ensureConnected()
-        // The log-in alone outlasted the deadline: the person already saw
-        // the error, so don't put a request in front of the signer now.
-        if let wait, wait.abandoned { throw NIP46Error.noAnswer(seconds: Int(wait.seconds)) }
-        let userAction = wait != nil
+        // The log-in alone outlasted this try: a newer try (or Cancel) has
+        // taken over, so don't put a second request in front of the signer.
+        if let stillWanted, !stillWanted() { throw NIP46Error.noAnswer(seconds: 0) }
+        let userAction = stillWanted != nil
         do {
             return try await signerRequest(userAction: userAction, queued: Self.waitsInBackgroundQueue(eventJSON: eventJSON), showsWait: false) {
                 // After the queue wait, sign through the session recorded

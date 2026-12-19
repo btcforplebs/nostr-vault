@@ -35,6 +35,8 @@ struct ComposeView: View {
     @EnvironmentObject var configService: ConfigService
     // Rebuilds the account menu once each account's picture is cached.
     @ObservedObject private var accountAvatars = AccountMenuAvatars.shared
+    /// "Still trying your signer…" with Cancel while a post's sign is retried.
+    @ObservedObject var signer = NIP46Service.shared
     @EnvironmentObject var relayManager: RelayProcessManager
 
     /// The text, the photos and their uploads (ComposerNote).

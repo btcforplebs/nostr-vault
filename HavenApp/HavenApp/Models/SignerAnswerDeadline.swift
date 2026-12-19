@@ -12,6 +12,10 @@ import Foundation
 /// again. The bridge call is not cut short: it ends on its own timeout,
 /// and its answer is dropped, so the session checks that run when it ends
 /// (`recheckSession`) still happen.
+///
+/// Since Meshign e5c1199a step 3 this is the time one try gets: a try with
+/// no answer is asked again for a few minutes (`SignerRetry`) before the
+/// person is told it failed.
 enum SignerAnswerDeadline {
     static let userActionSeconds: Double = 30
     /// A FIPS signer may be a locked phone that has to be woken first: that

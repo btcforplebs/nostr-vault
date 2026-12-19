@@ -125,3 +125,30 @@ Vault sim running, give this one its own relay port first (set `relayPort` in
 the app's `Application Support/Haven/config.json`; two sims can't share 3355).
 `TEST_RUNNER_FOLD_SHOTS=<dir>` saves before/after screenshots. Run it alone
 with `-only-testing:UIT/ThreadFoldTests`.
+
+## Signer retry (iPhone)
+
+`SignerRetryTests` (scheme `UIT`) checks that a post whose remote signer
+missed the request is asked again quietly (Meshign thread e5c1199a step 3):
+"Still trying your signer…" with Cancel, the post lands when the signer
+answers late, and after Cancel a late answer is dropped (nothing posted).
+
+Setup (one throwaway sim, local only):
+
+1. `nak serve --hostname 127.0.0.1 --port 10561`, throwaway user and client
+   keys, and a `config.json` with `signingMode: nip46`, the `nip46*` fields
+   and `accountBunkerConfigs` (bunker relay `ws://127.0.0.1:10561`), copied to
+   the app's `Library/Application Support/Haven/` before its first launch.
+2. `python3 -I tools/signer_delay_proxy.py 10562 10561 45 /tmp/hold` and
+   `nak bunker --sec <user> -k <client pub> ws://127.0.0.1:10562`: while
+   `/tmp/hold` exists, the bunker gets each request at once but its answers
+   reach the relay 45 s later, past the 30 s try deadline.
+3. Relaunch the app (it logs in unheld), `touch /tmp/hold` once the composer
+   is open (`composed.png` in the shots folder), then run with
+   `TEST_RUNNER_SIGNRETRY_MODE=late` or `cancel`,
+   `TEST_RUNNER_SIGNRETRY_TEXT=<unique>` and `TEST_RUNNER_SIGNRETRY_SHOTS=<dir>`.
+
+Late: try 1's answer lands after try 2 went out; one note is posted (both
+answers sign the same event id, the second is dropped). Cancel: the answer
+arrives after Cancel; the composer keeps "Not Posted" and nothing is posted.
+Count the bunker's `sign_event` answers and the notes on the profile.
