@@ -146,6 +146,31 @@ final class RelayListsPerAccountTests: XCTestCase {
         }
     }
 
+    /// The owner's Desktop Vault would send a plain write on to the owner's
+    /// list (Tron M4): on a second account's send list it is marked
+    /// `?pulled=1` (kept, not sent); reads and the owner's list keep it plain.
+    func testASecondAccountsPostReachesTheDesktopVaultOnlyAsPulled() {
+        for showingSecond in [true, false] {
+            var c = config(activeSecond: showingSecond)
+            c.desktopVaults = [DesktopVault(id: "https:owner-vault.example", name: "Mac", httpsURL: "https://owner-vault.example", order: 0)]
+            c.setRelayLists(AccountRelayLists(read: ["wss://b-read.example"], write: ["wss://b-write.example"]), for: second)
+            let plain = c.desktopVaultWssURLs
+            XCTAssertFalse(plain.isEmpty, "the Vault is in effect")
+            let pulled = plain.map { PulledInjection.url($0)!.absoluteString }
+            for list in [RelayConfiguration.blastrRelays(config: c, mesh: nil, author: secondHex),
+                         c.writeRelays(forAuthor: secondHex), c.blastrRelays(forAccount: second)] {
+                XCTAssertTrue(Set(list).isDisjoint(with: plain), "no plain Vault URL: \(list)")
+                XCTAssertFalse(list.contains(ownerWrite[0]))
+                XCTAssertEqual(Array(list.prefix(pulled.count)), pulled)
+                XCTAssertTrue(list.contains("wss://b-write.example"))
+            }
+            // The owner's send list and every read list keep the plain Vault.
+            let ownerHex = String(repeating: "01", count: 32)
+            XCTAssertTrue(Set(c.writeRelays(forAuthor: ownerHex)).isSuperset(of: plain))
+            XCTAssertTrue(Set(c.feedRelays(forAccount: second)).isSuperset(of: plain))
+        }
+    }
+
     /// The owner's events go where they always went, on either account.
     func testTheOwnersPostKeepsTheOwnersBroadcastList() {
         for showingSecond in [true, false] {

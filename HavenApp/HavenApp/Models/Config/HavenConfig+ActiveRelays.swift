@@ -104,11 +104,16 @@ extension HavenConfig {
         return Self.withDesktopVaultsFirst(own.isEmpty ? Self.fallbackRelays : own, vaults: desktopVaultWssURLs)
     }
 
-    /// `account`'s write relays, as `feedRelays(forAccount:)`.
+    /// `account`'s write relays, as `feedRelays(forAccount:)`. For another
+    /// account each Desktop Vault goes in marked `?pulled=1`: a Vault is the
+    /// owner's Mac or box, which would send a plain write on to its own
+    /// blast list, the owner's (#3939, Tron M4). Marked, it keeps a copy and
+    /// sends nothing.
     func blastrRelays(forAccount account: String) -> [String] {
         guard !isOwnerRelayAccount(account) else { return activeBlastrRelays }
         let own = relayLists(for: account).write
-        return Self.withDesktopVaultsFirst(own.isEmpty ? Self.fallbackWriteRelays : own, vaults: desktopVaultWssURLs)
+        let vaults = desktopVaultWssURLs.map { PulledInjection.url($0)?.absoluteString ?? "" }.filter { !$0.isEmpty }
+        return Self.withDesktopVaultsFirst(own.isEmpty ? Self.fallbackWriteRelays : own, vaults: vaults)
     }
 
     /// The active account's read relays (`feedRelays(forAccount:)`).
