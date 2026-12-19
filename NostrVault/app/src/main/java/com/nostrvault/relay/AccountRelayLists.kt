@@ -110,17 +110,30 @@ fun HavenConfig.updatingRelays(npub: String, change: (HavenConfig) -> HavenConfi
 }
 
 /**
- * The active added account's write relays with every Desktop Vault first, marked `?pulled=1` ([PulledInjection]);
- * null while the owner is active. A Vault is the owner's Mac or box, which would send a plain write on to its own
- * blast list, the owner's (Tron review of #3944, M3; Apple blastrRelays(forAccount:)). Marked, it keeps a copy and
- * sends nothing. A Vault the account lists itself goes in pulled too, never plain.
+ * [account]'s write relays with every Desktop Vault first (#3939). The owner's top-level list keeps the Vaults plain;
+ * an added account's own list carries each Vault marked `?pulled=1` ([PulledInjection]): a Vault is the owner's Mac or
+ * box, which would send a plain write on to its own blast list, the owner's (Tron review of #3944, M3; Apple
+ * blastrRelays(forAccount:)). Marked, it keeps a copy and sends nothing. A Vault the account lists itself goes in
+ * pulled too, never plain. [RelayConfiguration.FALLBACK_WRITE_RELAYS] stand in for an empty list.
  */
-internal fun HavenConfig.addedAccountBlastrRelays(): List<String>? {
-    if (activeAddedAccount == null) return null
+fun HavenConfig.blastrRelaysForAccount(account: String): List<String> {
+    if (isOwnerAccount(account)) {
+        return DesktopVaultsRules.withVaultsFirst(blastrRelays.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS }, desktopVaultWssURLs)
+    }
     val plain = desktopVaultWssURLs.map(RelayMatrix::key).toSet()
-    val own = activeWriteList.filter { RelayMatrix.key(it) !in plain }
+    val own = relayListsFor(account).write.filter { RelayMatrix.key(it) !in plain }
     return DesktopVaultsRules.withVaultsFirst(
         own.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
         desktopVaultWssURLs.map(PulledInjection::url),
     )
 }
+
+/**
+ * The write relays an event by [authorNpub] goes out on (Tron review of #3944, M4; Apple
+ * RelayConfiguration.blastrRelays(config:mesh:author:)): its own account's ([broadcastAccount]), whichever account is
+ * active, so the owner's lists never go to an added account's relays or the other way round.
+ */
+fun HavenConfig.blastrRelaysForAuthor(authorNpub: String?): List<String> = blastrRelaysForAccount(broadcastAccount(authorNpub))
+
+/** The active added account's write relays ([blastrRelaysForAccount]); null while the owner is active. */
+internal fun HavenConfig.addedAccountBlastrRelays(): List<String>? = activeAddedAccount?.let(::blastrRelaysForAccount)

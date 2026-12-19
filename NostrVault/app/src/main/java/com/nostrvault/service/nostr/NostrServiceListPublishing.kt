@@ -1,5 +1,6 @@
 package com.nostrvault.service
 
+import com.nostrvault.relay.blastrRelaysForAccount
 import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.relay.vaultMediaServers
 import android.util.Log
@@ -607,9 +608,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty()) return
         // Every write relay the owner's 10002 names, and purplepag.es, not only this phone's broadcast
         // list: readers look a 10063 up on the author's write relays (Logen 2026-10-22: each list landed
-        // on one relay).
+        // on one relay). The owner's list, never an added account's while it is active (#3939).
         val extraRelays = {
-            ServerListRelays.extra(_outboxRelays.value[ownerHexPubkey], config.activeBlastrRelays)
+            ServerListRelays.extra(_outboxRelays.value[ownerHexPubkey], config.blastrRelaysForAccount(config.ownerNpub))
         }
         // Their published order stays first (BUD-03: the first server is their default); a server
         // only this device has goes after it.

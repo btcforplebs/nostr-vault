@@ -233,4 +233,17 @@ class AccountRelayListsTest {
         assertEquals("a Vault on its own list goes in pulled too", listOf("wss://a.example.com?pulled=1", land), listsItself.activeBlastrRelays)
         assertEquals(listOf("wss://a.example.com?pulled=1") + RelayConfiguration.FALLBACK_WRITE_RELAYS, second.copy(relayListsPerAccount = emptyMap()).activeBlastrRelays)
     }
+
+    @Test fun `an event goes out on its author's list, whichever account is active`() {
+        val vaults = twoAccounts.copy(
+            desktopVaultsSlot = "",
+            desktopVaults = listOf(DesktopVault(id = "a", httpsURL = "https://a.example.com", order = 0)),
+        )
+        val second = vaults.copy(activeAccountNpub = meshign)
+        assertEquals("the owner's list Saved while B is active: none of B's relays", listOf("wss://a.example.com", damus), second.blastrRelaysForAuthor(owner))
+        assertEquals("B's note after a switch to the owner: B's list, Vault pulled", listOf("wss://a.example.com?pulled=1", land), vaults.blastrRelaysForAuthor(meshign))
+        assertEquals("someone else's event goes out on the active account's list", second.activeBlastrRelays, second.blastrRelaysForAuthor(stranger))
+        assertEquals(vaults.activeBlastrRelays, vaults.blastrRelaysForAuthor(null))
+        assertEquals("the owner's sends are unchanged", vaults.activeBlastrRelays, vaults.blastrRelaysForAuthor(owner))
+    }
 }
