@@ -114,8 +114,14 @@ final class SignerRetry: ObservableObject, Identifiable {
                     // The first answer from any try, even one past its deadline.
                     if !run.settle(result) { onLateAnswer() }
                 case .failure(let error):
-                    // A failure only counts for the newest try.
-                    if run.current == number { run.currentFailure = error }
+                    // A refusal from any try, even an older one, is the
+                    // person's answer: stop at once instead of asking again
+                    // (Tron, #3948). A "no answer" only counts for the newest try.
+                    if !isRetryable(error) {
+                        _ = run.settle(.failure(error))
+                    } else if run.current == number {
+                        run.currentFailure = error
+                    }
                 }
                 run.poke()
             }

@@ -88,6 +88,30 @@ final class SignerRetryTests: XCTestCase {
         XCTAssertEqual(retry.tries, 1)
     }
 
+    /// A manual-approval signer refuses try 1 after try 2 went out: that
+    /// refusal ends it, no more prompts (Tron, #3948).
+    func testRefusalOfAnEarlierTryStopsAtOnce() async {
+        let retry = SignerRetry()
+        let start = Date()
+        do {
+            _ = try await run(retry, tryDeadline: 0.1, window: 3, delay: 0.05) { n, _ in
+                if n == 1 {
+                    try await Task.sleep(nanoseconds: 300_000_000)
+                    throw Refused()
+                }
+                try await Task.sleep(nanoseconds: 10_000_000_000)
+                return "never"
+            }
+            XCTFail("a refusal of an earlier try is an answer")
+        } catch {
+            XCTAssertEqual(error as? Refused, Refused())
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.8)
+        let tries = retry.tries
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(retry.tries, tries, "no new try after the refusal")
+    }
+
     func testCancelStopsAndDropsALateAnswer() async throws {
         let retry = SignerRetry()
         var late = 0
