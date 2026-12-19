@@ -380,6 +380,22 @@ enum RelayConfiguration {
     /// The Mac's address is marked second-hand (`?pulled=1`): the Mac stores
     /// the phone's note and does not blast it again; the phone already did
     /// (haven-go isSecondHandConn, device sync map §4.5).
+    /// The direct broadcast list for an event by `author` (#3939, Tron M2):
+    /// the owner's events (and anyone else's on the owner) as below; another
+    /// account's go to its own write relays, never the owner's. A dialed mesh
+    /// Vault still goes first: it is the owner's own device, never public.
+    /// The relay's own blastr files stay the owner's (`launchInputs`).
+    static func blastrRelays(config: HavenConfig, mesh: MacMeshRelay?, author: String) -> [String] {
+        let account = config.broadcastAccount(forAuthor: author)
+        guard !config.isOwnerRelayAccount(account) else { return blastrRelays(config: config, mesh: mesh) }
+        var relays = droppingMeshAddresses(config.blastrRelays(forAccount: account))
+        if let mesh = dialedVault(config: config, mesh: mesh) {
+            let marked = PulledInjection.url(mesh.url)?.absoluteString ?? mesh.url
+            if !relays.contains(marked) { relays.insert(marked, at: 0) }
+        }
+        return relays
+    }
+
     static func blastrRelays(config: HavenConfig, mesh: MacMeshRelay?) -> [String] {
         var relays = droppingMeshAddresses(config.activeBlastrRelays)
         if let mesh = dialedVault(config: config, mesh: mesh) {

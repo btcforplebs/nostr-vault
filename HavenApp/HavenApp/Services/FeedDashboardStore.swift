@@ -55,7 +55,7 @@ final class FeedDashboardStore: ObservableObject {
 
         let since = Int(Date().timeIntervalSince1970 - Self.window)
         let config = ConfigService.shared.config
-        let feedRelays = Self.urls(config.activeFeedRelays, cap: 6)
+        let feedRelays = Self.urls(config.accountFeedRelays, cap: 6) // the active account's (#3939)
         let ownRelays = Self.urls([config.nostrURL] + config.readRelays, cap: 6)
         let marketRelays = Self.urls(MarketplaceFeedService.relayStrings, cap: 6)
         let liveRelays = RelayRequestBudget.dashboardLiveRelays(readRelays: config.readRelays,

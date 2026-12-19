@@ -126,6 +126,50 @@ final class RelayListsPerAccountTests: XCTestCase {
         XCTAssertEqual(HavenConfig.relayAccountNpub(String(repeating: "zz", count: 32)), "")
     }
 
+    // MARK: Sending (Tron M2 #3942)
+
+    /// A second account's post never goes to the owner's write relays,
+    /// whichever account is shown: that tied the two identities together.
+    func testASecondAccountsPostNeverGoesToTheOwnersWriteRelays() {
+        for showingSecond in [true, false] {
+            var c = config(activeSecond: showingSecond)
+            c.setRelayLists(AccountRelayLists(read: ["wss://b-read.example"], write: ["wss://b-write.example"]), for: second)
+            let direct = RelayConfiguration.directBroadcastRelays(
+                kind: 1, tags: [], blastrRelays: RelayConfiguration.blastrRelays(config: c, mesh: nil, author: secondHex))
+            XCTAssertEqual(direct, ["wss://b-write.example"])
+            XCTAssertEqual(c.writeRelays(forAuthor: secondHex), ["wss://b-write.example"])
+            XCTAssertFalse(Set(direct + c.writeRelays(forAuthor: secondHex)).contains(ownerWrite[0]))
+            // No list of its own yet: the starter relays, still not the owner's.
+            c.relayListsPerAccount = [:]
+            XCTAssertEqual(c.writeRelays(forAuthor: secondHex), HavenConfig.fallbackWriteRelays)
+            XCTAssertFalse(RelayConfiguration.blastrRelays(config: c, mesh: nil, author: secondHex).contains(ownerWrite[0]))
+        }
+    }
+
+    /// The owner's events go where they always went, on either account.
+    func testTheOwnersPostKeepsTheOwnersBroadcastList() {
+        for showingSecond in [true, false] {
+            var c = config(activeSecond: showingSecond)
+            c.setRelayLists(AccountRelayLists(write: ["wss://b-write.example"]), for: second)
+            let ownerHex = String(repeating: "01", count: 32)
+            XCTAssertEqual(RelayConfiguration.blastrRelays(config: c, mesh: nil, author: ownerHex),
+                           RelayConfiguration.blastrRelays(config: c, mesh: nil))
+            XCTAssertEqual(c.writeRelays(forAuthor: ownerHex), ownerWrite)
+        }
+    }
+
+    /// Someone else's event (a rebroadcast) goes out on the active account's
+    /// list, as every send did before.
+    func testSomeoneElsesEventUsesTheActiveAccount() {
+        var c = config(activeSecond: true)
+        c.setRelayLists(AccountRelayLists(write: ["wss://b-write.example"]), for: second)
+        let stranger = String(repeating: "09", count: 32)
+        XCTAssertEqual(c.writeRelays(forAuthor: stranger), ["wss://b-write.example"])
+        XCTAssertEqual(c.writeRelays(forAuthor: ""), c.writeRelays)
+        c.activeAccountNpub = ""
+        XCTAssertEqual(c.writeRelays(forAuthor: stranger), ownerWrite)
+    }
+
     // MARK: Adopting published lists
 
     func testAnotherAccountsPublishedListGoesToItsOwnEntry() {
