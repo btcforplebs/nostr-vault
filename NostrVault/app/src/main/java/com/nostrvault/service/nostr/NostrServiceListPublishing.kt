@@ -146,9 +146,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val owner = account
         if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
         // The owner's list is signed by the owner's key; an added account's only while it is the active one (#3939).
-        val forceOwner = owner.equals(ownerHexPubkey, ignoreCase = true)
         scope.launch(Dispatchers.IO) {
-            if (!forceOwner && !owner.equals(activeHexPubkey, ignoreCase = true)) return@launch onDone(RelayListPublish.ACCOUNT_CHANGED)
+            val forceOwner = RelayListPublish.forceOwnerFor(owner, ownerHexPubkey, activeHexPubkey)
+                ?: return@launch onDone(RelayListPublish.ACCOUNT_CHANGED)
             val lookup = runCatching { lookupOwnListImpl(10002, owner, relayListLookupRelays(owner)) }.getOrNull()
             // Found anywhere, or a confirmed first list ([publishFirstRelayList]) while still nothing is found.
             if (lookup == null || !com.nostrvault.relay.RelayDraft.saveMaySign(lookup.event != null, lookup.answeredBy, lookup.ahead, confirmedNoList)) {
@@ -239,9 +239,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val owner = account
         if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
         // As the kind 10002: the owner's key for the owner, else only the active account's own (#3939).
-        val forceOwner = owner.equals(ownerHexPubkey, ignoreCase = true)
         scope.launch(Dispatchers.IO) {
-            if (!forceOwner && !owner.equals(activeHexPubkey, ignoreCase = true)) return@launch onDone(RelayListPublish.ACCOUNT_CHANGED)
+            val forceOwner = RelayListPublish.forceOwnerFor(owner, ownerHexPubkey, activeHexPubkey)
+                ?: return@launch onDone(RelayListPublish.ACCOUNT_CHANGED)
             val lookup = runCatching { lookupOwnListImpl(10050, owner, relayListLookupRelays(owner)) }.getOrNull()
             if (lookup == null || !com.nostrvault.relay.RelayDraft.saveMaySign(lookup.event != null, lookup.answeredBy, lookup.ahead, confirmedNoList)) {
                 Log.w(TAG, "kind 10050: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")

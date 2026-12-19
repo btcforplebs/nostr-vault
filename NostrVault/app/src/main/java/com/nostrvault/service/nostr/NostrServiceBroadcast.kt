@@ -11,6 +11,7 @@ import kotlinx.serialization.json.*
 import kotlin.concurrent.withLock
 import com.nostrvault.service.NostrService.Companion.TAG
 import com.nostrvault.relay.DMInbox
+import com.nostrvault.relay.ownRelayBlasts
 import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 
     /**
@@ -92,7 +93,11 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         stampOwnRelayListPost(event)
 
         val config = configStore.config.value
-        VaultPublishHandoff.target(config)?.let { vault ->
+        // This phone's relay and the owner's vault blast on the owner's list: only for an event that goes out on the
+        // owner's lists (Tron review of #3944, M1/M2). Another account's note is stored here second-hand and sent by
+        // the app alone, on its own list.
+        val ownRelayBlasts = hexToNpub(event.pubkey)?.let(config::ownRelayBlasts) ?: config.accountNpubs.isEmpty()
+        if (ownRelayBlasts) VaultPublishHandoff.target(config)?.let { vault ->
             // Only a regular note whose author's own relays are known now: anything else goes as before, no hold.
             VaultPublishHandoff.authorPlan(event.kind, _outboxRelays.value[event.pubkey], config.activeBlastrRelays)?.let { plan ->
                 postThroughVault(event, eventJson, vault, plan, onBroadcastOutcome)
@@ -104,8 +109,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         //    regular relays too. Queued while it is out of reach.
         homeVault.offerEvent(event.id, event.pubkey, eventJson)
 
-        // 1. Post to local relay
-        postToLocalRelay(eventJson)
+        // 1. Post to local relay: it blasts on the owner's list, so another account's note only gets a stored copy.
+        if (ownRelayBlasts) {
+            postToLocalRelay(eventJson)
+        } else {
+            config.nostrURL?.let { localUrl ->
+                scope.launch(Dispatchers.IO) { VaultPublishHandoff.storeLocally(localUrl, event.id, eventJson) }
+            }
+        }
 
         // 2. Smart broadcast based on event kind and target.
         scope.launch(Dispatchers.IO) {
