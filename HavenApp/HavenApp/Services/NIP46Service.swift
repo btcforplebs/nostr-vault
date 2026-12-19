@@ -6,6 +6,15 @@ import UIKit
 
 // MARK: - NIP46Service
 
+/// One thing the person did, waiting on the signer. `abandoned` once they
+/// were told it failed (SignerAnswerDeadline).
+@MainActor
+final class UserSignWait {
+    let seconds: Double
+    var abandoned = false
+    init(seconds: Double) { self.seconds = seconds }
+}
+
 @MainActor
 class NIP46Service: ObservableObject {
     /// Background signer requests queue here, one at a time.
@@ -32,6 +41,10 @@ class NIP46Service: ObservableObject {
     /// may be a locked phone waking up (SignerWakingNote).
     @Published var wakingSigner = false
     var userRequestsWaiting = 0
+    /// Why the last post, reaction or follow the signer was asked for
+    /// failed, for screens that only get nil back (the composer). Cleared
+    /// when the next one starts.
+    var lastUserActionError: NIP46Error?
 
     var outstandingRequests = 0
 

@@ -250,13 +250,20 @@ class PendingPostManager: ObservableObject {
         }
     }
 
+    /// A post that will not be sent (undone, edited, or cancelled by a
+    /// switch) comes off the feed and off your profile.
+    private static func withdraw(_ id: String) {
+        FeedService.shared.removeNote(id: id)
+        NotificationCenter.default.post(name: .havenOwnEventsDeleted, object: Set([id]))
+    }
+
     func cancel() {
         countdown?.cancel()
         countdown = nil
         pendingCompletion = nil
         endBackgroundTaskIfNeeded()
         if let event = pendingEvent {
-            FeedService.shared.removeNote(id: event.id)
+            Self.withdraw(event.id)
         }
         pendingEvent = nil
         pendingDraftId = nil
@@ -290,7 +297,7 @@ class PendingPostManager: ObservableObject {
         pendingCompletion = nil
         endBackgroundTaskIfNeeded()
         if let event = pendingEvent {
-            FeedService.shared.removeNote(id: event.id)
+            Self.withdraw(event.id)
         }
         pendingEvent = nil
         withAnimation(Motion.bannerOut) {
@@ -363,7 +370,7 @@ class PendingPostManager: ObservableObject {
             // Its note stays in the feed: it is being sent.
             Task { @MainActor in await flush() }
         } else if let event = pendingEvent {
-            FeedService.shared.removeNote(id: event.id)
+            Self.withdraw(event.id)
         }
         pendingEvent = nil
         pendingDraftId = nil

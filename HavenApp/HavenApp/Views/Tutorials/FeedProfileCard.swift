@@ -8,9 +8,9 @@ enum FollowActions {
     static func toggle(_ pubkey: String, name: String, isFollowing: Bool) {
         let feed = FeedService.shared
         if isFollowing {
-            switch feed.unfollowUser(pubkey, onPublishFailed: publishFailed(name, follow: false)) {
+            switch feed.unfollowUser(pubkey, onPublishFailed: publishFailed(name, follow: false, subjects: [pubkey])) {
             case .success:
-                FollowNotificationManager.shared.add(recipientName: name, kind: .unfollowed)
+                FollowNotificationManager.shared.add(recipientName: name, kind: .unfollowed, subjects: [pubkey])
             case .failure(.contactsNotLoaded), .failure(.listUnavailable):
                 // Queued until the follow list is confirmed; not an error.
                 FollowNotificationManager.shared.addPending(pubkey: pubkey, recipientName: name, follow: false)
@@ -18,9 +18,9 @@ enum FollowActions {
                 FollowNotificationManager.shared.add(recipientName: name, kind: .failed(unfollowErrorMessage(err)))
             }
         } else {
-            switch feed.followUser(pubkey, onPublishFailed: publishFailed(name, follow: true)) {
+            switch feed.followUser(pubkey, onPublishFailed: publishFailed(name, follow: true, subjects: [pubkey])) {
             case .success:
-                FollowNotificationManager.shared.add(recipientName: name, kind: .followed)
+                FollowNotificationManager.shared.add(recipientName: name, kind: .followed, subjects: [pubkey])
             case .failure(.contactsNotLoaded), .failure(.listUnavailable):
                 FollowNotificationManager.shared.addPending(pubkey: pubkey, recipientName: name, follow: true)
             case .failure(let err):
@@ -30,11 +30,12 @@ enum FollowActions {
     }
 
     /// The new list couldn't be published and the change was put back: say
-    /// why, or the button just snaps back.
-    static func publishFailed(_ name: String, follow: Bool) -> (FollowPublishFailure) -> Void {
+    /// why, or the button just snaps back. The "Followed" pill shown for
+    /// `subjects` comes down: only the error is true now.
+    static func publishFailed(_ name: String, follow: Bool, subjects: Set<String>) -> (FollowPublishFailure) -> Void {
         { reason in
-            FollowNotificationManager.shared.add(recipientName: name, kind: .failed(
-                reason.message(follow: follow)))
+            FollowNotificationManager.shared.publishFailed(subjects: subjects, recipientName: name,
+                                                           message: reason.message(follow: follow))
         }
     }
 
