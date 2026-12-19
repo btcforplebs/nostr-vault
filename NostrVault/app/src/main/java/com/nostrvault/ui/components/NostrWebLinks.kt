@@ -16,7 +16,7 @@ import com.nostrvault.relay.HavenBridge
  *
  * - recipes → zap.cooking
  * - live streams → zap.stream
- * - long-form articles → YakiHonne (actively kept up; Habla has gone quiet)
+ * - long-form articles: none (no outside reader is linked)
  * - people, and the WoT trust card → Brainstorm, so trust can be checked
  *   off the device
  */
@@ -37,7 +37,7 @@ object NostrWebLinks {
         return when {
             kind == LiveStream.KIND -> WebLink("Open in zap.stream", "https://zap.stream/$naddr")
             VaultNoteScope.isRecipe(tags) -> WebLink("Open in zap.cooking", "https://zap.cooking/recipe/$naddr")
-            else -> WebLink("Open in YakiHonne", "https://yakihonne.com/article/$naddr")
+            else -> null
         }
     }
 
