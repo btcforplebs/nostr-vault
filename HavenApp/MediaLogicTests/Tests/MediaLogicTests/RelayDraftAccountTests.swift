@@ -76,7 +76,8 @@ final class RelayDraftAccountTests: XCTestCase {
         XCTAssertEqual(HavenConfig.dmInboxSyncAction(local: mine.dms, localUpdatedAt: mine.dmRelaysUpdatedAt,
                                                      published: ["wss://b.example"], publishedAt: 60), .adopt)
         XCTAssertEqual(RelaysPageLogic.notSigned("Relay list"),
-                       "Relay list not published: your signer didn't sign it. Saved on this device only.")
+                       "Relay list not published: your signer didn't sign it. "
+                        + "This device keeps your change until the next launch, when your published list replaces it.")
     }
 
     /// Without a publish (held, or only device rows) the edit is stamped now,

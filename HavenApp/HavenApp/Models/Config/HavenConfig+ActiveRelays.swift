@@ -42,9 +42,33 @@ extension HavenConfig {
         return Self.relayAccountKey(active)
     }
 
-    /// The active account, as an npub or hex: what Settings > Relays edits.
+    /// The active account as an npub (signing takes one, Tron M1 #3942):
+    /// what Settings > Relays edits and signs as. Hex is only the key of
+    /// `relayListsPerAccount`.
     var activeRelayAccount: String {
-        otherActiveRelayAccount ?? ownerNpub
+        guard otherActiveRelayAccount != nil else { return ownerNpub }
+        return activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// `npubOrHex` as an npub, for signing; "" when it is neither.
+    static func relayAccountNpub(_ npubOrHex: String) -> String {
+        let clean = npubOrHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("npub1") { return Bech32.decode(clean) == nil ? "" : clean }
+        let hex = clean.lowercased()
+        guard hex.count == 64, let bytes = Self.relayKeyBytes(hex) else { return "" }
+        return Bech32.encode(hrp: "npub", data: bytes) ?? ""
+    }
+
+    private static func relayKeyBytes(_ hex: String) -> Data? {
+        var data = Data(capacity: hex.count / 2)
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
     }
 
     /// `account`'s own lists: the owner's fields, or the account's entry.

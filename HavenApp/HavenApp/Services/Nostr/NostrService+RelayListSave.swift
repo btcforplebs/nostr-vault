@@ -84,7 +84,7 @@ extension NostrService {
     @MainActor
     func publishRelayListTags(_ tags: [[String]], signAsNpub npub: String? = nil, fromDeviceLists: Bool = false,
                               onSigned: ((Bool) -> Void)? = nil) {
-        let signer = npub ?? ConfigService.shared.config.ownerNpub
+        let signer = HavenConfig.relayAccountNpub(npub ?? ConfigService.shared.config.ownerNpub)
         guard let hex = Bech32.decode(signer)?.hexString else { onSigned?(false); return }
         Task {
             guard let event = await signEventAsync(kind: 10002, content: "", tags: tags, signAsNpub: signer),
@@ -204,7 +204,7 @@ extension NostrService {
         applyRelayList(ProfileRepository.parseRelayListTags(event.tags), pubkey: event.pubkey, createdAt: event.created_at)
     }
 
-    /// Publishes exactly `relays` as `account`'s (an npub) kind 10050 (#3939: it was
+    /// Publishes exactly `relays` as `account`'s (npub or hex) kind 10050 (#3939: it was
     /// always the owner's). Once signed, the event's created_at becomes that
     /// account's newest DM change; a refused sign leaves the stamp alone and
     /// `onSigned` hears false. An emptied list goes out empty rather than as
@@ -213,9 +213,8 @@ extension NostrService {
     func publishDMRelays(_ relays: [String], for account: String, onSigned: ((Bool) -> Void)? = nil) {
         let hex = HavenConfig.relayAccountKey(account)
         guard hex.count == 64 else { onSigned?(false); return }
-        // `account` is an npub here (the view's active account): signing
-        // takes one.
-        let signer = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Signing takes an npub; a hex key never signs (Tron M1 #3942).
+        let signer = HavenConfig.relayAccountNpub(account)
         let tags = relays.filter { !Self.isLoopbackRelay($0) }.map { ["relay", $0] }
         Task {
             guard let event = await signEventAsync(kind: 10050, content: "", tags: tags, signAsNpub: signer),

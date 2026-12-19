@@ -363,11 +363,13 @@ enum RelaysPageLogic {
 
     // MARK: - Per account (#3939)
 
-    /// What a Save says when the signer didn't sign a list: the edit stays on
-    /// this device and the published list is left as it was. It used to say
-    /// nothing while another account's signer refused the owner's list.
+    /// What a Save says when the signer didn't sign a list. The edit stays
+    /// on this device unstamped, so the next launch puts the published list
+    /// back over it (Tron nit #3942). It used to say nothing while another
+    /// account's signer refused the owner's list.
     static func notSigned(_ list: String) -> String {
-        "\(list) not published: your signer didn't sign it. Saved on this device only."
+        "\(list) not published: your signer didn't sign it. "
+            + "This device keeps your change until the next launch, when your published list replaces it."
     }
 
     static let usePublishedTitle = "Use your published lists"

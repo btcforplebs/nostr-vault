@@ -103,6 +103,29 @@ final class RelayListsPerAccountTests: XCTestCase {
         XCTAssertEqual(HavenConfig.relayAccountKey(second), secondHex)
     }
 
+    // MARK: Signing as the account (Tron M1 #3942)
+
+    /// What Settings > Relays signs as must be an npub: a hex key never
+    /// signs, and every Save on a second account said "not signed".
+    func testThePageSignsAsTheActiveAccountsNpub() {
+        var c = config(activeSecond: true)
+        XCTAssertEqual(c.activeRelayAccount, second)
+        XCTAssertEqual(Bech32.decode(c.activeRelayAccount)?.hexString.lowercased(), secondHex)
+        XCTAssertEqual(c.relayLists(for: c.activeRelayAccount), c.relayLists(for: secondHex))
+        c.activeAccountNpub = ""
+        XCTAssertEqual(c.activeRelayAccount, owner)
+        c.activeAccountNpub = owner
+        XCTAssertEqual(c.activeRelayAccount, owner)
+    }
+
+    func testAHexKeyBecomesTheNpubSigningTakes() {
+        XCTAssertEqual(HavenConfig.relayAccountNpub(secondHex), second)
+        XCTAssertEqual(HavenConfig.relayAccountNpub(secondHex.uppercased()), second)
+        XCTAssertEqual(HavenConfig.relayAccountNpub(" \(second) "), second)
+        XCTAssertEqual(HavenConfig.relayAccountNpub("abc"), "")
+        XCTAssertEqual(HavenConfig.relayAccountNpub(String(repeating: "zz", count: 32)), "")
+    }
+
     // MARK: Adopting published lists
 
     func testAnotherAccountsPublishedListGoesToItsOwnEntry() {
