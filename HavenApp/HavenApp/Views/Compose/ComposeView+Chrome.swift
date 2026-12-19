@@ -65,6 +65,16 @@ extension ComposeView {
             // dedicated status row keeps it from crowding at all.
             if isUploading {
                 footerStatus(text: uploadsStatusText)
+            } else if isPosting && signer.isRetryingSign {
+                // The signer missed the request (a phone signer asleep): it
+                // is asked again for a few minutes; the person can stop.
+                HStack(spacing: 8) {
+                    footerStatus(text: "Still trying your signer…")
+                    Button("Cancel") { signer.cancelSignerRetries() }
+                        .font(.appSystem(size: 13, weight: .semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityHint("Stops asking your signer. Your note stays here.")
+                }
             } else if isPosting {
                 footerStatus(text: "Posting note...")
             } else {
