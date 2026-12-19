@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// The WOT tab's Live lens (Logen, 2026-12-19): the globe dims and people on
-/// your web who are live pulse with a ring, red in a stream and purple in a
-/// HiveTalk room. Nodes stay where WOT puts them. Data: `WotLiveLensService`.
-enum WotLiveLens {
-    /// The ⋯ menu's switch.
-    static let key = "wotLiveLens"
-    /// A true purple: `havenPurple` follows the app's accent (orange).
+/// The WOT tab's live rings (Logen, 2026-12-19, always on): people on your
+/// web who are live, at any hop, pulse with a ring, red in a stream and
+/// purple in a HiveTalk room. The globe keeps its normal look and nodes stay
+/// where WOT puts them; a ring goes when they stop being live.
+/// Data: `WotLiveLensService`.
+enum WotLiveLens {    /// A true purple: `havenPurple` follows the app's accent (orange).
     static let roomPurple = Color(red: 0.66, green: 0.40, blue: 1.0)
 
     static func color(_ kind: WotLiveSession.Kind) -> Color {
@@ -14,25 +13,27 @@ enum WotLiveLens {
     }
 }
 
-/// The lens over the globe. Tapping a live person (`focus`) keeps their room
-/// or stream bright and dims the other live people.
+/// The rings over the globe. Tapping a live person (`focus`) keeps their
+/// room or stream's rings bright and fades the other live rings.
 struct WotLiveLensLayer: View {
     let point: (String?, CGSize) -> CGPoint?
     let avatar: (String, CGFloat) -> AnyView
     let me: String
     var focus: String? = nil
+    /// False while the globe's own clock is stopped (covered, off screen).
+    var running = true
 
     @ObservedObject private var live = WotLiveLensService.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let face: CGFloat = 40
+    private static let face: CGFloat = 34
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+        // Nobody live: no clock at all, so the WOT tab costs nothing extra.
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !running || live.sessions.isEmpty)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 let lit = focus.flatMap { live.session(for: $0) }?.id
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.62)))
-                if let core = point(nil, size) { drawFace(&context, key: me, at: core, color: nil, t: t, dim: lit != nil) }
                 var drawn = Set<String>()
                 for s in live.sessions {
                     let dim = lit != nil && lit != s.id
@@ -43,7 +44,6 @@ struct WotLiveLensLayer: View {
                     }
                 }
             } symbols: {
-                avatar(me, Self.face).tag(me)
                 ForEach(liveKeys, id: \.self) { key in avatar(key, Self.face).tag(key) }
             }
         }
@@ -52,7 +52,7 @@ struct WotLiveLensLayer: View {
     }
 
     private var liveKeys: [String] {
-        var seen = Set([me])
+        var seen = Set<String>()
         return live.sessions.flatMap(\.members).filter { seen.insert($0).inserted }
     }
 
@@ -60,7 +60,7 @@ struct WotLiveLensLayer: View {
                           dim: Bool) {
         let r = Self.face / 2
         context.opacity = dim ? 0.3 : 1
-        if let color, !dim {
+        if let color, !dim, !reduceMotion {
             // One pulse every 1.6 s, swelling out and fading.
             let phase = t.truncatingRemainder(dividingBy: 1.6) / 1.6
             let pr = r + 4 + 16 * phase

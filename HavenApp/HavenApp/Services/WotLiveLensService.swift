@@ -1,12 +1,12 @@
 import Foundation
 
-/// Who on your web is live right now, for the WOT tab's Live lens: NIP-53
+/// Who on your web is live right now, for the WOT tab's live rings: NIP-53
 /// streams (kind 30311, `status live`) from your feed relays, and HiveTalk
-/// rooms (kind 30312 from relay.hivetalk.org, people from its
+/// rooms (kind 30312 from beeswax and relay.hivetalk.org, people from its
 /// `/api/list-users`). Read-only: nothing is signed or posted.
 ///
-/// Runs only while the lens is on and the globe is on screen (`run`), and
-/// asks again on a calm timer.
+/// Runs while the WOT tab's globe is on screen (`run`), and asks again on a
+/// calm timer.
 @MainActor
 final class WotLiveLensService: ObservableObject {
     static let shared = WotLiveLensService()
@@ -57,12 +57,13 @@ final class WotLiveLensService: ObservableObject {
         // Each round asks for the announcements again; a spammer's room
         // names never pile up past one round (Tron, #3950).
         roomEvents.removeAll()
-        async let rooms = hiveRooms()
         queryStreams(since: since)
         queryRoomAnnounces()
-        let live = await rooms
-        // The relay lookups answer within `lookupTimeout`.
+        // The relay lookups answer within `lookupTimeout`; the rooms to ask
+        // about depend on the announcements (closed and private are skipped).
         try? await Task.sleep(for: .seconds(Self.lookupTimeout + 1))
+        guard !Task.isCancelled else { return }
+        let live = await hiveRooms(announces: WotLiveSessions.announces(Array(roomEvents.values)), now: now)
         guard !Task.isCancelled else { return }
         publish(rooms: live, now: Int64(Date().timeIntervalSince1970))
     }
@@ -88,10 +89,12 @@ final class WotLiveLensService: ObservableObject {
     }
 
     private func queryRoomAnnounces() {
-        guard let url = URL(string: WotLiveSessions.hiveRelay) else { return }
-        LookupSocketPool.shared.query(url: url, subId: "lens-hive-\(UUID().uuidString.prefix(8))",
-                                      filters: [["kinds": [30312], "limit": 300]], timeout: Self.lookupTimeout,
-                                      onMessage: { [weak self] in self?.take($0, kind: 30312) })
+        let subId = "lens-hive-\(UUID().uuidString.prefix(8))"
+        for url in WotLiveSessions.hiveRelays.compactMap({ URL(string: $0) }) {
+            LookupSocketPool.shared.query(url: url, subId: subId, filters: [["kinds": [30312], "limit": 300]],
+                                          timeout: Self.lookupTimeout,
+                                          onMessage: { [weak self] in self?.take($0, kind: 30312) })
+        }
     }
 
     private func take(_ message: String, kind: Int) {
@@ -112,10 +115,12 @@ final class WotLiveLensService: ObservableObject {
     }
 
     /// Live HiveTalk rooms and the pubkeys in each.
-    private func hiveRooms() async -> [(String, [String])] {
-        guard let listURL = URL(string: "list-rooms", relativeTo: WotLiveSessions.hiveAPI),
-              let data = await Self.get(listURL) else { return [] }
-        let names = Array(WotLiveSessions.roomNames(listRooms: data).prefix(Self.maxRooms))
+    private func hiveRooms(announces: [String: WotLiveSessions.RoomAnnounce], now: Int64) async -> [(String, [String])] {
+        var live: [String] = []
+        if let url = URL(string: "list-rooms", relativeTo: WotLiveSessions.hiveAPI), let data = await Self.get(url) {
+            live = WotLiveSessions.roomNames(listRooms: data)
+        }
+        let names = WotLiveSessions.roomsToAsk(live: live, announces: announces, now: now, max: Self.maxRooms)
         var out: [(String, [String])] = []
         for name in names {
             var parts = URLComponents(url: WotLiveSessions.hiveAPI.appendingPathComponent("list-users"),
