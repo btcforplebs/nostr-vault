@@ -11,7 +11,7 @@ package com.nostrvault.relay
 object ReplyRelayHint {
     fun pick(config: HavenConfig): String = pick(
         own = config.nostrURL.takeIf { config.useExternalRelay },
-        writeRelays = config.blastrRelays.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
+        writeRelays = config.activeWriteList.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
     )
 
     fun pick(own: String?, writeRelays: List<String>): String {
