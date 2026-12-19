@@ -67,7 +67,8 @@ class DMDeliveryTest {
         service = DMService(
             configStore = configStore,
             credentialStore = CredentialStore,
-            nostrService = mockk(relaxed = true),
+            // The sender is the owner: an added account's DM relays are its own (#3939), not this device list.
+            nostrService = mockk<NostrService>(relaxed = true).also { every { it.ownerHexPubkey } returns me },
             amberSignerService = mockk(relaxed = true),
             feedService = stubFeedService(),
         )
