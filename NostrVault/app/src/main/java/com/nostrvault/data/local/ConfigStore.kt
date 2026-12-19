@@ -647,6 +647,7 @@ class ConfigStore @Inject constructor(
                 accountSigningModes = cfg.accountSigningModes - npub,
                 publishRelayListPerAccount = cfg.publishRelayListPerAccount - npub,
                 reachPerAccount = cfg.reachPerAccount - npub,
+                relayListsPerAccount = cfg.relayListsPerAccount - npub,
                 activeAccountNpub = if (cfg.activeAccountNpub == npub) null else cfg.activeAccountNpub,
             )
         }

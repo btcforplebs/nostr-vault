@@ -100,8 +100,8 @@ class RelaysFeedViewModel @Inject constructor(
     /** "Your relays" for the picker: the account's 10002, own relays left out. */
     val listed: StateFlow<List<RelaysFeedRelays.Listed>> = configStore.config.map { c ->
         RelaysFeedRelays.listed(
-            read = c.feedRelays ?: c.activeInboxRelays,
-            write = c.blastrRelays,
+            read = c.activeReadList,
+            write = c.activeWriteList,
             own = c.desktopVaultWssURLs + listOfNotNull(c.macRelayWssURL.takeIf { it.isNotEmpty() }, c.nostrURL, c.localInboxURL),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

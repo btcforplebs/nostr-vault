@@ -54,6 +54,7 @@ fun RelaysSimpleScreen(
     val results by viewModel.results.collectAsState()
     val follow by viewModel.follow.collectAsState()
     val report by viewModel.saveReport.collectAsState()
+    val repair by viewModel.repairOffered.collectAsState()
     val statuses by RelayStatusRecorder.statuses.collectAsState()
     val relayStatus by RelayForegroundService.relayStatus.collectAsState()
     val accent = LocalNostrVaultColors.current.primary
@@ -149,6 +150,7 @@ fun RelaysSimpleScreen(
             fixError?.let { item(key = "fixError") { RelaysNote(it, ErrorRed) } }
             if (addedPrivate) item(key = "private") { RelaysNote(Words.ADD_PRIVATE, SlowAmber) }
             items(report, key = { "r$it" }) { RelaysNote(it, if (" not saved: " in it) ErrorRed else SecondaryText) }
+            if (repair && !locked) item(key = "usePublished") { RelaysLinkRow(Words.USE_PUBLISHED, Words.USE_PUBLISHED_SUB, viewModel::usePublished) }
             val s = state
             if (s == null) {
                 item { RelaysNote(RelaysPageModel.Health.CHECKING) }

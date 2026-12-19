@@ -7,6 +7,14 @@ import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.relay.PublicRelayList
 import com.nostrvault.relay.RelayDraft
+import com.nostrvault.relay.RelayListRepair
+import com.nostrvault.relay.isOwnerAccount
+import com.nostrvault.relay.relayView
+import com.nostrvault.service.RelayListPublish
+import com.nostrvault.service.cachedRelayListsImpl
+import com.nostrvault.service.lookupRelayListsImpl
+import com.nostrvault.service.publishOwnerRelayListTagsImpl
+import com.nostrvault.service.usePublishedRelayLists
 import com.nostrvault.service.publishFirstDMRelayList
 import com.nostrvault.service.publishFirstRelayList
 import com.nostrvault.relay.RelayListsUnknownNote
@@ -63,6 +71,22 @@ class RelayMatrixViewModel @Inject constructor(
 
     val config = configStore.config
 
+    /**
+     * The account this page is for: the one active when it opened (#3939). Its own lists are shown, looked up,
+     * saved and published, signed by its own key; before, every account saw and edited the owner's.
+     */
+    private val accountNpub: String = configStore.config.value.activeOrOwnerNpub()
+    private val accountHex: String = nostrService.activeHexPubkey
+    private val isOwner: Boolean = configStore.config.value.isOwnerAccount(accountNpub)
+
+    /** [cfg] with this page's account's lists in the relay fields ([relayView]). */
+    private fun view(cfg: HavenConfig): HavenConfig = cfg.relayView(accountNpub)
+
+    private val _repairOffered = MutableStateFlow(false)
+    /** The device's copy is held or stamped after the published lists and differs: "Use your published lists" ([RelayListRepair]). */
+    val repairOffered = _repairOffered.asStateFlow()
+    private var lastPublished: RelayDraft.Published? = null
+
     // Speeds from an earlier visit show at once; only relays without one are probed (RelayProbeCache).
     private val _results = MutableStateFlow(RelayProbeCache.fresh())
     val results = _results.asStateFlow()
@@ -109,7 +133,7 @@ class RelayMatrixViewModel @Inject constructor(
         // Rows and speed dots at once, from what this phone has: the lookup
         // waits on its slowest relay, up to 6 s (sweep 11-01).
         val opening = configStore.config.value.let { cfg ->
-            RelayDraft.start(RelayMatrix.lists(cfg), nostrService.cachedOwnerRelayLists(), pinned(cfg), RelayDraft.stamps(cfg))
+            RelayDraft.start(RelayMatrix.lists(view(cfg)), nostrService.cachedRelayListsImpl(accountHex), pinned(cfg), RelayDraft.stamps(view(cfg)))
         }
         _draft.value = opening
         probe(RelayMatrix.needingProbe(opening.layout.map { it.url }, _results.value.keys))
@@ -120,9 +144,13 @@ class RelayMatrixViewModel @Inject constructor(
     private fun lookUp() {
         _checking.value = true
         viewModelScope.launch {
-            val published = RelayListsUnknownNote.publishedOrCached({ nostrService.lookupOwnerRelayLists() }, nostrService::cachedOwnerRelayLists)
+            val published = RelayListsUnknownNote.publishedOrCached(
+                { nostrService.lookupRelayListsImpl(accountHex) }, { nostrService.cachedRelayListsImpl(accountHex) },
+            )
             val cfg = configStore.config.value
-            val looked = RelayDraft.start(RelayMatrix.lists(cfg), published, pinned(cfg), RelayDraft.stamps(cfg))
+            lastPublished = published
+            _repairOffered.value = RelayListRepair.offered(view(cfg), published)
+            val looked = RelayDraft.start(RelayMatrix.lists(view(cfg)), published, pinned(cfg), RelayDraft.stamps(view(cfg)))
             val state = RelayDraft.replay(looked, editLog.toList())
             _draft.value = state
             _checking.value = false
@@ -143,7 +171,7 @@ class RelayMatrixViewModel @Inject constructor(
 
     /** The lists the screen shows: the draft once loaded, else the config. */
     private fun currentLists(): RelayMatrix.Lists =
-        _draft.value?.draft ?: RelayMatrix.lists(configStore.config.value)
+        _draft.value?.draft ?: RelayMatrix.lists(view(configStore.config.value))
 
     /** Walks every follow's relay list, so it runs when asked, not per frame. */
     fun refreshSuggestions() {
@@ -187,9 +215,25 @@ class RelayMatrixViewModel @Inject constructor(
         nostrService.publishBlockedRelayList()
     }
 
-    fun ownRelay(cfg: HavenConfig): String = cfg.macRelayWssURL
+    fun ownRelay(cfg: HavenConfig): String = if (isOwner) cfg.macRelayWssURL else ""
 
-    fun pinned(cfg: HavenConfig): List<String> = RelayDraft.pinned(cfg)
+    /** The owner's Vault relay and DM inbox: pinned on the owner's page only; they take the owner's DMs (#3939). */
+    fun pinned(cfg: HavenConfig): List<String> = if (isOwner) RelayDraft.pinned(cfg) else emptyList()
+
+    /**
+     * "Use your published lists" (#3939 step 5): this account's device copy becomes its published lists again, and
+     * the page opens on them. Nothing is published.
+     */
+    fun usePublished() {
+        val published = lastPublished ?: return
+        if (configStore.config.value.activeOrOwnerNpub() != accountNpub) return
+        nostrService.usePublishedRelayLists(accountNpub, published)
+        _repairOffered.value = false
+        editLog.clear()
+        _saveReport.value = emptyList()
+        _notPublished.value = emptyList()
+        lookUp()
+    }
 
     /** Changes the draft; nothing is written until [save]. */
     fun edit(change: (RelayDraft.State) -> RelayDraft.State) {
@@ -245,24 +289,12 @@ class RelayMatrixViewModel @Inject constructor(
     fun save(confirmedNoList: Boolean = false) {
         val state = _draft.value ?: return
         val plan = plan(confirmedNoList) ?: return
-        configStore.update { cfg ->
-            RelayMatrix.applying(state.draft, cfg).let {
-                // Any DM edit, published or kept here: launch adopts a published copy only when it is newer (D5).
-                val edited = state.draft.dms.map(RelayMatrix::key).toSet() != state.start.dms.map(RelayMatrix::key).toSet()
-                if (edited) it.copy(dmRelaysUpdatedAt = System.currentTimeMillis() / 1000) else it
-            }.let {
-                // Edited here: kept until a newer relay list is published elsewhere.
-                val edited = state.draft.read != state.start.read || state.draft.write != state.start.write
-                if (edited) it.copy(relayListUpdatedAt = System.currentTimeMillis() / 1000) else it
-            }.let {
-                // Only an edit Save held here goes over the published list at the next open; a publish ends it.
-                val now = System.currentTimeMillis() / 1000
-                it.copy(
-                    relayListHeldAt = if (plan.relayListHeld) now else if (plan.relayListTags != null) null else it.relayListHeldAt,
-                    dmRelaysHeldAt = if (plan.dmListHeld) now else if (plan.dmRelays != null) null else it.dmRelaysHeldAt,
-                )
-            }
+        // Saved and signed as the account the page opened on, never the one switched to since (#3939).
+        if (configStore.config.value.activeOrOwnerNpub() != accountNpub) {
+            _saveReport.value = listOf(RelaysPageModel.Words.notSaved(RelaysPageModel.Words.RELAY_LIST, RelayListPublish.ACCOUNT_CHANGED))
+            return
         }
+        configStore.update { RelaySaveConfig.saved(it, accountNpub, state, plan, System.currentTimeMillis() / 1000) }
         _notPublished.value = emptyList()
         editLog.clear()
         _saveReport.value = buildList {
@@ -279,7 +311,7 @@ class RelayMatrixViewModel @Inject constructor(
                 report(name, why)
                 if (why != null) {
                     _notPublished.update { it + (name to why) }
-                    configStore.update { hold(it, System.currentTimeMillis() / 1000) }
+                    configStore.update { RelaySaveConfig.held(it, accountNpub, System.currentTimeMillis() / 1000, hold) }
                 }
             }
         }
@@ -287,14 +319,14 @@ class RelayMatrixViewModel @Inject constructor(
         plan.relayListTags?.let {
             val onDone = notPublished("Relay list") { c, now -> c.copy(relayListHeldAt = now) }
             // A first list after the confirm: published only while Save's own lookup still finds none.
-            if (!p.relayListKnown) nostrService.publishFirstRelayList(it, onDone)
-            else nostrService.publishOwnerRelayListTags(it, before = p.relayListBefore, openedAt = p.relayListAt, onDone = onDone)
+            if (!p.relayListKnown) nostrService.publishFirstRelayList(it, onDone, account = accountHex)
+            else nostrService.publishOwnerRelayListTagsImpl(it, before = p.relayListBefore, openedAt = p.relayListAt, onDone = onDone, account = accountHex)
         }
         plan.dmRelays?.let {
             val onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }
             // A first DM inbox list after the confirm: published only while Save's own lookup still finds none.
-            if (!p.dmListKnown) nostrService.publishFirstDMRelayList(it, onDone)
-            else nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = onDone)
+            if (!p.dmListKnown) nostrService.publishFirstDMRelayList(it, onDone, account = accountHex)
+            else nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = onDone, account = accountHex)
         }
         _draft.value = RelayDraft.saved(state, plan)
     }
