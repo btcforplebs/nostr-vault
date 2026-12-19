@@ -51,17 +51,14 @@ extension TrustWebView {
     }
 
     #if os(iOS)
-    /// Search, the filters, then the antenna.
+    /// Search, then one ⋯ menu holding the two filters, Live stars and the
+    /// Live lens (MOCKUP, Logen 2026-12-19: fewer icons on the bar).
     private func trailingPill(buttonWidth: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             IconFilterButton(icon: "magnifyingglass", tooltip: "Search",
                              isSelected: searchOpen, color: .havenPurple) { toggleSearch() }
                 .tutorialAnchor(TutorialContent.wotSearch)
-            Divider().frame(height: 20).padding(.horizontal, spacing == 0 ? 2 : 4)
-            ForEach(TrustMap.Filter.allCases, id: \.self) { filterButton($0) }
-            Divider().frame(height: 20).padding(.horizontal, spacing == 0 ? 2 : 4)
-            liveArcsButton
-            WotLiveLensButton()
+            WotBarMoreMenu(filters: filters, toggle: toggle, width: buttonWidth)
         }
         .environment(\.filterButtonWidth, buttonWidth)
     }
@@ -254,3 +251,39 @@ extension TrustWebView {
         }
     }
 }
+
+#if os(iOS)
+/// The WOT bar's ⋯ menu (MOCKUP): the filters, Live stars and the Live lens
+/// as ticked rows. The ⋯ turns purple while any of them is on.
+struct WotBarMoreMenu: View {
+    let filters: Set<TrustMap.Filter>
+    let toggle: (TrustMap.Filter) -> Void
+    let width: CGFloat
+    @AppStorage(LiveArcsSetting.key) private var stars = LiveArcsSetting.defaultOn
+    @AppStorage(WotLiveLensMock.key) private var lens = false
+
+    var body: some View {
+        Menu {
+            Section("Show only") {
+                ForEach(TrustMap.Filter.allCases, id: \.self) { filter in
+                    Toggle(isOn: Binding(get: { filters.contains(filter) }, set: { _ in toggle(filter) })) {
+                        Label(filter.title, systemImage: filter.symbolName)
+                    }
+                }
+            }
+            Section("Live") {
+                Toggle(isOn: $stars) { Label("Live stars", systemImage: "antenna.radiowaves.left.and.right") }
+                Toggle(isOn: $lens) { Label("Live lens", systemImage: "dot.radiowaves.left.and.right") }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.appSystem(size: 17, weight: .semibold))
+                .foregroundColor(filters.isEmpty && !lens ? .secondary : .havenPurple)
+                .frame(width: width, height: IconFilterButton.minHeight)
+                .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(Text("More"))
+    }
+}
+#endif
