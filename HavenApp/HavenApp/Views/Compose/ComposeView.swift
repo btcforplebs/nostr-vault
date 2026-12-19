@@ -97,6 +97,9 @@ struct ComposeView: View {
     @State var lastSavedContent: String = ""
     @State var showingDraftPicker = false
     @State var showingGifPicker = false
+    /// The one Photo/Video picker (photos and videos together).
+    @State var showingMediaPicker = false
+    @State var showingMemeEditor = false
     @State var isFetchingGif = false
     /// A pasted video is copied to disk before it attaches, and one from
     /// another device over Universal Clipboard is still in transit.
