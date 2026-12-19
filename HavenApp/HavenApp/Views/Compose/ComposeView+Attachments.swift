@@ -340,6 +340,13 @@ extension ComposeView {
         }
     }
 
+    /// A finished meme from the Meme editor: a PNG, uploaded to the media
+    /// servers like a photo. It skips `ImageCompressor`, which would turn the
+    /// sharp lettering into JPEG.
+    func attachMeme(_ png: Data) {
+        appendAttachment(Attachment(data: png, fileURL: nil, type: .png))
+    }
+
     func handlePasteFromClipboard() {
         guard !isAttachmentLimitReached, !isPastingVideo else { return }
 
