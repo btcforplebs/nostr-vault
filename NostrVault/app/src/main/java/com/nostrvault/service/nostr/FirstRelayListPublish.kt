@@ -6,12 +6,12 @@ package com.nostrvault.service
  * no copy; a copy found by then is never overwritten ([publishOwnerRelayListTagsImpl]). Here rather than a member of
  * [NostrService] so the service file stays as it is (Logen "fix fully" 2026-12-16; iOS twin in RelayListSave).
  */
-fun NostrService.publishFirstRelayList(tags: List<List<String>>, onDone: (String?) -> Unit = {}) =
-    publishOwnerRelayListTagsImpl(tags, before = emptyList(), openedAt = null, onDone = onDone, confirmedNoList = true)
+fun NostrService.publishFirstRelayList(tags: List<List<String>>, onDone: (String?) -> Unit = {}, account: String = ownerHexPubkey) =
+    publishOwnerRelayListTagsImpl(tags, before = emptyList(), openedAt = null, onDone = onDone, confirmedNoList = true, account = account)
 
 /** The same for a first DM inbox list ([com.nostrvault.relay.RelayDraft.Plan.dmListConfirmable], Logen 98fe1822). */
-fun NostrService.publishFirstDMRelayList(dmRelays: List<String>, onDone: (String?) -> Unit = {}) =
-    publishDMRelayList(dmRelays, before = emptyList(), openedAt = null, onDone = onDone, confirmedNoList = true)
+fun NostrService.publishFirstDMRelayList(dmRelays: List<String>, onDone: (String?) -> Unit = {}, account: String = ownerHexPubkey) =
+    publishDMRelayList(dmRelays, before = emptyList(), openedAt = null, onDone = onDone, confirmedNoList = true, account = account)
 
 /**
  * The owner's own kind 10002 / 10050 for Settings > Relays and its Save: up to 10 s, ended at once when a copy is

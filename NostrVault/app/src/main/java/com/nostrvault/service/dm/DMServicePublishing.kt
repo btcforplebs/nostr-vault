@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import com.nostrvault.service.DMService.Companion.TAG
 import com.nostrvault.service.relayloading.EngineRelayLists
+import com.nostrvault.relay.relayListsFor
 
     // ══════════════════════════════════════════════════════════════════
     // Utilities
@@ -71,7 +72,9 @@ import com.nostrvault.service.relayloading.EngineRelayLists
      */
     internal fun DMService.ownDMInboxRelays(accountHex: String): List<String> {
         val config = configStore.config.value
-        val list = if (accountHex == nostrService.ownerHexPubkey) config.dmInboxRelays else config.dmRelays
+        // An added account's own DM relays, never the owner's device list (#3939).
+        val list = if (accountHex == nostrService.ownerHexPubkey) config.dmInboxRelays
+            else nostrService.accountNpubForHex(accountHex)?.let { config.relayListsFor(it).dms }.orEmpty()
         return list.filter { !NostrService.isLoopbackRelay(it) }
     }
 

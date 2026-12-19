@@ -283,6 +283,6 @@ import com.nostrvault.ui.components.ReactionChoice
  */
 internal fun repostRelayHint(authorHint: String?, config: com.nostrvault.relay.HavenConfig): String =
     authorHint
-        ?: (config.feedRelays ?: config.activeInboxRelays)
+        ?: config.activeReadList
             .firstNotNullOfOrNull(com.nostrvault.relay.ReplyRelayHint::reachable)
         ?: com.nostrvault.relay.ReplyRelayHint.pick(config)

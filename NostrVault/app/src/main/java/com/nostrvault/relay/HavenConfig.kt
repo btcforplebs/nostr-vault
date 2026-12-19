@@ -36,6 +36,8 @@ data class HavenConfig(
     val accountBunkerConfigs: Map<String, AccountBunkerConfig> = emptyMap(),
     val accountSigningModes: Map<String, String> = emptyMap(),
     val publishRelayListPerAccount: Map<String, Boolean> = emptyMap(),
+    /** Each added account's own relay lists, keyed by npub; the owner's are the top-level fields ([AccountRelayLists], #3939). */
+    val relayListsPerAccount: Map<String, AccountRelayLists> = emptyMap(),
 
     // Whitelisted / Blacklisted
     val whitelistedNpubsFile: String = "",
@@ -616,16 +618,27 @@ data class HavenConfig(
 
     /** Active inbox/feed relays (user-configured or defaults). */
     val activeInboxRelays: List<String>
-        get() = inboxRelays ?: DEFAULT_READ_RELAYS
+        get() = activeAddedAccount?.let { relayListsFor(it).read ?: DEFAULT_READ_RELAYS } ?: (inboxRelays ?: DEFAULT_READ_RELAYS)
 
-    /** Active feed relays, with every HTTPS desktop Vault first. */
+    /**
+     * The active account's own Read list, no Vaults added: the owner's feed list (or setup's inbox list), an added
+     * account's own ([AccountRelayLists], #3939), the read defaults when it has none.
+     */
+    val activeReadList: List<String>
+        get() = activeAddedAccount?.let { relayListsFor(it).read ?: DEFAULT_READ_RELAYS } ?: (feedRelays ?: activeInboxRelays)
+
+    /** The active account's own Write list, no Vaults added (#3939). */
+    val activeWriteList: List<String>
+        get() = activeAddedAccount?.let { relayListsFor(it).write } ?: blastrRelays
+
+    /** Active feed relays, with every HTTPS desktop Vault first. The active account's own (#3939). */
     val activeFeedRelays: List<String>
-        get() = DesktopVaultsRules.withVaultsFirst(feedRelays ?: activeInboxRelays, desktopVaultWssURLs)
+        get() = DesktopVaultsRules.withVaultsFirst(activeReadList, desktopVaultWssURLs)
 
-    /** Active blastr relays, with every HTTPS desktop Vault first. */
+    /** Active blastr relays, with every HTTPS desktop Vault first. The active account's own (#3939). */
     val activeBlastrRelays: List<String>
         get() = DesktopVaultsRules.withVaultsFirst(
-            blastrRelays.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
+            activeWriteList.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
             desktopVaultWssURLs,
         )
 
