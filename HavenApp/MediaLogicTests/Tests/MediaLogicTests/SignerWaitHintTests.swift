@@ -32,7 +32,7 @@ final class SignerWaitHintTests: XCTestCase {
         XCTAssertTrue(helpers.contains("if userRequestsWaiting == 0 { waitingForSigner = false }"))
         // A post shows the wait from before its log-in, and ends it at the deadline.
         let methods = try source("HavenApp/Services/NIP46/NIP46Service+Methods.swift")
-        XCTAssertTrue(methods.contains("let hint = beginUserWait()\n        defer { endUserWait(hint) }"))
+        XCTAssertTrue(methods.contains("let hint = beginUserWait()\n        beginSignerRetry(retry)\n        defer {\n            endSignerRetry(retry)\n            endUserWait(hint)\n        }"))
     }
 
     func testPillIsInBothLanes() throws {
