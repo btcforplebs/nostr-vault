@@ -54,12 +54,21 @@ struct RelayMatrixView: View {
 
     // MARK: - Lists
 
-    /// This device's saved lists.
+    /// The account this page edits: the active one (#3939: it was always
+    /// the owner, whichever account was active).
+    private var account: String { configService.config.activeRelayAccount }
+
+    /// The owner's page: their relay and Haven inbox are pinned. Another
+    /// account has neither (the owner's inbox only takes the owner's DMs).
+    private var isOwner: Bool { configService.config.otherActiveRelayAccount == nil }
+
+    /// This device's saved lists for `account`.
     private var savedLists: RelayMatrix.Lists {
-        RelayMatrix.Lists(
-            read: configService.config.feedRelays,
-            write: configService.config.blastrRelays,
-            dms: configService.config.dmRelays,
+        let mine = configService.config.relayLists(for: account)
+        return RelayMatrix.Lists(
+            read: mine.read,
+            write: mine.write,
+            dms: mine.dms,
             search: searchRelays,
             importing: configService.config.importSeedRelays)
     }
@@ -69,7 +78,7 @@ struct RelayMatrixView: View {
     /// Every desktop Vault address is pinned: Vault entries are their
     /// switches' (Desktop Vaults P4), shown read only, never rows.
     private var pinned: [String] {
-        [ownRelay] + configService.config.ownHavenDMInboxURLs + configService.config.desktopVaultWssURLs
+        [ownRelay] + ownInboxes + configService.config.desktopVaultWssURLs
     }
 
     private var changes: Int { draft.map(RelayDraft.changeCount) ?? 0 }
@@ -77,10 +86,15 @@ struct RelayMatrixView: View {
     /// The owner's own relay: the Mac relay on iPhone, this relay's public
     /// address on a Mac. Empty when there is none others can reach.
     private var ownRelay: String {
-        configService.config.ownPublicRelays.first { !$0.isEmpty } ?? ""
+        guard isOwner else { return "" }
+        return configService.config.ownPublicRelays.first { !$0.isEmpty } ?? ""
     }
 
-    private var ownInboxes: [String] { configService.config.ownHavenDMInboxURLs.filter { !$0.isEmpty } }
+    private var ownInboxes: [String] {
+        isOwner ? configService.config.ownHavenDMInboxURLs.filter { !$0.isEmpty } : []
+    }
+
+    private var ownInbox: String { ownInboxes.first ?? "" }
 
     private var rows: [RelayDraft.Row] { draft.map(RelayDraft.rows) ?? [] }
 
@@ -103,7 +117,7 @@ struct RelayMatrixView: View {
     /// 2026-11-28 #2: rows used to wait 0.26-0.35 s for the network).
     private func loadDraft() {
         guard draft == nil else { return }
-        let cached = RelayDraft.start(savedLists, published: NostrService.shared.cachedOwnerRelayLists(), pinned: pinned)
+        let cached = RelayDraft.start(savedLists, published: NostrService.shared.cachedRelayLists(for: account), pinned: pinned)
         draft = cached
         checking = true
         probe.probe(cached.layout.map(\.url))
@@ -112,7 +126,7 @@ struct RelayMatrixView: View {
 
     private func lookUp() {
         Task {
-            let published = await NostrService.shared.lookupOwnerRelayLists()
+            let published = await NostrService.shared.lookupRelayLists(for: account)
             // Edits made meanwhile stay: only an untouched draft starts again.
             if let current = draft, RelayDraft.changeCount(current) > 0, !checking { return }
             let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
@@ -141,8 +155,8 @@ struct RelayMatrixView: View {
         #if os(iOS)
         RelayDraft.plan(state, ownRelays: [], ownInbox: "", confirmedNoList: confirmedNoList)
         #else
-        RelayDraft.plan(state, ownRelays: configService.config.ownPublicRelays,
-                        ownInbox: configService.config.ownHavenDMInboxURL, confirmedNoList: confirmedNoList)
+        RelayDraft.plan(state, ownRelays: isOwner ? configService.config.ownPublicRelays : [],
+                        ownInbox: ownInbox, confirmedNoList: confirmedNoList)
         #endif
     }
 
@@ -161,7 +175,7 @@ struct RelayMatrixView: View {
         let plan = plan(for: state, confirmedNoList: confirmedNoList)
         guard plan.publishes else { commit(state, plan: plan); return }
         Task {
-            let fresh = await NostrService.shared.lookupOwnerRelayLists()
+            let fresh = await NostrService.shared.lookupRelayLists(for: account)
             guard draft == state else {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
                                                message: "Not saved: the list changed while it was being checked. Tap Save again.",
@@ -179,7 +193,9 @@ struct RelayMatrixView: View {
 
     private func commit(_ state: RelayDraft.State, plan: RelayDraft.Plan) {
         let new = state.draft
-        RelayDraft.write(state, into: &configService.config, now: Int64(Date().timeIntervalSince1970))
+        let account = account
+        RelayDraft.write(state, plan: plan, into: &configService.config, account: account,
+                         now: Int64(Date().timeIntervalSince1970))
         if new.search != SearchRelaySettings.relays {
             SearchRelaySettings.relays = new.search
         }
@@ -190,9 +206,45 @@ struct RelayMatrixView: View {
         // Vault dashboard, where nothing else would (A3). Coalesced and
         // skipped when nothing the relay reads changed.
         RelayProcessManager.shared.applySavedConfig(configService.config)
-        if let tags = plan.relayListTags { NostrService.shared.publishRelayListTags(tags) }
-        if let dms = plan.dmRelays { NostrService.shared.publishOwnerDMRelays(dms) }
+        // Signed as the account the page edits; a refused sign says so
+        // (#3939: the owner's list was refused silently on another account).
+        if let tags = plan.relayListTags {
+            NostrService.shared.publishRelayListTags(tags, signAsNpub: account, fromDeviceLists: true) { signed in
+                if !signed { Self.notSignedToast(L.Words.relayList) }
+            }
+        }
+        if let dms = plan.dmRelays {
+            NostrService.shared.publishDMRelays(dms, for: account) { signed in
+                if !signed { Self.notSignedToast(L.Words.dmInbox) }
+            }
+        }
         draft = RelayDraft.saved(state, plan: plan)
+    }
+
+    private static func notSignedToast(_ list: String) {
+        Task { @MainActor in
+            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: L.notSigned(list),
+                                           tone: .error, seconds: 8)
+        }
+    }
+
+    // MARK: - Use your published lists (#3939 repair)
+
+    private var offersUsePublished: Bool {
+        guard let draft, !checking, changes == 0 else { return false }
+        return L.offersUsePublished(device: configService.config.relayLists(for: account), published: draft.published,
+                                    accounts: configService.allAccountHexes.count)
+    }
+
+    /// This device's lists for the account become its published ones; the
+    /// page starts again from them. Nothing is published.
+    private func usePublished() {
+        guard let published = draft?.published else { return }
+        let next = L.usingPublished(configService.config.relayLists(for: account), published: published)
+        configService.config.setRelayLists(next, for: account)
+        configService.save()
+        if isOwner { RelayProcessManager.shared.applySavedConfig(configService.config) }
+        draft = RelayDraft.start(savedLists, published: published, pinned: pinned)
     }
 
     // MARK: - Health fix
@@ -240,7 +292,7 @@ struct RelayMatrixView: View {
     private func refreshSuggestions() {
         followSuggestions = RelayMatrix.followSuggestions(
             follows: FeedService.shared.followedPubkeys, outbox: NostrService.shared.outboxRelays,
-            lists: lists, blocked: blocked, pinned: [ownRelay, configService.config.ownHavenDMInboxURL])
+            lists: lists, blocked: blocked, pinned: [ownRelay, ownInbox])
         probe.probe(RelayMatrix.wellKnownRelays.filter { !RelayBlocklist.isBlocked($0) } + followSuggestions.map(\.url))
     }
 
@@ -251,7 +303,7 @@ struct RelayMatrixView: View {
             if case .answered(let ms) = result { milliseconds[key] = ms }
         }
         let fast = RelayMatrix.fastest(RelayMatrix.wellKnownRelays, milliseconds: milliseconds, lists: lists, blocked: blocked,
-                                       pinned: [ownRelay, configService.config.ownHavenDMInboxURL])
+                                       pinned: [ownRelay, ownInbox])
             .map { (url: $0, ms: milliseconds[RelayMatrix.key($0)] ?? 0) }
         let follows = followSuggestions.filter {
             if case .unreachable = probe.result(for: $0.url) { return false }
@@ -267,7 +319,7 @@ struct RelayMatrixView: View {
             published.read.append(ownRelay)
             published.write.append(ownRelay)
         }
-        return RelayMatrix.problems(published, ownDMInbox: configService.config.ownHavenDMInboxURL, unreachable: [])
+        return RelayMatrix.problems(published, ownDMInbox: ownInbox, unreachable: [])
     }
 
     // MARK: - Body
@@ -286,6 +338,13 @@ struct RelayMatrixView: View {
                 open: { relayPage = $0 },
                 openAdvanced: { showingAdvanced = true },
                 readOnly: readOnly)
+            if offersUsePublished {
+                Section {
+                    Button(L.usePublishedTitle, action: usePublished)
+                } footer: {
+                    Text(L.usePublishedFooter)
+                }
+            }
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
@@ -388,6 +447,12 @@ struct RelayMatrixView: View {
             probe.probe(([ownRelay] + ownInboxes + rows.map(\.url)).filter { !$0.isEmpty })
             loadDraft()
             refreshSuggestions()
+        }
+        // Another account: its own lists, never the last one's draft (#3939).
+        .onReceive(configService.$activeAccountHexPubkey.removeDuplicates().dropFirst()) { _ in
+            draft = nil
+            checking = true
+            loadDraft()
         }
         .onReceive(NotificationCenter.default.publisher(for: LocalTLSTrust.certificateChanged)) { _ in
             refusedCertificates = LocalTLSTrust.refusedHosts

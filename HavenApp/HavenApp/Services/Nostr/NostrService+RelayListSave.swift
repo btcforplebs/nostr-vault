@@ -1,28 +1,32 @@
 import Foundation
 
-/// The only places the owner's relay list (kind 10002) and DM inbox (kind
-/// 10050) are published: Save in Settings > Relays, a saved Mac relay
-/// address change, and a new account's starter list (Logen 1C). Launch and setup never publish them (Logen
-/// 2026-10-31), and adopting the owner's own list never does.
+/// The only places an account's relay list (kind 10002) and DM inbox (kind
+/// 10050) are published: Save in Settings > Relays (as the active account,
+/// #3939), a saved Mac relay address change, and a new account's starter list
+/// (Logen 1C). Launch and setup never publish them (Logen 2026-10-31), and
+/// adopting an account's own list never does.
 /// Mirrors Android `NostrServiceListPublishing.kt`.
 extension NostrService {
 
-    /// The owner's published relay list and DM inbox, for Settings > Relays.
+    /// `account`'s published relay list and DM inbox, for Settings > Relays:
+    /// the active account's, not always the owner's (#3939).
     /// A list counts as known when both indexer relays answered or a copy
     /// came back from any relay (`RelayDraft.known`, Logen 98fe1822);
     /// otherwise the cached copy is shown and Save won't publish over it,
     /// unless none was found anywhere and the user confirms.
     @MainActor
-    func lookupOwnerRelayLists() async -> RelayDraft.Published {
+    func lookupRelayLists(for account: String) async -> RelayDraft.Published {
         let config = ConfigService.shared.config
-        guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return RelayDraft.Published(hasAccount: false) }
+        let owner = HavenConfig.relayAccountKey(account)
+        guard owner.count == 64 else { return RelayDraft.Published(hasAccount: false) }
         let ask = Array(config.readRelays.prefix(3)) + RelayIndexers.ownListLookups
         let wait = RelayIndexers.ownListTimeout
         let settling = RelayDraft.settlingIndexers
         let grace = RelayIndexers.ownListFoundGrace
         async let relayList = lookupNewestReplaceable(kind: 10002, for: owner, alsoAsk: ask, timeout: wait, endOnceFoundAndAnswered: settling,
                                                       endAfterFound: grace)
-        async let dmList = lookupNewestReplaceable(kind: 10050, for: owner, alsoAsk: ask + config.dmInboxRelays, timeout: wait,
+        async let dmList = lookupNewestReplaceable(kind: 10050, for: owner, alsoAsk: ask + config.dmInboxRelays(for: owner, cached: dmRelayLists[owner]),
+                                                   timeout: wait,
                                                    endOnceFoundAndAnswered: settling, endAfterFound: grace)
         let rl = await relayList
         let dl = await dmList
@@ -75,20 +79,30 @@ extension NostrService {
     }
 
     /// Publishes `tags` as kind 10002 for `npub` (the owner by default).
+    /// `onSigned` hears whether it was signed: a signer that refuses (another
+    /// account's bunker, a closed signer app) used to fail silently (#3939).
     @MainActor
-    func publishRelayListTags(_ tags: [[String]], signAsNpub npub: String? = nil) {
-        let signer = npub ?? ConfigService.shared.config.ownerNpub
-        guard let hex = Bech32.decode(signer)?.hexString else { return }
+    func publishRelayListTags(_ tags: [[String]], signAsNpub npub: String? = nil, fromDeviceLists: Bool = false,
+                              onSigned: ((Bool) -> Void)? = nil) {
+        let signer = HavenConfig.relayAccountNpub(npub ?? ConfigService.shared.config.ownerNpub)
+        guard let hex = Bech32.decode(signer)?.hexString else { onSigned?(false); return }
         Task {
             guard let event = await signEventAsync(kind: 10002, content: "", tags: tags, signAsNpub: signer),
                   event.pubkey.lowercased() == hex.lowercased() else {
                 #if DEBUG
                 print("NostrService: Failed to sign Kind 10002 relay list")
                 #endif
+                onSigned?(false)
                 return
             }
+            // A Save's list (`fromDeviceLists`) is stamped before it is noted:
+            // this device's lists already hold what went out, App default rows
+            // too, so adopting it must not replace them. Save used to stamp
+            // before signing, which a refused sign then kept (#3939).
+            if fromDeviceLists { stampOwnRelayListPost(event) }
             noteOwnRelayList(event)
             postEvent(event)
+            onSigned?(true)
         }
     }
 
@@ -114,14 +128,22 @@ extension NostrService {
         adoptOwnerRelayList(parsed, pubkey: pubkey, createdAt: createdAt)
     }
 
-    /// The owner's own relay list becomes this device's read and write
-    /// relays when it is newer than the last change here (Logen 2026-11-01):
+    /// An account's own relay list becomes its read and write relays on this
+    /// device when it is newer than the last change here (Logen 2026-11-01):
     /// at launch, at setup and whenever a newer one arrives. The starter
-    /// relays are only for an account with no list. Never publishes.
+    /// relays are only for an account with no list. Never publishes. The
+    /// owner's go to the device lists (and the relay); every other account
+    /// on this device keeps its own (#3939).
     func adoptOwnerRelayList(_ parsed: (inbox: [String], write: [String]), pubkey: String, createdAt: Int64) {
         let configService = ConfigService.shared
-        guard let owner = Bech32.decode(configService.config.ownerNpub)?.hexString,
-              owner.lowercased() == pubkey.lowercased() else { return }
+        guard let owner = Bech32.decode(configService.config.ownerNpub)?.hexString else { return }
+        guard owner.lowercased() == pubkey.lowercased() else {
+            guard configService.allAccountHexes.contains(pubkey.lowercased()) else { return }
+            let before = configService.config
+            configService.config.adoptRelayList(read: parsed.inbox, write: parsed.write, publishedAt: createdAt, for: pubkey)
+            if configService.config != before { configService.save() }
+            return
+        }
         let before = configService.config
         let changed = configService.config.adoptRelayList(read: parsed.inbox, write: parsed.write, publishedAt: createdAt)
         guard configService.config != before else { return }
@@ -138,55 +160,90 @@ extension NostrService {
     /// uses. Its date becomes the last change, so the copy coming back from
     /// the relays isn't adopted over the lists: Save keeps App default rows
     /// that the published list leaves out.
+    /// Any account on this device: its own lists are stamped (#3939).
     func stampOwnRelayListPost(_ event: NostrEvent) {
         guard event.kind == 10002 else { return }
         let configService = ConfigService.shared
-        guard let owner = Bech32.decode(configService.config.ownerNpub)?.hexString,
-              owner.lowercased() == event.pubkey.lowercased(),
-              event.created_at > (configService.config.relayListUpdatedAt ?? 0) else { return }
-        configService.config.relayListUpdatedAt = event.created_at
+        let author = event.pubkey.lowercased()
+        guard configService.config.isOwnerRelayAccount(author) || configService.allAccountHexes.contains(author) else { return }
+        var lists = configService.config.relayLists(for: author)
+        guard event.created_at > (lists.relayListUpdatedAt ?? 0) else { return }
+        // Another account with no lists here yet (a new account's starter
+        // list): what it signed becomes its lists, not just a date.
+        if !configService.config.isOwnerRelayAccount(author), lists.read.isEmpty, lists.write.isEmpty {
+            let parsed = ProfileRepository.parseRelayListTags(event.tags)
+            configService.config.adoptRelayList(read: parsed.inbox, write: parsed.write, publishedAt: event.created_at, for: author)
+            configService.save()
+            return
+        }
+        lists.relayListUpdatedAt = event.created_at
+        configService.config.setRelayLists(lists, for: author)
         configService.save()
     }
 
     /// Looks up the owner's newest relay list (kind 10002) and adopts it as
-    /// above. For launch and setup, where nothing may have fetched it yet.
+    /// above, and the active account's too when it is another one (#3939).
+    /// For launch, setup and an account switch, where nothing may have
+    /// fetched it yet.
     @MainActor
     func adoptPublishedRelayList() async {
         let config = ConfigService.shared.config
-        guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return }
-        let lookup = await lookupNewestReplaceable(kind: 10002, for: owner,
-                                                   alsoAsk: Array(config.readRelays.prefix(3)) + RelayIndexers.all)
+        for account in [config.ownerNpub] + [config.otherActiveRelayAccount].compactMap({ $0 }) {
+            await adoptPublishedRelayList(for: account)
+        }
+    }
+
+    /// The same for one account.
+    @MainActor
+    func adoptPublishedRelayList(for account: String) async {
+        let hex = HavenConfig.relayAccountKey(account)
+        guard hex.count == 64 else { return }
+        let lookup = await lookupNewestReplaceable(kind: 10002, for: hex,
+                                                   alsoAsk: Array(ConfigService.shared.config.readRelays.prefix(3)) + RelayIndexers.all)
         guard let event = lookup.event else { return }
         applyRelayList(ProfileRepository.parseRelayListTags(event.tags), pubkey: event.pubkey, createdAt: event.created_at)
     }
 
-    /// Publishes exactly `relays` as the owner's kind 10050 and stamps it as
-    /// the newest change. An emptied list goes out empty rather than as the
-    /// app's defaults. Loopback entries never go out.
+    /// Publishes exactly `relays` as `account`'s (npub or hex) kind 10050 (#3939: it was
+    /// always the owner's). Once signed, the event's created_at becomes that
+    /// account's newest DM change; a refused sign leaves the stamp alone and
+    /// `onSigned` hears false. An emptied list goes out empty rather than as
+    /// the app's defaults. Loopback entries never go out.
     @MainActor
-    func publishOwnerDMRelays(_ relays: [String]) {
-        let configService = ConfigService.shared
-        let owner = configService.config.ownerNpub
-        guard let hex = Bech32.decode(owner)?.hexString else { return }
+    func publishDMRelays(_ relays: [String], for account: String, onSigned: ((Bool) -> Void)? = nil) {
+        let hex = HavenConfig.relayAccountKey(account)
+        guard hex.count == 64 else { onSigned?(false); return }
+        // Signing takes an npub; a hex key never signs (Tron M1 #3942).
+        let signer = HavenConfig.relayAccountNpub(account)
         let tags = relays.filter { !Self.isLoopbackRelay($0) }.map { ["relay", $0] }
-        configService.config.dmRelaysUpdatedAt = Int64(Date().timeIntervalSince1970)
-        configService.save()
         Task {
-            guard let event = await signEventAsync(kind: 10050, content: "", tags: tags, signAsNpub: owner),
-                  event.pubkey.lowercased() == hex.lowercased() else { return }
+            guard let event = await signEventAsync(kind: 10050, content: "", tags: tags, signAsNpub: signer),
+                  event.pubkey.lowercased() == hex else {
+                onSigned?(false)
+                return
+            }
+            let configService = ConfigService.shared
+            var lists = configService.config.relayLists(for: hex)
+            if event.created_at > (lists.dmRelaysUpdatedAt ?? 0) {
+                lists.dmRelaysUpdatedAt = event.created_at
+                configService.config.setRelayLists(lists, for: hex)
+                configService.save()
+            }
             postEvent(event)
+            onSigned?(true)
         }
     }
 
-    /// The owner's relay list as last seen, without asking any relay: what
-    /// Settings > Relays shows while `lookupOwnerRelayLists` runs (perf
+    /// `account`'s relay list as last seen, without asking any relay: what
+    /// Settings > Relays shows while `lookupRelayLists` runs (perf
     /// review 2026-11-28 #2; Android opens on its cached lists the same way).
     /// Never known, so nothing can be published from it, and the DM inbox is
     /// left unknown and empty: those rows keep this device's DM jobs (A2).
     @MainActor
-    func cachedOwnerRelayLists() -> RelayDraft.Published {
+    func cachedRelayLists(for account: String) -> RelayDraft.Published {
         let config = ConfigService.shared.config
-        guard let owner = Bech32.decode(config.ownerNpub)?.hexString else { return RelayDraft.Published(hasAccount: false) }
+        let owner = HavenConfig.relayAccountKey(account)
+        guard owner.count == 64 else { return RelayDraft.Published(hasAccount: false) }
         let vaultKeys = Set(config.desktopVaultWssURLs.map(RelayMatrix.key))
         let notVault: (String) -> Bool = { !vaultKeys.contains(RelayMatrix.key($0)) }
         return RelayDraft.Published(

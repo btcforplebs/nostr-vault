@@ -186,9 +186,11 @@ class PendingPostManager: ObservableObject {
             // Look up from FeedService's raw event cache (includes sig for verification).
             let embedded = FeedService.shared.rawEventCache[originalId] ?? ""
 
-            // NIP-18: e tag MUST include a relay URL as its third entry.
-            let relayHint = ConfigService.shared.config.activeFeedRelays.first
-                ?? ConfigService.shared.config.activeBlastrRelays.first
+            // NIP-18: e tag MUST include a relay URL as its third entry. The
+            // reposting account's own relay: an owner's relay in a second
+            // account's repost would tie the two together (#3939).
+            let relayHint = ConfigService.shared.config.feedRelays(forAccount: queuedAccount).first
+                ?? ConfigService.shared.config.blastrRelays(forAccount: queuedAccount).first
                 ?? ConfigService.shared.config.replyRelayHint
 
             // NIP-18: kind 6 is reserved for reposting kind-1 notes. Anything else
