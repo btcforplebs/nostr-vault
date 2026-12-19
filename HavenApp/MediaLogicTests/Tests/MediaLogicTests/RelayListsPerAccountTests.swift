@@ -170,6 +170,47 @@ final class RelayListsPerAccountTests: XCTestCase {
         XCTAssertEqual(c.writeRelays(forAuthor: stranger), ownerWrite)
     }
 
+    // MARK: This device's relay and the vault (Tron M3 #3942)
+
+    /// The local relay and the vault send on the owner's list, so only the
+    /// owner's side may go through them; another account's note is stored
+    /// through `?pulled=1` and never blasted.
+    func testOnlyTheOwnersSideIsBlastedByTheRelayOrTheVault() {
+        let ownerHex = String(repeating: "01", count: 32)
+        let stranger = String(repeating: "09", count: 32)
+        var c = config(activeSecond: true)
+        XCTAssertTrue(c.ownRelayBlasts(author: ownerHex))
+        XCTAssertFalse(c.ownRelayBlasts(author: secondHex))
+        XCTAssertFalse(c.ownRelayBlasts(author: stranger), "a rebroadcast on the second account goes out on its list")
+        c.activeAccountNpub = ""
+        XCTAssertTrue(c.ownRelayBlasts(author: ownerHex))
+        XCTAssertFalse(c.ownRelayBlasts(author: secondHex), "whichever account is shown")
+        XCTAssertTrue(c.ownRelayBlasts(author: stranger))
+        // One-account device: every event as before.
+        var solo = config(activeSecond: false)
+        solo.whitelistedNpubs = []
+        XCTAssertTrue(solo.ownRelayBlasts(author: ownerHex))
+        XCTAssertTrue(solo.ownRelayBlasts(author: stranger))
+    }
+
+    /// postEvent step 1 and the vault hand-off both ask `ownRelayBlasts`;
+    /// the other branch writes through `?pulled=1` (keepHandedOffNote).
+    func testPostEventTakesThePulledPathForAnotherAccount() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp/Services/Nostr")
+        func read(_ name: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
+                .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        let broadcast = try read("NostrService+Broadcast.swift")
+        XCTAssertTrue(broadcast.contains("if handoff == nil { if ConfigService.shared.config.ownRelayBlasts(author: event.pubkey) "
+                                         + "{ writeToOwnRelay(str, eventId: event.id) } else { keepHandedOffNote(eventDict) } }"))
+        let handoff = try read("VaultPublishHandoff.swift")
+        XCTAssertTrue(handoff.contains("guard VaultHandoffDecision.handsOff(kind: event.kind), "
+                                       + "ConfigService.shared.config.ownRelayBlasts(author: event.pubkey),"))
+        XCTAssertTrue(handoff.contains("let url = PulledInjection.url(ConfigService.shared.config.nostrURL)"))
+    }
+
     // MARK: Adopting published lists
 
     func testAnotherAccountsPublishedListGoesToItsOwnEntry() {
