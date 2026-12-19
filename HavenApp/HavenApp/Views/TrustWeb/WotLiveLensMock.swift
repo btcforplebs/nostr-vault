@@ -52,12 +52,14 @@ enum WotLiveLensMock {
     }
 }
 
-/// The lens over the globe: everything else dims; live people pulse with a
-/// ring (purple room, red stream) and the same session is joined by lines.
+/// The lens over the globe: everything else dims and live people pulse
+/// with a ring (purple room, red stream). Tapping a live person (`focus`)
+/// keeps their room or stream bright and dims the other live people.
 struct WotLiveLensLayer: View {
     let point: (String?, CGSize) -> CGPoint?
     let avatar: (String, CGFloat) -> AnyView
     let me: String
+    var focus: String? = nil
 
     private static let face: CGFloat = 40
 
@@ -65,21 +67,14 @@ struct WotLiveLensLayer: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
+                let lit = focus.flatMap { WotLiveLensMock.session(for: $0) }?.id
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.62)))
-                if let core = point(nil, size) { drawFace(&context, key: me, at: core, color: nil, t: t) }
+                if let core = point(nil, size) { drawFace(&context, key: me, at: core, color: nil, t: t, dim: lit != nil) }
                 for s in WotLiveLensMock.sessions {
-                    let pts = s.members.compactMap { point($0, size) }
-                    if pts.count > 1 {
-                        var path = Path()
-                        path.addLines(pts)
-                        context.stroke(path, with: .color(s.color.opacity(0.35)), lineWidth: 7)
-                        context.stroke(path, with: .color(s.color), lineWidth: 2)
-                    }
-                }
-                for s in WotLiveLensMock.sessions {
+                    let dim = lit != nil && lit != s.id
                     for (i, key) in s.members.enumerated() {
                         guard let p = point(key, size) else { continue }
-                        drawFace(&context, key: key, at: p, color: s.color, t: t + Double(i) * 0.4)
+                        drawFace(&context, key: key, at: p, color: s.color, t: t + Double(i) * 0.4, dim: dim)
                     }
                 }
             } symbols: {
@@ -89,27 +84,15 @@ struct WotLiveLensLayer: View {
                 }
             }
         }
-        .overlay(alignment: .bottomLeading) { legend.padding(.leading, 16).padding(.bottom, 118) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private var legend: some View {
-        let s = WotLiveLensMock.sessions
-        let rooms = s.filter { $0.kind == .room }.reduce(0) { $0 + $1.members.count }
-        let live = s.filter { $0.kind == .stream }.reduce(0) { $0 + $1.members.count }
-        return HStack(spacing: 12) {
-            Label { Text("\(rooms) in rooms") } icon: { Circle().fill(WotLiveLensMock.roomPurple).frame(width: 9, height: 9) }
-            Label { Text("\(live) streaming") } icon: { Circle().fill(Color.red).frame(width: 9, height: 9) }
-        }
-        .font(.appSystem(size: 13, weight: .semibold))
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(Capsule().fill(.ultraThinMaterial))
-    }
-
-    private func drawFace(_ context: inout GraphicsContext, key: String, at p: CGPoint, color: Color?, t: Double) {
+    private func drawFace(_ context: inout GraphicsContext, key: String, at p: CGPoint, color: Color?, t: Double,
+                          dim: Bool) {
         let r = Self.face / 2
-        if let color {
+        context.opacity = dim ? 0.3 : 1
+        if let color, !dim {
             // One pulse every 1.6 s, swelling out and fading.
             let phase = t.truncatingRemainder(dividingBy: 1.6) / 1.6
             let pr = r + 4 + 16 * phase
@@ -124,6 +107,7 @@ struct WotLiveLensLayer: View {
             context.stroke(Path(ellipseIn: CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2)),
                            with: .color(color), lineWidth: 3)
         }
+        context.opacity = 1
     }
 }
 

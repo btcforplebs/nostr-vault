@@ -155,7 +155,7 @@ struct TrustGlobeCanvas: View {
             .overlay {
                 if liveArcs && liveLens {
                     WotLiveLensLayer(point: { scene.screenPoint(of: $0, in: $1)?.point },
-                                     avatar: avatar, me: me)
+                                     avatar: avatar, me: me, focus: focus)
                 }
             }
             #if DEBUG
@@ -231,10 +231,12 @@ struct TrustGlobeCanvas: View {
                 GlobeChain.links(from: $0, copy: DiscoveryReachStore.shared.copy, follows: myFollows)
             } ?? []
             sphereChainBorn = Date.timeIntervalSinceReferenceDate
-            scene.trace(to: sphereChain.isEmpty ? key : nil, through: sphereChain.isEmpty ? focusBridges : [])
+            // MOCKUP: the Live lens draws no threads.
+            let lens = liveArcs && liveLens
+            scene.trace(to: sphereChain.isEmpty && !lens ? key : nil, through: sphereChain.isEmpty && !lens ? focusBridges : [])
         }
         .onChange(of: focusBridges) { _, bridges in
-            if sphereChain.isEmpty { scene.trace(to: focus, through: bridges) }
+            if sphereChain.isEmpty, !(liveArcs && liveLens) { scene.trace(to: focus, through: bridges) }
         }
         .onChange(of: reduceMotion) { _, reduced in
             scene.reduceMotion = reduced
