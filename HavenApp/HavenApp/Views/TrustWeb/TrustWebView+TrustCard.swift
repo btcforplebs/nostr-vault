@@ -68,6 +68,10 @@ extension TrustWebView {
                 // Score and who vouches, when your Haven has ranked them (discovery phase 4).
                 TrustWhyButton(pubkey: pubkey)
             }
+            if isWOTTab, UserDefaults.standard.bool(forKey: WotLiveLens.key),
+               let live = WotLiveLensService.shared.session(for: pubkey) {
+                WotLiveCardRow(session: live)
+            }
             if opensInWOTTab {
                 // A profile's or a post's globe is a look, not a place to
                 // explore: one button takes them to the WOT tab (Logen, 10/15),

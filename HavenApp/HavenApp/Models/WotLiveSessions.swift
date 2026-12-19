@@ -1,0 +1,168 @@
+import Foundation
+
+/// One live session the WOT tab's Live lens draws: a NIP-53 stream (red) or
+/// a HiveTalk room (purple), with the people in it who are on your web.
+struct WotLiveSession: Identifiable, Equatable {
+    enum Kind: Equatable { case room, stream }
+
+    let id: String
+    let kind: Kind
+    let title: String
+    /// "HiveTalk" for a room; the stream's service (its link's host) or "Live".
+    let source: String
+    /// On your web only, host first for a stream.
+    var members: [String]
+    /// Everyone in it, web or not (the card's "N here").
+    let headcount: Int
+    /// A room's HiveTalk page; a stream's web page when it has no HLS URL.
+    let link: URL?
+    /// A stream the app's player can open.
+    let stream: LiveStream?
+}
+
+/// Pure parsing and matching for the Live lens (`WotLiveLensService` fetches).
+enum WotLiveSessions {
+    /// HiveTalk's relay and API (https://relay.hivetalk.org/llms.txt).
+    static let hiveRelay = "wss://relay.hivetalk.org"
+    static let hiveAPI = URL(string: "https://relay.hivetalk.org/api/")!
+    /// The only hosts a room's Join may open. A 30312's `service` tag is
+    /// anyone's to write (any author can announce any room name), so a page
+    /// on another host is never opened under a HiveTalk label (Tron, #3950).
+    static let hiveHosts: Set<String> = ["honey.hivetalk.org"]
+
+    /// The web page a room opens on when its 30312 has no usable `service` tag.
+    static func hiveRoomPage(_ name: String) -> URL? {
+        name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+            .flatMap { URL(string: "https://honey.hivetalk.org/meet/\($0)") }
+    }
+
+    // MARK: Streams (NIP-53 kind 30311)
+
+    /// Live streams whose host is on `wot`: the newest event per address,
+    /// `status live`, not stale (`LiveChat.isOnAir`). People are the host and
+    /// every `p` participant. The host must be on your web: a `p` tag proves
+    /// nothing, so a stranger's stream must not light up your friend (Tron, #3950).
+    static func streams(_ events: [LiveStatusBook.Event], wot: Set<String>, blocked: Set<String>,
+                        now: Int64) -> [WotLiveSession] {
+        var newest: [String: LiveStatusBook.Event] = [:]
+        for event in events {
+            guard let address = event.address else { continue }
+            if let have = newest[address], have.createdAt >= event.createdAt { continue }
+            newest[address] = event
+        }
+        return newest.values.sorted { $0.createdAt > $1.createdAt }.compactMap { event in
+            guard value("status", event.tags) == "live",
+                  LiveChat.isOnAir(status: "live", createdAt: event.createdAt,
+                                   ends: value("ends", event.tags).flatMap { Int64($0) }, now: now),
+                  wot.contains(event.host), !blocked.contains(event.host) else { return nil }
+            var people = [event.host]
+            for tag in event.tags where tag.count >= 2 && tag[0] == "p" && isHex(tag[1]) && !people.contains(tag[1]) {
+                people.append(tag[1])
+            }
+            let members = people.filter { wot.contains($0) && !blocked.contains($0) }
+            guard !members.isEmpty, let address = event.address else { return nil }
+            let stream = LiveStream(id: event.id, pubkey: event.pubkey, createdAt: event.createdAt, tags: event.tags)
+            let page = value("streaming", event.tags).flatMap(URL.init(string:)).flatMap(webPage)
+                ?? NostrWebLink.liveStream(authorPubkey: event.pubkey, identifier: stream?.identifier ?? "")?.url
+            return WotLiveSession(id: address, kind: .stream,
+                                  title: value("title", event.tags) ?? "Live stream",
+                                  source: page?.host?.replacingOccurrences(of: "www.", with: "") ?? "Live",
+                                  members: members, headcount: people.count, link: page,
+                                  stream: stream?.streamingURL == nil ? nil : stream)
+        }
+    }
+
+    // MARK: Rooms (HiveTalk)
+
+    /// A room's 30312 announcement: its title and page.
+    struct RoomAnnounce: Equatable {
+        let title: String
+        let page: URL?
+    }
+
+    /// Room name to announcement, newest 30312 per room.
+    static func announces(_ events: [LiveStatusBook.Event]) -> [String: RoomAnnounce] {
+        var out: [String: (Int64, RoomAnnounce)] = [:]
+        for event in events {
+            guard let room = value("room", event.tags) else { continue }
+            if let have = out[room], have.0 >= event.createdAt { continue }
+            let page = value("service", event.tags).flatMap(URL.init(string:)).flatMap(hivePage)
+            out[room] = (event.createdAt, RoomAnnounce(title: value("summary", event.tags) ?? room, page: page))
+        }
+        return out.mapValues(\.1)
+    }
+
+    /// Names of the rooms `/api/list-rooms` says are running now.
+    static func roomNames(listRooms data: Data) -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        let rows = (json as? [Any]) ?? ((json as? [String: Any])?["rooms"] as? [Any]) ?? []
+        return rows.compactMap { row in
+            if let name = row as? String { return name }
+            guard let obj = row as? [String: Any] else { return nil }
+            return (obj["name"] ?? obj["roomName"] ?? obj["room_name"]) as? String
+        }.filter { !$0.isEmpty && !$0.hasPrefix("hw_") }
+    }
+
+    /// The hex pubkeys of a room's people from `/api/list-users`. LiveKit's
+    /// participant rows carry the key as a `pubkey` attribute, in metadata,
+    /// or as the identity; hex or npub is taken, anything else skipped.
+    static func pubkeys(listUsers data: Data) -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        let rows = (json as? [Any]) ?? ((json as? [String: Any]).flatMap { $0["participants"] ?? $0["users"] } as? [Any]) ?? []
+        var out: [String] = []
+        for row in rows {
+            guard let obj = row as? [String: Any] else { continue }
+            var candidates: [Any?] = [obj["pubkey"], (obj["attributes"] as? [String: Any])?["pubkey"]]
+            if let meta = obj["metadata"] as? String, let d = meta.data(using: .utf8),
+               let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                candidates += [m["pubkey"], m["npub"]]
+            }
+            candidates.append(obj["identity"])
+            if let key = candidates.lazy.compactMap({ ($0 as? String).flatMap(hexKey) }).first, !out.contains(key) {
+                out.append(key)
+            }
+        }
+        return out
+    }
+
+    /// A room with at least one person on `wot`.
+    static func room(_ name: String, people: [String], announce: RoomAnnounce?, wot: Set<String>,
+                     blocked: Set<String>) -> WotLiveSession? {
+        let members = people.filter { wot.contains($0) && !blocked.contains($0) }
+        guard !members.isEmpty else { return nil }
+        return WotLiveSession(id: "hive:" + name, kind: .room, title: name, source: "HiveTalk",
+                              members: members, headcount: people.count,
+                              link: announce?.page ?? hiveRoomPage(name), stream: nil)
+    }
+
+    // MARK: Helpers
+
+    static func value(_ name: String, _ tags: [[String]]) -> String? {
+        guard let raw = tags.first(where: { $0.count >= 2 && $0[0] == name })?[1] else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func isHex(_ s: String) -> Bool {
+        s.count == 64 && s.allSatisfy { $0.isHexDigit }
+    }
+
+    static func hexKey(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if isHex(t) { return t }
+        if t.hasPrefix("npub1") { return Bech32.decode(t)?.hexString }
+        return nil
+    }
+
+    /// A `service` URL only when it is https on a HiveTalk host.
+    static func hivePage(_ url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
+              hiveHosts.contains(host) else { return nil }
+        return url
+    }
+
+    /// Only an http(s) page is opened in Safari.
+    static func webPage(_ url: URL) -> URL? {
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "") ? url : nil
+    }
+}
