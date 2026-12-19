@@ -164,6 +164,9 @@ final class RelayListsPerAccountTests: XCTestCase {
                 XCTAssertEqual(Array(list.prefix(pulled.count)), pulled)
                 XCTAssertTrue(list.contains("wss://b-write.example"))
             }
+            // Listed in the account's own write list too: still only pulled.
+            c.setRelayLists(AccountRelayLists(write: ["wss://owner-vault.example/", "wss://b-write.example"]), for: second)
+            XCTAssertEqual(c.blastrRelays(forAccount: second), pulled + ["wss://b-write.example"])
             // The owner's send list and every read list keep the plain Vault.
             let ownerHex = String(repeating: "01", count: 32)
             XCTAssertTrue(Set(c.writeRelays(forAuthor: ownerHex)).isSuperset(of: plain))

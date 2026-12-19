@@ -111,7 +111,9 @@ extension HavenConfig {
     /// sends nothing.
     func blastrRelays(forAccount account: String) -> [String] {
         guard !isOwnerRelayAccount(account) else { return activeBlastrRelays }
-        let own = relayLists(for: account).write
+        // A Vault the account lists itself goes in pulled too, never plain.
+        let plain = Set(desktopVaultWssURLs.map(RelayMatrix.key))
+        let own = relayLists(for: account).write.filter { !plain.contains(RelayMatrix.key($0)) }
         let vaults = desktopVaultWssURLs.map { PulledInjection.url($0)?.absoluteString ?? "" }.filter { !$0.isEmpty }
         return Self.withDesktopVaultsFirst(own.isEmpty ? Self.fallbackWriteRelays : own, vaults: vaults)
     }
