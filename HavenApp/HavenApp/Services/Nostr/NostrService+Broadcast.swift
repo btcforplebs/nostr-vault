@@ -191,7 +191,9 @@ extension NostrService {
         return RelayConfiguration.directBroadcastRelays(
             kind: event.kind,
             tags: event.tags,
-            blastrRelays: RelayConfiguration.blastrRelays(config: ConfigService.shared.config, mesh: mesh),
+            // The author's own account's list, never the owner's for another
+            // account's note (#3939).
+            blastrRelays: RelayConfiguration.blastrRelays(config: ConfigService.shared.config, mesh: mesh, author: event.pubkey),
             ownerWriteRelays: outboxRelays[event.pubkey] ?? []
         )
     }
@@ -231,7 +233,10 @@ extension NostrService {
     /// If `onRelayResult` is provided, it's called for each relay with (relayURL, success, message).
     /// `extraRelays` are sent to as well, e.g. diVine's relay for a diVine.
     func broadcastRawEvent(_ eventDict: [String: Any], extraRelays: [String] = [], onRelayResult: ((String, Bool, String) -> Void)? = nil) {
-        var relays = ConfigService.shared.config.writeRelays
+        // The author's own account's write relays (#3939): an owner event
+        // sent while another account is shown, or the other way round, never
+        // goes out on the other account's list.
+        var relays = ConfigService.shared.config.writeRelays(forAuthor: eventDict["pubkey"] as? String ?? "")
         for extra in extraRelays where !relays.contains(extra) {
             relays.append(extra)
         }

@@ -95,20 +95,46 @@ extension HavenConfig {
         relayListsPerAccount[key] = lists
     }
 
-    /// The active account's read relays, every HTTPS desktop Vault first.
-    /// The owner's are `activeFeedRelays`; another account with no list yet
+    /// `account`'s read relays, every HTTPS desktop Vault first. The
+    /// owner's are `activeFeedRelays`; another account with no list yet
     /// reads from `fallbackRelays`, never the owner's.
-    var accountFeedRelays: [String] {
-        guard let other = otherActiveRelayAccount else { return activeFeedRelays }
-        let own = relayLists(for: other).read
+    func feedRelays(forAccount account: String) -> [String] {
+        guard !isOwnerRelayAccount(account) else { return activeFeedRelays }
+        let own = relayLists(for: account).read
         return Self.withDesktopVaultsFirst(own.isEmpty ? Self.fallbackRelays : own, vaults: desktopVaultWssURLs)
     }
 
-    /// The active account's write relays, as `accountFeedRelays`.
-    var accountBlastrRelays: [String] {
-        guard let other = otherActiveRelayAccount else { return activeBlastrRelays }
-        let own = relayLists(for: other).write
+    /// `account`'s write relays, as `feedRelays(forAccount:)`.
+    func blastrRelays(forAccount account: String) -> [String] {
+        guard !isOwnerRelayAccount(account) else { return activeBlastrRelays }
+        let own = relayLists(for: account).write
         return Self.withDesktopVaultsFirst(own.isEmpty ? Self.fallbackWriteRelays : own, vaults: desktopVaultWssURLs)
+    }
+
+    /// The active account's read relays (`feedRelays(forAccount:)`).
+    var accountFeedRelays: [String] { feedRelays(forAccount: activeRelayAccount) }
+
+    /// The active account's write relays (`blastrRelays(forAccount:)`).
+    var accountBlastrRelays: [String] { blastrRelays(forAccount: activeRelayAccount) }
+
+    /// Whose lists an event by `author` goes out on (#3939, Tron M2): its
+    /// own account's when it is one of this device's accounts, so a second
+    /// account's note never lands on the owner's write relays (that ties the
+    /// two together); the active account's for anyone else's event (a
+    /// rebroadcast) or no author. Returns the owner's npub or an account key.
+    func broadcastAccount(forAuthor author: String) -> String {
+        let key = Self.relayAccountKey(author)
+        guard !key.isEmpty else { return activeRelayAccount }
+        if isOwnerRelayAccount(key) { return ownerNpub }
+        let device = Set(vaultWhitelistNpubs.map(Self.relayAccountKey))
+        return device.contains(key) ? key : activeRelayAccount
+    }
+
+    /// The write relays an event by `author` is sent to
+    /// (`broadcastAccount(forAuthor:)`), `fallbackWriteRelays` when empty.
+    func writeRelays(forAuthor author: String) -> [String] {
+        let relays = blastrRelays(forAccount: broadcastAccount(forAuthor: author))
+        return relays.isEmpty ? Self.fallbackWriteRelays : relays
     }
 
     /// `account`'s DM inbox: the owner's `dmInboxRelays` (Haven inbox
