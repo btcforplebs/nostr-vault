@@ -51,8 +51,8 @@ extension TrustWebView {
     }
 
     #if os(iOS)
-    /// Search, then one ⋯ menu holding the two filters, Live stars and the
-    /// Live lens (Logen 2026-12-19: fewer icons on the bar).
+    /// Search, then one ⋯ menu holding the two filters and Live stars
+    /// (Logen 2026-12-19: fewer icons on the bar).
     private func trailingPill(buttonWidth: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             IconFilterButton(icon: "magnifyingglass", tooltip: "Search",
@@ -253,14 +253,13 @@ extension TrustWebView {
 }
 
 #if os(iOS)
-/// The WOT bar's ⋯ menu: the filters, Live stars and the Live lens
-/// as ticked rows. The ⋯ turns purple while any of them is on.
+/// The WOT bar's ⋯ menu: the filters and Live stars as ticked rows. The ⋯
+/// turns purple while a filter is on. Live rings are always on (Logen, 12-19).
 struct WotBarMoreMenu: View {
     let filters: Set<TrustMap.Filter>
     let toggle: (TrustMap.Filter) -> Void
     let width: CGFloat
     @AppStorage(LiveArcsSetting.key) private var stars = LiveArcsSetting.defaultOn
-    @AppStorage(WotLiveLens.key) private var lens = false
 
     var body: some View {
         Menu {
@@ -273,12 +272,11 @@ struct WotBarMoreMenu: View {
             }
             Section("Live") {
                 Toggle(isOn: $stars) { Label("Live stars", systemImage: "antenna.radiowaves.left.and.right") }
-                Toggle(isOn: $lens) { Label("Live lens", systemImage: "dot.radiowaves.left.and.right") }
             }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.appSystem(size: 17, weight: .semibold))
-                .foregroundColor(filters.isEmpty && !lens ? .secondary : .havenPurple)
+                .foregroundColor(filters.isEmpty ? .secondary : .havenPurple)
                 .frame(width: width, height: IconFilterButton.minHeight)
                 .contentShape(Rectangle())
         }

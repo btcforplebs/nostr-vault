@@ -23,7 +23,9 @@ struct WotLiveSession: Identifiable, Equatable {
 /// Pure parsing and matching for the Live lens (`WotLiveLensService` fetches).
 enum WotLiveSessions {
     /// HiveTalk's relay and API (https://relay.hivetalk.org/llms.txt).
-    static let hiveRelay = "wss://relay.hivetalk.org"
+    /// Honey (honey.hivetalk.org) announces its rooms on beeswax; the older
+    /// relay still carries some (Logen, 2026-12-19).
+    static let hiveRelays = ["wss://beeswax.hivetalk.org", "wss://relay.hivetalk.org"]
     static let hiveAPI = URL(string: "https://relay.hivetalk.org/api/")!
     /// The only hosts a room's Join may open. A 30312's `service` tag is
     /// anyone's to write (any author can announce any room name), so a page
@@ -78,6 +80,25 @@ enum WotLiveSessions {
     struct RoomAnnounce: Equatable {
         let title: String
         let page: URL?
+        /// `open`, `closed`, `private`… as the 30312 says.
+        var status: String? = nil
+        var createdAt: Int64 = 0
+
+        /// Closed and private rooms are never shown.
+        var isHidden: Bool { ["closed", "private"].contains(status?.lowercased() ?? "") }
+    }
+
+    /// Rooms worth asking `/api/list-users` about: the ones `list-rooms`
+    /// says are running, then rooms announced open within `recent`, newest
+    /// first. Rooms whose newest 30312 is closed or private are skipped.
+    static func roomsToAsk(live: [String], announces: [String: RoomAnnounce], now: Int64,
+                           recent: Int64 = 24 * 60 * 60, max: Int) -> [String] {
+        let announced = announces.filter { !$0.value.isHidden && $0.value.createdAt >= now - recent }
+            .sorted { $0.value.createdAt > $1.value.createdAt }.map(\.key)
+        var seen = Set<String>()
+        return (live + announced).filter { name in
+            !(announces[name]?.isHidden ?? false) && seen.insert(name).inserted
+        }.prefix(max).map { $0 }
     }
 
     /// Room name to announcement, newest 30312 per room.
@@ -87,7 +108,9 @@ enum WotLiveSessions {
             guard let room = value("room", event.tags) else { continue }
             if let have = out[room], have.0 >= event.createdAt { continue }
             let page = value("service", event.tags).flatMap(URL.init(string:)).flatMap(hivePage)
-            out[room] = (event.createdAt, RoomAnnounce(title: value("summary", event.tags) ?? room, page: page))
+            out[room] = (event.createdAt, RoomAnnounce(title: value("summary", event.tags) ?? room, page: page,
+                                                       status: value("status", event.tags),
+                                                       createdAt: event.createdAt))
         }
         return out.mapValues(\.1)
     }
@@ -103,9 +126,11 @@ enum WotLiveSessions {
         }.filter { !$0.isEmpty && !$0.hasPrefix("hw_") }
     }
 
-    /// The hex pubkeys of a room's people from `/api/list-users`. LiveKit's
-    /// participant rows carry the key as a `pubkey` attribute, in metadata,
-    /// or as the identity; hex or npub is taken, anything else skipped.
+    /// A room's people from `/api/list-users`: a full hex key when a row has
+    /// one (a `pubkey` attribute, metadata, or an npub), else the identity's
+    /// hex pubkey prefix. Honey's rows carry only that prefix, the first 8
+    /// hex characters (`{"identity":"3d189911"}`, checked 2026-12-19).
+    /// Guests whose identity is a plain name are skipped.
     static func pubkeys(listUsers data: Data) -> [String] {
         guard let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
         let rows = (json as? [Any]) ?? ((json as? [String: Any]).flatMap { $0["participants"] ?? $0["users"] } as? [Any]) ?? []
@@ -118,17 +143,20 @@ enum WotLiveSessions {
                 candidates += [m["pubkey"], m["npub"]]
             }
             candidates.append(obj["identity"])
-            if let key = candidates.lazy.compactMap({ ($0 as? String).flatMap(hexKey) }).first, !out.contains(key) {
+            let key = candidates.lazy.compactMap({ ($0 as? String).flatMap(hexKey) }).first
+                ?? (obj["identity"] as? String).flatMap(hexPrefix)
+            if let key, !out.contains(key) {
                 out.append(key)
             }
         }
         return out
     }
 
-    /// A room with at least one person on `wot`.
+    /// A room with at least one person on `wot`. A prefix counts only when
+    /// exactly one person on your web has it.
     static func room(_ name: String, people: [String], announce: RoomAnnounce?, wot: Set<String>,
                      blocked: Set<String>) -> WotLiveSession? {
-        let members = people.filter { wot.contains($0) && !blocked.contains($0) }
+        let members = people.compactMap { resolve($0, in: wot) }.filter { !blocked.contains($0) }
         guard !members.isEmpty else { return nil }
         return WotLiveSession(id: "hive:" + name, kind: .room, title: name, source: "HiveTalk",
                               members: members, headcount: people.count,
@@ -136,6 +164,25 @@ enum WotLiveSessions {
     }
 
     // MARK: Helpers
+
+    /// The full key `id` stands for on `wot`: itself, or the one key with
+    /// that prefix. Nil when none or several match.
+    static func resolve(_ id: String, in wot: Set<String>) -> String? {
+        if id.count == 64 { return wot.contains(id) ? id : nil }
+        var found: String?
+        for key in wot where key.hasPrefix(id) {
+            if found != nil { return nil }
+            found = key
+        }
+        return found
+    }
+
+    /// An 8-to-63 character lowercase hex pubkey prefix.
+    static func hexPrefix(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (8..<64).contains(t.count), t.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { return nil }
+        return t
+    }
 
     static func value(_ name: String, _ tags: [[String]]) -> String? {
         guard let raw = tags.first(where: { $0.count >= 2 && $0[0] == name })?[1] else { return nil }
