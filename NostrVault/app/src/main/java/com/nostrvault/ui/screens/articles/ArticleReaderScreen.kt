@@ -89,7 +89,7 @@ fun ArticleReaderScreen(
                     }
                 },
                 actions = {
-                    // Recipes to zap.cooking, other articles to YakiHonne.
+                    // Recipes to zap.cooking; other articles have no outside link.
                     note?.let { NostrWebLinks.forEvent(it.kind, it.pubkey, it.tags) }?.let { link ->
                         IconButton(onClick = { NostrWebLinks.open(context, link.url) }) {
                             Icon(NostrVaultIcons.OpenExternal, contentDescription = link.label, tint = colors.primary)

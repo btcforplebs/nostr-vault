@@ -33,11 +33,8 @@ final class NostrWebLinkTests: XCTestCase {
         XCTAssertEqual(link.siteName, "zap.cooking")
     }
 
-    func testArticleGoesToYakiHonne() throws {
-        let link = try XCTUnwrap(NostrWebLink.longForm(kind: 30023, pubkey: pubkey, tags: [["d", "essay"]]))
-        let naddr = try XCTUnwrap(NostrWebLink.naddr(kind: 30023, pubkey: pubkey, identifier: "essay"))
-        XCTAssertEqual(link, .article(URL(string: "https://yakihonne.com/article/\(naddr)")!))
-        XCTAssertEqual(link.siteName, "YakiHonne")
+    func testArticleHasNoWebLink() {
+        XCTAssertNil(NostrWebLink.longForm(kind: 30023, pubkey: pubkey, tags: [["d", "essay"]]))
     }
 
     func testLongFormNeedsADTagAndTheLongFormKind() {

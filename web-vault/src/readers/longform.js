@@ -59,15 +59,13 @@ export function dedupeAddressable(evs) {
   return [...by.values()].sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 }
 
-/** "Open in …" for a long-form post: zap.cooking for a recipe, YakiHonne for an article. Null without a `d` tag,
+/** "Open in …" for a long-form post: zap.cooking for a recipe; null for an article or without a `d` tag,
  *  since an naddr needs one. -> { url, site } */
 export function longFormLink(ev) {
   const identifier = first(ev?.tags, "d")
-  if (ev?.kind !== LONG_FORM_KIND || !identifier || !/^[0-9a-f]{64}$/.test(ev.pubkey ?? "")) return null
+  if (ev?.kind !== LONG_FORM_KIND || !identifier || !/^[0-9a-f]{64}$/.test(ev.pubkey ?? "") || !isRecipe(ev.tags)) return null
   const naddr = naddrEncode({ kind: ev.kind, pubkey: ev.pubkey, identifier })
-  return isRecipe(ev.tags)
-    ? { url: `https://zap.cooking/recipe/${naddr}`, site: "zap.cooking" }
-    : { url: `https://yakihonne.com/article/${naddr}`, site: "YakiHonne" }
+  return { url: `https://zap.cooking/recipe/${naddr}`, site: "zap.cooking" }
 }
 
 // --- Markdown: the iPhone's block subset (headings, bullets, numbered items, quotes, code, images, rules,

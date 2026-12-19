@@ -4,7 +4,7 @@
 //
 // - recipes → zap.cooking (`/recipe/<naddr>`)
 // - live streams → zap.stream (`/<naddr>`)
-// - long-form articles → YakiHonne (`/article/<naddr>`)
+// - long-form articles: none (no outside reader is linked)
 // - profiles and trust → Brainstorm (`/p/<nprofile>`)
 //
 // Links carry `naddr` / `nprofile`, never hex, so any NIP-19 reader can use them.
@@ -17,7 +17,7 @@ export const LIVE_STREAM_KIND = 30311
 export const MAX_RELAY_HINTS = 2
 
 /** The site's name as its menu item says it: "Open in zap.cooking". */
-export const SITE_NAMES = { recipe: "zap.cooking", liveStream: "zap.stream", article: "YakiHonne", profile: "Brainstorm" }
+export const SITE_NAMES = { recipe: "zap.cooking", liveStream: "zap.stream", profile: "Brainstorm" }
 
 const link = (type, url) => ({ type, url, site: SITE_NAMES[type] })
 const utf8 = s => new TextEncoder().encode(s)
@@ -51,13 +51,13 @@ export function nprofile(pubkey, relays = []) {
 
 const dTag = tags => (tags ?? []).find(t => t.length >= 2 && t[0] === "d")?.[1]
 
-/** A long-form post: a recipe when its tags say so, else an article. Null for any other kind or without a `d` tag,
- *  since an naddr needs one. -> { type, url, site } */
+/** A long-form post: a link only for a recipe (tags say so). Null for an article, any other kind, or without a `d`
+ *  tag, since an naddr needs one. -> { type, url, site } */
 export function longFormLink(kind, pubkey, tags) {
   const d = dTag(tags)
   const a = kind === LONG_FORM_KIND && d != null ? naddr(kind, pubkey, d) : null
-  if (!a) return null
-  return isRecipe(tags) ? link("recipe", `https://zap.cooking/recipe/${a}`) : link("article", `https://yakihonne.com/article/${a}`)
+  if (!a || !isRecipe(tags)) return null
+  return link("recipe", `https://zap.cooking/recipe/${a}`)
 }
 
 /** A NIP-53 stream, addressed by who signed it (not the host), with the stream's own relays as hints. */
@@ -71,5 +71,5 @@ export function profileLink(pubkey) {
   return p ? link("profile", `https://brainstorm.world/p/${p}`) : null
 }
 
-/** The post's link, when it is a kind that has a place on the web (articles and recipes): FeedNote.webLink. */
+/** The post's link, when it is a kind that has a place on the web (recipes): FeedNote.webLink. */
 export const eventWebLink = ev => (ev ? longFormLink(ev.kind, ev.pubkey, ev.tags) : null)
