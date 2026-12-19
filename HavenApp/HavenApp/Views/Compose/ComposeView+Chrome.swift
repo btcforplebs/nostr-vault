@@ -54,8 +54,6 @@ extension ComposeView {
     }
 
     var footer: some View {
-        let purple = Color.havenPurple
-        let title3 = Font.appTitle3
         return Group {
             // Posting/uploading left the attachment buttons enabled in the
             // layout, so the status text had to squeeze into whatever space
@@ -78,30 +76,12 @@ extension ComposeView {
             } else if isPosting {
                 footerStatus(text: "Posting note...")
             } else {
+                // Four buttons: Photo/Video, Magic paste, GIF, Meme. "Pick
+                // from your media" (the relay's own files) used to be a fifth
+                // button at the far end; it is now the Photo/Video button's
+                // long-press (right-click on Mac) menu.
                 HStack(spacing: 12) {
-                    PhotosPicker(selection: $selectedItems, maxSelectionCount: remainingAttachmentSlots, selectionBehavior: .ordered, matching: .images) {
-                        Image(systemName: "photo.on.rectangle.angled")
-                            .font(title3)
-                            .foregroundColor(isAttachmentLimitReached ? purple.opacity(0.3) : purple)
-                            .padding(10)
-                            .background(purple.opacity(0.1))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isAttachmentLimitReached)
-                    .help("Add photos")
-
-                    PhotosPicker(selection: $selectedItems, maxSelectionCount: remainingAttachmentSlots, selectionBehavior: .ordered, matching: .videos) {
-                        Image(systemName: "video.fill")
-                            .font(title3)
-                            .foregroundColor(isAttachmentLimitReached ? purple.opacity(0.3) : purple)
-                            .padding(10)
-                            .background(purple.opacity(0.1))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isAttachmentLimitReached)
-                    .help("Add a video")
+                    photoVideoButton
 
                     Button(action: handlePasteFromClipboard) {
                         Group {
@@ -113,16 +93,14 @@ extension ComposeView {
                                     .frame(width: 20, height: 20)
                             }
                         }
-                        .foregroundColor(isAttachmentLimitReached ? purple.opacity(0.3) : purple)
-                        .padding(10)
-                        .background(purple.opacity(0.1))
-                        .clipShape(Circle())
+                        .footerCircle(dimmed: isAttachmentLimitReached)
                     }
                     .buttonStyle(.plain)
                     .disabled(isAttachmentLimitReached || isPastingVideo)
                     .help("Paste media from the clipboard")
+                    .accessibilityLabel("Magic paste")
 
-// Hidden when no GIF source is available in this build (no nostr.build
+                    // Hidden when no GIF source is available in this build (no nostr.build
                     // key): never show a picker that finds nothing.
                     if !GifSource.available.isEmpty {
                         Button(action: { showingGifPicker = true }) {
@@ -130,39 +108,78 @@ extension ComposeView {
                                 if isFetchingGif {
                                     ProgressView().controlSize(.small)
                                 } else {
+                                    // Fixed size: squeezed into the 20 pt
+                                    // frame, a scaled app font cut it to
+                                    // "…", which read as a 3-dot menu button.
                                     Text("GIF")
-                                        .font(.appSystem(size: 12, weight: .bold))
+                                        .font(.system(size: 12, weight: .heavy))
+                                        .lineLimit(1)
+                                        .fixedSize()
                                 }
                             }
-                            .frame(width: 22, height: 22)
-                            .foregroundColor(isAttachmentLimitReached ? purple.opacity(0.3) : purple)
-                            .padding(8)
-                            .background(purple.opacity(0.1))
-                            .clipShape(Circle())
+                            .frame(width: 20, height: 20)
+                            .footerCircle(dimmed: isAttachmentLimitReached)
                         }
                         .buttonStyle(.plain)
                         .disabled(isAttachmentLimitReached || isFetchingGif)
                         .help("Search GIFs from nostr.build")
+                        .accessibilityLabel("GIF")
                     }
 
-                    Spacer()
-
-                    Button(action: { showBlossomPicker = true }) {
-                        Image(systemName: "camera.macro")
-                            .font(.appTitle3)
-                            .foregroundColor(purple)
-                            .padding(10)
-                            .background(purple.opacity(0.1))
-                            .clipShape(Circle())
+                    Button(action: { showingMemeEditor = true }) {
+                        Image(systemName: "text.below.photo")
+                            .font(.appSystem(size: 17, weight: .semibold))
+                            .frame(width: 20, height: 20)
+                            .footerCircle(dimmed: isAttachmentLimitReached)
                     }
                     .buttonStyle(.plain)
-                    .help("Pick from your media")
+                    .disabled(isAttachmentLimitReached)
+                    .help("Make a meme")
+                    .accessibilityLabel("Meme")
+                    .accessibilityHint("Write text on a meme template and attach it")
+
+                    Spacer()
                 }
             }
         }
         .padding()
         .background(Color.platformControlBackground)
         .onChange(of: selectedItems) { _, _ in loadSelectedItems() }
+        .photosPicker(isPresented: $showingMediaPicker, selection: $selectedItems,
+                      maxSelectionCount: remainingAttachmentSlots, selectionBehavior: .ordered,
+                      matching: .any(of: [.images, .videos]))
+        .sheet(isPresented: $showingMemeEditor) {
+            MemePickerSheet { png in attachMeme(png) }
+        }
+    }
+
+    /// One picker for photos and videos. A tap opens it; a long press (a
+    /// right-click on Mac) also offers the media already on your servers,
+    /// which had its own button before the bar was cut to four.
+    private var photoVideoButton: some View {
+        Menu {
+            Button { showingMediaPicker = true } label: {
+                Label("Photos & Videos", systemImage: "photo.on.rectangle.angled")
+            }
+            Button { showBlossomPicker = true } label: {
+                Label("From Your Media", systemImage: "camera.macro")
+            }
+        } label: {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.appSystem(size: 17, weight: .semibold))
+                .frame(width: 20, height: 20)
+                .footerCircle(dimmed: isAttachmentLimitReached)
+        } primaryAction: {
+            showingMediaPicker = true
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(isAttachmentLimitReached)
+        .help("Add photos or videos (hold for your media)")
+        .accessibilityLabel("Photo or video")
+        .accessibilityHint("Hold for media already on your servers")
     }
 
     /// Post is waiting on uploads still going.
@@ -356,5 +373,18 @@ extension ComposeView {
 
     private func attachmentKind(_ attachment: Attachment) -> String {
         attachment.isVideo ? "Video" : attachment.type.conforms(to: .audio) ? "Audio" : "Photo"
+    }
+}
+
+private extension View {
+    /// The footer's round button: purple glyph on a light purple disc, faded
+    /// at the attachment limit. Every button is the same 40 pt circle.
+    func footerCircle(dimmed: Bool) -> some View {
+        let purple = Color.havenPurple
+        return self
+            .foregroundColor(dimmed ? purple.opacity(0.3) : purple)
+            .padding(10)
+            .background(purple.opacity(0.1))
+            .clipShape(Circle())
     }
 }
