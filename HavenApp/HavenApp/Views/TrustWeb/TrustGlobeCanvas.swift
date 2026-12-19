@@ -73,8 +73,8 @@ struct TrustGlobeCanvas: View {
     @AppStorage(LiveArcsSetting.key) private var liveArcsOn = LiveArcsSetting.defaultOn
     @AppStorage(LiveArcsSetting.friendsKey) private var friendsOn = true
     @AppStorage(LiveArcsSetting.extrasKey) private var extrasOn = true
-    /// MOCKUP: the Live lens (`WotLiveLensMock`).
-    @AppStorage(WotLiveLensMock.key) private var liveLens = false
+    /// The Live lens (`WotLiveLens`), from the WOT bar's ⋯ menu.
+    @AppStorage(WotLiveLens.key) private var liveLens = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.globeDay) private var day
     @State private var appIsActive = true
@@ -154,8 +154,7 @@ struct TrustGlobeCanvas: View {
             }
             .overlay {
                 if liveArcs && liveLens {
-                    WotLiveLensLayer(point: { scene.screenPoint(of: $0, in: $1)?.point },
-                                     avatar: avatar, me: me, focus: focus)
+                    WotLiveLensLayer(point: lensPoint, avatar: avatar, me: me, focus: focus)
                 }
             }
             #if DEBUG
@@ -217,9 +216,12 @@ struct TrustGlobeCanvas: View {
         .onReceive(arrivals.arrived) { arrival in
             if clockAllowed { scene.arrive(arrival) }
         }
-        .onChange(of: scene.faceKeys, initial: true) { _, keys in
-            WotLiveLensMock.seat(on: keys.filter { $0 != me && $0 != center })
+        // The Live lens asks only while it is on and the globe is uncovered.
+        .task(id: liveArcs && liveLens && clockAllowed) {
+            guard liveArcs && liveLens && clockAllowed else { return }
+            await WotLiveLensService.shared.run(wot: lensWeb)
         }
+        .onChange(of: liveLens) { _, on in if !on { WotLiveLensService.shared.stop() } }
         .onChange(of: filterLit) { _, lit in scene.filter(lit) }
         .onChange(of: outer.outer) { _, _ in if showsOuterRings { scene.wake() } }
         .onChange(of: focus) { _, key in
@@ -231,7 +233,7 @@ struct TrustGlobeCanvas: View {
                 GlobeChain.links(from: $0, copy: DiscoveryReachStore.shared.copy, follows: myFollows)
             } ?? []
             sphereChainBorn = Date.timeIntervalSinceReferenceDate
-            // MOCKUP: the Live lens draws no threads.
+            // The Live lens draws no threads.
             let lens = liveArcs && liveLens
             scene.trace(to: sphereChain.isEmpty && !lens ? key : nil, through: sphereChain.isEmpty && !lens ? focusBridges : [])
         }
@@ -319,6 +321,22 @@ struct TrustGlobeCanvas: View {
         return sphereFaces.filter { !taken.contains($0) }
     }
 
+    /// Where the Live lens draws `key` (the core when nil): the inner globe,
+    /// else the picked hop's sphere.
+    private func lensPoint(_ key: String?, _ size: CGSize) -> CGPoint? {
+        if let p = scene.screenPoint(of: key, in: size)?.point { return p }
+        guard showsOuterRings, let key else { return nil }
+        return GlobeHopSphere.screenPoint(of: key, hop: nil)?.point
+    }
+
+    /// Everyone on your web, at every hop, for the Live lens to match.
+    private var lensWeb: Set<String> {
+        var web = Set([me]).union(myFollows).union(haze).union(ringFaces).union(layerFaces)
+        if let frame { web.formUnion(frame.ring); web.formUnion(frame.bridges) }
+        if let people = DiscoveryReachStore.shared.copy?.people.keys { web.formUnion(people) }
+        return web
+    }
+
     /// False while a sheet or another app covers the globe: the clock stops.
     private var clockAllowed: Bool { onScreen && running && appIsActive }
 
@@ -373,9 +391,9 @@ struct TrustGlobeCanvas: View {
                 // nested in its middle: there the globe's own faces come first.
                 let key: String?
                 if liveArcs && liveLens {
-                    // MOCKUP: the Live lens only answers live people.
-                    key = WotLiveLensMock.sessions.flatMap(\.members).first { member in
-                        guard let p = scene.screenPoint(of: member, in: size)?.point else { return false }
+                    // The Live lens only answers live people.
+                    key = WotLiveLensService.shared.sessions.flatMap(\.members).first { member in
+                        guard let p = lensPoint(member, size) else { return false }
                         return hypot(p.x - tap.location.x, p.y - tap.location.y) < 32
                     }
                 } else if showsOuterRings, GlobeHopSphere.inHole(tap.location) {

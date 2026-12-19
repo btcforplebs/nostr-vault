@@ -1,65 +1,28 @@
 import SwiftUI
 
-/// MOCKUP ONLY (Logen's "Live" lens idea for the WOT tab, 2026-12-19).
-/// Fake, hardcoded live sessions: no network, no NIP-53, no relay posts.
-/// The people are picked from whoever the globe already shows as faces, so
-/// nodes stay where WOT puts them.
-enum WotLiveLensMock {
-    static let key = "wotLiveLensMock"
+/// The WOT tab's Live lens (Logen, 2026-12-19): the globe dims and people on
+/// your web who are live pulse with a ring, red in a stream and purple in a
+/// HiveTalk room. Nodes stay where WOT puts them. Data: `WotLiveLensService`.
+enum WotLiveLens {
+    /// The ⋯ menu's switch.
+    static let key = "wotLiveLens"
+    /// A true purple: `havenPurple` follows the app's accent (orange).
     static let roomPurple = Color(red: 0.66, green: 0.40, blue: 1.0)
 
-    enum Kind { case room, stream }
-
-    struct Session: Identifiable {
-        let id: Int
-        let kind: Kind
-        let title: String
-        /// "HiveTalk" or "Voice room" for a room; the host app for a stream.
-        let source: String
-        var members: [String] = []
-
-        /// A true purple: `havenPurple` follows the app's accent (orange).
-        var color: Color { kind == .room ? WotLiveLensMock.roomPurple : .red }
-        var line: String { kind == .room ? "In room \(title)" : "Live: \(title)" }
-    }
-
-    /// The fake schedule: how many people each session takes off the globe.
-    private static let plan: [(Kind, String, String, Int)] = [
-        (.room, "Bitcoin Builders", "HiveTalk", 3),
-        (.stream, "Building NV, live", "zap.stream", 2),
-        (.room, "Late Night Vault", "Voice room", 2),
-        (.stream, "Saturday Ride", "zap.stream", 1),
-    ]
-
-    /// Sessions seated on `faces` (the globe's faces, less you).
-    @MainActor private(set) static var sessions: [Session] = []
-
-    @MainActor static func seat(on faces: [String]) {
-        var pool = faces[...]
-        sessions = plan.enumerated().map { i, item in
-            var s = Session(id: i, kind: item.0, title: item.1, source: item.2)
-            // Every other face, so live people spread round the globe.
-            while s.members.count < item.3, let next = pool.popFirst() {
-                s.members.append(next)
-                _ = pool.popFirst()
-            }
-            return s
-        }.filter { !$0.members.isEmpty }
-    }
-
-    @MainActor static func session(for key: String) -> Session? {
-        sessions.first { $0.members.contains(key) }
+    static func color(_ kind: WotLiveSession.Kind) -> Color {
+        kind == .room ? roomPurple : .red
     }
 }
 
-/// The lens over the globe: everything else dims and live people pulse
-/// with a ring (purple room, red stream). Tapping a live person (`focus`)
-/// keeps their room or stream bright and dims the other live people.
+/// The lens over the globe. Tapping a live person (`focus`) keeps their room
+/// or stream bright and dims the other live people.
 struct WotLiveLensLayer: View {
     let point: (String?, CGSize) -> CGPoint?
     let avatar: (String, CGFloat) -> AnyView
     let me: String
     var focus: String? = nil
+
+    @ObservedObject private var live = WotLiveLensService.shared
 
     private static let face: CGFloat = 40
 
@@ -67,25 +30,30 @@ struct WotLiveLensLayer: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                let lit = focus.flatMap { WotLiveLensMock.session(for: $0) }?.id
+                let lit = focus.flatMap { live.session(for: $0) }?.id
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.62)))
                 if let core = point(nil, size) { drawFace(&context, key: me, at: core, color: nil, t: t, dim: lit != nil) }
-                for s in WotLiveLensMock.sessions {
+                var drawn = Set<String>()
+                for s in live.sessions {
                     let dim = lit != nil && lit != s.id
-                    for (i, key) in s.members.enumerated() {
+                    for (i, key) in s.members.enumerated() where drawn.insert(key).inserted {
                         guard let p = point(key, size) else { continue }
-                        drawFace(&context, key: key, at: p, color: s.color, t: t + Double(i) * 0.4, dim: dim)
+                        drawFace(&context, key: key, at: p, color: WotLiveLens.color(s.kind),
+                                 t: t + Double(i) * 0.4, dim: dim)
                     }
                 }
             } symbols: {
                 avatar(me, Self.face).tag(me)
-                ForEach(WotLiveLensMock.sessions.flatMap(\.members), id: \.self) { key in
-                    avatar(key, Self.face).tag(key)
-                }
+                ForEach(liveKeys, id: \.self) { key in avatar(key, Self.face).tag(key) }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private var liveKeys: [String] {
+        var seen = Set([me])
+        return live.sessions.flatMap(\.members).filter { seen.insert($0).inserted }
     }
 
     private func drawFace(_ context: inout GraphicsContext, key: String, at p: CGPoint, color: Color?, t: Double,
@@ -111,40 +79,64 @@ struct WotLiveLensLayer: View {
     }
 }
 
-/// The trust card's live line and Join (mock: Join does nothing).
+/// The trust card's live line: where they are, and Join. A room opens its
+/// HiveTalk page in Safari (no in-app join yet: "Work in progress"); a stream
+/// opens the app's player, or its web page when nothing here can play it.
 struct WotLiveCardRow: View {
-    let session: WotLiveLensMock.Session
+    let session: WotLiveSession
+    @State private var playing: LiveStream?
+
+    private var color: Color { WotLiveLens.color(session.kind) }
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle().fill(session.color).frame(width: 9, height: 9)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(session.line).font(.appSystem(size: 14, weight: .semibold)).lineLimit(1)
-                Text(session.kind == .room ? "\(session.source) · \(session.members.count) here" : session.source)
-                    .font(.appSystem(size: 12)).foregroundColor(.secondary)
+            Circle().fill(color).frame(width: 9, height: 9).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.kind == .room ? "In room \(session.title)" : "Live: \(session.title)")
+                    .font(.appSystem(size: 14, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(subtitle).font(.appSystem(size: 12)).foregroundColor(.secondary).lineLimit(1)
+                    if session.kind == .room {
+                        Text("Work in progress")
+                            .font(.appSystem(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Capsule().fill(Color.secondary.opacity(0.2)))
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
             Spacer(minLength: 4)
-            Button {} label: {
-                Label("Join", systemImage: session.kind == .room ? "waveform" : "play.fill")
-                    .font(.appSystem(size: 14, weight: .semibold))
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(session.color))
-                    .foregroundColor(.white)
+            if canJoin {
+                Button(action: join) {
+                    Label(session.kind == .room ? "Join on HiveTalk" : "Watch",
+                          systemImage: session.kind == .room ? "waveform" : "play.fill")
+                        .font(.appSystem(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Capsule().fill(color))
+                        .foregroundColor(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(session.kind == .room ? "Opens the room in Safari" : "Opens the stream"))
             }
-            .buttonStyle(.plain)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(session.color.opacity(0.14)))
-        .accessibilityElement(children: .combine)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.opacity(0.14)))
+        .accessibilityElement(children: .contain)
+        .sheet(item: $playing) { stream in
+            LiveStreamPlayerView(stream: stream)
+                .environmentObject(NostrService.shared)
+                .environmentObject(ConfigService.shared)
+        }
     }
-}
 
-/// The bar's Live lens switch (mock).
-struct WotLiveLensButton: View {
-    @AppStorage(WotLiveLensMock.key) private var on = false
+    private var subtitle: String {
+        session.headcount > 1 ? "\(session.source) · \(session.headcount) here" : session.source
+    }
 
-    var body: some View {
-        IconFilterButton(icon: "dot.radiowaves.left.and.right", tooltip: "Live lens",
-                         isSelected: on, color: .red) { on.toggle() }
+    private var canJoin: Bool { session.stream != nil || session.link != nil }
+
+    private func join() {
+        if let stream = session.stream { playing = stream } else if let link = session.link { PlatformURL.openLink(link) }
     }
 }

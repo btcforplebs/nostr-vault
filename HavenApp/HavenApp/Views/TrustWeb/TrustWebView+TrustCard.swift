@@ -68,8 +68,8 @@ extension TrustWebView {
                 // Score and who vouches, when your Haven has ranked them (discovery phase 4).
                 TrustWhyButton(pubkey: pubkey)
             }
-            if isWOTTab, UserDefaults.standard.bool(forKey: WotLiveLensMock.key),
-               let live = WotLiveLensMock.session(for: pubkey) {
+            if isWOTTab, UserDefaults.standard.bool(forKey: WotLiveLens.key),
+               let live = WotLiveLensService.shared.session(for: pubkey) {
                 WotLiveCardRow(session: live)
             }
             if opensInWOTTab {

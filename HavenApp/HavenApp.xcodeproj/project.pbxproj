@@ -513,6 +513,7 @@
 		244F2E1DC46019A69F3D3461 /* NostrListeningNowRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DB00D671E3928034920648E /* NostrListeningNowRow.swift */; };
 		244F6D570738547E17EAC33E /* WavlakeTrackCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC89BDDBB2688F79D256888B /* WavlakeTrackCard.swift */; };
 		245A50C8C41A7F8B419734DC /* StreamPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0462AB886DD2DD57403D /* StreamPill.swift */; };
+		24854E2440500175EEBECAAB /* WotLiveSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77E3FB6B09DC03F4E07A023 /* WotLiveSessions.swift */; };
 		2485816708BDDE377C753EE0 /* RelayProcessManager+Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 614245993910AB626DBE345C /* RelayProcessManager+Backup.swift */; };
 		24EE5035BF1D4A2536564C8C /* SharePortalModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54DA48C0FA9D499DD8DCFA42 /* SharePortalModel.swift */; };
 		250B9683C98FA15A0612455D /* DraftPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 206D33B8D9B41298F867EA55 /* DraftPickerView.swift */; };
@@ -1499,6 +1500,7 @@
 		69320BE5D0BFC6871A821EA6 /* PreviewThrottle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7365F550F494F44F0C9A4FF5 /* PreviewThrottle.swift */; };
 		693733A109826EB1A68CB4B2 /* ProfileTopHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1085BEDFF90267831D66CF48 /* ProfileTopHold.swift */; };
 		6959B69A4A474EC70C6EBDA4 /* BlossomService+ServerUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF3573CB587310AF650A307 /* BlossomService+ServerUpload.swift */; };
+		696250FAFE0AF9E441EBBE0E /* WotLiveLensService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9144D6D096808E1812565161 /* WotLiveLensService.swift */; };
 		6967AB2E3036ED80163CBDAF /* FipsNodeSwitch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3C13A3749650C5A957B333 /* FipsNodeSwitch.swift */; };
 		697654B74D84A8A7F53FC004 /* TrustRankCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB67E4D6C356F82B7A1881F1 /* TrustRankCopy.swift */; };
 		69B71EAE17A97D74A6FEAFE1 /* WotRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE6164DC044E0ED9CC69EFBF /* WotRefresh.swift */; };
@@ -2703,6 +2705,7 @@
 		BC1B7C2C39879963AC6F307C /* VaultView+ListSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A39C0F9DA5BB3A65DCD8BBF /* VaultView+ListSwap.swift */; };
 		BC26384F1250C09A13F97C75 /* TabTripleTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46DF595ABC36AEC53A781D80 /* TabTripleTap.swift */; };
 		BC3D3C55837EF50A8E2ACC20 /* PrivateHostGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D2A9C552669631E95FB71A /* PrivateHostGuard.swift */; };
+		BC729467A186815A5C2335A1 /* WotLiveSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77E3FB6B09DC03F4E07A023 /* WotLiveSessions.swift */; };
 		BC8BBE6EBAA4FF04EAB265FF /* CashuVaultCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E7E230F923C4981CAAE94A /* CashuVaultCopies.swift */; };
 		BC9069B485D3CCF79BDD4AC7 /* HighlightPageLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66E432CD99DC05DA1799FCF /* HighlightPageLink.swift */; };
 		BCDEE63F3CA96C251231D5CC /* CondensedLinkChip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0069EC5F8C5E223FBAA02C /* CondensedLinkChip.swift */; };
@@ -3664,6 +3667,7 @@
 		FEF7337C7C4BAFD4233A2B2B /* RelaySaveSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B3AD149CCC00D7662019EA1 /* RelaySaveSheet.swift */; };
 		FF02D5FA245A4F59FC82F2BB /* BlossomService+UploadAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3982820EB3F4CF72F6B5449B /* BlossomService+UploadAuth.swift */; };
 		FF053B33E8BCF1739EBB5DCD /* MessagesSearchToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42750A45B1758D082DEC21D /* MessagesSearchToggle.swift */; };
+		FF1078B48FA03B7917C9D6AA /* WotLiveLensService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9144D6D096808E1812565161 /* WotLiveLensService.swift */; };
 		FF144327512A26B3E2A09868 /* PayZapsWith.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406D57425C2501A29C3FC062 /* PayZapsWith.swift */; };
 		FF315AF306B27AAC32DF95A8 /* NostrNowPlayingSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59EF5308CECC05767BB981CC /* NostrNowPlayingSource.swift */; };
 		FF3796326AA660DE673215DB /* LogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F43AE6D03159B7716D9F71 /* LogStore.swift */; };
@@ -4785,6 +4789,7 @@
 		90D732325CCBFAE3F501AD8B /* LowDataSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LowDataSettingsSection.swift; sourceTree = "<group>"; };
 		90EE1AC599A9743E3EFC73CC /* FeedService+ExtendedNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+ExtendedNetwork.swift"; sourceTree = "<group>"; };
 		9136D6FECF1FC57CDFA989FA /* GroupService+List.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupService+List.swift"; sourceTree = "<group>"; };
+		9144D6D096808E1812565161 /* WotLiveLensService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WotLiveLensService.swift; sourceTree = "<group>"; };
 		915DF9A0796218139DE0703E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		917B91A2C603813E27C76D21 /* SharePortalCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePortalCard.swift; sourceTree = "<group>"; };
 		9186DB5FDE59FC6B87C6C3F8 /* FirstAnswer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstAnswer.swift; sourceTree = "<group>"; };
@@ -5185,6 +5190,7 @@
 		C6EE10E9C93BC7D32CD6D065 /* ComposeView+Chrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ComposeView+Chrome.swift"; sourceTree = "<group>"; };
 		C6FB94CB9CC1F47E43D8AB15 /* PollStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollStore.swift; sourceTree = "<group>"; };
 		C763008C2181CB391CD3C894 /* DeviceRemovedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceRemovedStore.swift; sourceTree = "<group>"; };
+		C77E3FB6B09DC03F4E07A023 /* WotLiveSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WotLiveSessions.swift; sourceTree = "<group>"; };
 		C7DEF7BD10034E4F4D917073 /* FollowerSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowerSnapshot.swift; sourceTree = "<group>"; };
 		C7E372366FF14B6D63B99FD8 /* ShowKeyRelayOK.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowKeyRelayOK.swift; sourceTree = "<group>"; };
 		C7F191DD1B871A8214D46CE0 /* ReactionWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionWire.swift; sourceTree = "<group>"; };
@@ -7464,6 +7470,7 @@
 				1F573B6371C1E96DDEF5D03A /* WebGate+InsideKeys.swift */,
 				13A1DB1083E3B5E7E5B06310 /* WebGate+Zaps.swift */,
 				10894D899CC75F8B96894AAF /* WotListRead.swift */,
+				C77E3FB6B09DC03F4E07A023 /* WotLiveSessions.swift */,
 				3DEFE8FD51A67D177C07A118 /* WotNewcomers.swift */,
 				5DF3E7F03589E36F93A1077E /* WotRebuildWatch.swift */,
 				50209E071F523E3AF5F22F69 /* YourDevicesLogic.swift */,
@@ -7930,6 +7937,7 @@
 				3CB15AE080BDC0999543399A /* WebSocketClient.swift */,
 				FB5A5080BEBFB65F83A8E757 /* WebSocketClient+LookupConnection.swift */,
 				81A23FB1E6EACFCA733F539F /* WebSocketClient+PublishTimeout.swift */,
+				9144D6D096808E1812565161 /* WotLiveLensService.swift */,
 				9BA557D10C9E58C90C37C72A /* ZapHistoryService.swift */,
 				1CDBA172AE28824F02A10662 /* ZapReceiptWatcher.swift */,
 				A6DAA5E7383F9175577A61C7 /* ZapService.swift */,
@@ -10286,6 +10294,8 @@
 				BB1F699C27C0AE79E84F7E74 /* WizardDesignSystem.swift in Sources */,
 				A8A95B24CD9D2A557067521A /* WotListRead.swift in Sources */,
 				C743EF368FB1BCC203E15384 /* WotLiveLens.swift in Sources */,
+				FF1078B48FA03B7917C9D6AA /* WotLiveLensService.swift in Sources */,
+				BC729467A186815A5C2335A1 /* WotLiveSessions.swift in Sources */,
 				5F73A64C4696CA82320E17E1 /* WotMiniPanel.swift in Sources */,
 				2C51F38A3C9173B1ECF7A90B /* WotNewcomers.swift in Sources */,
 				E0B46272B9BB4804B879F2FF /* WotNewcomersView.swift in Sources */,
@@ -12090,6 +12100,8 @@
 				D5DC60999F43DB5C0AAEA4B2 /* WizardDesignSystem.swift in Sources */,
 				0A91F30F5907428BA30C81AB /* WotListRead.swift in Sources */,
 				6F8872044D3B378E9E8C7A3B /* WotLiveLens.swift in Sources */,
+				696250FAFE0AF9E441EBBE0E /* WotLiveLensService.swift in Sources */,
+				24854E2440500175EEBECAAB /* WotLiveSessions.swift in Sources */,
 				7BBEF207D9F586EA174A96E4 /* WotNewcomers.swift in Sources */,
 				582CDCABB47808407740A721 /* WotNewcomersView.swift in Sources */,
 				6372382606A3FF40A02649C3 /* WotRebuildWatch.swift in Sources */,
