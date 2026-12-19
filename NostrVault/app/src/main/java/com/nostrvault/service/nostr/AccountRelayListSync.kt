@@ -52,14 +52,14 @@ internal fun NostrService.deviceDMInbox(hex: String): List<String> {
 internal suspend fun NostrService.syncAccountDMInboxList(hex: String, npub: String) {
     if (hex.isBlank()) return
     val local = deviceDMInbox(hex)
-    val ask = (local + configStore.config.value.readRelays.take(3) + com.nostrvault.relay.RelayDraft.INDEXERS)
-        .filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)
-    val lookup = lookupNewestReplaceable(10050, hex, if (hex.equals(ownerHexPubkey, ignoreCase = true)) local else ask)
+    // The owner's as launch always looked it up; an added account's where its relay list is looked up too.
+    val ask = if (hex.equals(ownerHexPubkey, ignoreCase = true)) local else relayListLookupRelays(hex)
+    val lookup = lookupNewestReplaceable(10050, hex, ask)
     // No relay answered: "none found" is unknown, not empty. A new install
     // of an existing account would otherwise publish the defaults over
     // the real list.
     if (lookup.event == null && !lookup.confirmedNone) {
-        Log.w(TAG, "DM inbox sync: no list found, not every relay answered; nothing adopted")
+        Log.w(TAG, "DM inbox sync ${hex.take(8)}: no list found, ${lookup.answered}/${lookup.asked} answered; nothing adopted")
         return
     }
     val newest = lookup.event?.let { profileRepository.parseDMRelayListTags(it.tags) to it.createdAt }
@@ -72,7 +72,7 @@ internal suspend fun NostrService.syncAccountDMInboxList(hex: String, npub: Stri
                 it.copy(dmRelays = published.ifEmpty { it.dmRelays }, dmRelaysUpdatedAt = newest.second, dmRelaysHeldAt = null)
             }
         }
-        if (BuildConfig.DEBUG) Log.i(TAG, "Adopted published DM inbox list (${published.size} relays)")
+        if (BuildConfig.DEBUG) Log.i(TAG, "Adopted published DM inbox list for ${hex.take(8)} (${published.size} relays)")
     }
 }
 
