@@ -238,7 +238,10 @@ extension ComposeView {
                     let signingMode = configService.config.activeSigningMode()
                     print("ComposeView: sign FAILED – signingMode=\(signingMode) activeNpub=\(configService.config.activeAccountNpub.prefix(20)) isReply=\(isReply)")
                     if signingMode == "nip46" {
-                        error = "Remote signer failed to sign the event. Check that your bunker is connected."
+                        // Why the signer failed, and a second try; the text
+                        // and its saved draft stay (SignerPostFailure).
+                        error = SignerPostFailure.message(NIP46Service.shared.lastUserActionError?.errorDescription)
+                        errorOffersRetry = true
                     } else {
                         let activeNpub = configService.config.activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
                         let isWhitelisted = !activeNpub.isEmpty && activeNpub != configService.config.ownerNpub
@@ -282,7 +285,11 @@ extension ComposeView {
                     tags: event.tags,
                     kind: event.kind
                 )
-                if self.targetRelays == nil { FeedService.shared.addNote(feedNote) }
+                if self.targetRelays == nil {
+                    FeedService.shared.addNote(feedNote)
+                    // Your profile too, not only the feed (meshign#33).
+                    NotificationCenter.default.post(name: .havenOwnNotePosted, object: feedNote)
+                }
 
                 // Hand to PendingPostManager — it will broadcast after countdown and then
                 // delete the backing draft. We keep the draft alive until broadcast so a
