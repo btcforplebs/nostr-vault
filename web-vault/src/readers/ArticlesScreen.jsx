@@ -1,7 +1,7 @@
 // The Articles feed and its reader (the iPhone's ArticleCardView and ArticleReaderView): Following or Global (your
 // web of trust),
 // cards with image, title, summary, author, date and reading time; a card opens the article with its body rendered
-// and an "Open in YakiHonne" link.
+// and, for a recipe, an "Open in zap.cooking" link.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { useAutoLook } from "../components/auto-look.js"
 import { AT_TOP_PX } from "../components/feed-stay.js"
@@ -91,8 +91,8 @@ export function Scopes({ scopes, value, onPick, onRefresh, children }) {
 const READER_RECHECK_MS = 5 * 60_000
 const dateText = ts => new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
 
-/** One card: hero image, title, a two-line preview, then author · date · minutes · Open in YakiHonne (the iPhone's
- *  long-press "Open in …"). */
+/** One card: hero image, title, a two-line preview, then author · date · minutes (and Open in zap.cooking for a
+ *  recipe, the iPhone's long-press "Open in …"). */
 export function ArticleRow({ event, onOpen }) {
   const m = longFormMeta(event)
   const link = eventWebLink(event)
@@ -117,7 +117,7 @@ export function ArticleRow({ event, onOpen }) {
   )
 }
 
-/** The article, full width: image, title, author line, the body, and Open in YakiHonne (zap.cooking for a recipe).
+/** The article, full width: image, title, author line, the body, and Open in zap.cooking for a recipe.
  *  With `ctx`, its likes, comments, zaps and highlights follow, read-only. */
 export function ArticleReader({ event, onBack, ctx }) {
   const m = longFormMeta(event)

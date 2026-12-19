@@ -20,11 +20,8 @@ class NostrWebLinksTest {
         assertEquals(QuoteRef.Coordinate(30023, pubkey, "banana-bread"), HavenBridge.decodeNaddr(naddrOf(link.url)))
     }
 
-    @Test fun `an article opens in YakiHonne`() {
-        val link = NostrWebLinks.forEvent(30023, pubkey, listOf(listOf("d", "essay"), listOf("t", "bitcoin")))!!
-        assertEquals("Open in YakiHonne", link.label)
-        assertEquals("https://yakihonne.com/article/" + naddrOf(link.url), link.url)
-        assertEquals(QuoteRef.Coordinate(30023, pubkey, "essay"), HavenBridge.decodeNaddr(naddrOf(link.url)))
+    @Test fun `an article has no web link`() {
+        assertNull(NostrWebLinks.forEvent(30023, pubkey, listOf(listOf("d", "essay"), listOf("t", "bitcoin"))))
     }
 
     @Test fun `a live stream opens in zap stream`() {
