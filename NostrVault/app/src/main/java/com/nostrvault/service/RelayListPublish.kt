@@ -16,6 +16,18 @@ object RelayListPublish {
     const val ACCOUNT_CHANGED = "the account changed, so it wasn't signed as this one"
 
     /**
+     * How a list for [account] (hex) is signed (#3939): `forceOwner = true` for the owner's ([ownerHex]), false for
+     * the active added account's ([activeHex]), so its own key signs it; null for any other (the account changed
+     * while Save waited): never signed.
+     */
+    fun forceOwnerFor(account: String, ownerHex: String, activeHex: String): Boolean? = when {
+        account.isBlank() -> null
+        account.equals(ownerHex, ignoreCase = true) -> true
+        account.equals(activeHex, ignoreCase = true) -> false
+        else -> null
+    }
+
+    /**
      * [event] when [account] signed it; else throws, so [signThenPost] reports it and posts nothing. A switch while
      * the lookup waited would otherwise put this account's list out under the other account's key (#3939).
      */

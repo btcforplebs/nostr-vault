@@ -1,5 +1,6 @@
 package com.nostrvault.relay
 
+import com.nostrvault.fips.PulledInjection
 import kotlinx.serialization.Serializable
 
 /**
@@ -30,6 +31,27 @@ fun HavenConfig.isOwnerAccount(npub: String): Boolean = npub.trim().let { it.isE
 /** The added account that is active, or null while the owner is. */
 internal val HavenConfig.activeAddedAccount: String?
     get() = activeAccountNpub?.trim()?.takeIf { it.isNotEmpty() && it != ownerNpub }
+
+/**
+ * Whose lists an event by [authorNpub] goes out on (#3939): the owner's npub for the owner, an added account's own
+ * npub for its notes, the active account for anyone else's event (a rebroadcast) or no author. Port of Apple
+ * broadcastAccount(forAuthor:).
+ */
+internal fun HavenConfig.broadcastAccount(authorNpub: String?): String {
+    val active = activeAddedAccount ?: ownerNpub
+    val key = authorNpub?.trim().orEmpty()
+    if (key.isEmpty()) return active
+    if (isOwnerAccount(key)) return ownerNpub
+    return if (accountNpubs.any { it.trim() == key }) key else active
+}
+
+/**
+ * Whether this phone's relay and the owner's vaults may send an event by [authorNpub] (Tron review of #3944, M1/M2;
+ * Apple ownRelayBlasts(author:)): their blast list is the owner's (`relays_blastr.json` = [HavenConfig.blastrRelays],
+ * the vault's `publishForMe`), so only an event that goes out on the owner's lists ([broadcastAccount]). Any other is
+ * stored locally through `?pulled=1` and sent by the app alone, on its account's own list.
+ */
+fun HavenConfig.ownRelayBlasts(authorNpub: String?): Boolean = isOwnerAccount(broadcastAccount(authorNpub))
 
 /** [npub]'s own lists: the owner's from the top-level fields, an added account's entry (empty when it has none). */
 fun HavenConfig.relayListsFor(npub: String): AccountRelayLists =
@@ -84,5 +106,21 @@ fun HavenConfig.updatingRelays(npub: String, change: (HavenConfig) -> HavenConfi
             relayListHeldAt = next.relayListHeldAt,
             dmRelaysHeldAt = next.dmRelaysHeldAt,
         )),
+    )
+}
+
+/**
+ * The active added account's write relays with every Desktop Vault first, marked `?pulled=1` ([PulledInjection]);
+ * null while the owner is active. A Vault is the owner's Mac or box, which would send a plain write on to its own
+ * blast list, the owner's (Tron review of #3944, M3; Apple blastrRelays(forAccount:)). Marked, it keeps a copy and
+ * sends nothing. A Vault the account lists itself goes in pulled too, never plain.
+ */
+internal fun HavenConfig.addedAccountBlastrRelays(): List<String>? {
+    if (activeAddedAccount == null) return null
+    val plain = desktopVaultWssURLs.map(RelayMatrix::key).toSet()
+    val own = activeWriteList.filter { RelayMatrix.key(it) !in plain }
+    return DesktopVaultsRules.withVaultsFirst(
+        own.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
+        desktopVaultWssURLs.map(PulledInjection::url),
     )
 }

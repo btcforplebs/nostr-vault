@@ -632,9 +632,12 @@ data class HavenConfig(
     val activeFeedRelays: List<String>
         get() = DesktopVaultsRules.withVaultsFirst(activeReadList, desktopVaultWssURLs)
 
-    /** Active blastr relays, with every HTTPS desktop Vault first. The active account's own (#3939). */
+    /**
+     * Active blastr relays, with every HTTPS desktop Vault first. The active account's own (#3939); an added account
+     * gets the Vaults marked `?pulled=1` ([addedAccountBlastrRelays], Tron review of #3944, M3).
+     */
     val activeBlastrRelays: List<String>
-        get() = DesktopVaultsRules.withVaultsFirst(
+        get() = addedAccountBlastrRelays() ?: DesktopVaultsRules.withVaultsFirst(
             activeWriteList.ifEmpty { RelayConfiguration.FALLBACK_WRITE_RELAYS },
             desktopVaultWssURLs,
         )

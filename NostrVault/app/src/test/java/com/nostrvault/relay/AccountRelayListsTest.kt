@@ -203,4 +203,34 @@ class AccountRelayListsTest {
         val inStep = ownerOnly.copy(relayListUpdatedAt = 500, dmRelaysUpdatedAt = 400)
         assertFalse(RelayListRepair.offered(inStep, herLists))
     }
+
+    // ── Owner-run relays never blast an added account's note (Tron review of #3944) ──
+
+    private val stranger = "npub1stranger"
+
+    @Test fun `only the owner's notes go out through this phone's relay and the vaults`() {
+        assertTrue(twoAccounts.ownRelayBlasts(owner))
+        assertFalse(twoAccounts.ownRelayBlasts(meshign))
+        assertTrue("a rebroadcast while the owner is active goes out on the owner's list", twoAccounts.ownRelayBlasts(stranger))
+        val second = twoAccounts.copy(activeAccountNpub = meshign)
+        assertTrue(second.ownRelayBlasts(owner))
+        assertFalse("whichever account is shown", second.ownRelayBlasts(meshign))
+        assertFalse("a rebroadcast on the added account goes out on its list", second.ownRelayBlasts(stranger))
+        assertTrue("an owner-only phone is unchanged", ownerOnly.ownRelayBlasts(owner))
+    }
+
+    @Test fun `an added account's write list carries each Desktop Vault pulled, never plain`() {
+        val vaults = twoAccounts.copy(
+            desktopVaultsSlot = "",
+            desktopVaults = listOf(DesktopVault(id = "a", httpsURL = "https://a.example.com", order = 0)),
+        )
+        assertEquals("the owner's sends keep the plain Vault first", listOf("wss://a.example.com", damus), vaults.activeBlastrRelays)
+        val second = vaults.copy(activeAccountNpub = meshign)
+        assertEquals(listOf("wss://a.example.com?pulled=1", land), second.activeBlastrRelays)
+        val listsItself = second.copy(
+            relayListsPerAccount = mapOf(meshign to AccountRelayLists(write = listOf("wss://A.example.com/", land))),
+        )
+        assertEquals("a Vault on its own list goes in pulled too", listOf("wss://a.example.com?pulled=1", land), listsItself.activeBlastrRelays)
+        assertEquals(listOf("wss://a.example.com?pulled=1") + RelayConfiguration.FALLBACK_WRITE_RELAYS, second.copy(relayListsPerAccount = emptyMap()).activeBlastrRelays)
+    }
 }
