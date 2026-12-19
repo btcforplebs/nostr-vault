@@ -20,6 +20,7 @@ final class WotLiveLensService: ObservableObject {
     private static let maxRooms = 40
 
     private var streamEvents: [String: LiveStatusBook.Event] = [:]
+    /// The newest 30312 per room name: bounded by the rooms that exist.
     private var roomEvents: [String: LiveStatusBook.Event] = [:]
     private var wot: Set<String> = []
 
@@ -99,7 +100,12 @@ final class WotLiveLensService: ObservableObject {
               let createdAt = event["created_at"] as? Int64, let tags = event["tags"] as? [[String]]
         else { return }
         let parsed = LiveStatusBook.Event(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags)
-        if kind == 30311 { streamEvents[id] = parsed } else { roomEvents[id] = parsed }
+        if kind == 30311 {
+            streamEvents[id] = parsed
+        } else if let room = WotLiveSessions.value("room", tags) {
+            if let have = roomEvents[room], have.createdAt >= createdAt { return }
+            roomEvents[room] = parsed
+        }
     }
 
     /// Live HiveTalk rooms and the pubkeys in each.

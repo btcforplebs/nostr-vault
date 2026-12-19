@@ -25,7 +25,12 @@ enum WotLiveSessions {
     /// HiveTalk's relay and API (https://relay.hivetalk.org/llms.txt).
     static let hiveRelay = "wss://relay.hivetalk.org"
     static let hiveAPI = URL(string: "https://relay.hivetalk.org/api/")!
-    /// The web page a room opens on when its 30312 has no `service` tag.
+    /// The only hosts a room's Join may open. A 30312's `service` tag is
+    /// anyone's to write (any author can announce any room name), so a page
+    /// on another host is never opened under a HiveTalk label (Tron, #3950).
+    static let hiveHosts: Set<String> = ["honey.hivetalk.org"]
+
+    /// The web page a room opens on when its 30312 has no usable `service` tag.
     static func hiveRoomPage(_ name: String) -> URL? {
         name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
             .flatMap { URL(string: "https://honey.hivetalk.org/meet/\($0)") }
@@ -33,9 +38,10 @@ enum WotLiveSessions {
 
     // MARK: Streams (NIP-53 kind 30311)
 
-    /// Live streams with at least one person on `wot`: the newest event per
-    /// address, `status live`, not stale (`LiveChat.isOnAir`). People are
-    /// the host and every `p` participant.
+    /// Live streams whose host is on `wot`: the newest event per address,
+    /// `status live`, not stale (`LiveChat.isOnAir`). People are the host and
+    /// every `p` participant. The host must be on your web: a `p` tag proves
+    /// nothing, so a stranger's stream must not light up your friend (Tron, #3950).
     static func streams(_ events: [LiveStatusBook.Event], wot: Set<String>, blocked: Set<String>,
                         now: Int64) -> [WotLiveSession] {
         var newest: [String: LiveStatusBook.Event] = [:]
@@ -48,7 +54,7 @@ enum WotLiveSessions {
             guard value("status", event.tags) == "live",
                   LiveChat.isOnAir(status: "live", createdAt: event.createdAt,
                                    ends: value("ends", event.tags).flatMap { Int64($0) }, now: now),
-                  !blocked.contains(event.host) else { return nil }
+                  wot.contains(event.host), !blocked.contains(event.host) else { return nil }
             var people = [event.host]
             for tag in event.tags where tag.count >= 2 && tag[0] == "p" && isHex(tag[1]) && !people.contains(tag[1]) {
                 people.append(tag[1])
@@ -80,7 +86,7 @@ enum WotLiveSessions {
         for event in events {
             guard let room = value("room", event.tags) else { continue }
             if let have = out[room], have.0 >= event.createdAt { continue }
-            let page = value("service", event.tags).flatMap(URL.init(string:)).flatMap(webPage)
+            let page = value("service", event.tags).flatMap(URL.init(string:)).flatMap(hivePage)
             out[room] = (event.createdAt, RoomAnnounce(title: value("summary", event.tags) ?? room, page: page))
         }
         return out.mapValues(\.1)
@@ -146,6 +152,13 @@ enum WotLiveSessions {
         if isHex(t) { return t }
         if t.hasPrefix("npub1") { return Bech32.decode(t)?.hexString }
         return nil
+    }
+
+    /// A `service` URL only when it is https on a HiveTalk host.
+    static func hivePage(_ url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
+              hiveHosts.contains(host) else { return nil }
+        return url
     }
 
     /// Only an http(s) page is opened in Safari.
