@@ -677,6 +677,13 @@ class ConfigService: ObservableObject {
         NIP46Service.shared.connectOwnerInBackgroundIfNeeded()
 
         save()
+        // Each account has its own relay lists (#3939): look the new one's up.
+        if let other = config.otherActiveRelayAccount {
+            Task { @MainActor in
+                await NostrService.shared.adoptPublishedRelayList(for: other)
+                await NostrService.shared.adoptPublishedDMRelayList(for: other)
+            }
+        }
 
         // Each account has its own block list. Tell the screens now, so they
         // drop the old account's blocks without waiting for a feed `.id` reset.

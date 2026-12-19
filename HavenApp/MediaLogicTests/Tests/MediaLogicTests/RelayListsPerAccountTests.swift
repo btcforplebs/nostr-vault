@@ -1,0 +1,131 @@
+import XCTest
+@testable import MediaLogic
+
+/// #3939: each account on the device has its own relay lists. The owner's
+/// are the fields the config always had; switching accounts never reads,
+/// edits or stamps the owner's lists, and a one-account device sees no change.
+final class RelayListsPerAccountTests: XCTestCase {
+    private let owner = Bech32.encode(hrp: "npub", data: Data(repeating: 1, count: 32))!
+    private let second = Bech32.encode(hrp: "npub", data: Data(repeating: 2, count: 32))!
+    private var secondHex: String { String(repeating: "02", count: 32) }
+
+    private let ownerRead = ["wss://owner-read.example"]
+    private let ownerWrite = ["wss://owner-write.example"]
+    private let ownerDMs = ["wss://owner-dm.example"]
+
+    private func config(activeSecond: Bool) -> HavenConfig {
+        var c = HavenConfig()
+        c.ownerNpub = owner
+        c.whitelistedNpubs = [second]
+        c.feedRelays = ownerRead
+        c.blastrRelays = ownerWrite
+        c.dmRelays = ownerDMs
+        c.relayListUpdatedAt = 100
+        c.dmRelaysUpdatedAt = 100
+        c.activeAccountNpub = activeSecond ? second : ""
+        return c
+    }
+
+    // MARK: Owner: no change
+
+    func testOwnerReadsTheFieldsItAlwaysHad() {
+        let c = config(activeSecond: false)
+        XCTAssertNil(c.otherActiveRelayAccount)
+        XCTAssertEqual(c.readRelays, c.activeFeedRelays)
+        XCTAssertEqual(c.writeRelays, c.activeBlastrRelays)
+        XCTAssertEqual(c.relayLists(for: owner).read, ownerRead)
+        XCTAssertEqual(c.relayLists(for: owner).relayListUpdatedAt, 100)
+    }
+
+    /// A config saved by an older build (no per-account key) loads with the
+    /// owner's lists as they were and no other entries: no migration.
+    func testOldConfigLoadsUnchanged() throws {
+        let old = config(activeSecond: false)
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+        json.removeValue(forKey: "relayListsPerAccount")
+        let loaded = try JSONDecoder().decode(HavenConfig.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(loaded.feedRelays, ownerRead)
+        XCTAssertEqual(loaded.blastrRelays, ownerWrite)
+        XCTAssertEqual(loaded.dmRelays, ownerDMs)
+        XCTAssertEqual(loaded.relayListUpdatedAt, 100)
+        XCTAssertEqual(loaded.relayListsPerAccount, [:])
+    }
+
+    func testEntriesSurviveSaveAndLoad() throws {
+        var c = config(activeSecond: true)
+        c.setRelayLists(AccountRelayLists(read: ["wss://b.example"], write: ["wss://b.example"], dms: ["wss://bdm.example"],
+                                          relayListUpdatedAt: 7, dmRelaysUpdatedAt: 8), for: second)
+        let loaded = try JSONDecoder().decode(HavenConfig.self, from: JSONEncoder().encode(c))
+        XCTAssertEqual(loaded.relayLists(for: second), c.relayLists(for: second))
+        XCTAssertEqual(loaded.relayListsPerAccount.keys.sorted(), [secondHex])
+    }
+
+    // MARK: Account switch
+
+    /// The bug: on the second account every reader used the owner's lists.
+    func testSwitchingAccountsSwitchesTheListsEveryReaderUses() {
+        var c = config(activeSecond: true)
+        XCTAssertEqual(c.otherActiveRelayAccount, secondHex)
+        // No list known yet: the starter relays, never the owner's.
+        XCTAssertEqual(c.readRelays, HavenConfig.fallbackRelays)
+        XCTAssertEqual(c.writeRelays, HavenConfig.fallbackWriteRelays)
+        XCTAssertEqual(c.dmInboxRelays(for: secondHex), HavenConfig.starterRelays)
+        XCTAssertEqual(c.dmInboxRelays(for: secondHex, cached: ["wss://seen.example"]), ["wss://seen.example"])
+        XCTAssertFalse(Set(c.readRelays + c.writeRelays).contains(ownerRead[0]))
+
+        c.setRelayLists(AccountRelayLists(read: ["wss://b-read.example"], write: ["wss://b-write.example"],
+                                          dms: ["wss://b-dm.example"]), for: second)
+        XCTAssertEqual(c.readRelays, ["wss://b-read.example"])
+        XCTAssertEqual(c.writeRelays, ["wss://b-write.example"])
+        XCTAssertEqual(c.dmInboxRelays(for: secondHex), ["wss://b-dm.example"])
+        // The owner's are untouched, and back when switching back.
+        XCTAssertEqual(c.feedRelays, ownerRead)
+        XCTAssertEqual(c.dmRelays, ownerDMs)
+        c.activeAccountNpub = ""
+        XCTAssertEqual(c.readRelays, ownerRead)
+        XCTAssertEqual(c.writeRelays, ownerWrite)
+    }
+
+    /// The local relay is the owner's vault: its broadcast list stays the
+    /// owner's whichever account is shown.
+    func testVaultListsStayTheOwnersOnAnotherAccount() {
+        var c = config(activeSecond: true)
+        c.setRelayLists(AccountRelayLists(read: ["wss://b-read.example"], write: ["wss://b-write.example"]), for: second)
+        XCTAssertEqual(c.activeBlastrRelays, ownerWrite)
+        XCTAssertEqual(c.vaultSeedRelays.sorted(), (ownerRead + ownerWrite).sorted())
+    }
+
+    func testOwnerKeyMatchesWhetherNpubOrHex() {
+        let c = config(activeSecond: false)
+        XCTAssertTrue(c.isOwnerRelayAccount(owner))
+        XCTAssertTrue(c.isOwnerRelayAccount(String(repeating: "01", count: 32).uppercased()))
+        XCTAssertFalse(c.isOwnerRelayAccount(second))
+        XCTAssertEqual(HavenConfig.relayAccountKey(second), secondHex)
+    }
+
+    // MARK: Adopting published lists
+
+    func testAnotherAccountsPublishedListGoesToItsOwnEntry() {
+        var c = config(activeSecond: true)
+        XCTAssertTrue(c.adoptRelayList(read: ["wss://b-read.example"], write: ["wss://b-write.example"],
+                                       publishedAt: 50, for: secondHex, now: 1000))
+        XCTAssertEqual(c.relayLists(for: second).read, ["wss://b-read.example"])
+        XCTAssertEqual(c.relayLists(for: second).relayListUpdatedAt, 50)
+        XCTAssertEqual(c.feedRelays, ownerRead, "the owner's lists stay")
+        XCTAssertEqual(c.relayListUpdatedAt, 100, "and so does the owner's stamp")
+        // An older copy doesn't replace it.
+        XCTAssertFalse(c.adoptRelayList(read: ["wss://old.example"], write: ["wss://old.example"],
+                                        publishedAt: 40, for: secondHex, now: 1000))
+        XCTAssertEqual(c.relayLists(for: second).read, ["wss://b-read.example"])
+    }
+
+    func testOwnersPublishedListStillAdoptsAsBefore() {
+        var a = config(activeSecond: true)
+        var b = config(activeSecond: true)
+        a.adoptRelayList(read: ["wss://new.example"], write: ["wss://new.example"], publishedAt: 200, now: 1000)
+        b.adoptRelayList(read: ["wss://new.example"], write: ["wss://new.example"], publishedAt: 200, for: owner, now: 1000)
+        XCTAssertEqual(a, b)
+        XCTAssertEqual(b.feedRelays, ["wss://new.example"])
+        XCTAssertEqual(b.relayListsPerAccount, [:])
+    }
+}
