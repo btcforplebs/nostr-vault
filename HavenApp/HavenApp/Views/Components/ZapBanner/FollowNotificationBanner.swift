@@ -10,6 +10,9 @@ struct FollowNotification: Identifiable {
     var pubkey: String? = nil
     /// Reverses the follow or unfollow this pill confirms.
     var undo: (() -> Void)? = nil
+    /// Who a "Followed"/"Unfollowed" pill is about, so a publish that fails
+    /// afterwards can take it down (FollowResultSupersede).
+    var subjects: Set<String> = []
 
     enum Kind: Equatable {
         case followed
@@ -29,8 +32,9 @@ class FollowNotificationManager: ObservableObject {
 
     @Published var notifications: [FollowNotification] = []
 
-    func add(recipientName: String, kind: FollowNotification.Kind, undo: (() -> Void)? = nil) {
-        let notification = FollowNotification(recipientName: recipientName, kind: kind, undo: undo)
+    func add(recipientName: String, kind: FollowNotification.Kind, undo: (() -> Void)? = nil,
+             subjects: Set<String> = []) {
+        let notification = FollowNotification(recipientName: recipientName, kind: kind, undo: undo, subjects: subjects)
         withAnimation(Motion.bannerIn) {
             notifications.insert(notification, at: 0)
         }
@@ -70,8 +74,20 @@ class FollowNotificationManager: ObservableObject {
         withAnimation(Motion.fade) {
             notifications[idx].kind = kind
             notifications[idx].pubkey = nil
+            notifications[idx].subjects = [pubkey]
         }
         scheduleDismiss(id, after: dismissDelay(kind))
+    }
+
+    /// The change for `subjects` was confirmed, then its publish failed and
+    /// it was put back: the error replaces the confirmation.
+    func publishFailed(subjects: Set<String>, recipientName: String, message: String) {
+        withAnimation(Motion.bannerOut) {
+            notifications.removeAll {
+                FollowResultSupersede.dropsPill(isFailure: $0.isFailure, pillSubjects: $0.subjects, failedSubjects: subjects)
+            }
+        }
+        add(recipientName: recipientName, kind: .failed(message))
     }
 
     /// The queue was discarded (account switch): nothing will land.
@@ -125,6 +141,11 @@ struct FollowNotificationBanner: View {
 }
 
 extension FollowNotification {
+    var isFailure: Bool {
+        if case .failed = kind { return true }
+        return false
+    }
+
     var pillLevel: PillLevel {
         if case .failed = kind { return .error }
         return .result

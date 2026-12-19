@@ -26,12 +26,23 @@ final class ProfileFeedLoader: ObservableObject {
                 self.heldNotes.removeAll { ids.contains($0.id) }
                 self.rebucket()
             }
+        // A note you just posted goes on your own profile at once.
+        postedObserver = NotificationCenter.default.publisher(for: .havenOwnNotePosted)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, let posted = note.object as? FeedNote,
+                      OwnPostedNote.belongs(author: posted.pubkey, id: posted.id, onProfileOf: self.pubkey,
+                                            have: self.profileNotes.map(\.id) + self.heldNotes.map(\.id)) else { return }
+                self.profileNotes.insert(posted, at: 0)
+                self.rebucket()
+            }
     }
 
     var nostrService: NostrService { .shared }
     var feedService: FeedService { .shared }
     var config: HavenConfig { ConfigService.shared.config }
     private var deletedObserver: AnyCancellable?
+    private var postedObserver: AnyCancellable?
 
     // MARK: - What the screen reads
 

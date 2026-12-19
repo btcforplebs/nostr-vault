@@ -6,6 +6,11 @@ extension Notification.Name {
     /// Posted after a delete request for your own posts; `object` is the
     /// set of event ids, so views holding their own copy of a post drop it.
     static let havenOwnEventsDeleted = Notification.Name("com.haven.ownEventsDeleted")
+    /// Posted when a note you wrote is signed and handed off to send;
+    /// `object` is its `FeedNote`, so your open profile shows it at once
+    /// rather than after a refresh (meshign#33). Taken back by
+    /// `havenOwnEventsDeleted` if the send is undone.
+    static let havenOwnNotePosted = Notification.Name("com.haven.ownNotePosted")
     /// Posted when the user taps a push notification about a relay event — navigates to Viewer tab.
     static let havenOpenViewer = Notification.Name("com.haven.openViewer")
     /// Posted when the user taps a push notification about a following feed note — navigates to Feed tab.

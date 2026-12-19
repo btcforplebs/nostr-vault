@@ -25,10 +25,45 @@ extension NIP46Service {
         // the session of an account switched to while it was waiting. Read
         // before connecting: a switch during the connect must not move it.
         let sessionKey = Self.activeSignerKey()
-        try await ensureConnected()
-        let userAction = Self.isUserAction(eventJSON: eventJSON)
+        guard Self.isUserAction(eventJSON: eventJSON) else {
+            return try await signThroughSession(eventJSON, sessionKey: sessionKey, wait: nil)
+        }
+        // Something the person did: they hear back within
+        // SignerAnswerDeadline's time (longer for a FIPS signer that may need
+        // waking), from the log-in on, not
+        // after up to four minutes of stacked bridge timeouts (meshign#33).
+        lastUserActionError = nil
+        let seconds = SignerAnswerDeadline.userActionSeconds(bunkerLink: ConfigService.shared.config.nip46BunkerURI)
+        let wait = UserSignWait(seconds: seconds)
+        let hint = beginUserWait()
+        defer { endUserWait(hint) }
         do {
-            return try await signerRequest(userAction: userAction, queued: Self.waitsInBackgroundQueue(eventJSON: eventJSON)) {
+            return try await SignerAnswerDeadline.race(
+                seconds: seconds,
+                timeoutError: NIP46Error.noAnswer(seconds: Int(seconds)),
+                onDeadline: {
+                    wait.abandoned = true
+                    RelayProcessManager.shared.addLog("NIP-46: signer did not answer a request you made within \(Int(seconds)) s, told you so", level: "ERROR")
+                }
+            ) {
+                try await self.signThroughSession(eventJSON, sessionKey: sessionKey, wait: wait)
+            }
+        } catch {
+            lastUserActionError = error as? NIP46Error
+            throw error
+        }
+    }
+
+    /// `signEvent` without the deadline. `wait`: the person's wait, for a
+    /// thing they did; once they were told it failed, nothing is sent.
+    private func signThroughSession(_ eventJSON: String, sessionKey: String, wait: UserSignWait?) async throws -> String {
+        try await ensureConnected()
+        // The log-in alone outlasted the deadline: the person already saw
+        // the error, so don't put a request in front of the signer now.
+        if let wait, wait.abandoned { throw NIP46Error.noAnswer(seconds: Int(wait.seconds)) }
+        let userAction = wait != nil
+        do {
+            return try await signerRequest(userAction: userAction, queued: Self.waitsInBackgroundQueue(eventJSON: eventJSON), showsWait: false) {
                 // After the queue wait, sign through the session recorded
                 // above, never whichever is active now: a switch to another
                 // bunker account meanwhile would put this request in front of

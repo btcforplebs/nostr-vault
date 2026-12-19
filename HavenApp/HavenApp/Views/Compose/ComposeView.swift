@@ -54,6 +54,9 @@ struct ComposeView: View {
     @State var isUploading = false
     @State var isPosting = false
     @State var error: String?
+    /// The error is one a second Post can fix (the signer didn't answer):
+    /// the alert offers Try Again, with the note still here.
+    @State var errorOffersRetry = false
     @State var isEditorFocused = false
     /// Phone: the Preview side of the Write | Preview toggle is showing.
     @State var showingPreview = false
@@ -193,6 +196,9 @@ struct ComposeView: View {
             NavigationStack {
                 composeContent
             }
+            // While Post waits on a signer, a swipe can't take the note away
+            // with the error still to come (meshign#33: a draft was lost).
+            .interactiveDismissDisabled(isPosting)
             #endif
         }
     }
@@ -286,11 +292,20 @@ struct ComposeView: View {
                 }
                 #endif
             }
-            .alert("Error", isPresented: Binding<Bool>(
+            .alert(errorOffersRetry ? "Not Posted" : "Error", isPresented: Binding<Bool>(
                 get: { error != nil },
-                set: { if !$0 { error = nil } }
+                set: { if !$0 { error = nil; errorOffersRetry = false } }
             )) {
-                Button("OK") { error = nil }
+                if errorOffersRetry {
+                    Button("Try Again") {
+                        error = nil
+                        errorOffersRetry = false
+                        postNote()
+                    }
+                    Button("Keep Editing", role: .cancel) { error = nil; errorOffersRetry = false }
+                } else {
+                    Button("OK") { error = nil }
+                }
             } message: {
                 if let error = error {
                     Text(error)
