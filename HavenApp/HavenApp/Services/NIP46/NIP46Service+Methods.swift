@@ -29,19 +29,21 @@ extension NIP46Service {
             return try await signThroughSession(eventJSON, sessionKey: sessionKey, wait: nil)
         }
         // Something the person did: they hear back within
-        // SignerAnswerDeadline.userActionSeconds, from the log-in on, not
+        // SignerAnswerDeadline's time (longer for a FIPS signer that may need
+        // waking), from the log-in on, not
         // after up to four minutes of stacked bridge timeouts (meshign#33).
         lastUserActionError = nil
-        let wait = UserSignWait()
+        let seconds = SignerAnswerDeadline.userActionSeconds(bunkerLink: ConfigService.shared.config.nip46BunkerURI)
+        let wait = UserSignWait(seconds: seconds)
         let hint = beginUserWait()
         defer { endUserWait(hint) }
         do {
             return try await SignerAnswerDeadline.race(
-                seconds: SignerAnswerDeadline.userActionSeconds,
-                timeoutError: NIP46Error.noAnswer,
+                seconds: seconds,
+                timeoutError: NIP46Error.noAnswer(seconds: Int(seconds)),
                 onDeadline: {
                     wait.abandoned = true
-                    RelayProcessManager.shared.addLog("NIP-46: signer did not answer a request you made within \(Int(SignerAnswerDeadline.userActionSeconds)) s, told you so", level: "ERROR")
+                    RelayProcessManager.shared.addLog("NIP-46: signer did not answer a request you made within \(Int(seconds)) s, told you so", level: "ERROR")
                 }
             ) {
                 try await self.signThroughSession(eventJSON, sessionKey: sessionKey, wait: wait)
@@ -58,7 +60,7 @@ extension NIP46Service {
         try await ensureConnected()
         // The log-in alone outlasted the deadline: the person already saw
         // the error, so don't put a request in front of the signer now.
-        if wait?.abandoned == true { throw NIP46Error.noAnswer }
+        if let wait, wait.abandoned { throw NIP46Error.noAnswer(seconds: Int(wait.seconds)) }
         let userAction = wait != nil
         do {
             return try await signerRequest(userAction: userAction, queued: Self.waitsInBackgroundQueue(eventJSON: eventJSON), showsWait: false) {
