@@ -74,9 +74,7 @@ test("one round counts an event as sent at the first OK", async () => {
   assert.deepEqual(left, [])
 })
 
-test("Start Exploring sends through the queue, and sign-in resumes it", () => {
-  const ca = readFileSync(new URL("../src/screens/CreateAccount.jsx", import.meta.url), "utf8")
-  assert.match(ca, /keepSending\(session\.pubkey, events, \{ relays \}\)\.first/)
+test("sign-in resumes first events a closed tab left unsent", () => {
   const main = readFileSync(new URL("../main.jsx", import.meta.url), "utf8")
   assert.match(main, /resumeFirstPublish\(session\.pubkey\)/)
 })

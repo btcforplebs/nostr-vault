@@ -22,10 +22,3 @@ test("every starter picture is a small file on our own origin", () => {
   }
 })
 
-test("Fill Your Feed's Continue sits in a solid bar", () => {
-  const css = readFileSync(new URL("../src/styles/onboarding.css", import.meta.url), "utf8")
-  assert.match(css, /\.onboard-sticky-bar \{ position: sticky; bottom: 0;/)
-  assert.match(css, /var\(--bg\) 18px/)
-  const jsx = readFileSync(new URL("../src/screens/CreateAccount.jsx", import.meta.url), "utf8")
-  assert.match(jsx, /<div class="onboard-sticky-bar">\s*<button type="button" class="primary onboard-main sticky"/)
-})

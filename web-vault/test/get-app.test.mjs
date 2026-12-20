@@ -66,14 +66,14 @@ test("the welcome screen shows the button above the ways in, as a link that open
   const actions = src.indexOf('class="welcome-actions"')
   const get = src.indexOf('class="welcome-door welcome-get" href={app.url}')
   const beta = src.indexOf('class="welcome-app-beta" href={app.beta.url}')
-  const create = src.indexOf(">{CREATE_ACCOUNT}<")
-  assert.ok(actions > 0 && get > actions && get < create, "above the two doors")
-  assert.ok(beta > get && beta < create, "the beta link sits under the button")
+  const door = src.indexOf(">{BRING_ACCOUNT}<")
+  assert.ok(actions > 0 && get > actions && get < door, "above the door")
+  assert.ok(beta > get && beta < door, "the beta link sits under the button")
 })
 
-test("a computer sees the quiet line only when there is no button, above Create an account", () => {
+test("a computer sees the quiet line only when there is no button, above Bring an account", () => {
   const also = src.indexOf('class="welcome-also"')
-  assert.ok(also > src.indexOf('class="welcome-actions"') && also < src.indexOf(">{CREATE_ACCOUNT}<"), "above Create an account")
+  assert.ok(also > src.indexOf('class="welcome-actions"') && also < src.indexOf(">{BRING_ACCOUNT}<"), "above Bring an account")
   assert.match(src, /\{!app && \(\s*<p class="welcome-also">Also an app:/)
   assert.match(src, /APP_LINKS\.map\(\(l, i\) => <span key=\{l\.label\} class="welcome-also-item">/)
 })
@@ -89,7 +89,7 @@ test("Android gets a Download APK link under Zapstore; iPhone and computers don'
   assert.equal(appDownload(UA.mac, 0), null)
   const get = src.indexOf('class="welcome-door welcome-get" href={app.url}')
   const apk = src.indexOf('href={app.apk.url} rel="noopener" onClick={openLatestApk}')
-  assert.ok(apk > get && apk < src.indexOf(">{CREATE_ACCOUNT}<"), "the APK link sits under the Zapstore button")
+  assert.ok(apk > get && apk < src.indexOf(">{BRING_ACCOUNT}<"), "the APK link sits under the Zapstore button")
 })
 
 test("the live releases list gives b131's 64-bit APK, not the Linux release or its Alpine .apk or the 32-bit one", () => {

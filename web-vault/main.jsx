@@ -1,4 +1,4 @@
-// Nostr Vault on the web. Boot: sign-in (NIP-07 / NIP-46, or a key made in Create an account) -> the in-page Haven
+// Nostr Vault on the web. Boot: sign-in (NIP-07 / NIP-46, or read-only) -> the in-page Haven
 // owned by that npub -> the app.
 // Every screen reads from Haven; the network only fills Haven. See PLANS/NV_WEB_CLIENT.md.
 import { render } from "preact"
@@ -7,9 +7,8 @@ import "./src/net/clean-words.js"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { loadSession, saveSession } from "./src/session.js"
 import { signerFor } from "./src/signer/index.js"
-import { unlockLocal, wellFormed, DAMAGED } from "./src/signer/local.js"
+import { isLocalKey } from "./src/signer/local.js"
 import { clearAuthUrl } from "./src/signer/nip46.js"
-import { painted } from "./src/components/painted.js"
 import { startVault, forgetThisBrowser, onSignedOutElsewhere, preloadHaven, routeClient, deviceKey } from "./src/haven/vault.js"
 import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
 import { devicesRedirect } from "./src/screens/devices/device-words.js"
@@ -41,7 +40,7 @@ import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
 import { startSolidButtons } from "./src/net/solid-buttons.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, LocalKeyExit } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { TabBar, PostButton } from "./src/components/TabBar.jsx"
@@ -156,7 +155,7 @@ function App() {
   const [earlyAsk, setEarlyAsk] = useState(null)
   const [account, setAccount] = useState(null)
   // NIP-29 groups connect on sign-in, next to the DMs, not when a screen opens (groups rebuild W1, net/groups.js).
-  useEffect(() => { startGroups({ session, signer, account, vault }) }, [session, signer, account, vault])
+  useEffect(() => { if (!isLocalKey(session)) startGroups({ session, signer, account, vault }) }, [session, signer, account, vault])
   const [error, setError] = useState("")
   // A boot the network broke starts again by itself (net/boot-retry.js): each try re-runs the boot effect below.
   const [bootTry, setBootTry] = useState(0)
@@ -186,9 +185,6 @@ function App() {
   // any account under 5 follows. Set during render so the first notes drawn already read it.
   setGuide(guideFor({ tourOpen: tour, locked: !!account?.loaded && everyoneLocked(account.follows ?? [], session?.pubkey) }))
   const openNow = useRef(null)
-  // A key made here whose sealed copy this browser can't open any more: the password opens its ncryptsec again.
-  const [locked, setLocked] = useState(false)
-  useEffect(() => { if (session?.method === "local") signer?.ready?.().catch(() => setLocked(true)) }, [signer])
 
   useEffect(() => { const f = () => setRoute(settle(modeNow.current)); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f) }, [])
   // Crossing 760px swaps layouts; the address is fixed up for the new one.
@@ -197,7 +193,8 @@ function App() {
   useEffect(() => mode === "phone" && session ? startChromeFold() : undefined, [mode === "phone", !!session])
 
   useEffect(() => {
-    if (!session) return
+    // A key kept in this browser gets only its copy-and-sign-out screen (LocalKeyExit): no relay, no account, no signer.
+    if (!session || isLocalKey(session)) return
     let live = true
     // Never Connect holds from the first socket: the list this browser kept last time, until the account's own arrives.
     pool.setNeverConnect(readKept(session.pubkey))
@@ -316,7 +313,8 @@ function App() {
   }
 
   if (leaving) return <SignOutScreen {...leaving} onRetry={retryWipe} onDone={restart} />
-  if (locked) return <UnlockScreen session={session} onUnlocked={s => { saveSession(s); setSigner(signerFor(s, pool)); setSession(s); setLocked(false) }} onSignOut={signOut} />
+  // A key kept in this browser (signer/local.js): copy its locked key, then sign out. The app never starts for it.
+  if (isLocalKey(session)) return <LocalKeyExit session={session} onSignOut={signOut} />
   // Not signed in: the welcome screen, and the posts and people a guest can look at (src/guest), until they sign in.
   if (!session) return <GuestApp bootHash={bootHash} onSignedIn={onSignedIn} />
   if (error) return <main class="screen">{networkBootError(error)
@@ -388,48 +386,6 @@ function PhoneScreens({ ctx, route, arg, other }) {
       {route === "show" && <PodcastShowScreen ctx={ctx} />}
       {route === "episode" && <PodcastEpisodeScreen ctx={ctx} />}
     </>
-  )
-}
-
-/** A key made in Create an account, locked: its password opens the ncryptsec (signer/local.js unlockLocal). */
-function UnlockScreen({ session, onUnlocked, onSignOut }) {
-  const [pw, setPw] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState("")
-  // Signing out here deletes the only copy of this key: ask first, in the Settings wipe's words.
-  const leave = () => import("./src/screens/SettingsScreen.jsx").then(m => m.resetBrowser({ session, signOut: onSignOut }))
-  // No password opens a missing or damaged key: say so once, and leave only Sign out.
-  const [damaged, setDamaged] = useState(() => !wellFormed(session?.ncryptsec))
-  const submit = async e => {
-    e.preventDefault()
-    setBusy(true); setErr("")
-    await painted() // opening the key is scrypt, which holds the page for a moment: show "Unlocking…" first
-    try { onUnlocked(await unlockLocal(session, pw)) }
-    catch (e) { if (e?.message === DAMAGED) setDamaged(true); else setErr(String(e?.message ?? e)) }
-    finally { setBusy(false) }
-  }
-  if (damaged) return (
-    <main class="signin">
-      <img src="./icon.svg" alt="" class="signin-logo" />
-      <h1>Your key can't be opened</h1>
-      <p class="muted" role="alert">{DAMAGED}</p>
-      <button class="danger" onClick={leave}>Sign out</button>
-    </main>
-  )
-  return (
-    <main class="signin">
-      <img src="./icon.svg" alt="" class="signin-logo" />
-      <h1>Unlock your key</h1>
-      <p class="muted">This browser can't open your key on its own any more (its site data was partly cleared). Type the password you chose when you made the account.</p>
-      <form onSubmit={submit} style="display: contents">
-        <input type="text" name="username" autocomplete="username" value="Nostr Vault key" hidden readOnly />
-        <label class="field"><span>Password</span>
-          <input type="password" value={pw} onInput={e => setPw(e.currentTarget.value)} autocomplete="current-password" required /></label>
-        <button type="submit" class="primary" disabled={busy || !pw} aria-busy={busy || undefined}>{busy ? "Unlocking…" : "Unlock"}</button>
-      </form>
-      {err && <p class="error">{err}</p>}
-      <button class="danger" onClick={leave}>Sign out instead</button>
-    </main>
   )
 }
 

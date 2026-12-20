@@ -15,6 +15,8 @@ export const ThreadScreen = lazyScreen("ThreadScreen", () => import("./ThreadScr
 export const MessagesScreen = lazyScreen("MessagesScreen", () => import("./MessagesScreen.jsx"))
 export const ConversationScreen = lazyScreen("ConversationScreen", () => import("./ConversationScreen.jsx"))
 export const GroupChatScreen = lazyScreen("GroupChatScreen", () => import("./GroupChatScreen.jsx"))
+// The copy-and-sign-out screen for an old key kept in this browser (signer/local.js): only that account ever loads it.
+export const LocalKeyExit = lazyScreen("LocalKeyExit", () => import("./LocalKeyExit.jsx"))
 export const VaultScreen = lazyScreen("VaultScreen", () => import("./VaultScreen.jsx"))
 export const AccountsScreen = lazyScreen("AccountsScreen", () => import("./AccountsScreen.jsx"))
 export const WalletScreen = lazyScreen("WalletScreen", () => import("./WalletScreen.jsx"))

@@ -3,32 +3,21 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { CREATE_ACCOUNT, BRING_ACCOUNT, TOUR, tourDone, markTourDone, notifyAction, notifyAsked, markNotifyAsked, QUIET_MS, NOTIFY_ASKED } from "../src/net/first-run.js"
+import { BRING_ACCOUNT, TOUR, tourDone, markTourDone, notifyAction, notifyAsked, markNotifyAsked, QUIET_MS, NOTIFY_ASKED } from "../src/net/first-run.js"
 
 const mem = () => { const m = new Map(); return { m, get length() { return m.size }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) } }
 const src = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
 
-test("the front door is two choices, in the apps' words, no question; setup goes straight to relays", () => {
-  assert.deepEqual([CREATE_ACCOUNT, BRING_ACCOUNT], ["Create an account", "Bring an account"])
+test("the front door has no Create an account: the web app makes no keys, so Bring an account is the way in", () => {
+  assert.equal(BRING_ACCOUNT, "Bring an account")
   const welcome = src("src/screens/WelcomeScreen.jsx")
-  // Create leads into Create an account, Bring into sign-in, Create first; no "New to Nostr?" above them.
-  assert.match(welcome, /onClick=\{onCreate\}>\{CREATE_ACCOUNT\}</)
-  assert.match(welcome, /onClick=\{onSignIn\}>\{BRING_ACCOUNT\}</)
-  assert.ok(welcome.indexOf("{CREATE_ACCOUNT}") < welcome.indexOf("{BRING_ACCOUNT}"))
-  assert.ok(!/New to Nostr\?|welcome-question|already use Nostr/.test(welcome), "no question above the two choices")
-  for (const f of ["src/signer/local.js", "src/screens/YourKeyPage.jsx", "src/screens/CreateAccount.jsx"]) {
-    assert.ok(!src(f).includes("I already use Nostr"), `${f} names the button by its new words`)
-  }
+  assert.match(welcome, /<button class="welcome-door primary" onClick=\{onSignIn\}>\{BRING_ACCOUNT\}</)
+  assert.ok(!/onCreate|CREATE_ACCOUNT|Create an account</.test(welcome), "no door that makes a key here")
+  assert.ok(!/CREATE_ACCOUNT/.test(src("src/net/first-run.js")))
+  assert.ok(!/New to Nostr\?|welcome-question|already use Nostr/.test(welcome), "no question above the choices")
   // No "copy from my other vault" question: that linked this browser over the mesh, which the web no longer has.
   assert.ok(!/SetupBringOver|setAskOther/.test(src("main.jsx")), "setup asks nothing before the relay import")
   assert.match(src("src/components/dashboard/KeepFullSection.jsx"), /title="Restore from a backup" href="#\/settings\/backup"/)
-})
-
-test("who showed you this app is only on the create-account path, and adds them to the follows", () => {
-  const create = src("src/screens/CreateAccount.jsx")
-  assert.match(create, /"profile", "referrer", "follows"/)
-  assert.match(create, /<ReferrerStep onFollow=\{pk => \{ setPicked\(s => new Set\(\[\.\.\.s, pk\]\)\); next\(\) \}\} onSkip=\{next\} \/>/)
-  assert.ok(!/ReferrerStep/.test(src("src/screens/SignInScreen.jsx")), "not for someone who already uses Nostr")
 })
 
 test("the tour: once per new account, kept per account so sign-out forgets it", async () => {
