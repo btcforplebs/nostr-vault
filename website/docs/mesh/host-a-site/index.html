@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<!-- Built by website/docs/_tools/build.mjs from website/docs/_src/mesh/host-a-site.html. Edit the source, then run the build. -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Host a site over the mesh — Nostr Vault Docs</title>
+    <meta name="description" content="Host an nsite (a folder of web pages) from Nostr Vault on your Mac over the FIPS mesh, at your FIPS Node's own address. Mac is in the TestFlight beta; iPhone is coming next.">
+    <link rel="canonical" href="https://nostrvault.app/docs/mesh/host-a-site/">
+    <meta name="theme-color" content="#000000">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Nostr Vault">
+    <meta property="og:url" content="https://nostrvault.app/docs/mesh/host-a-site/">
+    <meta property="og:title" content="Host a site over the mesh — Nostr Vault Docs">
+    <meta property="og:description" content="Host an nsite (a folder of web pages) from Nostr Vault on your Mac over the FIPS mesh, at your FIPS Node's own address. Mac is in the TestFlight beta; iPhone is coming next.">
+    <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" type="image/png" href="/assets/haven_icon.png">
+    <link rel="apple-touch-icon" href="/assets/haven_icon.png">
+    <link rel="stylesheet" href="/style.css?v=20261101">
+    <link rel="stylesheet" href="/menu.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <script src="/docs/docs.js?v=20261025" defer></script>
+    <script src="/menu.js?v=20261107" defer></script>
+</head>
+
+<body class="docs-body">
+
+    <nav>
+        <a class="logo" href="/" aria-label="Nostr Vault home">
+            <img src="/assets/haven_icon.png" alt="" width="32" height="32">
+            <span>NOSTR VAULT</span>
+        </a>
+        <div class="nav-links">
+            <a href="/#features">Features</a>
+            <a href="/#web">Web</a>
+            <a href="/#platforms">Download</a>
+            <a href="/docs/" aria-current="page">Docs</a>
+        </div>
+        <div class="actions">
+            <a href="/docs/" class="pill pill-docs">Docs</a>
+            <a href="/vault/" class="pill pill-web">Open web app</a>
+            <a href="https://github.com/btcforplebs/nostr-vault" class="pill pill-light">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="docs-layout">
+        <aside class="docs-side" aria-label="Docs">
+            <button class="docs-menu" type="button" aria-expanded="false" aria-controls="docs-nav" hidden>Docs menu</button>
+            <div class="docs-search" hidden>
+                <input type="search" id="docs-q" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off">
+                <ul class="docs-results" id="docs-results" role="listbox" hidden></ul>
+            </div>
+            <div class="docs-nav" id="docs-nav">
+                <p class="docs-nav-home"><a href="/docs/">Docs home</a></p>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Get started</p>
+                <ul>
+                    <li><a href="/docs/start/iphone/">iPhone and iPad</a></li>
+                    <li><a href="/docs/start/android/">Android</a></li>
+                    <li><a href="/docs/start/mac/">Mac</a></li>
+                    <li><a href="/docs/start/web/">Web browser</a></li>
+                    <li><a href="/docs/start/linux/">Linux</a></li>
+                    <li><a href="/docs/start/raspberry-pi/">Raspberry Pi</a></li>
+                    <li><a href="/docs/start/umbrel/">Umbrel</a></li>
+                    <li><a href="/docs/start/start9/">Start9</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Keys and accounts</p>
+                <ul>
+                    <li><a href="/docs/keys/">Keys and accounts</a></li>
+                    <li><a href="/docs/keys/signers/">Signers</a></li>
+                    <li><a href="/docs/wallet/">Wallet</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Using the app</p>
+                <ul>
+                    <li><a href="/docs/feeds/">Feeds</a></li>
+                    <li><a href="/docs/podcasts/">Podcasts and music</a></li>
+                    <li><a href="/docs/messages/">Messages</a></li>
+                    <li><a href="/docs/notifications/">How notifications arrive</a></li>
+                    <li><a href="/docs/relays/">Relays</a></li>
+                    <li><a href="/docs/voice-rooms/">Voice rooms</a></li>
+                    <li><a href="/docs/voice-rooms/apple/">Voice rooms: Apple</a></li>
+                    <li><a href="/docs/voice-rooms/android/">Voice rooms: Android</a></li>
+                    <li><a href="/docs/voice-rooms/web/">Voice rooms: web</a></li>
+                    <li><a href="/docs/web-of-trust/">Web of trust</a></li>
+                    <li><a href="/docs/web-of-trust/follow-distance/">Follow Distance</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Mesh and your devices</p>
+                <ul>
+                    <li><a href="/docs/mesh/">The mesh</a></li>
+                    <li><a href="/docs/mesh/my-devices/">Vault Mesh <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/sync/">Copying between devices <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/desktop-vaults/">Computers <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/home-vault/">Spare phone (mobile vault) <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/linux-box/">Linux box</a></li>
+                    <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/" aria-current="page">Host a site <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/browser-relay/">Browser vault</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Your vault</p>
+                <ul>
+                    <li><a href="/docs/vault/">Your vault</a></li>
+                    <li><a href="/docs/vault/who-can-reach-you/">Who Can Reach You</a></li>
+                    <li><a href="/docs/backup/">Backup and restore</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Media and sharing</p>
+                <ul>
+                    <li><a href="/docs/media/">Media servers</a></li>
+                    <li><a href="/docs/share-links/">Share links</a></li>
+                    <li><a href="/docs/share-links/profile/">Share your profile</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Help</p>
+                <ul>
+                    <li><a href="/docs/troubleshooting/">Troubleshooting</a></li>
+                    <li><a href="/docs/faq/">FAQ</a></li>
+                    <li><a href="/docs/whats-new/">What's new</a></li>
+                    <li><a href="/docs/beta/">Beta</a></li>
+                    <li><a href="/docs/roadmap/">Roadmap</a></li>
+                </ul>
+            </div>
+            <div class="docs-nav-group">
+                <p class="docs-nav-title">Developers</p>
+                <ul>
+                    <li><a href="/docs/developers/">NIP-F1 and the mesh</a></li>
+                </ul>
+            </div>
+            </div>
+        </aside>
+
+        <main class="docs-main">
+            <p class="eyebrow">Mesh and your devices</p>
+            <h1>Host a site over the mesh</h1>
+            <div class="docs-banner" role="note"><strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone and iPad 3.5.1, Android 3.5.0 and the web have it. The Mac App Store has 3.3.4 until Mac 3.5 passes review.</div>
+
+            <article class="docs-article">
+                <p>Nostr Vault on the Mac can host a small website, an <strong>nsite</strong>, straight from your Mac to anyone on the
+                    FIPS mesh. No domain name and no web host: the site lives at your FIPS Node's own address,
+                    <code>http://npub1&hellip;.fips:8080/</code>.</p>
+
+                <div class="note"><p><strong>Beta.</strong> Host a site is on the Mac in the <a class="inline" href="/docs/beta/">TestFlight
+                    beta</a> for now. Hosting from iPhone is coming next.</p></div>
+
+                <h2 id="before">Before you start</h2>
+                <ul>
+                    <li><strong>FIPS Node runs on the Mac.</strong> The site is served through it. See
+                        <a class="inline" href="/docs/mesh/fips-node/">FIPS Node</a>.</li>
+                    <li><strong>You sign in with a remote signer</strong>, such as Meshign. Hosting publishes your site as a signed
+                        Nostr note, and Nostr Vault only lets a remote signer sign it. If your key is stored in the app, the section
+                        says <span class="ui">To host a site, sign in with a remote signer.</span> and
+                        <span class="ui">Host</span> stays off. You can still preview.</li>
+                    <li><strong>A site folder.</strong> A folder of web pages with <code>index.html</code> at the top, or a .zip of
+                        one.</li>
+                </ul>
+
+                <h2 id="steps">Host your site</h2>
+                <ol class="steps">
+                    <li>Open <span class="path">Settings &rarr; Mesh</span> and find <span class="ui">Host a site</span>.</li>
+                    <li>Click <span class="ui">Host a site…</span> and pick your site folder or .zip.</li>
+                    <li>Check the site in the <span class="ui">Preview</span> window. Nothing is shared yet.</li>
+                    <li>Click <span class="ui">Host</span>. Nostr Vault saves the files to your Vault and asks your signer to sign
+                        the site.</li>
+                    <li>Approve the request in Meshign (or your remote signer).</li>
+                    <li>If macOS asks whether Nostr Vault may accept incoming connections, click <span class="ui">Allow</span>.
+                        Without it, nobody on the mesh can open the site.</li>
+                    <li>When it says <span class="ui">Hosting on the mesh</span>, click <span class="ui">Copy link</span> and share
+                        it. The link looks like <code>http://npub1&hellip;.fips:8080/</code>.</li>
+                </ol>
+                <p>The site stays up while Nostr Vault is open. <span class="ui">Stop hosting</span> takes it down.</p>
+
+                <h2 id="address">Which npub is in the link</h2>
+                <p>The address is your Mac's <strong>FIPS Node npub</strong>, the node's own key. It is never your account npub.
+                    You can see it as <span class="ui">Using FIPS Node · npub1…</span> in
+                    <a class="inline" href="/docs/mesh/fips-node/#status">Vault Mesh's More options</a>. The site's
+                    content is signed by your account; the node only carries it.</p>
+
+                <h2 id="open">Opening a mesh site</h2>
+                <p>Anyone with FIPS Node running can open the link. In Nostr Vault on iPhone, iPad and Mac, a link to any
+                    <code>npub1&hellip;.fips</code> address on any port, such as <code>:8080</code>, opens in the app's own browser
+                    over the mesh. See <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites on any port</a>.</p>
+
+                <div class="note"><p><strong>Good to know.</strong> The site is open to anyone on the FIPS mesh who has the link, so
+                    host only what you'd put on a public website. It uses <code>http</code>, not <code>https</code>: the mesh itself
+                    encrypts the connection to the node's key.</p></div>
+            </article>
+            <p class="docs-checked">Checked against 3.5.3.</p>
+            <div class="docs-pager" role="navigation" aria-label="Next and previous">
+                <a class="prev" href="/docs/mesh/fips-node/"><span>Previous</span>FIPS Node</a>
+                <a class="next" href="/docs/mesh/advanced/"><span>Next</span>More options</a>
+            </div>
+        </main>
+    </div>
+
+    <footer>
+        <p>&copy; 2026 Nostr Vault. Built on top of the incredible work by <a href="https://github.com/bitvora/haven">bitvora</a>
+            and <a href="https://github.com/barrydeen/haven">barrydeen</a>.</p>
+        <p class="footer-small">Made by <a href="https://btcforplebs.com">btcforplebs</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/btcforplebs/nostr-vault/blob/master/CHANGELOG.md">Changelog</a></p>
+    </footer>
+
+</body>
+
+</html>
