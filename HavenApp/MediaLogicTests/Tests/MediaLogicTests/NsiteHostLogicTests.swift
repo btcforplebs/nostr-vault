@@ -7,7 +7,7 @@ final class NsiteHostLogicTests: XCTestCase {
     private let b = String(repeating: "b", count: 64)
 
     func testLinkIsHttpOnTheNodeKey() {
-        XCTAssertEqual(NsiteHostLogic.link(nodeNpub: "npub1abc0def9xyz"), "http://npub1abc0def9xyz.fips/")
+        XCTAssertEqual(NsiteHostLogic.link(nodeNpub: "npub1abc0def9xyz"), "http://npub1abc0def9xyz.fips:8080/")
         XCTAssertNil(NsiteHostLogic.link(nodeNpub: "nsec1abc0def9xyz"))
         XCTAssertNil(NsiteHostLogic.link(nodeNpub: "npub1abc/../x"))
     }
@@ -107,11 +107,11 @@ final class NsiteHostBridgeTests: XCTestCase {
     func testListenRequestAndReplies() throws {
         let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(NsiteHostLogic.listenRequest("listen").utf8)) as? [String: Any])
         XCTAssertEqual(o["op"] as? String, "listen")
-        XCTAssertEqual(o["port"] as? Int, 80)
-        let ok = Data(#"{"ok":"listening","op":"listen","port":80,"v":1}"#.utf8)
+        XCTAssertEqual(o["port"] as? Int, 8080)
+        let ok = Data(#"{"ok":"listening","op":"listen","port":8080,"v":1}"#.utf8)
         XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "listen"), .ok)
-        let no = Data(#"{"error":"permission_denied","message":"can't check TCP port 80 (errno 13)","op":"listen","port":80,"v":1}"#.utf8)
-        XCTAssertEqual(NsiteHostLogic.listenReply(no, op: "listen"), .refused("permission_denied: can't check TCP port 80 (errno 13)"))
+        let no = Data(#"{"error":"permission_denied","message":"addr_in_use","op":"listen","port":8080,"v":1}"#.utf8)
+        XCTAssertEqual(NsiteHostLogic.listenReply(no, op: "listen"), .refused("permission_denied: addr_in_use"))
         XCTAssertEqual(NsiteHostLogic.listenReply(nil, op: "listen"), .none)
         XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "unlisten"), .none)
     }
