@@ -9,7 +9,7 @@ import { askFeedReload, takeFeedReload } from "../src/net/feed-reload.js"
 import { dmNotices, showDmText, setShowDmText, dmPreview } from "../src/net/dm-notify.js"
 import { fileLink } from "../src/net/dm-file.js"
 import { translateOn, setTranslateOn, translateTo, setTranslateTo, translateTarget, pickerList } from "../src/net/translate-prefs.js"
-import { canReveal } from "../src/components/reveal-key.js"
+import { readFileSync, existsSync } from "node:fs"
 
 const mem = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) } }
 const hex = n => n.toString(16).padStart(64, "0")
@@ -89,10 +89,9 @@ test("Translation: on by default, Translate To falls back to the browser's langu
   assert.deepEqual(pickerList(nav).slice(0, 3), ["de", "en", "es"])
 })
 
-test("Reveal Key: only accounts whose key is kept in this browser", () => {
-  assert.equal(canReveal({ method: "local", ncryptsec: "ncryptsec1abc" }), true)
-  assert.equal(canReveal({ method: "local" }), false)
-  assert.equal(canReveal({ method: "nip07", ncryptsec: "ncryptsec1abc" }), false)
-  assert.equal(canReveal({ method: "nip46" }), false)
-  assert.equal(canReveal(null), false)
+test("no Reveal Key: Accounts never shows a secret key, and its files are gone", () => {
+  const accounts = readFileSync(new URL("../src/screens/AccountsScreen.jsx", import.meta.url), "utf8")
+  assert.doesNotMatch(accounts, /RevealKey|revealNsec|KeyCard|type="password"/)
+  for (const f of ["components/RevealKey.jsx", "components/reveal-key.js", "screens/YourKeyPage.jsx"])
+    assert.equal(existsSync(new URL(`../src/${f}`, import.meta.url)), false, f)
 })

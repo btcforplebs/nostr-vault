@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ThreadScreen, PersonScreen } from "../screens/lazy-screens.js"
 import { SignInScreen } from "../screens/SignInScreen.jsx"
 import { WelcomeScreen } from "../screens/WelcomeScreen.jsx"
-import { CreateAccount } from "../screens/CreateAccount.jsx"
 import { learn } from "../shell.js"
 import { setActionContext } from "../net/actions.js"
 import { setQuoteSource } from "../net/quotes.js"
@@ -18,9 +17,8 @@ import "../styles/guest.css"
  *  hints). `onSignedIn`: main.jsx's, which saves the session and starts the app (guest-boot.jsx hands it over). */
 export function GuestApp({ bootHash, onSignedIn, startWith = null }) {
   const [hash, setHash] = useState(location.hash)
-  // `startWith`: "signin" or "create" when Welcome, drawn on its own first (guest-boot.jsx), was tapped.
+  // `startWith`: "signin" when Welcome, drawn on its own first (guest-boot.jsx), was tapped.
   const [signingIn, setSigningIn] = useState(startWith === "signin")
-  const [creating, setCreating] = useState(startWith === "create")
   const ctx = useMemo(() => guestContext(guestRelays(bootHash)), [])
   useEffect(() => {
     setActionContext(ctx)
@@ -47,7 +45,6 @@ export function GuestApp({ bootHash, onSignedIn, startWith = null }) {
   const viewing = id || person
   // Any other app address (Message, a hashtag, an old link) needs an account: sign-in, with a way back.
   const home = !hash || hash === "#" || hash === "#/"
-  if (creating) return <CreateAccount onSignedIn={onSignedIn} onBack={() => setCreating(false)} />
   if (signingIn || (!viewing && !home)) {
     const back = signingIn ? () => setSigningIn(false) : lastId.current ? () => history.back() : () => { location.hash = "#/" }
     return (
@@ -57,7 +54,7 @@ export function GuestApp({ bootHash, onSignedIn, startWith = null }) {
       </>
     )
   }
-  if (!viewing) return <WelcomeScreen onSignIn={() => setSigningIn(true)} onCreate={() => setCreating(true)} />
+  if (!viewing) return <WelcomeScreen onSignIn={() => setSigningIn(true)} />
   return (
     <div class="app guest-app">
       {person ? <PersonScreen key={person} ctx={ctx} pubkey={person} />
