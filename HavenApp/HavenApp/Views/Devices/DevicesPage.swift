@@ -112,6 +112,7 @@ struct DevicesPage: View {
             }
             addSection
             ThisDeviceSection()
+            NsitePhoneHostSection()
             Section {
                 NavigationLink {
                     DevicesMoreOptions().settingsPage("More options")
