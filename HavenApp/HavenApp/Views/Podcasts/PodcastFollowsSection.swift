@@ -146,7 +146,7 @@ private struct PodcastDiscoveryTile: View {
                                     subtitle: PodcastPeopleLine.names(feed.people),
                                     art: parsed?.imageURL.flatMap(PodcastEpisodeRef.httpURL),
                                     round: false, size: size) { tabs.open(.show(.feed(feed.url))) }
-                    .task { await loader.load(feed.url) }
+                    .task { await loader.load(feed.url, publicOnly: true) }
             }
         }
     }
@@ -178,7 +178,7 @@ private struct PodcastDiscoveryListRow: View {
                                    art: parsed?.imageURL.flatMap(PodcastEpisodeRef.httpURL))
                 }
                 .buttonStyle(.plain)
-                .task { await loader.load(feed.url) }
+                .task { await loader.load(feed.url, publicOnly: true) }
             }
         }
     }
