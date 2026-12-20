@@ -26,9 +26,10 @@ of overlap, since the job's start time drifts) in full, up to `SAMPLE_MAX_PAGES`
 keeps only the tagged ones in memory. A day on relay.primal.net, the busiest, was 335,000 notes in 137 s, and on relay.ditto.pub
 280,000 in 136 s (2026-12-20). Each daily run covers its own day, so the runs chain into full coverage from the first one on. The log
 prints each relay's notes and the hours it covered (`sample relay.primal.net: … notes, 26 of 26 h`), and says when a
-relay was cut short. relay.damus.io and nostr.bitcoiner.social (`SAMPLE_SKIP`) are left out of the sample but stay in
-the scan: both shut an IP out after a bulk read (damus allows 1 MB of reads a minute, bitcoiner wants AUTH after about
-8,000 notes), which used to fail the scan on them too. Their public notes reach the other relays as well.
+relay was cut short. relay.damus.io, nostr.bitcoiner.social and relay.nostr.net (`SAMPLE_SKIP`) are left out of the
+sample but stay in the scan: each shut the IP out after a bulk read (damus allows 1 MB of reads a minute, bitcoiner
+wants AUTH after about 8,000 notes, relay.nostr.net closed every scan filter after a full-day sample), which failed
+the scan on them too. Their public notes reach the other relays as well.
 
 A poster stays counted once found, even if a later scan misses their notes. Each poster's main platform is the one
 they post from most. "Active" means their last tagged note is within 7 or 30 days.
@@ -57,7 +58,7 @@ node scripts/stats/run.mjs --out /srv/stats.json --state /var/lib/nv-stats/poste
 node --test scripts/stats/test/                 # tests
 ```
 
-Needs Node 22 or later (built-in WebSocket and fetch, no npm install). A run takes about 20 minutes.
+Needs Node 22 or later (built-in WebSocket and fetch, no npm install). A full run took 34 minutes on 2026-12-20 (6 for the pool and sample, 24 for 5,650 candidates).
 
 **The daily job** is `stats-job.sh`, run by launchd (`com.nostrvault.stats`, every 15 min) on prod-mini from a copy at
 `~/.buzz/REPOS/nv-stats-job/stats-job.sh`. It scans once per UTC day, at the first tick after 00:00 UTC (7 PM US

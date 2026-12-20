@@ -8,7 +8,7 @@
 #    page's script) into a staging dir, run `node --test` on scripts/stats/test there, and swap staging into stats/
 #    only if every test passes. Any failure (fetch, archive, tests) logs why and keeps the last good stats/.
 #    A changed stats-job.sh from a passing master is installed over this file for the next run.
-# 2. Run the scan (scripts/stats/run.mjs, about 10 min). A scan that fails its relay gate writes nothing and the old
+# 2. Run the scan (scripts/stats/run.mjs, about 35 min). A scan that fails its relay gate writes nothing and the old
 #    totals stay; the next try waits 3 hours (scan.tried), so a failing day costs the relays a scan every 3 hours.
 #    A scan that wrote stats.json records its UTC start day in scan.day, so the day gets no second scan.
 #    After a scan that wrote stats.json, stats/history.mjs appends that day's public totals (no keys) to
@@ -86,7 +86,7 @@ due=0
 [ -f scan.tried ] && [ "$(date -u -r scan.tried +%F 2>/dev/null)" = "$today" ] \
   && [ -z "$(find scan.tried -mmin +180 2>/dev/null)" ] && due=0
 if [ "$due" = 1 ]; then
-  # A lock left by a killed scan (a run takes about 30 minutes) is cleared after 3 hours.
+  # A lock left by a killed scan (a run takes about 35 minutes) is cleared after 3 hours.
   find scan.lock -maxdepth 0 -mmin +180 -exec rmdir {} \; 2>/dev/null
   if mkdir scan.lock 2>/dev/null; then
     touch scan.tried

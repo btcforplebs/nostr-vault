@@ -35,10 +35,11 @@ export const RELAYS = [
 /**
  * Relays left out of the firehose sample (they stay in the poster scan). Both shut this IP out after a bulk read,
  * which then failed the poster scan on them too (measured 2026-12-20): relay.damus.io allows 1 MB of reads a minute
- * per IP (590 notes), and nostr.bitcoiner.social wants AUTH after about 8,000 notes of history. Their public notes
- * reach primal and nos.lol too, so the sample still sees them.
+ * per IP (590 notes), nostr.bitcoiner.social wants AUTH after about 8,000 notes of history, and relay.nostr.net
+ * closed every scan filter (0 of 57) after a full-day sample. Their public notes reach primal, nos.lol and ditto too,
+ * so the sample still sees them.
  */
-export const SAMPLE_SKIP = ["wss://relay.damus.io", "wss://nostr.bitcoiner.social"]
+export const SAMPLE_SKIP = ["wss://relay.damus.io", "wss://nostr.bitcoiner.social", "wss://relay.nostr.net"]
 
 /**
  * Pages the sample may read per relay. A day of kind 1 + 1111 on relay.primal.net was 335,000 notes (670 pages of 500,
