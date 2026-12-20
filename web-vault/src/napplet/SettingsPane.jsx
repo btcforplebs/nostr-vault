@@ -15,7 +15,6 @@ import { readTypes, setType, onTypes } from "../net/notify-prefs.js"
 import { APP_VERSION, APP_COMMIT, commitUrl, SUPPORT_NPUB, PRIVACY_URL } from "../net/settings.js"
 import { learn } from "../shell.js"
 import { BOX } from "../box/mode.js"
-import { hasKeyPage } from "../screens/SettingsScreen.jsx"
 import { FEED_RELAYS_NOTE, FEED_NOTE } from "../screens/settings/FeedSettingsPage.jsx"
 import { CACHE_NOTE } from "../screens/settings/MediaCachePage.jsx"
 import { PRIVACY_SECTIONS, WEB_NOTE } from "../screens/settings/PrivacyPage.jsx"
@@ -41,13 +40,13 @@ export function SettingsPane({ ctx, page = "" }) {
     ctx.vault.outbox.count({ authors: [ctx.session.pubkey] }).then(setEvents).catch(() => {})
   }, [ctx.session.pubkey])
   useEffect(() => { const a = onNotifyPref(bump), b = onTypes(bump); return () => { a(); b() } }, [])
-  const read = () => ({ keyPage: hasKeyPage(ctx), box: !!BOX, events, kept, sendDelay: sendDelaySeconds(), vertex: vertexLookups(), linkPreviews: linkPreviews(), uploadQuality: uploadQuality(),
+  const read = () => ({ keyPage: false /* the web app keeps no key (signer/local.js) */, box: !!BOX, events, kept, sendDelay: sendDelaySeconds(), vertex: vertexLookups(), linkPreviews: linkPreviews(), uploadQuality: uploadQuality(),
     notify: { on: notifyOn() && permission() === "granted", why }, types: readTypes(), copied })
   const latest = useRef(read)
   latest.current = read
   const pageRef = useRef(page)
   pageRef.current = page
-  const pipe = useMemo(() => ({ answer: () => settingsAnswer(pageRef.current, latest.current(), WORDS), keyPage: () => hasKeyPage(ctx), box: () => !!BOX, ctl: null }), [])
+  const pipe = useMemo(() => ({ answer: () => settingsAnswer(pageRef.current, latest.current(), WORDS), keyPage: () => false, box: () => !!BOX, ctl: null }), [])
   pipe.ctl = {
     go: hash => { location.hash = hash },
     learn: () => learn(),
