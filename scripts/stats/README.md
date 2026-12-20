@@ -13,13 +13,22 @@ kind 1 notes and kind 1111 comments: `EventPublisher.appendClientTag` in the App
    - the follows of Logen and the Nostr Vault account,
    - everyone whose follow list includes either of them,
    - everyone who p-tagged either of them since 2026-05-01,
-   - anyone tagged Nostr Vault in the last 72 hours of public notes.
-2. **Scan.** It reads every candidate's kind 1 and 1111 notes since 2026-05-01 on the seven relays in `RELAYS`, 100
+   - anyone tagged Nostr Vault in the last day of public notes (the firehose sample, below).
+2. **Scan.** It reads every candidate's kind 1 and 1111 notes since 2026-05-01 on the ten relays in `RELAYS`, 100
    authors per filter, and keeps the notes carrying the tag. A filter whose notes run past 40 pages of 500 on any
    relay is split in half and read again, so a busy batch is never cut short. The log names any single author still
    too busy to read in full. The project's own and test keys are never counted
    (`EXCLUDED_PREFIXES`), nor are the Linux CI's client tag test notes ("client tag e2e from …", throwaway keys
    that reached public relays until #2348); a key whose notes are all such test notes is dropped from the state file.
+
+**The firehose sample** reads every kind 1 and 1111 note of the last 26 hours (`FIREHOSE_HOURS`: a day plus 2 hours
+of overlap, since the job's start time drifts) in full, up to `SAMPLE_MAX_PAGES` (2,000) pages of 500 per relay, and
+keeps only the tagged ones in memory. A day on relay.primal.net, the busiest, was 335,000 notes in 137 s, and on relay.ditto.pub
+280,000 in 136 s (2026-12-20). Each daily run covers its own day, so the runs chain into full coverage from the first one on. The log
+prints each relay's notes and the hours it covered (`sample relay.primal.net: … notes, 26 of 26 h`), and says when a
+relay was cut short. relay.damus.io and nostr.bitcoiner.social (`SAMPLE_SKIP`) are left out of the sample but stay in
+the scan: both shut an IP out after a bulk read (damus allows 1 MB of reads a minute, bitcoiner wants AUTH after about
+8,000 notes), which used to fail the scan on them too. Their public notes reach the other relays as well.
 
 A poster stays counted once found, even if a later scan misses their notes. Each poster's main platform is the one
 they post from most. "Active" means their last tagged note is within 7 or 30 days.
@@ -42,6 +51,7 @@ a lower number. If GitHub can't be read, `github_downloads` is `null` and the pa
 
 ```sh
 node scripts/stats/run.mjs --dry-run            # print the totals, write nothing
+node scripts/stats/run.mjs --firehose-hours 48  # a longer sample (0 turns it off)
 node scripts/stats/run.mjs                      # write website/stats/stats.json and scripts/stats/posters.json
 node scripts/stats/run.mjs --out /srv/stats.json --state /var/lib/nv-stats/posters.json
 node --test scripts/stats/test/                 # tests

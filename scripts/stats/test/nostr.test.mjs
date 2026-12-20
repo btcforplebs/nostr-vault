@@ -153,3 +153,11 @@ test("a connect failure is not retried as a page (it would only wait twice)", as
   assert.equal(tries, 1)
   closeAll(Down)
 })
+
+test("queryPaged keep holds only the picked notes but counts every note and the oldest", async () => {
+  const { FakeSocket } = fakeRelay(notes(25))
+  const res = await queryPaged("wss://x", { kinds: [1] }, { WebSocketImpl: FakeSocket, pageSize: 10, keep: e => e.created_at % 5 === 0 })
+  assert.equal(res.events.length, 5)
+  assert.equal(res.seen, 25)
+  assert.equal(res.oldest, 1000)
+})
