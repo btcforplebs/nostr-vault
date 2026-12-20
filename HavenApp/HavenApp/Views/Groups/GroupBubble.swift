@@ -33,6 +33,8 @@ struct GroupBubble: View {
     /// The message it replies to (author, first line), shown at its top; tap scrolls there.
     var quote: (name: String, line: String)? = nil
     var onQuote: (() -> Void)? = nil
+    /// A tapped "Note" link or note card: the note, fetched only now.
+    @State private var openedNote: IdentifiableString?
 
     private var parts: (text: String, images: [URL], videos: [URL]) {
         DMAttachment.split(text, withVideos: true, types: mediaTypes)
@@ -131,6 +133,10 @@ struct GroupBubble: View {
                             onProfile(pubkey)
                             return .handled
                         }
+                        if let id = MessageMentions.noteID(from: url) {
+                            openedNote = IdentifiableString(id: id)
+                            return .handled
+                        }
                         return InAppBrowser.route(url)
                     })
                     .padding(.horizontal, 14)
@@ -147,8 +153,12 @@ struct GroupBubble: View {
                     )
                     .clipShape(shape)
             }
+            MessageNoteCards(text: split.text, width: min(280, wide)) {
+                openedNote = IdentifiableString(id: $0)
+            }
         }
         .opacity(state == nil ? 1 : 0.6)
+        .messageNoteSheet($openedNote)
     }
 
     /// How wide a lone photo or video is drawn: the bubble's room, less the avatar.
