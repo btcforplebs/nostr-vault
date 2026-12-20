@@ -249,7 +249,7 @@ final class FipsMeshService: ObservableObject {
         guard kioskActive else { return }
         kioskActive = false
         pausedUntil = nil
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.set(mesh: false)
         pollTimer?.invalidate()
         pollTimer = nil
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
@@ -357,7 +357,7 @@ final class FipsMeshService: ObservableObject {
             // A copy window isn't the owner's choice: it doesn't come back.
             UserDefaults.standard.set(!isTemporaryShare, forKey: Self.kioskWantedKey)
             // Sharing only while open lets the screen sleep as usual.
-            UIApplication.shared.isIdleTimerDisabled = !sharingWhileOpen
+            ScreenAwake.set(mesh: !sharingWhileOpen)
             // print reaches relay.log (stdout), the file pulled off a device.
             print("FipsMesh: kiosk live, My Devices only, strangers at the mesh door (\(budget.remaining) bytes left today)")
             // Today's budget was used up before this start: strangers wait

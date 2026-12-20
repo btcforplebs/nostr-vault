@@ -44,6 +44,8 @@ final class NsitePhoneHost: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var leaveTask: UIBackgroundTaskIdentifier = .invalid
     private var trip = 0
+    /// Bumped by every stop: a serve that awaited across one stands down.
+    private var run = 0
 
     private init() {
         let center = NotificationCenter.default
@@ -121,12 +123,14 @@ final class NsitePhoneHost: ObservableObject {
     /// Binds the node's mesh address on :8080, then asks the bridge to let
     /// the mesh in.
     private func serveMesh(address: String, link: String) async {
-        mesh?.stop()
-        boundAddress = address
+        let gen = run
         let b = Self.blossom()
         let base = await b.localBlossomURL()
         let session = b.localhostSession
-        guard wanted else { return }
+        // A stop or a pause while awaiting wins (Tron, #4004).
+        guard wanted, gen == run, UIApplication.shared.applicationState != .background else { return }
+        mesh?.stop()
+        boundAddress = address
         do {
             mesh = try NsiteServer(manifest: manifest, host: address, port: NsiteHostLogic.meshPort,
                                    blob: { sha in await Self.vaultBlob(sha, base: base, session: session) },
@@ -148,7 +152,7 @@ final class NsitePhoneHost: ObservableObject {
         case .ok:
             guard wanted, mesh != nil else { return }
             phase = .hosting(link: link, files: NsiteHostLogic.blobs(of: manifest).count, onPhone: onPhone)
-            UIApplication.shared.isIdleTimerDisabled = true
+            ScreenAwake.set(nsite: true)
             startRenewing(link: link)
         case .refused(let why):
             fail("FIPS Node refused port \(NsiteHostLogic.meshPort) (\(why)).")
@@ -177,9 +181,8 @@ final class NsitePhoneHost: ObservableObject {
         renew?.invalidate(); renew = nil
         mesh?.stop(); mesh = nil
         boundAddress = nil
-        // The Vault on a charger keeps the screen on by itself.
-        let kiosk = FipsMeshService.shared
-        UIApplication.shared.isIdleTimerDisabled = kiosk.kioskActive && !kiosk.sharingWhileOpen
+        run += 1
+        ScreenAwake.set(nsite: false)
     }
 
     // MARK: - Off screen
@@ -192,7 +195,10 @@ final class NsitePhoneHost: ObservableObject {
         let mine = trip
         endLeaveTask()
         leaveTask = UIApplication.shared.beginBackgroundTask(withName: "nsite-host-leave") { [weak self] in
-            MainActor.assumeIsolated { self?.pauseIfAway(mine) }
+            MainActor.assumeIsolated {
+                self?.pauseIfAway(mine)
+                self?.endLeaveTask()
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + MeshKeepWarm.grace) { [weak self] in
             self?.pauseIfAway(mine)
@@ -201,12 +207,17 @@ final class NsitePhoneHost: ObservableObject {
 
     private func pauseIfAway(_ mine: Int) {
         guard mine == trip else { return }
-        defer { endLeaveTask() }
-        guard wanted, mesh != nil, UIApplication.shared.applicationState == .background else { return }
+        guard wanted, mesh != nil, UIApplication.shared.applicationState == .background else {
+            endLeaveTask(); return
+        }
         stopServing()
         phase = .paused
         print("NsiteHost: Nostr Vault left the screen, site paused")
-        Task { await NsiteNodeBridge.unlisten() }
+        // The unlisten goes out inside the background task, then it ends.
+        Task {
+            await NsiteNodeBridge.unlisten()
+            if mine == self.trip { self.endLeaveTask() }
+        }
     }
 
     private func appBack() {
