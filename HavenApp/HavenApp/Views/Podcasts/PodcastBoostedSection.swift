@@ -47,13 +47,10 @@ struct PodcastBoostedSection: View {
         }
     }
 
-    /// Every feed already parsed on the device, by the URL it opens with.
+    /// Every feed already parsed on the device whose GUID can be trusted
+    /// (`PodcastFeedLoader.guidLookupFeeds`), by the URL it opens with.
     private func resolve(_ boost: PodcastBoost) -> PodcastBoostTarget {
-        var feeds: [String: PodcastFeed] = [:]
-        for (key, state) in loader.states {
-            if case .loaded(let feed) = state { feeds[feed.feedURL ?? key] = feed }
-        }
-        return PodcastBoostTarget.resolve(boost, feeds: feeds, nostrShows: discovery.result.shows)
+        PodcastBoostTarget.resolve(boost, feeds: loader.guidLookupFeeds, nostrShows: discovery.result.shows)
     }
 
     private func booster(_ boost: PodcastBoost) -> String? {
