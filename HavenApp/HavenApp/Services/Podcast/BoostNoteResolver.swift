@@ -1,22 +1,38 @@
 import Foundation
 
-/// Finds the episode a boost note (`BoostNote`) is about, on the device:
-/// a feed already loaded with the note's show GUID, else the feed the
-/// note's web page names in `<link rel="alternate">`. That feed must carry
-/// the note's show GUID (`BoostNote.isShow`). No directory, no proxy
-/// (Logen 2026-11-20). One lookup per boost; answers are kept in memory.
+/// Finds the episode a boost note (`BoostNote`) is about, on the device,
+/// in two steps so scrolling stays light (Tron, #3960):
+/// 1. `prepare` (on screen): a feed already held whose GUID can be trusted
+///    (`PodcastFeedLoader.guidLookupFeeds`), else the note's web page, read
+///    for the feed it names (`<link rel="alternate">`) and its `og:image`.
+///    No feed is downloaded yet.
+/// 2. `play` (on tap): the feed is loaded and the item found.
+/// The feed must carry the note's show GUID (`BoostNote.isShow`). That ties
+/// it to the note's own claim, not to the real show, so a feed whose URL
+/// doesn't hash to its GUID never answers anyone else's GUID lookup
+/// (`PodcastFeedLoader.claimedGUIDOnly`), and the row names its host.
+/// No directory, no proxy (Logen 2026-11-20). Answers are kept in memory.
 ///
 /// The page and the feed it names are both picked by whoever wrote the
 /// note, so both go through the link-preview rule: https, a public name
 /// (`PrivateHostGuard`) and a public peer on every hop. With Settings ›
 /// Privacy › Load Link Previews off, nothing is asked of the page until the
-/// listener taps Play (`network: true`).
+/// listener taps Play.
 @MainActor
 final class BoostNoteResolver: ObservableObject {
     static let shared = BoostNoteResolver()
 
+    /// What the note's page names, before the feed is read.
+    struct PageLink: Hashable {
+        let feedURL: URL
+        let artworkURL: URL?
+    }
+
     enum State: Equatable {
+        /// Reading the page, or (after a tap) the feed.
         case resolving
+        /// The page names a feed; Play reads it.
+        case page(PageLink)
         case found(PodcastEpisodeRef)
         case notFound
     }
@@ -28,54 +44,81 @@ final class BoostNoteResolver: ObservableObject {
 
     func state(_ boost: BoostNote) -> State? { states[boost] }
 
-    /// Looks the boost up unless it has been already. Without `network`,
-    /// only feeds already held are searched, and a miss is not remembered.
-    func resolve(_ boost: BoostNote, network: Bool) async {
+    /// Step 1, for a row on screen. Without `network`, only feeds already
+    /// held are searched, and a miss is not remembered.
+    func prepare(_ boost: BoostNote, network: Bool) async {
         if let task = inFlight[boost] { await task.value; return }
-        if let s = states[boost], s != .resolving { return }
-        if !network {
-            if let ref = Self.held(boost) { states[boost] = .found(ref) }
-            return
+        if states[boost] != nil { return }
+        if let ref = Self.held(boost) { states[boost] = .found(ref); return }
+        guard network else { return }
+        await run(boost) {
+            guard let page = boost.pageURL, let link = await Self.pageLink(on: page),
+                  await Self.publicName(link.feedURL) else { return .notFound }
+            return .page(link)
         }
+    }
+
+    /// Step 2, on tap: the episode, reading the page first if step 1 hasn't.
+    func play(_ boost: BoostNote) async -> PodcastEpisodeRef? {
+        if let task = inFlight[boost] { await task.value }
+        if states[boost] == nil || states[boost] == .resolving { await prepare(boost, network: true) }
+        switch states[boost] {
+        case .found(let ref): return ref
+        case .page(let link):
+            await run(boost) {
+                let url = link.feedURL.absoluteString
+                let loader = PodcastFeedLoader.shared
+                await loader.load(url, publicOnly: true)
+                guard let feed = loader.feed(url), boost.isShow(feed),
+                      let ref = Self.episode(of: boost, in: feed, feedURL: url) else { return .notFound }
+                return .found(ref)
+            }
+            if case .found(let ref) = states[boost] { return ref }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    private func run(_ boost: BoostNote, _ work: @escaping @MainActor () async -> State) async {
         states[boost] = .resolving
         let task = Task { [weak self] in
-            let found = await Self.find(boost)
+            let next = await work()
             guard let self else { return }
-            self.states[boost] = found.map(State.found) ?? .notFound
+            self.states[boost] = next
             self.inFlight[boost] = nil
         }
         inFlight[boost] = task
         await task.value
     }
 
-    /// A show already loaded (subscribed, opened, boosted by follows).
+    /// A show already loaded (subscribed, opened, boosted by follows) whose
+    /// GUID can be trusted.
     private static func held(_ boost: BoostNote) -> PodcastEpisodeRef? {
         guard boost.showGUID != nil else { return nil }
-        for (url, feed) in PodcastFeedLoader.shared.loadedFeeds where boost.isShow(feed) {
+        for (url, feed) in PodcastFeedLoader.shared.guidLookupFeeds.sorted(by: { $0.key < $1.key })
+        where boost.isShow(feed) {
             if let ref = episode(of: boost, in: feed, feedURL: url) { return ref }
         }
         return nil
     }
 
-    private static func find(_ boost: BoostNote) async -> PodcastEpisodeRef? {
-        if let ref = held(boost) { return ref }
-        let loader = PodcastFeedLoader.shared
-        guard let page = boost.pageURL, let feedURL = await feedURL(onPage: page),
-              await publicName(feedURL) else { return nil }
-        await loader.load(feedURL.absoluteString, publicOnly: true)
-        guard let feed = loader.feed(feedURL.absoluteString), boost.isShow(feed) else { return nil }
-        return episode(of: boost, in: feed, feedURL: feedURL.absoluteString)
-    }
-
     private static func episode(of boost: BoostNote, in feed: PodcastFeed, feedURL: String) -> PodcastEpisodeRef? {
-        guard let item = feed.playableEpisodes.first(where: boost.matches) else { return nil }
+        guard !feed.isBlocked, let item = feed.playableEpisodes.first(where: boost.matches) else { return nil }
         return PodcastEpisodeRef(episode: item, feed: feed, feedURL: feedURL)
     }
 
-    /// The feed a web page names, read the way a link preview reads a page
-    /// (`LinkPreviewService`): HTML only, the `<head>` part parsed, and
-    /// nothing used unless every peer it connected to was public.
-    nonisolated static func feedURL(onPage page: URL) async -> URL? {
+    /// Whether the feed's GUID is only its own claim (see the type's note).
+    static func claimsGUIDOnly(_ ref: PodcastEpisodeRef) -> Bool {
+        guard case .feed(let url) = ref.show else { return false }
+        return PodcastFeedLoader.shared.claimedGUIDOnly.contains(PodcastSubscription.feedKey(url))
+    }
+
+    /// The feed a web page names and its og:image, read the way a link
+    /// preview reads a page (`LinkPreviewService`): HTML only, the `<head>`
+    /// part parsed, and nothing used unless every peer it connected to was
+    /// public.
+    nonisolated static func pageLink(on page: URL) async -> PageLink? {
         guard await publicName(page) else { return nil }
         var request = URLRequest(url: page)
         request.timeoutInterval = 10
@@ -103,7 +146,8 @@ final class BoostNoteResolver: ObservableObject {
             guard peerCheck.peersWerePublic,
                   let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
             else { return nil }
-            return BoostPageFeedLink.feedURL(inHTML: html, page: page)
+            guard let feed = BoostPageFeedLink.feedURL(inHTML: html, page: page) else { return nil }
+            return PageLink(feedURL: feed, artworkURL: BoostPageFeedLink.imageURL(inHTML: html, page: page))
         } catch {
             return nil
         }

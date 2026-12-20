@@ -94,4 +94,26 @@ final class BoostNoteTests: XCTestCase {
         XCTAssertNil(BoostPageFeedLink.feedURL(inHTML: insecure, page: page))
         XCTAssertNil(BoostPageFeedLink.feedURL(inHTML: "<link rel=\"stylesheet\" href=\"a.css\">", page: page))
     }
+
+    func testFeedGUIDBoundToURL() {
+        // Logen's example: Fountain declares the UUIDv5 of its own URL.
+        var real = PodcastFeed(title: "Sense Of Awe")
+        real.declaredGUID = "1d384fbd-19e7-593c-a236-b070b454c03b"
+        XCTAssertTrue(real.guidIsBound(toURL: "https://feeds.fountain.fm/Y3LcNBS2ko70VB7pwefK"))
+        // The same claim from another URL is only a claim (Tron's spoof).
+        XCTAssertFalse(real.guidIsBound(toURL: "https://a.evil.example/feed"))
+        var bare = PodcastFeed(title: "No GUID")
+        bare.declaredGUID = nil
+        XCTAssertTrue(bare.guidIsBound(toURL: "https://a.evil.example/feed"), "its GUID is derived from the URL")
+    }
+
+    func testPageImage() {
+        let html = """
+        <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+        <meta property="og:image" content="https://feeds.fountain.fm/x/cover.jpg" />
+        """
+        XCTAssertEqual(BoostPageFeedLink.imageURL(inHTML: html, page: page)?.absoluteString,
+                       "https://feeds.fountain.fm/x/cover.jpg")
+        XCTAssertNil(BoostPageFeedLink.imageURL(inHTML: "<meta property=\"og:image\" content=\"http://x/y.jpg\">", page: page))
+    }
 }
