@@ -19,6 +19,30 @@ enum NsiteHostLogic {
         return "http://\(nodeNpub.lowercased()).fips/"
     }
 
+    // MARK: - The node's bridge (fips-apple docs/BRIDGE_CONTRACT.md)
+
+    static let statusRequest = #"{"v":1,"op":"status","app":"Nostr Vault"}"#
+
+    static func listenRequest(_ op: String) -> String {
+        #"{"v":1,"op":"\#(op)","port":\#(meshPort),"app":"Nostr Vault"}"#
+    }
+
+    enum ListenReply: Equatable {
+        case ok
+        case refused(String)
+        /// No reply: FIPS Node is not running, or too old.
+        case none
+    }
+
+    static func listenReply(_ data: Data?, op: String) -> ListenReply {
+        guard let data, let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              o["op"] as? String == op else { return .none }
+        if let error = o["error"] as? String {
+            return .refused([error, o["message"] as? String].compactMap { $0 }.joined(separator: ": "))
+        }
+        return o["port"] as? Int == Int(meshPort) && o["ok"] != nil ? .ok : .none
+    }
+
     /// The node's `npub` and mesh `address` from a bridge `status` reply.
     static func node(fromStatusReply data: Data?) -> (npub: String, address: String, run: String?)? {
         guard let data, let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

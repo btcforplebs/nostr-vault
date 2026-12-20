@@ -102,3 +102,17 @@ final class NsiteHostSignerGateTests: XCTestCase {
         }
     }
 }
+
+final class NsiteHostBridgeTests: XCTestCase {
+    func testListenRequestAndReplies() throws {
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(NsiteHostLogic.listenRequest("listen").utf8)) as? [String: Any])
+        XCTAssertEqual(o["op"] as? String, "listen")
+        XCTAssertEqual(o["port"] as? Int, 80)
+        let ok = Data(#"{"ok":"listening","op":"listen","port":80,"v":1}"#.utf8)
+        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "listen"), .ok)
+        let no = Data(#"{"error":"permission_denied","message":"can't check TCP port 80 (errno 13)","op":"listen","port":80,"v":1}"#.utf8)
+        XCTAssertEqual(NsiteHostLogic.listenReply(no, op: "listen"), .refused("permission_denied: can't check TCP port 80 (errno 13)"))
+        XCTAssertEqual(NsiteHostLogic.listenReply(nil, op: "listen"), .none)
+        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "unlisten"), .none)
+    }
+}
