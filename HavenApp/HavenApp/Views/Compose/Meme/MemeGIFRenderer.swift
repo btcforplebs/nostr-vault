@@ -29,9 +29,10 @@ enum MemeGIFRenderer {
     ]
 
     enum ExportError: LocalizedError {
-        case tooLarge, failed
+        case tooLarge, failed, cancelled
         var errorDescription: String? {
             switch self {
+            case .cancelled: return nil
             case .tooLarge: return "This GIF is too long to fit 8 MB with text on it. Pick a shorter one."
             case .failed: return "Couldn't make the GIF. Try again."
             }
@@ -58,20 +59,28 @@ enum MemeGIFRenderer {
         }
     }
 
-    /// The finished GIF, or why there isn't one. Runs off the main thread.
+    /// The finished GIF, or why there isn't one. Runs off the main thread;
+    /// cancelling the calling task (the editor closing) stops it between
+    /// frames.
     @MainActor
     static func gif(animation: MemeAnimation, boxes: [MemeTextBox]) async -> Result<Data, ExportError> {
         let layers = layers(for: boxes, size: animation.size)
-        return await Task.detached(priority: .userInitiated) {
+        let work = Task.detached(priority: .userInitiated) { () -> Result<Data, ExportError> in
+            var tried: [(CGFloat, Int)] = []
             for attempt in attempts {
+                // `decode` already sized the frames to the memory budget,
+                // so no attempt is bigger than the frames themselves.
                 let width = min(attempt.width, animation.size.width)
+                if tried.contains(where: { $0 == (width, attempt.stride) }) { continue }
+                tried.append((width, attempt.stride))
                 guard let data = encode(animation, layers: layers, width: width, stride: attempt.stride) else {
-                    return .failure(.failed)
+                    return .failure(Task.isCancelled ? .cancelled : .failed)
                 }
                 if data.count <= maxBytes { return .success(data) }
             }
             return .failure(.tooLarge)
-        }.value
+        }
+        return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
     }
 
     static func encode(_ animation: MemeAnimation, layers: [Layer], width: CGFloat, stride: Int) -> Data? {
@@ -92,15 +101,17 @@ enum MemeGIFRenderer {
         CGImageDestinationSetProperties(destination, fileProps as CFDictionary)
 
         for index in kept {
-            let progress = animation.progress(ofFrame: index)
+            if Task.isCancelled { return nil }
+            // The whole time this kept frame stands for, dropped frames included.
+            let span = animation.span(ofFrame: index, stride: stride)
             context.clear(rect)
             context.draw(animation.frames[index], in: rect)
-            for layer in layers where layer.box.isShown(at: progress) {
+            for layer in layers where layer.box.isShown(during: span) {
                 context.draw(layer.image, in: rect)
             }
             guard let frame = context.makeImage() else { return nil }
-            let span = index..<min(animation.frames.count, index + max(1, stride))
-            let delay = span.reduce(0) { $0 + animation.delays[$1] }
+            let covered = index..<min(animation.frames.count, index + max(1, stride))
+            let delay = covered.reduce(0) { $0 + animation.delays[$1] }
             let frameProps = [kCGImagePropertyGIFDictionary: [
                 kCGImagePropertyGIFDelayTime: delay,
                 kCGImagePropertyGIFUnclampedDelayTime: delay,

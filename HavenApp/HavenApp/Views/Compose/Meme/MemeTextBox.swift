@@ -53,6 +53,14 @@ struct MemeTextBox: Identifiable, Equatable {
         progress >= showFrom && (progress < showTo || showTo >= 1)
     }
 
+    /// Whether the caption is on during a frame that covers `span` of the
+    /// running time: any overlap counts, so a short caption is never lost
+    /// on a long (or thinned) frame. The preview and the export both use it.
+    func isShown(during span: ClosedRange<Double>) -> Bool {
+        showFrom < span.upperBound && (showTo > span.lowerBound || showTo >= 1)
+            || (span.lowerBound == span.upperBound && isShown(at: span.lowerBound))
+    }
+
     mutating func setShowFrom(_ value: Double) {
         showFrom = min(max(0, value), showTo - Self.minShowSpan)
     }
