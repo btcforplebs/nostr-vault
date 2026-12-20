@@ -100,10 +100,13 @@ export function query(url, filter, { timeoutMs = 20000, WebSocketImpl = globalTh
 /**
  * Pages one filter back in time on one relay (`until` = oldest seen - 1) until a page comes back empty or
  * `maxPages` is reached. ok is true when every page ended in EOSE; capped is true when it stopped at `maxPages`
- * with more left to read.
+ * with more left to read. `keep` (optional) picks the notes worth holding, so a big read (the firehose sample) only
+ * keeps what it needs in memory; `seen` and `oldest` still count every note the relay sent.
  */
-export async function queryPaged(url, filter, { pageSize = 500, maxPages = 40, retry = true, ...opts } = {}) {
+export async function queryPaged(url, filter, { pageSize = 500, maxPages = 40, retry = true, keep = null, ...opts } = {}) {
   const all = []
+  let seen = 0
+  let oldestSeen = null
   let until = filter.until
   let ok = true
   let capped = false
@@ -121,16 +124,21 @@ export async function queryPaged(url, filter, { pageSize = 500, maxPages = 40, r
     ok = ok && page.ok
     why = why ?? page.why
     if (!page.events.length) break
-    all.push(...page.events)
-    const oldest = Math.min(...page.events.map(e => e.created_at))
+    for (const ev of page.events) if (!keep || keep(ev)) all.push(ev)
+    seen += page.events.length
+    const oldest = page.events.reduce((m, e) => Math.min(m, e.created_at), Infinity)
+    oldestSeen = oldestSeen === null ? oldest : Math.min(oldestSeen, oldest)
     if (filter.since && oldest <= filter.since) break
     if (until !== undefined && oldest >= until) break // the relay ignored `until`: stop rather than loop
     until = oldest - 1
   }
-  return { events: all, ok, capped, why }
+  return { events: all, ok, capped, why, seen, oldest: oldestSeen }
 }
 
-/** The filter on every relay at once. Returns every event (duplicates included), the relays that answered, and the relays that hit maxPages. */
+/**
+ * The filter on every relay at once. Returns every event (duplicates included), the relays that answered, the relays
+ * that hit maxPages, and per relay how many notes it sent and the oldest one's time (null when it sent none).
+ */
 export async function queryRelays(relays, filter, opts = {}) {
   const results = await Promise.all(relays.map(url => queryPaged(url, filter, opts)))
   return {
@@ -138,5 +146,6 @@ export async function queryRelays(relays, filter, opts = {}) {
     answered: relays.filter((_, i) => results[i].ok),
     capped: relays.filter((_, i) => results[i].capped),
     why: Object.fromEntries(relays.map((r, i) => [r, results[i].why]).filter(([, w]) => w)),
+    perRelay: Object.fromEntries(relays.map((r, i) => [r, { ok: results[i].ok, capped: results[i].capped, seen: results[i].seen, oldest: results[i].oldest, why: results[i].why }])),
   }
 }

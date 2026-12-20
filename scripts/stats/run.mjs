@@ -26,8 +26,29 @@ export const RELAYS = [
   "wss://relay.snort.social",
   "wss://relay.btcforplebs.com",
   "wss://nostr.wine",
-  "wss://relay.nostr.band",
+  "wss://relay.nostr.net",
+  "wss://nostr.mom",
+  "wss://nostr.bitcoiner.social",
+  "wss://relay.ditto.pub",
 ]
+
+/**
+ * Relays left out of the firehose sample (they stay in the poster scan). Both shut this IP out after a bulk read,
+ * which then failed the poster scan on them too (measured 2026-12-20): relay.damus.io allows 1 MB of reads a minute
+ * per IP (590 notes), nostr.bitcoiner.social wants AUTH after about 8,000 notes of history, and relay.nostr.net
+ * closed every scan filter (0 of 57) after a full-day sample. Their public notes reach primal, nos.lol and ditto too,
+ * so the sample still sees them.
+ */
+export const SAMPLE_SKIP = ["wss://relay.damus.io", "wss://nostr.bitcoiner.social", "wss://relay.nostr.net"]
+
+/**
+ * Pages the sample may read per relay. A day of kind 1 + 1111 on relay.primal.net was 335,000 notes (670 pages of 500,
+ * 137 s, 2026-12-20), so 2,000 leaves room for a busy day; the log says when a relay still runs out of pages.
+ */
+export const SAMPLE_MAX_PAGES = 2000
+
+/** The sample's default window: the last day, plus 2 hours of overlap because the daily job's start time drifts. */
+export const FIREHOSE_HOURS = 26
 
 /** Whose network seeds the pool: Logen and the Nostr Vault account. They are seeds only, never counted. */
 export const SEEDS = [
@@ -41,7 +62,7 @@ export const MIN_RELAYS = 3
 const HEX = /^[0-9a-f]{64}$/
 
 export function parseArgs(argv) {
-  const args = { out: join(HERE, "../../website/stats/stats.json"), state: join(HERE, "posters.json"), seedFile: null, firehoseHours: 72, dryRun: false }
+  const args = { out: join(HERE, "../../website/stats/stats.json"), state: join(HERE, "posters.json"), seedFile: null, firehoseHours: FIREHOSE_HOURS, dryRun: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === "--out") args.out = argv[++i]
@@ -70,7 +91,7 @@ async function writeAtomic(file, text) {
 }
 
 /** The candidate pool: who might have posted from Nostr Vault. Returns { pool, direct } (direct = notes found on the way). */
-export async function buildPool({ relays, known, seedExtra, firehoseHours, now, q = queryRelays }) {
+export async function buildPool({ relays, known, seedExtra, firehoseHours, now, q = queryRelays, sampleMaxPages = SAMPLE_MAX_PAGES }) {
   const pool = new Set([...known, ...seedExtra])
   const add = pk => { if (HEX.test(pk) && !isExcluded(pk)) pool.add(pk) }
   const since = unix(SINCE)
@@ -90,23 +111,52 @@ export async function buildPool({ relays, known, seedExtra, firehoseHours, now, 
   for (const ev of tagged.events) add(ev.pubkey)
   log(`pool after p-tags: ${pool.size}`)
 
-  // A sample of the last hours of public notes: anyone tagged Nostr Vault in it is a candidate (and a direct find).
+  // Every public note of the last hours: anyone tagged Nostr Vault in it is a candidate (and a direct find). Read in
+  // full, so the daily runs chain into full coverage; only tagged notes are kept in memory.
   const direct = []
+  let coverage = {}
   if (firehoseHours > 0) {
-    const sample = await q(relays, { kinds: COUNTED_KINDS, since: now - firehoseHours * 3600 }, { maxPages: 40 })
+    const since = now - firehoseHours * 3600
+    const sampled = relays.filter(r => !SAMPLE_SKIP.includes(r))
+    const sample = await q(sampled, { kinds: COUNTED_KINDS, since }, { maxPages: sampleMaxPages, keep: nvPlatform })
     for (const ev of sample.events) if (nvPlatform(ev)) { add(ev.pubkey); direct.push(ev) }
-    log(`pool after ${firehoseHours} h sample (${sample.events.length} notes, ${direct.length} tagged): ${pool.size}`)
+    coverage = sampleCoverage(sample.perRelay ?? {}, { now, since })
+    for (const [r, c] of Object.entries(coverage)) log(`sample ${r.replace("wss://", "")}: ${c.notes} notes, ${c.hours} of ${firehoseHours} h${c.full ? "" : ` (cut short: ${c.capped ? "out of pages" : c.why ?? "no EOSE"})`}`)
+    const seen = Object.values(coverage).reduce((n, c) => n + c.notes, 0)
+    log(`pool after ${firehoseHours} h sample (${seen} notes, ${direct.length} tagged): ${pool.size}`)
   }
-  return { pool, direct }
+  return { pool, direct, coverage }
+}
+
+/**
+ * How much of the sample window each relay covered: { relay: { notes, hours, full } }. A relay that ended in EOSE
+ * without running out of pages sent everything it has, so it covered the whole window; otherwise it covered back to
+ * its oldest note.
+ */
+export function sampleCoverage(perRelay, { now, since }) {
+  const out = {}
+  const window = (now - since) / 3600
+  for (const [r, p] of Object.entries(perRelay)) {
+    const full = !!p.ok && !p.capped
+    const hours = full ? window : p.oldest == null ? 0 : (now - Math.max(p.oldest, since)) / 3600
+    out[r] = { notes: p.seen ?? 0, hours: Math.round(hours * 10) / 10, full, capped: !!p.capped, ...(full || !p.why ? {} : { why: p.why }) }
+  }
+  return out
 }
 
 /**
  * Reads every candidate's notes since SINCE, `batch` authors a filter. A batch whose notes run past maxPages on any
  * relay is split in half and read again, down to one author, so a busy batch is never cut short.
  * Returns the tagged notes, the relays that answered at least 90% of the filters, and how many single authors were
- * still cut short (busier than maxPages pages on their own).
+ * still cut short (busier than maxPages pages on their own). Only tagged and CI test notes are held in memory, so
+ * maxPages can be high: relay.ditto.pub keeps full history (100 authors since 2026-05-01 ran past 40 pages there, and
+ * relay.nostr.net sends 100 notes a page), and at 40 pages the splitting re-read each batch so often that a scan took
+ * over an hour (2026-12-20).
  */
-export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, maxPages = 40 }) {
+export const SCAN_MAX_PAGES = 400
+const keepScanned = ev => !!nvPlatform(ev) || isE2eTestNote(ev)
+
+export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, maxPages = SCAN_MAX_PAGES }) {
   const since = unix(SINCE)
   const queue = []
   const authors = [...pool]
@@ -120,7 +170,7 @@ export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, 
   let read = 0
   while (queue.length) {
     const group = queue.shift()
-    const res = await q(relays, { kinds: COUNTED_KINDS, authors: group, since }, { maxPages })
+    const res = await q(relays, { kinds: COUNTED_KINDS, authors: group, since }, { maxPages, keep: keepScanned })
     filters++
     for (const r of res.answered) answeredCount.set(r, answeredCount.get(r) + 1)
     for (const [r, w] of Object.entries(res.why ?? {})) if (!firstWhy.has(r)) firstWhy.set(r, w)
