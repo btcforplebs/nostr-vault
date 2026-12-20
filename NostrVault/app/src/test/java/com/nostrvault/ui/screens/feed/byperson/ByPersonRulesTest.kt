@@ -103,4 +103,39 @@ class ByPersonRulesTest {
         assertEquals(FeedMode.BY_PERSON, FeedMode.entries[FeedMode.FOLLOWING.ordinal + 1])
         assertEquals("By person", FeedMode.BY_PERSON.displayName)
     }
+
+    // Issue #3977: with the Reposts toggle on, a repost sits under the person who reposted it.
+    private fun embeddedRepost(reposter: String, author: String, at: Long, text: String): FeedNote {
+        n += 1
+        val inner = """{"id":"${"e".repeat(64)}","pubkey":"$author","kind":1,"created_at":10,"tags":[],"content":"$text","sig":"s"}"""
+        return FeedNote.fromEvent(n.toString(16).padStart(64, '0'), reposter, inner, listOf(listOf("e", "e".repeat(64))), at, 6,
+            verify = { true })
+    }
+
+    @Test fun repostsSitUnderTheReposterWhenOn() {
+        val rp = embeddedRepost(alice, carol, 600, "carol  words")
+        val bare = note(bob, 500, content = "", tags = listOf(listOf("e", "9".repeat(64))), kind = 6)
+        val post = note(alice, 100)
+        assertEquals(carol, rp.pubkey)
+        assertEquals(alice, ByPersonRules.owner(rp))
+        val notes = listOf(rp, bare, post)
+        // Off: as before, only Alice's own note.
+        assertEquals(listOf(alice), ByPersonRules.rows(notes, setOf(alice, bob), emptyMap()).map { it.pubkey })
+        // On: Alice's row leads with her repost; Bob's bare repost gives him a row; Carol (not followed) gets none.
+        val rows = ByPersonRules.rows(notes, setOf(alice, bob), mapOf(alice to 200L), reposts = true)
+        assertEquals(listOf(alice, bob), rows.map { it.pubkey })
+        assertEquals(rp.id, rows[0].latest.id)
+        assertEquals(1, rows[0].newCount)
+        assertEquals(listOf(rp.id, post.id), ByPersonRules.notesOf(alice, notes, reposts = true).map { it.id })
+        assertEquals(listOf(rp.id, post.id), ByPersonRules.notesOf(alice, notes, withReplies = true, reposts = true).map { it.id })
+        assertEquals(emptyList<FeedNote>(), ByPersonRules.notesOf(carol, notes, reposts = true))
+        assertEquals(600L, ByPersonRules.seenAfterOpening(alice, notes, null, reposts = true))
+        assertEquals(100L, ByPersonRules.seenAfterOpening(alice, notes, null))
+    }
+
+    @Test fun repostPreviewSaysItIsARepost() {
+        assertEquals("Reposted: carol words", ByPersonRules.preview(embeddedRepost(alice, carol, 1, "carol  words")))
+        assertEquals("Reposted a note", ByPersonRules.preview(note(bob, 1, content = "", kind = 6)))
+        assertEquals("hi", ByPersonRules.preview(note(bob, 1)))
+    }
 }
