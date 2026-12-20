@@ -66,7 +66,10 @@ fun MemeSheet(onDismiss: () -> Unit, onAttach: (File, String) -> Unit) {
             try {
                 val result = MemeExporter.export(painter, picture, state.boxes, context.cacheDir)
                 onAttach(result.file, result.mimeType)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // OutOfMemoryError included: a failed export must not take the app down.
                 state.error = MemeExporter.FAILED
             } finally {
                 state.exporting = false

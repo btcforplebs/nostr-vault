@@ -83,7 +83,8 @@ class GifFrames(
             pos = 6
             val width = u16()
             val height = u16()
-            if (width <= 0 || height <= 0 || width > 4096 || height > 4096) throw FormatException("Bad GIF size")
+            // 2048 caps the peak memory (canvas, disposal copy, frames); a bigger GIF opens as a still.
+            if (width <= 0 || height <= 0 || width > 2048 || height > 2048) throw FormatException("Bad GIF size")
             val packed = u8()
             u8() // background index: shown as transparent, as browsers do
             u8() // aspect
@@ -125,6 +126,9 @@ class GifFrames(
                         val local = if (fp and 0x80 != 0) colorTable(2 shl (fp and 7)) else null
                         val interlaced = fp and 0x40 != 0
                         val table = local ?: global ?: throw FormatException("GIF has no colours")
+                        // Anyone can upload a GIF: a frame bigger than the picture is refused
+                        // before its pixels are allocated (65535 x 65535 overflowed, Tron #3965).
+                        if (fw.toLong() * fh > width.toLong() * height) throw FormatException("Bad GIF frame size")
                         val indices = lzw(fw * fh)
                         val before = if (disposal == 3) canvas.copyOf() else null
                         draw(canvas, width, height, indices, table, transparent, fx, fy, fw, fh, interlaced)
