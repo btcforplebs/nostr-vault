@@ -583,7 +583,8 @@ export function FeedScreen({ ctx }) {
   useCardSizes(screen, !Reader && !media && layout === "expanded")
   // The same toggles the old Feed options menu offered: Auto-load on Following, Replies off on Global only (the iPhone
   // shows them on a threaded feed too, and the switch filters there as well).
-  const toggles = Reader || !hasLayouts(choice.mode) ? []
+  // By person draws Following's notes grouped, so it takes Following's Reposts switch (issue #3977).
+  const toggles = choice.mode === "byperson" ? ["reposts"] : Reader || !hasLayouts(choice.mode) ? []
     : [following && "autoLoad", "reposts", !global && "replies"].filter(Boolean)
   return (
     <main class="screen" ref={screen}>

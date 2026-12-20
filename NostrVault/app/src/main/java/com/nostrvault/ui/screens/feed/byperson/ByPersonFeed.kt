@@ -146,7 +146,7 @@ private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: ()
             .clickable(onClickLabel = "Show their notes", onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = (if (row.newCount > 0) "$name, ${row.newCount} new. " else "$name. ") +
-                    ByPersonRules.preview(row.latest.content)
+                    ByPersonRules.preview(row.latest)
                 role = Role.Button
             }
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -168,7 +168,7 @@ private fun PersonRow(row: ByPersonRules.Row, profile: FeedProfile?, onClick: ()
                 )
             }
             Text(
-                ByPersonRules.preview(row.latest.content),
+                ByPersonRules.preview(row.latest),
                 color = SecondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

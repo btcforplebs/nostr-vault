@@ -27,6 +27,12 @@
   color: var(--text-2); cursor: pointer; }
 .feed-tool.on { color: var(--accent-text); }
 .feed-tool.on[aria-label="Replies"] svg { fill: currentColor; } /* message.fill, as on the iPhone */
+/* Reposts has no filled icon, so colour alone hid its state (issue #3977): a tinted circle when on, struck through when
+   off, as on the iPhone (RepostsToggleButton.swift). */
+.feed-tool[data-toggle="reposts"] { position: relative; }
+.feed-tool.on[data-toggle="reposts"] { background: color-mix(in srgb, var(--accent-text) 18%, transparent); }
+.feed-tool[data-toggle="reposts"]:not(.on)::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 22px;
+  margin: -11px 0 0 -1px; border-radius: 1px; background: currentColor; transform: rotate(-45deg); pointer-events: none; }
 .feed-tool:hover { background: var(--s2); }
 .feed-tool:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
 .feed-tool-divider { width: 1px; height: 20px; margin: 0 2px; background: var(--hair); }
