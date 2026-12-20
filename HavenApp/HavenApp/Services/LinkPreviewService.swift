@@ -43,10 +43,12 @@ class LinkPreviewService {
 
     /// Most of a page read for its OG tags; the tags sit in <head>.
     static let maxPageBytes = 50_000
+    /// Some sites return different content for bots.
+    static let browserUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
     /// A page that trickles in slower than this is dropped.
-    private static let pageDeadline: TimeInterval = 15
+    static let pageDeadline: TimeInterval = 15
     /// How long to wait for the connected-peer metrics after the read.
-    private static let metricsWait: TimeInterval = 2
+    static let metricsWait: TimeInterval = 2
 
     private final class Box {
         let value: LinkPreviewMetadata?
@@ -255,7 +257,7 @@ class LinkPreviewService {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         // Some sites return different content for bots; use a browser-like UA
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("text/html", forHTTPHeaderField: "Accept")
 
         do {
@@ -311,7 +313,7 @@ class LinkPreviewService {
     /// the deadline, so a server dripping a byte every few seconds (under
     /// the idle timeout) cannot hold the read open; the time and the
     /// cancel flag are also checked on every byte.
-    private static func readPrefix(of bytes: URLSession.AsyncBytes, limit: Int, deadline: TimeInterval) async throws -> Data {
+    static func readPrefix(of bytes: URLSession.AsyncBytes, limit: Int, deadline: TimeInterval) async throws -> Data {
         let transfer = bytes.task
         let timer = Task {
             try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
