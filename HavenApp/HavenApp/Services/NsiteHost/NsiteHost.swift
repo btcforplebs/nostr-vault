@@ -3,15 +3,15 @@ import AppKit
 import Darwin
 import Foundation
 
-/// Hosts one nsite from this Mac at `http://<FIPS Node npub>.fips/`.
+/// Hosts one nsite from this Mac at `http://<FIPS Node npub>.fips:8080/`.
 ///
 /// The standard nsite (NIP-5A): Host puts every file into the Vault's own
 /// Blossom store by sha256, signs a kind 15128 root-site manifest with the
 /// account (the normal signer, never the node key) and sends it to the
-/// account's relays. This Mac then serves its node's mesh address on :80
+/// account's relays. This Mac then serves its node's mesh address on :8080
 /// from that manifest and those blobs. Nostr Vault is only a client of
 /// FIPS Node: the node owns the address; NV binds it and asks the bridge to
-/// `listen` on 80 (fips-apple docs/BRIDGE_CONTRACT.md, the Mac gate).
+/// `listen` on 8080 (fips-apple docs/BRIDGE_CONTRACT.md, the Mac gate).
 @MainActor
 final class NsiteHost: ObservableObject {
     static let shared = NsiteHost()
@@ -159,7 +159,7 @@ final class NsiteHost: ObservableObject {
         }
     }
 
-    /// Binds the node's mesh address on :80 (the Mac gate wants the socket
+    /// Binds the node's mesh address on :8080 (the Mac gate wants the socket
     /// before the `listen`), then asks the bridge to let the mesh in.
     private func serveMesh(address: String, link: String) {
         mesh?.stop()
@@ -189,7 +189,7 @@ final class NsiteHost: ObservableObject {
             phase = .hosting(link: link)
             startRenewing(link: link)
         case .refused(let why):
-            stopAll(); phase = .failed("FIPS Node refused port 80 (\(why)).")
+            stopAll(); phase = .failed("FIPS Node refused port \(NsiteHostLogic.meshPort) (\(why)).")
         case .none:
             stopAll(); phase = .failed("FIPS Node didn't answer. Is it up to date (build 11 or later)?")
         }

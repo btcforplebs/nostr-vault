@@ -8,15 +8,17 @@ import CryptoKit
 /// mapping paths to hashes, and this Mac's server resolving each request
 /// through that manifest, as any nsite gateway does (`NsiteServer`).
 enum NsiteHostLogic {
-    /// The port the site is served on: plain http, so the link needs none.
-    static let meshPort: UInt16 = 80
+    /// The port the site is served on, inside the bridge contract's app
+    /// range (1024–16383; Logen 2026-12-20: fit the protocol, no reserved
+    /// port), so the link names it.
+    static let meshPort: UInt16 = 8080
 
     /// The link to give out: the FIPS Node's own key, never the account npub,
     /// and http (the mesh carries the encryption).
     static func link(nodeNpub: String) -> String? {
         guard nodeNpub.hasPrefix("npub1"), nodeNpub.count > 10,
               nodeNpub.allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
-        return "http://\(nodeNpub.lowercased()).fips/"
+        return "http://\(nodeNpub.lowercased()).fips:\(meshPort)/"
     }
 
     // MARK: - The node's bridge (fips-apple docs/BRIDGE_CONTRACT.md)

@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// "Host a site" on the Mac's Mesh page: one nsite from this Mac at
-/// `http://<FIPS Node npub>.fips/` (`NsiteHost`).
+/// `http://<FIPS Node npub>.fips:8080/` (`NsiteHost`).
 struct NsiteHostSection: View {
     @ObservedObject private var host = NsiteHost.shared
     @State private var copied = false
