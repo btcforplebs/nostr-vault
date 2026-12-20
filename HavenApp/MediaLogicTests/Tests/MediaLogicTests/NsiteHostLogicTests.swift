@@ -116,3 +116,20 @@ final class NsiteHostBridgeTests: XCTestCase {
         XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "unlisten"), .none)
     }
 }
+
+/// The iPhone's site row (NsitePhoneHost): which blobs to look for, and its line.
+final class NsiteHostPhoneTests: XCTestCase {
+    func testBlobsAreDistinctAndSorted() {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        XCTAssertEqual(NsiteHostLogic.blobs(of: ["/x": b, "/index.html": a, "/y": b]), [a, b])
+        XCTAssertEqual(NsiteHostLogic.blobs(of: [:]), [])
+    }
+
+    func testPhoneFilesLine() {
+        XCTAssertEqual(NsiteHostLogic.phoneFilesLine(onPhone: 9, total: 9), "All 9 of its files are on this phone.")
+        XCTAssertEqual(NsiteHostLogic.phoneFilesLine(onPhone: 1, total: 1), "Its 1 file is on this phone.")
+        XCTAssertEqual(NsiteHostLogic.phoneFilesLine(onPhone: 7, total: 9),
+                       "7 of 9 files are on this phone. The rest show as not found until they sync.")
+        XCTAssertEqual(NsiteHostLogic.phoneFilesLine(onPhone: 0, total: 0), "Your site has no files.")
+    }
+}

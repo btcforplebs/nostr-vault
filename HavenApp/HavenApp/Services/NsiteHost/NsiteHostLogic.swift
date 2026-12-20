@@ -116,6 +116,19 @@ enum NsiteHostLogic {
         return out
     }
 
+    /// The distinct blobs a manifest needs, sorted (two paths may share one).
+    static func blobs(of manifest: [String: String]) -> [String] {
+        Array(Set(manifest.values)).sorted()
+    }
+
+    /// The phone's line under its site: how many of the site's files this
+    /// phone's Vault holds. A missing one answers 404 until it syncs.
+    static func phoneFilesLine(onPhone: Int, total: Int) -> String {
+        if total == 0 { return "Your site has no files." }
+        if onPhone >= total { return total == 1 ? "Its 1 file is on this phone." : "All \(total) of its files are on this phone." }
+        return "\(onPhone) of \(total) files are on this phone. The rest show as not found until they sync."
+    }
+
     /// Every file under `root` as a site path, hashed. Hidden files are left
     /// out (`.git`, `.DS_Store`), `.well-known` stays.
     static func scan(root: URL, fileManager fm: FileManager = .default) -> [(file: SiteFile, url: URL)] {
