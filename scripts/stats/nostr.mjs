@@ -11,6 +11,11 @@ const pools = new WeakMap()
 // that is down costs a connect timeout on every filter otherwise (nos.lol and relay.nostr.band, 2026-11-18).
 const failures = new WeakMap()
 export const GIVE_UP = 3
+// Paged filters that ended without EOSE (socket closed, no connect, timeout) in a row, per relay, keyed "paged " + url
+// in the same map; an answered filter resets it. After GIVE_UP of them the relay is skipped too: relay.nostr.net
+// answers a few pages, then drops the socket and refuses for a while, which slowed a full scan to hours (2026-12-20).
+const PAGED = url => "paged " + url
+const LOST = new Set(["socket closed", "could not connect", "timeout"])
 
 /** The relay's open connection: { ready: Promise<boolean>, ws, subs: Map<sub, onMessage> }. Opens one if needed. */
 function connection(url, WebSocketImpl) {
@@ -104,6 +109,10 @@ export function query(url, filter, { timeoutMs = 20000, WebSocketImpl = globalTh
  * keeps what it needs in memory; `seen` and `oldest` still count every note the relay sent.
  */
 export async function queryPaged(url, filter, { pageSize = 500, maxPages = 40, retry = true, keep = null, ...opts } = {}) {
+  const impl = opts.WebSocketImpl ?? globalThis.WebSocket
+  let fails = failures.get(impl)
+  if (!fails) failures.set(impl, (fails = new Map()))
+  if ((fails.get(PAGED(url)) ?? 0) >= GIVE_UP) return { events: [], ok: false, capped: false, why: "skipped: lost 3 filters in a row", seen: 0, oldest: null }
   const all = []
   let seen = 0
   let oldestSeen = null
@@ -132,6 +141,8 @@ export async function queryPaged(url, filter, { pageSize = 500, maxPages = 40, r
     if (until !== undefined && oldest >= until) break // the relay ignored `until`: stop rather than loop
     until = oldest - 1
   }
+  if (ok) fails.set(PAGED(url), 0)
+  else if (LOST.has(why)) fails.set(PAGED(url), (fails.get(PAGED(url)) ?? 0) + 1)
   return { events: all, ok, capped, why, seen, oldest: oldestSeen }
 }
 

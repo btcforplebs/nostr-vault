@@ -161,3 +161,30 @@ test("queryPaged keep holds only the picked notes but counts every note and the 
   assert.equal(res.seen, 25)
   assert.equal(res.oldest, 1000)
 })
+
+test("a relay that loses 3 paged filters in a row is skipped; an answered filter resets the count", async () => {
+  let n = 0
+  let pattern = []
+  class Flaky {
+    constructor() { setTimeout(() => this.onopen?.(), 0) }
+    send(text) {
+      const [type, sub] = JSON.parse(text)
+      if (type !== "REQ") return
+      const answer = pattern[n++ % pattern.length]
+      setTimeout(() => answer ? this.onmessage?.({ data: JSON.stringify(["EOSE", sub]) }) : this.onclose?.(), 0)
+    }
+    close() {}
+  }
+  const run = async url => (await queryPaged(url, { kinds: [1] }, { WebSocketImpl: Flaky, retry: false })).why ?? "ok"
+  pattern = [false]
+  const whys = []
+  for (let i = 0; i < 4; i++) whys.push(await run("wss://drops"))
+  assert.deepEqual(whys, ["socket closed", "socket closed", "socket closed", "skipped: lost 3 filters in a row"])
+  closeAll(Flaky)
+  n = 0
+  pattern = [false, false, true]
+  const flaky = []
+  for (let i = 0; i < 6; i++) flaky.push(await run("wss://flaky"))
+  assert.deepEqual(flaky, ["socket closed", "socket closed", "ok", "socket closed", "socket closed", "ok"], "two losses then an answer never reach the limit")
+  closeAll(Flaky)
+})
