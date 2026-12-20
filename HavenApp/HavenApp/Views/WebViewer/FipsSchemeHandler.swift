@@ -5,10 +5,10 @@ import WebKit
 /// the page and its subresources, is read through the mesh door to that
 /// npub's port 80 (through `NvFipsIngress`; read-anyone through the seeds, mesh key
 /// only), with `Host: <npub>.fips`, and streamed back as it arrives. Any
-/// other port loads from `http://<npub>.fips:<port>` through the system
-/// network, as Safari does: FIPS Node's tunnel carries it when it is on.
+/// other port loads through FIPS Node's tunnel, from the site's own fd
+/// address with `Host: <npub>.fips:<port>` (`MeshPortRoute`).
 ///
-/// The door path never touches DNS; the system path runs only while an
+/// The door path never touches DNS; the tunnel path runs only while an
 /// interface holds a FIPS address (`FipsURL.hasMeshRoute`). Each page is capped in bytes, each request in
 /// time. A mesh that is up but has no tree parent yet is waited for (with
 /// "Waiting for the mesh…" in the bar) and then reported on the page as
@@ -17,6 +17,8 @@ import WebKit
 final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
     /// One ask for the door to an npub. Live: FipsMeshService / MacFipsMeshService.
     typealias Ingress = @MainActor (String) async -> MeshSiteIngress
+    /// The system's IPv6 answers for an npub's `.fips` name. Live: `MeshPortRoute.lookUp`.
+    typealias Lookup = (String) async -> [String]
 
     /// All of one page's responses together, so a site can't fill memory.
     static let pageByteCap = 48 << 20
@@ -34,15 +36,20 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private var loads: [ObjectIdentifier: MeshLoad] = [:]
     private var bases: [String: URL] = [:]
+    /// Each npub's fd address, once FIPS Node's DNS has answered it.
+    private var addresses: [String: String] = [:]
+    private let lookUp: Lookup
     private var pageBytes = 0
 
     /// Whether the system can route to the mesh (`FipsURL.hasMeshRoute`).
     private let hasMeshRoute: @MainActor () -> Bool
 
     init(ingress: @escaping Ingress,
-         hasMeshRoute: @escaping @MainActor () -> Bool = { FipsURL.hasMeshRoute(interfaces: FipsURL.interfaceAddresses()) }) {
+         hasMeshRoute: @escaping @MainActor () -> Bool = { FipsURL.hasMeshRoute(interfaces: FipsURL.interfaceAddresses()) },
+         lookUp: @escaping Lookup = { await MeshPortRoute.lookUp(npub: $0) }) {
         self.ingress = ingress
         self.hasMeshRoute = hasMeshRoute
+        self.lookUp = lookUp
     }
 
     nonisolated static var live: Ingress {
@@ -95,14 +102,27 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         while redirects <= Self.maxRedirects {
             let request: URLRequest
             let viaSystem = FipsURL.systemURL(forViewer: target)
-            if let direct = viaSystem {
-                // Another port: the system network, as Safari loads it. With
-                // FIPS Node on, the OS routes the name into its tunnel.
-                // Without a mesh route it would only reach a DNS resolver.
+            if viaSystem != nil {
+                // Another port: FIPS Node's tunnel, to the site's fd address.
+                // Without a mesh route the name would only reach a DNS resolver.
                 guard hasMeshRoute() else {
                     return isMain ? finish(load, page: .otherPort) : fail(load, URLError(.cannotConnectToHost))
                 }
-                request = Self.systemRequest(for: direct, method: method)
+                guard let address = await address(for: npub) else {
+                    guard load.isActive else { return }
+                    if MeshSiteRetry.shouldRetry(startedAt: firstAsk, now: Date()) {
+                        if isMain { onStatus?("Still reaching this site…") }
+                        try? await Task.sleep(nanoseconds: UInt64(MeshSiteRetry.pause * 1_000_000_000))
+                        guard load.isActive else { return }
+                        continue
+                    }
+                    return isMain ? finish(load, page: .otherPort) : fail(load, URLError(.cannotFindHost))
+                }
+                guard load.isActive else { return }
+                guard let portRequest = Self.portRequest(for: target, address: address, method: method) else {
+                    return finish(load, page: .refused)
+                }
+                request = portRequest
             } else {
                 guard let base = await door(for: npub, load: load, isMain: isMain) else { return }
                 guard load.isActive else { return }
@@ -137,6 +157,7 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
             case .unreachable:
                 // The door may be stale (the tree moved): ask afresh next time.
                 bases[npub] = nil
+                addresses[npub] = nil
                 if MeshSiteRetry.shouldRetry(startedAt: firstAsk, now: Date()) {
                     if isMain { onStatus?("Still reaching this site…") }
                     try? await Task.sleep(nanoseconds: UInt64(MeshSiteRetry.pause * 1_000_000_000))
@@ -180,6 +201,21 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         return nil
     }
 
+    /// The npub's fd address, looked up through FIPS Node's DNS (which also
+    /// tells the node the key to route to) and checked against the address
+    /// the npub derives. Nil when the lookup failed or answered anything else.
+    private func address(for npub: String) async -> String? {
+        if let known = addresses[npub] { return known }
+        let answers = await lookUp(npub)
+        guard let address = MeshPortRoute.verifiedAddress(npub: npub, answers: answers) else {
+            // print reaches relay.log, the file pulled off a device.
+            print("FipsSchemeHandler: \(npub.prefix(12))….fips lookup gave \(answers.count) answer(s), none its own fd address")
+            return nil
+        }
+        addresses[npub] = address
+        return address
+    }
+
     nonisolated static func request(for viewer: URL, base: URL, method: String) -> URLRequest? {
         guard let door = FipsURL.ingressURL(base: base, forViewer: viewer),
               let host = FipsURL.hostHeader(forViewer: viewer) else { return nil }
@@ -192,11 +228,14 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         return request
     }
 
-    /// A request for another port, straight to the site's own name. The
-    /// system sets `Host` (name and port) as a browser would.
-    nonisolated static func systemRequest(for site: URL, method: String) -> URLRequest {
-        var request = URLRequest(url: site, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: requestTimeout)
+    /// A request for another port: to the site's fd address on that port,
+    /// with the site's own name and port in `Host`, as a browser sends it.
+    nonisolated static func portRequest(for viewer: URL, address: String, method: String) -> URLRequest? {
+        guard let url = MeshPortRoute.requestURL(forViewer: viewer, address: address),
+              let host = FipsURL.hostHeader(forViewer: viewer) else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: requestTimeout)
         request.httpMethod = method
+        request.setValue(host, forHTTPHeaderField: "Host")
         request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
         return request
     }
