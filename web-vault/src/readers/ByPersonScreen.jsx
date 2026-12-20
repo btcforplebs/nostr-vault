@@ -19,6 +19,7 @@ import { loadLayout } from "../net/feed-layout.js"
 import { freshenFeed } from "../net/by-person-sync.js"
 import { watchFollowing } from "../net/feed-live.js"
 import { loadFilters, onFilters } from "../net/feed-filters.js"
+import { isBlockedNote } from "../net/blocks.js"
 import { PERSON_PAGE, loadSeen, markSeen, personRows, preview, readByPerson, readPerson } from "../net/by-person.js"
 
 if (import.meta.env) import("../styles/by-person.css")
@@ -41,10 +42,14 @@ export function ByPersonScreen({ ctx }) {
   personNow.current = person
   const repostsNow = useRef(reposts)
   repostsNow.current = reposts
+  // Blocked people and muted words, on the reposted note too (a follow can repost a blocked person).
+  const blockedNow = useRef(blocked)
+  blockedNow.current = blocked
+  const hide = ev => isBlockedNote(ev, blockedNow.current)
 
   const readRows = async () => {
     const now = nowS(), withReposts = repostsNow.current
-    const got = personRows(await readByPerson(vault, follows, now, { reposts: withReposts }).catch(() => []), follows, loadSeen(me), now, { reposts: withReposts })
+    const got = personRows(await readByPerson(vault, follows, now, { reposts: withReposts }).catch(() => []), follows, loadSeen(me), now, { reposts: withReposts, hide })
     setRows(got)
     if (got.length) fetchProfiles(vault, got.map(r => r.pubkey), uniq([...account.relays.read, ...DEFAULT_RELAYS])).catch(() => {})
   }
@@ -61,7 +66,7 @@ export function ByPersonScreen({ ctx }) {
     return () => { live = false; close() }
   }, [follows.length, me])
   const firstReposts = useRef(true)
-  useEffect(() => { if (firstReposts.current) firstReposts.current = false; else if (follows.length) readRows() }, [reposts])
+  useEffect(() => { if (firstReposts.current) firstReposts.current = false; else if (follows.length) readRows() }, [reposts, blocked])
 
   const open = pk => { markSeen(me, pk, nowS()); setPerson(pk) }
   const back = () => { setPerson(null); readRows() }
@@ -106,19 +111,20 @@ function PersonRow({ row, onOpen }) {
  *  actions"): in Threaded View their lines are drawn open (FeedRows fullBy), not lines to tap open first. */
 function PersonNotes({ ctx, pubkey, reposts, onBack }) {
   const p = useProfile(pubkey)
+  const { blocked } = useBlocks(ctx)
   const [notes, setNotes] = useState(null)
   const [more, setMore] = useState(false)
   const [layout] = useState(() => loadLayout("following"))
   const threaded = layout === "threaded"
   const fetchRoots = useMemo(() => rootFetcher(ctx.vault, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])), [ctx.vault])
   const load = async until => {
-    const got = await readPerson(ctx.vault, pubkey, { until, replies: threaded, reposts }).catch(() => [])
+    const got = await readPerson(ctx.vault, pubkey, { until, replies: threaded, reposts, hide: ev => isBlockedNote(ev, blocked) }).catch(() => [])
     setNotes(have => (until ? [...(have ?? []), ...got.filter(g => !have?.some(h => h.id === g.id))] : got))
     setMore(got.length >= PERSON_PAGE / 2)
   }
   useEffect(() => { load(); globalThis.scrollTo?.(0, 0) }, [pubkey])
   const firstReposts = useRef(true)
-  useEffect(() => { if (firstReposts.current) firstReposts.current = false; else load() }, [reposts])
+  useEffect(() => { if (firstReposts.current) firstReposts.current = false; else load() }, [reposts, blocked])
   return (
     <div class="reader-feed by-person">
       <div class="bp-head">
