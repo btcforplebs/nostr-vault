@@ -18,6 +18,9 @@ struct WotLiveSession: Identifiable, Equatable {
     let link: URL?
     /// A stream the app's player can open.
     let stream: LiveStream?
+    /// Members matched only by a short key prefix (Honey's list-users): a
+    /// prefix can be ground, so their card says "Maybe in this room".
+    var unconfirmed: Set<String> = []
 }
 
 /// Pure parsing and matching for the Live lens (`WotLiveLensService` fetches).
@@ -157,11 +160,17 @@ enum WotLiveSessions {
     /// exactly one person on your web has it.
     static func room(_ name: String, people: [String], announce: RoomAnnounce?, wot: Set<String>,
                      blocked: Set<String>) -> WotLiveSession? {
-        let members = people.compactMap { resolve($0, in: wot) }.filter { !blocked.contains($0) }
+        var members: [String] = []
+        var unconfirmed = Set<String>()
+        for id in people {
+            guard let key = resolve(id, in: wot), !blocked.contains(key), !members.contains(key) else { continue }
+            members.append(key)
+            if id.count < 64 { unconfirmed.insert(key) }
+        }
         guard !members.isEmpty else { return nil }
         return WotLiveSession(id: "hive:" + name, kind: .room, title: name, source: "HiveTalk",
                               members: members, headcount: people.count,
-                              link: announce?.page ?? hiveRoomPage(name), stream: nil)
+                              link: announce?.page ?? hiveRoomPage(name), stream: nil, unconfirmed: unconfirmed)
     }
 
     // MARK: Helpers

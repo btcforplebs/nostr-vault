@@ -69,7 +69,7 @@ extension TrustWebView {
                 TrustWhyButton(pubkey: pubkey)
             }
             if isWOTTab, let live = WotLiveLensService.shared.session(for: pubkey) {
-                WotLiveCardRow(session: live)
+                WotLiveCardRow(session: live, pubkey: pubkey)
             }
             if opensInWOTTab {
                 // A profile's or a post's globe is a look, not a place to
