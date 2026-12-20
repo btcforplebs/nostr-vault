@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The Meme button's sheet: pick a picture (Imgflip's top 100 templates, or
-/// a GIF's still frame from the GIF search), then write on it in
-/// `MemeEditorView`. Hands back the finished PNG.
+/// a GIF from the GIF search), then write on it in `MemeEditorView`. Hands
+/// back the finished PNG, or an animated GIF for a GIF.
 struct MemePickerSheet: View {
-    var onAttach: (Data) -> Void
+    var onAttach: (MemeExport) -> Void
 
     enum Scope: String, CaseIterable, Identifiable {
         case templates = "Templates"
@@ -48,8 +48,8 @@ struct MemePickerSheet: View {
                 }
             }
             .navigationDestination(for: MemeTemplate.self) { template in
-                MemeEditorView(template: template) { png in
-                    onAttach(png)
+                MemeEditorView(template: template) { meme in
+                    onAttach(meme)
                     dismiss()
                 }
             }
@@ -142,10 +142,10 @@ struct MemePickerSheet: View {
                     .accessibilityLabel("Searching")
             } else if gifResults.isEmpty {
                 MemeMessage(icon: "film",
-                            text: gifQuery.isEmpty ? "Search for a GIF. Your text goes on its first frame, as a still picture."
+                            text: gifQuery.isEmpty ? "Search for a GIF. It stays animated, and you choose when each line of text shows."
                                                    : "No GIFs found for \u{201C}\(gifQuery)\u{201D}")
             } else {
-                grid(gifResults, credit: "GIFs from nostr.build · text goes on a still frame")
+                grid(gifResults, credit: "GIFs from nostr.build")
             }
         }
     }

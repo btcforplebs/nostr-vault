@@ -1,11 +1,14 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Writes captions on a template: add text boxes, drag them where they go,
-/// pull the corner handle (or pinch) to resize, then Attach makes a PNG.
+/// pull the corner handle (or pinch) to resize, then Attach makes a PNG. On
+/// a GIF the captions also get a show-from/show-to range on its timeline,
+/// and Attach makes an animated GIF.
 struct MemeEditorView: View {
     let template: MemeTemplate
-    /// The finished PNG. The caller uploads and attaches it.
-    var onAttach: (Data) -> Void
+    /// The finished PNG or GIF. The caller uploads and attaches it.
+    var onAttach: (MemeExport) -> Void
 
     /// The canvas's coordinate space: drags are measured in it, not in the
     /// box being dragged, which moves under the finger.
@@ -16,11 +19,34 @@ struct MemeEditorView: View {
     @State private var boxes: [MemeTextBox] = []
     @State private var selectedID: MemeTextBox.ID?
     @State private var isExporting = false
+    /// The export under way, cancelled if the editor closes first so an
+    /// abandoned meme never lands in the note.
+    @State private var exportTask: Task<Void, Never>?
+    @State private var exportError: String?
+    // A GIF: its frames, the playhead in seconds, and the full GIF's load.
+    @State private var animation: MemeAnimation?
+    @State private var time: Double = 0
+    @State private var isPlaying = true
+    @State private var animationError: String?
     @FocusState private var textFocused: Bool
 
     // Where a gesture started, so each move applies to the box as it was.
+    // Each gesture clears only its own start: a pinch ending mid-drag must
+    // not make the drag re-anchor (and jump) on its next move.
     @State private var dragStart: MemeTextBox?
     @State private var scaleStart: MemeTextBox?
+
+    private var isGIF: Bool { template.animationURL != nil }
+    /// The picture on the canvas: the GIF's frame at the playhead, or the
+    /// still (a GIF's small still until the GIF itself is in).
+    private var shownImage: CGImage? {
+        animation.map { $0.frames[$0.frameIndex(at: time)] } ?? image
+    }
+    /// The part of the GIF the current frame covers: captions whose range
+    /// overlaps it show, the same rule the export uses.
+    private var frameSpan: ClosedRange<Double> {
+        animation.map { $0.span(ofFrame: $0.frameIndex(at: time)) } ?? 0...0
+    }
 
     private var selectedIndex: Int? { boxes.firstIndex { $0.id == selectedID } }
     private var hasText: Bool {
@@ -29,7 +55,7 @@ struct MemeEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let image {
+            if let image = shownImage {
                 GeometryReader { geo in
                     let size = fitted(image, in: geo.size)
                     canvas(image, size: size)
@@ -60,11 +86,13 @@ struct MemeEditorView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Attach") { attach() }
                     .fontWeight(.bold)
-                    .disabled(image == nil || !hasText || isExporting)
-                    .accessibilityHint("Adds the meme to your note as a picture")
+                    // A GIF waits for its frames: attaching the still would lose the motion.
+                    .disabled(image == nil || (isGIF && animation == nil) || !hasText || isExporting)
+                    .accessibilityHint(isGIF ? "Adds the meme to your note as a GIF" : "Adds the meme to your note as a picture")
             }
         }
         .task { if image == nil { await load() } }
+        .onDisappear { exportTask?.cancel() }
     }
 
     // MARK: - Canvas
@@ -89,6 +117,7 @@ struct MemeEditorView: View {
                 .onTapGesture { deselect() }
                 .accessibilityLabel(template.name)
             ForEach($boxes) { $box in
+                let shown = animation == nil || box.isShown(during: frameSpan)
                 MemeTextBoxHandle(
                     box: box,
                     canvas: size,
@@ -106,11 +135,16 @@ struct MemeEditorView: View {
                         guard let start = scaleStart else { return }
                         box.scale(by: factor, from: start)
                     },
-                    onGestureEnd: { dragStart = nil; scaleStart = nil },
+                    onDragEnd: { dragStart = nil },
+                    onScaleEnd: { scaleStart = nil },
                     onNudge: { dx, dy in
                         box.move(to: CGPoint(x: box.center.x + dx, y: box.center.y + dy))
                     }
                 )
+                // Off at this point of the GIF: hidden, or faint while
+                // selected so it can still be moved and typed into.
+                .opacity(shown ? 1 : (box.id == selectedID ? 0.35 : 0))
+                .allowsHitTesting(shown || box.id == selectedID)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -121,6 +155,13 @@ struct MemeEditorView: View {
 
     private var controls: some View {
         VStack(spacing: 10) {
+            if isGIF { timeline }
+            if let exportError {
+                Label(exportError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.appCaption)
+                    .foregroundColor(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let index = selectedIndex {
                 HStack(spacing: 8) {
                     TextField("Type your caption", text: $boxes[index].text, axis: .vertical)
@@ -158,7 +199,10 @@ struct MemeEditorView: View {
                 .buttonStyle(.plain)
                 Spacer()
                 if isExporting {
-                    ProgressView().controlSize(.small)
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        if isGIF { Text("Making the GIF…").font(.appCaption).foregroundColor(.secondary) }
+                    }
                 } else {
                     Text(selectedID == nil ? "Tap a box to type" : "Drag to move · pull the corner to resize")
                         .font(.appCaption)
@@ -171,6 +215,36 @@ struct MemeEditorView: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 12)
+    }
+
+    /// Play, scrub and the selected caption's show range; a loading or
+    /// retry row until the GIF's frames are in.
+    @ViewBuilder
+    private var timeline: some View {
+        if let animation {
+            MemeTimeline(animation: animation,
+                         time: $time,
+                         isPlaying: $isPlaying,
+                         caption: selectedIndex.map { $boxes[$0] },
+                         captionName: selectedIndex.map { "Text \($0 + 1)" } ?? "Text")
+        } else if let animationError {
+            HStack(spacing: 10) {
+                Label(animationError, systemImage: "exclamationmark.triangle")
+                    .font(.appCaption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button("Try Again") { Task { await loadAnimation() } }
+                    .font(.appSystem(size: 14, weight: .semibold))
+                    .frame(minHeight: 44)
+            }
+        } else {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading the GIF…").font(.appCaption).foregroundColor(.secondary)
+                Spacer()
+            }
+            .frame(height: 44)
+        }
     }
 
     // MARK: - Actions
@@ -186,6 +260,22 @@ struct MemeEditorView: View {
             }
         } catch {
             loadError = (error as? LocalizedError)?.errorDescription ?? MemeRenderer.LoadError.unavailable.errorDescription
+            return
+        }
+        await loadAnimation()
+    }
+
+    /// The full GIF, fetched only now it has been picked (the grid and the
+    /// first look use its small still).
+    private func loadAnimation() async {
+        guard let url = template.animationURL, animation == nil else { return }
+        animationError = nil
+        do {
+            let loaded = try await MemeAnimation.load(from: url)
+            time = 0
+            animation = loaded
+        } catch {
+            animationError = (error as? LocalizedError)?.errorDescription ?? "Couldn't load the GIF."
         }
     }
 
@@ -218,138 +308,28 @@ struct MemeEditorView: View {
     private func attach() {
         guard let image, !isExporting else { return }
         isExporting = true
+        exportError = nil
         textFocused = false
+        isPlaying = false
         let finished = boxes
         // A frame later so the button shows it's working before the draw.
-        Task { @MainActor in
-            defer { isExporting = false }
-            guard let png = MemeRenderer.png(image: image, boxes: finished) else {
-                loadError = "Couldn't make the picture. Try again."
+        exportTask = Task { @MainActor in
+            defer { isExporting = false; exportTask = nil }
+            if let animation {
+                let result = await MemeGIFRenderer.gif(animation: animation, boxes: finished)
+                // Left (Back, or the sheet closed) while it was making: drop it.
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .success(let gif): onAttach(MemeExport(data: gif, type: .gif))
+                case .failure(let error): exportError = error.errorDescription
+                }
                 return
             }
-            onAttach(png)
-        }
-    }
-}
-
-/// A text box on the editor canvas: the caption, plus a dashed frame and a
-/// corner handle while it is selected. Drag moves it; the handle or a pinch
-/// resizes it. VoiceOver gets the same moves as actions.
-private struct MemeTextBoxHandle: View {
-    let box: MemeTextBox
-    let canvas: CGSize
-    let isSelected: Bool
-    var onSelect: () -> Void
-    var onEdit: () -> Void
-    var onDrag: (CGSize) -> Void
-    var onScale: (CGFloat) -> Void
-    var onGestureEnd: () -> Void
-    var onNudge: (CGFloat, CGFloat) -> Void
-
-    @State private var handleStartWidth: CGFloat?
-
-    var body: some View {
-        let width = box.width * canvas.width
-        MemeCaptionText(text: box.text,
-                        fontSize: box.fontSize * canvas.width,
-                        width: width,
-                        placeholder: "TAP TO TYPE")
-            .padding(.vertical, 4)
-            .frame(width: width)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 1)
-                        .allowsHitTesting(false)
-                }
+            guard let png = MemeRenderer.png(image: image, boxes: finished) else {
+                exportError = "Couldn't make the picture. Try again."
+                return
             }
-            .overlay(alignment: .bottomTrailing) {
-                if isSelected { resizeHandle(width: width) }
-            }
-            .onTapGesture(count: 2) { onEdit() }
-            .onTapGesture { onSelect() }
-            .gesture(
-                DragGesture(minimumDistance: 2, coordinateSpace: .named(MemeEditorView.space))
-                    .onChanged { onDrag($0.translation) }
-                    .onEnded { _ in onGestureEnd() }
-            )
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { onScale($0.magnification) }
-                    .onEnded { _ in onGestureEnd() }
-            )
-            .position(x: box.center.x * canvas.width, y: box.center.y * canvas.height)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(box.text.isEmpty ? "Empty text box" : "Text box: \(box.text)")
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityHint("Double-tap to type. Swipe up or down for more actions.")
-            .accessibilityAction { onEdit() }
-            .accessibilityAction(named: "Move up") { onNudge(0, -0.05) }
-            .accessibilityAction(named: "Move down") { onNudge(0, 0.05) }
-            .accessibilityAction(named: "Move left") { onNudge(-0.05, 0) }
-            .accessibilityAction(named: "Move right") { onNudge(0.05, 0) }
-            .accessibilityAction(named: "Bigger") { onScale(1.15); onGestureEnd() }
-            .accessibilityAction(named: "Smaller") { onScale(0.87); onGestureEnd() }
-    }
-
-    /// 22 pt dot with a 44 pt hit area. Dragging it right or down grows the
-    /// box from its centre, so the factor is the new half-width over the old.
-    private func resizeHandle(width: CGFloat) -> some View {
-        Circle()
-            .fill(Color.havenPurple)
-            .overlay(Circle().stroke(Color.white, lineWidth: 2))
-            .overlay(Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(.white))
-            .frame(width: 22, height: 22)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .offset(x: 16, y: 16)
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .named(MemeEditorView.space))
-                    .onChanged { value in
-                        let start = handleStartWidth ?? width
-                        if handleStartWidth == nil { handleStartWidth = width }
-                        let grow = (value.translation.width + value.translation.height) / 2
-                        onScale(max(0.1, (start / 2 + grow) / max(1, start / 2)))
-                    }
-                    .onEnded { _ in handleStartWidth = nil; onGestureEnd() }
-            )
-            .accessibilityHidden(true)
-    }
-}
-
-/// A centred icon, a line of text and an optional button: the editor's and
-/// picker's loading-failed and nothing-found states.
-struct MemeMessage<Action: View>: View {
-    let icon: String
-    let text: String
-    @ViewBuilder var action: () -> Action
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Spacer()
-            Image(systemName: icon)
-                .font(.appSystem(size: 40, weight: .thin))
-                .foregroundColor(.accentText.opacity(0.6))
-            Text(text)
-                .font(.appSystem(size: 14, weight: .medium))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            action()
-            Spacer()
+            onAttach(MemeExport(data: png, type: .png))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-extension MemeMessage where Action == EmptyView {
-    init(icon: String, text: String) {
-        self.init(icon: icon, text: text) { EmptyView() }
     }
 }
