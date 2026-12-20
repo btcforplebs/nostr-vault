@@ -8,7 +8,7 @@
 // kind 1 / 1111 notes since SINCE on the relays below and keep the ones tagged ["client", "Nostr Vault …"].
 // A client tag is not a single letter, so no relay can filter on it; the pool is what makes the scan possible.
 //
-//   node scripts/stats/run.mjs [--out FILE] [--state FILE] [--seed-file FILE] [--firehose-hours N] [--dry-run]
+//   node scripts/stats/run.mjs [--out FILE] [--state FILE] [--scanned FILE] [--full] [--seed-file FILE] [--firehose-hours N] [--dry-run]
 
 import { readFile, writeFile, rename, mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url"
 import { COUNTED_KINDS, SINCE, collectPosters, mergePosters, nvPlatform, isE2eTestNote, testOnlyPosters, isExcluded, publicTotals, postersFromJson, postersToJson } from "./count.mjs"
 import { downloadTotal } from "./github.mjs"
 import { queryRelays, closeAll } from "./nostr.mjs"
+import { planBatches, markScanned, addNewNotes, scannedFromJson, scannedToJson } from "./scanned.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -62,11 +63,13 @@ export const MIN_RELAYS = 3
 const HEX = /^[0-9a-f]{64}$/
 
 export function parseArgs(argv) {
-  const args = { out: join(HERE, "../../website/stats/stats.json"), state: join(HERE, "posters.json"), seedFile: null, firehoseHours: FIREHOSE_HOURS, dryRun: false }
+  const args = { out: join(HERE, "../../website/stats/stats.json"), state: join(HERE, "posters.json"), seedFile: null, scanned: null, full: false, firehoseHours: FIREHOSE_HOURS, dryRun: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === "--out") args.out = argv[++i]
     else if (a === "--state") args.state = argv[++i]
+    else if (a === "--scanned") args.scanned = argv[++i]
+    else if (a === "--full") args.full = true
     else if (a === "--seed-file") args.seedFile = argv[++i]
     else if (a === "--firehose-hours") args.firehoseHours = Number(argv[++i])
     else if (a === "--dry-run") args.dryRun = true
@@ -156,11 +159,10 @@ export function sampleCoverage(perRelay, { now, since }) {
 export const SCAN_MAX_PAGES = 400
 const keepScanned = ev => !!nvPlatform(ev) || isE2eTestNote(ev)
 
-export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, maxPages = SCAN_MAX_PAGES }) {
-  const since = unix(SINCE)
-  const queue = []
+export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, maxPages = SCAN_MAX_PAGES, scanned = new Map() }) {
   const authors = [...pool]
-  for (let i = 0; i < authors.length; i += batch) queue.push(authors.slice(i, i + batch))
+  const queue = planBatches(authors, scanned, unix(SINCE), batch)
+  const reads = [] // { authors, answered } per finished filter, for scanned.json
   const events = []
   const tests = [] // CI test notes (isE2eTestNote): only to drop their keys
   const answeredCount = new Map(relays.map(r => [r, 0]))
@@ -169,17 +171,18 @@ export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, 
   let cutShort = 0
   let read = 0
   while (queue.length) {
-    const group = queue.shift()
+    const { since, authors: group } = queue.shift()
     const res = await q(relays, { kinds: COUNTED_KINDS, authors: group, since }, { maxPages, keep: keepScanned })
     filters++
     for (const r of res.answered) answeredCount.set(r, answeredCount.get(r) + 1)
     for (const [r, w] of Object.entries(res.why ?? {})) if (!firstWhy.has(r)) firstWhy.set(r, w)
     if (res.capped?.length && group.length > 1) {
       const half = Math.ceil(group.length / 2)
-      queue.unshift(group.slice(0, half), group.slice(half))
+      queue.unshift({ since, authors: group.slice(0, half) }, { since, authors: group.slice(half) })
       continue
     }
     if (res.capped?.length) cutShort++
+    else reads.push({ authors: group, answered: res.answered })
     for (const ev of res.events) {
       if (nvPlatform(ev)) events.push(ev)
       else if (isE2eTestNote(ev)) tests.push(ev)
@@ -190,7 +193,7 @@ export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, 
   const answered = relays.filter(r => filters === 0 || answeredCount.get(r) >= Math.ceil(filters * 0.9))
   // One line per relay for the log: how many filters it answered, and the first reason it failed one.
   const perRelay = relays.map(r => `${r.replace("wss://", "")} ${answeredCount.get(r)}/${filters}${firstWhy.has(r) ? ` (first failure: ${firstWhy.get(r)})` : ""}`)
-  return { events, tests, answered, cutShort, perRelay }
+  return { events, tests, answered, cutShort, perRelay, reads }
 }
 
 export async function main(argv = process.argv.slice(2), { q = queryRelays, fetchFn = fetch, nowSec = () => Math.floor(Date.now() / 1000) } = {}) {
@@ -201,7 +204,12 @@ export async function main(argv = process.argv.slice(2), { q = queryRelays, fetc
   log(`known posters: ${previous.size}, extra seeds: ${seedExtra.length}`)
 
   const { pool, direct } = await buildPool({ relays: RELAYS, known: previous.keys(), seedExtra, firehoseHours: args.firehoseHours, now, q })
-  const scan = await scanPosters({ relays: RELAYS, pool, q })
+  // Keys scanned before are read only since then (scanned.mjs); --full reads everyone from SINCE again.
+  const scannedFile = args.scanned ?? join(dirname(args.state), "scanned.json")
+  const scannedBefore = args.full ? new Map() : scannedFromJson(await readJson(scannedFile))
+  const partial = new Set([...pool].filter(pk => scannedBefore.has(pk)))
+  log(`reading ${pool.size - partial.size} candidates from ${SINCE}, ${partial.size} since their last scan`)
+  const scan = await scanPosters({ relays: RELAYS, pool, q, scanned: scannedBefore })
   for (const line of scan.perRelay ?? []) log(`relay ${line}`)
   log(`relays answering: ${scan.answered.join(" ") || "none"} (${scan.answered.length} of ${RELAYS.length}); authors cut short: ${scan.cutShort}`)
   if (scan.answered.length < MIN_RELAYS) {
@@ -209,10 +217,14 @@ export async function main(argv = process.argv.slice(2), { q = queryRelays, fetc
     return 2
   }
 
-  const drop = testOnlyPosters([...scan.events, ...(scan.tests ?? []), ...direct])
+  // A key read only since its last scan can't be judged test-only from its new notes alone.
+  const drop = new Set([...testOnlyPosters([...scan.events, ...(scan.tests ?? []), ...direct])].filter(pk => !partial.has(pk)))
   const dropped = [...drop].filter(pk => previous.has(pk)).length
   if (drop.size) log(`CI test keys (only "client tag e2e" notes): ${drop.size} seen, ${dropped} dropped from earlier scans`)
-  const posters = mergePosters(previous, collectPosters([...scan.events, ...direct]), drop)
+  const found = [...scan.events, ...direct]
+  const today = collectPosters(found.filter(ev => !partial.has(ev.pubkey)))
+  for (const [pk, rec] of addNewNotes(previous, found, partial)) today.set(pk, rec)
+  const posters = mergePosters(previous, today, drop)
   let downloads = null
   try { downloads = await downloadTotal(fetchFn) } catch (e) { log(`GitHub downloads not read: ${e.message}`) }
   const totals = publicTotals(posters, { now, downloads, relays: scan.answered.length })
@@ -223,6 +235,8 @@ export async function main(argv = process.argv.slice(2), { q = queryRelays, fetc
     return 0
   }
   await writeAtomic(args.state, JSON.stringify(postersToJson(posters)) + "\n")
+  const scannedAfter = markScanned(scannedBefore, scan.reads ?? [], scan.answered, now)
+  await writeAtomic(scannedFile, JSON.stringify(scannedToJson(scannedAfter)) + "\n")
   await writeAtomic(args.out, JSON.stringify(totals, null, 2) + "\n")
   log(`wrote ${args.out}`)
   return 0

@@ -196,3 +196,23 @@ test("the poster scan holds only tagged and CI test notes", async t => {
   assert.equal(scan.opts.keep({ kind: 1, tags: [], content: "client tag e2e from x" }), true)
   assert.equal(scan.opts.keep({ kind: 1, tags: [["client", "Damus"]], content: "gm" }), false)
 })
+
+test("a second run reads known keys only since their last scan and counts no note twice", async t => {
+  const { dir, out, state } = await tmp()
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const first = fakeNetwork()
+  await main(["--out", out, "--state", state], { q: first.q, fetchFn: fakeFetch, nowSec: () => NOW })
+  const scanned = JSON.parse(await readFile(join(dir, "scanned.json"), "utf8"))
+  assert.equal(scanned[A], NOW)
+  const second = fakeNetwork()
+  const later = NOW + 86400
+  await main(["--out", out, "--state", state], { q: second.q, fetchFn: fakeFetch, nowSec: () => later })
+  const readA = second.calls.find(c => c.authors?.includes(A) && c.kinds.includes(1))
+  assert.ok(readA.since > NOW - 2 * 86400, "A is read from about its last scan, not from SINCE")
+  const posters = JSON.parse(await readFile(state, "utf8"))
+  assert.deepEqual(posters[A].notes, { Android: 1 })
+  assert.equal(JSON.parse(await readFile(join(dir, "scanned.json"), "utf8"))[A], later)
+  const full = fakeNetwork()
+  await main(["--out", out, "--state", state, "--full"], { q: full.q, fetchFn: fakeFetch, nowSec: () => later })
+  assert.ok(full.calls.find(c => c.authors?.includes(A) && c.kinds.includes(1)).since < NOW - 100 * 86400, "--full reads from SINCE")
+})
