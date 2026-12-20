@@ -3,10 +3,12 @@ import SwiftUI
 /// A boost note's episode / track (`BoostNote`) as a small Play row:
 /// "▶ Play · Sense Of Awe - Haleen". Tap plays it and opens its show in
 /// Audio › Podcasts; tapped again while it plays, it pauses. When the
-/// episode can't be found the web page's card shows instead, as before.
+/// episode can't be found the web page's card shows instead, as before,
+/// or nothing when the row stands for no link (`BoostPlayTail`).
 struct BoostPlayCard: View {
     let boost: BoostNote
-    let url: URL
+    /// The link card this row replaces, if any.
+    let url: URL?
 
     @ObservedObject private var resolver = BoostNoteResolver.shared
     @ObservedObject private var player = MusicPlayerService.shared
@@ -27,7 +29,7 @@ struct BoostPlayCard: View {
     var body: some View {
         Group {
             if state == .notFound {
-                LinkPreviewCard(url: url)
+                if let url { LinkPreviewCard(url: url) }
             } else {
                 row
             }
@@ -97,10 +99,12 @@ struct BoostPlayCard: View {
         .buttonStyle(.plain)
         .disabled(isBusy)
         .contextMenu {
-            Button {
-                PlatformURL.openLink(url)
-            } label: {
-                Label("Open Web Page", systemImage: "safari")
+            if let page = url ?? boost.pageURL {
+                Button {
+                    PlatformURL.openLink(page)
+                } label: {
+                    Label("Open Web Page", systemImage: "safari")
+                }
             }
         }
         .accessibilityElement(children: .ignore)
