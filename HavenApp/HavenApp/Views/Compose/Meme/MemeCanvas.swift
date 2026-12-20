@@ -54,9 +54,8 @@ enum MemeRenderer {
         return data as Data
     }
 
-    /// Downloads a template or GIF and decodes its first frame, no bigger
-    /// than `maxSide`. A GIF gives its still first frame: text on a moving
-    /// GIF is not offered.
+    /// Downloads a template (or a GIF's small still, shown while the GIF
+    /// itself loads) and decodes its first frame, no bigger than `maxSide`.
     static func loadFirstFrame(from url: URL) async throws -> CGImage {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
