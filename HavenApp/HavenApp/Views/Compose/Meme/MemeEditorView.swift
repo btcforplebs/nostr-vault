@@ -19,6 +19,9 @@ struct MemeEditorView: View {
     @State private var boxes: [MemeTextBox] = []
     @State private var selectedID: MemeTextBox.ID?
     @State private var isExporting = false
+    /// The export under way, cancelled if the editor closes first so an
+    /// abandoned meme never lands in the note.
+    @State private var exportTask: Task<Void, Never>?
     @State private var exportError: String?
     // A GIF: its frames, the playhead in seconds, and the full GIF's load.
     @State private var animation: MemeAnimation?
@@ -39,9 +42,10 @@ struct MemeEditorView: View {
     private var shownImage: CGImage? {
         animation.map { $0.frames[$0.frameIndex(at: time)] } ?? image
     }
-    /// Where the playhead is, as captions are timed: the current frame's start.
-    private var progress: Double {
-        animation.map { $0.progress(ofFrame: $0.frameIndex(at: time)) } ?? 0
+    /// The part of the GIF the current frame covers: captions whose range
+    /// overlaps it show, the same rule the export uses.
+    private var frameSpan: ClosedRange<Double> {
+        animation.map { $0.span(ofFrame: $0.frameIndex(at: time)) } ?? 0...0
     }
 
     private var selectedIndex: Int? { boxes.firstIndex { $0.id == selectedID } }
@@ -88,6 +92,7 @@ struct MemeEditorView: View {
             }
         }
         .task { if image == nil { await load() } }
+        .onDisappear { exportTask?.cancel() }
     }
 
     // MARK: - Canvas
@@ -112,7 +117,7 @@ struct MemeEditorView: View {
                 .onTapGesture { deselect() }
                 .accessibilityLabel(template.name)
             ForEach($boxes) { $box in
-                let shown = animation == nil || box.isShown(at: progress)
+                let shown = animation == nil || box.isShown(during: frameSpan)
                 MemeTextBoxHandle(
                     box: box,
                     canvas: size,
@@ -308,10 +313,13 @@ struct MemeEditorView: View {
         isPlaying = false
         let finished = boxes
         // A frame later so the button shows it's working before the draw.
-        Task { @MainActor in
-            defer { isExporting = false }
+        exportTask = Task { @MainActor in
+            defer { isExporting = false; exportTask = nil }
             if let animation {
-                switch await MemeGIFRenderer.gif(animation: animation, boxes: finished) {
+                let result = await MemeGIFRenderer.gif(animation: animation, boxes: finished)
+                // Left (Back, or the sheet closed) while it was making: drop it.
+                guard !Task.isCancelled else { return }
+                switch result {
                 case .success(let gif): onAttach(MemeExport(data: gif, type: .gif))
                 case .failure(let error): exportError = error.errorDescription
                 }

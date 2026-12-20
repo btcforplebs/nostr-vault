@@ -17,6 +17,9 @@ struct MemeTimeline: View {
     private enum Grab: Equatable { case playhead, from, to }
     @State private var grab: Grab?
     @State private var wasPlaying = false
+    /// How far the grabbed handle's edge was from the finger, in points, so
+    /// the handle moves with the finger instead of jumping under it.
+    @State private var grabOffset: CGFloat = 0
 
     private static let trackHeight: CGFloat = 44
     private static let handleWidth: CGFloat = 14
@@ -165,8 +168,9 @@ struct MemeTimeline: View {
 
     // MARK: - Dragging
 
-    /// A touch near a handle (within 22 pt, the half of a 44 pt target)
-    /// moves that handle; anywhere else scrubs the playhead. The playhead
+    /// A touch near a handle (within 22 pt of the grip's middle, where it is
+    /// drawn: "from" sits just left of its value, "to" just right) moves
+    /// that handle, keeping the finger's offset; anywhere else scrubs. The playhead
     /// follows a handle too, so the canvas shows the frame being chosen.
     private func drag(_ value: DragGesture.Value, width: CGFloat) {
         let inset = Self.handleWidth
@@ -175,20 +179,26 @@ struct MemeTimeline: View {
             wasPlaying = isPlaying
             isPlaying = false
             grab = .playhead
+            grabOffset = 0
             if let box = caption?.wrappedValue {
                 let start = value.startLocation.x - inset
                 let fromX = CGFloat(box.showFrom) * width - Self.handleWidth / 2
                 let toX = CGFloat(box.showTo) * width + Self.handleWidth / 2
                 let dFrom = abs(start - fromX), dTo = abs(start - toX)
-                if min(dFrom, dTo) <= 22 { grab = dFrom <= dTo ? .from : .to }
+                if min(dFrom, dTo) <= 22 {
+                    grab = dFrom <= dTo ? .from : .to
+                    let edge = CGFloat(grab == .from ? box.showFrom : box.showTo) * width
+                    grabOffset = edge - start
+                }
             }
         }
+        let handleFraction = Double(min(max(0, (value.location.x - inset + grabOffset) / max(1, width)), 1))
         switch grab {
         case .from:
-            caption?.wrappedValue.setShowFrom(fraction)
+            caption?.wrappedValue.setShowFrom(handleFraction)
             time = (caption?.wrappedValue.showFrom ?? fraction) * animation.duration
         case .to:
-            caption?.wrappedValue.setShowTo(fraction)
+            caption?.wrappedValue.setShowTo(handleFraction)
             // Show the last frame inside the range, not the first one after.
             let end = (caption?.wrappedValue.showTo ?? fraction) * animation.duration
             time = animation.starts[max(0, animation.frameIndex(at: max(0, end - 0.001)))]

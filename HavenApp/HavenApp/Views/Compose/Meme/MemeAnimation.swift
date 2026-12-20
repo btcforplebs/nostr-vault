@@ -16,8 +16,16 @@ struct MemeAnimation {
     /// Widest frame kept; the exported GIF is no wider.
     static let maxWidth: CGFloat = 480
     /// Longest GIFs are thinned to this many frames (each kept frame takes
-    /// the time of the ones dropped), so memory stays near 200 MB at worst.
+    /// the time of the ones dropped).
     static let maxFrames = 240
+    /// Most pixels kept across all frames (frames x width x height). The
+    /// export measured about 15 bytes per frame pixel at its peak (decoded
+    /// frames plus every frame `CGImageDestination` holds until it
+    /// finalizes), so 25 Mpx is roughly 375 MB. A tall or long GIF is
+    /// decoded narrower, then with fewer frames, to stay inside it.
+    static let maxTotalPixels: CGFloat = 25_000_000
+    /// Narrowest a GIF is shrunk to before frames are dropped instead.
+    static let minWidth: CGFloat = 160
     /// Browsers show a delay under 20 ms as 100 ms; match them, so the GIF
     /// plays here at the speed it plays in a feed.
     static let minDelay = 0.02
@@ -61,12 +69,11 @@ struct MemeAnimation {
         let count = CGImageSourceGetCount(source)
         guard count > 1 else { return nil }
 
-        // Thumbnail size is the longest side; pick it so the width lands at
-        // `maxWidth` (or the GIF's own width when smaller).
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let width = (props?[kCGImagePropertyPixelWidth] as? CGFloat) ?? maxWidth
         let height = (props?[kCGImagePropertyPixelHeight] as? CGFloat) ?? maxWidth
-        let shrink = min(1, maxWidth / max(1, width))
+        let (stride, shrink) = plan(count: count, width: width, height: height)
+        // Thumbnail size is the longest side.
         let longest = Int((max(width, height) * shrink).rounded())
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -74,7 +81,6 @@ struct MemeAnimation {
             kCGImageSourceThumbnailMaxPixelSize: max(1, longest),
         ]
 
-        let stride = max(1, Int((Double(count) / Double(maxFrames)).rounded(.up)))
         var frames: [CGImage] = []
         var delays: [Double] = []
         for index in Swift.stride(from: 0, to: count, by: stride) {
@@ -85,6 +91,31 @@ struct MemeAnimation {
         }
         guard frames.count > 1 else { return nil }
         return MemeAnimation(frames: frames, delays: delays)
+    }
+
+    /// Which frames to keep (every `stride`th) and how much to shrink them,
+    /// so frames x width x height stays inside `maxTotalPixels`: at most
+    /// `maxWidth` wide, narrower first, then fewer frames once it would go
+    /// under `minWidth`.
+    static func plan(count: Int, width: CGFloat, height: CGFloat) -> (stride: Int, shrink: CGFloat) {
+        let w = max(1, width), h = max(1, height)
+        var stride = max(1, Int((Double(count) / Double(maxFrames)).rounded(.up)))
+        while true {
+            let kept = CGFloat((count + stride - 1) / stride)
+            let fit = (maxTotalPixels / (kept * w * h)).squareRoot()
+            let shrink = min(1, maxWidth / w, fit)
+            if w * shrink >= min(w, minWidth) || kept <= 2 { return (stride, shrink) }
+            stride += 1
+        }
+    }
+
+    /// The part of the running time frames `index..<index+stride` cover, as
+    /// fractions: a caption shows on a frame when its range overlaps this.
+    func span(ofFrame index: Int, stride: Int = 1) -> ClosedRange<Double> {
+        guard duration > 0, starts.indices.contains(index) else { return 0...0 }
+        let end = index + max(1, stride)
+        let upper = end < starts.count ? starts[end] / duration : 1
+        return starts[index] / duration...upper
     }
 
     /// A frame's delay from its GIF or WebP properties, unclamped first.
