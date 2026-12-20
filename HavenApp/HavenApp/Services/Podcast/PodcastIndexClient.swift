@@ -7,7 +7,9 @@ import Foundation
 /// asked. The feed it names is still read under the boost-note rules
 /// (`BoostNoteResolver`): it must carry the note's GUID.
 ///
-/// Answers, misses included, are kept in memory for the session.
+/// Answers are kept in memory for the session: a show, or a real reply
+/// that names none. A network error or a non-2xx status is not kept, so
+/// the next tap asks again (Tron, #3974).
 actor PodcastIndexClient {
     static let shared = PodcastIndexClient()
 
@@ -22,24 +24,33 @@ actor PodcastIndexClient {
 
     nonisolated static var isConfigured: Bool { credentials != nil }
 
+    /// What one call learned: a reply (with or without a show), or nothing.
+    enum Outcome: Sendable {
+        case answered(PodcastIndexAPI.Show?)
+        case failed
+    }
+
     private var answers: [String: PodcastIndexAPI.Show?] = [:]
-    private var inFlight: [String: Task<PodcastIndexAPI.Show?, Never>] = [:]
+    private var inFlight: [String: Task<Outcome, Never>] = [:]
 
     /// The show filed under `guid`, or nil (no key, no match, any error).
     func show(guid: String) async -> PodcastIndexAPI.Show? {
         let key = guid.lowercased()
         if let answer = answers[key] { return answer }
-        if let task = inFlight[key] { return await task.value }
-        let task = Task { await Self.fetch(guid: guid) }
+        let task = inFlight[key] ?? Task { await Self.fetch(guid: guid) }
         inFlight[key] = task
-        let answer = await task.value
+        let outcome = await task.value
         inFlight[key] = nil
-        answers[key] = answer
-        return answer
+        guard case .answered(let show) = outcome else { return nil }
+        answers[key] = show
+        return show
     }
 
-    private static func fetch(guid: String) async -> PodcastIndexAPI.Show? {
-        guard let credentials, let url = PodcastIndexAPI.byGUIDURL(guid) else { return nil }
+    /// Whether a real reply about `guid` is held (show or none).
+    func answered(guid: String) -> Bool { answers.keys.contains(guid.lowercased()) }
+
+    private static func fetch(guid: String) async -> Outcome {
+        guard let credentials, let url = PodcastIndexAPI.byGUIDURL(guid) else { return .answered(nil) }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -50,12 +61,12 @@ actor PodcastIndexClient {
         do {
             let (bytes, response) = try await URLSession.shared.bytes(for: request)
             defer { bytes.task.cancel() }
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return .failed }
             let data = try await LinkPreviewService.readPrefix(of: bytes, limit: maxReplyBytes + 1, deadline: timeout)
-            guard data.count <= maxReplyBytes else { return nil }
-            return PodcastIndexAPI.show(in: data, guid: guid)
+            guard data.count <= maxReplyBytes else { return .failed }
+            return .answered(PodcastIndexAPI.show(in: data, guid: guid))
         } catch {
-            return nil
+            return .failed
         }
     }
 }
