@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Darwin
 import Foundation
 
 /// Hosts one nsite from this Mac at `http://<FIPS Node npub>.fips/`.
@@ -182,14 +183,14 @@ final class NsiteHost: ObservableObject {
     private var config: HavenConfig { ConfigService.shared.config }
 
     private func listen(link: String) async {
-        let reply = await Self.ask(FipsNodeListenLogic.listenRequest(port: Int(NsiteHostLogic.meshPort)))
-        switch FipsNodeListenLogic.reply(reply, port: Int(NsiteHostLogic.meshPort)) {
-        case .listening:
+        let reply = await Self.ask(NsiteHostLogic.listenRequest("listen"))
+        switch NsiteHostLogic.listenReply(reply, op: "listen") {
+        case .ok:
             phase = .hosting(link: link)
             startRenewing(link: link)
         case .refused(let why):
             stopAll(); phase = .failed("FIPS Node refused port 80 (\(why)).")
-        default:
+        case .none:
             stopAll(); phase = .failed("FIPS Node didn't answer. Is it up to date (build 11 or later)?")
         }
     }
@@ -215,7 +216,7 @@ final class NsiteHost: ObservableObject {
         stopAll()
         phase = .idle
         if wasHosting {
-            Task { _ = await Self.ask(FipsNodeListenLogic.unlistenRequest(port: Int(NsiteHostLogic.meshPort))) }
+            Task { _ = await Self.ask(NsiteHostLogic.listenRequest("unlisten")) }
         }
     }
 
@@ -228,12 +229,35 @@ final class NsiteHost: ObservableObject {
 
     // MARK: - Node and vault
 
+    /// One datagram to the node's bridge on 127.0.0.1:4240 and its reply
+    /// (1 s; no reply means FIPS Node is not running).
     nonisolated private static func ask(_ request: String) async -> Data? {
-        await Task.detached { try? FipsNodeBridgeClient.ask(Data(request.utf8)) }.value
+        await Task.detached { () -> Data? in
+            let s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+            guard s >= 0 else { return nil }
+            defer { close(s) }
+            var tv = timeval(tv_sec: 1, tv_usec: 0)
+            setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            var to = sockaddr_in()
+            to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            to.sin_family = sa_family_t(AF_INET)
+            to.sin_port = UInt16(4240).bigEndian
+            to.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+            let out = Array(request.utf8)
+            let sent = withUnsafePointer(to: &to) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    sendto(s, out, out.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            guard sent == out.count else { return nil }
+            var buf = [UInt8](repeating: 0, count: 9216)
+            let n = recv(s, &buf, buf.count, 0)
+            return n > 0 ? Data(buf[0..<n]) : nil
+        }.value
     }
 
     nonisolated private static func nodeStatus() async -> (npub: String, address: String, run: String?)? {
-        NsiteHostLogic.node(fromStatusReply: await ask(FipsNodeListenLogic.statusRequest))
+        NsiteHostLogic.node(fromStatusReply: await ask(NsiteHostLogic.statusRequest))
     }
 
     /// A blob from the Vault's own Blossom store, by hash (GET by exact hash
