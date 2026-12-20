@@ -323,7 +323,8 @@ class LinkPreviewService {
         let end = Date().addingTimeInterval(deadline)
         return try await withTaskCancellationHandler {
             var data = Data()
-            data.reserveCapacity(limit)
+            // Not `limit`: a feed read (`PodcastFeedLoader`) caps at 32 MB.
+            data.reserveCapacity(min(limit, 256 * 1024))
             for try await byte in bytes {
                 data.append(byte)
                 if data.count >= limit { break }

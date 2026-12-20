@@ -33,21 +33,37 @@ struct BoostPlayCard: View {
             }
         }
         .task(id: LoadKey(boost: boost, network: loadPreviews)) {
-            await resolver.resolve(boost, network: loadPreviews)
+            await resolver.prepare(boost, network: loadPreviews)
         }
     }
 
     private var isCurrent: Bool { episode.map(PodcastPlayback.isCurrent) ?? false }
     private var isPlaying: Bool { isCurrent && player.isPlaying }
-    private var isBusy: Bool { state == .resolving && (loadPreviews || tapped) }
+    /// A spinner only for a tap being answered, not for the page read
+    /// while scrolling.
+    private var isBusy: Bool { tapped && state == .resolving }
+
+    /// The page's picture until the feed is read.
+    private var pageArtwork: URL? {
+        if case .page(let link) = state { return link.artworkURL }
+        return nil
+    }
 
     private var title: String {
         boost.label ?? episode?.title ?? "Boosted episode"
     }
 
+    /// The show, and where it plays. A feed whose GUID is only its own
+    /// claim names its host instead of "Podcasts", so a look-alike shows
+    /// where it really comes from.
     private var subtitle: String {
         let show = episode?.showTitle ?? boost.showTitle
-        return [show, "Podcasts"].compactMap { $0 }.joined(separator: " · ")
+        var place = "Podcasts"
+        if let episode, BoostNoteResolver.claimsGUIDOnly(episode),
+           case .feed(let feedURL) = episode.show, let host = URL(string: feedURL)?.host {
+            place = host
+        }
+        return [show, place].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var row: some View {
@@ -103,6 +119,17 @@ struct BoostPlayCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 Color.black.opacity(0.28)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else if let art = pageArtwork {
+                // The page picks it: the link-card image rule.
+                CardThumbnailImage(url: art, maxSide: 44, decor: true, loader: { url in
+                    await PeerCheckedImageFetch.data(from: url, session: MediaSessionService.shared.session)
+                }) {
+                    Color.accentText.opacity(0.15)
+                }
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                Color.black.opacity(0.28)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
             } else {
                 RoundedRectangle(cornerRadius: 6)
                     .fill(Color.accentText.opacity(0.15))
@@ -112,7 +139,7 @@ struct BoostPlayCard: View {
             } else {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.appSystem(size: 16, weight: .bold))
-                    .foregroundColor(episode?.artworkURL == nil ? .accentText : .white)
+                    .foregroundColor(episode?.artworkURL == nil && pageArtwork == nil ? .accentText : .white)
             }
         }
         .frame(width: 44, height: 44)
@@ -125,8 +152,8 @@ struct BoostPlayCard: View {
         }
         tapped = true
         Task {
-            await resolver.resolve(boost, network: true)
-            if case .found(let ref) = resolver.state(boost) { play(ref) }
+            if let ref = await resolver.play(boost) { play(ref) }
+            tapped = false
         }
     }
 

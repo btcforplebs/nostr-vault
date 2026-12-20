@@ -160,6 +160,16 @@ struct BoostNote: Hashable, Sendable {
     }
 }
 
+extension PodcastFeed {
+    /// Whether this feed's GUID is bound to `url`: it declares none (so its
+    /// GUID is the UUIDv5 of the URL), or the one it declares is that UUIDv5.
+    /// Otherwise the declared GUID is only the feed's own claim.
+    func guidIsBound(toURL url: String) -> Bool {
+        guard let declared = declaredGUID?.trimmingCharacters(in: .whitespaces), !declared.isEmpty else { return true }
+        return declared.lowercased() == PodcastID.feedGUID(forFeedURL: url)
+    }
+}
+
 // MARK: - The feed a web page names
 
 enum BoostPageFeedLink {
@@ -188,6 +198,23 @@ enum BoostPageFeedLink {
                   let url = URL(string: decodeEntities(href), relativeTo: page)?.absoluteURL,
                   url.scheme?.lowercased() == "https"
             else { continue }
+            return url
+        }
+        return nil
+    }
+
+    /// The page's `og:image` (or `twitter:image`), https only. The page
+    /// picks it, so it loads under the link-preview image rule.
+    static func imageURL(inHTML html: String, page: URL) -> URL? {
+        guard let re = try? NSRegularExpression(pattern: "<meta\\b[^>]*>", options: [.caseInsensitive]) else { return nil }
+        let ns = html as NSString
+        for match in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            let tag = ns.substring(with: match.range)
+            let key = (attribute("property", in: tag) ?? attribute("name", in: tag))?.lowercased()
+            guard key == "og:image" || key == "twitter:image",
+                  let content = attribute("content", in: tag)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: decodeEntities(content), relativeTo: page)?.absoluteURL,
+                  url.scheme?.lowercased() == "https" else { continue }
             return url
         }
         return nil

@@ -14,11 +14,19 @@ final class PodcastFeedLoader: ObservableObject {
     }
 
     @Published private(set) var states: [String: State] = [:]
+    /// Feeds a stranger's note picked (`publicOnly` loads) whose URL doesn't
+    /// hash to the GUID they declare. Their `<podcast:guid>` is only the
+    /// feed's own claim, so GUID lookups (`guidLookupFeeds`) skip them:
+    /// otherwise any feed could pose as a real show for "Boosted by people
+    /// you follow" and other boost notes (Tron, #3960). Kept by feed key.
+    private(set) var claimedGUIDOnly: Set<String> = []
     private var loadedAt: [String: Date] = [:]
     private var inFlight: [String: Task<Void, Never>] = [:]
 
     static let keepFor: TimeInterval = 30 * 60
     static let timeout: TimeInterval = 20
+    /// The whole read of a feed a note picked (`publicOnly`).
+    static let publicOnlyDeadline: TimeInterval = 30
 
     private init() {}
 
@@ -29,14 +37,19 @@ final class PodcastFeedLoader: ObservableObject {
         return nil
     }
 
-    /// Every feed held, by its URL, so a boost note can find its show
-    /// without asking the network (`BoostNoteResolver`).
-    var loadedFeeds: [(url: String, feed: PodcastFeed)] {
-        states.compactMap { key, state in
-            if case .loaded(let feed) = state { return (feed.feedURL ?? key, feed) }
-            return nil
+    /// Every feed held that a GUID may be looked up in, by the URL it opens
+    /// with: all but `claimedGUIDOnly` ones, unless you subscribe to them.
+    var guidLookupFeeds: [String: PodcastFeed] {
+        var out: [String: PodcastFeed] = [:]
+        for (key, state) in states {
+            guard case .loaded(let feed) = state else { continue }
+            if claimedGUIDOnly.contains(key),
+               !PodcastSubscriptionStore.shared.contains(.feed(feed.feedURL ?? key)) { continue }
+            out[feed.feedURL ?? key] = feed
         }
+        return out
     }
+
 
     /// Fetches `url` unless a fresh copy is held (`force` always).
     /// `publicOnly` drops the reply unless every peer it came from was
@@ -54,6 +67,7 @@ final class PodcastFeedLoader: ObservableObject {
             case .success(let feed):
                 self.states[key] = .loaded(feed)
                 self.loadedAt[key] = Date()
+                if publicOnly, !feed.guidIsBound(toURL: url) { self.claimedGUIDOnly.insert(key) }
             case .failure(let error):
                 // Keep a copy we already had over a failed refresh.
                 if case .loaded = self.states[key] {} else { self.states[key] = .failed(error.message) }
@@ -77,11 +91,24 @@ final class PodcastFeedLoader: ObservableObject {
         // peer check needs a fresh fetch.
         if publicOnly { request.cachePolicy = .reloadIgnoringLocalCacheData }
         do {
-            let peerCheck = PeerCheckingDelegate()
-            let (data, response) = try await URLSession.shared.data(for: request, delegate: publicOnly ? peerCheck : nil)
+            let data: Data
+            let response: URLResponse
             if publicOnly {
+                // Someone else's feed: stream it with a hard cap and a total
+                // deadline, so an endless body can't grow memory (Tron, #3960).
+                let peerCheck = PeerCheckingDelegate()
+                let (bytes, reply) = try await URLSession.shared.bytes(for: request, delegate: peerCheck)
+                defer { bytes.task.cancel() }
+                let body = try await LinkPreviewService.readPrefix(of: bytes, limit: PodcastFeedParser.maxFeedBytes + 1,
+                                                                   deadline: Self.publicOnlyDeadline)
+                guard body.count <= PodcastFeedParser.maxFeedBytes else {
+                    return .failure(LoadError(message: "This feed is too big to read."))
+                }
                 await peerCheck.waitForPeers(timeout: LinkPreviewService.metricsWait)
                 guard peerCheck.peersWerePublic else { return .failure(LoadError(message: "Couldn't reach the show's server.")) }
+                (data, response) = (body, reply)
+            } else {
+                (data, response) = try await URLSession.shared.data(for: request)
             }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return .failure(LoadError(message: "The show's server answered \(http.statusCode)."))
