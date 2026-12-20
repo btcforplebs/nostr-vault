@@ -3,8 +3,9 @@
 // and in the node tests. Caps keep a huge GIF from eating the tab: past MAX_FRAMES or MAX_PIXELS it throws TooBig.
 
 export const MAX_FRAMES = 300
-/** Width × height × frames we are willing to hold as RGBA (~1.2 GB would be 300 M; this is ~400 MB). */
-export const MAX_PIXELS = 100_000_000
+/** Width × height × frames we are willing to hold as RGBA (~160 MB): an iPhone Safari tab also holds the export's
+ *  frames on top of this (Tron #3972). */
+export const MAX_PIXELS = 40_000_000
 /** Browsers play a 0 or 1 cs delay at 100 ms; so do we, so the timing matches what people saw. */
 export const MIN_DELAY_MS = 20
 const SLOW_DELAY_MS = 100
@@ -20,6 +21,7 @@ export function decodeGif(bytes) {
   if (b.length < 13) throw bad()
   const width = b[6] | (b[7] << 8), height = b[8] | (b[9] << 8)
   if (!width || !height) throw bad()
+  if (width * height > MAX_PIXELS) throw new TooBig("That GIF is too big to write on.") // before the screen is allocated
   let i = 13
   let global = null
   if (b[10] & 0x80) { const n = 1 << ((b[10] & 7) + 1); global = b.subarray(i, i + 3 * n); i += 3 * n }
@@ -63,6 +65,10 @@ export function decodeGif(bytes) {
     let table = global
     if (flags & 0x80) { const n = 1 << ((flags & 7) + 1); table = b.subarray(i, i + 3 * n); i += 3 * n }
     const minCode = b[i++]
+    // 2..8 is all a 256-colour GIF can use; a larger one would make lzw() build a table of up to 2^255 (Tron #3972).
+    if (minCode < 2 || minCode > 8) throw bad()
+    // A frame reaching past the screen would size its index buffer from the frame, not the screen (Tron #3972).
+    if (fx + fw > width || fy + fh > height) throw bad()
     const { data, end } = sub(i)
     i = end
     if (frames.length >= MAX_FRAMES || width * height * (frames.length + 1) > MAX_PIXELS) throw new TooBig("That GIF is too big to write on.")
