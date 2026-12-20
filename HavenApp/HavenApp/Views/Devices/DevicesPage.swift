@@ -185,6 +185,7 @@ struct DevicesPage: View {
             }
             addSection
             ThisDeviceSection()
+            NsiteHostSection()
             Section {
                 Button { showMore = true } label: {
                     HStack {
