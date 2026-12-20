@@ -147,11 +147,15 @@ extension FeedView {
                 } label: {
                     Label("Auto-load", systemImage: configService.config.autoLoadNewPosts ? "bolt.circle.fill" : "bolt.circle")
                 }
-                Button {
-                    configService.config.showReposts.toggle()
-                    configService.save()
-                    feedService.recomputeFilteredNotes()
-                } label: {
+                // A Toggle, so the menu ticks Reposts while they show (#3977).
+                Toggle(isOn: Binding(
+                    get: { configService.config.showReposts },
+                    set: { on in
+                        configService.config.showReposts = on
+                        configService.save()
+                        feedService.recomputeFilteredNotes()
+                    }
+                )) {
                     Label("Reposts", systemImage: "arrow.2.squarepath")
                 }
                 // Same rule as the inline toolbar: Global has no replies.

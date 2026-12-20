@@ -8,8 +8,10 @@ import Foundation
 ///
 /// Shared rules (same on all three apps):
 /// - A row is a followed pubkey (not you) with at least one of its own notes
-///   in the Following feed's data. Reposts are left out: a repost is the
-///   original author's note, not the follower's.
+///   in the Following feed's data. A repost counts as the reposter's (issue
+///   #3977): it sits under the person who reposted it, not the original
+///   author. The feed's Reposts toggle decides whether reposts are in the
+///   data at all (`FeedFilterEngine`), so with it off none show here.
 /// - Rows are sorted by their newest note, newest first.
 /// - "New" = notes whose created_at is after that person's last-seen time.
 ///   Never opened = every note is new.
@@ -32,13 +34,20 @@ struct ByPersonRow: Identifiable, Equatable {
 }
 
 enum ByPersonFeed {
+    /// Whose row a note sits under: the reposter for a repost, else its author.
+    static func owner(of note: FeedNote) -> String {
+        note.repostedBy ?? note.pubkey
+    }
+
     /// Rows for the people in `follows` (minus `me`), newest activity first.
     /// `lastSeen` is unix seconds per pubkey.
     static func rows(notes: [FeedNote], follows: Set<String>, me: String,
                      lastSeen: [String: Int64]) -> [ByPersonRow] {
         var byAuthor: [String: [FeedNote]] = [:]
-        for note in notes where note.repostedBy == nil && note.pubkey != me && follows.contains(note.pubkey) {
-            byAuthor[note.pubkey, default: []].append(note)
+        for note in notes {
+            let owner = owner(of: note)
+            guard owner != me && follows.contains(owner) else { continue }
+            byAuthor[owner, default: []].append(note)
         }
         return byAuthor.compactMap { pubkey, notes -> ByPersonRow? in
             guard let latest = notes.max(by: { $0.createdAt < $1.createdAt }) else { return nil }
@@ -51,9 +60,9 @@ enum ByPersonFeed {
         }
     }
 
-    /// One person's notes from the same data, newest first.
+    /// One person's notes and reposts from the same data, newest first.
     static func notes(of pubkey: String, in notes: [FeedNote]) -> [FeedNote] {
-        notes.filter { $0.pubkey == pubkey && $0.repostedBy == nil }
+        notes.filter { owner(of: $0) == pubkey }
             .sorted { $0.createdAt > $1.createdAt }
     }
 
@@ -61,6 +70,7 @@ enum ByPersonFeed {
     /// or what it carries when it has no text.
     static func preview(_ note: FeedNote) -> String {
         let text = note.content.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if note.kind == 6 { return text.isEmpty ? "Reposted a note" : "Reposted: " + text }
         if !text.isEmpty { return text }
         if !note.mediaURLs.isEmpty { return "Photo or video" }
         if !note.linkURLs.isEmpty { return "Link" }
@@ -71,7 +81,7 @@ enum ByPersonFeed {
     /// never earlier than what was stored.
     static func markedSeen(_ pubkey: String, notes: [FeedNote], lastSeen: [String: Int64]) -> [String: Int64] {
         var next = lastSeen
-        let newest = notes.filter { $0.pubkey == pubkey && $0.repostedBy == nil }
+        let newest = notes.filter { owner(of: $0) == pubkey }
             .map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
         next[pubkey] = max(lastSeen[pubkey] ?? 0, newest)
         return next

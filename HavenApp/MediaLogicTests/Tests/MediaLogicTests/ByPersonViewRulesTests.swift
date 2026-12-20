@@ -96,12 +96,14 @@ final class ByPersonViewRulesTests: XCTestCase {
         XCTAssertEqual(bobThread?.entries.map(\.depth), [0, 1])
     }
 
-    func testPersonsRepostDoesNotPullAThreadIn() {
+    func testPersonsRepostBringsItsCard() {
+        // A repost is the reposter's activity (#3977), so Following's card for it shows under them.
         let repost = FeedNote(id: "b1", pubkey: bob, content: "hi", createdAt: Date(timeIntervalSince1970: 50),
-                              tags: [], kind: 1, repostedBy: alice)
+                              tags: [], kind: 6, repostedBy: alice)
         let notes = [repost, note("a2", alice, 30)]
         let aliceIds = Set(ByPersonFeed.notes(of: alice, in: notes).map(\.id))
-        XCTAssertEqual(ByPersonThreads.threads(holding: aliceIds, in: followingThreads(notes)).map(\.rootId), ["a2"])
+        XCTAssertEqual(Set(ByPersonThreads.threads(holding: aliceIds, in: followingThreads(notes)).map(\.rootId)), ["b1", "a2"])
+        XCTAssertTrue(ByPersonFeed.notes(of: bob, in: notes).isEmpty)
     }
 
     func testNoNotesNoThreads() {

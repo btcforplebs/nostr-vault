@@ -2,7 +2,7 @@ import XCTest
 @testable import MediaLogic
 
 /// The By person feed: follows only, newest activity first, new counts since
-/// last opened, reposts left out, last-seen per account.
+/// last opened, reposts under the reposter (#3977), last-seen per account.
 final class ByPersonFeedTests: XCTestCase {
     private let me = String(repeating: "0", count: 64)
     private let alice = String(repeating: "a", count: 64)
@@ -43,13 +43,38 @@ final class ByPersonFeedTests: XCTestCase {
         XCTAssertEqual(rows.first?.newCount, 1)
     }
 
-    func testRepostsAreLeftOut() {
-        // A repost's pubkey is the original author; the follower only reposted.
-        let rows = ByPersonFeed.rows(notes: [note("1", stranger, 10, repostedBy: alice),
-                                             note("2", alice, 5, repostedBy: bob)],
-                                     follows: follows, me: me, lastSeen: [:])
-        XCTAssertTrue(rows.isEmpty)
-        XCTAssertTrue(ByPersonFeed.notes(of: alice, in: [note("2", alice, 5, repostedBy: bob)]).isEmpty)
+    private func repost(_ id: String, of author: String, by reposter: String, _ at: TimeInterval,
+                        _ text: String = "hi") -> FeedNote {
+        FeedNote(id: id, pubkey: author, content: text, createdAt: Date(timeIntervalSince1970: at),
+                 tags: [], kind: 6, repostedBy: reposter)
+    }
+
+    func testRepostsSitUnderTheReposter() {
+        // A repost's pubkey is the original author; it is the reposter's activity (#3977).
+        let notes = [repost("1", of: stranger, by: alice, 10), repost("2", of: alice, by: bob, 5)]
+        let rows = ByPersonFeed.rows(notes: notes, follows: follows, me: me, lastSeen: [:])
+        XCTAssertEqual(rows.map(\.pubkey), [alice, bob])
+        XCTAssertEqual(rows[0].latest.id, "1")
+        XCTAssertEqual(ByPersonFeed.notes(of: alice, in: notes).map(\.id), ["1"])
+        XCTAssertEqual(ByPersonFeed.notes(of: bob, in: notes).map(\.id), ["2"])
+    }
+
+    func testRepostsCountAsNewAndMarkSeen() {
+        let notes = [note("1", alice, 10), repost("2", of: stranger, by: alice, 40)]
+        let rows = ByPersonFeed.rows(notes: notes, follows: follows, me: me, lastSeen: [alice: 20])
+        XCTAssertEqual(rows.first?.newCount, 1)
+        XCTAssertEqual(rows.first?.totalCount, 2)
+        XCTAssertEqual(ByPersonFeed.markedSeen(alice, notes: notes, lastSeen: [:])[alice], 40)
+    }
+
+    func testMyRepostsAndStrangersRepostsStayOut() {
+        let notes = [repost("1", of: alice, by: me, 10), repost("2", of: alice, by: stranger, 20)]
+        XCTAssertTrue(ByPersonFeed.rows(notes: notes, follows: follows, me: me, lastSeen: [:]).isEmpty)
+    }
+
+    func testRepostPreviewSaysItIsARepost() {
+        XCTAssertEqual(ByPersonFeed.preview(repost("1", of: stranger, by: alice, 1, "gm  frens")), "Reposted: gm frens")
+        XCTAssertEqual(ByPersonFeed.preview(repost("2", of: stranger, by: alice, 1, "")), "Reposted a note")
     }
 
     func testOpeningMarksNewestNoteNotClock() {
