@@ -3,10 +3,13 @@ import WebKit
 
 /// Serves `nvfips://<npub>/<path>` for the in-app browser: every request,
 /// the page and its subresources, is read through the mesh door to that
-/// npub's site port (80 through `NvFipsIngress`, other ports need FIPS Node, on release/v3.5; read-anyone through the seeds, mesh key
-/// only), with `Host: <npub>.fips`, and streamed back as it arrives.
+/// npub's port 80 (through `NvFipsIngress`; read-anyone through the seeds, mesh key
+/// only), with `Host: <npub>.fips`, and streamed back as it arrives. Any
+/// other port loads from `http://<npub>.fips:<port>` through the system
+/// network, as Safari does: FIPS Node's tunnel carries it when it is on.
 ///
-/// Nothing here touches DNS. Each page is capped in bytes, each request in
+/// The door path never touches DNS; the system path runs only while an
+/// interface holds a FIPS address (`FipsURL.hasMeshRoute`). Each page is capped in bytes, each request in
 /// time. A mesh that is up but has no tree parent yet is waited for (with
 /// "Waiting for the mesh…" in the bar) and then reported on the page as
 /// "mesh not ready", instead of a run of silent resets.
@@ -33,8 +36,13 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
     private var bases: [String: URL] = [:]
     private var pageBytes = 0
 
-    init(ingress: @escaping Ingress) {
+    /// Whether the system can route to the mesh (`FipsURL.hasMeshRoute`).
+    private let hasMeshRoute: @MainActor () -> Bool
+
+    init(ingress: @escaping Ingress,
+         hasMeshRoute: @escaping @MainActor () -> Bool = { FipsURL.hasMeshRoute(interfaces: FipsURL.interfaceAddresses()) }) {
         self.ingress = ingress
+        self.hasMeshRoute = hasMeshRoute
     }
 
     nonisolated static var live: Ingress {
@@ -85,13 +93,23 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         // A cold route resets the first asks: ask again until MeshSiteRetry.window.
         let firstAsk = Date()
         while redirects <= Self.maxRedirects {
-            guard let base = await door(for: npub, load: load, isMain: isMain) else { return }
-            guard load.isActive else { return }
-            guard FipsURL.reachesPort(base: base, forViewer: target) else {
-                return isMain ? finish(load, page: .otherPort) : fail(load, URLError(.cannotConnectToHost))
-            }
-            guard let request = Self.request(for: target, base: base, method: method) else {
-                return finish(load, page: .refused)
+            let request: URLRequest
+            let viaSystem = FipsURL.systemURL(forViewer: target)
+            if let direct = viaSystem {
+                // Another port: the system network, as Safari loads it. With
+                // FIPS Node on, the OS routes the name into its tunnel.
+                // Without a mesh route it would only reach a DNS resolver.
+                guard hasMeshRoute() else {
+                    return isMain ? finish(load, page: .otherPort) : fail(load, URLError(.cannotConnectToHost))
+                }
+                request = Self.systemRequest(for: direct, method: method)
+            } else {
+                guard let base = await door(for: npub, load: load, isMain: isMain) else { return }
+                guard load.isActive else { return }
+                guard let doorRequest = Self.request(for: target, base: base, method: method) else {
+                    return finish(load, page: .refused)
+                }
+                request = doorRequest
             }
             let reply = await load.fetch(request, pageBudget: Self.pageByteCap - pageBytes) { [weak self] count in
                 self?.pageBytes += count
@@ -125,7 +143,8 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
                     guard load.isActive else { return }
                     continue
                 }
-                return isMain ? finish(load, page: .unreachable) : fail(load, URLError(.cannotConnectToHost))
+                return isMain ? finish(load, page: viaSystem == nil ? .unreachable : .otherPort)
+                    : fail(load, URLError(.cannotConnectToHost))
             case .tooBig:
                 return isMain ? finish(load, page: .tooBig) : fail(load, URLError(.dataLengthExceedsMaximum))
             case .failedMidway(let error):
@@ -169,6 +188,15 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         // The site's own name, as a browser on a FIPS daemon sends it; the
         // door passes Host through (fips-v2 stack.rs `check_head`).
         request.setValue(host, forHTTPHeaderField: "Host")
+        request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    /// A request for another port, straight to the site's own name. The
+    /// system sets `Host` (name and port) as a browser would.
+    nonisolated static func systemRequest(for site: URL, method: String) -> URLRequest {
+        var request = URLRequest(url: site, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: requestTimeout)
+        request.httpMethod = method
         request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
         return request
     }
@@ -227,7 +255,7 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
             case .failed: return "The mesh didn't open"
             case .unreachable: return "Can't reach this site"
             case .refused: return "This address can't open here"
-            case .otherPort: return "This port can't open here yet"
+            case .otherPort: return "This port needs FIPS Node"
             case .tooBig: return "This page is too big"
             case .readOnly: return "Reading only"
             }
@@ -250,7 +278,7 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
             case .refused:
                 return "Only addresses in the form npub….fips open here, on any port. They are read over the mesh and never go to the internet."
             case .otherPort:
-                return "This version's mesh reaches a site's port 80 only. The address never goes to the internet."
+                return "Ports other than 80 open through FIPS Node's tunnel, and this one didn't answer. Turn FIPS Node on, or try again once the site is up."
             case .tooBig:
                 return "It went past what one page may load over the mesh."
             case .readOnly:
