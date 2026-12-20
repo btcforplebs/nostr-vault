@@ -1046,6 +1046,7 @@
 		4A0B568BF5A5D0E17B28FB74 /* HighlightPageLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66E432CD99DC05DA1799FCF /* HighlightPageLink.swift */; };
 		4A1BDC88EC053E0392DB6038 /* PlatformClipboard+Secret.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28E8ADDC3D1ACC497D08EF92 /* PlatformClipboard+Secret.swift */; };
 		4A3072CD8E2AD82901B62FCB /* DMSendFailedAway.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DE9D372B8B8E0E8D53391F9 /* DMSendFailedAway.swift */; };
+		4A46097E832FB6EC080B0928 /* RepostsToggleButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5103657D17B5FEC2F7FE4EB8 /* RepostsToggleButton.swift */; };
 		4A7D96C141ED7B314641743D /* FeedStayPut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5975F176A8F8E22B12351028 /* FeedStayPut.swift */; };
 		4A8AA2A4F56382739D5173D2 /* InAppBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8914EFFE9F7E4F87BF72476 /* InAppBrowser.swift */; };
 		4A9359EE17E8A4A68E7A3A50 /* NWCService+Balance.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5847FCB8D5923D4758DFB15 /* NWCService+Balance.swift */; };
@@ -3247,6 +3248,7 @@
 		E1DF79DD86612045BD948E7C /* LivePosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A23EA0CDEAC7F0BE62A07A2 /* LivePosterView.swift */; };
 		E1E4E4DD6BAABE74ED5A0D2E /* DMEchoMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2081C5036501377E9739B97 /* DMEchoMatch.swift */; };
 		E1EF7D5F98C250909DFF8B9B /* VaultAuthGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AFAEE59EB5CE1816CDEE9B /* VaultAuthGate.swift */; };
+		E2073CF167151D9159DD7494 /* RepostsToggleButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5103657D17B5FEC2F7FE4EB8 /* RepostsToggleButton.swift */; };
 		E215B1FE35EB9D31FF48C426 /* QuoteReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 528D1E62E799D477438A8E24 /* QuoteReference.swift */; };
 		E217800AD1467E10CD6DC2C3 /* ImagePlayground.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 88CF7814498AE3BF8A1B20E2 /* ImagePlayground.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		E22FFB37CAC77A587016D695 /* GlobalSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91CE4EF614B57F02C652177F /* GlobalSearchLogic.swift */; };
@@ -4332,6 +4334,7 @@
 		50F7BEBBCCB421B50876243A /* DMAttachmentTray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMAttachmentTray.swift; sourceTree = "<group>"; };
 		50F86F7EE1F2369C32106CFE /* BlossomService+Download.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BlossomService+Download.swift"; sourceTree = "<group>"; };
 		5101A381AFB18BEE714448F1 /* FeedService+LocalRelayInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+LocalRelayInjection.swift"; sourceTree = "<group>"; };
+		5103657D17B5FEC2F7FE4EB8 /* RepostsToggleButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepostsToggleButton.swift; sourceTree = "<group>"; };
 		512D29406AC3DE992538C6B3 /* BookmarkShareTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkShareTags.swift; sourceTree = "<group>"; };
 		51437D63EDCAA7630283013E /* ProfileTabSplit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTabSplit.swift; sourceTree = "<group>"; };
 		5157AEB61B781FFADD686ACD /* DesktopVaultsLists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVaultsLists.swift; sourceTree = "<group>"; };
@@ -7712,6 +7715,7 @@
 				0FD61246C5617D0FAF9A4D5F /* PopularRankControls.swift */,
 				258848A1373389EC227B83E6 /* PostStyleViews.swift */,
 				E13000616CA698B02FE82B9A /* QuotedNoteSkeleton.swift */,
+				5103657D17B5FEC2F7FE4EB8 /* RepostsToggleButton.swift */,
 				7E73FBAE7710CD17916B73EB /* ScrollChromeModifier.swift */,
 				164722856D65C2DF9F42D76F /* ToolbarContent+SharedBackground.swift */,
 				571C869380D6566B09736118 /* TrustScopeLockSheet.swift */,
@@ -10066,6 +10070,7 @@
 				449E9FF1956911D3B92B42A5 /* ReportTags.swift in Sources */,
 				B6C787F49CC036B821FFDA77 /* RepostedByLine.swift in Sources */,
 				69F558CD9D801A6F41CD6405 /* RepostedNoteView.swift in Sources */,
+				4A46097E832FB6EC080B0928 /* RepostsToggleButton.swift in Sources */,
 				41C29C2EB2A531C24E5E2991 /* ResetLeftovers.swift in Sources */,
 				EC9B93457FB387AC0A53E7DE /* RestoreBackupRow.swift in Sources */,
 				55403DCE5A8C2C213E21C620 /* RetryableAsyncImage.swift in Sources */,
@@ -11889,6 +11894,7 @@
 				22EB06290C76FCB57D247FED /* ReportTags.swift in Sources */,
 				0E7508DBD009A43A57334F18 /* RepostedByLine.swift in Sources */,
 				E57940E9526A319B7172ED31 /* RepostedNoteView.swift in Sources */,
+				E2073CF167151D9159DD7494 /* RepostsToggleButton.swift in Sources */,
 				1390B120F0BFF45F0071CBD3 /* ResetLeftovers.swift in Sources */,
 				2690B7B549BA47D9415A4AB6 /* RestoreBackupRow.swift in Sources */,
 				9E3289AFD61B61080FB5B2FD /* RetryableAsyncImage.swift in Sources */,
