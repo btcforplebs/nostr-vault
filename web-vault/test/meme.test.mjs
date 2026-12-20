@@ -129,3 +129,14 @@ test("Magic paste: a copied GIF wins over its PNG copy; nothing on the clipboard
   await assert.rejects(pastedMedia({ read: async () => [item(["text/plain"])] }), new RegExp(NOTHING))
   await assert.rejects(pastedMedia({}), e => e.message === NO_BUTTON_PASTE)
 })
+
+test("hostile GIF headers are refused before any work (Tron #3972)", () => {
+  const ok = encodeGif({ width: 4, height: 4, frames: [frame(4, 4, () => [1, 2, 3], 50)] })
+  const at = ok.indexOf(0x2c, 13 + 768) // first image descriptor, after the global table
+  const bad = ok.slice(); bad[at + 10] = 30 // LZW min code size 30
+  assert.throws(() => decodeGif(bad), /not a whole GIF/)
+  const wide = ok.slice(); wide[at + 5] = 0xff; wide[at + 6] = 0xff // frame 65535 wide on a 4 px screen
+  assert.throws(() => decodeGif(wide), /not a whole GIF/)
+  const huge = ok.slice(); huge[6] = 0x30; huge[7] = 0x75; huge[8] = 0x30; huge[9] = 0x75 // 30000 × 30000 screen
+  assert.throws(() => decodeGif(huge), TooBig)
+})
