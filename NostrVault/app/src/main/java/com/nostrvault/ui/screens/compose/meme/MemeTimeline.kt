@@ -68,7 +68,8 @@ fun MemeTimeline(
                     "Text shows ${secs((selected.showFrom * total).toInt())} to ${secs((selected.showTo * total).toInt())}",
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
                 )
-                val here = timeMs.toFloat() / total
+                // The start of the frame on screen, so that frame is inside the range.
+                val here = gif.startOf(gif.frameAt(timeMs)).toFloat() / total
                 TextButton(onClick = { onRange(here, selected.showTo) }) { Text("From here", fontSize = 13.sp) }
                 TextButton(onClick = { onRange(selected.showFrom, here) }) { Text("To here", fontSize = 13.sp) }
             }

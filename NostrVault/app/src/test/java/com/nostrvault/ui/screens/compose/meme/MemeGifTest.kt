@@ -111,4 +111,19 @@ class MemeGifTest {
         assertEquals(listOf("imgflip:1"), ImgflipTemplates.filter(list, " drake  BLING ").map { it.id })
         assertEquals(2, ImgflipTemplates.filter(list, "").size)
     }
+
+    @Test
+    fun `a frame bigger than the picture is refused before allocating`() {
+        val ok = GifWriter.write(4, 4, listOf(IntArray(16) { 0xFF000000.toInt() }), listOf(100))
+        // Image descriptor starts after the GCE; set its width/height to 65535.
+        val at = ok.indexOfFirst { it == 0x2C.toByte() }
+        val bad = ok.copyOf()
+        for (k in 5..8) bad[at + k] = 0xFF.toByte()
+        try {
+            GifFrames.decode(bad)
+            org.junit.Assert.fail("expected FormatException")
+        } catch (e: GifFrames.FormatException) {
+            assertTrue(e.message!!.contains("frame size"))
+        }
+    }
 }
