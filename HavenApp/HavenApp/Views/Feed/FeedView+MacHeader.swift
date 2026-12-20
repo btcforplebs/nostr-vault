@@ -237,11 +237,11 @@ extension FeedView {
 
                 // Reposts toggle
                 Button(action: { configService.config.showReposts.toggle(); configService.save(); feedService.recomputeFilteredNotes() }) {
-                    Image(systemName: "arrow.2.squarepath")
-                        .font(.appSystem(size: 15, weight: .semibold))
-                        .foregroundColor(configService.config.showReposts ? Color.accentText : .secondary)
+                    RepostsToggleIcon(isOn: configService.config.showReposts, color: Color.accentText)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Reposts")
+                .accessibilityValue(configService.config.showReposts ? "On" : "Off")
                 .help(configService.config.showReposts ? String(localized: "feed.help.hideReposts") : String(localized: "feed.help.showReposts"))
 
                 // Replies toggle (Global never shows replies)
