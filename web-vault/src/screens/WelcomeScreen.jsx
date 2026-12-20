@@ -1,17 +1,17 @@
 // The front door, what nostrvault.app opens on for someone not signed in, laid out as the iPhone's first screen
 // (WelcomeStepView): the vault mark, "kept on your own device", three chips, and the ways in pinned at the bottom.
-// Create an account (screens/CreateAccount.jsx, the iPhone's New to Nostr), Bring an account (sign-in), and, as the
+// Bring an account (sign-in; the web app makes no keys, signer/local.js, so a new account starts in the apps), and, as the
 // Mac's "Just look around", a small link that opens a search to look at anyone without an account (their profile
 // opens in the guest view, src/guest/GuestApp.jsx). "What is Nostr Vault?" (the iPhone's "What's inside?") shrinks the
 // app into a phone on the marketing page (src/shell.js). On a phone, Get the app leads to the native app for it
 // (components/get-app.js): the App Store on iPhone and iPad, with the TestFlight beta under it, Zapstore on Android,
 // with Download APK under it (the newest Android APK straight from GitHub).
-// On a computer, one quiet line above Create an account names every app instead.
+// On a computer, one quiet line above Bring an account names every app instead.
 import { useState } from "preact/hooks"
 import { lazyScreen } from "./lazy.jsx"
 import { learn } from "../shell.js"
 import { APP_LINKS, appDownload, openLatestApk } from "../components/get-app.js"
-import { BRING_ACCOUNT, CREATE_ACCOUNT } from "../net/first-run.js"
+import { BRING_ACCOUNT } from "../net/first-run.js"
 import "../styles/welcome.css"
 
 // "Just look around" (WelcomeBrowse.jsx) loads when it is tapped: its search needs the relay pool, the signature check
@@ -25,7 +25,7 @@ const CHIPS = [
   ["Zaps", <path d="M13.4 2.5 5 13.6h6l-1.4 7.9L18 10.4h-6z" fill="currentColor" />],
 ]
 
-export function WelcomeScreen({ onSignIn, onCreate }) {
+export function WelcomeScreen({ onSignIn }) {
   const [looking, setLooking] = useState(false)
   const app = appDownload()
   return (
@@ -57,9 +57,8 @@ export function WelcomeScreen({ onSignIn, onCreate }) {
               <a href={l.url} target="_blank" rel="noopener">{l.label}</a>{i < APP_LINKS.length - 1 && " "}</span>)}
           </p>
         )}
-        {/* Two plain choices, as the apps (net/first-run.js): Create makes an account, Bring signs in with yours. */}
-        <button class="welcome-door primary" onClick={onCreate}>{CREATE_ACCOUNT}</button>
-        <button class="welcome-door" onClick={onSignIn}>{BRING_ACCOUNT}</button>
+        {/* Bring signs in with your own signer (net/first-run.js). No Create an account: the web app makes no keys. */}
+        <button class="welcome-door primary" onClick={onSignIn}>{BRING_ACCOUNT}</button>
         {looking ? <Browse /> : <button type="button" class="welcome-look" onClick={() => setLooking(true)}>Just look around</button>}
       </div>
     </main>

@@ -22,7 +22,7 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { resetBrowser, RESET_QUESTION, RESET_KEY_WARNING } = await import("../src/screens/SettingsScreen.jsx")
+const { resetBrowser, RESET_QUESTION } = await import("../src/screens/SettingsScreen.jsx")
 
 const SK = generateSecretKey(), ME = getPublicKey(SK)
 const OTHER_SK = generateSecretKey(), OTHER = getPublicKey(OTHER_SK)
@@ -107,9 +107,9 @@ test("Database & Reset asks first, naming what goes; Cancel wipes nothing", () =
   assert.match(RESET_QUESTION, /notes, messages, drafts and paired vaults/)
   assert.equal(resetBrowser(ctx, () => true), true)
   assert.equal(wiped, 1)
-  // A key made in this browser is deleted with it: the question says so.
+  // No "save your key first" any more: the web app keeps no key, and an old one never reaches Settings (LocalKeyExit).
   resetBrowser({ ...ctx, session: { method: "local" } }, q => { asked = q; return false })
-  assert.equal(asked, `${RESET_QUESTION} ${RESET_KEY_WARNING}`)
+  assert.equal(asked, RESET_QUESTION)
 })
 
 // Signing out wipes this browser's copy, so every Sign out asks first: Settings and the sidebar menu through
@@ -125,11 +125,12 @@ test("every Sign out button asks before the wipe", () => {
     const direct = (src(f).match(/onClick=\{ctx\.signOut\}/g) ?? []).length
     assert.equal(direct, f.includes("Accounts") ? 1 : 0, `${f}: the only direct one is Accounts' confirm row`)
   }
-  // The Unlock screen (a locked browser key): both its Sign out buttons ask through resetBrowser.
-  const main = readFileSync(new URL("../main.jsx", import.meta.url), "utf8")
-  assert.match(main, /const leave = \(\) => import\("\.\/src\/screens\/SettingsScreen\.jsx"\)\.then\(m => m\.resetBrowser\(\{ session, signOut: onSignOut \}\)\)/)
-  assert.equal((main.match(/onClick=\{leave\}>Sign out/g) ?? []).length, 2)
-  assert.doesNotMatch(main, /onClick=\{onSignOut\}/)
+  // The copy-and-sign-out screen (an old key kept in this browser): Sign out asks first; the wipe is only its confirm row.
+  const exit = src("screens/LocalKeyExit.jsx")
+  assert.match(exit, /onClick=\{\(\) => setAsking\(true\)\}>Sign out</)
+  assert.equal((exit.match(/onSignOut\(\)/g) ?? []).length, 1)
+  assert.match(exit, /<button class="danger" onClick=\{\(\) => onSignOut\(\)\}>Sign out and delete the key</)
+  assert.doesNotMatch(readFileSync(new URL("../main.jsx", import.meta.url), "utf8"), /UnlockScreen|unlockLocal/)
 })
 
 test("Settings › Feed has the Send Delay picker, Off / 5s / 10s", async () => {

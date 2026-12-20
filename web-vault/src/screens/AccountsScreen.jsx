@@ -1,6 +1,7 @@
 // Accounts (iOS Settings › Accounts); the backup is Settings › Backup & Restore (components/BackupCard.jsx). Each account on this browser has its own relay
-// stores; one is active at a time, and switching reloads into the other. Accounts sign with an extension or a bunker,
-// or with a key made in this browser (kept locked with its password); only those draw Reveal Key (components/RevealKey.jsx).
+// stores; one is active at a time, and switching reloads into the other. Accounts sign with an extension or a bunker.
+// An older account with a key kept in this browser (method "local") opens on its copy-and-sign-out screen when switched
+// to (screens/LocalKeyExit.jsx); this screen never shows its key.
 // There is no key import here (the iPhone has one). In box mode the box's first account also sees the accounts the box
 // holds (box/sections/AccountsSection.jsx).
 import { useState } from "preact/hooks"
@@ -9,7 +10,6 @@ import { loadAccounts, rememberAccount } from "../session.js"
 import { switchAccount, removeAccount } from "../signer/accounts.js"
 import { pool } from "../net/pool.js"
 import { Avatar } from "../components/Avatar.jsx"
-import { RevealKey } from "../components/RevealKey.jsx"
 import { useProfile } from "../components/useProfile.js"
 import { SignInOptions, accountName, methodLabel } from "./SignInScreen.jsx"
 import { BOX } from "../box/mode.js"
@@ -66,7 +66,7 @@ export function AccountsScreen({ ctx }) {
       </section>
       <section class="card">
         <h3>Your keys</h3>
-        <p class="muted small">For an account that signs with an extension or bunker, Nostr Vault on the web never holds your secret key: the extension or bunker keeps it, and signs for you. Back up your key there. A key made in this browser is kept here locked with its password; Reveal Key on that account shows it. A bunker's connection to this browser is stored encrypted, and removing the account or signing out asks the bunker to drop it.</p>
+        <p class="muted small">For an account that signs with an extension or bunker, Nostr Vault on the web never holds your secret key: the extension or bunker keeps it, and signs for you. Back up your key there. This web app keeps no secret key. A bunker's connection to this browser is stored encrypted, and removing the account or signing out asks the bunker to drop it.</p>
       </section>
     </main>
   )
@@ -103,17 +103,16 @@ function AccountRow({ account, active, open, ctx, others, onToggle, onRemoved })
       </button>
       {open && <div class="account-actions">
         <NpubLine pubkey={account.pubkey} />
-        <RevealKey account={account} />
         {active
           ? confirm
             ? <>
-                <p class="muted small">Signing out deletes everything this browser keeps for {name}: its relay's notes, messages and files here, and its sign-in.{ctx.session.method === "local" ? " That includes the secret key kept here: save it first from Settings › Your Secret Key, or you can't use this account again (the saved key works in a Nostr browser extension or the Nostr Vault app, not by pasting it here)." : ""}{others ? " It also un-pairs this browser's paired vaults, for your other accounts too." : ""} Your notes on other relays and on your phone stay.</p>
+                <p class="muted small">Signing out deletes everything this browser keeps for {name}: its relay's notes, messages and files here, and its sign-in.{others ? " It also un-pairs this browser's paired vaults, for your other accounts too." : ""} Your notes on other relays and on your phone stay.</p>
                 <div class="row"><button class="danger" onClick={ctx.signOut}>Sign out</button><button onClick={() => setConfirm(false)}>Cancel</button></div>
               </>
             : <button class="danger" onClick={() => setConfirm(true)}>Sign out</button>
           : confirm
             ? <>
-                <p class="muted small">This removes {name} from Nostr Vault in this browser, along with its relay's copy here{account.method === "nip46" ? " and its bunker connection" : account.method === "local" ? " and the secret key kept here (keep the copy you saved: it works in a Nostr browser extension or the Nostr Vault app)" : ""}. Nothing on the relays changes, but you will need its signer again to sign back in.</p>
+                <p class="muted small">This removes {name} from Nostr Vault in this browser, along with its relay's copy here{account.method === "nip46" ? " and its bunker connection" : account.method === "local" ? " and the locked key kept here, which nobody can get back for you (switch to it first to copy it)" : ""}. Nothing on the relays changes, but you will need its signer again to sign back in.</p>
                 <div class="row"><button class="danger" disabled={!!busy} onClick={doRemove} aria-busy={busy === "remove" || undefined}>{busy === "remove" ? "Removing…" : "Remove Account"}</button><button disabled={!!busy} onClick={() => setConfirm(false)}>Cancel</button></div>
               </>
             : <div class="row">
