@@ -84,6 +84,8 @@ struct WotLiveLensLayer: View {
 /// opens the app's player, or its web page when nothing here can play it.
 struct WotLiveCardRow: View {
     let session: WotLiveSession
+    /// Whose card this is: a prefix-only match reads "Maybe in this room".
+    let pubkey: String
     @State private var playing: LiveStream?
 
     private var color: Color { WotLiveLens.color(session.kind) }
@@ -92,7 +94,7 @@ struct WotLiveCardRow: View {
         HStack(spacing: 10) {
             Circle().fill(color).frame(width: 9, height: 9).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.kind == .room ? "In room \(session.title)" : "Live: \(session.title)")
+                Text(headline)
                     .font(.appSystem(size: 14, weight: .semibold)).lineLimit(1)
                 HStack(spacing: 6) {
                     Text(subtitle).font(.appSystem(size: 12)).foregroundColor(.secondary).lineLimit(1)
@@ -128,6 +130,11 @@ struct WotLiveCardRow: View {
                 .environmentObject(NostrService.shared)
                 .environmentObject(ConfigService.shared)
         }
+    }
+
+    private var headline: String {
+        guard session.kind == .room else { return "Live: \(session.title)" }
+        return session.unconfirmed.contains(pubkey) ? "Maybe in this room: \(session.title)" : "In room \(session.title)"
     }
 
     private var subtitle: String {

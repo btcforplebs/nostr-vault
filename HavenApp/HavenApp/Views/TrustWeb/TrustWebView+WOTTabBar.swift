@@ -272,6 +272,8 @@ struct WotBarMoreMenu: View {
             }
             Section("Live") {
                 Toggle(isOn: $stars) { Label("Live stars", systemImage: "antenna.radiowaves.left.and.right") }
+                // Plain line: what the always-on live rings contact (Logen, 12-19).
+                Text("Live rings check HiveTalk and live relays")
             }
         } label: {
             Image(systemName: "ellipsis")
