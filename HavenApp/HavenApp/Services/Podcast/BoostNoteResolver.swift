@@ -3,15 +3,18 @@ import Foundation
 /// Finds the episode a boost note (`BoostNote`) is about, on the device,
 /// in two steps so scrolling stays light (Tron, #3960):
 /// 1. `prepare` (on screen): a feed already held whose GUID can be trusted
-///    (`PodcastFeedLoader.guidLookupFeeds`), else the note's web page, read
-///    for the feed it names (`<link rel="alternate">`) and its `og:image`.
-///    No feed is downloaded yet.
+///    (`PodcastFeedLoader.guidLookupFeeds`), else the feed Podcast Index
+///    files under the note's show GUID (`PodcastIndexClient`, when the
+///    build has a key), else the note's web page, read for the feed it
+///    names (`<link rel="alternate">`) and its `og:image`. Boost Me Bitch
+///    and Fountain pages name no feed, so for their notes Podcast Index is
+///    the way (Logen 2026-12-19). No feed is downloaded yet.
 /// 2. `play` (on tap): the feed is loaded and the item found.
 /// The feed must carry the note's show GUID (`BoostNote.isShow`). That ties
 /// it to the note's own claim, not to the real show, so a feed whose URL
 /// doesn't hash to its GUID never answers anyone else's GUID lookup
 /// (`PodcastFeedLoader.claimedGUIDOnly`), and the row names its host.
-/// No directory, no proxy (Logen 2026-11-20). Answers are kept in memory.
+/// Answers are kept in memory.
 ///
 /// The page and the feed it names are both picked by whoever wrote the
 /// note, so both go through the link-preview rule: https, a public name
@@ -52,6 +55,7 @@ final class BoostNoteResolver: ObservableObject {
         if let ref = Self.held(boost) { states[boost] = .found(ref); return }
         guard network else { return }
         await run(boost) {
+            if let link = await Self.indexLink(boost) { return .page(link) }
             guard let page = boost.pageURL, let link = await Self.pageLink(on: page),
                   await Self.publicName(link.feedURL) else { return .notFound }
             return .page(link)
@@ -104,7 +108,7 @@ final class BoostNoteResolver: ObservableObject {
     }
 
     private static func episode(of boost: BoostNote, in feed: PodcastFeed, feedURL: String) -> PodcastEpisodeRef? {
-        guard !feed.isBlocked, let item = feed.playableEpisodes.first(where: boost.matches) else { return nil }
+        guard !feed.isBlocked, let item = boost.item(in: feed.playableEpisodes) else { return nil }
         return PodcastEpisodeRef(episode: item, feed: feed, feedURL: feedURL)
     }
 
@@ -112,6 +116,16 @@ final class BoostNoteResolver: ObservableObject {
     static func claimsGUIDOnly(_ ref: PodcastEpisodeRef) -> Bool {
         guard case .feed(let url) = ref.show else { return false }
         return PodcastFeedLoader.shared.claimedGUIDOnly.contains(PodcastSubscription.feedKey(url))
+    }
+
+    /// The feed Podcast Index files under the note's show GUID, and its
+    /// artwork. The feed URL is the index's, not the note's, but the feed
+    /// is still read `publicOnly` and must carry the GUID (`play`).
+    nonisolated static func indexLink(_ boost: BoostNote) async -> PageLink? {
+        guard let guid = boost.showGUID, PodcastIndexClient.isConfigured,
+              let show = await PodcastIndexClient.shared.show(guid: guid),
+              await publicName(show.feedURL) else { return nil }
+        return PageLink(feedURL: show.feedURL, artworkURL: show.artworkURL)
     }
 
     /// The feed a web page names and its og:image, read the way a link
