@@ -39,7 +39,7 @@ class MemeCaptionPainter(private val typeface: Typeface) {
         val strokeLayout = layout(shown, stroke, layoutWidth)
         val fillLayout = layout(shown, fill, layoutWidth)
         canvas.save()
-        canvas.translate(box.cx * w - layoutWidth / 2f, box.cy * h - fillLayout.height / 2f)
+        canvas.translate(box.cx * w - layoutWidth / 2f, top(box.cy * h, fillLayout.height.toFloat(), h))
         strokeLayout.draw(canvas)
         fillLayout.draw(canvas)
         canvas.restore()
@@ -50,6 +50,14 @@ class MemeCaptionPainter(private val typeface: Typeface) {
         val shown = if (box.hasText) box.text.uppercase() else placeholder
         return layout(shown, paint(box.fontSize * w), maxOf(1, (box.width * w).toInt())).height.toFloat()
     }
+
+    /**
+     * Where text [textHeight] tall centred on [centerY] starts, kept inside a
+     * picture [h] tall, so a box near the top or bottom that wraps to more
+     * lines grows inwards instead of losing its first or last line.
+     */
+    fun top(centerY: Float, textHeight: Float, h: Float): Float =
+        if (textHeight >= h) (h - textHeight) / 2f else (centerY - textHeight / 2f).coerceIn(0f, h - textHeight)
 
     private fun paint(size: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = this@MemeCaptionPainter.typeface
