@@ -11,7 +11,10 @@ struct MemeTextBoxHandle: View {
     var onEdit: () -> Void
     var onDrag: (CGSize) -> Void
     var onScale: (CGFloat) -> Void
-    var onGestureEnd: () -> Void
+    /// Each gesture ends only itself, so a drag and a pinch at once don't
+    /// cut each other's start point short.
+    var onDragEnd: () -> Void
+    var onScaleEnd: () -> Void
     var onNudge: (CGFloat, CGFloat) -> Void
 
     @State private var handleStartWidth: CGFloat?
@@ -43,12 +46,12 @@ struct MemeTextBoxHandle: View {
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .named(MemeEditorView.space))
                     .onChanged { onDrag($0.translation) }
-                    .onEnded { _ in onGestureEnd() }
+                    .onEnded { _ in onDragEnd() }
             )
             .simultaneousGesture(
                 MagnifyGesture()
                     .onChanged { onScale($0.magnification) }
-                    .onEnded { _ in onGestureEnd() }
+                    .onEnded { _ in onScaleEnd() }
             )
             .position(x: box.center.x * canvas.width, y: box.center.y * canvas.height)
             .accessibilityElement(children: .ignore)
@@ -60,8 +63,8 @@ struct MemeTextBoxHandle: View {
             .accessibilityAction(named: "Move down") { onNudge(0, 0.05) }
             .accessibilityAction(named: "Move left") { onNudge(-0.05, 0) }
             .accessibilityAction(named: "Move right") { onNudge(0.05, 0) }
-            .accessibilityAction(named: "Bigger") { onScale(1.15); onGestureEnd() }
-            .accessibilityAction(named: "Smaller") { onScale(0.87); onGestureEnd() }
+            .accessibilityAction(named: "Bigger") { onScale(1.15); onScaleEnd() }
+            .accessibilityAction(named: "Smaller") { onScale(0.87); onScaleEnd() }
     }
 
     /// 22 pt dot with a 44 pt hit area. Dragging it right or down grows the
@@ -85,7 +88,7 @@ struct MemeTextBoxHandle: View {
                         let grow = (value.translation.width + value.translation.height) / 2
                         onScale(max(0.1, (start / 2 + grow) / max(1, start / 2)))
                     }
-                    .onEnded { _ in handleStartWidth = nil; onGestureEnd() }
+                    .onEnded { _ in handleStartWidth = nil; onScaleEnd() }
             )
             .accessibilityHidden(true)
     }

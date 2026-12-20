@@ -149,7 +149,7 @@ extension ComposeView {
                       maxSelectionCount: remainingAttachmentSlots, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]))
         .sheet(isPresented: $showingMemeEditor) {
-            MemePickerSheet { png in attachMeme(png) }
+            MemePickerSheet { meme in attachMeme(meme) }
         }
     }
 
