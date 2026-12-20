@@ -71,7 +71,7 @@ extension FipsMeshService {
     func endTemporaryShareKeepingKiosk() {
         clearTemporaryShare()
         UserDefaults.standard.set(true, forKey: Self.kioskWantedKey)
-        if kioskActive { UIApplication.shared.isIdleTimerDisabled = true }
+        if kioskActive { ScreenAwake.set(mesh: true) }
     }
 }
 #endif
