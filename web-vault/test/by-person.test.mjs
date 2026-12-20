@@ -144,3 +144,39 @@ test("every note in a person's list has the full action bar, threaded too (Logen
   assert.match(html, /\$\("list"\)\.replaceChildren\(bar, \.\.\.evs\.map\(ev => card\(ev\)\)\)/)
   assert.match(html, /acts\.append\(reply, ACT\("⟲", "Repost"/)
 })
+
+test("reposts (issue #3977): with the Reposts switch on, a follow's reposts sit under them, read and previewed as reposts", async () => {
+  const inner = { id: hex("e"), pubkey: STRANGER, kind: 1, created_at: NOW - 900, tags: [], content: "original  words" }
+  const rp = note(ANN, NOW - 30, { kind: 6, content: JSON.stringify(inner), tags: [["e", inner.id], ["p", STRANGER]] })
+  const bare = note(BOB, NOW - 40, { kind: 16, content: "", tags: [["e", hex("9")], ["k", "20"]] })
+  const a1 = note(ANN, NOW - 100), mine = note(ME, NOW - 10, { kind: 6, content: "" })
+  const evs = [a1, rp, bare, mine]
+  // Off (the default): left out, as before.
+  assert.deepEqual(personRows(evs, [ANN, BOB], {}, NOW).map(r => r.pubkey), [ANN])
+  // On: the reposter's row, counted, newest first; not your own.
+  const rows = personRows(evs, [ANN, BOB], { [ANN]: NOW - 50 }, NOW, { reposts: true })
+  assert.deepEqual(rows.map(r => [r.pubkey, r.count, r.latest.id]), [[ANN, 1, rp.id], [BOB, 1, bare.id]])
+  assert.equal(counts(rp), false)
+  assert.equal(counts(rp, true), true)
+  assert.equal(preview(rp), "Reposted: original words")
+  assert.equal(preview(bare), "Reposted a note")
+  // Reads ask /feed for the repost kinds only when the switch is on.
+  const asked = []
+  const vault = { feed: { query: async f => { asked.push(f.kinds); return [a1, rp] } } }
+  await readByPerson(vault, [ANN], NOW)
+  await readByPerson(vault, [ANN], NOW, { reposts: true })
+  assert.deepEqual(asked, [[1, 30023], [1, 30023, 6, 16]])
+  assert.deepEqual((await readPerson(vault, ANN)).map(e => e.id), [a1.id])
+  assert.deepEqual((await readPerson(vault, ANN, { reposts: true })).map(e => e.id), [rp.id, a1.id])
+})
+
+test("the By person screen follows the Feed's Reposts switch, and the Feed shows that switch for By person", () => {
+  const screen = readFileSync(new URL("../src/readers/ByPersonScreen.jsx", import.meta.url), "utf8")
+  assert.match(screen, /onFilters\(\(\) => setReposts\(loadFilters\(\)\.reposts\)\)/)
+  assert.match(screen, /readPerson\(ctx\.vault, pubkey, \{ until, replies: threaded, reposts \}\)/)
+  const feed = readFileSync(new URL("../src/screens/FeedScreen.jsx", import.meta.url), "utf8")
+  assert.match(feed, /choice\.mode === "byperson" \? \["reposts"\]/)
+  const css = readFileSync(new URL("../src/styles/feeds.css", import.meta.url), "utf8")
+  assert.match(css, /\.feed-tool\.on\[data-toggle="reposts"\] \{ background:/)
+  assert.match(css, /\.feed-tool\[data-toggle="reposts"\]:not\(\.on\)::after/)
+})
