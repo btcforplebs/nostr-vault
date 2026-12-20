@@ -46,6 +46,7 @@ import { ListingCompose } from "./compose/ListingCompose.jsx"
 import { SEND_ACTIONS, countdownText, sendAction, sendDelaySeconds, startCountdown } from "../net/send-delay.js"
 import { EMPTY_DRAFT, addPhotos, hasSomethingToPost, movePhoto, photoToken, placeBody, removePhoto as dropPhoto, slotOrder, updatePhoto, withoutTokens } from "./compose/draft-model.js"
 import { ComposeAttachments } from "./compose/ComposeAttachments.jsx"
+import { ComposeToolbar } from "./compose/ComposeToolbar.jsx"
 import { attachmentOf } from "./compose/vault-attachment.js"
 import { ComposePreview } from "./compose/ComposePreview.jsx"
 import { isMedia } from "./compose/media-kind.js"
@@ -315,13 +316,13 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // Picked from the Vault (compose/VaultMediaPicker.jsx): already on your media servers, so each goes in as its link,
   // done, at the cursor as a picked file would, with nothing to upload.
   const [vaultOpen, setVaultOpen] = useState(false)
-  const addFromVault = blobs => {
-    setVaultOpen(false)
-    if (!blobs.length) return
+  const addFromVault = blobs => { setVaultOpen(false); addReady(next => blobs.map(b => attachmentOf(b, next()))) }
+  // Attachments already up (a Vault pick, a nostr.build GIF): `make(next)` builds them with ids from `next()`.
+  const addReady = make => {
     setErr("")
     const el = box.current
     setDraft(d => {
-      const added = blobs.slice(0, Math.max(0, MAX_PHOTOS - d.photos.length)).map(b => attachmentOf(b, ++nextPhoto))
+      const added = make(() => ++nextPhoto).slice(0, Math.max(0, MAX_PHOTOS - d.photos.length))
       let next = addPhotos(d, added.map(p => ({ ...p, url: undefined })), el?.selectionStart, el?.selectionEnd)
       for (const p of added) next = updatePhoto(next, p.id, p)
       if (added.length && next.text !== d.text) caretAfter(added[added.length - 1].url)
@@ -478,11 +479,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
         <ComposeAttachments photos={slotOrder(text, photos)} onMove={movePhotoTo} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file) upload(id, p.file) }} onRemove={removePhoto} />
         {photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small compose-photo-error">{p.error}</p>)}
         <div class="compose-tools">
-          <button type="button" class="small compose-add-photo" disabled={photos.length >= MAX_PHOTOS || !!pending || busy} onClick={() => setVaultOpen(true)}
-            aria-label="Photo or video" title="Photo or video">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>
-            <span class="compose-add-photo-label">Photo or video</span>
-          </button>
+          <ComposeToolbar full={photos.length >= MAX_PHOTOS} off={!!pending || busy} onPhoto={() => setVaultOpen(true)} addFiles={addFiles} addReady={addReady}
+            onError={setErr} onDone={() => box.current?.focus()} />
           {vaultOpen && <ComposeVaultPicker ctx={ctx} room={MAX_PHOTOS - photos.length} onPick={addFromVault}
             onDevice={() => { setVaultOpen(false); picker.current.click() }} onClose={() => { setVaultOpen(false); box.current?.focus() }} />}
           <input ref={picker} type="file" accept="image/*,video/*,audio/*" multiple hidden onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
