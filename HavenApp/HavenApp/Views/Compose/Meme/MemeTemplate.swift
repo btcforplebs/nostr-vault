@@ -1,12 +1,16 @@
 import Foundation
 
-/// A picture a meme is written on: one of Imgflip's top 100 templates, or the
-/// still frame of a GIF picked from the GIF search.
+/// A picture a meme is written on: one of Imgflip's top 100 templates, or a
+/// GIF picked from the GIF search (which stays animated).
 struct MemeTemplate: Identifiable, Hashable {
     let id: String
     let name: String
-    /// The full-size image the editor draws on.
+    /// The image the editor opens on. For a GIF this is its small still, so
+    /// the editor shows something at once while the GIF itself loads.
     let imageURL: URL
+    /// The animated original, for a GIF; nil for a still template. Fetched
+    /// only once the GIF is picked, through `NostrBuildGifService.download`.
+    var animationURL: URL? = nil
     /// What the picker grid shows. Imgflip has no thumbnails, so it is the
     /// same image; a GIF uses its small still.
     let thumbnailURL: URL
@@ -88,12 +92,13 @@ enum ImgflipTemplates {
 }
 
 extension MemeTemplate {
-    /// A GIF from the GIF search: the editor writes on its still frame.
+    /// A GIF from the GIF search. The editor opens on the small still and
+    /// downloads the full GIF only once it is picked, to animate and export.
     init(gif: NostrBuildGif) {
         id = "gif:\(gif.id)"
         name = gif.title.isEmpty ? "GIF" : gif.title
-        // The full GIF's first frame, not the 240 px preview still.
-        imageURL = gif.url
+        imageURL = gif.stillURL ?? gif.previewURL
+        animationURL = gif.url
         thumbnailURL = gif.stillURL ?? gif.previewURL
         aspectRatio = gif.aspectRatio > 0.05 ? gif.aspectRatio : 1
         boxCount = 2
