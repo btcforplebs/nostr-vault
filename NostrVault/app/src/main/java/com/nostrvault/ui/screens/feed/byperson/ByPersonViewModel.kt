@@ -118,8 +118,9 @@ class ByPersonViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            combine(active, configStore.activeAccountHexPubkey, feedService.followedPubkeys) { on, hex, follows ->
-                Triple(on, hex, follows.size)
+            // The Reposts toggle flipped: read again, with or without reposts (#3977).
+            combine(active, configStore.activeAccountHexPubkey, feedService.followedPubkeys, feedService.showReposts) { on, hex, follows, reposts ->
+                Triple(on, hex, follows.size to reposts)
             }.distinctUntilChanged().collect { (on, hex, _) ->
                 // Off screen keeps the open person: Back from one of their notes comes back to them, not the list.
                 // Another account starts on the list.
@@ -150,8 +151,9 @@ class ByPersonViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             val since = System.currentTimeMillis() / 1000 - ByPersonRules.WINDOW_SEC
             val filter = buildString {
-                // Reposts too (6, and 16 for anything else), kept so the Reposts toggle shows or hides them at once (#3977).
-                append("{\"kinds\":[1,6,16],\"authors\":[")
+                // Reposts (6, and 16 for anything else) only while the Reposts toggle is on (#3977): off, they
+                // would take the read's LIMIT from the notes By person showed before.
+                append(if (feedService.showReposts.value) "{\"kinds\":[1,6,16],\"authors\":[" else "{\"kinds\":[1],\"authors\":[")
                 append(follows.joinToString(",") { "\"$it\"" })
                 append("],\"since\":$since,\"limit\":${ByPersonRules.LIMIT}}")
             }
@@ -217,13 +219,14 @@ class ByPersonViewModel @Inject constructor(
     }
 
     /**
-     * Kept for By person (replies and reposts too; rows and counts take
-     * top-level notes, and reposts only while the Reposts toggle is on) and not hidden by a block or a muted
+     * Kept for By person (replies too, and reposts while the Reposts toggle
+     * is on, so they never crowd the keepNewest cap with it off; rows and
+     * counts take top-level notes and those reposts) and not hidden by a block or a muted
      * word, wherever it came from.
      */
     private fun shows(note: FeedNote): Boolean {
         val blocked = feedService.blockedHexForActiveAccount()
-        return ByPersonRules.kept(note, reposts = true) &&
+        return ByPersonRules.kept(note, reposts = feedService.showReposts.value) &&
             !FeedFilterEngine.involvesBlocked(note, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
             !FeedFilterEngine.mutedFor(note, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
     }

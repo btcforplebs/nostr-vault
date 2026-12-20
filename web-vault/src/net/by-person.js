@@ -5,11 +5,24 @@
 // Read from Haven /feed only, the Following feed's store (net/sync.js): the same reads and relays fill it (Following's
 // sync and live watch), so this feed adds no relay and no fetch of its own. Last seen is kept on this browser, per
 // account, per person, and never synced. The Apple and Android twins use the same rules (the constants below).
+import { verifyEvent } from "nostr-tools/pure"
 export const WINDOW = 7 * 24 * 3600 // seconds back a note counts as new when you've never opened that person here
 export const KINDS = [1, 30023] // notes and articles; replies aren't counted (Catch Up's rule)
 // Reposts (6, and 16 for anything else) count as the reposter's while the feed's Reposts switch is on (issue #3977), as
 // on Apple and Android: a repost event's pubkey is the person who reposted, so it sits under them.
 export const REPOST_KINDS = [6, 16]
+/** `hide`: the screen's block and mute check (blocks.js isBlockedNote), so a follow's repost of a blocked person's note,
+ *  or one whose inner note has a muted word, never lists, previews or opens (Tron #3983 must-fix). Passed in, so this
+ *  file stays free of the block list's relay code (the Reader napplet imports it). */
+const NONE_HIDDEN = () => false
+/** The note a repost embeds, only when its signature checks (thread.js verifiedCopy's rule), else null. */
+function signedInner(ev) {
+  try {
+    const { id, pubkey, created_at, kind, tags, content, sig } = JSON.parse(ev.content || "null") ?? {}
+    const copy = { id, pubkey, created_at, kind, tags, content, sig }
+    return verifyEvent(copy) ? copy : null
+  } catch { return null }
+}
 /** The kinds read with the Reposts switch on or off. */
 export const kindsFor = reposts => (reposts ? [...KINDS, ...REPOST_KINDS] : KINDS)
 export const READ_LIMIT = 2000 // most notes one list reads from /feed
@@ -53,10 +66,10 @@ export const newSince = (seen, pk, now) => Math.max(seen[pk] ?? 0, now - WINDOW)
  * first (ties on pubkey so the order is total). `count` is the notes after their last seen: 0 once read, and the row
  * stays. Notes dated more than 10 minutes ahead are skipped, as Catch Up does.
  */
-export function personRows(events, follows, seen = {}, now = Math.floor(Date.now() / 1000), { reposts = false } = {}) {
+export function personRows(events, follows, seen = {}, now = Math.floor(Date.now() / 1000), { reposts = false, hide = NONE_HIDDEN } = {}) {
   const wanted = new Set(follows), rows = new Map(), ids = new Set()
   for (const ev of events ?? []) {
-    if (!ev || !wanted.has(ev.pubkey) || !counts(ev, reposts) || ids.has(ev.id) || ev.created_at > now + 600) continue
+    if (!ev || !wanted.has(ev.pubkey) || !counts(ev, reposts) || hide(ev) || ids.has(ev.id) || ev.created_at > now + 600) continue
     if (ev.created_at <= now - WINDOW) continue
     ids.add(ev.id)
     const fresh = ev.created_at > newSince(seen, ev.pubkey, now) ? 1 : 0
@@ -71,9 +84,10 @@ export function personRows(events, follows, seen = {}, now = Math.floor(Date.now
  *  repost says so, with the reposted note's text when it carries it. */
 export function preview(ev) {
   if (REPOST_KINDS.includes(ev?.kind)) {
-    let inner = null
-    try { inner = JSON.parse(ev.content || "null") } catch {}
-    const text = inner && typeof inner === "object" ? preview(inner) : ""
+    // Only a signed copy lends its words, as the block and mute gate reads it (web-gate.js noteSubject): unsigned
+    // text in a repost is anyone's, and the mute list never saw it.
+    const inner = signedInner(ev)
+    const text = inner ? preview(inner) : ""
     return text ? "Reposted: " + text : "Reposted a note"
   }
   const title = ev?.kind === 30023 ? (ev.tags ?? []).find(t => t[0] === "title")?.[1] : ""
@@ -93,9 +107,9 @@ export async function readByPerson(vault, follows, now = Math.floor(Date.now() /
 
 /** One person's notes from Haven /feed, newest first (the same kinds; replies left out unless `replies`: Threaded View
  *  draws their replies under the start of each thread, as Following does). */
-export async function readPerson(vault, pk, { until, limit = PERSON_PAGE, replies = false, reposts = false } = {}) {
+export async function readPerson(vault, pk, { until, limit = PERSON_PAGE, replies = false, reposts = false, hide = NONE_HIDDEN } = {}) {
   if (!HEX.test(pk ?? "") || !vault?.feed) return []
   const kinds = kindsFor(reposts)
   const evs = await vault.feed.query({ kinds, authors: [pk], limit, ...(until ? { until } : {}) })
-  return evs.filter(replies ? ev => kinds.includes(ev?.kind) : ev => counts(ev, reposts)).sort((a, b) => b.created_at - a.created_at)
+  return evs.filter(ev => (replies ? kinds.includes(ev?.kind) : counts(ev, reposts)) && !hide(ev)).sort((a, b) => b.created_at - a.created_at)
 }

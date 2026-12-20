@@ -3,6 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { WINDOW, KINDS, READ_LIMIT, counts, loadSeen, markSeen, newSince, personRows, preview, readByPerson, readPerson } from "../src/net/by-person.js"
 import { byPersonRows, byPersonNotes, byPersonIntents, BY_PERSON_TOPIC } from "../src/napplet/reader-by-person.js"
 import { freshenFeed } from "../src/net/by-person-sync.js"
@@ -146,7 +147,7 @@ test("every note in a person's list has the full action bar, threaded too (Logen
 })
 
 test("reposts (issue #3977): with the Reposts switch on, a follow's reposts sit under them, read and previewed as reposts", async () => {
-  const inner = { id: hex("e"), pubkey: STRANGER, kind: 1, created_at: NOW - 900, tags: [], content: "original  words" }
+  const inner = finalizeEvent({ kind: 1, created_at: NOW - 900, tags: [], content: "original  words" }, generateSecretKey())
   const rp = note(ANN, NOW - 30, { kind: 6, content: JSON.stringify(inner), tags: [["e", inner.id], ["p", STRANGER]] })
   const bare = note(BOB, NOW - 40, { kind: 16, content: "", tags: [["e", hex("9")], ["k", "20"]] })
   const a1 = note(ANN, NOW - 100), mine = note(ME, NOW - 10, { kind: 6, content: "" })
@@ -160,6 +161,8 @@ test("reposts (issue #3977): with the Reposts switch on, a follow's reposts sit 
   assert.equal(counts(rp, true), true)
   assert.equal(preview(rp), "Reposted: original words")
   assert.equal(preview(bare), "Reposted a note")
+  // Unsigned embedded text is never previewed.
+  assert.equal(preview(note(ANN, NOW, { kind: 6, content: JSON.stringify({ ...inner, content: "forged" }) })), "Reposted a note")
   // Reads ask /feed for the repost kinds only when the switch is on.
   const asked = []
   const vault = { feed: { query: async f => { asked.push(f.kinds); return [a1, rp] } } }
@@ -173,10 +176,34 @@ test("reposts (issue #3977): with the Reposts switch on, a follow's reposts sit 
 test("the By person screen follows the Feed's Reposts switch, and the Feed shows that switch for By person", () => {
   const screen = readFileSync(new URL("../src/readers/ByPersonScreen.jsx", import.meta.url), "utf8")
   assert.match(screen, /onFilters\(\(\) => setReposts\(loadFilters\(\)\.reposts\)\)/)
-  assert.match(screen, /readPerson\(ctx\.vault, pubkey, \{ until, replies: threaded, reposts \}\)/)
+  assert.match(screen, /readPerson\(ctx\.vault, pubkey, \{ until, replies: threaded, reposts, hide:/)
   const feed = readFileSync(new URL("../src/screens/FeedScreen.jsx", import.meta.url), "utf8")
   assert.match(feed, /choice\.mode === "byperson" \? \["reposts"\]/)
   const css = readFileSync(new URL("../src/styles/feeds.css", import.meta.url), "utf8")
   assert.match(css, /\.feed-tool\.on\[data-toggle="reposts"\] \{ background:/)
   assert.match(css, /\.feed-tool\[data-toggle="reposts"\]:not\(\.on\)::after/)
+})
+
+test("reposts of a blocked person's note, or of one with a muted word, never list, preview or open (Tron #3983)", async () => {
+  const { isBlockedNote } = await import("../src/net/blocks.js")
+  const sk = generateSecretKey(), blockedPk = getPublicKey(sk), other = generateSecretKey()
+  const blocked = Object.assign(new Set([blockedPk]), { words: ["secret"], hashtags: new Set(), threads: new Set() })
+  const hide = ev => isBlockedNote(ev, blocked)
+  const innerOf = (key, content) => JSON.stringify(finalizeEvent({ kind: 1, created_at: NOW - 900, tags: [], content }, key))
+  // The blocked author named only by the signed inner note (no p tag), as Tron's proof had it.
+  const ofBlocked = note(BOB, NOW - 30, { kind: 6, content: innerOf(sk, "text from the blocked person"), tags: [["e", hex("e")]] })
+  const bareOfBlocked = note(BOB, NOW - 31, { kind: 6, content: "", tags: [["e", hex("8")], ["p", blockedPk]] })
+  const mutedWord = note(ANN, NOW - 40, { kind: 6, content: innerOf(other, "the secret plan"), tags: [["e", hex("5")]] })
+  const fine = note(ANN, NOW - 50, { kind: 6, content: innerOf(other, "a fine note"), tags: [["e", hex("6")]] })
+  const evs = [ofBlocked, bareOfBlocked, mutedWord, fine]
+  // Without the check (Tron's proof) the blocked person's text would be the preview.
+  assert.equal(personRows(evs, [ANN, BOB], {}, NOW, { reposts: true })[0].latest.id, ofBlocked.id)
+  const rows = personRows(evs, [ANN, BOB], {}, NOW, { reposts: true, hide })
+  assert.deepEqual(rows.map(r => [r.pubkey, r.latest.id, r.count]), [[ANN, fine.id, 1]])
+  const vault = { feed: { query: async f => evs.filter(e => f.authors.includes(e.pubkey)) } }
+  assert.deepEqual((await readPerson(vault, BOB, { reposts: true, hide })).map(e => e.id), [])
+  assert.deepEqual((await readPerson(vault, ANN, { reposts: true, replies: true, hide })).map(e => e.id), [fine.id])
+  const screen = readFileSync(new URL("../src/readers/ByPersonScreen.jsx", import.meta.url), "utf8")
+  assert.match(screen, /reposts: withReposts, hide \}/)
+  assert.match(screen, /hide: ev => isBlockedNote\(ev, blocked\)/)
 })
