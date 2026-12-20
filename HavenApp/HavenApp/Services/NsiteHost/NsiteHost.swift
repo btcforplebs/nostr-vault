@@ -100,7 +100,7 @@ final class NsiteHost: ObservableObject {
             let map = Dictionary(files.map { ($0.file.path, $0.file.sha256) }, uniquingKeysWith: { a, _ in a })
             do {
                 preview = try NsiteServer(manifest: map, host: nil, port: 0,
-                                          blob: { sha in local[sha].flatMap { try? Data(contentsOf: $0) } },
+                                          blob: { sha in local[sha] },
                                           onEvent: { [weak self] ev in
                     Task { @MainActor in
                         guard let self else { return }
@@ -261,12 +261,21 @@ final class NsiteHost: ObservableObject {
     }
 
     /// A blob from the Vault's own Blossom store, by hash (GET by exact hash
-    /// is open on the relay port; relay_blob_gate.go).
-    nonisolated private static func vaultBlob(_ sha: String, relayPort: Int) async -> Data? {
-        guard let url = URL(string: "http://127.0.0.1:\(relayPort)/\(sha)") else { return nil }
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+    /// is open on the relay port; relay_blob_gate.go), as a file: downloaded
+    /// once to disk (never into memory), kept only when it hashes to its
+    /// name, then served from there.
+    nonisolated private static func vaultBlob(_ sha: String, relayPort: Int) async -> URL? {
+        let dir = workDir.appendingPathComponent("blobs", isDirectory: true)
+        let dest = dir.appendingPathComponent(sha)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        guard let url = URL(string: "http://127.0.0.1:\(relayPort)/\(sha)"),
+              let (tmp, resp) = try? await URLSession.shared.download(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        guard NsiteHostLogic.sha256(ofFile: tmp) == sha else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: tmp, to: dest)
+        return FileManager.default.fileExists(atPath: dest.path) ? dest : nil
     }
 }
 #endif
