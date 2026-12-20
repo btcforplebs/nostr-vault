@@ -1,0 +1,163 @@
+import SwiftUI
+
+/// A boost note's episode / track (`BoostNote`) as a small Play row:
+/// "▶ Play · Sense Of Awe - Haleen". Tap plays it and opens its show in
+/// Audio › Podcasts; tapped again while it plays, it pauses. When the
+/// episode can't be found the web page's card shows instead, as before.
+struct BoostPlayCard: View {
+    let boost: BoostNote
+    let url: URL
+
+    @ObservedObject private var resolver = BoostNoteResolver.shared
+    @ObservedObject private var player = MusicPlayerService.shared
+    /// Off, nothing is asked of the page until Play is tapped.
+    @AppStorage(LinkPreviewSettings.enabledKey) private var loadPreviews = true
+    @State private var tapped = false
+    /// Closes the thread page or sheet the note sits in, so Audio comes
+    /// forward instead of switching under it.
+    @Environment(\.dismiss) private var dismiss
+
+    private var state: BoostNoteResolver.State? { resolver.state(boost) }
+
+    private var episode: PodcastEpisodeRef? {
+        if case .found(let ref) = state { return ref }
+        return nil
+    }
+
+    var body: some View {
+        Group {
+            if state == .notFound {
+                LinkPreviewCard(url: url)
+            } else {
+                row
+            }
+        }
+        .task(id: LoadKey(boost: boost, network: loadPreviews)) {
+            await resolver.resolve(boost, network: loadPreviews)
+        }
+    }
+
+    private var isCurrent: Bool { episode.map(PodcastPlayback.isCurrent) ?? false }
+    private var isPlaying: Bool { isCurrent && player.isPlaying }
+    private var isBusy: Bool { state == .resolving && (loadPreviews || tapped) }
+
+    private var title: String {
+        boost.label ?? episode?.title ?? "Boosted episode"
+    }
+
+    private var subtitle: String {
+        let show = episode?.showTitle ?? boost.showTitle
+        return [show, "Podcasts"].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var row: some View {
+        Button(action: tap) {
+            HStack(spacing: 10) {
+                artwork
+                VStack(alignment: .leading, spacing: 2) {
+                    (Text(isPlaying ? "Pause" : "Play").fontWeight(.semibold).foregroundColor(.accentText)
+                     + Text(" · ").foregroundColor(.secondary)
+                     + Text(title).foregroundColor(isCurrent ? .accentText : .primary))
+                        .font(.appSystem(size: 14, weight: .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(subtitle)
+                        .font(.appSystem(size: 12))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(8)
+            .background(Color.platformTertiaryGroupedBackground)
+            .cornerRadius(8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.havenPurple.opacity(ConfigService.shared.config.useOLED ? 0.30 : 0.15),
+                            lineWidth: ConfigService.shared.config.useOLED ? 1.2 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .contextMenu {
+            Button {
+                PlatformURL.openLink(url)
+            } label: {
+                Label("Open Web Page", systemImage: "safari")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(isPlaying ? "Pause" : "Play") \(title)" + (subtitle.isEmpty ? "" : ", \(subtitle)"))
+        .accessibilityHint(isCurrent ? "" : "Plays it and opens the show in Audio")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("boostPlayCard")
+    }
+
+    /// The episode's art with the play glyph over it, or a plain play
+    /// circle until the episode is found.
+    private var artwork: some View {
+        ZStack {
+            if let art = episode?.artworkURL {
+                MusicArtwork(url: art, size: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                Color.black.opacity(0.28)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.accentText.opacity(0.15))
+            }
+            if isBusy {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.appSystem(size: 16, weight: .bold))
+                    .foregroundColor(episode?.artworkURL == nil ? .accentText : .white)
+            }
+        }
+        .frame(width: 44, height: 44)
+    }
+
+    private func tap() {
+        if let episode {
+            play(episode)
+            return
+        }
+        tapped = true
+        Task {
+            await resolver.resolve(boost, network: true)
+            if case .found(let ref) = resolver.state(boost) { play(ref) }
+        }
+    }
+
+    private func play(_ episode: PodcastEpisodeRef) {
+        if PodcastPlayback.isCurrent(episode) {
+            MusicPlayerService.shared.togglePlayPause()
+            return
+        }
+        PodcastPlayback.toggle(episode)
+        #if os(iOS)
+        // A no-op on the feed itself; pops a pushed thread, closes a sheet.
+        dismiss()
+        #endif
+        BoostAudioReveal.open(episode)
+    }
+
+    private struct LoadKey: Hashable {
+        let boost: BoostNote
+        let network: Bool
+    }
+}
+
+/// Opens an episode's show from anywhere: Audio › Podcasts, the show's
+/// page, then the episode's, so Back lands on the show. Like
+/// `MusicFeedState.reveal`, it switches the Feed tab to Audio.
+@MainActor
+enum BoostAudioReveal {
+    static func open(_ episode: PodcastEpisodeRef) {
+        AudioTabState.shared.tab = .podcasts
+        PodcastsTabState.shared.path = [.show(episode.show), .episode(episode)]
+        if FeedService.shared.feedMode != .music { FeedService.shared.switchMode(.music) }
+        NotificationCenter.default.post(name: .havenOpenFeed, object: nil)
+    }
+}

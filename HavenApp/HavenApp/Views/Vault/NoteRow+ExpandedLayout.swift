@@ -91,6 +91,7 @@ extension NoteRow {
                 // the text pieces share one 8-line budget, so the clamp still
                 // cuts at 8 lines however the text is split around cards.
                 let segments = NoteURLs.segments(live?.content ?? cleanContent, cards: links)
+                let boost = links.isEmpty ? nil : BoostNote(tags: event.tags, content: event.content)
                 let collapsed = truncate && !isExpanded
                 let plan = NoteClamp.plan(segments, lines: measuredLines, budget: 8)
                 if !segments.isEmpty {
@@ -108,7 +109,7 @@ extension NoteRow {
                                         .lineLimit(show.lineLimit)
                                         .fixedSize(horizontal: false, vertical: true)
                                 case .link(let url):
-                                    LinkPreviewCard(url: url)
+                                    NoteLinkCard(url: url, boost: boost)
                                 }
                             }
                         }
