@@ -5,13 +5,18 @@ import Foundation
 /// 1. `prepare` (on screen): a feed already held whose GUID can be trusted
 ///    (`PodcastFeedLoader.guidLookupFeeds`), else the note's web page, read
 ///    for the feed it names (`<link rel="alternate">`) and its `og:image`.
-///    No feed is downloaded yet.
-/// 2. `play` (on tap): the feed is loaded and the item found.
+///    No feed is downloaded yet, and Podcast Index is never asked while
+///    scrolling (Tron, #3974).
+/// 2. `play` (on tap): the feed is loaded and the item found. When the
+///    page names no feed (Boost Me Bitch, Fountain) or there is no page,
+///    the feed Podcast Index files under the note's show GUID
+///    (`PodcastIndexClient`, when the build has a key) is used instead
+///    (Logen 2026-12-19).
 /// The feed must carry the note's show GUID (`BoostNote.isShow`). That ties
 /// it to the note's own claim, not to the real show, so a feed whose URL
 /// doesn't hash to its GUID never answers anyone else's GUID lookup
 /// (`PodcastFeedLoader.claimedGUIDOnly`), and the row names its host.
-/// No directory, no proxy (Logen 2026-11-20). Answers are kept in memory.
+/// Answers are kept in memory.
 ///
 /// The page and the feed it names are both picked by whoever wrote the
 /// note, so both go through the link-preview rule: https, a public name
@@ -33,6 +38,8 @@ final class BoostNoteResolver: ObservableObject {
         case resolving
         /// The page names a feed; Play reads it.
         case page(PageLink)
+        /// No feed from the page; Play asks Podcast Index by the show GUID.
+        case indexOnTap
         case found(PodcastEpisodeRef)
         case notFound
     }
@@ -52,9 +59,9 @@ final class BoostNoteResolver: ObservableObject {
         if let ref = Self.held(boost) { states[boost] = .found(ref); return }
         guard network else { return }
         await run(boost) {
-            guard let page = boost.pageURL, let link = await Self.pageLink(on: page),
-                  await Self.publicName(link.feedURL) else { return .notFound }
-            return .page(link)
+            if let page = boost.pageURL, let link = await Self.pageLink(on: page),
+               await Self.publicName(link.feedURL) { return .page(link) }
+            return Self.canAskIndex(boost) ? .indexOnTap : .notFound
         }
     }
 
@@ -65,13 +72,17 @@ final class BoostNoteResolver: ObservableObject {
         switch states[boost] {
         case .found(let ref): return ref
         case .page(let link):
+            await run(boost) { await Self.read(link, for: boost) }
+            if case .found(let ref) = states[boost] { return ref }
+            return nil
+        case .indexOnTap:
             await run(boost) {
-                let url = link.feedURL.absoluteString
-                let loader = PodcastFeedLoader.shared
-                await loader.load(url, publicOnly: true)
-                guard let feed = loader.feed(url), boost.isShow(feed),
-                      let ref = Self.episode(of: boost, in: feed, feedURL: url) else { return .notFound }
-                return .found(ref)
+                guard let link = await Self.indexLink(boost) else {
+                    // A failed call (not a reply) leaves Play able to ask again.
+                    let answered = await PodcastIndexClient.shared.answered(guid: boost.showGUID ?? "")
+                    return answered ? .notFound : .indexOnTap
+                }
+                return await Self.read(link, for: boost)
             }
             if case .found(let ref) = states[boost] { return ref }
             return nil
@@ -92,6 +103,22 @@ final class BoostNoteResolver: ObservableObject {
         await task.value
     }
 
+    /// Loads the feed `link` names (publicOnly) and finds the item.
+    private static func read(_ link: PageLink, for boost: BoostNote) async -> State {
+        let url = link.feedURL.absoluteString
+        let loader = PodcastFeedLoader.shared
+        await loader.load(url, publicOnly: true)
+        guard let feed = loader.feed(url), boost.isShow(feed),
+              let ref = episode(of: boost, in: feed, feedURL: url) else { return .notFound }
+        return .found(ref)
+    }
+
+    /// Whether Play may ask Podcast Index: the note has a show GUID and the
+    /// build has a key.
+    private static func canAskIndex(_ boost: BoostNote) -> Bool {
+        boost.showGUID != nil && PodcastIndexClient.isConfigured
+    }
+
     /// A show already loaded (subscribed, opened, boosted by follows) whose
     /// GUID can be trusted.
     private static func held(_ boost: BoostNote) -> PodcastEpisodeRef? {
@@ -104,7 +131,7 @@ final class BoostNoteResolver: ObservableObject {
     }
 
     private static func episode(of boost: BoostNote, in feed: PodcastFeed, feedURL: String) -> PodcastEpisodeRef? {
-        guard !feed.isBlocked, let item = feed.playableEpisodes.first(where: boost.matches) else { return nil }
+        guard !feed.isBlocked, let item = boost.item(in: feed.playableEpisodes) else { return nil }
         return PodcastEpisodeRef(episode: item, feed: feed, feedURL: feedURL)
     }
 
@@ -112,6 +139,16 @@ final class BoostNoteResolver: ObservableObject {
     static func claimsGUIDOnly(_ ref: PodcastEpisodeRef) -> Bool {
         guard case .feed(let url) = ref.show else { return false }
         return PodcastFeedLoader.shared.claimedGUIDOnly.contains(PodcastSubscription.feedKey(url))
+    }
+
+    /// The feed Podcast Index files under the note's show GUID, and its
+    /// artwork. Only on tap. The feed URL is the index's, not the note's,
+    /// but the feed is still read `publicOnly` and must carry the GUID.
+    nonisolated static func indexLink(_ boost: BoostNote) async -> PageLink? {
+        guard let guid = boost.showGUID, PodcastIndexClient.isConfigured,
+              let show = await PodcastIndexClient.shared.show(guid: guid),
+              await publicName(show.feedURL) else { return nil }
+        return PageLink(feedURL: show.feedURL, artworkURL: show.artworkURL)
     }
 
     /// The feed a web page names and its og:image, read the way a link

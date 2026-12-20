@@ -91,7 +91,7 @@ extension NoteRow {
                 // the text pieces share one 8-line budget, so the clamp still
                 // cuts at 8 lines however the text is split around cards.
                 let segments = NoteURLs.segments(live?.content ?? cleanContent, cards: links)
-                let boost = links.isEmpty ? nil : BoostNote(tags: event.tags, content: event.content)
+                let boost = BoostNote.find(tags: event.tags, content: event.content)
                 let collapsed = truncate && !isExpanded
                 let plan = NoteClamp.plan(segments, lines: measuredLines, budget: 8)
                 if !segments.isEmpty {
@@ -113,6 +113,7 @@ extension NoteRow {
                                 }
                             }
                         }
+                        BoostPlayTail(boost: boost, links: links)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background {

@@ -41,7 +41,7 @@ struct RepostedNoteView: View {
             let urls = inner.mediaURLs
             let links = LinkCards.shown(inner.linkURLs)
             let content = inner.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            let boost = links.isEmpty ? nil : BoostNote(tags: inner.tags, content: inner.content)
+            let boost = BoostNote.find(tags: inner.tags, content: inner.content)
             // Each link's card sits where the link was written.
             ForEach(Array(NoteURLs.segments(content, cards: links).enumerated()), id: \.offset) { _, segment in
                 switch segment {
@@ -56,6 +56,7 @@ struct RepostedNoteView: View {
                     NoteLinkCard(url: url, boost: boost)
                 }
             }
+            BoostPlayTail(boost: boost, links: links)
 
             // Media previews
             if !urls.isEmpty {

@@ -1,7 +1,19 @@
 import Foundation
 
-/// A note that says "I boosted this episode / track", as OnlyBoosts and
-/// other podcast apps post them:
+/// A note that says "I boosted this episode / track". Podcasting 2.0 apps
+/// (OnlyBoosts, Boost Me Bitch, Fountain, MSP 2.0 …) all write the same
+/// NIP-73 tags and each its own text, so the tags decide
+/// (`RESEARCH/PC20_ONLYBOOSTS_BOOSTMEBITCH.md` §3, ChadFarrow/PC20-Nostr
+/// `pc20-boost-notes.md`):
+///
+/// ```
+/// ["i","podcast:guid:<show>", <hint>]       the show, first
+/// ["i","podcast:item:guid:<item>", <hint>]  the boosted item, right after
+///                                           (Fountain writes it right before)
+/// ["t","boostagram"] / ["amount", msat] / ["q", <9735>] / nostr:nevent1…
+/// ```
+///
+/// Older OnlyBoosts notes without tags still count by their text:
 ///
 /// ```
 /// ⚡Just boosted 121 sats 📱 via OnlyBoosts Radio
@@ -10,24 +22,28 @@ import Foundation
 /// https://onlyboosts.social/episode/ec63b782-…
 /// ```
 ///
-/// with NIP-73 `i` tags (`podcast:guid:…`, `podcast:item:guid:…`) when the
-/// app adds them. The note row shows a Play row for it instead of only the
-/// web page's card (`BoostPlayCard`).
+/// The note row shows a Play row for it (`BoostPlayCard`).
 struct BoostNote: Hashable, Sendable {
-    /// The show's feed GUID, from a `podcast:guid` tag.
+    /// The show's feed GUID: the note's first `podcast:guid` tag.
     var showGUID: String?
-    /// The episode / track's item GUID, from a `podcast:item:guid` tag.
+    /// The boosted episode / track: the `podcast:item:guid` paired with
+    /// the first show.
     var itemGUID: String?
     /// The web page the note links for the episode: its `r` tag, else an
-    /// `i` tag's hint, else the last link in the text.
+    /// `i` tag's hint, else the last link in the text. Nil is fine when the
+    /// note has a show GUID: the show is then looked up by GUID.
     var pageURL: URL?
     /// The 🎵 line ("Sense Of Awe - Haleen"), else nil.
     var trackLine: String?
     /// The 🎙 line ("Show • Episode"), else nil.
     var showLine: String?
+    /// What the "<who> boosted N sats to <what>" sentence names, minus its
+    /// "from …" / "via …" tail (Boost Me Bitch, MSP 2.0), else nil.
+    var sentenceTarget: String?
 
-    /// What the Play row names: the 🎵 line, else the 🎙 line's episode.
-    var label: String? { trackLine ?? episodeTitle ?? showLine }
+    /// What the Play row names: the 🎵 line, else the 🎙 line's episode,
+    /// else the sentence's target.
+    var label: String? { trackLine ?? episodeTitle ?? sentenceTarget ?? showLine }
 
     /// The episode title in the 🎙 line, after its " • ".
     var episodeTitle: String? {
@@ -43,51 +59,129 @@ struct BoostNote: Hashable, Sendable {
         return head?.isEmpty == false ? head : nil
     }
 
-    /// A boost note, or nil. A note counts when it says it is a boost (a
-    /// `t boost` tag, or "boosted" beside a 🎙/🎵 line) and names something
-    /// to play (an item GUID, or a 🎙/🎵 line) and a page to find it from.
+    /// Whether the note names only a show (an album, say): Play then
+    /// starts its first item.
+    var showOnly: Bool { itemGUID == nil && trackLine == nil && showLine == nil && showGUID != nil }
+
+    /// A boost note, or nil. With a `podcast:guid` / `podcast:item:guid`
+    /// tag, a note counts when it also shows payment (OnlyBoosts'
+    /// `classify.py` rule): a `t` boost / boostagram / value4value, an
+    /// `amount`, a quoted receipt (`q`, `nostr:nevent1…`), or "boosted" /
+    /// "sats" in the text. Without one, the old OnlyBoosts text: "boosted"
+    /// beside a 🎙/🎵 line, and a page to find it from.
     init?(tags: [[String]], content: String) {
-        var showGUID: String?
-        var itemGUID: String?
-        var hint: String?
+        var ids: [(id: PodcastID, hint: String?)] = []
         var rTag: String?
-        var tagged = false
+        var paid = false
         for tag in tags where tag.count >= 2 {
             switch tag[0] {
-            case "t" where tag[1].lowercased() == "boost" || tag[1].lowercased() == "boostagram":
-                tagged = true
+            case "t" where Self.boostTopics.contains(tag[1].lowercased()):
+                paid = true
+            case "amount" where (Int64(tag[1]) ?? 0) > 0:
+                paid = true
+            case "q" where !tag[1].isEmpty:
+                paid = true
             case "r" where rTag == nil:
                 rTag = tag[1]
             case "i":
                 guard let id = PodcastID(value: tag[1]) else { continue }
-                switch id {
-                case .show(let g): if showGUID == nil { showGUID = g }
-                case .episode(let g): if itemGUID == nil { itemGUID = g }
-                case .publisher: continue
-                }
-                if hint == nil, tag.count >= 3, !tag[2].isEmpty { hint = tag[2] }
+                if case .publisher = id { continue }
+                let hint = tag.count >= 3 && !tag[2].isEmpty ? tag[2] : nil
+                ids.append((id, hint))
             default:
                 continue
             }
         }
+        let (show, item) = Self.boosted(ids)
+
         var trackLine: String?
         var showLine: String?
+        var sentence: String?
         var lastLink: String?
         for raw in content.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if trackLine == nil, let rest = Self.after("🎵", in: line) { trackLine = rest }
             if showLine == nil, let rest = Self.after("🎙", in: line) { showLine = rest }
+            if sentence == nil { sentence = Self.sentenceTarget(in: line) }
             if line.hasPrefix("https://"), !line.contains(" "), !Self.isImage(line) { lastLink = line }
         }
-        let saysBoost = tagged || content.range(of: "boosted", options: .caseInsensitive) != nil
-        guard saysBoost, itemGUID != nil || trackLine != nil || showLine != nil else { return nil }
-        let page = [rTag, hint, lastLink].compactMap { $0 }.compactMap(Self.httpsURL).first
-        guard let page else { return nil }
-        self.showGUID = showGUID
-        self.itemGUID = itemGUID
+        let lower = content.lowercased()
+        let saysBoost = lower.contains("boosted")
+        if !paid {
+            paid = saysBoost || lower.contains("nostr:nevent1") || lower.contains("nostr:note1")
+                || lower.range(of: "\\b[0-9][0-9,]* ?sats?\\b", options: .regularExpression) != nil
+        }
+        let hints = [item?.hint, show?.hint].compactMap { $0 }
+        let page = ([rTag] + hints + [lastLink]).compactMap { $0 }.compactMap(Self.httpsURL).first
+
+        if show != nil || item != nil {
+            guard paid else { return nil }
+            // Something to find the show by.
+            guard show != nil || page != nil else { return nil }
+        } else {
+            // No tags: the old OnlyBoosts text.
+            guard saysBoost, trackLine != nil || showLine != nil, page != nil else { return nil }
+        }
+        self.showGUID = show?.guid
+        self.itemGUID = item?.guid
         self.pageURL = page
         self.trackLine = trackLine
         self.showLine = showLine
+        self.sentenceTarget = sentence
+    }
+
+    /// `init` for a note row, skipping the work for the many notes that
+    /// can't be boosts: no podcast `i` tag and no "boosted".
+    static func find(tags: [[String]], content: String) -> BoostNote? {
+        let tagged = tags.contains { $0.count >= 2 && $0[0] == "i" && $0[1].hasPrefix("podcast:") }
+        guard tagged || content.range(of: "boosted", options: .caseInsensitive) != nil else { return nil }
+        return BoostNote(tags: tags, content: content)
+    }
+
+    /// `t` values that mark a boost.
+    static let boostTopics: Set<String> = ["boost", "boostagram", "value4value"]
+
+    /// The boosted show and item from the note's `i` tags, in order: the
+    /// first show, and the item right after it (the spec's order) or right
+    /// before it (Fountain's). Later pairs (the song a split paid, the
+    /// playlist it was heard on) are left out. A note with items and no
+    /// show keeps its first item.
+    static func boosted(_ ids: [(id: PodcastID, hint: String?)])
+        -> (show: (guid: String, hint: String?)?, item: (guid: String, hint: String?)?) {
+        func item(at i: Int) -> (guid: String, hint: String?)? {
+            guard ids.indices.contains(i), case .episode(let g) = ids[i].id else { return nil }
+            return (g, ids[i].hint)
+        }
+        guard let first = ids.firstIndex(where: { if case .show = $0.id { return true } else { return false } }),
+              case .show(let g) = ids[first].id else {
+            return (nil, item(at: 0))
+        }
+        return ((g, ids[first].hint), item(at: first + 1) ?? item(at: first - 1))
+    }
+
+    /// "rev.hodl boosted 121 sats to Sing For You by The Doerfels from
+    /// ITDV music playlist via BoostMeBitch" → "Sing For You by The
+    /// Doerfels"; "Reed boosted 100 sats → Various & Assorted" → "Various
+    /// & Assorted".
+    static func sentenceTarget(in line: String) -> String? {
+        guard let boosted = line.range(of: " boosted ", options: .caseInsensitive) else { return nil }
+        let rest = line[boosted.upperBound...]
+        var target: Substring
+        if let to = rest.range(of: " sats to ", options: .caseInsensitive)
+            ?? rest.range(of: " sat to ", options: .caseInsensitive) {
+            target = rest[to.upperBound...]
+        } else if let arrow = rest.range(of: "→") {
+            target = rest[arrow.upperBound...]
+        } else {
+            return nil
+        }
+        for tail in [" via ", " from "] {
+            if let r = target.range(of: tail, options: [.caseInsensitive, .backwards]) {
+                target = target[..<r.lowerBound]
+            }
+        }
+        let t = target.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
     }
 
     /// The boost this link belongs to, when `url` is its page.
@@ -100,6 +194,7 @@ struct BoostNote: Hashable, Sendable {
     /// one, else by the 🎵 / 🎙 title.
     func matches(_ episode: PodcastEpisode) -> Bool {
         if let itemGUID { return episode.guid == itemGUID }
+        if showOnly { return false }
         let title = episode.title.trimmingCharacters(in: .whitespaces)
         guard !title.isEmpty else { return false }
         if let episodeTitle, episodeTitle.caseInsensitiveCompare(title) == .orderedSame { return true }
@@ -108,6 +203,12 @@ struct BoostNote: Hashable, Sendable {
             if trackLine.lowercased().hasPrefix(title.lowercased() + " - ") { return true }
         }
         return false
+    }
+
+    /// The boosted item among a show's: the matching one, or for a note
+    /// that names only the show, its first.
+    func item(in episodes: [PodcastEpisode]) -> PodcastEpisode? {
+        showOnly ? episodes.first : episodes.first(where: matches)
     }
 
     /// Whether `feed` is the boosted show. With a show GUID it must be the

@@ -8,4 +8,11 @@
 // picker: the GIF button hides rather than open a picker that finds nothing.
 NOSTR_BUILD_GIF_KEY =
 
+// Podcast Index API key + secret (api.podcastindex.org). Finds the show a
+// boost note names by its podcast:guid (BoostNoteResolver). Empty = Boost
+// Me Bitch / Fountain boost notes play only when their show is already on
+// the device.
+PODCAST_INDEX_KEY =
+PODCAST_INDEX_SECRET =
+
 #include? "Secrets.xcconfig"
