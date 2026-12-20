@@ -83,9 +83,12 @@ fun MemeCanvas(
     val frameImage = remember(frameBitmap) { frameBitmap?.asImageBitmap() }
 
     fun rectOf(box: MemeTextBox): Rect {
-        val bh = maxOf(minHit, painter.height(box, w, MEME_PLACEHOLDER) + 8f)
+        val th = painter.height(box, w, MEME_PLACEHOLDER)
+        // Centred on the text where the painter really draws it (kept inside the picture).
+        val textMid = painter.top(box.cy * h, th, h) + th / 2
+        val bh = maxOf(minHit, th + 8f)
         val bw = maxOf(minHit, box.width * w)
-        return Rect(Offset(box.cx * w - bw / 2, box.cy * h - bh / 2), Size(bw, bh))
+        return Rect(Offset(box.cx * w - bw / 2, textMid - bh / 2), Size(bw, bh))
     }
 
     Box(Modifier.size(with(density) { sizePx.width.toDp() }, with(density) { sizePx.height.toDp() })) {
