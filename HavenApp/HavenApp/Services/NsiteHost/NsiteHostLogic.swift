@@ -253,17 +253,21 @@ enum NsiteHostLogic {
         }
     }
 
-    /// A whole reply: head plus body (no body for HEAD). One request per
-    /// connection, then close.
-    static func response(status: Int, reason: String, contentType: String,
-                         body: Data, includeBody: Bool) -> Data {
+    /// A reply head. One request per connection, then close.
+    static func head(status: Int, reason: String, contentType: String, contentLength: Int) -> Data {
         var head = "HTTP/1.1 \(status) \(reason)\r\n"
         head += "Content-Type: \(contentType)\r\n"
-        head += "Content-Length: \(body.count)\r\n"
+        head += "Content-Length: \(contentLength)\r\n"
         head += "Cache-Control: no-cache\r\n"
         head += "X-Content-Type-Options: nosniff\r\n"
         head += "Connection: close\r\n\r\n"
-        var out = Data(head.utf8)
+        return Data(head.utf8)
+    }
+
+    /// A whole small reply: head plus body (no body for HEAD).
+    static func response(status: Int, reason: String, contentType: String,
+                         body: Data, includeBody: Bool) -> Data {
+        var out = head(status: status, reason: reason, contentType: contentType, contentLength: body.count)
         if includeBody { out.append(body) }
         return out
     }
