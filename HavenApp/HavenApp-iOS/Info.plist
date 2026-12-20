@@ -134,5 +134,9 @@
 	</array>
 	<key>NostrBuildGIFAPIKey</key>
 	<string>$(NOSTR_BUILD_GIF_KEY)</string>
+	<key>PodcastIndexAPIKey</key>
+	<string>$(PODCAST_INDEX_KEY)</string>
+	<key>PodcastIndexAPISecret</key>
+	<string>$(PODCAST_INDEX_SECRET)</string>
 </dict>
 </plist>

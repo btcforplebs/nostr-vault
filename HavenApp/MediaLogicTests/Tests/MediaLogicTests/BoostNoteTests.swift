@@ -48,8 +48,11 @@ final class BoostNoteTests: XCTestCase {
                      "no boost wording or tag")
         XCTAssertNil(BoostNote(tags: [["t", "boost"]], content: "Just boosted! https://example.com"),
                      "nothing to play")
-        XCTAssertNil(BoostNote(tags: tags.filter { $0.first != "r" },
-                               content: "Just boosted 🎵 Song"), "no page to find it from")
+        XCTAssertNil(BoostNote(tags: [["t", "boost"], ["i", "podcast:item:guid:x"]],
+                               content: "Just boosted 🎵 Song"), "no page and no show GUID to find it from")
+        XCTAssertNil(BoostNote(tags: [["i", "podcast:guid:abc"], ["k", "podcast:guid"]],
+                               content: "Great show"), "a podcast tag with no sign of payment")
+        XCTAssertNil(BoostNote.find(tags: [["t", "music"]], content: "Nice track https://example.com"))
         XCTAssertNil(BoostNote(tags: [["t", "boost"], ["r", "http://insecure.example/ep"]],
                                content: "🎵 Song"), "only https pages")
     }
@@ -115,5 +118,119 @@ final class BoostNoteTests: XCTestCase {
         XCTAssertEqual(BoostPageFeedLink.imageURL(inHTML: html, page: page)?.absoluteString,
                        "https://feeds.fountain.fm/x/cover.jpg")
         XCTAssertNil(BoostPageFeedLink.imageURL(inHTML: "<meta property=\"og:image\" content=\"http://x/y.jpg\">", page: page))
+    }
+
+    // MARK: - The PC 2.0 tag contract (RESEARCH/PC20_ONLYBOOSTS_BOOSTMEBITCH.md §3)
+
+    /// Boost Me Bitch, signed out: show only (an album), `r` to a page that
+    /// names no feed, the page in the text without "https://".
+    func testBoostMeBitchShowOnlyNote() throws {
+        let tags: [[String]] = [
+            ["i", "podcast:guid:14161bc7-6290-4ecf-b516-c52cd28f6025", "https://www.boostmebitch.com/?podcast=14161bc7-6290-4ecf-b516-c52cd28f6025"],
+            ["k", "podcast:guid"],
+            ["r", "https://www.boostmebitch.com/?podcast=14161bc7-6290-4ecf-b516-c52cd28f6025"],
+            ["imeta", "url https://www.boostmebitch.com/api/og/boost.png?sats=333", "m image/png", "dim 1200x300"],
+            ["amount", "333000"], ["client", "BoostMeBitch"], ["t", "boostagram"], ["t", "value4value"],
+        ]
+        let content = """
+        ⚡ Boost ⚡
+
+        boostmebitch.com user boosted 333 sats to RevDoc Presents: 1996 Buick Roadmaster, Gold by Reverend Doctor Phifer via BoostMeBitch
+
+        www.boostmebitch.com/?album=14161bc7-6290-4ecf-b516-c52cd28f6025
+
+        https://www.boostmebitch.com/api/og/boost.png?sats=333
+        """
+        let boost = try XCTUnwrap(BoostNote.find(tags: tags, content: content))
+        XCTAssertEqual(boost.showGUID, "14161bc7-6290-4ecf-b516-c52cd28f6025")
+        XCTAssertNil(boost.itemGUID)
+        XCTAssertTrue(boost.showOnly)
+        XCTAssertEqual(boost.label, "RevDoc Presents: 1996 Buick Roadmaster, Gold by Reverend Doctor Phifer")
+        XCTAssertEqual(boost.pageURL?.absoluteString, "https://www.boostmebitch.com/?podcast=14161bc7-6290-4ecf-b516-c52cd28f6025")
+        let tracks = [PodcastEpisode(title: "Track 1", guid: "t1"), PodcastEpisode(title: "Track 2", guid: "t2")]
+        XCTAssertEqual(boost.item(in: tracks)?.guid, "t1", "a show-only boost plays the first item")
+        XCTAssertFalse(boost.matches(tracks[1]))
+    }
+
+    /// Fountain: item first, `k` before `i`, no amount, no `t`; the receipt
+    /// is quoted in the text only.
+    func testFountainItemFirstNote() throws {
+        let tags: [[String]] = [
+            ["k", "podcast:item:guid"], ["i", "podcast:item:guid:ITEM-1", "https://fountain.fm/episode/1zJJ5FN3A9afzTezYx1D"],
+            ["k", "podcast:guid"], ["i", "podcast:guid:SHOW-1", "https://fountain.fm/show/51hgGerqfMRRaqT5npXx"],
+        ]
+        let content = "V4V\n\nhttps://fountain.fm/episode/1zJJ5FN3A9afzTezYx1D\n\nnostr:nevent1qvzqqqpxqupz"
+        let boost = try XCTUnwrap(BoostNote.find(tags: tags, content: content))
+        XCTAssertEqual(boost.showGUID, "SHOW-1")
+        XCTAssertEqual(boost.itemGUID, "ITEM-1")
+        XCTAssertEqual(boost.pageURL?.absoluteString, "https://fountain.fm/episode/1zJJ5FN3A9afzTezYx1D",
+                       "the item's hint before the show's")
+        XCTAssertTrue(boost.owns(URL(string: "https://fountain.fm/episode/1zJJ5FN3A9afzTezYx1D")!))
+        XCTAssertNil(boost.label)
+        XCTAssertFalse(boost.showOnly)
+        XCTAssertNil(BoostNote(tags: tags, content: "V4V"), "no sign of payment at all")
+    }
+
+    /// The spec's order with a song and playlist after the boosted pair,
+    /// and MSP 2.0's publisher tag: the first pair wins.
+    func testFirstPairWinsAndPublisherIsSkipped() throws {
+        let tags: [[String]] = [
+            ["i", "podcast:publisher:guid:PUB"], ["k", "podcast:publisher:guid"],
+            ["i", "podcast:guid:EPISODE-SHOW"], ["k", "podcast:guid"],
+            ["i", "podcast:item:guid:EPISODE"], ["k", "podcast:item:guid"],
+            ["i", "podcast:guid:SONG-FEED"], ["i", "podcast:item:guid:SONG"],
+            ["i", "podcast:guid:PLAYLIST"],
+            ["amount", "100000"],
+        ]
+        let content = "⚡ Boost ⚡\n\nReed boosted 100 sats → Various & Assorted\n📻 Slept Til Tuesday (Demo)"
+        let boost = try XCTUnwrap(BoostNote.find(tags: tags, content: content))
+        XCTAssertEqual(boost.showGUID, "EPISODE-SHOW")
+        XCTAssertEqual(boost.itemGUID, "EPISODE")
+        XCTAssertEqual(boost.label, "Various & Assorted")
+        XCTAssertNil(boost.pageURL)
+    }
+
+    func testSentenceTarget() {
+        XCTAssertEqual(BoostNote.sentenceTarget(in: "rev.hodl boosted 121 sats to Sing For You by The Doerfels from ITDV music playlist via BoostMeBitch"),
+                       "Sing For You by The Doerfels")
+        XCTAssertEqual(BoostNote.sentenceTarget(in: "Alice boosted 1 sat to Show"), "Show")
+        XCTAssertNil(BoostNote.sentenceTarget(in: "⚡Just boosted 420 sats 📱 via OnlyBoosts Radio"))
+    }
+
+    // MARK: - Podcast Index
+
+    func testPodcastIndexCredentialsAndHeaders() throws {
+        XCTAssertNil(PodcastIndexAPI.Credentials(key: "", secret: "s"))
+        XCTAssertNil(PodcastIndexAPI.Credentials(key: "$(PODCAST_INDEX_KEY)", secret: "$(PODCAST_INDEX_SECRET)"),
+                     "an unset build setting")
+        XCTAssertNil(PodcastIndexAPI.Credentials(key: "REPLACE_ME", secret: "REPLACE_ME"))
+        let c = try XCTUnwrap(PodcastIndexAPI.Credentials(key: "KEY", secret: "SECRET"))
+        let h = PodcastIndexAPI.headers(c, now: Date(timeIntervalSince1970: 1_700_000_000), userAgent: "NostrVault/3.5")
+        XCTAssertEqual(h["X-Auth-Key"], "KEY")
+        XCTAssertEqual(h["X-Auth-Date"], "1700000000")
+        XCTAssertEqual(h["User-Agent"], "NostrVault/3.5")
+        // printf 'KEYSECRET1700000000' | shasum -a 1
+        XCTAssertEqual(h["Authorization"], "5f8983664e541a83aaae7f3a47f1957fbca48aec")
+    }
+
+    func testPodcastIndexByGUID() {
+        XCTAssertEqual(PodcastIndexAPI.byGUIDURL("14161bc7-6290-4ecf-b516-c52cd28f6025")?.absoluteString,
+                       "https://api.podcastindex.org/api/1.0/podcasts/byguid?guid=14161bc7-6290-4ecf-b516-c52cd28f6025")
+        XCTAssertNil(PodcastIndexAPI.byGUIDURL("a&b=c"), "only GUID characters go in the URL")
+        XCTAssertNil(PodcastIndexAPI.byGUIDURL(""))
+
+        let reply = Data("""
+        {"status":"true","feed":{"id":1,"podcastGuid":"14161BC7-6290-4ecf-b516-c52cd28f6025",
+         "url":"https://feeds.example/album.xml","title":"RevDoc Presents",
+         "artwork":"https://img.example/a.jpg","image":"http://img.example/b.jpg"}}
+        """.utf8)
+        let show = PodcastIndexAPI.show(in: reply, guid: "14161bc7-6290-4ecf-b516-c52cd28f6025")
+        XCTAssertEqual(show?.feedURL.absoluteString, "https://feeds.example/album.xml")
+        XCTAssertEqual(show?.artworkURL?.absoluteString, "https://img.example/a.jpg")
+        XCTAssertEqual(show?.title, "RevDoc Presents")
+        XCTAssertNil(PodcastIndexAPI.show(in: reply, guid: "another-guid"), "filed under another GUID")
+        let http = Data(#"{"feed":{"podcastGuid":"g","url":"http://feeds.example/x.xml"}}"#.utf8)
+        XCTAssertNil(PodcastIndexAPI.show(in: http, guid: "g"), "https feeds only")
+        XCTAssertNil(PodcastIndexAPI.show(in: Data(#"{"status":"true","feed":[]}"#.utf8), guid: "g"), "no match")
     }
 }

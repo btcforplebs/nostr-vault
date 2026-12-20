@@ -14,3 +14,17 @@ struct NoteLinkCard: View {
         }
     }
 }
+
+/// The Play row under a boost note whose text has no link card for it
+/// (Boost Me Bitch writes its page without "https://"; some apps write no
+/// link at all). Nothing for other notes.
+struct BoostPlayTail: View {
+    let boost: BoostNote?
+    let links: [URL]
+
+    var body: some View {
+        if let boost, !links.contains(where: boost.owns) {
+            BoostPlayCard(boost: boost, url: nil)
+        }
+    }
+}

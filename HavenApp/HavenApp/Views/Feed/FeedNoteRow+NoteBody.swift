@@ -130,9 +130,10 @@ extension FeedNoteRow {
             let invoices = NoteInvoices.find(in: shown.text)
             // Each link's card sits where the link was written, between the
             // text before and after it.
-            let segments = NoteURLs.segments(shown.text, cards: LinkCards.shown(body.linkURLs))
             // A podcast boost's episode link plays here (BoostPlayCard).
-            let boost = body.linkURLs.isEmpty ? nil : BoostNote(tags: bodySource.tags, content: bodySource.content)
+            let cards = LinkCards.shown(body.linkURLs)
+            let boost = BoostNote.find(tags: bodySource.tags, content: bodySource.content)
+            let segments = NoteURLs.segments(shown.text, cards: cards)
             // NIP-30: only a note that tags custom emoji takes the image path.
             let emojis = shown.text.contains(":") ? CustomEmoji.byShortcode(bodySource.tags) : [:]
             VStack(alignment: .leading, spacing: 8) {
@@ -150,6 +151,7 @@ extension FeedNoteRow {
                         NoteLinkCard(url: url, boost: boost)
                     }
                 }
+                BoostPlayTail(boost: boost, links: cards)
                 if shown.clamped {
                     Text("Show more")
                         .font(.appSystem(size: 15, weight: .semibold))
