@@ -6,8 +6,10 @@ import { wantProfile } from "../net/profile-batch.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { useEffect, useState } from "preact/hooks"
 import { useProfile } from "./useProfile.js"
-import { getQuote, onQuotes, parseRef, quoteSource } from "../net/quotes.js"
-import { QuotedNote } from "./QuotedNote.jsx"
+import { fetchQuote, getQuote, onQuotes, parseRef, quoteHash, quoteKey, quoteSource } from "../net/quotes.js"
+import { QuoteCard, QuotedNote } from "./QuotedNote.jsx"
+import { dmNoteLink } from "../net/dm-note-link.js"
+import { rememberNoteRef } from "../net/note-lookup.js"
 import { GROUP_KINDS, canonicalId, parseGroupRef } from "../net/group-ref.js"
 import { groupPageHash, postGroupLink } from "../net/group-link.js"
 import { groupRefOptions } from "../net/groups.js"
@@ -82,7 +84,7 @@ export function NoteText(props) {
     <div class="note-text">
       {parts.map((s, i) => {
         if (i % 2 === 0) return withMarks(s, i, emoji)
-        if (s.startsWith("nostr:")) return nostrRef(s.slice(6), i, depth, dm, memoryOnly, trusted)
+        if (s.startsWith("nostr:")) return nostrRef(s.slice(6), i, depth, dm, memoryOnly, trusted, images)
         // A group link (the site's /g/ page or the app link): this page's group preview, whose one Join opens the chat.
         const gl = postGroupLink(s, groupRefOptions())
         if (gl) return groupLinkNode(gl, i)
@@ -170,13 +172,45 @@ export function TapImage({ src }) {
   return <button type="button" class="small tap-image" title={src} onClick={e => { e.stopPropagation(); setOn(true) }}>Show image{host ? ` from ${host}` : ""}</button>
 }
 
-function nostrRef(ref, key, depth, dm, memoryOnly, trusted) {
+function nostrRef(ref, key, depth, dm, memoryOnly, trusted, images) {
   const q = parseRef(ref)
   // A NIP-29 group's naddr (kind 39000, what other clients share): its page here, with Join (one-tap join).
   if (q?.type === "addr" && q.kind === GROUP_KINDS.metadata) { const g = parseGroupRef(ref, groupRefOptions()); if (g.ref) return groupLinkNode({ ref: g.ref, code: "" }, key) }
   if (q?.type === "profile") return dm ? <KnownMention key={key} pubkey={q.pubkey} /> : <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
+  // In a DM or group chat: the card only when the note is already here, else a "Note" link fetched on the tap.
+  if (dm && depth <= MAX_QUOTE_DEPTH) { const link = dmNoteLink(ref); if (link) return <DmNoteRef key={key} link={link} images={images} /> }
   if (q && depth < MAX_QUOTE_DEPTH) return <QuotedNote key={key} q={q} short={shortRef(ref)} depth={depth} memoryOnly={memoryOnly} trusted={trusted} />
   return <span key={key} class="mention">{shortRef(ref)}</span>
+}
+
+/** A note named in a private message (dmNoteLink): its card when it is already in memory, with its avatar and
+ *  pictures only when the chat's pictures load (`images`), else a "Note" link. Nothing is fetched until the tap: a
+ *  note opens its thread page, which looks it up; an addressable event is looked up here (kept out of /feed, as a
+ *  stranger's is), then its thread opens. */
+function DmNoteRef({ link, images }) {
+  const [state, setState] = useState("")
+  const ev = getQuote(quoteKey(link.q))
+  if (ev) return <QuoteCard ev={ev} depth={1} memoryOnly trusted={() => images} />
+  const open = e => {
+    e.preventDefault()
+    e.stopPropagation()
+    const { q, hash } = link
+    if (hash) {
+      rememberNoteRef(q.id, { relays: q.relays, author: q.author ?? null })
+      location.hash = hash
+      return
+    }
+    const src = quoteSource()
+    if (!src || state === "Loading…") return
+    setState("Loading…")
+    fetchQuote(q, { ...src, save: false }).then(found => {
+      if (!found) return setState("Note not found")
+      setState("")
+      rememberNoteRef(found.id, { author: found.pubkey, event: found })
+      location.hash = quoteHash(found)
+    }).catch(() => setState("Note not found"))
+  }
+  return <a class="mention note-link" href={link.hash ?? "#"} onClick={open}>{state || "Note"}</a>
 }
 
 /** A group link in a post: the group's page here (its preview with Join, or the chat once you're in), code kept. */
