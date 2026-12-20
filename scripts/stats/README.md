@@ -15,7 +15,7 @@ kind 1 notes and kind 1111 comments: `EventPublisher.appendClientTag` in the App
    - everyone who p-tagged either of them since 2026-05-01,
    - anyone tagged Nostr Vault in the last day of public notes (the firehose sample, below).
 2. **Scan.** It reads every candidate's kind 1 and 1111 notes since 2026-05-01 on the ten relays in `RELAYS`, 100
-   authors per filter, and keeps the notes carrying the tag. A filter whose notes run past 40 pages of 500 on any
+   authors per filter, and keeps the notes carrying the tag. A filter whose notes run past 400 pages (`SCAN_MAX_PAGES`) on any
    relay is split in half and read again, so a busy batch is never cut short. The log names any single author still
    too busy to read in full. The project's own and test keys are never counted
    (`EXCLUDED_PREFIXES`), nor are the Linux CI's client tag test notes ("client tag e2e from …", throwaway keys

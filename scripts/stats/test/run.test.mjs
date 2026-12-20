@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtemp, readFile, writeFile, rm, access } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { main, RELAYS, MIN_RELAYS, SAMPLE_SKIP, SAMPLE_MAX_PAGES, FIREHOSE_HOURS, parseArgs, sampleCoverage } from "../run.mjs"
+import { main, RELAYS, MIN_RELAYS, SAMPLE_SKIP, SAMPLE_MAX_PAGES, SCAN_MAX_PAGES, FIREHOSE_HOURS, parseArgs, sampleCoverage } from "../run.mjs"
 import { downloadTotal, sumDownloads } from "../github.mjs"
 
 const A = "a".repeat(64)
@@ -183,4 +183,16 @@ test("sampleCoverage: a relay that finished covers the window, one cut short cov
   assert.deepEqual(c.capped, { notes: 20, hours: 2, full: false, capped: true })
   assert.deepEqual(c.closed, { notes: 5, hours: 18, full: false, capped: false, why: "timeout" })
   assert.equal(c.empty.hours, 0)
+})
+
+test("the poster scan holds only tagged and CI test notes", async t => {
+  const { dir, out, state } = await tmp()
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const { q, calls } = fakeNetwork()
+  await main(["--out", out, "--state", state, "--dry-run"], { q, fetchFn: fakeFetch, nowSec: () => NOW })
+  const scan = calls.find(c => c.authors && c.kinds.includes(1))
+  assert.equal(scan.opts.maxPages, SCAN_MAX_PAGES)
+  assert.equal(scan.opts.keep({ kind: 1, tags: [["client", "Nostr Vault on iOS"]] }), true)
+  assert.equal(scan.opts.keep({ kind: 1, tags: [], content: "client tag e2e from x" }), true)
+  assert.equal(scan.opts.keep({ kind: 1, tags: [["client", "Damus"]], content: "gm" }), false)
 })

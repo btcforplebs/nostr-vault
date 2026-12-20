@@ -147,9 +147,15 @@ export function sampleCoverage(perRelay, { now, since }) {
  * Reads every candidate's notes since SINCE, `batch` authors a filter. A batch whose notes run past maxPages on any
  * relay is split in half and read again, down to one author, so a busy batch is never cut short.
  * Returns the tagged notes, the relays that answered at least 90% of the filters, and how many single authors were
- * still cut short (busier than maxPages pages on their own).
+ * still cut short (busier than maxPages pages on their own). Only tagged and CI test notes are held in memory, so
+ * maxPages can be high: relay.ditto.pub keeps full history (100 authors since 2026-05-01 ran past 40 pages there, and
+ * relay.nostr.net sends 100 notes a page), and at 40 pages the splitting re-read each batch so often that a scan took
+ * over an hour (2026-12-20).
  */
-export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, maxPages = 40 }) {
+export const SCAN_MAX_PAGES = 400
+const keepScanned = ev => !!nvPlatform(ev) || isE2eTestNote(ev)
+
+export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, maxPages = SCAN_MAX_PAGES }) {
   const since = unix(SINCE)
   const queue = []
   const authors = [...pool]
@@ -163,7 +169,7 @@ export async function scanPosters({ relays, pool, q = queryRelays, batch = 100, 
   let read = 0
   while (queue.length) {
     const group = queue.shift()
-    const res = await q(relays, { kinds: COUNTED_KINDS, authors: group, since }, { maxPages })
+    const res = await q(relays, { kinds: COUNTED_KINDS, authors: group, since }, { maxPages, keep: keepScanned })
     filters++
     for (const r of res.answered) answeredCount.set(r, answeredCount.get(r) + 1)
     for (const [r, w] of Object.entries(res.why ?? {})) if (!firstWhy.has(r)) firstWhy.set(r, w)

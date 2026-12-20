@@ -86,8 +86,8 @@ due=0
 [ -f scan.tried ] && [ "$(date -u -r scan.tried +%F 2>/dev/null)" = "$today" ] \
   && [ -z "$(find scan.tried -mmin +180 2>/dev/null)" ] && due=0
 if [ "$due" = 1 ]; then
-  # A lock left by a killed scan (a run takes about 10 minutes) is cleared after an hour.
-  find scan.lock -maxdepth 0 -mmin +60 -exec rmdir {} \; 2>/dev/null
+  # A lock left by a killed scan (a run takes about 30 minutes) is cleared after 3 hours.
+  find scan.lock -maxdepth 0 -mmin +180 -exec rmdir {} \; 2>/dev/null
   if mkdir scan.lock 2>/dev/null; then
     touch scan.tried
     refresh
