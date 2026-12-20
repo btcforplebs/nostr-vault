@@ -138,8 +138,8 @@ export function FeedToolbar({ layout, onCycleLayout, filters, onFilters, toggles
       </button>}
       {layout && toggles.length > 0 && <span class="feed-tool-divider" aria-hidden="true" />}
       {toggles.map(k => (
-        <button key={k} type="button" class={`feed-tool${filters[k] ? " on" : ""}`} aria-pressed={!!filters[k]}
-          title={TOGGLE_NAME[k]} aria-label={TOGGLE_NAME[k]} onClick={() => flip(k)}>
+        <button key={k} type="button" class={`feed-tool${filters[k] ? " on" : ""}`} aria-pressed={!!filters[k]} data-toggle={k}
+          title={k === "reposts" ? `Reposts: ${filters[k] ? "on" : "off"}` : TOGGLE_NAME[k]} aria-label={TOGGLE_NAME[k]} onClick={() => flip(k)}>
           <Icon d={TOGGLE_ICON[k]} />
         </button>
       ))}

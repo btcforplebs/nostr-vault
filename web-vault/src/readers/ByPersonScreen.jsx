@@ -18,6 +18,7 @@ import { syncedRecently } from "../net/feed-synced.js"
 import { loadLayout } from "../net/feed-layout.js"
 import { freshenFeed } from "../net/by-person-sync.js"
 import { watchFollowing } from "../net/feed-live.js"
+import { loadFilters, onFilters } from "../net/feed-filters.js"
 import { PERSON_PAGE, loadSeen, markSeen, personRows, preview, readByPerson, readPerson } from "../net/by-person.js"
 
 if (import.meta.env) import("../styles/by-person.css")
@@ -33,12 +34,17 @@ export function ByPersonScreen({ ctx }) {
   const [rows, setRows] = useState(null)
   const [person, setPerson] = useState(null) // the pubkey open, or null for the list
   const [line, setLine] = useState("")
+  // The Feed's Reposts switch (issue #3977): on, a follow's reposts sit under them; flipped, the list is read again.
+  const [reposts, setReposts] = useState(() => loadFilters().reposts)
+  useEffect(() => onFilters(() => setReposts(loadFilters().reposts)), [])
   const personNow = useRef(null)
   personNow.current = person
+  const repostsNow = useRef(reposts)
+  repostsNow.current = reposts
 
   const readRows = async () => {
-    const now = nowS()
-    const got = personRows(await readByPerson(vault, follows, now).catch(() => []), follows, loadSeen(me), now)
+    const now = nowS(), withReposts = repostsNow.current
+    const got = personRows(await readByPerson(vault, follows, now, { reposts: withReposts }).catch(() => []), follows, loadSeen(me), now, { reposts: withReposts })
     setRows(got)
     if (got.length) fetchProfiles(vault, got.map(r => r.pubkey), uniq([...account.relays.read, ...DEFAULT_RELAYS])).catch(() => {})
   }
@@ -54,11 +60,13 @@ export function ByPersonScreen({ ctx }) {
     const close = watchFollowing({ vault, follows, relays, outboxes, since: nowS() - 60, onNotes: () => { if (live && !personNow.current) readRows() } })
     return () => { live = false; close() }
   }, [follows.length, me])
+  const firstReposts = useRef(true)
+  useEffect(() => { if (firstReposts.current) firstReposts.current = false; else if (follows.length) readRows() }, [reposts])
 
   const open = pk => { markSeen(me, pk, nowS()); setPerson(pk) }
   const back = () => { setPerson(null); readRows() }
 
-  if (person) return <PersonNotes ctx={ctx} pubkey={person} onBack={back} />
+  if (person) return <PersonNotes ctx={ctx} pubkey={person} reposts={reposts} onBack={back} />
   const shown = rows?.filter(r => !blocked.has(r.pubkey))
   return (
     <div class="reader-feed by-person">
@@ -96,7 +104,7 @@ function PersonRow({ row, onOpen }) {
  *  Threaded View on, their replies too, each under the start of its thread (fetched as Following fetches it). Every
  *  note of theirs carries the full action bar, as a Following card does (Logen 2026-12-14 c1bef998 "needs all
  *  actions"): in Threaded View their lines are drawn open (FeedRows fullBy), not lines to tap open first. */
-function PersonNotes({ ctx, pubkey, onBack }) {
+function PersonNotes({ ctx, pubkey, reposts, onBack }) {
   const p = useProfile(pubkey)
   const [notes, setNotes] = useState(null)
   const [more, setMore] = useState(false)
@@ -104,11 +112,13 @@ function PersonNotes({ ctx, pubkey, onBack }) {
   const threaded = layout === "threaded"
   const fetchRoots = useMemo(() => rootFetcher(ctx.vault, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])), [ctx.vault])
   const load = async until => {
-    const got = await readPerson(ctx.vault, pubkey, { until, replies: threaded }).catch(() => [])
+    const got = await readPerson(ctx.vault, pubkey, { until, replies: threaded, reposts }).catch(() => [])
     setNotes(have => (until ? [...(have ?? []), ...got.filter(g => !have?.some(h => h.id === g.id))] : got))
     setMore(got.length >= PERSON_PAGE / 2)
   }
   useEffect(() => { load(); globalThis.scrollTo?.(0, 0) }, [pubkey])
+  const firstReposts = useRef(true)
+  useEffect(() => { if (firstReposts.current) firstReposts.current = false; else load() }, [reposts])
   return (
     <div class="reader-feed by-person">
       <div class="bp-head">
