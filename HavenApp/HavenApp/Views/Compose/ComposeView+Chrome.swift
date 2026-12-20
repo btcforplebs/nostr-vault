@@ -139,6 +139,17 @@ extension ComposeView {
                     .accessibilityHint("Write text on a meme template and attach it")
 
                     Spacer()
+
+                    // Your media (Blossom) keeps its own button on the right.
+                    Button(action: { showBlossomPicker = true }) {
+                        Image(systemName: "camera.macro")
+                            .font(.appSystem(size: 17, weight: .semibold))
+                            .frame(width: 20, height: 20)
+                            .footerCircle(dimmed: false)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Pick from your media")
+                    .accessibilityLabel("Your media")
                 }
             }
         }
