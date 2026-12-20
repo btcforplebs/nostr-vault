@@ -183,21 +183,23 @@ fun ComposeNoteScreen(
             onSaveToBlossomChange = viewModel::setSaveGifsToBlossom,
         )
     }
-    val imagePickerLauncher = rememberLauncherForActivityResult(
+    // Photo/Video: one picker for both (iOS photoVideoButton).
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = pickerMaxItems)
     ) { uris ->
         if (uris.isNotEmpty()) {
             viewModel.addAttachments(uris, textFieldValue.selection.start)
         }
     }
-
-    // Video picker launcher
-    val videoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = pickerMaxItems)
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            viewModel.addAttachments(uris, textFieldValue.selection.start)
-        }
+    var showMemeSheet by remember { mutableStateOf(false) }
+    if (showMemeSheet) {
+        com.nostrvault.ui.screens.compose.meme.MemeSheet(
+            onDismiss = { showMemeSheet = false },
+            onAttach = { file, mime ->
+                showMemeSheet = false
+                viewModel.attachMeme(file, mime, textFieldValue.selection.start)
+            },
+        )
     }
 
     Scaffold(
@@ -483,47 +485,19 @@ fun ComposeNoteScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Image picker button
-                IconButton(
-                    onClick = {
+                // Photo/Video: one picker for both. Long-press for "Pick from
+                // your media" (files already on your servers), which used to
+                // be its own button at the far end (iOS photoVideoButton).
+                ComposePhotoVideoButton(
+                    enabled = !attachmentLimitReached && !isPublishing,
+                    onPick = {
                         viewModel.pickerOpening()
-                        imagePickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        mediaPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                         )
                     },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(colors.primary.copy(alpha = 0.1f), CircleShape),
-                    enabled = !attachmentLimitReached && !isPublishing
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Image,
-                        contentDescription = "Add image",
-                        tint = colors.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                // Video picker button
-                IconButton(
-                    onClick = {
-                        viewModel.pickerOpening()
-                        videoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                        )
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(colors.primary.copy(alpha = 0.1f), CircleShape),
-                    enabled = !attachmentLimitReached && !isPublishing
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Videocam,
-                        contentDescription = "Add video",
-                        tint = colors.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                    onPickFromServers = { viewModel.setShowBlossomPicker(true) },
+                )
 
                 // Paste from clipboard button
                 IconButton(
@@ -555,10 +529,29 @@ fun ComposeNoteScreen(
                         if (fetchingGif) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.primary)
                         } else {
-                            Text("GIF", color = colors.primaryText, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            // One line, never squeezed to "…" (iOS read as a 3-dot button).
+                            Text("GIF", color = colors.primaryText, fontSize = 11.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
                         }
                     }
                 }
+
+                // Meme: write on an Imgflip template or a GIF (iOS Meme button).
+                IconButton(
+                    onClick = { showMemeSheet = true },
+                    enabled = !attachmentLimitReached && !isPublishing,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(colors.primary.copy(alpha = 0.1f), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Subtitles,
+                        contentDescription = "Meme",
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
 
                 // Emoji: opens the panel below; while it is open, back to the keyboard.
                 IconButton(
@@ -584,23 +577,6 @@ fun ComposeNoteScreen(
                     )
                 }
 
-                Spacer(Modifier.weight(1f))
-
-                // Blossom media picker button
-                IconButton(
-                    onClick = { viewModel.setShowBlossomPicker(true) },
-                    enabled = !isPublishing,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(colors.primary.copy(alpha = 0.1f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = NostrVaultIcons.Blossom,
-                        contentDescription = "Pick from your media",
-                        tint = colors.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
 
             if (showEmojiPanel) {
