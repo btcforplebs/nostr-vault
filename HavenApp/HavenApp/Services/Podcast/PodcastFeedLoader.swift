@@ -20,6 +20,11 @@ final class PodcastFeedLoader: ObservableObject {
     /// otherwise any feed could pose as a real show for "Boosted by people
     /// you follow" and other boost notes (Tron, #3960). Kept by feed key.
     private(set) var claimedGUIDOnly: Set<String> = []
+    /// Feeds first loaded `publicOnly` (someone else picked them). Every
+    /// later load of one stays `publicOnly` (peer check, size cap, GUID
+    /// mark) until you subscribe, so a show page reopened after `keepFor`
+    /// doesn't refetch it unguarded (Tron, #3960 follow-up). By feed key.
+    private var strangerPicked: Set<String> = []
     private var loadedAt: [String: Date] = [:]
     private var inFlight: [String: Task<Void, Never>] = [:]
 
@@ -53,9 +58,12 @@ final class PodcastFeedLoader: ObservableObject {
 
     /// Fetches `url` unless a fresh copy is held (`force` always).
     /// `publicOnly` drops the reply unless every peer it came from was
-    /// public, for a feed someone else's note picked (`BoostNoteResolver`).
+    /// public, for a feed someone else picked: a boost note
+    /// (`BoostNoteResolver`) or a follow (`PodcastFollowsSection`). It sticks
+    /// to the feed (`strangerPicked`) until you subscribe.
     func load(_ url: String, force: Bool = false, publicOnly: Bool = false) async {
         let key = PodcastSubscription.feedKey(url)
+        let publicOnly = isPublicOnly(url, asked: publicOnly)
         if let task = inFlight[key] { await task.value; return }
         if !force, case .loaded = states[key], let at = loadedAt[key],
            Date().timeIntervalSince(at) < Self.keepFor { return }
@@ -76,6 +84,19 @@ final class PodcastFeedLoader: ObservableObject {
         }
         inFlight[key] = task
         await task.value
+    }
+
+    /// Whether a load of `url` must be `publicOnly`: asked for, or first
+    /// loaded that way and not subscribed to. Records a `publicOnly` ask,
+    /// unless you already subscribe.
+    func isPublicOnly(_ url: String, asked: Bool) -> Bool {
+        let key = PodcastSubscription.feedKey(url)
+        if PodcastSubscriptionStore.shared.contains(.feed(url)) { return false }
+        if asked {
+            strangerPicked.insert(key)
+            return true
+        }
+        return strangerPicked.contains(key)
     }
 
     struct LoadError: Error {
