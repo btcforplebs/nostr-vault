@@ -45,11 +45,22 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
     private let hasMeshRoute: @MainActor () -> Bool
 
     init(ingress: @escaping Ingress,
-         hasMeshRoute: @escaping @MainActor () -> Bool = { FipsURL.hasMeshRoute(interfaces: FipsURL.interfaceAddresses()) },
+         hasMeshRoute: @escaping @MainActor () -> Bool = FipsSchemeHandler.liveMeshRoute,
          lookUp: @escaping Lookup = { await MeshPortRoute.lookUp(npub: $0) }) {
         self.ingress = ingress
         self.hasMeshRoute = hasMeshRoute
         self.lookUp = lookUp
+    }
+
+    /// iOS: a utun holds a FIPS address. The Mac: the checked link to
+    /// FIPS Node is up (`FipsNodeLink`: a signed hello by the pinned node,
+    /// whose own address a utun holds).
+    @MainActor static func liveMeshRoute() -> Bool {
+        #if os(macOS)
+        return FipsNodeLink.shared.node != nil
+        #else
+        return FipsURL.hasMeshRoute(interfaces: FipsURL.interfaceAddresses())
+        #endif
     }
 
     nonisolated static var live: Ingress {

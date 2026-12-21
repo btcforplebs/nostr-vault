@@ -131,9 +131,13 @@ final class NsiteHost: ObservableObject {
         preview?.stop(); preview = nil
         phase = .working("Checking FIPS Node…")
         Task {
-            guard let node = await Self.nodeStatus() else {
-                phase = .failed("FIPS Node isn't running. Start it, then host again."); return
+            // The node and its address come only from the checked link: a
+            // signed hello by the pinned node, the address derived from its npub.
+            let linked = await FipsNodeLink.shared.refresh()
+            guard case let .connected(npub, address) = linked else {
+                phase = .failed(Self.notLinkedLine(linked)); return
             }
+            let node = (npub: npub, address: address)
             guard let link = NsiteHostLogic.link(nodeNpub: node.npub) else {
                 phase = .failed("FIPS Node didn't give its address."); return
             }
@@ -202,8 +206,15 @@ final class NsiteHost: ObservableObject {
         renew = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, case .hosting = self.phase else { return }
-                if let node = await Self.nodeStatus(), node.address != self.boundAddress {
-                    self.serveMesh(address: node.address, link: NsiteHostLogic.link(nodeNpub: node.npub) ?? link)
+                guard case let .connected(npub, address) = await FipsNodeLink.shared.refresh() else {
+                    // Not the checked node any more: stop rather than serve a link it can't answer.
+                    let why = Self.notLinkedLine(FipsNodeLink.shared.state)
+                    self.stopHosting()
+                    self.phase = .failed(why)
+                    return
+                }
+                if address != self.boundAddress {
+                    self.serveMesh(address: address, link: NsiteHostLogic.link(nodeNpub: npub) ?? link)
                 } else {
                     await self.listen(link: link)
                 }
@@ -256,8 +267,12 @@ final class NsiteHost: ObservableObject {
         }.value
     }
 
-    nonisolated private static func nodeStatus() async -> (npub: String, address: String, run: String?)? {
-        NsiteHostLogic.node(fromStatusReply: await ask(NsiteHostLogic.statusRequest))
+    private static func notLinkedLine(_ s: FipsNodeLinkLogic.State) -> String {
+        switch s {
+        case .notYours: return "This isn't your FIPS Node. Check the FIPS Node section above."
+        case .tooOld: return "Update FIPS Node, then host again."
+        default: return "FIPS Node isn't running. Start it, then host again."
+        }
     }
 
     /// A blob from the Vault's own Blossom store, by hash (GET by exact hash
