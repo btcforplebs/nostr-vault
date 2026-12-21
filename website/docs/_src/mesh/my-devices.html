@@ -5,7 +5,7 @@
   "section": "mesh",
   "order": 2,
   "needs": "3.5",
-  "description": "Vault Mesh is one page for all your own devices: add a phone, iPad, computer, spare phone or browser with two scans, open each device's page, and fix a device that won't connect.",
+  "description": "Vault Mesh is one page for all your own devices: add a phone, iPad, computer or spare phone with two scans, open each device's page, and fix a device that won't connect.",
   "checked": "3.5.0",
   "labels": {
     "ios": ["Vault Mesh", "Your Vault", "Add a device", "Show my code", "Scan a code", "Paste instead", "They match", "Start again", "This phone", "More options",
@@ -14,13 +14,12 @@
     "android": ["Vault Mesh", "Add a device", "Scan its code", "Show this phone's code instead", "Add it", "Do these words match?", "They match", "They don't match",
                 "Done", "Start again", "Paste instead", "This phone", "More options", "Connected", "Not connected", "Last seen ", "Remove this device", "Copy ID",
                 "Add by ID", "Device ID", "Your network blocks the mesh (UDP)"],
-    "mac": ["Vault Mesh", "Your devices", "Add a device", "Show my code", "Scan a code", "Paste instead", "This computer", "More options", "This device's ID", "Done"],
-    "web": ["Vault Mesh", "Add a device", "Show this browser's code instead", "They match", "Start again", "More options", "Add by ID", "Device ID", "Connected", "Not connected"]
+    "mac": ["Vault Mesh", "Your devices", "Add a device", "Show my code", "Scan a code", "Paste instead", "This computer", "More options", "This device's ID", "Done"]
   }
 }
 -->
-<p><strong>Vault Mesh</strong> is the one page for your own devices: phones, iPads, computers (Mac or Linux box), a
-    spare phone at home and the Nostr Vault page in your browser. They copy your posts, photos and files to each other,
+<p><strong>Vault Mesh</strong> is the one page for your own devices: phones, iPads, computers (Mac or Linux box), and a
+    spare phone at home. They copy your posts, photos and files to each other,
     at home or on mobile data, with no public IP or domain. Anyone who isn't one of your devices can only read your
     public posts and their photos, and message you if your inbox lets them.</p>
 <div class="note"><p><strong>In 3.3.4</strong> the same things are spread over
@@ -42,7 +41,7 @@
 <h2 id="list">The page</h2>
 <ul>
     <li><strong>One list</strong> of your devices. Each row shows its name, its kind (Computer, Phone or tablet,
-        Spare phone, Browser, Home box) and <span class="ui">Connected</span> or when it was last seen. A computer also
+        Spare phone, Home box) and <span class="ui">Connected</span> or when it was last seen. A computer also
         shows when it last copied; a spare phone shows how much is waiting for it.</li>
     <li><span class="ui">Add a device</span>, under the list. One device shows a code, the other scans it. Your Nostr
         key never leaves the device.</li>
@@ -62,7 +61,7 @@
     <li><strong>Name</strong> (change it here), kind, and <strong>Connected</strong> or <strong>Last seen</strong>.</li>
     <li><strong>Copying</strong> (computer, home box): when it last copied, and
         <strong>Copy now</strong>.</li>
-    <li><strong>Waiting to send</strong> (spare phone, browser): how much is waiting, and
+    <li><strong>Waiting to send</strong> (spare phone): how much is waiting, and
         <strong>Send now</strong>.</li>
     <li><strong>What it's doing</strong> (computer): what your desktop vault is working on.</li>
     <li><strong>Its web address</strong> and <strong>Show it in your public lists</strong> (computer): see
@@ -77,18 +76,16 @@
     <li><strong>iPhone, iPad and Mac:</strong> tap <span class="ui">Show my code</span> on one device and
         <span class="ui">Scan a code</span> on the other. <strong>Android</strong> opens on its own code; tap
         <span class="ui">Scan its code</span> to scan first, or <span class="ui">Show this phone's code instead</span>
-        to go back. <strong>Web</strong> opens on the camera; <span class="ui">Show this browser's code instead</span>
-        shows its code.</li>
+        to go back.</li>
     <li>Scan back the other way. Each code lasts a few minutes.</li>
     <li>Both devices show four words. If they match, tap <span class="ui">They match</span> (Android asks
-        <strong>Do these words match?</strong>; tap <span class="ui">They don't match</span> if not). A browser with no
-        camera adds by the words alone.</li>
+        <strong>Do these words match?</strong>; tap <span class="ui">They don't match</span> if not).</li>
     <li>Tap <strong>Add</strong> (Android: <span class="ui">Add it</span>). When it says <strong>Linked ✓</strong>, tap
         <strong>Done</strong>.</li>
 </ol>
 <p><strong>No camera?</strong> On iPhone, iPad and Mac every scan step has <span class="ui">Paste instead</span>, and
     every code has <span class="ui">Copy</span>. Something that can't scan at all, such as a home box, has only a device
-    ID: paste it under <span class="ui">Paste instead</span> (Android and web: <span class="ui">Add by ID</span> in More
+    ID: paste it under <span class="ui">Paste instead</span> (Android: <span class="ui">Add by ID</span> in More
     options). This device's own ID is in <span class="ui">More options</span>.</p>
 <p>Went wrong? <span class="ui">Start again</span> shows a fresh code.</p>
 
@@ -105,7 +102,7 @@
 </ol>
 <p>If the old device can't be reached, the new one retries every 15 seconds for five minutes, then offers Try again.
     Full steps: <a href="/docs/start/iphone/#existing">iPhone</a>, <a href="/docs/start/android/#existing">Android</a>.
-    The web app adds devices the same way but takes your notes from your relays.</p>
+    The web app has no Vault Mesh; it takes your notes from your relays.</p>
 
 <h2 id="offline">If a device won't connect</h2>
 <p>First check the device is on and Nostr Vault is open on it. A computer is reachable while Nostr Vault is open; a
