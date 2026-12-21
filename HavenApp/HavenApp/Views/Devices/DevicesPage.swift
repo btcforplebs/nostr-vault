@@ -186,6 +186,7 @@ struct DevicesPage: View {
             }
             addSection
             ThisDeviceSection()
+            FipsNodeLinkSection()
             NsiteHostSection()
             Section {
                 Button { showMore = true } label: {

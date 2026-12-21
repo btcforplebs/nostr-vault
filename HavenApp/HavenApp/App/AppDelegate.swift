@@ -78,6 +78,10 @@ class AppDelegate: NSObject, ObservableObject {
         // switch stays dark on this release (FipsNodeSwitch).
         FipsNodeSwitch.forgetOldBindings()
         FipsNodeSwitch.shared.start()
+        // The one checked link to FIPS Node (signed hello every 30 s).
+        #if os(macOS)
+        FipsNodeLink.shared.start()
+        #endif
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
         // its copies, as on iOS. Less than iOS gets: the login keychain keeps
