@@ -183,7 +183,7 @@
                 <section id="devices">
                 <p class="eyebrow">Your devices, together</p>
                 <h2 id="vault-mesh">Vault Mesh</h2>
-                <p><strong>Vault Mesh</strong> is one page for your own phones, iPads, computers, spare phone and browser. They copy
+                <p><strong>Vault Mesh</strong> is one page for your own phones, iPads, computers and spare phone. They copy
                     your notes, photos and history to each other in full. Open it from the Vault Mesh button on your Profile, or
                     <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span>.</p>
                 <ol>
@@ -221,8 +221,9 @@
                 <section id="fips-node">
                 <p class="eyebrow">New in 3.5</p>
                 <h2 id="fips-node">FIPS Node</h2>
-                <p>If the FIPS Node app runs on the same iPhone, iPad or Mac, Nostr Vault notices it and reaches your devices through
-                    it instead of its own mesh engine, and goes back when it stops. Nothing changes about who can reach what. See
+                <p>Each device runs one FIPS Node, from the FIPS Node app. Nostr Vault and your other apps don't run the mesh
+                    themselves: they are clients that reach your devices through that device's node. Nothing changes about who can
+                    reach what. See
                     <a class="inline" href="/docs/mesh/fips-node/">FIPS Node</a>.</p>
                 </section>
 
@@ -230,15 +231,7 @@
                 <p class="eyebrow">Works in any browser</p>
                 <h2 id="share-pages">Share pages</h2>
                 <p>A shared post opens in the Nostr Vault web app in any browser. Anyone can read it as a guest, with no account, and
-                    sign in there to reply or like.</p>
-                <p>If a photo can't load from its usual server, the browser joins the mesh with a throwaway key, fetches it from the
-                    author's own device by its fingerprint, and checks it.</p>
-                <ul>
-                    <li>The visitor's browser fetches the photo. nostrvault.app keeps no copy, and a guest's browser keeps nothing once
-                        the tab closes.</li>
-                    <li>The image address may show as <code>blob:https://nostrvault.app/&hellip;</code>. It only works in that tab.</li>
-                    <li>The first load is slow for now: around 15 seconds for a full photo.</li>
-                </ul>
+                    sign in there to reply or like. The web app has no mesh: photos load from the post's normal media servers.</p>
                 </section>
 
                 <section id="privacy">
@@ -257,8 +250,10 @@
                         <a class="inline" href="/docs/vault/who-can-reach-you/#who-sees-what">who can see what</a>.</li>
                 </ul>
                 <div class="note">
-                    <p><strong>Two caveats.</strong> The public mesh entry points (seeds) see the IP of the browser or phone that
+                    <p><strong>Caveats.</strong> The public mesh entry points (seeds) see the IP of the device whose FIPS Node
                         connects to them, like any server. Our own seed is planned.</p>
+                    <p><strong>Home devices never advertise.</strong> A spare phone, computer or box at home never announces itself on
+                        the mesh. Other people find it only if you list it in your profile.</p>
                     <p>Listing your device in your profile publicly links your npub to its mesh key. Removing it later doesn't erase
                         older copies of your list that relays may hold.</p>
                 </div>
@@ -272,7 +267,7 @@
                         <span class="tag tag-live">Live today</span>
                         <h3>Share pages</h3>
                         <ul>
-                            <li>Shared posts open in the web app as a guest, mesh photos included, in any plain browser.</li>
+                            <li>Shared posts open in the web app as a guest in any plain browser.</li>
                         </ul>
                     </div>
                     <div class="status-card">
@@ -284,13 +279,13 @@
                             <li>Full copy of your photos and files on every phone, shown live in Media.</li>
                             <li>Mobile vaults (spare phones) and desktop vaults (computers).</li>
                             <li>Photos from people you follow.</li>
+                            <li>3.5: Vault Mesh, one page for all your devices, and FIPS Node.</li>
                         </ul>
                     </div>
                     <div class="status-card">
                         <span class="tag tag-next">Next</span>
                         <h3>Coming after</h3>
                         <ul>
-                            <li>3.5: Vault Mesh, one page for all your devices, and FIPS Node.</li>
                             <li>Faster loads after the first visit.</li>
                             <li>Our own seed.</li>
                         </ul>

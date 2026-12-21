@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>The browser vault — Nostr Vault Docs</title>
-    <meta name="description" content="Set up the Nostr Vault browser vault at nostrvault.app/relay/: a browser tab that keeps your notes and serves them to your paired devices over the mesh, and its limits.">
+    <meta name="description" content="The Nostr Vault browser vault (nostrvault.app/relay/) no longer joins the mesh. What the page is now, and where to keep a vault for your devices instead.">
     <link rel="canonical" href="https://nostrvault.app/docs/browser-relay/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/browser-relay/">
     <meta property="og:title" content="The browser vault — Nostr Vault Docs">
-    <meta property="og:description" content="Set up the Nostr Vault browser vault at nostrvault.app/relay/: a browser tab that keeps your notes and serves them to your paired devices over the mesh, and its limits.">
+    <meta property="og:description" content="The Nostr Vault browser vault (nostrvault.app/relay/) no longer joins the mesh. What the page is now, and where to keep a vault for your devices instead.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -145,141 +145,39 @@
 
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
-            <h1>A small vault in a <span>browser tab</span>.</h1>
-            <p class="docs-lede">Turn a browser tab at nostrvault.app/relay/ into a small mesh vault that keeps your new notes for your paired devices.</p>
+            <h1>The browser vault is <span>gone</span>.</h1>
+            <p class="docs-lede">The browser vault at nostrvault.app/relay/ is gone. Here is what replaces it.</p>
 
             <article class="docs-article">
                 <section id="what">
                 <p class="eyebrow">The basics</p>
-                <h2 id="what-the-browser-vault-is">What the browser vault is</h2>
-                <p>A vault that runs in a web page at <code>nostrvault.app/relay/</code>. It stores notes in that browser's storage
-                    and joins the mesh, so your own devices can reach it by its key. New to the mesh? Read
-                    <a class="inline" href="/docs/mesh/">The mesh</a> first.</p>
-                <p>The page keeps no Nostr key. You sign once to show which account is yours, and that key isn't kept. Notes arrive
-                    already signed and the page checks each signature. An old phone or tablet on a charger is a good host.</p>
-                </section>
-
-                <section id="pair">
-                <p class="eyebrow">Set it up</p>
-                <h2 id="pair-your-iphone-with-the-page">Pair your iPhone with the page</h2>
-                <ol>
-                    <li>On your iPhone, open <strong>Mesh</strong> and turn the mesh on. Under <strong>This Device</strong>, tap
-                        <strong>Copy</strong> (the phone's mesh address).</li>
-                    <li>On the device that will run the page, open <code>nostrvault.app/relay/</code> and paste the address into the
-                        box under the Mesh heading (one address per line).</li>
-                    <li>Sign once to show which account is yours: tap <strong>Sign with extension</strong>, or paste an nsec, an
-                        ncryptsec (with its password below) or a <code>bunker://</code> link and tap <strong>Sign with key</strong>.
-                        The key signs one proof and isn't saved. An npub is refused ("An npub can't sign."), since anyone can type
-                        one. Without a signed account the page keeps 0 notes. <strong>Forget account</strong> clears it.</li>
-                    <li>Tap <strong>Save owners</strong>. The page reloads.</li>
-                    <li>Tap <strong>Start mesh</strong>. The first status line shows the page's <em>mesh address</em>. There's no
-                        Copy button: select it and copy.</li>
-                    <li>On the iPhone, go to <span class="path">Vault Mesh &rarr; Add a device</span> (before 3.5: My Devices). Under <strong>Paste
-                        instead</strong>, paste the page's address, tap <strong>Use</strong>, and pick <strong>Browser
-                        vault</strong>.</li>
-                </ol>
-                <p>The phone then connects. If it doesn't, open the page's entry in Vault Mesh and tap <strong>Connect this
-                    phone</strong>. <strong>Copy this phone's ID</strong> is there too (before 3.5: Copy this phone's mesh
-                    address).</p>
-                <p>A link like <code>nostrvault.app/relay/#owner=npub1&hellip;</code> also adds an owner. That npub is the phone's
-                    mesh address (from <strong>This phone</strong> in Vault Mesh), not your Nostr account. The page asks you to confirm each one,
-                    because an owner can write to the page and read everything on it. Only accept your own.</p>
-                </section>
-
-                <section id="keeps">
-                <p class="eyebrow">What it does</p>
-                <h2 id="what-it-keeps-and-serves">What it keeps and serves</h2>
-                <ul>
-                    <li><strong>Your new notes.</strong> While the iPhone app is open, each note you post also goes to the page.
-                        <strong>Send now</strong> (before 3.5: Send my latest notes) sends your 20 most recent. The result line says how many were kept; in
-                        this testing build, check it: 0 kept means the page didn't take them.</li>
-                    <li><strong>Checked notes only.</strong> It checks each signature and turns away authors it isn't set up
-                        for.</li>
-                    <li><strong>Full access for owners only.</strong> Its relay answers only saved owner addresses.</li>
-                    <li><strong>A small public door.</strong> Like the apps, <strong>Start mesh</strong> opens a capped door to anyone
-                        on the mesh: it answers only for your public notes and the photos they name.</li>
-                    <li><strong>Photos, read only.</strong> Under <strong>Show photo</strong>, paste a photo's fingerprint (sha256) or
-                        a <code>.fips</code> link to fetch it from a paired vault. It shows only if the fingerprint matches. Photos
-                        aren't stored on the page.</li>
-                </ul>
-                <p>The page reaches your phone through the public mesh entry points (seeds), then tries a direct link. On the iPhone,
-                    leave <strong>Helper server</strong> (under Vault Mesh &rarr; <strong>More options</strong>; before 3.5, the
-                    middle server under Advanced) on <strong>Public helper servers</strong>: with <strong>None</strong> a browser
-                    only connects on the same network.</p>
-                </section>
-
-                <section id="screensaver">
-                <p class="eyebrow">Keep it awake</p>
-                <h2 id="the-screensaver">The screensaver</h2>
-                <p><strong>Start screensaver</strong> shows a black "relay running" screen: a count, uptime, whether the screen is
-                    kept awake (wake lock), and whether the seed is up. Tap to leave. It comes back after a reload, and retakes the
-                    wake lock when the tab is visible.</p>
-                <p>The count is the page's own test notes, not yours. <strong>Report</strong> shows storage, uptime gaps and a
-                    signature self-test.</p>
-                </section>
-
-                <section id="closed">
-                <p class="eyebrow">When it stops</p>
-                <h2 id="when-the-tab-closes">When the tab closes</h2>
-                <ul>
-                    <li>It only runs while the page is open and the screen on. Closed, locked or in the background, nothing reaches
-                        it.</li>
-                    <li>Notes sent while it's down aren't queued. Tap <strong>Send now</strong> once it's back.</li>
-                    <li>Stored notes stay in the browser. The page rejoins the mesh by itself after a reload, crash or tab sleep, and
-                        when you come back to it. <strong>Stop mesh</strong> keeps it off the mesh, even after reloads, until you tap
-                        <strong>Start mesh</strong>.</li>
-                    <li>The signed account is rechecked on every load. One saved by an older page from a typed npub is dropped: sign
-                        again.</li>
-                    <li>The page's mesh key is in the browser's site data. Clearing it gives the page a new address; pair again.</li>
-                </ul>
-                </section>
-
-                <section id="devices">
-                <p class="eyebrow">Your devices list</p>
-                <h2 id="in-vault-mesh">In Vault Mesh</h2>
-                <p>The page shows in <strong>Vault Mesh</strong> as a <strong>Browser vault</strong> ("Gets your new notes while this
-                    app is open."). Each phone has one browser vault, whatever account is signed in; adding a new one replaces the
-                    old.</p>
-                <p>To stop sending, open its entry and tap <strong>Remove this device</strong>. Notes already on the page stay.</p>
-                <p>Android and Mac add it the same way (<span class="path">Vault Mesh &rarr; Add a device</span>, <strong>Paste
-                    instead</strong>, <strong>Browser vault</strong>), but in this build only the iPhone app sends notes to it.</p>
+                <h2 id="the-browser-vault-is-gone">The browser vault is gone</h2>
+                <p>The page at <code>nostrvault.app/relay/</code> used to join the mesh and keep your new notes for your paired
+                    devices. Browsers no longer run the mesh, so it can't do that any more. The page is now only a test page: it
+                    runs a relay on a throwaway key and has no mesh section.</p>
+                <p>On the mesh, each device runs one <a class="inline" href="/docs/mesh/fips-node/">FIPS Node</a> and Nostr Vault
+                    connects through it. A browser can't run one. To keep a vault for your devices at home, use a
+                    <a class="inline" href="/docs/mesh/linux-box/">Linux box</a> or a
+                    <a class="inline" href="/docs/mesh/desktop-vaults/">computer</a>.</p>
+                <p>A browser vault you added before 3.5 can be removed from Vault Mesh like any device
+                    (<a class="inline" href="/docs/mesh/remove-a-device/">Remove a device</a>). Notes already on the page stay in that
+                    browser.</p>
                 </section>
 
                 <section id="web-app">
                 <p class="eyebrow">The web app's own vault</p>
-                <h2 id="live-media-and-slow-relays-in-the-web-app">Live Media and slow relays in the web app</h2>
-                <p>The web app at nostrvault.app also keeps a vault in the browser (This browser's copy). Since 3.2.2:</p>
+                <h2 id="slow-relays-in-the-web-app">Slow relays in the web app</h2>
+                <p>The web app at nostrvault.app also keeps a vault in the browser (This browser's copy). It has no mesh either.
+                    Since 3.2.2:</p>
                 <ul>
-                    <li><strong>Live Media.</strong> When this browser's vault is your home vault, files your paired devices send it
-                        appear in the Media tab as <strong>New</strong> tiles while the tab is open. Files your media servers already
-                        list stay as they were. The web app only reads these file notes, never writes them. A mesh-only file with no
-                        https link gets no tile.</li>
                     <li><strong>Dead relays don't slow you down.</strong> A one-off read waits at most 1.5 seconds (was about 5) for a
                         relay that isn't connected yet, a quote stops at the first good copy, and a failed relay is skipped for a
                         minute, then longer each time, up to 10 minutes. The dead nostr-pub.wellorder.net is gone from the defaults,
                         so new accounts start with four relays.</li>
                 </ul>
                 </section>
-
-                <section id="privacy">
-                <p class="eyebrow">Be candid</p>
-                <h2 id="limits-and-privacy">Limits and privacy</h2>
-                <ul>
-                    <li><strong>The tab must stay open.</strong> A browser can pause or close it any time. Not every browser can keep
-                        the screen awake; the screensaver says if it can.</li>
-                    <li><strong>Storage is the browser's.</strong> The page asks to keep its data, but the browser decides. Report
-                        shows whether it agreed and how much room there is.</li>
-                    <li><strong>Seeds see IPs.</strong> The middle server sees your phone's IP address, and the page device's, like
-                        any server.</li>
-                    <li><strong>Not in your profile.</strong> The page isn't listed in your profile, and its mesh key is its own,
-                        never your Nostr key.</li>
-                </ul>
-                <div class="note">
-                    <p>The browser vault is early. Treat it as an extra copy of your notes, not your only one.</p>
-                </div>
-                </section>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.2.2 and the web app.</p>
+            <p class="docs-checked">Checked against Nostr Vault 3.5 and the web app, December 2026.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/mesh/advanced/"><span>Previous</span>More options</a>
                 <a class="next" href="/docs/vault/"><span>Next</span>Your vault</a>

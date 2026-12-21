@@ -156,13 +156,13 @@
                 <p>The switch for the whole link to your devices (it used to be the Mesh switch). It turns on by itself when you add
                     your first device. Off: your devices can't reach this one, and it stops copying with them. Your devices use their own
                     keys for this, never your Nostr key.</p>
-                <p>On iPhone, iPad and Mac the <a href="/docs/mesh/fips-node/">FIPS Node</a> line shows under this switch when the
-                    FIPS Node app is installed (3.5).</p>
+                <p>Each device reaches the mesh through its <a href="/docs/mesh/fips-node/">FIPS Node</a> when the FIPS Node app
+                    runs (3.5).</p>
 
                 <h2 id="id">This device's ID</h2>
                 <p><span class="ui">This device's ID</span> is a long key starting with <code>npub</code>, with a copy button
                     (Android: <span class="ui">Copy ID</span>). Give it to something that can't scan, such as a home box. To add a
-                    device by its ID here, use <span class="ui">Add a device</span> and paste it (Android and web:
+                    device by its ID here, use <span class="ui">Add a device</span> and paste it (Android:
                     <span class="ui">Add by ID</span>).</p>
                 <p><span class="ui">Add a computer by its web address</span> (iPhone, iPad and Android) is for a computer you can only
                     reach at a web address. See <a href="/docs/mesh/desktop-vaults/#add">Computers</a>.</p>
@@ -173,14 +173,13 @@
                     <code>wss://</code> address to add one.</p>
 
                 <h2 id="middle">Helper server</h2>
-                <p>How this phone reaches what isn't one of your devices: photos of people you follow, a browser, and visitors to a
+                <p>How this phone reaches what isn't one of your devices: photos of people you follow and visitors to a
                     spare phone. They never get this phone's address; the helper server does see it. You choose whose photos your app
                     loads; who can see yours isn't a setting.</p>
                 <ul>
                     <li><span class="ui">Public helper servers</span> (<code>fips1.iris.to</code> and <code>fips2.iris.to</code>): the
                         default on iPhone and Android.</li>
-                    <li><span class="ui">None</span>: follows' photos load from their web addresses, a browser only connects on the
-                        same network, and a spare phone takes no visitors.</li>
+                    <li><span class="ui">None</span>: follows' photos load from their web addresses and a spare phone takes no visitors.</li>
                 </ul>
                 <p><span class="ui">Reset connection settings</span> puts both lists back. On iPhone, changes apply the next time the
                     connection starts; Android applies them right away.</p>
