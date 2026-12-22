@@ -49,6 +49,7 @@ import com.nostrvault.ui.components.IdentityInputField
 import com.nostrvault.ui.components.ModeCard
 import com.nostrvault.ui.components.ModeTone
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.identityFieldShowsSecret
 import com.nostrvault.ui.components.modeLine
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.PrimaryText
@@ -73,7 +74,7 @@ internal val Muted = SecondaryText.copy(alpha = 0.6f)
 internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
     val raw by viewModel.useNostrInput.collectAsState()
     // A pasted nsec shows in full in the field.
-    com.nostrvault.ui.components.SecureWindowEffect(com.nostrvault.ui.components.showsSecretKey(raw))
+    com.nostrvault.ui.components.SecureWindowEffect(identityFieldShowsSecret(raw))
     val password by viewModel.useNostrPassword.collectAsState()
     val confirm by viewModel.useNostrConfirm.collectAsState()
     val error by viewModel.error.collectAsState()

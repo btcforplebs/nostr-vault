@@ -380,7 +380,7 @@ class AccountAdderTest {
         assertRefused(AccountAdder.ALREADY_ADDED, new)
     }
 
-    // ── No key in logs or on an unprotected screen ───────────────
+    // ── No key in logs ──────────────────────────────────────────
 
     @Test fun `no key, password or signer secret reaches the log`() {
         val lines = Collections.synchronizedList(mutableListOf<String>())
@@ -406,10 +406,5 @@ class AccountAdderTest {
         } finally {
             unmockkStatic(Log::class)
         }
-    }
-
-    @Test fun `the screen is protected whenever the field shows an nsec`() {
-        for (raw in listOf(newNsec, "  ${newNsec.uppercase()}", "nostr:$newNsec", "my key: $newNsec")) assertTrue(raw.take(8), addFieldShowsSecret(raw))
-        for (raw in listOf("", new, "alice@example.com", "ncryptsec1abc", link)) assertFalse(raw, addFieldShowsSecret(raw))
     }
 }

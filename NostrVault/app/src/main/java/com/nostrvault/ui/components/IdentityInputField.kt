@@ -98,6 +98,12 @@ internal fun IdentityInputField(
     )
 }
 
+/**
+ * Whether [IdentityInputField] shows a secret key: an nsec anywhere in it, with a nostr: prefix or other text
+ * around it. The screen holding the field is protected while this is true (SecureWindowEffect).
+ */
+internal fun identityFieldShowsSecret(text: String): Boolean = text.contains("nsec1", ignoreCase = true)
+
 internal enum class ModeTone { READ, POST, ERROR }
 internal data class ModeLine(val tone: ModeTone, val title: String, val detail: String)
 
