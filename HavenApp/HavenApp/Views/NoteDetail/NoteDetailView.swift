@@ -268,6 +268,10 @@ struct NoteDetailView: View {
                     .onGeometryChange(for: CGFloat.self) {
                         $0.frame(in: .named(Self.contentSpace)).minY
                     } action: {
+                        // First: a move that ended just now still has to
+                        // say where the note is held.
+                        stage.restMayHaveChanged()
+                        stage.placed()
                         hold.noteMoved(to: $0)
                         landOnOpenedNote(proxy)
                     }
@@ -307,6 +311,7 @@ struct NoteDetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 viewportHeight = $0
                 hold.viewportHeight = $0
+                stage.placed()
             }
             .reportsFinger(to: stage)
             .onAppear { holdNote(proxy) }
