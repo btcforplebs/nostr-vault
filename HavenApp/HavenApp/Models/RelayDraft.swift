@@ -50,6 +50,11 @@ enum RelayDraft {
         /// the old one-slot address (Tron M2).
         var vaultRelays: [[String]] = []
         var vaultInboxes: [String] = []
+        /// When the copy the lookup found was signed (its created_at), nil when
+        /// none was found: how Save tells an older copy from a newer one
+        /// (`RelaySaveTrail`).
+        var relayListAt: Int64?
+        var dmListAt: Int64?
         /// False during setup, before the new key is stored: there is no
         /// list to load, and setup's own step publishes the first one.
         var hasAccount = true
@@ -451,7 +456,9 @@ enum RelayDraft {
 
     /// After Save: the saved lists become the start, removed rows leave, and
     /// every other row keeps its place, including defaults now published.
-    enum SaveCheck: Equatable { case ok, changed, unknown }
+    /// `signing` and `lagging` are about this page's own last Save
+    /// (`RelaySaveTrail`); like the others, they refuse.
+    enum SaveCheck: Equatable { case ok, changed, unknown, signing, lagging }
 
     /// Right before a Save publishes: the lists read again (`fresh`) must be
     /// known and the same as when the page opened (`opened`), for each list
