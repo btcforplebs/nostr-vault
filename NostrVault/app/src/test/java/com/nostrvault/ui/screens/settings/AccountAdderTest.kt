@@ -380,6 +380,81 @@ class AccountAdderTest {
         assertRefused(AccountAdder.ALREADY_ADDED, new)
     }
 
+    // ── A signer link for an account already here ────────────────
+
+    @Test fun `a look-only account gets its signer, once in the list`() {
+        assertNull(add(new))
+        assertNull(add(link))
+        assertEquals(listOf(new), config.accountNpubs)
+        assertEquals("nip46", config.accountSigningModes[new])
+        assertEquals(storedLink, config.bunkerConfig(new)!!.bunkerURI)
+        // Not the account in use, so its signer waits in the background.
+        assertEquals(newHex, bridge.live[newSigner])
+        assertNull(bridge.active)
+        assertEquals(owner, config.activeOrOwnerNpub())
+    }
+
+    @Test fun `a look-only account in use gets its signer live`() {
+        assertNull(add(new))
+        runBlocking { store.switchActiveAccount(new) }
+        assertNull(add(link))
+        assertEquals(newSigner, bridge.active)
+        assertEquals(newHex, NIP46Service.connectedPubkey)
+        // On the session the add opened, not a second login.
+        assertTrue(bridge.logins.isEmpty())
+        assertEquals(new, config.activeOrOwnerNpub())
+    }
+
+    @Test fun `a look-only account gets its signer while a bunker account is in use, and that one keeps its own`() {
+        ownerOnBunker()
+        assertNull(add(new))
+        assertNull(add(link))
+        assertOwnerSignerLive()
+        assertEquals("nip46", config.accountSigningModes[new])
+    }
+
+    @Test fun `the look-only Vault account is sent to its own signer setup`() {
+        store.update { it.copy(ownerNpub = new, signingMode = "browse", accountSigningModes = mapOf(new to "browse")) }
+        assertRefused(AccountAdder.OWNER_NEEDS_SIGNER, link)
+        assertEquals(listOf(link), bridge.sent)
+    }
+
+    @Test fun `an account that gets a key while its signer is asked keeps the key`() {
+        assertNull(add(new))
+        bridge.onBackground = { credentialKeys[new] = newKeyHex }
+        assertEquals(AccountAdder.ALREADY_ADDED, add(link))
+        assertEquals("local", config.accountSigningModes[new])
+        assertNull(config.bunkerConfig(new))
+        assertEquals(mapOf(new to newKeyHex), credentialKeys)
+        assertTrue(bridge.live.isEmpty())
+    }
+
+    @Test fun `a failed or cancelled signer leaves the account look-only`() {
+        assertNull(add(new))
+        val before = everything()
+        cancelDuringLogin()
+        assertEquals(before, everything())
+        bridge.answersAs = emptyMap()
+        assertRefused(IdentityInputText.SIGNER_NOT_REACHED, link)
+        assertNull(config.bunkerConfig(new))
+    }
+
+    @Test fun `a link with a raw space or bar connects, and its signer is found again`() {
+        for (mark in listOf(" ", "|")) {
+            val odd = "bunker://$newSigner?relay=wss://r.example&name=my${mark}phone&secret=once"
+            assertNull(mark, add(odd))
+            // Sent as pasted.
+            assertEquals(odd, bridge.sent.last())
+            val saved = config.bunkerConfig(new)!!
+            assertEquals(newSigner, NIP46Service.signerKey(saved))
+            runBlocking { store.switchActiveAccount(new) }
+            assertEquals(newSigner, bridge.active)
+            assertTrue(bridge.logins.isEmpty())
+            runBlocking { store.removeAccount(new) }
+            assertTrue(bridge.live.isEmpty())
+        }
+    }
+
     // ── No key in logs ──────────────────────────────────────────
 
     @Test fun `no key, password or signer secret reaches the log`() {

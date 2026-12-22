@@ -103,12 +103,13 @@ internal class AccountAdder(
     /**
      * Logs in to the signer in the background, never as the app's live signer: the account in use may be signing
      * through its own. Switching to the new account later takes this session up (NIP46Service.connectForAccount).
-     * Unless the account is added, the session is closed again.
+     * A look-only account the signer answers as gets this signer, as it gets a pasted key.
+     * Unless the signer is saved for an account, the session is closed again.
      */
     private suspend fun addSigner(uri: String, clientSecretKey: String, clientPubkey: String): String? {
         if (FipsSignerLink.namesFips(uri)) return FipsSignerLink.NEEDS_NEWER_BUILD
         val pairing = AccountBunkerConfig(bunkerURI = uri, clientSecretKey = clientSecretKey, clientPubkey = clientPubkey)
-        val signer = NIP46Service.signerKey(pairing)
+        val signer = signerIn(uri)
         // Sessions are kept per signer. One an account here already uses is that account's: nothing is sent to it,
         // so the session closed below is only ever the one opened here.
         if (signer.isEmpty()) return IdentityInputText.SIGNER_NOT_REACHED
@@ -119,10 +120,18 @@ internal class AccountAdder(
                 runCatching { NIP46Service.bridge.connectBackground(clientSecretKey, uri) }.getOrNull()
             } ?: return IdentityInputText.SIGNER_NOT_REACHED
             val npub = HavenBridge.encodeNpub(pubkey) ?: return IdentityInputText.SIGNER_NOT_REACHED
-            if (existing(pubkey) != null) return ALREADY_ADDED
+            // Looked at only now: the account may have got a key or signer while this one was asked.
+            val here = existing(pubkey)
+            if (here != null && canSign(here, pubkey)) return ALREADY_ADDED
+            if (here != null && here == config.ownerNpub) return OWNER_NEEDS_SIGNER
             // Stored without the secret this login just spent.
-            save(npub, "nip46", pairing.copy(bunkerURI = BunkerSecret.withoutSecret(uri), signerPubkey = pubkey))
+            val saved = pairing.copy(bunkerURI = storedLink(uri), signerPubkey = pubkey)
+            save(here ?: npub, "nip46", saved)
             added = true
+            // The account in use, look-only until now: its own signer goes live, on the session just opened.
+            if (here != null && here == config.activeOrOwnerNpub()) {
+                withContext(NonCancellable) { NIP46Service.connectForAccount(saved, pubkey) }
+            }
             return null
         } finally {
             // Checked again: the same link, tried twice, can have been added by the other try.
@@ -132,7 +141,7 @@ internal class AccountAdder(
         }
     }
 
-    /** The one write that adds an account. Doesn't switch to it. */
+    /** The one write that adds an account, or gives a look-only one its signer. Doesn't switch to it. */
     private fun save(npub: String, mode: String, bunker: AccountBunkerConfig?) {
         configStore.update { cfg ->
             cfg.copy(
@@ -169,12 +178,30 @@ internal class AccountAdder(
 
     private fun signerInUse(signer: String): Boolean =
         signer.equals(NIP46Service.activeSignerKey, ignoreCase = true) ||
-            config.accountBunkerConfigs.values.any { NIP46Service.signerKey(it).equals(signer, ignoreCase = true) }
+            config.accountBunkerConfigs.values.any {
+                signerIn(it.bunkerURI).ifEmpty { it.signerPubkey }.equals(signer, ignoreCase = true)
+            }
+
+    /**
+     * The signer a bunker link names, which Go files its session under. Read from the text: java.net.URI refuses a
+     * whole link over a raw space or `|` in it, which Go takes.
+     */
+    private fun signerIn(uri: String): String = uri.substringAfter("://", "").substringBefore("?").trimEnd('/')
+
+    /**
+     * [uri] to keep: without its secret, and with the characters java.net.URI refuses escaped, so
+     * NIP46Service.signerKey finds this signer's session again. Go reads both forms the same.
+     */
+    private fun storedLink(uri: String): String =
+        BunkerSecret.withoutSecret(uri).map { if (it in REFUSED_BY_URI) "%%%02X".format(it.code) else "$it" }.joinToString("")
 
     companion object {
         /** The account is here already, on its own key or signer (or look-only, given only its public key again). */
         const val ALREADY_ADDED = "That account is already added."
         const val OWNER_NEEDS_IMPORT = "That account is already added. Tap it above, then Import Private Key, to post with it."
+        const val OWNER_NEEDS_SIGNER =
+            "That account is already added. Tap it above and connect its signer there, with a new link: this one is used up."
+        private const val REFUSED_BY_URI = " |\"<>\\^`{}"
         const val SIGNER_IN_USE = "That signer is already connected to an account here."
         const val KEY_NOT_SAVED = "Couldn't save the key on this device. Try again."
     }
