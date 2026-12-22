@@ -339,6 +339,25 @@ pub const ERR_NO_TREE: i32 = -10;
 /// ~2,500 entries. A saturated, poisoned filter (fpr near 1) is still refused.
 const MAX_INBOUND_FPR: f64 = 0.30;
 
+/// The UDP transport MTU the app pins. Upstream's default rose to 1357 (a
+/// full 1280-byte IPv6 packet inside FIPS), which needs a 1385-byte IPv4
+/// underlay; a phone on a narrower carrier path loses those datagrams. 1280
+/// is the size NV sent before 12-04, at the cost of a mesh IPv6 MTU below
+/// 1280 (fine: the app's own smoltcp stack uses the mesh MTU as is).
+///
+/// Outbound only: path MTU folds in each sender's own link MTU, so a peer on
+/// upstream's 1357 default (seeds, droplets) still sends 1357-byte frames to
+/// the phone. The phone's receive buffer takes them; a narrow carrier path
+/// on the way in can still drop them.
+///
+/// iOS and the Mac use 1357, as FIPS Node does: at 1280 the engine warns
+/// "Transport MTU too small" and fragments 1204-1280 byte packets (Logen
+/// "yes all 4", 2026-12-18, Tron's LogePhone run bug 4). Android keeps 1280.
+#[cfg(target_vendor = "apple")]
+const UDP_MTU: u16 = 1357;
+#[cfg(not(target_vendor = "apple"))]
+const UDP_MTU: u16 = 1280;
+
 /// Every caller string is decoded or quoted before it reaches the template:
 /// npubs are re-encoded from their decoded keys, and relay URLs are JSON
 /// strings (valid YAML), so no input can add keys or peers.
@@ -422,6 +441,7 @@ transports:
     bind_addr: "{bind_ip}:{port}"
     advertise_on_nostr: {nostr_on}
     public: false
+    mtu: {UDP_MTU}
 {ble}{peers}"#,
         lan = opts.lan, ble = nearby::ble_radio::yaml(),
         nostr_on = nostr_on,
@@ -1195,6 +1215,24 @@ mod tests {
         for opts in shapes {
             let yaml = config_yaml(&opts).unwrap();
             mesh_config(&yaml).unwrap_or_else(|e| panic!("{e:#}\n{}", yaml.as_str()));
+        }
+    }
+
+    /// Every app config pins the UDP MTU: 1357 on iOS and the Mac (FIPS
+    /// Node's), 1280 on Android so phones on narrow carrier paths keep
+    /// today's packet size.
+    #[test]
+    fn every_app_config_pins_udp_mtu() {
+        let want: u16 = if cfg!(target_vendor = "apple") { 1357 } else { 1280 };
+        let phone = Identity::generate().npub();
+        for opts in [
+            StartOptions::default(),
+            StartOptions { peers: vec![phone.clone()], lan: true, ..Default::default() },
+            StartOptions { own_devices: vec![phone], public_seeds: true, read_anyone: true, ..Default::default() },
+        ] {
+            let config = mesh_config(&config_yaml(&opts).unwrap()).unwrap();
+            let udp: Vec<u16> = config.transports.udp.iter().map(|(_, u)| u.mtu()).collect();
+            assert_eq!(udp, vec![want], "udp mtu");
         }
     }
 

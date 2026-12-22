@@ -249,7 +249,7 @@ final class GroupService: ObservableObject {
             guard gen == generation else { return }
         }
         listReadFrom = Set(own.map { $0.lowercased() })
-        let relays = GroupList10009.readRelays(own: own, write: config.activeBlastrRelays,
+        let relays = GroupList10009.readRelays(own: own, write: config.blastrRelays(forAccount: me),
                                                read: config.readRelays, profile: NostrService.profileIndexRelays)
         let found = await NostrService.shared.fetchEvents(
             filter: ["kinds": [GroupKinds.simpleGroupsList], "authors": [me], "limit": 3], from: relays)

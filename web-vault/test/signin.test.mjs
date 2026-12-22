@@ -6,7 +6,6 @@ import { safeAuthUrl, bunkerInputError } from "../src/signer/nip46.js"
 import { checkedPubkey, saveSession, loadSession } from "../src/session.js"
 import { forgetThisBrowser, storeNames, onSignedOutElsewhere } from "../src/haven/vault.js"
 import { RELAY_NS, pageStorage } from "../../web-relay/src/page-storage.js"
-import { loadOwners } from "../../web-relay/src/fips/owners.js"
 import { checkSigned } from "../src/net/sync.js"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 
@@ -104,15 +103,17 @@ test("a store the browser lists is deleted even if the route list doesn't know i
 })
 
 // /vault/ and /relay/ are one origin (nostrvault.app), so one IndexedDB and one localStorage.
-test("vault sign-out erases the old unprefixed stores and FIPS keys, and leaves the relay page's alone", async () => {
+test("vault sign-out erases the old unprefixed stores and every old mesh key, and leaves the relay page's own", async () => {
   const pk = "a1".repeat(32)
   const relayKey = "7".repeat(64), paired = "9".repeat(64)
   const storage = memStorage()
   saveSession({ method: "nip07", pubkey: pk }, storage)
-  // The relay page, since the prefixes: its FIPS key and paired vault under "nv-relay:", its stores "haven:relay:*".
+  // The relay page, since the prefixes: its old mesh key and paired vault, and its own test key, under "nv-relay:"; its
+  // stores "haven:relay:*".
   const relay = pageStorage(storage, RELAY_NS)
   relay.setItem("fips-relay-key", relayKey)
   relay.setItem("fips-owners", paired)
+  relay.setItem("sk", "5".repeat(64))
   // From before the prefixes, left by the vault's Relay screen: nothing reads these now.
   storage.setItem("fips-relay-key", "8".repeat(64))
   storage.setItem("fips-owners", "6".repeat(64))
@@ -125,8 +126,11 @@ test("vault sign-out erases the old unprefixed stores and FIPS keys, and leaves 
   assert.equal(storage.getItem("fips-relay-key"), null, "bare FIPS key erased")
   assert.equal(storage.getItem("fips-owners"), null, "bare paired vaults erased")
   assert.deepEqual(idb.deleted.filter(n => relayStores.includes(n)), [], "the relay page's stores are left")
-  assert.equal(relay.getItem("fips-relay-key"), relayKey, "the relay keeps its mesh address")
-  assert.deepEqual([...loadOwners({ storage: relay, hash: "" })], [paired], "the relay keeps its paired vault")
+  // The browser mesh is gone: no page keeps a mesh key or paired vaults (web-relay/src/old-mesh-data.js).
+  assert.equal(relay.getItem("fips-relay-key"), null, "the relay page's old mesh key erased")
+  assert.equal(relay.getItem("fips-owners"), null, "the relay page's old paired vaults erased")
+  assert.ok(idb.deleted.includes("nv-mesh-keyring"), "the key that sealed the mesh key erased")
+  assert.equal(relay.getItem("sk"), "5".repeat(64), "the relay page's own key is left")
 })
 
 test("a key another tab writes back while the stores are deleting is dropped again", async () => {

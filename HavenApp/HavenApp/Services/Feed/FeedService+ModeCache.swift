@@ -84,7 +84,7 @@ extension FeedService {
         seenIds = Set(cache.notes.map(\.id))
         noteStats = cache.noteStats
         popularNoteScores = cache.popularNoteScores
-        lastEventTimestamp = cache.notes.map { Int64($0.createdAt.timeIntervalSince1970) }.max() ?? 0
+        lastEventTimestamp = cache.notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
         return age
     }
 

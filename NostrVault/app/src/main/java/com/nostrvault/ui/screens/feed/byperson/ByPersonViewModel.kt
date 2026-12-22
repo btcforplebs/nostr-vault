@@ -86,9 +86,9 @@ class ByPersonViewModel @Inject constructor(
         .map(::followingThreaded)
         .stateIn(viewModelScope, SharingStarted.Eagerly, followingThreaded(configStore.config.value))
 
-    /** Newest first: top-level notes, plus their replies when [threaded]. */
-    val personNotes: StateFlow<List<FeedNote>> = combine(_personNotes, threaded) { all, on ->
-        if (on) all else all.filter(ByPersonRules::counts)
+    /** Newest first: top-level notes, plus their replies when [threaded], and their reposts while the Reposts toggle is on (#3977). */
+    val personNotes: StateFlow<List<FeedNote>> = combine(_personNotes, threaded, feedService.showReposts) { all, on, reposts ->
+        all.filter { if (on) ByPersonRules.kept(it, reposts) else ByPersonRules.counts(it, reposts) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Thread roots the cards fetched land here; the person view regroups when it changes. */
@@ -102,8 +102,8 @@ class ByPersonViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(_notes, _fromFeed, _seen, feedService.followedPubkeys) { notes, fromFeed, seen, follows ->
-                ByPersonRules.rows((notes + fromFeed.values).distinctBy { it.id }, follows.toSet(), seen)
+            combine(_notes, _fromFeed, _seen, feedService.followedPubkeys, feedService.showReposts) { notes, fromFeed, seen, follows, reposts ->
+                ByPersonRules.rows((notes + fromFeed.values).distinctBy { it.id }, follows.toSet(), seen, reposts)
             }.collect { _rows.value = it }
         }
         viewModelScope.launch {
@@ -112,14 +112,15 @@ class ByPersonViewModel @Inject constructor(
                 val since = (System.currentTimeMillis() / 1000 - ByPersonRules.WINDOW_SEC) * 1000
                 // The raw feed list: a muted word or a blocked author is dropped here, as on the cache read.
                 // Off Main: the mute check reads every note's text on each feed emission (Tron, #3369 L2).
-                val add = withContext(Dispatchers.Default) { notes.filter { it.pubkey in follows && it.createdAt.time >= since && shows(it) } }
+                val add = withContext(Dispatchers.Default) { notes.filter { ByPersonRules.owner(it) in follows && it.createdAt.time >= since && shows(it) } }
                 if (add.isEmpty()) return@collect
                 _fromFeed.value = ByPersonRules.keepNewest(_fromFeed.value + add.associateBy { it.id })
             }
         }
         viewModelScope.launch {
-            combine(active, configStore.activeAccountHexPubkey, feedService.followedPubkeys) { on, hex, follows ->
-                Triple(on, hex, follows.size)
+            // The Reposts toggle flipped: read again, with or without reposts (#3977).
+            combine(active, configStore.activeAccountHexPubkey, feedService.followedPubkeys, feedService.showReposts) { on, hex, follows, reposts ->
+                Triple(on, hex, follows.size to reposts)
             }.distinctUntilChanged().collect { (on, hex, _) ->
                 // Off screen keeps the open person: Back from one of their notes comes back to them, not the list.
                 // Another account starts on the list.
@@ -150,7 +151,9 @@ class ByPersonViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             val since = System.currentTimeMillis() / 1000 - ByPersonRules.WINDOW_SEC
             val filter = buildString {
-                append("{\"kinds\":[1],\"authors\":[")
+                // Reposts (6, and 16 for anything else) only while the Reposts toggle is on (#3977): off, they
+                // would take the read's LIMIT from the notes By person showed before.
+                append(if (feedService.showReposts.value) "{\"kinds\":[1,6,16],\"authors\":[" else "{\"kinds\":[1],\"authors\":[")
                 append(follows.joinToString(",") { "\"$it\"" })
                 append("],\"since\":$since,\"limit\":${ByPersonRules.LIMIT}}")
             }
@@ -166,7 +169,7 @@ class ByPersonViewModel @Inject constructor(
             _person.value?.let { showPerson(it, allNotes) }
             _isLoading.value = false
             Log.i(TAG, "read ${raw.size} events, ${notes.size} notes, ${_rows.value.size} people")
-            nostrService.fetchMissingProfiles(notes.map { it.pubkey }.distinct())
+            nostrService.fetchMissingProfiles(notes.flatMap { listOf(it.pubkey, it.publisher) }.distinct())
         }
     }
 
@@ -176,7 +179,7 @@ class ByPersonViewModel @Inject constructor(
         showPerson(pubkey, notes)
         _person.value = pubkey
         val account = configStore.activeAccountHexPubkey.value
-        val next = ByPersonRules.seenAfterOpening(pubkey, notes, _seen.value[pubkey]) ?: return
+        val next = ByPersonRules.seenAfterOpening(pubkey, notes, _seen.value[pubkey], feedService.showReposts.value) ?: return
         seenPrefs.markSeen(account, pubkey, next)
         _seen.value = _seen.value + (pubkey to next)
     }
@@ -187,7 +190,7 @@ class ByPersonViewModel @Inject constructor(
      * and the cache read's notes were never in it.
      */
     private fun showPerson(pubkey: String, notes: List<FeedNote>) {
-        val theirs = ByPersonRules.notesOf(pubkey, notes, withReplies = true)
+        val theirs = ByPersonRules.notesOf(pubkey, notes, withReplies = true, reposts = true)
         for (note in theirs) {
             if (feedService.findNote(note.id) == null) feedService.cacheNote(note)
             if (feedService.getCachedRawEvent(note.id) == null) rawById[note.id]?.let { feedService.cacheRawEvent(note.id, it) }
@@ -205,7 +208,7 @@ class ByPersonViewModel @Inject constructor(
         val createdAt = event["created_at"]?.jsonPrimitive?.longOrNull
         val kind = event["kind"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
         val tags = event["tags"]?.jsonArray?.map { t -> t.jsonArray.map { it.jsonPrimitive.contentOrNull.orEmpty() } }
-        if (id == null || pubkey == null || content == null || createdAt == null || kind != 1 || tags == null) {
+        if (id == null || pubkey == null || content == null || createdAt == null || kind == null || kind !in setOf(1, 6, 16) || tags == null) {
             null
         } else {
             FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind).takeIf(::shows)
@@ -216,13 +219,14 @@ class ByPersonViewModel @Inject constructor(
     }
 
     /**
-     * Kept for By person (replies too, for Threaded View; rows and counts
-     * still take top-level notes only) and not hidden by a block or a muted
+     * Kept for By person (replies too, and reposts while the Reposts toggle
+     * is on, so they never crowd the keepNewest cap with it off; rows and
+     * counts take top-level notes and those reposts) and not hidden by a block or a muted
      * word, wherever it came from.
      */
     private fun shows(note: FeedNote): Boolean {
         val blocked = feedService.blockedHexForActiveAccount()
-        return ByPersonRules.kept(note) &&
+        return ByPersonRules.kept(note, reposts = feedService.showReposts.value) &&
             !FeedFilterEngine.involvesBlocked(note, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
             !FeedFilterEngine.mutedFor(note, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
     }

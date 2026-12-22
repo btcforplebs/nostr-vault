@@ -1,11 +1,10 @@
-// Sign-in: a NIP-07 extension, a NIP-46 bunker, or a password-locked key (NIP-49 ncryptsec, opened and sealed here,
-// signer/local.js lockedKeySession). The user's secret key in the clear is never typed into this page.
+// Sign-in: a NIP-07 extension or a NIP-46 bunker, or read-only. No secret key, plain or password-locked, is ever typed
+// into or kept by this page (signer/local.js: the web app keeps no key, Logen 2026-12-20).
 // The same options add an account on the Accounts screen; accounts this browser already remembers are listed first.
 import { useEffect, useState } from "preact/hooks"
 import { findExtension, extensionSignIn } from "../signer/nip07.js"
 import { bunkerSignIn, cleanBunkerInput } from "../signer/nip46.js"
 import { ReadOnlySignIn } from "../components/ReadOnlySignIn.jsx"
-import { LockedKeySignIn } from "../components/LockedKeySignIn.jsx"
 import { NostrConnectSignIn } from "../components/NostrConnectSignIn.jsx"
 import { GetExtension } from "../components/GetExtension.jsx"
 import { GoButton } from "../components/GoButton.jsx"
@@ -21,8 +20,7 @@ import { learn } from "../shell.js"
 import "../styles/accounts.css"
 import { accountName, methodLabel } from "../components/account-label.js"
 
-/** `onCreate`: Create an account (screens/CreateAccount.jsx), for someone new to Nostr. */
-export function SignInScreen({ onSignedIn, onCreate }) {
+export function SignInScreen({ onSignedIn }) {
   const [saved] = useState(loadAccounts)
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState("")
@@ -48,7 +46,6 @@ export function SignInScreen({ onSignedIn, onCreate }) {
         {saved.map(a => <SavedAccount key={a.pubkey} account={a} busy={busy === a.pubkey} disabled={!!busy} onClick={resume(a)} />)}
         <p class="muted small">Or sign in as someone else:</p>
       </div>}
-      {onCreate && <button class="primary" onClick={onCreate}>New to Nostr? Create an account</button>}
       <SignInOptions onSignedIn={signedIn} />
       <StorageNote />
       <p class="muted small signin-home">New to Nostr Vault? <a href="/#about" onClick={e => { e.preventDefault(); learn() }}>See what it is, and get the apps</a>.</p>
@@ -107,15 +104,14 @@ export function SignInOptions({ onSignedIn }) {
           </label>
           {busy === "bunker" && <p class="muted small field-status" aria-live="polite">Approve the connection in your signer…</p>}
         </form>
-        <details class="signin-more" open={showHelp || undefined}>
+        {/* No extension here: offered after the QR code and the bunker link, which need none. */}
+        {hasExt === false && <details class="signin-more" open={showHelp || undefined}>
           <summary>More ways to sign in</summary>
           <div class="signin-more-body">
-            {/* No extension here: offered after the QR code and the bunker link, which need none. */}
-            {hasExt === false && !showHelp && <button onClick={() => setShowHelp(true)}>Sign in with extension</button>}
-            {hasExt === false && showHelp && <GetExtension disabled={!!busy} onFound={() => { setHasExt(true); run("ext", extensionSignIn)() }} />}
-            <LockedKeySignIn disabled={!!busy} onSignedIn={onSignedIn} />
+            {!showHelp && <button onClick={() => setShowHelp(true)}>Sign in with extension</button>}
+            {showHelp && <GetExtension disabled={!!busy} onFound={() => { setHasExt(true); run("ext", extensionSignIn)() }} />}
           </div>
-        </details>
+        </details>}
       </div>
       <div class="signin-or" role="separator"><span>or just look around</span></div>
       <ReadOnlySignIn disabled={!!busy} onSignedIn={onSignedIn} />

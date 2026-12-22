@@ -124,12 +124,18 @@ extension FeedNoteRow {
             // A live stream's card draws its own picture and player; the links
             // written beside its naddr leave the text (LiveNoteCleanup).
             let body = liveCleanBody
-            let invoices = NoteInvoices.find(in: body.content)
+            // A huge note shows its first part in the feed; the thread page
+            // shows it whole (HugeNoteClamp).
+            let shown = isFocused ? (text: body.content, clamped: false) : HugeNoteClamp.clamp(body.content)
+            let invoices = NoteInvoices.find(in: shown.text)
             // Each link's card sits where the link was written, between the
             // text before and after it.
-            let segments = NoteURLs.segments(body.content, cards: LinkCards.shown(body.linkURLs))
+            // A podcast boost's episode link plays here (BoostPlayCard).
+            let cards = LinkCards.shown(body.linkURLs)
+            let boost = BoostNote.find(tags: bodySource.tags, content: bodySource.content)
+            let segments = NoteURLs.segments(shown.text, cards: cards)
             // NIP-30: only a note that tags custom emoji takes the image path.
-            let emojis = body.content.contains(":") ? CustomEmoji.byShortcode(bodySource.tags) : [:]
+            let emojis = shown.text.contains(":") ? CustomEmoji.byShortcode(bodySource.tags) : [:]
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                     switch segment {
@@ -142,8 +148,14 @@ extension FeedNoteRow {
                             .lineLimit(nil)
                             .textSelection(.enabled)
                     case .link(let url):
-                        LinkPreviewCard(url: url)
+                        NoteLinkCard(url: url, boost: boost)
                     }
+                }
+                BoostPlayTail(boost: boost, links: cards)
+                if shown.clamped {
+                    Text("Show more")
+                        .font(.appSystem(size: 15, weight: .semibold))
+                        .foregroundColor(.accentText)
                 }
                 NoteTranslateButton(noteID: bodySource.id, content: bodySource.content, kind: bodySource.kind)
             }
@@ -172,7 +184,10 @@ extension FeedNoteRow {
             }
             .padding(.top, 4)
         }
-        let noteQuotes = bodySource.quotedEventIds.filter { !GroupLinkCard.isGroupQuote($0) }
+        // Unique ids for the ForEach: a highlight's source can also be quoted
+        // in its text (crash review R2).
+        var seenQuotes = Set<String>()
+        let noteQuotes = bodySource.quotedEventIds.filter { !GroupLinkCard.isGroupQuote($0) && seenQuotes.insert($0).inserted }
         if !noteQuotes.isEmpty, !(bodySource.kind == 30023 && isFocused) {
             VStack(spacing: 8) {
                 ForEach(noteQuotes, id: \.self) { quoteId in

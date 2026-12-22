@@ -1,4 +1,4 @@
-// A key with its Copy button: the Your Keys step of Create an account, and Settings > Your Secret Key.
+// A key with its Copy button: the locked key on the copy-and-sign-out screen (screens/LocalKeyExit.jsx).
 import { useState } from "preact/hooks"
 if (import.meta.env) import("../styles/onboarding.css")
 

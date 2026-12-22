@@ -144,15 +144,14 @@ test("lookInFront: nothing while hidden or offline, one look on coming back, and
 // Every panel that asks relays or reads the vault on a timer goes through auto-look.js, so a hidden tab asks nothing.
 test("no panel left polling on its own timer, past visibility", () => {
   const pollers = [
-    "desktop/space/MyDevices.jsx", "net/live-ring.js",
-    "screens/devices/useDevices.js", "components/VaultButton.jsx", "desktop/Sidebar.jsx",
+    "net/live-ring.js", "components/VaultButton.jsx", "desktop/Sidebar.jsx",
     "desktop/space/useVaultLines.js", "desktop/space/WotMini.jsx",
   ]
   for (const f of pollers) {
     const src = readFileSync(join(SRC, f), "utf8")
     assert.ok(!/\bsetInterval\(/.test(src), `${f} ticks on a bare timer; use lookInFront (components/auto-look.js)`)
   }
-  for (const f of ["screens/devices/useDevices.js", "components/VaultButton.jsx", "desktop/space/useVaultLines.js"])
+  for (const f of ["components/VaultButton.jsx", "desktop/space/useVaultLines.js"])
     assert.match(readFileSync(join(SRC, f), "utf8"), /lookInFront\(/, f)
   // The rail's foot no longer recounts the vault on a timer: each count walked and decoded every matching record, 8.9 s
   // of main thread per idle 10 s on the desktop (perf review 2026-11-18). The Vault Dashboard has the counts.

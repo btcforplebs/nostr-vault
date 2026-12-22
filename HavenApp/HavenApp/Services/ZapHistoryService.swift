@@ -48,7 +48,8 @@ enum ZapHistoryService {
             for event in events {
                 if let receipt = await trustedReceipt(event) { receipts.append(receipt) }
             }
-            let byTx = Dictionary(uniqueKeysWithValues: unresolved.map { ($0.id, $0) })
+            // Wallets can repeat a payment across list pages: keep the first.
+            let byTx = Dictionary(unresolved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for (txId, detail) in ZapReceipt.match(unresolved, receipts) {
                 guard result.details[txId] == nil, let tx = byTx[txId], fits(detail, tx, me: me) else { continue }
                 result.details[txId] = detail

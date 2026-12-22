@@ -1,5 +1,4 @@
-// Your devices (src/screens/devices/): the words and rows (device-words.js), the #/relay redirect, Tidy's defaults behind
-// one constant, and the box's page (BoxDevicesPage.jsx) over a mock box in a small fake DOM. Nothing is sent anywhere.
+// Your devices (src/screens/devices/): the #/relay and #/devices redirects (off a box there is no devices page), and the box's page (BoxDevicesPage.jsx) over a mock box in a small fake DOM. Nothing is sent anywhere.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { fileURLToPath } from "node:url"
@@ -58,44 +57,11 @@ const hex = c => c.repeat(64)
 // Labels on these screens never use the old jargon (plan §4).
 const JARGON = /\bmesh\b|\bnpub\b|\bfips\b|desktop vault|mobile vault|browser vault|\bpair(ed|ing)?\b|\bsync\b|\bpeers?\b/i
 
-test("#/relay goes to Your devices; a device's page is #/devices/<hex>", () => {
-  for (const h of ["#/relay", "#/relay?x=1", "#relay", "#/relay/"]) assert.equal(W.devicesRedirect(h), "#/devices", h)
-  for (const h of ["#/devices", "#/relays", "#/settings/relays", "", "#/feed?relay=wss://x"]) assert.equal(W.devicesRedirect(h), null, h)
-  assert.equal(W.deviceHash(hex("a")), `#/devices/${hex("a")}`)
-  assert.equal(W.deviceOf(hex("a")), hex("a"))
-  for (const a of ["", "x", hex("g"), hex("a").slice(1)]) assert.equal(W.deviceOf(a), null, a)
-})
-
-test("Logen's 3 open questions use Tidy's defaults, in one constant", () => {
-  assert.deepEqual({ ...W.DEVICE_DEFAULTS }, { helperAppName: "Vault Link", autoConnect: true, helperCard: false })
-  assert.ok(Object.isFrozen(W.DEVICE_DEFAULTS))
-})
-
-test("rows: one list, named by pairing, else by kind and the ID's end; a listed-only device says it keeps your posts", () => {
-  const n = h => ({ hex: h, npub: `npub1${h.slice(0, 54)}wxyz` })
-  const rows = W.pageRows([n(hex("a")), n(hex("b")), n(hex("c")), n(hex("d"))], [
-    { hex: hex("a"), name: "Logen's Mac", role: "mac" }, { hex: hex("b"), name: "", role: "homeVault" }, { hex: hex("d"), name: " ", role: null },
-  ])
-  assert.deepEqual(rows.map(r => [r.title, r.kind, r.paired]), [
-    ["Logen's Mac", "Computer", true], ["Spare phone wxyz", "Spare phone", true], ["Device wxyz", W.LISTED_KIND, false], ["Device wxyz", "Device", true],
-  ])
-  for (const r of rows) assert.doesNotMatch(`${r.title} ${r.kind}`, JARGON)
-  assert.deepEqual(W.pageRows(null, null), [])
-})
-
-test("status: only Connected, Last seen …, or why we can't say", () => {
-  const now = 100_000
-  assert.deepEqual(W.statusWords({ state: "connected" }, now), { dot: "on", text: "Connected" })
-  assert.deepEqual(W.statusWords({ state: "online", lastSeen: now - 60 }, now), { dot: "on", text: "Connected" })
-  assert.deepEqual(W.statusWords({ state: "offline", lastSeen: now - 7200 }, now), { dot: "off", text: "Last seen 2 h ago" })
-  assert.equal(W.statusWords({ state: "offline", lastSeen: null }, now).text, "Not connected")
-  assert.equal(W.statusWords({ state: "unknown" }, now).text, "Not seen lately")
-  assert.equal(W.statusWords({ state: "unchecked" }, now).text, "Couldn't check")
-  assert.equal(W.connectedCount([{ state: "online" }, { state: "offline" }, { state: "connected" }]), "2 of 3 connected")
-  assert.equal(W.connectedCount([]), "")
-  assert.equal(W.devicesLinkValue(null), null)
-  assert.equal(W.devicesLinkValue([]), "Add a device")
-  assert.equal(W.devicesLinkValue([{ state: "online" }]), "1 of 1 connected")
+test("#/relay goes to a box's Your devices; off a box #/relay and #/devices go to the Vault Dashboard", () => {
+  for (const h of ["#/relay", "#/relay?x=1", "#relay", "#/relay/"]) assert.equal(W.devicesRedirect(h, { box: true }), "#/devices", h)
+  for (const h of ["#/devices", "#/relays", "#/settings/relays", "", "#/feed?relay=wss://x"]) assert.equal(W.devicesRedirect(h, { box: true }), null, h)
+  for (const h of ["#/relay", "#relay", "#/devices", "#/devices/" + hex("a")]) assert.equal(W.devicesRedirect(h), "#/vault?sheet=dashboard", h)
+  for (const h of ["#/relays", "#/settings/relays", "", "#/feed?relay=wss://x"]) assert.equal(W.devicesRedirect(h), null, h)
 })
 
 const mounted = new Set()

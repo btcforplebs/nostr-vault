@@ -3,6 +3,16 @@ NIP-F1 implementation note: Nostr Vault
 
 This note is not part of [NIP-F1](NIP-F1.md). It records how Nostr Vault implements the draft, and how features we know are coming fit the NIP without changing it. It changes as the app changes; the NIP should not.
 
+## Moving to the FIPS way (2026-12-17)
+
+NIP-F1 now says a client reaches a `fipsmesh://` entry only through the device's own FIPS Node (the "device node"). No app runs its own mesh node or picks its own entry nodes. The Status below still describes the app-embedded nodes that Nostr Vault ships today (the iPhone, Mac and Android mesh services, and the web page's in-browser node). Those are being removed: the apps become clients of FIPS Node, which gives every app `<npub>.fips`. The web app's in-browser node goes, and a browser reads over the mesh only where the device has a FIPS Node.
+
+What does not change:
+
+- **Listing stays opt-in.** A `fipsmesh` entry goes into the user's media server list only from that Vault's own switch in Media Servers, never automatically. The user's own devices pair privately through FIPS Node and need no public entry.
+- **No advertising from home devices.** A listed mesh npub ties that node to the account. A node that only dials out never exposes its IP address; only its entry nodes see it. A node that advertises (`kind:37195`) publishes its IP address, so phones, tablets, laptops and home computers never advertise. Only a server the user is fine having public may. The guard is in FIPS Node: on iPhone and Mac its config rules refuse `advertise` or `advertise_on_nostr` set to anything but `false`, anywhere in a starter, an upgrade or a user edit (fips-apple merge commit `f6af86e`).
+- **Reading old entries.** Existing `fipsmesh://` entries keep working; they are read through FIPS Node once the app-embedded nodes are gone.
+
 ## Status
 
 Nostr Vault, checked against the code on 2026-10-22; the media and relay entries re-checked on master on 2026-11-24 (Desktop Vaults). Paths are in the `btcforplebs/nostr-vault` repository. "Merged" means merged into the 3.0 branch `integrate/v3.0.0` at `b59d9afc`, which is not released yet.

@@ -25,7 +25,8 @@ struct VideoControlBar: View {
     @State private var isMuted: Bool = false
     @State private var elapsed: Double = 0
     @State private var duration: Double = 0
-    @State private var timeObserver: Any?
+    /// The token plus the player that issued it (see VideoScrubber).
+    @State private var timeObserver: (player: AVPlayer, token: Any)?
 
     var body: some View {
         VStack(spacing: 2) {
@@ -41,6 +42,10 @@ struct VideoControlBar: View {
             startObserving()
         }
         .onDisappear { stopObserving() }
+        .onChange(of: ObjectIdentifier(player)) { _, _ in
+            stopObserving()
+            startObserving()
+        }
     }
 
     private var mainRow: some View {
@@ -95,19 +100,22 @@ struct VideoControlBar: View {
     }
 
     private func startObserving() {
+        guard timeObserver == nil else { return }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+        let player = player
+        let token = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             elapsed = CMTimeGetSeconds(time)
             if let itemDuration = player.currentItem?.duration,
                itemDuration.isValid, !itemDuration.isIndefinite {
                 duration = CMTimeGetSeconds(itemDuration)
             }
         }
+        timeObserver = (player, token)
     }
 
     private func stopObserving() {
         if let observer = timeObserver {
-            player.removeTimeObserver(observer)
+            observer.player.removeTimeObserver(observer.token)
             timeObserver = nil
         }
     }

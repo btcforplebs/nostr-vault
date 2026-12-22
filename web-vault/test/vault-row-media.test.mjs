@@ -45,13 +45,14 @@ test("punctuation after a cut link joins the word before it", () => {
   assert.equal(trimLink("https://x.example/a)."), "https://x.example/a")
 })
 
-test("a .fips page is no card (its name would go to DNS); a .fips picture is a picture", () => {
+test("a .fips page is no card and a .fips picture no picture (its name would go to DNS)", () => {
   const page = "http://npub1qqxjlqqqlr465efdc65pdqjzlm0tew3f3ca34u6p4yh6yn0edu6s79wkc6.fips/about"
   const l = rowLook(note(`at ${page}`))
   assert.equal(l.link, null)
   assert.equal(l.preview, `at ${page}`)
   const pic = "http://npub1qqxjlqqqlr465efdc65pdqjzlm0tew3f3ca34u6p4yh6yn0edu6s79wkc6.fips/" + "e4".repeat(32)
-  assert.deepEqual(rowLook(note(pic)).media, [{ url: pic, type: "image" }])
+  assert.deepEqual(rowLook(note(pic)).media, [])
+  assert.deepEqual(rowLook(note(pic + ".jpg")).media, [])
 })
 
 test("an article's line is its title; its media still come from its text", () => {

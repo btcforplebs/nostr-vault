@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import com.nostrvault.service.DMService.Companion.TAG
 import com.nostrvault.service.relayloading.EngineRelayLists
+import com.nostrvault.relay.relayListsFor
 
     // ══════════════════════════════════════════════════════════════════
     // Utilities
@@ -69,9 +70,16 @@ import com.nostrvault.service.relayloading.EngineRelayLists
      * published list — the Mac relay's inbox first. Other accounts use the
      * plain DM relays: the owner's Haven inbox only takes DMs for the owner.
      */
+    /** The added account whose pubkey is [accountHex]: the active one, else found in the roster. */
+    private fun DMService.addedAccountNpub(config: com.nostrvault.relay.HavenConfig, accountHex: String): String? =
+        if (accountHex.equals(nostrService.activeHexPubkey, ignoreCase = true)) config.activeOrOwnerNpub()
+        else config.accountNpubs.firstOrNull { nostrService.npubToHex(it)?.equals(accountHex, ignoreCase = true) == true }
+
     internal fun DMService.ownDMInboxRelays(accountHex: String): List<String> {
         val config = configStore.config.value
-        val list = if (accountHex == nostrService.ownerHexPubkey) config.dmInboxRelays else config.dmRelays
+        // An added account's own DM relays, never the owner's device list (#3939).
+        val list = if (accountHex == nostrService.ownerHexPubkey) config.dmInboxRelays
+            else addedAccountNpub(config, accountHex)?.let { config.relayListsFor(it).dms }.orEmpty()
         return list.filter { !NostrService.isLoopbackRelay(it) }
     }
 

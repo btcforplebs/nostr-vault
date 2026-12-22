@@ -112,6 +112,7 @@ struct DevicesPage: View {
             }
             addSection
             ThisDeviceSection()
+            NsitePhoneHostSection()
             Section {
                 NavigationLink {
                     DevicesMoreOptions().settingsPage("More options")
@@ -185,6 +186,7 @@ struct DevicesPage: View {
             }
             addSection
             ThisDeviceSection()
+            NsiteHostSection()
             Section {
                 Button { showMore = true } label: {
                     HStack {

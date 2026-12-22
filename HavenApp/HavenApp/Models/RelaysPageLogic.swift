@@ -360,4 +360,52 @@ enum RelaysPageLogic {
             : dmInbox == .ok ? " Your DM inbox was held back too, so nothing was changed." : " Nothing was changed."
         return parts.joined(separator: " ") + other + " Close Relays and open it again, or try again in a moment."
     }
+
+    // MARK: - Per account (#3939)
+
+    /// What a Save says when the signer didn't sign a list. The edit stays
+    /// on this device unstamped, so the next launch puts the published list
+    /// back over it (Tron nit #3942). It used to say nothing while another
+    /// account's signer refused the owner's list.
+    static func notSigned(_ list: String) -> String {
+        "\(list) not published: your signer didn't sign it. "
+            + "This device keeps your change until the next launch, when your published list replaces it."
+    }
+
+    static let usePublishedTitle = "Use your published lists"
+    static let usePublishedFooter = "This device's relays are missing some from your published lists. "
+        + "Use the published ones on this device. Nothing is published."
+
+    /// The repair for a phone where an older build let one account's Save
+    /// land in another's lists (#3939): offered when a list known from the
+    /// relays has a relay this device's copy lacks. Only on a device with
+    /// more than one account, the only place that could happen, so a
+    /// one-account device never sees it.
+    static func offersUsePublished(device: AccountRelayLists, published: RelayDraft.Published, accounts: Int) -> Bool {
+        guard accounts > 1, published.hasAccount else { return false }
+        func lacks(_ mine: [String], _ theirs: [String]) -> Bool {
+            !Set(theirs.map(RelayMatrix.key)).isSubset(of: Set(mine.map(RelayMatrix.key)))
+        }
+        let relayList = published.relayListKnown
+            && (lacks(device.read, published.read) || lacks(device.write, published.write))
+        let dmList = published.dmListKnown && lacks(device.dms, published.dms)
+        return relayList || dmList
+    }
+
+    /// The device lists after "Use your published lists": each known,
+    /// non-empty published list replaces this device's public relays;
+    /// relays only this device can use (ws://, home network) stay, and so
+    /// do the stamps: no older copy is adopted over it, and any newer one is.
+    static func usingPublished(_ device: AccountRelayLists, published: RelayDraft.Published) -> AccountRelayLists {
+        func replaced(_ mine: [String], with theirs: [String]) -> [String] {
+            theirs.isEmpty ? mine : theirs + mine.filter { !RelayDraft.listable($0) }
+        }
+        var next = device
+        if published.relayListKnown {
+            next.read = replaced(device.read, with: published.read)
+            next.write = replaced(device.write, with: published.write)
+        }
+        if published.dmListKnown { next.dms = replaced(device.dms, with: published.dms) }
+        return next
+    }
 }

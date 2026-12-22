@@ -63,8 +63,13 @@ struct CustomEmoji: Codable, Hashable {
     }
 
     /// `list(from:)` by shortcode.
+    /// Most emoji one event draws as images; the rest stay text. Each one is
+    /// a download and a decode, and nothing capped a note tagging hundreds
+    /// (crash review R4). Emoji sets (`list(from:)`) are not capped.
+    static let maxDrawnPerEvent = 30
+
     static func byShortcode(_ tags: [[String]]) -> [String: CustomEmoji] {
-        Dictionary(list(from: tags).map { ($0.shortcode, $0) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(list(from: tags).prefix(maxDrawnPerEvent).map { ($0.shortcode, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The `shortcode` of a lone `:shortcode:`, or nil.

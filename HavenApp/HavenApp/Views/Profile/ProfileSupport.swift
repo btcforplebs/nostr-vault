@@ -84,7 +84,8 @@ final class ProfileExtrasLoader: ObservableObject {
         let notes: [FeedNote] = events.compactMap { event in
             guard let id = event["id"] as? String, (event["pubkey"] as? String) == pubkey,
                   let kind = event["kind"] as? Int, let tags = event["tags"] as? [[String]],
-                  let created = (event["created_at"] as? NSNumber)?.doubleValue else { return nil }
+                  let created = (event["created_at"] as? NSNumber)?.doubleValue,
+                  FeedEventTime.isSane(Date(timeIntervalSince1970: created)) else { return nil }
             return FeedNote(id: id, pubkey: pubkey, content: event["content"] as? String ?? "",
                             createdAt: Date(timeIntervalSince1970: created), tags: tags, kind: kind)
         }
@@ -93,12 +94,12 @@ final class ProfileExtrasLoader: ObservableObject {
         articles = FeedFilterEngine.dedupeAddressable(received.filter { $0.kind == 30023 })
         var seenVideos = Set<URL>()
         reels = FeedFilterEngine.dedupeAddressable(received.filter { ReelsFeedService.videoKinds.contains($0.kind) })
-            .compactMap { Reel(note: $0, createdAt: Int64($0.createdAt.timeIntervalSince1970)) }
+            .compactMap { Reel(note: $0, createdAt: FeedEventTime.seconds($0.createdAt)) }
             .filter { seenVideos.insert($0.videoURL).inserted }
             .sorted(by: Reel.newestFirst)
         let songs = received.compactMap { note in
             NostrTrack.parse(kind: note.kind, eventId: note.id, pubkey: note.pubkey,
-                             createdAt: Int(note.createdAt.timeIntervalSince1970), tags: note.tags, content: note.content)
+                             createdAt: Int(FeedEventTime.seconds(note.createdAt)), tags: note.tags, content: note.content)
         }
         nostrTracks = NostrTrack.removingWavlake(NostrTrack.latest(songs), ids: Set(tracks.map { $0.id.lowercased() }))
     }

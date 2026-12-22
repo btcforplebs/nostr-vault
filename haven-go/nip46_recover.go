@@ -84,7 +84,7 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 			}
 			return err
 		case <-timer.C:
-			if got := fetchSignReply(ctx, sess, req, since); got != nil {
+			if got := fetchSignReply(ctx, sess, req, since, false); got != nil {
 				log.Printf("NIP46SignEventC: reply recovered from relay (missed by the live subscription) kind=%d", got.Kind)
 				*evt = *got
 				return nil
@@ -97,7 +97,10 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 
 // fetchSignReply queries the session's relays for the signer's replies to
 // this client and returns the one that signs `req`, if any.
-func fetchSignReply(ctx context.Context, sess signerReplies, req nostr.Event, since nostr.Timestamp) *nostr.Event {
+// nip04Asked: the request went out over NIP-04 (signViaNIP04), so its reply
+// comes back in NIP-04 even from a mesh signer (Clave answers in the
+// encryption it was asked in); the NIP-04 key stays for it.
+func fetchSignReply(ctx context.Context, sess signerReplies, req nostr.Event, since nostr.Timestamp, nip04Asked bool) *nostr.Event {
 	clientPK, err := nostr.GetPublicKey(sess.clientSK)
 	if err != nil {
 		return nil
@@ -105,6 +108,9 @@ func fetchSignReply(ctx context.Context, sess signerReplies, req nostr.Event, si
 	keys, err := newReplyKeys(sess.signer, sess.clientSK)
 	if err != nil {
 		return nil
+	}
+	if !nip04Asked && sess.client != nil && sess.client.NIP04Disabled() {
+		keys.nip04 = nil // a mesh signer answers a NIP-44 request in NIP-44 (Tron's audit N4)
 	}
 	fctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -114,6 +120,10 @@ func fetchSignReply(ctx context.Context, sess signerReplies, req nostr.Event, si
 		Tags:    nostr.TagMap{"p": []string{clientPK}},
 		Since:   &since,
 	}) {
+		// The filter asks for the signer's events; a relay may not honour it.
+		if ie.Event == nil || ie.Event.PubKey != sess.signer {
+			continue
+		}
 		if got := signReplyFor(ie.Event, keys, req); got != nil {
 			return got
 		}
@@ -244,7 +254,7 @@ func signViaNIP04(ctx context.Context, sess signerReplies, evt *nostr.Event) err
 		case <-ctx.Done():
 			return errors.New("no reply from the signer to the NIP-04 sign request")
 		case <-timer.C:
-			if got := fetchSignReply(ctx, sess, req, since); got != nil {
+			if got := fetchSignReply(ctx, sess, req, since, true); got != nil {
 				*evt = *got
 				return nil
 			}

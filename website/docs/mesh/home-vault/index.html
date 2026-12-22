@@ -103,6 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -145,7 +146,7 @@
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
             <h1>A spare phone at home (mobile vault)</h1>
-            <div class="docs-banner" role="note"><strong>Coming in 3.5.</strong> This page is about Nostr Vault 3.5, which is in testing. The apps you can download today are 3.3.4.</div>
+            <div class="docs-banner" role="note"><strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone and iPad 3.5.1, Android 3.5.0 and the web have it. The Mac App Store has 3.3.4 until Mac 3.5 passes review.</div>
 
             <article class="docs-article">
                 <p>A <strong>mobile vault</strong> is a spare phone on a charger that stays on, so your notes and media have a home
@@ -192,7 +193,7 @@
                     <span class="ui">Send now</span> sends at once.</p>
 
                 <div class="note">
-                    <p><strong>What's public.</strong> Adding a spare phone doesn't list it anywhere. To show it in your photo storage,
+                    <p><strong>What's public.</strong> Adding a spare phone doesn't list it anywhere, and it never advertises itself on the mesh. To show it in your photo storage,
                         add it under <span class="path">Settings &rarr; Media Servers</span>; the spare phone must let your account add
                         to it. Listed
                         or not, anyone can read your public posts and their photos from it, never your messages, message files or
@@ -206,8 +207,8 @@
                     media server for you. If this device has its own media server, it uploads there itself.</p>
 
                 <h2 id="fips-node">With FIPS Node</h2>
-                <p>If the FIPS Node app runs on the spare phone, people who aren't your devices reach it through FIPS Node while it
-                    is a spare phone, with the same limits. See <a href="/docs/mesh/fips-node/">FIPS Node</a>.</p>
+                <p>Like every device, the spare phone runs one FIPS Node, and Nostr Vault reaches the mesh through it. While FIPS
+                    Node runs, it shares the phone on the mesh and the spare phone mode pauses; it comes back when FIPS Node stops. See <a href="/docs/mesh/fips-node/">FIPS Node</a>.</p>
             </article>
             <p class="docs-checked">Checked against 3.5.0.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">

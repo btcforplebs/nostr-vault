@@ -32,6 +32,16 @@ class NIP46Service: ObservableObject {
     /// may be a locked phone waking up (SignerWakingNote).
     @Published var wakingSigner = false
     var userRequestsWaiting = 0
+    /// Signs the person asked for that got no answer and are being asked
+    /// again (SignerRetry). The pill offers Cancel while any is retrying.
+    var signerRetries: [SignerRetry] = []
+    /// A sign the person asked for got no answer and is being asked again:
+    /// "Still trying your signer…" with Cancel.
+    @Published var isRetryingSign = false
+    /// Why the last post, reaction or follow the signer was asked for
+    /// failed, for screens that only get nil back (the composer). Cleared
+    /// when the next one starts.
+    var lastUserActionError: NIP46Error?
 
     var outstandingRequests = 0
 
@@ -391,7 +401,10 @@ class NIP46Service: ObservableObject {
         authPollerTask?.cancel()
         authPollerTask = nil
 
+        let signer = Self.activeSignerKey()
         NIP46DisconnectC()
+        // A FIPS signer's engine started for it alone stops with it (Tron's audit N7).
+        FipsSignerLink.release(signer: signer)
 
         connectionState = .disconnected
         connectedSignerPubkey = nil

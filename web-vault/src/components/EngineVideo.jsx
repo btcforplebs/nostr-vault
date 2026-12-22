@@ -1,12 +1,12 @@
 // A network video in a note, a group chat or the lightbox (NV 3.5 media engine; Logen 84f52f3e): it never plays by
-// itself. Up to 10 MB (imeta `size`, else a HEAD) it loads ahead and plays on a tap; over 10 MB, size unknown, or in
+// itself. Up to 10 MB by a HEAD it loads ahead and plays on a tap (by imeta `size` alone, only its metadata); over 10 MB, size unknown, or in
 // Low data, only its still shows (imeta `thumb`/`image`, else a plain tile with the size) and nothing of the video is
 // read until the tap. Rules: net/media-policy.js videoPlan.
 import { useEffect, useState } from "preact/hooks"
 import { InlineVideo } from "./MediaParts.jsx"
 import { imetaPreview } from "./grid-thumb.js"
 import { liteMedia } from "../net/lite-media.js"
-import { videoPlan } from "../net/media-policy.js"
+import { VIDEO_PRELOAD_CAP, videoPlan } from "../net/media-policy.js"
 import { sizeOf } from "../net/media-engine.js"
 import { photoSize } from "./BigPhotoTile.jsx"
 
@@ -18,23 +18,33 @@ export function EngineVideo({ url, tags, size: known, poster: given, minimize = 
   const p = imetaPreview(url, tags)
   const poster = given ?? p.thumb ?? p.image
   const low = liteMedia()
+  // The note's own size (imeta) is only what its author says: the HEAD is always asked, and only a HEAD size of
+  // 10 MB or less loads the whole video ahead. Going by the said size alone, it reads just the metadata.
   const said = known ?? p.size
-  const [size, setSize] = useState(said)
+  const [head, setHead] = useState(undefined)
   const [tapped, setTapped] = useState(false)
-  const needSize = !low && !(said > 0) && web(url)
+  const needSize = !low && web(url)
   const [asked, setAsked] = useState(!needSize)
   useEffect(() => {
-    setSize(said); setTapped(false); setAsked(!needSize)
+    setHead(undefined); setTapped(false); setAsked(!needSize)
     if (!needSize) return
     let live = true
-    sizeOf(url).then(n => { if (live) { setSize(n); setAsked(true) } })
+    sizeOf(url).then(n => { if (live) { setHead(n > 0 ? n : undefined); setAsked(true) } })
     return () => { live = false }
   }, [url])
+  const size = head ?? said
   const plan = videoPlan({ size, lowData: low })
   if (tapped || (asked && plan.element)) {
-    return <InlineVideo src={url} poster={poster} preload={tapped ? "auto" : plan.preload} play={tapped} minimize={minimize} extras={extras} />
+    return <InlineVideo src={url} poster={poster} preload={videoPreload({ tapped, plan, head })} play={tapped} minimize={minimize} extras={extras} />
   }
   return <VideoStill poster={poster} size={asked ? size : undefined} onTap={() => setTapped(true)} />
+}
+
+/** The <video>'s preload: "auto" after a tap; before it, the plan's "auto" only when a HEAD (`head`, bytes) showed
+ *  10 MB or less, else "metadata" (a size the note only says may be wrong). */
+export function videoPreload({ tapped = false, plan, head }) {
+  if (tapped) return "auto"
+  return plan.preload === "auto" && !(head > 0 && head <= VIDEO_PRELOAD_CAP) ? "metadata" : plan.preload
 }
 
 /** The still in a video's place: its poster or a plain tile, the play mark, and the size when known. */

@@ -321,3 +321,7 @@ body:not(:has(.tabbar)) .music-player.floating { bottom: calc(16px + env(safe-ar
 .song-split-list li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-split-list li > span:last-child { flex: none; }
 .now-playing-actions .song-split-sheet { top: auto; bottom: calc(100% + 4px); }
+/* Play in room (components/PlayInRoom.jsx): a small pill beside a song while you are in a voice room. */
+.play-in-room-wrap { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.play-in-room { white-space: nowrap; border: 1px solid var(--accent); color: var(--accent-text); background: transparent; border-radius: 999px; padding: 2px 8px; }
+.play-in-room.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }

@@ -202,6 +202,63 @@ final class VaultAccountChipsTests: XCTestCase {
         XCTAssertEqual(two.map(\.id), ["x", "y"])
     }
 
+    /// Memory hunt 2026-12-17: every re-read kept every line ever held. Held
+    /// lines past the cap go, oldest first; what was just read always stays.
+    func testTopUpCapsWhatIsHeld() {
+        let held = (0..<50).map { line("h\($0)", at: Int64(100 + $0)) }
+        let read = [line("r0", at: 500), line("r1", at: 50)]
+        let out = VaultAccountChips.topUp(held: held, read: read, id: \.id, at: \.createdAt, cap: 10)
+        // Both read lines stay (r1 is older than every held line); the 8
+        // newest held lines fill the rest.
+        XCTAssertEqual(out.map(\.id), ["r0"] + (42..<50).reversed().map { "h\($0)" } + ["r1"])
+    }
+
+    func testTopUpNeverCutsTheRead() {
+        let read = (0..<20).map { line("r\($0)", at: Int64($0)) }
+        let out = VaultAccountChips.topUp(held: [line("old", at: 999)], read: read, id: \.id, at: \.createdAt, cap: 5)
+        XCTAssertEqual(out.count, 20)
+        XCTAssertEqual(Set(out.map(\.id)), Set(read.map(\.id)), "the held line goes, every read line stays")
+    }
+
+    func testTopUpDefaultCapIsTheRelayMaxLimit() {
+        let held = (0..<1500).map { line("h\($0)", at: Int64($0)) }
+        XCTAssertEqual(VaultAccountChips.topUp(held: held, read: [], id: \.id, at: \.createdAt).count,
+                       VaultAccountChips.otherAccountMaxLimit)
+    }
+
+    // MARK: One store read per account (memory hunt 2026-12-17)
+
+    private typealias Ev = (id: String, pubkey: String, kind: Int, tags: [[String]])
+
+    /// The merged answer goes back to each read: mine, tagged, reactions.
+    func testSplitGivesEachReadItsEvents() {
+        let me = "aa", other = "bb"
+        let events: [Ev] = [
+            ("1", me, 1, []),                         // mine
+            ("2", other, 1, [["p", me]]),             // tags me
+            ("3", other, 7, [["p", me]]),             // reaction to me
+            ("4", me, 1, [["p", me]]),                // mine and tags me: both
+            ("5", other, 1, [["p", "cc"]]),           // nobody's here
+            ("6", other, 9735, [["P", me], ["p", "cc"]]), // a zap I sent
+        ]
+        let filters: [[String: Any]] = [
+            ["authors": [me], "kinds": [1], "limit": 300],
+            ["#p": [me], "kinds": [1, 16], "limit": 300],
+            ["#p": [me], "kinds": [7, 9735], "limit": 300],
+            ["#P": [me], "kinds": [9735], "limit": 300],
+        ]
+        let out = VaultAccountChips.split(events, by: filters, fields: { ($0.id, $0.pubkey, $0.kind, $0.tags) })
+        XCTAssertEqual(out.map { $0.map(\.id) }, [["1", "4"], ["2", "4"], ["3"], ["6"]])
+    }
+
+    func testMatchesIdsAndIgnoresLimit() {
+        let e: Ev = ("x", "aa", 1, [])
+        XCTAssertTrue(VaultAccountChips.matches(e, ["ids": ["x", "y"], "limit": 1, "since": 99]))
+        XCTAssertFalse(VaultAccountChips.matches(e, ["ids": ["y"]]))
+        XCTAssertFalse(VaultAccountChips.matches(e, ["kinds": [7]]))
+        XCTAssertFalse(VaultAccountChips.matches(e, ["#p": ["aa"]]), "a tag filter needs the tag")
+    }
+
     /// The tap's own "seen" drops counts: no re-read. Only a count going up is.
     func testOnlyARisingCountIsNews() {
         let before = ["a": 3, "b": 0]

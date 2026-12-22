@@ -11,6 +11,8 @@ import kotlinx.serialization.json.*
 import kotlin.concurrent.withLock
 import com.nostrvault.service.NostrService.Companion.TAG
 import com.nostrvault.relay.DMInbox
+import com.nostrvault.relay.blastrRelaysForAuthor
+import com.nostrvault.relay.ownRelayBlasts
 import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 
     /**
@@ -92,9 +94,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         stampOwnRelayListPost(event)
 
         val config = configStore.config.value
-        VaultPublishHandoff.target(config)?.let { vault ->
+        // This phone's relay and the owner's vault blast on the owner's list: only for an event that goes out on the
+        // owner's lists (Tron review of #3944, M1/M2). Another account's note is stored here second-hand and sent by
+        // the app alone, on its own list.
+        val authorNpub = hexToNpub(event.pubkey)
+        val ownRelayBlasts = authorNpub?.let(config::ownRelayBlasts) ?: config.accountNpubs.isEmpty()
+        if (ownRelayBlasts) VaultPublishHandoff.target(config)?.let { vault ->
             // Only a regular note whose author's own relays are known now: anything else goes as before, no hold.
-            VaultPublishHandoff.authorPlan(event.kind, _outboxRelays.value[event.pubkey], config.activeBlastrRelays)?.let { plan ->
+            VaultPublishHandoff.authorPlan(event.kind, _outboxRelays.value[event.pubkey], config.blastrRelaysForAuthor(authorNpub))?.let { plan ->
                 postThroughVault(event, eventJson, vault, plan, onBroadcastOutcome)
                 return
             }
@@ -104,8 +111,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         //    regular relays too. Queued while it is out of reach.
         homeVault.offerEvent(event.id, event.pubkey, eventJson)
 
-        // 1. Post to local relay
-        postToLocalRelay(eventJson)
+        // 1. Post to local relay: it blasts on the owner's list, so another account's note only gets a stored copy.
+        if (ownRelayBlasts) {
+            postToLocalRelay(eventJson)
+        } else {
+            config.nostrURL?.let { localUrl ->
+                scope.launch(Dispatchers.IO) { VaultPublishHandoff.storeLocally(localUrl, event.id, eventJson) }
+            }
+        }
 
         // 2. Smart broadcast based on event kind and target.
         scope.launch(Dispatchers.IO) {
@@ -145,7 +158,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         onBroadcastOutcome: ((BroadcastTally.Outcome) -> Unit)?,
         onReach: ((List<String>) -> Unit)? = null,
     ) {
-        val plan = PublishTargets.plan(authorWriteRelays(event), configStore.config.value.activeBlastrRelays)
+        val plan = PublishTargets.plan(authorWriteRelays(event), authorBlastrRelays(event))
         // A profile also goes to the profile indexers, so none keeps serving the old one.
         val indexers = ProfileIndexers.extraTargets(event.kind, plan.all)
         if (onReach != null && event.kind == 0) {
@@ -156,6 +169,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         plan.alsoSend.forEach { fireAndForgetPublish(event, it) }
         indexers.forEach { fireAndForgetPublish(event, it) }
     }
+
+    /**
+     * The write relays [event] goes out on: its author's account's, never the active one's when they differ
+     * (Tron review of #3944, M4; [blastrRelaysForAuthor]).
+     */
+    internal fun NostrService.authorBlastrRelays(event: NostrEvent): List<String> =
+        configStore.config.value.blastrRelaysForAuthor(hexToNpub(event.pubkey))
 
     /**
      * Sends [event] to the relays that decide "Posted" ([PublishTargets.Plan.confirmed]): with
@@ -180,7 +200,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     internal fun NostrService.sendToRecipients(event: NostrEvent) {
         if (event.kind == 0) return
         sendToInboxes(event)
-        DMInbox.extraBroadcastRelays(event.kind, event.tags, configStore.config.value.activeBlastrRelays)
+        DMInbox.extraBroadcastRelays(event.kind, event.tags, authorBlastrRelays(event))
             .filter { !isLoopbackRelay(it) }
             .forEach { fireAndForgetPublish(event, it) }
     }

@@ -174,8 +174,8 @@ internal fun FeedTopBar(
         // this bar (the pieces fold in layout, and FoldBlocked takes the taps).
         val folded = rememberChromeFolded()
         AnimatedVisibility(
-            // By person has no layout button or filters: no pill at all.
-            visible = feedMode != FeedMode.BY_PERSON && !(!canThread && folded.value),
+            // By person has no layout button, only the Reposts toggle (#3977).
+            visible = !(!canThread && folded.value),
             enter = fadeIn(Motion.chrome()),
             exit = fadeOut(Motion.chrome()),
         ) { GlassPill(
@@ -204,8 +204,8 @@ internal fun FeedTopBar(
                 FeedMode.MUSIC -> com.nostrvault.ui.screens.audio.AudioToolbarButtons()
                 // The hashtag sheet's rule: follows, then your Web of Trust or everyone.
                 FeedMode.HASHTAGS -> TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
-                // By person: follows only, no filters.
-                FeedMode.BY_PERSON -> Unit
+                // By person: Following's notes grouped, so Following's Reposts toggle (#3977).
+                FeedMode.BY_PERSON -> RepostsToggleButton(isOn = showReposts, onToggle = onToggleReposts)
                 // The picked relays, then Global's trust shield (Logen Q2).
                 FeedMode.RELAYS -> {
                     relaysChip?.invoke()
@@ -253,15 +253,8 @@ internal fun FeedTopBar(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    // Show reposts
-                    IconButton(onClick = onToggleReposts, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = NostrVaultIcons.Repost,
-                            contentDescription = "Reposts",
-                            tint = if (showReposts) colors.primary else SecondaryText,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    // Show reposts: tinted circle on, struck through off (#3977).
+                    RepostsToggleButton(isOn = showReposts, onToggle = onToggleReposts)
                     // Show replies. Not on Global, where iOS has no Replies
                     // button either (#230): Global is the top-level firehose.
                     if (feedMode != FeedMode.GLOBAL) {

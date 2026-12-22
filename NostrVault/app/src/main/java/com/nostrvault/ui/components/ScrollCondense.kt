@@ -220,11 +220,21 @@ fun Modifier.chromeFold(leadingGap: Dp = 0.dp): Modifier = this
     .layout { measurable, constraints ->
         val gap = leadingGap.roundToPx()
         val placeable = measurable.measure(constraints.offset(horizontal = -gap))
-        val p = ScrollChrome.progress
-        layout(((placeable.width + gap) * (1f - p)).roundToInt(), placeable.height) {
+        // The settle spring overshoots 0..1 a little; past 1 the width went
+        // to -1 and Compose threw (Size(-1 x h) crash on fast flings).
+        val p = ScrollChrome.progress.coerceIn(0f, 1f)
+        layout(chromeFoldWidth(placeable.width + gap, p), placeable.height) {
             placeable.placeRelativeWithLayer(gap, 0) { alpha = (1f - p * 1.6f).coerceAtLeast(0f) }
         }
     }
+
+/**
+ * The width [chromeFold] lays out at: [fullWidth] shrunk by the fold
+ * [progress], clamped so a spring overshoot past 0..1 never makes it
+ * negative or wider than the piece.
+ */
+internal fun chromeFoldWidth(fullWidth: Int, progress: Float): Int =
+    (fullWidth * (1f - progress.coerceIn(0f, 1f))).roundToInt().coerceIn(0, fullWidth.coerceAtLeast(0))
 
 /**
  * A FAB that folds with the chrome: it shrinks into its corner and fades as

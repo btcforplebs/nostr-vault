@@ -69,7 +69,7 @@ internal fun FeedService.saveModeCacheToDisk(cacheKey: String, cache: ModeFeedCa
     scope.launch(Dispatchers.IO) {
         try {
             val text = json.encodeToString(DiskModeCache.serializer(), FeedModeCacheDisk.toDisk(cache))
-            File(dir, FeedModeCacheDisk.fileName(cacheKey)).writeText(text)
+            FeedAtomicFile.write(File(dir, FeedModeCacheDisk.fileName(cacheKey)), text)
         } catch (e: Exception) {
             Log.w(TAG, "Feed cache save failed: ${e.message}")
         }

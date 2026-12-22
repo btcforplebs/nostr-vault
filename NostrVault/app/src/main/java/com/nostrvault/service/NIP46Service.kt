@@ -310,6 +310,7 @@ object NIP46Service {
         } catch (e: Exception) {
             Log.e(TAG, "NIP-46 drop failed: ${e.message}")
         }
+        FipsSignerLink.release(signerKey)
         if (activeSignerKey == signerKey) detachForAccountSwitch()
     }
 
@@ -368,11 +369,14 @@ object NIP46Service {
 
     /** Disconnect from the NIP-46 bunker. */
     fun disconnect() {
+        val signer = activeSignerKey
         try {
             HavenBridge.nip46Disconnect()
         } catch (e: Exception) {
             Log.e(TAG, "NIP-46 disconnect failed: ${e.message}")
         } finally {
+            // A FIPS signer's engine started for it alone stops with it (Tron's audit N7).
+            signer?.let(FipsSignerLink::release)
             _isConnected.value = false
             connectedPubkey = null
             activeSignerKey = null

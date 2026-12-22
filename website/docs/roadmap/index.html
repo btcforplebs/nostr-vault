@@ -103,6 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -150,32 +151,41 @@
             <article class="docs-article">
                 <section id="now">
                 <h2 id="now">Now</h2>
-                <p>3.3.4 is out on the App Store and Android (Android 3.3.4 (158) adds one plain Relays page). See
-                    <a class="inline" href="/docs/whats-new/#v3-3-4">What's new</a>.</p>
-                <p>3.5 is in testing (<a class="inline" href="/docs/beta/">Beta</a>):</p>
+                <p>3.5 is out: 3.5.2 for iPhone, iPad and Mac on the App Store, 3.5.0 (165) for Android, and the web. See
+                    <a class="inline" href="/docs/whats-new/#v3-5-0">What's new</a>.</p>
+                <p>3.5.3 is in testing on iPhone, iPad and Mac (<a class="inline" href="/docs/beta/">Beta</a>). It has all of
+                    these; 3.5.2 on the App Store, the web and Android 3.5.0 (165) already have most of them:</p>
                 <ul>
-                    <li><a class="inline" href="/docs/mesh/">Vault Mesh</a>: one page for your devices, one page per device.</li>
-                    <li><a class="inline" href="/docs/mesh/fips-node/">FIPS Node</a>: the mesh over the FIPS app's node on the
-                        same device.</li>
-                    <li>Zaps from a wallet you connect over NWC, on every platform. The built-in wallet set-up is gone.</li>
-                    <li>Smarter photo and video loading, no autoplay, and a <a class="inline" href="/docs/media/#low-data">Low
-                        data</a> switch.</li>
-                    <li>One plain <a class="inline" href="/docs/relays/">Relays</a> page everywhere, and a quicker threaded
-                        view.</li>
+                    <li>Fewer crashes and less memory use in the feed, most of all after the app has been in the background.</li>
+                    <li>Play your own music into a <a class="inline" href="/docs/voice-rooms/">voice room</a>.</li>
+                    <li>A live stream you minimize keeps playing in the same player, with no gap, and the button says
+                        Minimize.</li>
+                    <li>Tapping a notification always opens your Vault list at the top, where the newest is.</li>
+                    <li>A group chat opens at its newest message (web).</li>
+                    <li>In <a class="inline" href="/docs/feeds/#threaded">Threaded View</a>, Show fewer keeps the thread on
+                        screen instead of jumping away (iPhone, iPad and Mac).</li>
                 </ul>
-                <p>Also being built:</p>
-                <ul>
-                    <li>The one <a class="inline" href="/docs/web-of-trust/">web of trust</a> gate on Android, as on iPhone, iPad,
-                        Mac and the web.</li>
-                    <li>Linux in-app updates, once releases are signed (Linux is stable since 3.3.0: <a class="inline" href="/docs/start/linux/">Get started on Linux</a>).</li>
-                </ul>
+                <p>Built and waiting for the next release: signing in with a remote signer (a bunker link) uses its one-time code
+                    only once, and says so while the signer wakes up.</p>
                 </section>
 
                 <section id="next">
                 <h2 id="next">Next</h2>
                 <ul>
                     <li>Jump back to any date in your feed.</li>
+                    <li>Host your nsite from your iPhone over the FIPS mesh. The Mac already can, in the
+                        <a class="inline" href="/docs/beta/">TestFlight beta</a>: see
+                        <a class="inline" href="/docs/mesh/host-a-site/">Host a site over the mesh</a>.</li>
                     <li>Read friends' vaults over the <a class="inline" href="/docs/mesh/">mesh</a>.</li>
+                    <li>The one <a class="inline" href="/docs/web-of-trust/">web of trust</a> gate on Android, as on iPhone, iPad,
+                        Mac and the web.</li>
+                    <li>Sign in with your signer over the <a class="inline" href="/docs/mesh/">mesh</a>, no relays needed. It's in beta and we'd love testers:
+                        <a class="inline" href="https://github.com/btcforplebs/clave-fips">Clave FIPS</a> (iPhone),
+                        <a class="inline" href="https://github.com/btcforplebs/amber-mesh-bunker">Amber Mesh Bunker</a> (Android),
+                        <a class="inline" href="https://github.com/btcforplebs/fips-signer-docker">FIPS signer in Docker</a> and
+                        <a class="inline" href="https://github.com/btcforplebs/fips-signer-kit">FIPS signer kit</a>.
+                        Try them with a throwaway key and tell us what breaks.</li>
+                    <li>Linux in-app updates, once releases are signed (Linux is stable since 3.3.0: <a class="inline" href="/docs/start/linux/">Get started on Linux</a>).</li>
                 </ul>
                 </section>
 

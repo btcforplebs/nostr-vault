@@ -44,7 +44,6 @@ test("the pattern catches every way a list is signed", () => {
 test("only these files sign anything", () => {
   // A new one could sign a list; review it, then add it here.
   assert.deepEqual(scan().signers, [
-    "../web-relay/src/fips/owner-proof.js" /* relay page owner proof: kind 29242 only, exact template, no list kind */,
     "src/box/api-media.js" /* Copy to servers on a box: kind 24242 upload auths only, exact template, checkSigned */,
     "src/box/api.js", "src/box/box-vault.js", "src/guest/guest.js",
     "src/napplet/shell-deps.js" /* napplets: policy.js signDecision runs first; no list kind (ACCOUNT_KINDS), no credential kind, for any napplet */,
@@ -58,7 +57,6 @@ test("only these files sign anything", () => {
     "src/net/list-edit.js", "src/net/list-merge-save.js" /* Recover a List: Save on a merge, kind from list-version-merge MERGE_KINDS (no 0, no 10002) */, "src/net/new-account.js", "src/net/nwc-backup.js" /* kind 30078 wallet backup only; signEvent wrapped to re-check the account and the ciphertext */, "src/net/profile-edit.js", "src/net/publish-only.js" /* Relays feed posts: kind 1 or 1068 from Compose, checkSigned; no list kind */, "src/net/relay-auth.js" /* NIP-42 sign-in to the user's own relays: kind 22242 from makeAuthEvent only, checkAuth on the result */, "src/net/reports.js",
     "src/net/sync.js", "src/net/upload.js", "src/net/vertex.js" /* Follower Counts from Vertex: kind 5312 from requestTemplate only, local key only, kind re-checked */, "src/net/zaps.js", "src/readers/LiveChat.jsx",
     "src/readers/useLiveReactions.js" /* livestream reactions: kind 7 from reactionTemplate only (a/p/k on the 30311, emoji content), checkSigned; no list kind */,
-    "src/signer/local.js",
     "src/signer/nip07.js", "src/signer/nip46.js", "src/signer/readonly.js",
   ])
 })

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -311,5 +312,27 @@ func TestForwardTargetListedReadsTheNewestServerList(t *testing.T) {
 	}
 	if forwardTargetListed(ctx, strings.Repeat("b", 64), "https://logen.btcforplebs.com") {
 		t.Fatal("another key's target accepted")
+	}
+}
+
+// NAT64 addresses reach IPv4 through a translator, so they count as private,
+// and the forward client never goes through an env proxy.
+func TestForwardRefusesNAT64AndProxies(t *testing.T) {
+	for addr, private := range map[string]bool{
+		"64:ff9b::7f00:1": true, "64:ff9b::a00:1": true, "64:ff9b::808:808": true,
+		"64:ff9b:1::1": true, "64:ff9b:1:ffff::1": true,
+		"64:ff9b:2::1": false, "2606:4700::1111": false,
+	} {
+		if got := forwardIPIsPrivate(net.ParseIP(addr)); got != private {
+			t.Errorf("forwardIPIsPrivate(%s) = %v, want %v", addr, got, private)
+		}
+	}
+	if forwardDialControl("tcp", "[64:ff9b::c0a8:414]:443", nil) == nil {
+		t.Fatal("NAT64 of 192.168.4.20 dialed")
+	}
+	for name, c := range map[string]*http.Client{"forward": forwardClient, "nip11": nip11Client} {
+		if c.Transport.(*http.Transport).Proxy != nil {
+			t.Errorf("%s client uses a proxy", name)
+		}
 	}
 }

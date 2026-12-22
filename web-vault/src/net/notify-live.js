@@ -6,7 +6,8 @@
 // zaps given) adds it here, and hears when a round, or a live arrival, has been filed.
 import { pool } from "./pool.js"
 import { watchLive } from "./feed-live.js"
-import { INBOUND_KINDS, isFuture } from "./vault-lists.js"
+import { INBOUND_KINDS, isFuture, keepQuotes } from "./vault-lists.js"
+import { quoteFilters, quoteTarget, rememberQuote } from "./notifications.js"
 
 /** A live arrival is handed on this soon: a burst of likes draws once, a reply shows within a second. */
 export const MENTION_BATCH_MS = 300
@@ -15,9 +16,12 @@ export const MENTION_BATCH_MS = 300
  * Keeps `{ kinds: INBOUND_KINDS, "#p": [me] }` open on `relays` from now. Each new event is kept in Haven's inbox; zap
  * receipts only once `trust` has checked them (the poll asks for one that can't be checked yet). `onArrive(evs)` gets
  * each batch kept; `onReopen()` when every relay dropped it and it opened again (the caller polls what was missed).
+ * `quoteIds()`: the user's recent note ids (vault-lists.js myNoteIds). Once they are in, quotes of those notes that
+ * don't tag the user are kept open too (notifications.js quoteFilters: `#q`, and kind 1 `#e`), kept in this browser
+ * (keepQuotes) and offered to Haven's inbox. Notes written after that are watched from the next open.
  * -> { close(), up(): whether a relay holds it now (it answered EOSE and hasn't closed it since) }
  */
-export function watchMentions({ vault, me, relays, trust = async evs => evs, onArrive, onReopen = () => {},
+export function watchMentions({ vault, me, relays, trust = async evs => evs, onArrive, onReopen = () => {}, quoteIds = null,
   subscribe = (urls, filter, params) => pool.subscribeMany(urls, filter, params), batchMs = MENTION_BATCH_MS, ...rest }) {
   let open = 0
   const sub = (urls, filter, params) => {
@@ -38,9 +42,25 @@ export function watchMentions({ vault, me, relays, trust = async evs => evs, onA
     return ok.length
   }
   let kept = []
-  const close = watchLive({ ...rest, filters: [{ kinds: INBOUND_KINDS, "#p": [me] }], relays, keep, save, batchMs, subscribe: sub,
-    onNotes: (evs, o) => onArrive?.(o?.unsaved ? evs.filter(e => e.kind !== 9735) : kept), onReopen })
-  return { close, up: () => open > 0 }
+  const closes = [watchLive({ ...rest, filters: [{ kinds: INBOUND_KINDS, "#p": [me] }], relays, keep, save, batchMs, subscribe: sub,
+    onNotes: (evs, o) => onArrive?.(o?.unsaved ? evs.filter(e => e.kind !== 9735) : kept), onReopen })]
+  let stopped = false
+  if (quoteIds) Promise.resolve().then(quoteIds).then(ids => {
+    if (stopped || !ids?.length) return
+    const mine = new Set(ids)
+    const keepQuote = ev => !isFuture(ev) && !!quoteTarget(ev, me, mine)
+    const saveQuotes = async evs => {
+      for (const ev of evs) rememberQuote(ev, quoteTarget(ev, me, mine))
+      keepQuotes(me, evs, { mine })
+      // Haven's inbox takes a quote only once its engine counts quotes as tagging the user; this browser keeps it either way.
+      if (vault?.inbox) await Promise.all(evs.map(e => vault.inbox.event(e).catch(() => {})))
+      return evs.length
+    }
+    // Its reopen is the mentions' to report: the poll that follows asks for quotes too.
+    closes.push(watchLive({ ...rest, filters: quoteFilters(ids).map(({ limit, ...f }) => f), relays, keep: keepQuote, save: saveQuotes, batchMs,
+      subscribe: sub, onNotes: evs => onArrive?.(evs), onReopen: () => {} }))
+  }).catch(() => {})
+  return { close: () => { stopped = true; closes.forEach(c => c()) }, up: () => open > 0 }
 }
 
 // ---- One poll for the Vault ----

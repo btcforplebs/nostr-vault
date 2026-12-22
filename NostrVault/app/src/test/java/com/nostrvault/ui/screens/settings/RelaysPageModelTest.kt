@@ -121,6 +121,17 @@ class RelaysPageModelTest {
         assertEquals(RelaysPageModel.Words.NO_MENTIONS, RelaysPageModel.fixProblem(n2, RelayDraft.plan(n2, "", "")))
     }
 
+    @Test fun `the posts fix on an account with no list adds reading relays too (iOS 3796)`() {
+        val s = state(read = emptyList(), write = emptyList(), dms = listOf(a))
+        val (next, _) = RelaysPageModel.addRecommended(s, Fix.POSTS)
+        assertEquals(listOf(primal, plebs), urls(next, RelayList.POSTS))
+        assertEquals(listOf(primal, plebs), urls(next, RelayList.READ))
+        assertNull(RelaysPageModel.fixProblem(next, RelayDraft.plan(next, "", "")))
+        // With reading relays already there, the posts fix adds only posts.
+        val (n2, _) = RelaysPageModel.addRecommended(state(read = listOf(a), write = emptyList(), dms = listOf(a)), Fix.POSTS)
+        assertEquals(listOf(a), urls(n2, RelayList.READ))
+    }
+
     @Test fun `save rules judge only a list that changed`() {
         val s = state(read = listOf(a), write = listOf(a), dms = listOf(a))
         assertNull(RelaysPageModel.saveProblem(s))

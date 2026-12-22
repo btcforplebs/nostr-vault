@@ -629,7 +629,9 @@ struct IdentityStepView: View {
             } catch {
                 bunkerError = error.localizedDescription
                 isConnectingBunker = false
-                ConfigService.shared.config.signingMode = "local"
+                // The link and its secret are not kept after a failed sign-in (Tron's audit N7).
+                ConfigService.shared.config.clearGlobalBunkerFields()
+                ConfigService.shared.save()
             }
         }
     }
@@ -638,7 +640,7 @@ struct IdentityStepView: View {
     /// bunker link is stored, then connect, adopting the signer's key as the
     /// new account.
     private func signInWithClave(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
-        let uri = NIP46Service.bunkerURI(signerPubkey: signerPubkey, relays: request.relays)
+        let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
         let config = ConfigService.shared
         config.config.nip46SignerPubkey = signerPubkey
         config.config.nip46RelayURL = request.relays.first ?? ""
@@ -658,7 +660,8 @@ struct IdentityStepView: View {
             bunkerConnected = true
             bunkerError = nil
         } catch {
-            config.config.signingMode = "local"
+            config.config.clearGlobalBunkerFields()
+            config.save()
             throw error
         }
     }
@@ -667,10 +670,8 @@ struct IdentityStepView: View {
         NIP46Service.shared.disconnect()
         bunkerConnected = false
         npub = ""
-        ConfigService.shared.config.signingMode = "local"
-        ConfigService.shared.config.nip46SignerPubkey = ""
-        ConfigService.shared.config.nip46RelayURL = ""
-        ConfigService.shared.config.nip46Secret = ""
-        ConfigService.shared.config.nip46BunkerURI = ""
+        // Every link field, the client key the signer authorized included (Tron's audit N7).
+        ConfigService.shared.config.clearGlobalBunkerFields()
+        ConfigService.shared.save()
     }
 }

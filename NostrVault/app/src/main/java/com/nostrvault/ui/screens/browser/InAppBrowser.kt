@@ -7,7 +7,7 @@ import com.nostrvault.fips.FipsUrl
 /**
  * Where a tapped link opens (iOS/Mac: InAppBrowser.swift). A `.fips` site always opens here over the mesh, never
  * in the system browser, which would send its npub to DNS; an http(s) page opens here while "Open Links in Nostr
- * Vault" is on (the default); any other scheme goes to the system as before.
+ * Vault" is on (the default); `mailto:`, `tel:`, `nostr:` and http(s) go to the system; any other scheme asks first.
  */
 object InAppBrowser {
     /** Settings → Privacy → Open Links in Nostr Vault. */
@@ -44,7 +44,25 @@ object InAppBrowser {
                 com.nostrvault.ui.navigation.DeepLinkRouter.fromUri(uri, com.nostrvault.ui.navigation.BridgeEntityDecoder)
                     ?.let { com.nostrvault.ui.navigation.PendingDeepLink.post(it); return }
             }
-            if (!open(context, uri)) system.openUri(uri)
+            if (open(context, uri)) return
+            // lightning:, bitcoin:, nostr+walletconnect:, intent: and unknown schemes ask first, as the in-app
+            // browser does ([ExternalLink]): one tap on a link in a note shouldn't hand a wallet an invoice or a
+            // connect link unseen. iOS twin: InAppBrowser.handOff (#3444).
+            val activity = context as? android.app.Activity
+            if (ExternalLink.opensDirectly(uri) || activity == null) {
+                system.openUri(uri)
+                return
+            }
+            if (activity.isFinishing || activity.isDestroyed) return
+            android.app.AlertDialog.Builder(activity)
+                .setTitle("Open in another app?")
+                .setMessage("This link opens in another app:\n\n${ExternalLink.shown(uri)}")
+                .setPositiveButton("Open") { _, _ ->
+                    runCatching { system.openUri(uri) }
+                        .onFailure { android.util.Log.w("InAppBrowser", "No app for link: ${it.message}") }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
     }
 }

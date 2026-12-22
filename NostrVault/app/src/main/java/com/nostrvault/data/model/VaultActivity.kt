@@ -119,6 +119,13 @@ data class VaultActivity(
         fun isFuture(createdAt: Long, now: Long): Boolean = createdAt > now + MAX_FUTURE_SKEW
 
         /**
+         * Whether [createdAt] is outside 0 ... now + [MAX_FUTURE_SKEW]. Anyone
+         * can sign any timestamp, and an extreme one (about -9e18) makes
+         * Instant.ofEpochSecond throw when the line is drawn. iOS FeedEventTime.isSane.
+         */
+        fun isOutOfRange(createdAt: Long, now: Long): Boolean = createdAt < 0 || isFuture(createdAt, now)
+
+        /**
          * The `since` of a top-up: a minute before the newest event held, never
          * ahead of now, so a note dated minutes ahead (kept, up to MAX_FUTURE_SKEW)
          * can't hide the notes made meanwhile (Logen 11-14). Null when nothing is held.
@@ -186,7 +193,7 @@ data class VaultActivity(
 
             // Newest first, so each fold's actor list comes out newest first.
             for (event in events.sortedByDescending { it.createdAt }) {
-                if (event.pubkey == owner || isFuture(event.createdAt, now) || !seen.add(event.id)) continue
+                if (event.pubkey == owner || isOutOfRange(event.createdAt, now) || !seen.add(event.id)) continue
 
                 val isLike = event.kind == REACTION_KIND || event.kind in REPOST_KINDS
                 if (isLike && foldsOutsideLikes) {
@@ -242,19 +249,18 @@ data class VaultActivity(
                     continue
                 }
 
-                val tagsYou = event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == owner }
+                // A quote of your note counts even without a `p` for you (QuoteOfMine).
+                val quotesMine = QuoteOfMine.quotes(event.kind, event.tags) { it in myText }
+                val tagsYou = quotesMine || event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == owner }
                 if (!tagsYou || isOutside(event.pubkey) != outsideOnly) continue
 
                 val kind = when (event.kind) {
                     VaultNoteScope.ARTICLE_KIND -> Kind.ARTICLE
                     VaultNoteScope.HIGHLIGHT_KIND -> Kind.HIGHLIGHT
-                    else -> {
-                        val quoted = firstTag("q", event.tags)
-                        when {
-                            quoted != null && quoted in myText -> Kind.QUOTE
-                            event.tags.any { it.size >= 2 && (it[0] == "e" || it[0] == "E") } -> Kind.REPLY
-                            else -> Kind.MENTION
-                        }
+                    else -> when {
+                        quotesMine -> Kind.QUOTE
+                        event.tags.any { it.size >= 2 && (it[0] == "e" || it[0] == "E") } -> Kind.REPLY
+                        else -> Kind.MENTION
                     }
                 }
                 singles += VaultActivity(
@@ -274,7 +280,7 @@ data class VaultActivity(
 
             // Follows on one day fold into one line, like a notifications page.
             val followLines = if (outsideOnly) emptyList() else follows
-                .filter { it.pubkey != owner && !isBlocked(it.pubkey) }
+                .filter { it.pubkey != owner && !isBlocked(it.pubkey) && !isOutOfRange(it.at, now) }
                 .groupBy { Instant.ofEpochSecond(it.at).atZone(zone).toLocalDate() }
                 .map { (day, list) ->
                     val sorted = list.sortedByDescending { it.at }

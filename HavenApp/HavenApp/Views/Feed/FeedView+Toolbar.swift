@@ -261,7 +261,7 @@ extension FeedView {
                     configService.config.autoLoadNewPosts.toggle()
                     configService.save()
                 }
-                IconFilterButton(icon: "arrow.2.squarepath", tooltip: "Reposts", isSelected: configService.config.showReposts, color: .havenPurple) {
+                RepostsToggleButton(isOn: configService.config.showReposts) {
                     configService.config.showReposts.toggle()
                     configService.save()
                     feedService.recomputeFilteredNotes()

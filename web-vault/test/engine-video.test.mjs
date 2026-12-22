@@ -15,7 +15,8 @@ registerHooks({
     return { format: "module", source: code, shortCircuit: true }
   },
 })
-const { VideoStill } = await import("../src/components/EngineVideo.jsx")
+const { VideoStill, videoPreload } = await import("../src/components/EngineVideo.jsx")
+const { videoPlan } = await import("../src/net/media-policy.js")
 const src = p => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8")
 
 test("the still: poster or a plain tile, the size when known, a tap and nothing else", () => {
@@ -37,4 +38,18 @@ test("feed, group chat and lightbox: no <video> reads ahead past the rules", () 
   assert.match(ev, /const plan = videoPlan\(\{ size, lowData: low \}\)/)
   assert.match(ev, /if \(tapped \|\| \(asked && plan\.element\)\)/)
   assert.doesNotMatch(src("screens/settings/MediaCachePage.jsx"), /<AutoplaySwitch/)
+})
+
+test("a video loads ahead only when a HEAD showed 10 MB or less; a size only the note says reads just the metadata", () => {
+  const plan = size => videoPlan({ size })
+  assert.equal(videoPreload({ plan: plan(5_000_000), head: 5_000_000 }), "auto")
+  assert.equal(videoPreload({ plan: plan(5_000_000), head: undefined }), "metadata", "imeta says 5 MB, the HEAD said nothing")
+  assert.equal(videoPreload({ plan: plan(10_000_000), head: 10_000_000 }), "auto")
+  assert.equal(videoPreload({ plan: plan(5_000_000), head: 0 }), "metadata")
+  assert.equal(videoPreload({ plan: plan(5_000_000), head: 5_000_000, tapped: true }), "auto")
+  assert.equal(videoPreload({ plan: plan(50_000_000), head: 50_000_000 }), "none")
+  // The HEAD is always asked (not skipped for an imeta size), and its size wins over the note's.
+  const ev = src("components/EngineVideo.jsx")
+  assert.match(ev, /const needSize = !low && web\(url\)\n/)
+  assert.match(ev, /const size = head \?\? said/)
 })

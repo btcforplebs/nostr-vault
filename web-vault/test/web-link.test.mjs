@@ -14,15 +14,15 @@ const CASES = [
   {"name":"recipe nostrcooking","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","pancakes"],["t","nostrcooking"],["title","Pancakes"]],"expected":{"url":"https://zap.cooking/recipe/naddr1qqy8qctwvdskketnqgsrhuxx8l9ex335q7he0f09aej04zpazpl0ne2cgukyawd24mayt8grqsqqqa28x5nk4v","site":"zap.cooking"}},
   {"name":"recipe zapcooking","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","soup"],["t","zapcooking"]],"expected":{"url":"https://zap.cooking/recipe/naddr1qqz8xmm4wqpzqwlsccluhy6xxsr6l9a9uhhxf75g85g8a709tprjcn4e42h053vaqvzqqqr4guljkt5z","site":"zap.cooking"}},
   {"name":"recipe tag in capitals","op":"longForm","kind":30023,"pubkey":PK,"tags":[["t","NostrCooking"],["d","stew"]],"expected":{"url":"https://zap.cooking/recipe/naddr1qqz8xar9wupzqwlsccluhy6xxsr6l9a9uhhxf75g85g8a709tprjcn4e42h053vaqvzqqqr4guc350a3","site":"zap.cooking"}},
-  {"name":"category tag alone is not a recipe","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","pie"],["t","zapcooking-dessert"]],"expected":{"url":"https://yakihonne.com/article/naddr1qqphq6t9qgsrhuxx8l9ex335q7he0f09aej04zpazpl0ne2cgukyawd24mayt8grqsqqqa28jy0q2v","site":"YakiHonne"}},
-  {"name":"bare t tag is not a recipe","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","pie"],["t"]],"expected":{"url":"https://yakihonne.com/article/naddr1qqphq6t9qgsrhuxx8l9ex335q7he0f09aej04zpazpl0ne2cgukyawd24mayt8grqsqqqa28jy0q2v","site":"YakiHonne"}},
-  {"name":"article","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","essay"]],"expected":{"url":"https://yakihonne.com/article/naddr1qqzk2umnv9usygpm7rrrljungc6q0tuh5hj7ue863q73qlheu4vywtzwhx42a7j9n5psgqqqw4rsj8cz7p","site":"YakiHonne"}},
-  {"name":"article, unicode d","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","café-☕"]],"expected":{"url":"https://yakihonne.com/article/naddr1qqykxctxcw5jmc5cj5pzqwlsccluhy6xxsr6l9a9uhhxf75g85g8a709tprjcn4e42h053vaqvzqqqr4guzfzaqy","site":"YakiHonne"}},
-  {"name":"article, empty d","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d",""]],"expected":{"url":"https://yakihonne.com/article/naddr1qqqqygpm7rrrljungc6q0tuh5hj7ue863q73qlheu4vywtzwhx42a7j9n5psgqqqw4rsq8h3sh","site":"YakiHonne"}},
-  {"name":"article, bare d tag skipped","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d"],["d","second"]],"expected":{"url":"https://yakihonne.com/article/naddr1qqr8xetrdahxgq3q80cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsxpqqqp65wf6xw6k","site":"YakiHonne"}},
-  {"name":"article, d of 255 bytes","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","x".repeat(255)]],"expected":{"url":"https://yakihonne.com/article/naddr1qrlhs7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0pu8s7rc0puqygpm7rrrljungc6q0tuh5hj7ue863q73qlheu4vywtzwhx42a7j9n5psgqqqw4rsy48n9d","site":"YakiHonne"}},
+  {"name":"category tag alone is not a recipe","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","pie"],["t","zapcooking-dessert"]],"expected":null},
+  {"name":"bare t tag is not a recipe","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","pie"],["t"]],"expected":null},
+  {"name":"article","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","essay"]],"expected":null},
+  {"name":"article, unicode d","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","café-☕"]],"expected":null},
+  {"name":"article, empty d","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d",""]],"expected":null},
+  {"name":"article, bare d tag skipped","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d"],["d","second"]],"expected":null},
+  {"name":"article, d of 255 bytes","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","x".repeat(255)]],"expected":null},
   {"name":"article, d of 256 bytes","op":"longForm","kind":30023,"pubkey":PK,"tags":[["d","x".repeat(256)]],"expected":null},
-  {"name":"article, capital hex key","op":"longForm","kind":30023,"pubkey":PK.toUpperCase(),"tags":[["d","essay"]],"expected":{"url":"https://yakihonne.com/article/naddr1qqzk2umnv9usygpm7rrrljungc6q0tuh5hj7ue863q73qlheu4vywtzwhx42a7j9n5psgqqqw4rsj8cz7p","site":"YakiHonne"}},
+  {"name":"article, capital hex key","op":"longForm","kind":30023,"pubkey":PK.toUpperCase(),"tags":[["d","essay"]],"expected":null},
   {"name":"no d tag","op":"longForm","kind":30023,"pubkey":PK,"tags":[["t","nostrcooking"]],"expected":null},
   {"name":"not long-form","op":"longForm","kind":1,"pubkey":PK,"tags":[["d","x"]],"expected":null},
   {"name":"long-form, short key","op":"longForm","kind":30023,"pubkey":"abc","tags":[["d","x"]],"expected":null},
@@ -57,7 +57,7 @@ const run = c => {
 for (const c of CASES) test(`same as Swift: ${c.name}`, () => assert.deepEqual(run(c), c.expected))
 
 test("site names match the Swift menu items", () => {
-  assert.deepEqual(SITE_NAMES, { recipe: "zap.cooking", liveStream: "zap.stream", article: "YakiHonne", profile: "Brainstorm" })
+  assert.deepEqual(SITE_NAMES, { recipe: "zap.cooking", liveStream: "zap.stream", profile: "Brainstorm" })
   assert.equal(MAX_RELAY_HINTS, 2)
 })
 
@@ -70,7 +70,9 @@ test("a recipe link decodes back to the recipe's address", () => {
 })
 
 test("eventWebLink: a post's own kind, key and tags (FeedNote.webLink)", () => {
-  assert.equal(eventWebLink({ kind: 30023, pubkey: PK, tags: [["d", "essay"]] }).url, longFormLink(30023, PK, [["d", "essay"]]).url)
+  const soup = [["d", "soup"], ["t", "nostrcooking"]]
+  assert.equal(eventWebLink({ kind: 30023, pubkey: PK, tags: soup }).url, longFormLink(30023, PK, soup).url)
+  assert.equal(eventWebLink({ kind: 30023, pubkey: PK, tags: [["d", "essay"]] }), null, "an article has no web link")
   assert.equal(eventWebLink({ kind: 1, pubkey: PK, tags: [] }), null)
   assert.equal(eventWebLink(null), null)
 })

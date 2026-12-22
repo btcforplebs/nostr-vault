@@ -171,6 +171,14 @@ fun NostrVaultNavHost(
         derivedStateOf { navBarAccounts(configState.value, profilesState.value, unreadState.value, activeHexState.value) }
     }
     val isOwner = config.activeAccountNpub.isNullOrBlank()
+    // An added account's own relay lists (kind 10002 / 10050) into its own copy on switching to it and at launch
+    // (#3939): it never reads the owner's. Both calls also re-check the owner's; neither publishes.
+    LaunchedEffect(activeHex, isOwner) {
+        if (!isOwner && activeHex.isNotEmpty()) {
+            runCatching { nostrService.adoptPublishedRelayList() }
+            runCatching { nostrService.adoptPublishedDMRelayList() }
+        }
+    }
     val unreadDMs by dmUnreadCount.collectAsState()
     val unreadGroups by groupsUnread.collectAsState()
     val liveGroups by groupsLive.collectAsState()

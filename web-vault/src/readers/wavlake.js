@@ -116,6 +116,8 @@ const getJson = async url => {
 }
 export const trending = (days = 7, get = getJson) => get(rankingsUrl(days)).then(parseRankings)
 export const search = (term, get = getJson) => get(searchUrl(term)).then(parseSearch)
+/** One song by its id (wavlake.com/track/<id>), or null. */
+export const track = (id, get = getJson) => get(`${API}/track/${encodeURIComponent(id)}`).then(r => parseRankings(r)[0] ?? null)
 export const album = (id, get = getJson) => get(albumUrl(id)).then(parseAlbumPage)
 export async function artist(id, get = getJson) {
   const page = parseArtistPage(await get(artistUrl(id)), id)

@@ -55,6 +55,8 @@ enum InAppBrowser {
         switch FipsURL.handoff(for: url) {
         case .direct: open()
         case .ask: confirmHandOff(url, open: open)
+        // A FIPS Node or Meshign link from content: dropped (FipsURL.Handoff.refuse).
+        case .refuse: return
         }
     }
 

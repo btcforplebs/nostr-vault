@@ -100,10 +100,10 @@ test("Vault activity: a stranger's picture thumbnails wait for a tap; a follow's
   assert.deepEqual(liked.img.map(i => i.props.item.url), [MINE], "your own note's picture loads under a stranger's like")
 })
 
-test("Vault activity: a stranger's .fips picture stays with MediaImage, whose mesh gate holds it", () => {
+test("Vault activity: a .fips picture is never drawn, not even on a tap (its name would go to DNS)", () => {
   const FIPS = "http://npub1qqxjlqqqlr465efdc65pdqjzlm0tew3f3ca34u6p4yh6yn0edu6s79wkc6.fips/" + "e4".repeat(32)
-  const tree = ActivityThumb({ url: FIPS, by: STRANGER, load: false })
-  assert.equal(tree.type, MediaImage)
+  assert.equal(ActivityThumb({ url: FIPS, by: STRANGER, load: false }), null)
+  assert.equal(ActivityThumb({ url: FIPS, by: STRANGER, load: true }), null)
 })
 
 // Logen 17792f64: a Vault line's videos and YouTube links are thumbnails that open the note (no player, no link), and

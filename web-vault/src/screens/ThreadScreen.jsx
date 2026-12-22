@@ -48,10 +48,9 @@ export async function threadStart(vault, id) {
 /** Posts other than notes and reposts (an article, a poll, a highlight) start their own thread. */
 const selfRooted = ev => !!ev && ev.kind !== 1 && ev.kind !== 6
 
-/** `onAuthors(pubkeys)`: who wrote the thread (the root first), each time it changes. The guest view uses it for
- *  whose mesh vaults its photos may load from. `by`: who reposted the opened note, when it was opened from a repost
+/** `by`: who reposted the opened note, when it was opened from a repost
  *  (#/thread/<id>?by=<pubkey>): the opened note keeps their tappable "reposted" line. */
-export function ThreadScreen({ ctx, id, onAuthors, by = null }) {
+export function ThreadScreen({ ctx, id, by = null }) {
   const { vault, account } = ctx
   const relays = uniq([...account.relays.read, ...DEFAULT_RELAYS])
   const [rootId, setRootId] = useState(null)
@@ -138,7 +137,6 @@ export function ThreadScreen({ ctx, id, onAuthors, by = null }) {
   useEffect(() => {
     if (!thread) return
     const authors = uniq([thread.root?.pubkey, ...flattenThread(thread.replies).map(r => r.event.pubkey)].filter(Boolean))
-    onAuthors?.(authors)
     authorsNow.current = authors
     const ask = () => {
       const fresh = authorsNow.current.filter(pk => !asked.current.has(pk))

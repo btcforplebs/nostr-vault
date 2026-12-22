@@ -178,7 +178,7 @@ class NetworkSyncService {
     private func handleMessage(_ message: String, relay: String) {
         guard let data = message.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
-              let type = json[0] as? String else { return }
+              let type = json.first as? String else { return }
 
         if type == "EOSE" {
             // Catchup done — update timestamp so reconnects only fetch newer events

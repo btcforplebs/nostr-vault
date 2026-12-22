@@ -126,7 +126,7 @@ func vaultReadStores() (out, in DBBackend, err error) {
 func vaultQueriesFor(out, in DBBackend) (outbox, inbox vaultQuery, closing func() bool) {
 	closing = func() bool { return storeClosing(out) || storeClosing(in) }
 	outbox = hideBroughtQuery(hideBlacklistedQuery(searchableQuery(out)))
-	inbox = hideBroughtInboxQuery(scopeInboxQuery(hideBlacklistedQuery(searchableQuery(in))))
+	inbox = hideBroughtInboxQuery(scopeInboxQuery(withOwnerQuotes(hideBlacklistedQuery(searchableQuery(in)))))
 	return outbox, inbox, closing
 }
 

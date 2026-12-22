@@ -5,7 +5,8 @@ extension NIP46Service {
     /// (`FipsSignerLink`); a relay link is left alone. `pathChanged` is true
     /// when a live session must not be reused (its loopback port is gone).
     func resolveFipsLink(_ link: inout String) async throws -> (isFips: Bool, pathChanged: Bool) {
-        guard BunkerURI.parse(link)?.isFips == true else { return (false, false) }
+        // namesFips, not parse: a broken FIPS link must fail here, not go on as a relay link.
+        guard BunkerURI.namesFips(link) else { return (false, false) }
         let original = link
         do {
             let out = try await Task.detached(priority: .userInitiated) {

@@ -38,7 +38,7 @@ test("drop across: a card goes to the other column, before the card it was dropp
   assert.deepEqual(col(l, LEFT), ["on-this-day", "messages"])
   // Back to the right: the side field goes, so the entry is as it was.
   l = dropCard(l, "messages", RIGHT, "live-vault", 7)
-  assert.deepEqual(col(l, RIGHT), ["messages", "live-vault", "wot-mini", "my-devices"])
+  assert.deepEqual(col(l, RIGHT), ["messages", "live-vault", "wot-mini"])
   assert.deepEqual(l.panels.find(p => p.id === "messages"), { id: "messages", on: true, open: true })
   // Dropped where it already is: the same object, nothing saved.
   assert.equal(dropCard(l, "messages", RIGHT, "live-vault"), l)
@@ -53,11 +53,11 @@ test("move across: the other column's end", () => {
 })
 
 test("up and down stay inside the card's own column", () => {
-  let l = moveAcross(base(), "messages", 1) // left: messages; right: the other four
+  let l = moveAcross(base(), "messages", 1) // left: messages; right: the other three
   assert.equal(moveInColumn(l, "messages", -1, drawable), l)
   assert.equal(moveInColumn(l, "messages", 1, drawable), l)
-  l = moveInColumn(l, "my-devices", -1, drawable, 2)
-  assert.deepEqual(col(l, RIGHT), ["live-vault", "my-devices", "wot-mini", "on-this-day"])
+  l = moveInColumn(l, "on-this-day", -1, drawable, 2)
+  assert.deepEqual(col(l, RIGHT), ["live-vault", "on-this-day", "wot-mini"])
   assert.deepEqual(col(l, LEFT), ["messages"])
 })
 

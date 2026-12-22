@@ -145,7 +145,11 @@ struct NoteDetailView: View {
     var dynamicParents: [FeedNote] {
         var ancestors: [FeedNote] = []
         var current = focusedNote
-        while let parentId = current.parentEventId {
+        // A bad or crafted parent can point back into the chain: stop at a
+        // note already seen (and at the 64 hops FeedThreadGrouping allows),
+        // or this loops forever on the main thread.
+        var seen: Set<String> = [current.id]
+        while let parentId = current.parentEventId, ancestors.count < 64, seen.insert(parentId).inserted {
             if let parent = feedService.findNote(id: parentId) {
                 ancestors.insert(parent, at: 0)
                 current = parent

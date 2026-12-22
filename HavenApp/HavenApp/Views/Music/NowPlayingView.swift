@@ -88,6 +88,9 @@ struct NowPlayingView: View {
 
                 pageButtons(track)
 
+                // In a voice room: play this song into the room (RoomMusic).
+                PlayInRoomButton(song: { RoomSong(player: track) }, chip: true)
+
                 StreamPill(track: track)
 
                 Spacer(minLength: 0)

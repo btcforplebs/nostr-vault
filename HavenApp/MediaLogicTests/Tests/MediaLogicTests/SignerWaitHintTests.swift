@@ -17,16 +17,22 @@ final class SignerWaitHintTests: XCTestCase {
         let bridge = try source("HavenApp/Services/NIP46/NIP46Service+Bridge.swift")
         let start = try XCTUnwrap(bridge.range(of: "func signerRequest<T>("))
         let body = String(bridge[start.upperBound...])
-        let gate = try XCTUnwrap(body.range(of: "if userAction {\n            userRequestsWaiting += 1"))
-        let sleep = try XCTUnwrap(body.range(of: "try? await Task.sleep(nanoseconds: Self.signerWaitHintDelay)"))
-        let show = try XCTUnwrap(body.range(of: "self?.waitingForSigner = true"))
+        let gate = try XCTUnwrap(body.range(of: "userAction && showsWait ? beginUserWait() : nil"))
         let call = try XCTUnwrap(body.range(of: "let answer = try await body()"))
-        XCTAssertLessThan(gate.lowerBound, sleep.lowerBound)
+        XCTAssertLessThan(gate.lowerBound, call.lowerBound)
+        let begin = try XCTUnwrap(bridge.range(of: "func beginUserWait() -> Task<Void, Never> {"))
+        let helpers = String(bridge[begin.lowerBound...])
+        let count = try XCTUnwrap(helpers.range(of: "userRequestsWaiting += 1"))
+        let sleep = try XCTUnwrap(helpers.range(of: "try? await Task.sleep(nanoseconds: Self.signerWaitHintDelay)"))
+        let show = try XCTUnwrap(helpers.range(of: "self?.waitingForSigner = true"))
+        XCTAssertLessThan(count.lowerBound, sleep.lowerBound)
         XCTAssertLessThan(sleep.lowerBound, show.lowerBound)
-        XCTAssertLessThan(show.lowerBound, call.lowerBound)
-        // Cleared in a defer once no user request is left, cancelled if it answered first.
-        XCTAssertTrue(body.contains("hintTask?.cancel()"))
-        XCTAssertTrue(body.contains("if userRequestsWaiting == 0 { waitingForSigner = false }"))
+        // Cleared once no user request is left, cancelled if it answered first.
+        XCTAssertTrue(helpers.contains("hint.cancel()"))
+        XCTAssertTrue(helpers.contains("if userRequestsWaiting == 0 { waitingForSigner = false }"))
+        // A post shows the wait from before its log-in, and ends it at the deadline.
+        let methods = try source("HavenApp/Services/NIP46/NIP46Service+Methods.swift")
+        XCTAssertTrue(methods.contains("let hint = beginUserWait()\n        beginSignerRetry(retry)\n        defer {\n            endSignerRetry(retry)\n            endUserWait(hint)\n        }"))
     }
 
     func testPillIsInBothLanes() throws {

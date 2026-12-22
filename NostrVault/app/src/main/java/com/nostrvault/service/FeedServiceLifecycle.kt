@@ -213,6 +213,7 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
         // Discover / Popular on screen are saved for the next launch too.
         if (_feedMode.value in FeedModeCacheDisk.MODES) captureModeCache(_feedMode.value)
         saveInteractionState()
+        FeedMemoryTrim.paused = this
         pauseGrace.pause()
     }
 

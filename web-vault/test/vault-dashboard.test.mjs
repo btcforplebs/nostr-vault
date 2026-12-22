@@ -118,10 +118,10 @@ test("Who can reach you and Vault settings: the phone's words, no Mac or relay-l
   assert.deepEqual(set.map(x => [x.title, x.value]), [["Relays", "6"], ["Who Can Reach You", "2 hops"], ["Media Servers", "2"]])
 })
 
-test("one home each: Your devices is one link to its page, Media Servers in Vault settings, Advanced is Relay details only", () => {
+test("one home each: a box's Your devices is one link to its page, Media Servers in Vault settings, Advanced is Relay details only", () => {
   assert.deepEqual(rows(AdvancedSection({ startedInMs: 12 })).map(x => x.title), ["Relay details"])
-  for (const [statuses, value] of [[null, null], [[], "Add a device"], [[{ state: "online" }, { state: "offline" }], "1 of 2 connected"]]) {
-    const link = rows(YourDevicesView({ statuses }))
+  for (const value of [null, "Add a device", "2 devices"]) {
+    const link = rows(YourDevicesView({ value }))
     assert.deepEqual(link.map(x => [x.title, x.href, x.value]), [["Vault Mesh", "#/devices", value]], "one row, loading or not")
   }
   // Who Can Reach You is the inbox's trust rule, not the devices page (plan §2.4).

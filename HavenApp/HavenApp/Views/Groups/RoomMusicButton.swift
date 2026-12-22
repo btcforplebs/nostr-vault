@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// The room's "Play music" switch beside the microphone: opens your songs
-/// (RoomMusicPickerSheet); while your music plays it is Stop. Off while
-/// someone else plays (one at a time) or a song is loading. Members only:
-/// the room shows it only when you can talk. Android twin:
-/// ui/screens/groups/RoomMusicButton.kt.
+/// The room's "Play music" switch beside the microphone: minimises the room
+/// and opens the Audio tab on Music, where every song and the player have
+/// "Play in room" (PlayInRoomButton); while your music plays it is Stop. Off
+/// while someone else plays (one at a time). Members only: the room shows it
+/// only when you can talk. Android twin: ui/screens/groups/RoomMusicRow.kt.
 struct RoomMusicButton: View {
+    /// Minimises the room, so the Audio tab shows.
+    var minimise: () -> Void = {}
     @ObservedObject private var music = GroupVoiceService.shared.music
-    @State private var picking = false
 
     private var me: String { ConfigService.shared.activeAccountHexPubkey }
 
@@ -16,7 +17,8 @@ struct RoomMusicButton: View {
             if music.isPlayingMine {
                 Task { await music.stop() }
             } else {
-                picking = true
+                minimise()
+                Self.openAudio()
             }
         } label: {
             Group {
@@ -35,7 +37,13 @@ struct RoomMusicButton: View {
         .disabled(!music.isPlayingMine && !music.canStart(me: me))
         .accessibilityLabel(music.isPlayingMine ? "Stop music" : "Play music")
         .accessibilityIdentifier("roomMusicButton")
-        .help(music.isPlayingMine ? "Stop the music" : "Play one of your songs into the room")
-        .sheet(isPresented: $picking) { RoomMusicPickerSheet() }
+        .help(music.isPlayingMine ? "Stop the music" : "Pick a song in Audio to play into the room")
+    }
+
+    /// The Feed tab on Audio › Music, as the tab bar would show it.
+    static func openAudio() {
+        AudioTabState.shared.tab = .music
+        if FeedService.shared.feedMode != .music { FeedService.shared.switchMode(.music) }
+        NotificationCenter.default.post(name: .havenOpenFeed, object: nil)
     }
 }

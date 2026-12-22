@@ -103,6 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -317,13 +318,14 @@
                     <li><strong>Invite a friend</strong> (when the relay knows you): one tap makes a link and opens the share sheet.
                         It works once and expires in 3 days. When the relay has no more for you, it says
                         <strong>You've used all your invites.</strong></li>
-                    <li>A group member the relay doesn't know yet is tagged <strong>Not fully joined</strong>: they're in the group
-                        but can't post. If the relay knows you, <strong>Join Group</strong> next to them lets them in (it uses one of
-                        your invites), and <strong>Join all</strong> does everyone at once.</li>
+                    <li>Below it, everyone who can invite people to the group is listed under the person who invited them. The
+                        list only shows; it doesn't let anyone in.</li>
                     <li>Opening an invite link and tapping Join uses its code first, then joins the group. If the code fails, the
                         reason shows and you can still ask to join.</li>
                 </ul>
-                <p>Android and the web don't have the Invites part yet.</p>
+                <p>Android and the web can't make invite links yet. The web's group info shows who invited whom too, and Android's
+                    will in its next update. If you sign with a signer app or extension, tap <strong>Show who invited whom</strong>
+                    first.</p>
                 <p>Groups you join are saved in your group list (kind 10009), so your other devices and other apps see them.
                     Every app has groups since 3.3.2.</p>
                 </section>

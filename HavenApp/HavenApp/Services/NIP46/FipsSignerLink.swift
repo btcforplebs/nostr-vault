@@ -26,8 +26,11 @@ enum FipsSignerLink {
     enum Failure: Error, LocalizedError {
         case engine(Int32)
         case unreachable(Int32)
+        case brokenLink
         var errorDescription: String? {
             switch self {
+            case .brokenLink:
+                return "This FIPS signer link is broken. Copy a new one from the signer app."
             case .engine(let rc): return "The FIPS mesh did not start (\(rc))."
             case .unreachable(let rc) where rc == -10:
                 return "Could not join the FIPS mesh to find the signer (\(rc)). Check this device's internet, then try again."
@@ -40,7 +43,15 @@ enum FipsSignerLink {
     /// the same link with its relay set to the mesh path. Blocks for up to
     /// ~10 s per address: call it off the main thread.
     nonisolated static func goLink(for link: String) throws -> (link: String, pathChanged: Bool) {
-        guard let info = BunkerURI.parse(link), info.isFips else { return (link, false) }
+        guard let info = BunkerURI.parse(link), info.isFips else {
+            // A FIPS link that does not parse is refused, never handed to Go
+            // as it is: it may also carry a relay= (Tron's audit N6).
+            if BunkerURI.namesFips(link) { throw Failure.brokenLink }
+            return (link, false)
+        }
+        // FIPS Node running: through its bridge (spec L5). Otherwise this
+        // app's own engine, below.
+        if let viaNode = try FipsNodeSignerRoute.goLink(for: link, info: info) { return viaNode }
         let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs, port: info.fipsPort)
         guard let ws = websocketURL(base: url),
               let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }
@@ -61,6 +72,19 @@ enum FipsSignerLink {
         if mine { given.removeAll(); ownsSeeds = false }
         lock.unlock()
         if mine { NvFipsStop() }
+    }
+
+    /// The signer's session is gone (sign-out, or a dropped session): forget
+    /// its mesh path, and stop the signer-only engine once no signer uses it.
+    /// An engine the mesh service started is never stopped here.
+    nonisolated static func release(signer: String) {
+        FipsNodeSignerRoute.release(signer: signer)
+        lock.lock()
+        given.removeValue(forKey: signer)
+        let stop = ownsEngine && given.isEmpty
+        if stop { ownsEngine = false; ownsSeeds = false }
+        lock.unlock()
+        if stop { NvFipsStop() }
     }
 
     // MARK: - Engine

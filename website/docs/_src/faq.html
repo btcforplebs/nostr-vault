@@ -11,17 +11,17 @@
   "labels": {
     "ios": ["Open Links in Nostr Vault", "Show message text", "Create an account", "Bring an account", "Use a signer app", "Sign in with Clave", "Vault Mesh", "Remove this device", "Desktop vault · full history", "Use as a spare phone at home", "Where your posts go", "Publish your relays?", "Reveal Key"],
     "android": ["Open Links in Nostr Vault", "Show message text", "Use Amber", "Use a signer app", "Vault Mesh", "Remove this device", "Use as a spare phone at home", "Where your posts go", "Publish your relays?"],
-    "web": ["Sign in with extension", "Connect bunker", "Create an account", "More feeds", "Save and publish", "Where your posts go"]
+    "web": ["Sign in with extension", "Connect bunker", "More feeds", "Save and publish", "Where your posts go"]
   }
 }
 -->
 
 <section id="version">
 <h2>Which version is current?</h2>
-<p>3.3.4: iPhone, iPad and Mac 3.3.4 on the App Store, and Android 3.3.4 (158) on Zapstore and
-    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.4-b158">GitHub</a>.
-    Linux is on <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.3-linux">v3.3.3-linux</a>.
-    3.5 is in testing; pages that describe it carry a <span class="tag tag-test">3.5</span> tag.</p>
+<p>3.5: iPhone, iPad and Mac 3.5.2 on the App Store, and Android 3.5.0 (165) on Zapstore and
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.0-b165">GitHub</a>. Linux is on
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.3.3-linux">v3.3.3-linux</a>.
+    Pages about 3.5 carry a <span class="tag tag-test">3.5</span> tag.</p>
 <ul>
     <li><strong>3.0</strong>: the mesh, which connects your own devices directly.</li>
     <li><strong>3.1.0</strong>: new composer, your own choice of relays.</li>
@@ -37,8 +37,10 @@
         profiles, and a Linux window that no longer goes blank.</li>
     <li><strong>3.3.4</strong>: a By person view of Following, a tidier feed picker, the Relays feed and Classic
         vines, a much faster Mac app, and voice rooms that show who is talking.</li>
+    <li><strong>3.5</strong>: Vault Mesh, FIPS Node, zaps from a wallet you connect (NWC), Low data, one plain
+        Relays page, and voice room reactions.</li>
 </ul>
-<p>See <a class="inline" href="/docs/whats-new/#v3-3-4">What's new</a>.</p>
+<p>See <a class="inline" href="/docs/whats-new/#v3-5-0">What's new</a>.</p>
 </section>
 
 <section id="linux">
@@ -141,7 +143,7 @@
 <section id="web">
 <h2>What can the web app do?</h2>
 <p><a href="https://nostrvault.app/vault/">nostrvault.app/vault/</a> reads your feeds, posts (with photos), and
-    has a WoT tab and More feeds. Sign in with a browser extension, a bunker or read-only;
-    <strong>Create an account</strong> makes a new account with its key kept in this browser. It keeps a copy of
+    has a WoT tab and More feeds. Sign in with a browser extension, a bunker or read-only; the web app
+    makes no keys and keeps no secret key, so make a new account in the apps. It keeps a copy of
     your notes in the browser, which the browser may clear; your phone's vault is the real one.</p>
 </section>

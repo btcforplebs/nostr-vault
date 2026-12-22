@@ -35,6 +35,8 @@ struct ComposeView: View {
     @EnvironmentObject var configService: ConfigService
     // Rebuilds the account menu once each account's picture is cached.
     @ObservedObject private var accountAvatars = AccountMenuAvatars.shared
+    /// "Still trying your signer…" with Cancel while a post's sign is retried.
+    @ObservedObject var signer = NIP46Service.shared
     @EnvironmentObject var relayManager: RelayProcessManager
 
     /// The text, the photos and their uploads (ComposerNote).
@@ -54,6 +56,9 @@ struct ComposeView: View {
     @State var isUploading = false
     @State var isPosting = false
     @State var error: String?
+    /// The error is one a second Post can fix (the signer didn't answer):
+    /// the alert offers Try Again, with the note still here.
+    @State var errorOffersRetry = false
     @State var isEditorFocused = false
     /// Phone: the Preview side of the Write | Preview toggle is showing.
     @State var showingPreview = false
@@ -92,6 +97,9 @@ struct ComposeView: View {
     @State var lastSavedContent: String = ""
     @State var showingDraftPicker = false
     @State var showingGifPicker = false
+    /// The one Photo/Video picker (photos and videos together).
+    @State var showingMediaPicker = false
+    @State var showingMemeEditor = false
     @State var isFetchingGif = false
     /// A pasted video is copied to disk before it attaches, and one from
     /// another device over Universal Clipboard is still in transit.
@@ -193,6 +201,9 @@ struct ComposeView: View {
             NavigationStack {
                 composeContent
             }
+            // While Post waits on a signer, a swipe can't take the note away
+            // with the error still to come (meshign#33: a draft was lost).
+            .interactiveDismissDisabled(isPosting)
             #endif
         }
     }
@@ -286,11 +297,20 @@ struct ComposeView: View {
                 }
                 #endif
             }
-            .alert("Error", isPresented: Binding<Bool>(
+            .alert(errorOffersRetry ? "Not Posted" : "Error", isPresented: Binding<Bool>(
                 get: { error != nil },
-                set: { if !$0 { error = nil } }
+                set: { if !$0 { error = nil; errorOffersRetry = false } }
             )) {
-                Button("OK") { error = nil }
+                if errorOffersRetry {
+                    Button("Try Again") {
+                        error = nil
+                        errorOffersRetry = false
+                        postNote()
+                    }
+                    Button("Keep Editing", role: .cancel) { error = nil; errorOffersRetry = false }
+                } else {
+                    Button("OK") { error = nil }
+                }
             } message: {
                 if let error = error {
                     Text(error)

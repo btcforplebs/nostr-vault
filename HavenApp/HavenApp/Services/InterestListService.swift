@@ -147,7 +147,8 @@ final class InterestListService: ObservableObject {
     private static func queryRelays(for hex: String) -> [String] {
         let config = ConfigService.shared.config
         var seen = Set<String>()
-        return (config.activeFeedRelays + config.activeBlastrRelays).filter { seen.insert($0).inserted }
+        // `hex`'s own lists, not the owner's (#3939).
+        return (config.feedRelays(forAccount: hex) + config.blastrRelays(forAccount: hex)).filter { seen.insert($0).inserted }
     }
 
     // MARK: Cache

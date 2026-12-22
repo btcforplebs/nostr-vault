@@ -17,12 +17,9 @@ extension NWCService {
             throw NWCError.encryptionError
         }
         
-        // 2. Encrypt Payload using NIP-04 (Wallet Secret is our private key, Wallet Pubkey is remote)
-        let encryptedPayload = try NIP04Service.encrypt(
-            plaintext: requestString,
-            remotePubkey: connData.pubkey,
-            localPrivkey: connData.secret
-        )
+        // 2. Encrypt Payload (Wallet Secret is our private key, Wallet Pubkey is remote):
+        // NIP-04 to a relay wallet, NIP-44 to a FIPSWC door.
+        let encryptedPayload = try connData.encrypt(requestString)
         
         // 3. Create Nostr Event (Kind 23194)
         // We need a local pubkey derived from the secret
@@ -37,7 +34,7 @@ extension NWCService {
             "created_at": Int64(Date().timeIntervalSince1970),
             "kind": 23194,
             "content": encryptedPayload,
-            "tags": [["p", connData.pubkey]]
+            "tags": connData.requestTags
         ]
         
         guard let eventJsonData = try? JSONSerialization.data(withJSONObject: eventDict),
@@ -61,6 +58,9 @@ extension NWCService {
         // A Zeus link may get "Open Zeus" (ZeusWakeRules): Zeus only answers while it runs.
         let zeus = await MainActor.run { ZeusWakeRules.offers(app: WalletAppTag.app()) }
         let wakeId = signedEvent.id
+        // The relay, or for FIPSWC the loopback stream to Zeus. A FIPSWC
+        // failure here throws before anything is sent: never a relay.
+        let socketURL = try await connData.socketURL()
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
             wsClient.isTemporary = true
@@ -77,7 +77,7 @@ extension NWCService {
             var cancellable: AnyCancellable? = nil
             var stateCancellable: AnyCancellable? = nil
             let noAnswer: () -> Error = {
-                ZapWaitOutcome.noAnswer(requestSent: requestSent) == .pending ? NWCError.sentNoReply : NWCError.notConnected
+                ZapWaitOutcome.noAnswer(requestSent: requestSent) == .pending ? NWCError.sentNoReply : connData.notConnectedError()
             }
             let started = Date()
             // Main queue only (every caller below runs there).
@@ -124,11 +124,7 @@ extension NWCService {
             }
             
             let subId = UUID().uuidString
-            let subFilter: [String: Any] = [
-                "kinds": [23195],
-                "authors": [connData.pubkey],
-                "#e": [signedEvent.id]
-            ]
+            let subFilter = connData.replyFilter(requestId: signedEvent.id, client: localPubkey)
             let subMsg = ["REQ", subId, subFilter] as [Any]
             guard let subData = try? JSONSerialization.data(withJSONObject: subMsg),
                   let subStr = String(data: subData, encoding: .utf8) else {
@@ -147,7 +143,7 @@ extension NWCService {
                         reconnecting = true
                         // A reconnect that never comes up still ends, as "may still pay".
                         armReplyTimer(ZeusWakeRules.afterReturn)
-                        wsClient.connect(url: connData.relayURL)
+                        wsClient.connect(url: socketURL)
                     }
                 }
             }
@@ -160,8 +156,14 @@ extension NWCService {
                        let array = try? JSONSerialization.jsonObject(with: data) as? [Any],
                        array.count >= 2,
                        let type = array[0] as? String {
-                        
-                        RelayProcessManager.shared.addLog("NWC: Received \(type) from relay", level: "INFO")
+
+                        // The door turned the request away: it never reached the
+                        // wallet, so nothing was paid.
+                        if let refused = connData.doorRefusal(array, requestId: signedEvent.id, subId: subId) {
+                            complete(.failure(refused))
+                            return
+                        }
+                        RelayProcessManager.shared.addLog("NWC: Received \(type) from \(connData.logHost)", level: "INFO")
                         
                         if type == "EVENT", array.count >= 3, let eventDict = array[2] as? [String: Any] {
                             // Only our wallet's signed reply to this request counts, and
@@ -174,15 +176,17 @@ extension NWCService {
                                 requestId: signedEvent.id,
                                 invoice: bolt11,
                                 sigValid: { NostrEventVerifier.isValid($0) },
-                                decrypt: { try NIP04Service.decrypt(ciphertext: $0, remotePubkey: connData.pubkey, localPrivkey: connData.secret) }
+                                decrypt: { try connData.decrypt($0) }
                             )
                             switch answer {
                             case .ignore:
                                 RelayProcessManager.shared.addLog("NWC: Ignored an event that isn't our wallet's reply", level: "WARN")
                                 return
                             case .paid(let preimage):
+                                connData.answered()
                                 complete(.success(preimage))
                             case .walletError(let code, let message):
+                                connData.answered(errorCode: code)
                                 RelayProcessManager.shared.addLog("NWC: Wallet returned \(code ?? "no code"): \(message)", level: "ERROR")
                                 complete(.failure(NWCError.walletError(code: code, message: message)))
                             case .unproven:
@@ -219,7 +223,7 @@ extension NWCService {
                     guard !isCompleted else { return }
                     if state == .connected {
                         reconnecting = false
-                        RelayProcessManager.shared.addLog("NWC: WebSocket connected to \(connData.relayURL.host ?? "relay")", level: "INFO")
+                        RelayProcessManager.shared.addLog("NWC: WebSocket connected to \(connData.logHost)", level: "INFO")
                         RelayProcessManager.shared.addLog("NWC: Sending request", level: "DEBUG")
                         // The same signed event every time: same id, same invoice.
                         wsClient.send(text: subStr)
@@ -246,15 +250,15 @@ extension NWCService {
                     }
                 }
             
-            RelayProcessManager.shared.addLog("NWC: Connecting to \(connData.relayURL.absoluteString)...", level: "INFO")
-            wsClient.connect(url: connData.relayURL)
+            RelayProcessManager.shared.addLog("NWC: Connecting to \(connData.logHost)...", level: "INFO")
+            wsClient.connect(url: socketURL)
             
             // Not even sent within ZapWait.connect: nothing reached the wallet. Once sent, the
             // reply timer above takes over.
             DispatchQueue.main.asyncAfter(deadline: .now() + ZapWait.connect) {
                 if !isCompleted && !requestSent {
                     RelayProcessManager.shared.addLog("NWC: Couldn't reach the wallet's relay in \(Int(ZapWait.connect))s; nothing was sent", level: "ERROR")
-                    complete(.failure(NWCError.notConnected))
+                    complete(.failure(connData.notConnectedError()))
                 }
             }
         }

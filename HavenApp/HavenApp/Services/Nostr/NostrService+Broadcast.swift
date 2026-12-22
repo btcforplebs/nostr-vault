@@ -72,8 +72,16 @@ extension NostrService {
         // 1. Post to local relay, unless the vault takes the note (sync
         //    pick 1, vaultHandoff(for:)): then steps 1, 1b and 3 wait for its
         //    answer, at most VaultHandoffDecision.hold.
+        //    Another account's note is only stored there (?pulled=1): the
+        //    relay blasts on the owner's list (#3939, Tron M3).
         let handoff = directBroadcast ? vaultHandoff(for: event) : nil
-        if handoff == nil { writeToOwnRelay(str, eventId: event.id) }
+        if handoff == nil {
+            if ConfigService.shared.config.ownRelayBlasts(author: event.pubkey) {
+                writeToOwnRelay(str, eventId: event.id)
+            } else {
+                keepHandedOffNote(eventDict)
+            }
+        }
 
         #if os(iOS)
         // 1b. A copy for the owner's home vault (a kiosk phone on the mesh), if one is set.
@@ -191,7 +199,9 @@ extension NostrService {
         return RelayConfiguration.directBroadcastRelays(
             kind: event.kind,
             tags: event.tags,
-            blastrRelays: RelayConfiguration.blastrRelays(config: ConfigService.shared.config, mesh: mesh),
+            // The author's own account's list, never the owner's for another
+            // account's note (#3939).
+            blastrRelays: RelayConfiguration.blastrRelays(config: ConfigService.shared.config, mesh: mesh, author: event.pubkey),
             ownerWriteRelays: outboxRelays[event.pubkey] ?? []
         )
     }
@@ -231,7 +241,10 @@ extension NostrService {
     /// If `onRelayResult` is provided, it's called for each relay with (relayURL, success, message).
     /// `extraRelays` are sent to as well, e.g. diVine's relay for a diVine.
     func broadcastRawEvent(_ eventDict: [String: Any], extraRelays: [String] = [], onRelayResult: ((String, Bool, String) -> Void)? = nil) {
-        var relays = ConfigService.shared.config.writeRelays
+        // The author's own account's write relays (#3939): an owner event
+        // sent while another account is shown, or the other way round, never
+        // goes out on the other account's list.
+        var relays = ConfigService.shared.config.writeRelays(forAuthor: eventDict["pubkey"] as? String ?? "")
         for extra in extraRelays where !relays.contains(extra) {
             relays.append(extra)
         }
@@ -261,7 +274,7 @@ extension NostrService {
                           let msgData = message.data(using: .utf8),
                           let json = try? JSONSerialization.jsonObject(with: msgData) as? [Any],
                           json.count >= 3,
-                          let type = json[0] as? String,
+                          let type = json.first as? String,
                           type == "OK" else { return }
                     // This event's OK only: the relay also answers our AUTH with one.
                     if let eventId, (json[1] as? String) != eventId { return }

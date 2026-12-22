@@ -30,11 +30,7 @@ extension NWCService {
             throw NWCError.encryptionError
         }
 
-        let encryptedPayload = try NIP04Service.encrypt(
-            plaintext: requestString,
-            remotePubkey: connData.pubkey,
-            localPrivkey: connData.secret
-        )
+        let encryptedPayload = try connData.encrypt(requestString)
 
         guard let localPubkeyCStr = withCStrings([connData.secret], { p in GetPublicKeyC(p[0]) }) else {
             throw NWCError.encryptionError
@@ -47,7 +43,7 @@ extension NWCService {
             "created_at": Int64(Date().timeIntervalSince1970),
             "kind": 23194,
             "content": encryptedPayload,
-            "tags": [["p", connData.pubkey]]
+            "tags": connData.requestTags
         ]
         guard let eventJsonData = try? JSONSerialization.data(withJSONObject: eventDict),
               let eventJsonStr = String(data: eventJsonData, encoding: .utf8),
@@ -60,6 +56,10 @@ extension NWCService {
               let signedEvent = try? JSONDecoder().decode(NostrEvent.self, from: signedData) else {
             throw NWCError.encryptionError
         }
+
+        // The relay, or for FIPSWC the loopback stream to Zeus (never a relay).
+        let socketURL = try await connData.socketURL()
+        let wait = connData.answerWait(timeout)
 
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
@@ -87,11 +87,8 @@ extension NWCService {
                 "content": signedEvent.content,
                 "sig": signedEvent.sig
             ] as [String: Any]] as [Any]
-            let subMsg = ["REQ", UUID().uuidString, [
-                "kinds": [23195],
-                "authors": [connData.pubkey],
-                "#e": [signedEvent.id]
-            ] as [String: Any]] as [Any]
+            let subId = UUID().uuidString
+            let subMsg = ["REQ", subId, connData.replyFilter(requestId: signedEvent.id, client: localPubkey)] as [Any]
             guard let reqData = try? JSONSerialization.data(withJSONObject: reqMsg),
                   let reqStr = String(data: reqData, encoding: .utf8),
                   let subData = try? JSONSerialization.data(withJSONObject: subMsg),
@@ -105,8 +102,12 @@ extension NWCService {
                 .sink { message in
                     guard !isCompleted,
                           let data = message.data(using: .utf8),
-                          let array = try? JSONSerialization.jsonObject(with: data) as? [Any],
-                          array.count >= 3,
+                          let array = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return }
+                    if let refused = connData.doorRefusal(array, requestId: signedEvent.id, subId: subId) {
+                        finish(.failure(refused))
+                        return
+                    }
+                    guard array.count >= 3,
                           array[0] as? String == "EVENT",
                           let eventObj = array[2] as? [String: Any],
                           // Only our wallet's signed reply to this request counts.
@@ -115,11 +116,8 @@ extension NWCService {
                           let eventData = try? JSONSerialization.data(withJSONObject: eventObj),
                           let responseEvent = try? JSONDecoder().decode(NostrEvent.self, from: eventData) else { return }
                     do {
-                        let decrypted = try NIP04Service.decrypt(
-                            ciphertext: responseEvent.content,
-                            remotePubkey: connData.pubkey,
-                            localPrivkey: connData.secret
-                        )
+                        let decrypted = try connData.decrypt(responseEvent.content)
+                        connData.answered()
                         guard let decData = decrypted.data(using: .utf8),
                               let obj = try JSONSerialization.jsonObject(with: decData) as? [String: Any] else {
                             finish(.failure(NWCError.responseDecodeError))
@@ -134,7 +132,7 @@ extension NWCService {
                             finish(.success(obj["result"] as? [String: Any] ?? [:]))
                         }
                     } catch {
-                        let nwcError: NWCError = (error is NIP04Service.NIP04Error) ? .encryptionError : .responseDecodeError
+                        let nwcError: NWCError = (error is NIP04Service.NIP04Error || error is NIP44Service.NIP44Error) ? .encryptionError : .responseDecodeError
                         finish(.failure(nwcError))
                     }
                 }
@@ -149,19 +147,19 @@ extension NWCService {
                         wsClient.send(text: subStr)
                         wsClient.send(text: reqStr)
                     case .error, .disconnected:
-                        finish(.failure(NWCError.notConnected))
+                        guard !isCompleted else { return }
+                        finish(.failure(connData.notConnectedError()))
                     default:
                         break
                     }
                 }
 
-            wsClient.connect(url: connData.relayURL)
+            wsClient.connect(url: socketURL)
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-                if !isCompleted {
-                    RelayProcessManager.shared.addLog("NWC: \(method) timed out after \(Int(timeout))s", level: "ERROR")
-                }
-                finish(.failure(NWCError.timedOut))
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                guard !isCompleted else { return }
+                RelayProcessManager.shared.addLog("NWC: \(method) timed out after \(Int(wait))s", level: "ERROR")
+                finish(.failure(connData.noAnswerError()))
             }
         }
     }

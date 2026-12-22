@@ -103,6 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -159,7 +160,7 @@
                 </ul>
                 <p>Nostr Vault signs for you in one of two ways:</p>
                 <ul>
-                    <li><strong>A local key:</strong> your secret key on this device only, locked with a password you choose (at least
+                    <li><strong>A local key</strong> (in the apps; the web app keeps no key): your secret key on this device only, locked with a password you choose (at least
                         8 characters). A locked key starts with <code>ncryptsec</code>. The password never leaves this device and we
                         can't reset it. If you forget it, your saved secret key is your only way back in.</li>
                     <li><strong>A signer:</strong> a separate app holds your secret key and approves each post. Nostr Vault never sees

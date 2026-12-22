@@ -85,6 +85,11 @@ func admittingAccounts(ctx context.Context, tagged []string, pubkey string, ev *
 // throwaway key, so it is kept for every account it tags.
 func inboxRecipients(ctx context.Context, ev *nostr.Event, trustKey string) ([]string, rejectReason) {
 	recipients := taggedAccounts(ev)
+	if len(recipients) == 0 && ev.Kind != nostr.KindGiftWrap {
+		// A quote that doesn't tag you (inbox_quotes.go) is kept for the
+		// account whose post it quotes.
+		recipients = quotedAccounts(ctx, ev)
+	}
 	// When every tagged account has blocked the author it is a block
 	// rejection; when only some have, the event is kept for the others
 	// (accountAdmits leaves the blocking ones out).

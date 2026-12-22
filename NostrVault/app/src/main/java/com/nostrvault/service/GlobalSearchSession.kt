@@ -81,6 +81,8 @@ class GlobalSearchSession(
      * Set, the walk asks the store for these authors only and skips profiles.
      */
     private val noteAuthors: Set<String>? = null,
+    /** Checks a raw event's id and signature; tests swap it (the real one is native). */
+    private val verifyEvent: (String) -> Boolean = HavenBridge::verifyEvent,
     private val onFinished: (GlobalSearchResults) -> Unit = {},
 ) {
     /**
@@ -454,11 +456,14 @@ class GlobalSearchSession(
         }
     }
 
-    private fun accept(sourceId: String, ev: SearchWireMessage.Event, verify: Boolean) {
+    /** Internal for tests. */
+    internal fun accept(sourceId: String, ev: SearchWireMessage.Event, verify: Boolean) {
         when (ev.kind) {
             in walkedNoteKinds -> {
                 if (verify && !matcher.matchesNote(ev.content, ev.tags)) return
                 if (noteAuthors != null && ev.pubkey !in noteAuthors) return
+                // A forged note in someone's name never reaches results (iOS #3233).
+                if (!verifyEvent(ev.raw)) return
                 val note = FeedNote.fromEvent(ev.id, ev.pubkey, ev.content, ev.tags, ev.createdAt, ev.kind)
                 synchronized(lock) {
                     accumulator.addNote(note)
@@ -471,7 +476,7 @@ class GlobalSearchSession(
                 val profile = parseProfileMetadata(ev.pubkey, ev.content) ?: return
                 // Search results can seed the profile cache (lightning address
                 // included), so an unsigned or forged kind-0 is dropped here.
-                if (!HavenBridge.verifyEvent(ev.raw)) return
+                if (!verifyEvent(ev.raw)) return
                 if (verify && !matcher.matchesProfileContent(ev.content, ev.pubkey)) return
                 synchronized(lock) {
                     accumulator.addProfile(profile, ev.createdAt)
@@ -497,7 +502,8 @@ class GlobalSearchSession(
         dirty.set(true)
     }
 
-    private fun publish(running: Boolean): GlobalSearchResults = synchronized(lock) {
+    /** Internal for tests. */
+    internal fun publish(running: Boolean): GlobalSearchResults = synchronized(lock) {
         val results = accumulator.ranked(own, follows, wot)
         if (!cancelled) {
             _state.value = GlobalSearchState(results = results, sources = sources.toList(), isRunning = running)

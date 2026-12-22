@@ -3,23 +3,54 @@ import Foundation
 import LiveKit
 
 /// Music in the voice room (RESEARCH/NV_ROOM_MUSIC_2026_12_16.md): you play
-/// one of your own songs into the room and everyone hears it as you, mixed
+/// a song from the Audio tab or the player ("Play in room", RoomSong) into
+/// the room and everyone hears it as you, mixed
 /// into your microphone track by LiveKit's SoundPlayer (`.localAndRemote`:
-/// you hear it too). No second track, no server change, no sliders. Your
-/// microphone stays live, so your face lights up while it plays; muting it,
-/// leaving, or the song ending stops the music. `nv.nowplaying`
+/// you hear it too), scaled by RoomMusicGain.roomMusicGain. No second track,
+/// no server change, no sliders. Your microphone stays live, so your face
+/// lights up while it plays; muting it, leaving, or the song ending stops the
+/// music. `nv.nowplaying`
 /// (RoomNowPlaying) says who plays what; a newcomer gets it resent.
 ///
 /// Its own object, so the now-playing row redraws without everything that
 /// watches GroupVoiceService. Android twin: service/groups/RoomMusic.kt;
 /// web: net/room-music.js.
+extension RoomSong {
+    /// The player's item, or nil for what can't go into the room.
+    @MainActor init?(player item: PlayerTrack) {
+        var address: String?
+        var episode = false
+        var web = false
+        switch item.source {
+        case .nostrTrack(let a)?: address = a
+        case .episode?: episode = true
+        case .web?: web = true
+        case .wavlake?, nil: break
+        }
+        guard let song = RoomSong.playerItem(
+            title: item.title, artist: item.artist.isEmpty ? nil : item.artist, artworkURL: item.artworkURL,
+            audioURL: item.audioURL, isLive: item.isLive, isVideo: item.isVideo,
+            isEpisode: episode || item.podcast != nil, isWeb: web, nostrAddress: address,
+            page: item.wavlake?.pageURL, relays: ConfigService.shared.config.writeRelays) else { return nil }
+        self = song
+    }
+}
+
 @MainActor
 final class RoomMusic: ObservableObject {
     /// Your own music, from the tap to Stop.
     enum Mine: Equatable {
         case idle
-        case loading(title: String)
-        case playing(NostrTrack, link: String)
+        case loading(RoomSong)
+        case playing(RoomSong)
+
+        /// The song loading or playing.
+        var song: RoomSong? {
+            switch self {
+            case .idle: return nil
+            case .loading(let song), .playing(let song): return song
+            }
+        }
     }
 
     @Published private(set) var mine: Mine = .idle
@@ -27,6 +58,9 @@ final class RoomMusic: ObservableObject {
     @Published private(set) var room = RoomNowPlaying()
     /// Why the last start failed, for the room screen; cleared on the next try.
     @Published private(set) var failure: String?
+    /// You are in a live room and may talk: "Play in room" shows. Set by
+    /// GroupVoiceService, so song rows watch this object, not the session.
+    @Published var canPlay = false
 
     /// Sends `nv.nowplaying` bytes to everyone (nil) or these identities.
     var publish: (Data, [String]?) async -> Bool = { _, _ in false }
@@ -43,30 +77,39 @@ final class RoomMusic: ObservableObject {
     var isPlayingMine: Bool { if case .playing = mine { return true } else { return false } }
     var isBusy: Bool { mine != .idle }
 
-    /// Whether you may start music now: nobody else's is playing.
-    func canStart(me: String) -> Bool { mine == .idle && room.canStart(me: me.lowercased()) }
+    /// Whether you may start music now: nobody else's is playing. Your own
+    /// may be: a new song replaces it.
+    func canStart(me: String) -> Bool { room.canStart(me: me.lowercased()) }
 
     // MARK: - Your music
 
-    /// Plays `track` into the room as `me`: microphone on, song fetched to a
-    /// file, decoded and played to you and the room, then announced.
-    func play(_ track: NostrTrack, me: String) async {
+    /// Plays `song` into the room as `me`: microphone on, song fetched to a
+    /// file, decoded and played to you and the room, then announced. Your
+    /// song already on stops first; the new link tells the room.
+    func play(_ song: RoomSong, me: String) async {
         let me = me.lowercased()
         guard canStart(me: me) else { return }
+        if mine != .idle { await silence() }
         run += 1
         let thisRun = run
         self.me = me
         failure = nil
-        mine = .loading(title: track.title)
+        mine = .loading(song)
 
         guard await micOn() else { return fail(thisRun, "Music plays through your microphone. Turn it on to play.") }
         guard thisRun == run else { return }
-        guard let local = await Self.fetch(track) else { return fail(thisRun, "Couldn't get that song.") }
+        guard let local = await Self.fetch(song.urls) else { return fail(thisRun, "Couldn't get that song.") }
         guard thisRun == run else { try? FileManager.default.removeItem(at: local); return }
-        file = local
-        let length = Self.seconds(of: local)
+        // Quieter than the voice under it (RoomMusicGain.roomMusicGain); the
+        // original is not needed once the scaled copy exists.
+        let scaled = await Task.detached(priority: .userInitiated) { RoomMusicGain.scaledCopy(of: local) }.value
+        try? FileManager.default.removeItem(at: local)
+        guard let scaled else { return fail(thisRun, "Couldn't play that song.") }
+        guard thisRun == run else { try? FileManager.default.removeItem(at: scaled); return }
+        file = scaled
+        let length = Self.seconds(of: scaled)
         do {
-            let sound = try await SoundPlayer.shared.prepare(fileURL: local, named: Self.soundName)
+            let sound = try await SoundPlayer.shared.prepare(fileURL: scaled, named: Self.soundName)
             guard thisRun == run else { await sound.release(); return }
             handle = sound
             try await sound.play(options: SoundPlaybackOptions(mode: .replace, destination: .localAndRemote))
@@ -74,10 +117,9 @@ final class RoomMusic: ObservableObject {
             return fail(thisRun, "Couldn't play that song.")
         }
         guard thisRun == run else { return }
-        let link = Self.link(track)
-        mine = .playing(track, link: link)
-        room.apply(.playing(link), from: me)
-        if let data = RoomNowPlaying.encode(link) { _ = await publish(data, nil) }
+        mine = .playing(song)
+        room.apply(.playing(song.link), from: me)
+        if let data = RoomNowPlaying.encode(song.link) { _ = await publish(data, nil) }
         watchForEnd(thisRun, after: length)
     }
 
@@ -98,7 +140,7 @@ final class RoomMusic: ObservableObject {
 
     /// Someone came in: if you are playing, they hear what (only them).
     func newcomer(_ identity: String) async {
-        guard case .playing(_, let link) = mine, let data = RoomNowPlaying.encode(link) else { return }
+        guard case .playing(let song) = mine, let data = RoomNowPlaying.encode(song.link) else { return }
         _ = await publish(data, [identity])
     }
 
@@ -169,17 +211,12 @@ final class RoomMusic: ObservableObject {
         return Double(f.length) / f.fileFormat.sampleRate
     }
 
-    /// `nostr:naddr1…` with up to 3 of your write relays as hints.
-    static func link(_ track: NostrTrack) -> String {
-        SongShare.naddr(track, relays: ConfigService.shared.config.writeRelays).map { "nostr:" + $0 } ?? ""
-    }
-
     /// The song as a local file (SoundPlayer reads files only): its own
     /// file, else downloaded from its link or a fallback into the caches folder.
-    private static func fetch(_ track: NostrTrack) async -> URL? {
+    private static func fetch(_ urls: [URL]) async -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("room-music", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for url in [track.audioURL] + track.fallbacks {
+        for url in urls {
             let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
             let target = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
             do {

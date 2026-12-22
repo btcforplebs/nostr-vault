@@ -436,6 +436,16 @@ extension FeedService {
                 || fetchingNoteIds.contains(coordinate) || unavailableNoteIds.contains(coordinate)
         else { forgetParentFetchClaim(id); return }
 
+        // A valid signature says nothing about the date: a quoted event
+        // dated Int64.max traps wherever it is drawn (FeedEventTime). Checked
+        // after "only what was asked for", so unasked ids never pile up in
+        // unavailableNoteIds.
+        guard FeedEventTime.isSane(createdAt) else {
+            forgetParentFetchClaim(id)
+            unavailableNoteIds.insert(id)
+            return
+        }
+
         let note = FeedNote(
             id: id,
             pubkey: pubkey,

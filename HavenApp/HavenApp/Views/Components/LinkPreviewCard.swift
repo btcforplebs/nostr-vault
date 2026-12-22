@@ -123,15 +123,11 @@ struct LinkPreviewCard: View {
     // MARK: - OG Image
 
     private func ogImageView(_ imageURL: URL) -> some View {
-        CachedAsyncImage(url: imageURL, decor: true) { image in
-            image
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } placeholder: {
-            Color.platformTertiaryGroupedBackground
-        } loader: { url in
+        CardThumbnailImage(url: imageURL, maxSide: 72, decor: true, loader: { url in
             // Same checked-address rule as the page: no image from a private peer.
             await PeerCheckedImageFetch.data(from: url, session: MediaSessionService.shared.session)
+        }) {
+            Color.platformTertiaryGroupedBackground
         }
         .frame(width: 72, height: 72)
         .clipShape(RoundedRectangle(cornerRadius: 6))

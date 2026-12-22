@@ -87,8 +87,8 @@ test("a zap's pay_invoice carries its zap request as metadata.nostr, byte for by
     close() {},
   }
   const json = '{"kind":9734,"id":"x"}'
-  await payInvoice(conn, "lnbc210n1fake", { connect: async () => relay, zapRequest: json })
-  await payInvoice(conn, "lnbc210n1fake", { connect: async () => relay })
+  await payInvoice(minibits, "lnbc210n1fake", { connect: async () => relay, zapRequest: json })
+  await payInvoice(minibits, "lnbc210n1fake", { connect: async () => relay })
   assert.deepEqual(bodies[0], { method: "pay_invoice", params: { invoice: "lnbc210n1fake", metadata: { nostr: json } } })
   assert.deepEqual(bodies[1], { method: "pay_invoice", params: { invoice: "lnbc210n1fake" } })
 })

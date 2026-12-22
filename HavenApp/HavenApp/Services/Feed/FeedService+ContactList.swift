@@ -28,7 +28,7 @@ extension FeedService {
         if follows.count > 1 {
             actions.removeAll(where: \.follow)
             let before = Set(followedPubkeys)
-            followUsers(follows, onPublishFailed: FollowActions.publishFailed("\(follows.count) people", follow: true))
+            followUsers(follows, onPublishFailed: FollowActions.publishFailed("\(follows.count) people", follow: true, subjects: Set(follows)))
             for pubkey in follows where !pendingFollowActions.contains(where: { $0.pubkey == pubkey }) {
                 FollowNotificationManager.shared.resolvePending(
                     pubkey: pubkey, kind: before.contains(pubkey) || followedPubkeys.contains(pubkey) ? .followed : nil)
@@ -36,7 +36,7 @@ extension FeedService {
         }
         for action in actions {
             let name = NostrService.shared.profiles[action.pubkey]?.bestName ?? "npub…" + String(action.pubkey.suffix(6))
-            let failed = FollowActions.publishFailed(name, follow: action.follow)
+            let failed = FollowActions.publishFailed(name, follow: action.follow, subjects: [action.pubkey])
             let result = action.follow ? followUser(action.pubkey, onPublishFailed: failed)
                                        : unfollowUser(action.pubkey, onPublishFailed: failed)
             // Turn the tap's "Following…" pill into the confirmation. A list
@@ -295,7 +295,7 @@ extension FeedService {
                     guard !completed, self != nil else { return }
                     guard let data = msg.data(using: .utf8),
                           let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
-                          let type = json[0] as? String else { return }
+                          let type = json.first as? String else { return }
 
                     if type == "EVENT", json.count >= 3,
                        let subId = json[1] as? String, tally.isAnswer(from: url.absoluteString, subId: subId),

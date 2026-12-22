@@ -117,9 +117,7 @@ struct QuotedNoteView: View {
     private var articleBody: some View {
         HStack(alignment: .top, spacing: 10) {
             if let imageURL = note.longFormMetadata.imageURL {
-                CachedAsyncImage(url: imageURL) { image in
-                    image.resizable().aspectRatio(contentMode: .fill)
-                } placeholder: {
+                CardThumbnailImage(url: imageURL, maxSide: 56) {
                     Color.platformTertiaryGroupedBackground
                 }
                 .frame(width: 56, height: 56)
