@@ -369,7 +369,9 @@ class NostrService @Inject constructor(
         lockedTo: PostingAccount.Lock? = null,
         silentOnly: Boolean = false,
         notBefore: Long = 0,
-    ): NostrEvent? = signEventAsyncImpl(kind, content, tags, password, forceOwner, lockedTo, silentOnly, notBefore)
+        /** The app's own housekeeping, nobody tapped: a remote signer is asked once, with no retry and no pill. */
+        background: Boolean = false,
+    ): NostrEvent? = signEventAsyncImpl(kind, content, tags, password, forceOwner, lockedTo, silentOnly, notBefore, background)
 
     fun lockPostingAccount(): PostingAccount.Lock = lockPostingAccountImpl()
 

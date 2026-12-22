@@ -388,6 +388,9 @@ object NIP46Service {
             } catch (e: NIP46SignError) {
                 Log.w(TAG, "NIP-46 sign for a person's action failed: ${e.message}")
                 null
+            } catch (e: com.nostrvault.data.model.PostingAccount.AccountChangedException) {
+                Log.w(TAG, "NIP-46 sign for a person's action dropped: the account changed")
+                null
             }
         }
         // Background work (relay AUTH, lists): one try, no pill, says nothing about the session.

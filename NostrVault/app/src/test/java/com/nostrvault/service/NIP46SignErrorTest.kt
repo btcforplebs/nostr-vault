@@ -1,13 +1,21 @@
 package com.nostrvault.service
 
+import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.fips.FipsSignerLink
 import com.nostrvault.relay.AccountBunkerConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** meshign#33 + Meshign e5c1199a step 3 on Android: reasons, what is retried, one answer. */
 class NIP46SignErrorTest {
@@ -114,7 +122,66 @@ class NIP46SignErrorTest {
         assertEquals("by name, never whichever is active", listOf(mine), fake.asked)
         // The account changed under it: nothing reaches the signer now active.
         val error = runCatching { NIP46Service.signForPerson("{}", signerKey = other) }.exceptionOrNull()
-        assertTrue(error is NIP46SignError.SignerFailed)
+        assertTrue(error is PostingAccount.AccountChangedException)
         assertEquals(listOf(mine), fake.asked)
+    }
+
+    /** A signer that answers only when [release] is counted down. */
+    private class SlowBridge : NIP46Service.Bridge {
+        val asked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        @Volatile var signs = 0
+        override fun connect(clientSecretKey: String, bunkerUrl: String): String? = null
+        override fun connectBackground(clientSecretKey: String, bunkerUrl: String): String? = null
+        override fun activate(signerPubkey: String): String? = null
+        override fun drop(signerPubkey: String) {}
+        override fun ping(): Int = 0
+        override fun signWith(signerPubkey: String, eventJson: String): String? = null
+        override fun sign(eventJson: String): String { signs++; asked.countDown(); release.await(10, TimeUnit.SECONDS); return "signed" }
+    }
+
+    @Test fun aSwitchWhileTheFirstTryWaitsEndsItAtOnce() = runBlocking {
+        val fake = SlowBridge()
+        NIP46Service.bridge = fake
+        try {
+            val sign = async(Dispatchers.Default) { runCatching { NIP46Service.signForPerson("{}") } }
+            assertTrue(fake.asked.await(5, TimeUnit.SECONDS))
+            NIP46SignRetries.accountSwitched()
+            // Before the signer has answered anything.
+            val error = withTimeout(5_000) { sign.await() }.exceptionOrNull()
+            assertTrue("$error", error is PostingAccount.AccountChangedException)
+            assertFalse("a switch is not the person's Cancel", NIP46SignError.personSaidNo(error!!))
+            assertEquals(1, fake.signs)
+        } finally {
+            fake.release.countDown()
+            // The dropped try ends here, not in the next test.
+            NIP46SignRetries.tryScope.coroutineContext[Job]!!.children.forEach { it.join() }
+        }
+    }
+
+    @Test fun anAnswerThatLandsAfterTheSwitchIsNotAccepted() = runBlocking {
+        val fake = SlowBridge()
+        NIP46Service.bridge = fake
+        val active = AtomicReference("a")
+        val sign = async(Dispatchers.Default) { runCatching { NIP46Service.signForPerson("{}", sameAccount = { active.get() == "a" }) } }
+        assertTrue(fake.asked.await(5, TimeUnit.SECONDS))
+        active.set("b")
+        fake.release.countDown()
+        assertTrue(withTimeout(5_000) { sign.await() }.exceptionOrNull() is PostingAccount.AccountChangedException)
+        // Already switched: the signer isn't asked at all.
+        assertTrue(runCatching { NIP46Service.signForPerson("{}", sameAccount = { false }) }.exceptionOrNull() is PostingAccount.AccountChangedException)
+        assertEquals(1, fake.signs)
+    }
+
+    @Test fun onlyCancelAndARefusalAreThePersonsNo() {
+        assertTrue(NIP46SignError.personSaidNo(NIP46SignError.Cancelled()))
+        assertTrue(NIP46SignError.personSaidNo(NIP46SignError.Rejected("no")))
+        assertFalse(NIP46SignError.personSaidNo(NIP46SignError.NoAnswer(300)))
+        assertFalse(NIP46SignError.personSaidNo(NIP46SignError.SignerFailed("x")))
+        // A kept follow stops on it, and still retries every other failure.
+        assertFalse(KeptFollow.retryAfter(FollowPublishFailure.SignerSaidNo))
+        for (why in listOf(null, FollowPublishFailure.SignerDidNotSign, FollowPublishFailure.AllRefused, FollowPublishFailure.NoneAnswered)) {
+            assertTrue("$why", KeptFollow.retryAfter(why))
+        }
     }
 }

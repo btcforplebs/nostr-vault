@@ -12,7 +12,10 @@ import org.junit.Test
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.Socket
+import java.net.SocketException
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
 /** A `.fips` site on a port other than 80: FIPS Node's tunnel, the npub's own fd address, never the system's DNS. */
@@ -28,16 +31,43 @@ class MeshPortRouteTest {
         assertNull(MeshPortRoute.fipsAddress("site"))
     }
 
-    @Test fun onlyATunnelHoldingAFipsAddressIsARoute() {
+    @Test fun tailscaleAndOtherAddressesAreNotFips() {
         assertTrue(MeshPortRoute.isFipsAddress(ip("fd32:1::5")))
         assertFalse("Tailscale's ULA is not the mesh", MeshPortRoute.isFipsAddress(ip("fd7a:115c:a1e0::1")))
         assertTrue("fd7a outside Tailscale's /48 is", MeshPortRoute.isFipsAddress(ip("fd7a:a109::1")))
         assertFalse(MeshPortRoute.isFipsAddress(ip("fe80::1")))
         assertFalse(MeshPortRoute.isFipsAddress(ip("10.0.0.1")))
-        assertTrue(MeshPortRoute.hasMeshRoute(listOf("wlan0" to ip("192.168.1.4"), "tun0" to ip("fd32:1::5"))))
-        assertFalse("a router's fd… LAN prefix on Wi-Fi is not FIPS Node", MeshPortRoute.hasMeshRoute(listOf("wlan0" to ip("fd12:3456::9"))))
-        assertFalse("Tailscale's tunnel", MeshPortRoute.hasMeshRoute(listOf("tun0" to ip("fd7a:115c:a1e0::7"))))
-        assertFalse(MeshPortRoute.hasMeshRoute(emptyList()))
+    }
+
+    @Test fun aTunnelThatGoesBeforeTheDialSendsNothing() {
+        val title = FipsUrl.htmlEscaped(MeshPage.OtherPort.title)
+        val server = MockWebServer().apply { start(ip("127.0.0.1"), 0) }
+        try {
+            server.enqueue(MockResponse().setBody("no"))
+            val url = "http://$npub.fips:${server.port}/"
+            fun read(route: FakeRoute) = (MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 200, retryPauseMs = 50, portRoute = route)
+                .fetch(npub, url, "GET", isMain = true) as Reply.Page).html
+            // Up when the request starts, gone once the node has been told about the npub.
+            val gone = FakeRoute(ip("127.0.0.1"))
+            gone.onAddress = { gone.sockets = null }
+            assertTrue(read(gone).contains(title))
+            assertEquals(listOf(npub), gone.asked)
+            // Gone after the last look: a socket bound to the dead network can't be made, and no other kind is.
+            assertTrue(read(FakeRoute(ip("127.0.0.1"), DeadNetwork)).contains(title))
+            assertEquals("the site was never dialed another way", 0, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    /** What `Network.socketFactory` does once its network is gone. */
+    private object DeadNetwork : SocketFactory() {
+        private fun gone(): Nothing = throw SocketException("Binding socket to network 100 failed: ENONET (Machine is not on the network)")
+        override fun createSocket(): Socket = gone()
+        override fun createSocket(host: String?, port: Int): Socket = gone()
+        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket = gone()
+        override fun createSocket(host: InetAddress?, port: Int): Socket = gone()
+        override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket = gone()
     }
 
     @Test fun theNodeDnsQueryAndItsAnswerRoundTrip() {
@@ -95,7 +125,7 @@ class MeshPortRouteTest {
 
     @Test fun withoutATunnelOrAnAnswerItSaysThePortNeedsFipsNode() {
         val title = FipsUrl.htmlEscaped(MeshPage.OtherPort.title)
-        val none = MeshSiteFetcher({ error("port 80 only") }, portRoute = FakeRoute(ip("127.0.0.1"), route = false))
+        val none = MeshSiteFetcher({ error("port 80 only") }, portRoute = FakeRoute(ip("127.0.0.1"), sockets = null))
         val page = none.fetch(npub, "http://$npub.fips:8080/", "GET", isMain = true) as Reply.Page
         assertTrue(page.html.contains(title))
         assertEquals(Reply.Fail, none.fetch(npub, "http://$npub.fips:8080/a.css", "GET", isMain = false))
@@ -113,11 +143,12 @@ class MeshPortRouteTest {
         }
     }
 
-    private class FakeRoute(val address: InetAddress, val route: Boolean = true) : MeshSiteFetcher.PortRoute {
+    private class FakeRoute(val address: InetAddress, var sockets: SocketFactory? = SocketFactory.getDefault()) : MeshSiteFetcher.PortRoute {
         val asked = mutableListOf<String>()
         var forgot = 0
-        override fun hasMeshRoute() = route
-        override fun address(npub: String): InetAddress { asked += npub; return address }
+        var onAddress: () -> Unit = {}
+        override fun tunnel() = sockets
+        override fun address(npub: String): InetAddress { asked += npub; onAddress(); return address }
         override fun forget(npub: String) { forgot++ }
     }
 

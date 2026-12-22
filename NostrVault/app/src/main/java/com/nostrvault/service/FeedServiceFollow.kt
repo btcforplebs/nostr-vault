@@ -115,6 +115,7 @@ import com.nostrvault.ui.notification.FollowKind
                     // keep that copy and this edit is lost. From the base, which saveBase keeps within MAX_SKEW, never
                     // from lastContactListCreatedAt: that counter is service-wide, only grows, and a load can set it to
                     // a copy dated a day ahead, which would date every later follow a day ahead (Tron, #1469).
+                    var saidNo = false
                     val event = runCatching { nostrService.signEventAsync(
                         kind = 3,
                         content = base.content,
@@ -125,9 +126,10 @@ import com.nostrvault.ui.notification.FollowKind
                         .getOrElse { e ->
                             // The list is the previous account's: nothing to roll back here.
                             if (e is PostingAccount.AccountChangedException) return@launch
+                            saidNo = NIP46SignError.personSaidNo(e)
                             null
                         } ?: run {
-                            refusal = FollowPublishFailure.SignerDidNotSign
+                            refusal = if (saidNo) FollowPublishFailure.SignerSaidNo else FollowPublishFailure.SignerDidNotSign
                             return@withLock null
                         }
                     lastContactListCreatedAt.updateAndGet { maxOf(it, event.createdAt) }
@@ -228,8 +230,8 @@ import com.nostrvault.ui.notification.FollowKind
                     // A follow from the guide always counts: never rolled back, retried quietly (KeptFollow).
                     val owner = nostrService.activeHexPubkey
                     keptFollowsPending[pubkey] = owner
-                    publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey))) {
-                        retryKeptFollow(pubkey, owner, attempt = 1)
+                    publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey))) { why ->
+                        if (KeptFollow.retryAfter(why)) retryKeptFollow(pubkey, owner, attempt = 1)
                     }
                 } else publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey)), rollback = previous) { why ->
                     notificationManager.followPublishFailed(listOf(pubkey), displayName, followFailedMessage(follow = true, why))

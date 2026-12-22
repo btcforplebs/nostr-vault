@@ -47,7 +47,7 @@ object MediaPostRetry {
 
 /** The post stopped trying by itself and waits for the user. */
 val QueuedMediaPost.needsUser: Boolean
-    get() = refusedStatus != null || attempts >= MediaPostRetry.MAX_AUTOMATIC_ATTEMPTS
+    get() = refusedStatus != null || signerSaidNo || attempts >= MediaPostRetry.MAX_AUTOMATIC_ATTEMPTS
 
 /** Epoch ms of the next automatic try; null when there is none. */
 val QueuedMediaPost.nextAttemptAt: Long?
@@ -67,11 +67,13 @@ fun QueuedMediaPost.waitsForWifi(metered: Boolean): Boolean =
     metered && pendingMedia.sumOf { it.byteCount ?: (MediaPostRetry.CELLULAR_LIMIT_BYTES + 1) } > MediaPostRetry.CELLULAR_LIMIT_BYTES
 
 /** The user asked to send it again: a fresh start, as if just queued. */
-fun QueuedMediaPost.resetForUserRetry(): QueuedMediaPost = copy(attempts = 0, refusedStatus = null, refusedReason = null)
+fun QueuedMediaPost.resetForUserRetry(): QueuedMediaPost = copy(attempts = 0, refusedStatus = null, refusedReason = null, signerSaidNo = false)
 
 /** Why a waiting post no longer sends itself, in words for Settings → Media Servers. */
 object WaitingPostStopReason {
     fun of(post: QueuedMediaPost): String? = when {
+        post.signerSaidNo ->
+            "Stopped: you cancelled the signature, or your signer declined it. Try sending now to ask again."
         post.refusedStatus != null ->
             "Stopped: every media server refused this file (HTTP ${post.refusedStatus}${post.refusedReason?.let { ": $it" }.orEmpty()}). Try sending now, or add another server."
         post.attempts >= MediaPostRetry.MAX_AUTOMATIC_ATTEMPTS ->

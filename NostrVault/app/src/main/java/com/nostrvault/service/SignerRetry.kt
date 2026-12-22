@@ -73,12 +73,14 @@ class SignerRetry(private val clock: () -> Long = System::currentTimeMillis) {
     @Volatile var cancelled = false
         private set
     @Volatile private var nudged = false
+    @Volatile private var cancelReason: Throwable? = null
     @Volatile private var onCancel: (() -> Unit)? = null
     @Volatile private var wake: (() -> Unit)? = null
 
-    /** Stop trying. Whatever the signer answers from now on is dropped. */
-    fun cancel() {
+    /** Stop trying. Whatever the signer answers from now on is dropped. The caller hears [reason], or that the person cancelled. */
+    fun cancel(reason: Throwable? = null) {
         if (cancelled) return
+        cancelReason = reason
         cancelled = true
         onCancel?.invoke()
         onCancel = null
@@ -125,8 +127,8 @@ class SignerRetry(private val clock: () -> Long = System::currentTimeMillis) {
         }
 
         wake = { poke.trySend(Unit) }
-        onCancel = { settle(Result.failure(cancelledError())) }
-        if (cancelled) settle(Result.failure(cancelledError()))
+        onCancel = { settle(Result.failure(cancelReason ?: cancelledError())) }
+        if (cancelled) settle(Result.failure(cancelReason ?: cancelledError()))
         val started = clock()
         var lastError: Throwable? = null
         try {
