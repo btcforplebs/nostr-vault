@@ -34,6 +34,9 @@ var meshDoorRelayPaths = map[string]bool{"/inbox": true, filesPath: true}
 // RESEARCH/NV_MESH_ATTACK_B_2026_11_12.md). With no mesh npub known
 // (meshOwnNpub), no AUTH over the mesh can succeed.
 func meshAuthURL(path string) string {
+	if archyMode {
+		return archyAuthURL(path)
+	}
 	npub := meshOwnNpub()
 	if npub == "" {
 		// Refused outright: a host made at random when the process starts,

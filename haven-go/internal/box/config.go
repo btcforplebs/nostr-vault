@@ -82,6 +82,12 @@ type Config struct {
 	// NV_MESH_RELAYS, the relays nv-mesh and the phones find each other on
 	// (linux/mesh/src/main.rs FINDER_RELAYS). Default: the same three.
 	FinderRelays []string
+	// Archy is NV_MODE=archy (archy_config.go). PublicPort is then the port
+	// the node gives this app (NV_PUBLIC_PORT), and ArchyNode the node's FIPS
+	// npub if its environment names it (NV_ARCHY_NODE_NPUB).
+	Archy      bool
+	PublicPort int
+	ArchyNode  string
 }
 
 // DefaultDirectoryRelays are the relays the apps write the owner's 10063 to
@@ -102,7 +108,7 @@ var DefaultFinderRelays = []string{
 }
 
 // UpdateStores are the NV_UPDATE_VIA values: the stores that own updates.
-var UpdateStores = map[string]bool{"startos": true, "umbrel": true}
+var UpdateStores = map[string]bool{"startos": true, "umbrel": true, "archy": true}
 
 // MinSetupCode is the shortest NV_SETUP_CODE the box takes: a short code
 // could be guessed by a LAN visitor before the owner claims the box.
@@ -133,7 +139,7 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		c.MoveRoot = strings.TrimSpace(v)
 	}
 	if c.UpdateVia != "" && !UpdateStores[c.UpdateVia] {
-		return c, fmt.Errorf("NV_UPDATE_VIA must be startos or umbrel, got %q", c.UpdateVia)
+		return c, fmt.Errorf("NV_UPDATE_VIA must be startos, umbrel or archy, got %q", c.UpdateVia)
 	}
 	var err error
 	if c.Port, err = port(getenv("NV_PORT"), 8080, "NV_PORT"); err != nil {
@@ -149,13 +155,15 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if defDoor > 65535 {
 		defDoor = 0
 	}
-	if c.MeshDoorPort, err = port(getenv("NV_MESH_DOOR_PORT"), defDoor, "NV_MESH_DOOR_PORT"); err != nil {
+	if mode := strings.TrimSpace(getenv("NV_MODE")); mode == "archy" {
+		c.Archy = true // no mesh door (archy_config.go)
+	} else if mode != "" {
+		return c, fmt.Errorf("NV_MODE must be archy or unset, got %q", mode)
+	} else if c.MeshDoorPort, err = port(getenv("NV_MESH_DOOR_PORT"), defDoor, "NV_MESH_DOOR_PORT"); err != nil {
 		return c, err
-	}
-	if c.MeshDoorPort == 0 {
+	} else if c.MeshDoorPort == 0 {
 		return c, errors.New("NV_MESH_DOOR_PORT must be set when NV_PORT is 65535")
-	}
-	if c.MeshDoorPort == c.Port || c.MeshDoorPort == c.EnginePort {
+	} else if c.MeshDoorPort == c.Port || c.MeshDoorPort == c.EnginePort {
 		return c, errors.New("NV_MESH_DOOR_PORT must differ from NV_PORT and NV_ENGINE_PORT")
 	}
 	if !filepath.IsAbs(c.DataDir) {
@@ -201,6 +209,9 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 				c.FinderRelays = append(c.FinderRelays, r)
 			}
 		}
+	}
+	if c.Archy {
+		return c, c.applyArchy(getenv)
 	}
 	return c, c.readOwner(getenv("NV_OWNER"), getenv("NV_SETUP_CODE"))
 }

@@ -269,6 +269,9 @@ func meshDeviceVerb(r *http.Request) (verb, sha string, spend, ok bool) {
 		// The outbox websocket on which the vault sends this device's
 		// fresh posts for it (mesh_publish.go). One token per connection.
 		return meshPublishVerb, "", true, true
+	case archyMode && r.URL.Path == filesPath && r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
+		// Behind Archy's gate the media notes need a token too (archy.go).
+		return archyFilesVerb, "", true, true
 	case r.URL.Path == "/upload" && r.Method == http.MethodPut:
 		// The hash is checked once the body is read (the door, and the
 		// index's Keep for the own port).
