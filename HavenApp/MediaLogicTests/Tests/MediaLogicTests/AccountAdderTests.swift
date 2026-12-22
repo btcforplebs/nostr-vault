@@ -209,6 +209,55 @@ final class AccountAdderTests: XCTestCase {
         try assertUntouched()
     }
 
+    func testASignerThatFailedAtSignInCanBeAddedLater() async throws {
+        let signIn = SetupSignerPairing(store: store, connect: { throw NostrKeyEntry.Problem("no answer") }, closeLate: { _ in })
+        do {
+            _ = try await signIn.pair {
+                $0.nip46SignerPubkey = self.host
+                $0.nip46BunkerURI = self.link
+            }
+            XCTFail("connected")
+        } catch {}
+        // Setup was then finished with a key; the failed link is still there.
+        XCTAssertEqual(store.config.nip46SignerPubkey, host)
+        signer.answer = { self.newHex }
+        try await adder.addSigner(link: link, isCancelled: { false })
+        XCTAssertTrue(store.config.hasSigner(npub: new))
+    }
+
+    func testTheSharedFieldsCountWhileTheySign() async throws {
+        store.config.signingMode = "nip46"
+        store.config.nip46SignerPubkey = host
+        do { try await adder.addSigner(link: link, isCancelled: { false }); XCTFail("added") } catch {
+            XCTAssertEqual(error as? AccountAdder.Problem, .signerInUse)
+        }
+        XCTAssertEqual(signer.links, [])
+    }
+
+    func testARetryUsesTheKeyOfTheCancelledLoginStillRunning() async throws {
+        signer.newKeysDiffer = true
+        signer.answer = { self.newHex }
+        let gate = Gate()
+        signer.whileWaiting = { await gate.wait() }
+        let first = Task { try await self.adder.addSigner(link: self.link, isCancelled: { false }) }
+        await gate.reached()
+        first.cancel()
+        do { try await first.value; XCTFail("added") } catch {}
+        signer.whileWaiting = nil
+        try await adder.addSigner(link: link, isCancelled: { false })
+        XCTAssertEqual(signer.clientSecrets, ["made-sk-1", "made-sk-1"])
+        XCTAssertEqual(store.config.accountBunkerConfigs[new]?.clientSecretKey, "made-sk-1")
+        XCTAssertEqual(store.config.accountBunkerConfigs[new]?.clientPubkey, "made-pk-1")
+        gate.open()
+        await settle()
+        XCTAssertEqual(signer.dropped, [])
+        // Nothing running any more: the next login gets a key of its own.
+        store.config.accountBunkerConfigs[new] = nil
+        store.config.whitelistedNpubs = [active]
+        try await adder.addSigner(link: link, isCancelled: { false })
+        XCTAssertEqual(signer.clientSecrets.last, "made-sk-2")
+    }
+
     func testABrokenLinkIsRefusedBeforeAnyLogin() async throws {
         do { try await adder.addSigner(link: "bunker://\(host)?fips=nope&relay=wss://r.example.com", isCancelled: { false }); XCTFail("added") } catch {
             XCTAssertEqual(error as? AccountAdder.Problem, .badSignerLink)
@@ -245,7 +294,13 @@ private final class FakeSigner: AccountAddSigner {
     var whileWaiting: (() async -> Void)?
     var links: [String] = [], clientSecrets: [String] = [], dropped: [String] = []
 
-    func newClientKey() -> (secret: String, pubkey: String)? { ("made-sk", "made-pk") }
+    var newKeysDiffer = false
+    private var keysMade = 0
+
+    func newClientKey() -> (secret: String, pubkey: String)? {
+        keysMade += 1
+        return newKeysDiffer ? ("made-sk-\(keysMade)", "made-pk-\(keysMade)") : ("made-sk", "made-pk")
+    }
     func login(clientSecret: String, link: String) async throws -> String? {
         links.append(link)
         clientSecrets.append(clientSecret)

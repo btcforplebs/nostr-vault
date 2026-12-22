@@ -20,6 +20,9 @@ struct UseNostrKeyStep: View {
     @State private var isWorking = false
     @State private var errorText: String?
     @State private var signerConnected = false
+    /// The signer connect running now. Leaving this step cancels it, or it
+    /// could sign in after another way in was picked.
+    @State private var connecting: Task<Void, Error>?
     @State private var appeared = false
 
     var body: some View {
@@ -66,6 +69,10 @@ struct UseNostrKeyStep: View {
         .animation(WizardAnimations.fadeIn, value: appeared)
         .onAppear { appeared = true }
         .onChange(of: entry.text) { _, _ in errorText = nil }
+        .onDisappear {
+            connecting?.cancel()
+            MeshignSignIn.shared.cancel()
+        }
     }
 
     private var canContinue: Bool { signerConnected || entry.canContinue }
@@ -114,7 +121,7 @@ struct UseNostrKeyStep: View {
     /// Same storage as the full-setup bunker field (`testBunkerConnection`).
     private func connectBunker(_ uri: String) {
         isWorking = true
-        Task {
+        connecting = Task {
             defer { isWorking = false }
             do {
                 let info = try NIP46Service.parseBunkerURI(uri)
@@ -126,6 +133,7 @@ struct UseNostrKeyStep: View {
                 }
                 adoptSigner(pubkey: pubkey, uri: uri)
                 onContinue()
+            } catch is CancellationError {
             } catch {
                 errorText = "Couldn't connect to the signer: \(error.localizedDescription)"
             }
@@ -136,16 +144,20 @@ struct UseNostrKeyStep: View {
     /// the signer fields back and adopts nothing, whenever the signer answers.
     private func pairSigner(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
         let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
-        let pubkey = try await SetupSignerPairing.app.pair {
-            $0.nip46SignerPubkey = signerPubkey
-            $0.nip46RelayURL = request.relays.first ?? ""
-            $0.nip46Secret = ""
-            $0.nip46BunkerURI = uri
-            $0.nip46ClientSecretKey = request.clientSecretKey
-            $0.nip46ClientPubkey = request.clientPubkey
+        let pairing = Task {
+            let pubkey = try await SetupSignerPairing.app.pair {
+                $0.nip46SignerPubkey = signerPubkey
+                $0.nip46RelayURL = request.relays.first ?? ""
+                $0.nip46Secret = ""
+                $0.nip46BunkerURI = uri
+                $0.nip46ClientSecretKey = request.clientSecretKey
+                $0.nip46ClientPubkey = request.clientPubkey
+            }
+            adoptSigner(pubkey: pubkey, uri: uri)
+            signerConnected = true
         }
-        adoptSigner(pubkey: pubkey, uri: uri)
-        signerConnected = true
+        connecting = pairing
+        try await withTaskCancellationHandler { try await pairing.value } onCancel: { pairing.cancel() }
     }
 
     private func adoptSigner(pubkey: String, uri: String) {

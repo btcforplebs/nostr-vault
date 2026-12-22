@@ -50,7 +50,6 @@ struct SignInWithMeshignView: View {
             guard let answer else { return }
             finish(link: answer.link, pending: answer.pending)
         }
-        .onDisappear { cancel() }
     }
 
     @State private var lastLink: (String, MeshignSignIn.Pending)?

@@ -163,6 +163,8 @@ struct AddAccountSheetView: View {
     private func stop() {
         attempt.cancelled = true
         addTask?.cancel()
+        // An approval still open in Meshign has no one left to take it.
+        MeshignSignIn.shared.cancel()
     }
 
     private func performDismiss() {
