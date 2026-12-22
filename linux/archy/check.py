@@ -7,13 +7,13 @@
 Archy runs apps in rootless podman: every capability dropped, then the manifest's added back. This does the same, and
 turns off podman's automatic tmpfs mounts, so only what the manifest declares is writable.
 """
-import argparse, json, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
 OWNER = "npub1xtscya34g58tk0z605fvr788k263gsu6cy9x0mhnm87echrgufzsevkk5s"  # as linux/test/check.sh: a throwaway
-NAME, VOLUME, SECRET = "nv-archy-check", "nv-archy-check-data", "nv-archy-check-code"
+NAME, SECRET = "nv-archy-check", "nv-archy-check-code"
 failed = []
 
 
@@ -49,7 +49,7 @@ def manifest_rules(app):
           "the QR and the launch button use the published port")
 
 
-def run_args(app, image, extra=()):
+def run_args(app, image, data, extra=()):
     """podman run arguments for the manifest, as Archy's container/podman_client.rs builds them."""
     sec, port = app["security"], app["ports"][0]
     args = ["--cap-drop=ALL", *[f"--cap-add={c}" for c in sec["capabilities"]], f"--user={sec['user']}",
@@ -60,7 +60,7 @@ def run_args(app, image, extra=()):
         args.append("--security-opt=no-new-privileges")
     for v in app["volumes"]:
         args.append(f"--tmpfs={v['target']}:{v['tmpfs_options']}" if v["type"] == "tmpfs"
-                    else f"--volume={VOLUME}:{v['target']}")
+                    else f"--volume={data}:{v['target']}")
     args += [f"--env={e}" for e in app["environment"]]
     args += [f"--secret={SECRET},type=env,target={e['key']}" for e in app["container"]["secret_env"]]
     return [*args, *extra, image]
@@ -106,28 +106,24 @@ def confined(app):
     check(inside("touch /data/x && rm /data/x").returncode == 0, "/data is writable")
 
 
-def refuses(app, image, what, *extra):
-    r = subprocess.run(["podman", "run", "--rm", *run_args(app, image, extra)], capture_output=True, text=True, timeout=30)
+def refuses(app, image, data, what, *extra):
+    r = subprocess.run(["podman", "run", "--rm", *run_args(app, image, data, extra)], capture_output=True, text=True, timeout=30)
     check(r.returncode == 64 and "nostr-vault:" in r.stderr, f"refuses to start {what}: {r.stderr.strip()[-120:]}")
 
 
 def run_image(app, image):
     base = f"http://127.0.0.1:{app['ports'][0]['host']}"
     code = secrets.token_hex(32)
-    clean = lambda: (sh("podman", "rm", "-f", "-t", "10", NAME, must=False), sh("podman", "volume", "rm", "-f", VOLUME, must=False),
-                     sh("podman", "secret", "rm", SECRET, must=False))
-    clean()
+    # A host folder, as Archy mounts: podman would hand an empty named volume to the container's user by itself.
+    data = tempfile.mkdtemp(prefix="nv-archy-check-")
     try:
         sh("podman", "secret", "create", SECRET, "-", stdin=code)
-        sh("podman", "volume", "create", VOLUME)
-        mount = sh("podman", "volume", "inspect", VOLUME, "--format", "{{.Mountpoint}}").stdout.strip()
-        sh("podman", "unshare", "chown", "0:0", mount)
-        refuses(app, image, "when it can't write /data")
-        sh("podman", "unshare", "chown", app["container"]["data_uid"], mount)  # Archy's data_uid step
-        refuses(app, image, "as root", "--user=0")
-        refuses(app, image, "outside Archy mode", "--env=NV_MODE=")
+        refuses(app, image, data, "when it can't write /data")
+        sh("podman", "unshare", "chown", app["container"]["data_uid"], data)  # Archy's data_uid step
+        refuses(app, image, data, "as root", "--user=0")
+        refuses(app, image, data, "outside Archy mode", "--env=NV_MODE=")
 
-        sh("podman", "run", "-d", f"--name={NAME}", *run_args(app, image))
+        sh("podman", "run", "-d", f"--name={NAME}", *run_args(app, image, data))
         unclaimed = wait_state(base, "setup")
         check(unclaimed, "starts unclaimed, and /health says setup")
         if not unclaimed:
@@ -144,12 +140,14 @@ def run_image(app, image):
 
         # An update replaces the container and keeps /data.
         sh("podman", "rm", "-f", "-t", "10", NAME)
-        sh("podman", "run", "-d", f"--name={NAME}", *run_args(app, image))
+        sh("podman", "run", "-d", f"--name={NAME}", *run_args(app, image, data))
         check(wait_state(base, "ready") and owner() == OWNER, "a new container on the same /data keeps the owner")
     finally:
         if failed:
             print(sh("podman", "logs", "--tail", "60", NAME, must=False).stderr)
-        clean()
+        sh("podman", "rm", "-f", "-t", "10", NAME, must=False)
+        sh("podman", "secret", "rm", SECRET, must=False)
+        sh("podman", "unshare", "rm", "-rf", data, must=False)  # its files belong to the container's uid
 
 
 def main():
