@@ -206,8 +206,12 @@ final class DMSignerPolicyTests: XCTestCase {
 
         let fetch = try source("HavenApp/Services/DM/DMService+ExternalFetch.swift")
         let apply = try body(fetch, after: "case .sign(let challenge):", until: "case .resend")
-        let readCheck = try XCTUnwrap(apply.range(of: "guard mayAskActiveSigner else { return }"))
+        let readCheck = try XCTUnwrap(apply.range(of: "guard mayAskActiveSigner else {"))
         let readSign = try XCTUnwrap(apply.range(of: "signRelayAuth("))
         XCTAssertLessThan(readCheck.lowerBound, readSign.lowerBound)
+        // Not in front: the read stops counting as signing, and returns.
+        let notInFront = try body(String(apply), after: "guard mayAskActiveSigner else {", until: "}")
+        XCTAssertTrue(notInFront.contains("signNotAsked()"))
+        XCTAssertTrue(notInFront.contains("return"))
     }
 }
