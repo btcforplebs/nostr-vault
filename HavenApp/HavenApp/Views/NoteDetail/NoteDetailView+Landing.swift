@@ -31,7 +31,10 @@ extension NoteDetailView {
     /// in place. From a tap on, `ReadingHold` keeps the tapped one where the
     /// move left it, until they drag.
     func holdNote(_ proxy: ScrollViewProxy) {
-        hold.scroll = { id, y in proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: y)) }
+        hold.scroll = { [weak stage] id, y in
+            stage?.placed()
+            proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: y))
+        }
         stage.onMove = { [hold] in hold.release() }
         stage.onRest = { [hold, weak stage] in
             if stage?.tapHasIt == true { hold.rest() }
@@ -41,7 +44,10 @@ extension NoteDetailView {
     /// The opened note back on the landing line, unless the reader has the page.
     func landOnOpenedNote(_ proxy: ScrollViewProxy) {
         guard hasContentAbove else { return }
-        stage.automatic { proxy.scrollTo(Self.landingMark, anchor: .top) }
+        stage.automatic {
+            stage.placed()
+            proxy.scrollTo(Self.landingMark, anchor: .top)
+        }
     }
 
     /// A tapped reply, or a note above, becomes the note the page is about.

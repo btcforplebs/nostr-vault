@@ -35,7 +35,6 @@ private struct MotionFinger: ViewModifier {
             #else
             content.simultaneousGesture(
                 DragGesture(minimumDistance: 8).onChanged { _ in
-                    stage.dragged()
                     stage.nudged()
                 }
             )
@@ -59,7 +58,6 @@ private struct WheelWatch: ViewModifier {
                 guard monitor == nil else { return }
                 monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
                     if isOver, event.scrollingDeltaY != 0 {
-                        stage.dragged()
                         stage.nudged()
                     }
                     return event

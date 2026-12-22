@@ -4,6 +4,9 @@ import SwiftUI
 /// note is laid out somewhere else, the page is scrolled by the same amount in
 /// the same frame, with no animation, so nothing is seen to move.
 ///
+/// Only a change of layout is made up for. When just the scroll offset
+/// changed, somebody scrolled, and the note is held where that left it.
+///
 /// Only at rest. Under a finger, a coast or a tap's own move it holds nothing;
 /// what would change heights waits for `MotionStage.whenResting`, and the place
 /// is taken just before it runs.
@@ -23,18 +26,34 @@ final class ReadingHold {
     private var contentTop: CGFloat = 0
     /// Top of the note in the content's own space, which scrolling leaves alone.
     private var noteTop: CGFloat?
+    /// A correction is on its way: it is reported a frame or two after it.
+    private var isCorrecting = false
+    private var corrections = 0
 
     /// The page is still: hold the note where it is now.
-    func rest() { top = noteTop.map { contentTop + $0 } }
-
-    /// A finger or a tap has the page.
-    func release() { top = nil }
-
-    func contentMoved(to top: CGFloat) {
-        contentTop = top
-        keep()
+    func rest() {
+        isCorrecting = false
+        top = noteTop.map { contentTop + $0 }
     }
 
+    /// A finger or a tap has the page.
+    func release() {
+        isCorrecting = false
+        top = nil
+    }
+
+    /// The page was scrolled, by the correction or by someone else.
+    func contentMoved(to newTop: CGFloat) {
+        let step = newTop - contentTop
+        contentTop = newTop
+        if isCorrecting {
+            if isInPlace { isCorrecting = false }
+        } else {
+            top = top.map { $0 + step }
+        }
+    }
+
+    /// The note was laid out somewhere else.
     func noteMoved(to top: CGFloat) {
         noteTop = top
         keep()
@@ -46,13 +65,15 @@ final class ReadingHold {
     }
 
     private func keep() {
-        guard let top, !isInPlace else { return }
+        guard let top, isCorrecting || !isInPlace else { return }
+        isCorrecting = true
+        corrections += 1
+        let correction = corrections
         scroll(to: top)
         // The page can end before it gets there. Then this is where it is,
-        // and it must not jump back when there is room later. The new place is
-        // reported a frame or two after the scroll.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let self, self.top == top, !isInPlace else { return }
+        // and it must not jump back when there is room later.
+        DispatchQueue.main.asyncAfter(deadline: .now() + MotionStage.placeShows) { [weak self] in
+            guard let self, isCorrecting, correction == corrections else { return }
             rest()
         }
     }

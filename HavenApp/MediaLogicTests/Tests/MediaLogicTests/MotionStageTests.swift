@@ -209,6 +209,48 @@ final class MotionStageTests: XCTestCase {
         XCTAssertTrue(ran)
     }
 
+    /// A finger's last drag event, then a fling with no word of its end.
+    func testAnUnannouncedFlingRestsOnlyOnceItHasStopped() async throws {
+        let stage = stage()
+        var ran = false
+        stage.nudged()
+        stage.whenResting { ran = true }
+        for _ in 0..<10 {
+            clock += 0.05
+            stage.moved()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(ran, "it still moves, half a second after the last drag event")
+        clock += 0.25
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertTrue(ran)
+    }
+
+    func testMovesOfOurOwnAreNotTheReaders() {
+        let stage = stage(readerKeepsIt: true)
+        stage.placed()
+        stage.moved()
+        stage.moved()
+        XCTAssertFalse(stage.readerHasIt)
+        clock += 0.2
+        stage.moved()
+        XCTAssertFalse(stage.readerHasIt, "one alone can be the page getting shorter")
+        stage.moved()
+        XCTAssertTrue(stage.readerHasIt)
+    }
+
+    /// What was asked for first runs first, also when a piece of it asks
+    /// whether the object rests.
+    func testAskingWhileWorkRunsKeepsTheOrder() {
+        let stage = stage()
+        var order: [Int] = []
+        stage.finger(down: true)
+        stage.whenResting { if stage.isResting { order.append(1) } }
+        stage.whenResting { order.append(2) }
+        stage.finger(down: false)
+        XCTAssertEqual(order, [1, 2])
+    }
+
     /// A tapped note is held in place until the reader drags, not touches.
     func testATapHasItUntilADrag() {
         let stage = stage(readerKeepsIt: true)

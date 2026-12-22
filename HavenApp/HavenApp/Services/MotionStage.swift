@@ -41,6 +41,9 @@ struct MotionLedger {
         max(0, movingUntil - now)
     }
 
+    /// Seconds since the last tap's spring came to rest.
+    func settledFor(at now: CFTimeInterval) -> CFTimeInterval { now - movingUntil }
+
     /// A tap always runs.
     mutating func tapped(at now: CFTimeInterval) {
         movingUntil = now + Self.settle
@@ -105,12 +108,19 @@ final class MotionStage {
     var onMove: () -> Void = {}
     var onRest: () -> Void = {}
     private var wasResting = true
-    private var nudges = 0
+    private var isRunningWork = false
     private var lastMovedAt: CFTimeInterval = 0
+    /// Until when the object may turn up elsewhere because of us.
+    private var placedUntil: CFTimeInterval = 0
+    private var strayMoves = 0
 
     /// A scroll of ours that has nowhere to go is announced and never said to
     /// have ended. One that hasn't moved for this long is over.
     static let scrollIsOver: CFTimeInterval = 0.2
+    /// A place we give the object is reported a frame or two later.
+    static let placeShows: CFTimeInterval = 0.1
+    /// A spring's last fractions of a point come in after its clock ran out.
+    static let springTail: CFTimeInterval = 0.3
 
     init(readerKeepsIt: Bool = false, now: @escaping () -> CFTimeInterval = { CACurrentMediaTime() }) {
         ledger = MotionLedger(readerKeepsIt: readerKeepsIt)
@@ -134,7 +144,13 @@ final class MotionStage {
         setRestAlarm(after: remaining)
     }
 
-    var isResting: Bool { ledger.isResting(at: now()) }
+    /// Nothing moves the object. A spring ends by the clock: asked in the
+    /// moment between that and the alarm, this says so first (`onRest`), so
+    /// whoever acts on the answer finds what is held already in place.
+    var isResting: Bool {
+        restMayHaveChanged()
+        return ledger.isResting(at: now())
+    }
 
     /// Runs `work` when nothing moves the object: at once when that is now.
     /// Unlike `whenStill` it waits for a finger and a coast too, and nothing
@@ -154,30 +170,49 @@ final class MotionStage {
     }
 
     /// The object is somewhere else than a frame ago.
-    func moved() { lastMovedAt = now() }
-
-    /// For systems that don't say when a scroll ends: it moved just now, and
-    /// is at rest once it hasn't for a moment.
-    func nudged() {
-        nudges += 1
-        let nudge = nudges
-        scrolling(true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self, nudge == nudges else { return }
-            finger(down: false)
-            scrolling(false)
+    ///
+    /// Not every scroll is announced: a tap on the status bar, the Mac's
+    /// scroll bar and Page Down only show up here. So a move at rest that we
+    /// didn't make is the reader's. One alone can be the page getting
+    /// shorter; two in a row are a scroll.
+    func moved() {
+        let now = now()
+        lastMovedAt = now
+        guard ledger.isResting(at: now), now > placedUntil, ledger.settledFor(at: now) > Self.springTail else {
+            strayMoves = 0
+            return
         }
+        strayMoves += 1
+        if strayMoves > 1 { nudged() }
+    }
+
+    /// We put the object somewhere without a spring, or its page was laid out
+    /// anew: where it turns up next is not the reader's doing.
+    func placed() { placedUntil = now() + Self.placeShows }
+
+    /// The reader scrolls, and nothing will say when that ends: it is over
+    /// once the object hasn't moved for a moment (`scrollIsOver`), a fling
+    /// included.
+    func nudged() {
+        strayMoves = 0
+        ledger.dragged()
+        ledger.finger(down: false)
+        waitingMove = nil
+        scrolling(true)
     }
 
     /// Says so when the object left or reached rest, and runs what waited.
     func restMayHaveChanged() {
-        let resting = isResting
+        guard !isRunningWork else { return }
+        let resting = ledger.isResting(at: now())
         if resting != wasResting {
             wasResting = resting
             if resting { onRest() } else { onMove() }
         }
         guard resting else { return }
-        while isResting, !restingWork.isEmpty { restingWork.removeFirst()() }
+        isRunningWork = true
+        defer { isRunningWork = false }
+        while ledger.isResting(at: now()), !restingWork.isEmpty { restingWork.removeFirst()() }
     }
 
     /// A tap's spring ends by the clock, not by an event.
@@ -191,7 +226,7 @@ final class MotionStage {
                 ledger.scrolling(false)
             }
             restMayHaveChanged()
-            if !isResting { setRestAlarm(after: max(remaining, 0.1)) }
+            if !ledger.isResting(at: now()) { setRestAlarm(after: max(remaining, 0.1)) }
         }
     }
 
