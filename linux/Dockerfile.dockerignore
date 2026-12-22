@@ -10,6 +10,7 @@
 !fips-v2-android
 !linux/mesh
 !linux/supervise.sh
+!linux/archy/start.sh
 **/node_modules
 **/dist
 **/target

@@ -1,0 +1,92 @@
+# Nostr Vault as an Archy (Archipelago OS) app. Archy's parser is core/container/src/manifest.rs in its repo; the
+# image is the "archy" stage of linux/Dockerfile. linux/archy/check.py starts the image exactly as written here.
+#   No capabilities, no host network, no nv-mesh: Archy's own FIPS node carries devices to the port below.
+#   Never set NV_OWNER: the owner claims the vault once with the setup code, and that is saved in /data/box/owner.
+#   Before this goes to Archy: publish the image, then add its index digest (image: ...:<version>@sha256:<digest>).
+app:
+  id: nostr-vault
+  name: Nostr Vault
+  version: 3.5.3
+  description: Your own private Nostr relay and media vault. Your iPhone and Mac reach it over FIPS.
+  upstream:
+    kind: github
+    repo: btcforplebs/nostr-vault
+
+  container:
+    image: ghcr.io/btcforplebs/nostr-vault-archy:3.5.3
+    pull_policy: if-not-present
+    data_uid: "10002:10002"
+    generated_secrets:
+      - name: nostr-vault-setup-code
+        kind: hex32
+    secret_env:
+      - key: NV_SETUP_CODE
+        secret_file: nostr-vault-setup-code
+
+  credentials:
+    title: Set up Nostr Vault
+    description: Open the app, paste your npub (never your nsec) and enter this setup code. You need the code again each time you add or remove a device. Archy's full backup doesn't include your vault.
+    prompt_before_launch: false
+    items:
+      - label: Setup code
+        secret_file: nostr-vault-setup-code
+
+  dependencies:
+    - storage: 10Gi
+  resources:
+    cpu_limit: 2
+    memory_limit: 1536Mi
+  security:
+    user: 10002
+    capabilities: []
+    readonly_root: true
+    no_new_privileges: true
+    network_policy: isolated
+
+  ports:
+    # Not agreed with Archy yet: the port must also be in its mesh firewall list, which ships with an OS release.
+    - host: 18185
+      container: 8080
+      protocol: tcp
+      bind: 127.0.0.1
+      auth: open
+      auth_rationale: Phones and Macs have no dashboard login. Each device signs every request with its own key and the vault checks it; setup needs the code from the app's card.
+
+  volumes:
+    - type: bind
+      source: /var/lib/archipelago/nostr-vault
+      target: /data
+      options: [rw]
+    - type: tmpfs
+      target: /tmp
+      tmpfs_options: rw,noexec,nosuid,nodev,size=64m,mode=1777
+
+  environment:
+    - NV_MODE=archy
+    - NV_UPDATE_VIA=archy
+    - NV_PUBLIC_PORT=18185 # the host port above; it goes in the QR
+
+  health_check:
+    type: http
+    endpoint: http://127.0.0.1:8080
+    path: /health
+    interval: 30s
+    timeout: 5s
+    retries: 3
+
+  interfaces:
+    main:
+      name: Nostr Vault
+      description: Set up the vault and add your devices.
+      type: ui
+      port: 18185
+      protocol: http
+      path: /setup
+
+  metadata:
+    category: nostr
+    tier: optional
+    repo: https://github.com/btcforplebs/nostr-vault
+    author: Nostr Vault
+    launch:
+      open_in_new_tab: true # the setup page refuses to be framed

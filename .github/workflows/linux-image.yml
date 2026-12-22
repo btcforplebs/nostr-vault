@@ -7,6 +7,10 @@ name: Linux box image (ghcr)
 #   ghcr.io/btcforplebs/nostr-vault-linux:<tag without the v>
 # as one multi-arch index, and writes the index digest into the release notes. Stores pin that digest. Pull requests
 # that touch the image only build and start it; they push nothing. The image is never tagged "latest".
+#
+# Pull requests also build the Archy package's image (the "archy" stage, linux/archy/) for both arches as one index,
+# and run it on each arch exactly as linux/archy/manifest.yml says. It is kept only as this run's artifact: no job
+# here pushes it, and releases don't build it.
 on:
   release:
     types: [published]
@@ -20,6 +24,7 @@ on:
       - "linux/Dockerfile"
       - "linux/Dockerfile.dockerignore"
       - "linux/supervise.sh"
+      - "linux/archy/**"
       - ".github/workflows/linux-image.yml"
 
 permissions:
@@ -115,6 +120,71 @@ jobs:
           name: digest-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           retention-days: 1
+
+  archy-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: commit
+        run: echo "short=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      # Go cross-compiles and the stage has no RUN, so one machine builds both arches without emulation.
+      - name: Build both arches into one OCI archive
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: linux/Dockerfile
+          target: archy
+          platforms: linux/amd64,linux/arm64
+          build-args: NV_COMMIT=${{ steps.commit.outputs.short }}
+          provenance: false
+          cache-from: type=gha,scope=nv-archy
+          cache-to: type=gha,scope=nv-archy,mode=max
+          outputs: type=oci,dest=${{ runner.temp }}/nostr-vault-archy.tar
+      - name: Check it holds exactly the two arches, and note the index digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/nostr-vault-archy.tar" -C "$RUNNER_TEMP/oci"
+          test "$(jq -r '.manifests[0].digest' "$RUNNER_TEMP/oci/index.json")" = "$DIGEST"
+          arches=$(jq -r '[.manifests[].platform.architecture] | sort | join(" ")' "$RUNNER_TEMP/oci/blobs/sha256/${DIGEST#sha256:}")
+          test "$arches" = "amd64 arm64"
+          echo "nostr-vault-archy test image ($arches): \`$DIGEST\`" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nostr-vault-archy
+          path: ${{ runner.temp }}/nostr-vault-archy.tar
+          retention-days: 14
+          compression-level: 0
+
+  archy-check:
+    needs: archy-image
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nostr-vault-archy
+          path: ${{ runner.temp }}
+      - name: Run it as the manifest says, in rootless podman as Archy does
+        run: |
+          ref=localhost/nostr-vault-archy:check
+          skopeo copy -q "oci-archive:$RUNNER_TEMP/nostr-vault-archy.tar" "containers-storage:$ref"
+          test "$(podman image inspect -f '{{.Architecture}}' "$ref")" = ${{ matrix.arch }}
+          python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y -q python3-yaml
+          python3 linux/archy/check.py --image "$ref"
 
   publish:
     needs: build

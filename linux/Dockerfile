@@ -56,6 +56,23 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked \
  && mkdir -p /out && cp target/release/nv-mesh /out/nv-mesh
 
+# The Archy (Archipelago OS) package: havend and the engine only, no nv-mesh, no web app, never root, read-only root
+# (linux/archy/manifest.yml). Built only with `--target archy`; the box image below is the default and doesn't use it.
+# No RUN here, so both arches build on one machine without emulation. Alpine's base has the CA certificates.
+FROM alpine:3.22 AS archy
+ARG NV_COMMIT=
+LABEL org.opencontainers.image.title="nostr-vault-archy" \
+      org.opencontainers.image.source="https://github.com/btcforplebs/nostr-vault" \
+      org.opencontainers.image.revision="$NV_COMMIT"
+COPY --from=havend /out/havend /app/bin/havend
+COPY --from=havend /out/haven-engine /usr/local/bin/haven-engine
+COPY --chmod=755 linux/archy/start.sh /app/bin/start
+ENV NV_MODE=archy NV_DATA_DIR=/data NV_PORT=8080 NV_BIN=/app/bin NV_ENGINE_BIN=/usr/local/bin/haven-engine \
+    NV_VERSION=$NV_COMMIT HOME=/tmp
+USER 10002:10002
+EXPOSE 8080
+ENTRYPOINT ["/app/bin/start"]
+
 FROM debian:bookworm-slim
 ARG NV_COMMIT=
 LABEL org.opencontainers.image.title="nostr-vault-linux" \
