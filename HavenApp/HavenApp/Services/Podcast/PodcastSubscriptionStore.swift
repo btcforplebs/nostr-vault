@@ -139,7 +139,7 @@ final class PodcastSubscriptionStore: ObservableObject {
                 let out = await PodcastSubscriptionList.rewritten(
                     tags: tags, content: content, change: change, shareWhenEmpty: shareWhenEmpty,
                     decrypt: { try await MuteListStore.decryptToSelf($0, me: hex, nip04: $1) },
-                    encrypt: { try await MuteListStore.encryptToSelf($0, me: hex, nip04: false) })
+                    encrypt: { try await MuteListStore.encryptToSelf($0, me: hex, nip04: $1) })
                 switch out {
                 case .list(let newTags, let newContent):
                     noChange = newTags == tags && newContent == content

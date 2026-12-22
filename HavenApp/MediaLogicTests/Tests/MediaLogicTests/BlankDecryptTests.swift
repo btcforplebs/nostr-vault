@@ -1,9 +1,10 @@
 import XCTest
 @testable import MediaLogic
 
-/// A signer that answers a decrypt with nothing and then works: the private
-/// part of a list (bookmarks 10003, groups 10009, podcasts 10054) must not be
-/// taken for empty and written over. Stand-in ciphers, no keys.
+/// A signer that answers a decrypt with nothing and then works, or answers an
+/// encrypt with something that isn't the ciphertext asked for: the private part
+/// of a list (bookmarks 10003, groups 10009, podcasts 10054) must not be
+/// written over. Stand-in ciphers, no keys.
 final class BlankDecryptTests: XCTestCase {
     private static func seal(_ text: String, _ nip04: Bool = false) -> String {
         Data(text.utf8).base64EncodedString() + (nip04 ? "?iv=AA==" : "")
@@ -34,6 +35,45 @@ final class BlankDecryptTests: XCTestCase {
     private let groups = (1...50).map { ["group", "g\($0)", "wss://r.example.com"] }
     private let shows = (1...50).map { ["url", "https://x.example/\($0).xml"] }
 
+    /// Encrypt answers that must never be published, for a part in either scheme.
+    private static let badSeals: [(name: String, encrypt: (String, Bool) -> String)] = [
+        ("nothing", { _, _ in "" }), ("blank", { _, _ in " \n" }),
+        ("an error text", { _, _ in "error: denied" }),
+        ("an error text with ?iv=", { _, _ in "error?iv=denied" }),
+        ("the plaintext", { text, _ in text }),
+        ("other tags", { _, nip04 in seal(#"[["p","aa"]]"#, nip04) }),
+        ("the other scheme", { text, nip04 in seal(text, !nip04) }),
+    ]
+
+    func testABadEncryptAnswerPublishesNothing() async throws {
+        let s = Signer(blanks: 0)
+        // Opens anything: also a signer that echoes both ways.
+        let echo: (String, Bool) -> String = { text, _ in text.hasPrefix("[") ? text : Self.open(text) }
+        for decrypt in [s.decrypt, echo] {
+            for bad in Self.badSeals {
+                for nip04 in [false, true] {
+                    let marks = Self.seal(BookmarkShareTags.json(links), nip04)
+                    let saved = await BookmarkShareTags.saving("https://new.example/", tags: [], content: marks, privately: true,
+                                                               decrypt: decrypt, encrypt: bad.encrypt)
+                    XCTAssertEqual(saved, .cannotSeal, bad.name)
+
+                    let list = Self.seal(String(decoding: try JSONEncoder().encode(groups), as: UTF8.self), nip04)
+                    let tags = [["group", "moves", "wss://r.example.com"]]
+                    let out = await GroupList10009.rewritten(tags: tags, content: list, joins: [.init(ref: ref("new"), name: nil)],
+                                                             leaves: [], hidden: { _ in true }, decrypt: decrypt, encrypt: bad.encrypt)
+                    XCTAssertEqual(out.tags, tags, bad.name)
+                    XCTAssertEqual(out.content, list, bad.name)
+                    XCTAssertEqual(out.privateTags, groups, bad.name)
+
+                    let pods = Self.seal(String(decoding: try JSONEncoder().encode(shows), as: UTF8.self), nip04)
+                    let got = await PodcastSubscriptionList.rewritten(tags: [], content: pods, change: .add(.feed("https://new.example/f")),
+                                                                      shareWhenEmpty: false, decrypt: decrypt, encrypt: bad.encrypt)
+                    XCTAssertEqual(got, .cannotSeal, bad.name)
+                }
+            }
+        }
+    }
+
     // MARK: - Bookmarks (Share, Save for later)
 
     private func save(_ content: String, privately: Bool = true, _ s: Signer) async -> BookmarkShareTags.Saved {
@@ -60,15 +100,10 @@ final class BlankDecryptTests: XCTestCase {
         }
     }
 
-    func testBookmarkBlankEncryptAnswerPublishesNothing() async {
-        let s = Signer(blanks: 0)
-        let got = await BookmarkShareTags.saving("https://new.example/", tags: [], content: Self.seal(BookmarkShareTags.json(links)),
-                                                 privately: true, decrypt: s.decrypt, encrypt: { _, _ in "" })
-        XCTAssertEqual(got, .cannotSeal)
-    }
-
-    func testFirstPrivateBookmarkNeedsNoDecrypt() async {
-        guard case .list(_, let sealed) = await save("", Signer(blanks: 1)) else { return XCTFail("not saved") }
+    func testFirstPrivateBookmarkIsSavedOnceItOpensAgain() async {
+        let unopened = await save("", Signer(blanks: 1))
+        XCTAssertEqual(unopened, .cannotSeal)
+        guard case .list(_, let sealed) = await save("", Signer(blanks: 0)) else { return XCTFail("not saved") }
         XCTAssertEqual(Self.open(sealed), #"[["r","https://new.example/"]]"#)
     }
 
@@ -78,7 +113,7 @@ final class BlankDecryptTests: XCTestCase {
                        _ s: Signer) async -> (tags: [[String]], content: String, privateTags: [[String]]?) {
         await GroupList10009.rewritten(tags: tags, content: content, joins: joins.map { .init(ref: ref($0), name: nil) },
                                        leaves: Set(leaves.map(ref)), hidden: { hidden.contains($0.groupId) },
-                                       decrypt: s.decrypt, encrypt: { s.encrypt($0) })
+                                       decrypt: s.decrypt, encrypt: s.encrypt)
     }
 
     func testGroupBlankAnswerKeepsThePrivatePart() async throws {
@@ -113,6 +148,20 @@ final class BlankDecryptTests: XCTestCase {
         XCTAssertEqual(out.privateTags, [])
     }
 
+    /// Before a group's 39000 is in, it may be private: its join waits.
+    func testAJoinOfAnUnknownGroupIsNeverWritten() async throws {
+        let content = Self.seal(String(decoding: try JSONEncoder().encode(groups), as: UTF8.self))
+        for blanks in [0, 1] {
+            let out = await GroupList10009.rewritten(
+                tags: [["r", "x"]], content: content,
+                joins: [.init(ref: ref("secret"), name: "Secret Name"), .init(ref: ref("open"), name: nil)], leaves: [],
+                hidden: { $0.groupId == "open" ? false : nil },
+                decrypt: Signer(blanks: blanks).decrypt, encrypt: Signer(blanks: 0).encrypt)
+            XCTAssertEqual(out.tags, [["r", "x"], ["group", "open", "wss://r.example.com"]])
+            XCTAssertEqual(out.content, content)
+        }
+    }
+
     // MARK: - Podcasts
 
     func testPodcastBlankAnswerPublishesNothing() async throws {
@@ -123,13 +172,13 @@ final class BlankDecryptTests: XCTestCase {
         for (tags, change) in cases {
             let s = Signer(blanks: 1)
             let got = await PodcastSubscriptionList.rewritten(tags: tags, content: content, change: change, shareWhenEmpty: false,
-                                                              decrypt: s.decrypt, encrypt: { s.encrypt($0) })
+                                                              decrypt: s.decrypt, encrypt: s.encrypt)
             XCTAssertEqual(got, .cannotOpen)
             XCTAssertEqual(s.sealed, 0)
         }
         let s = Signer(blanks: 0)
         let next = await PodcastSubscriptionList.rewritten(tags: [], content: content, change: .add(new), shareWhenEmpty: false,
-                                                           decrypt: s.decrypt, encrypt: { s.encrypt($0) })
+                                                           decrypt: s.decrypt, encrypt: s.encrypt)
         guard case .list(_, let sealed) = next else { return XCTFail("not saved") }
         XCTAssertEqual(PodcastSubscriptionList.privateTags(plaintext: Self.open(sealed)), shows + [new.tag])
     }

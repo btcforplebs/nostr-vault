@@ -206,20 +206,21 @@ extension PodcastSubscriptionList {
         case list(tags: [[String]], content: String)
         /// The private part couldn't be opened: nothing may be published.
         case cannotOpen
-        /// The new private part couldn't be encrypted: nothing may be published.
+        /// The new private part couldn't be encrypted and opened again: nothing may be published.
         case cannotSeal
     }
 
     /// `change` made to the newest list's `tags` and encrypted `content`.
+    /// `decrypt` and `encrypt` take the text and whether it is NIP-04.
     static func rewritten(tags: [[String]], content: String, change: Change, shareWhenEmpty: Bool,
                           decrypt: (String, Bool) async throws -> String,
-                          encrypt: (String) async throws -> String) async -> Rewrite {
+                          encrypt: (String, Bool) async throws -> String) async -> Rewrite {
         guard let held = await openPrivate(content, decrypt: decrypt) else { return .cannotOpen }
         let edit = edit(tags: tags, privateTags: held, change: change, shareWhenEmpty: shareWhenEmpty)
         if edit.keepContent { return .list(tags: edit.list.publicTags, content: content) }
         guard let plain = edit.list.privatePlaintext else { return .list(tags: edit.list.publicTags, content: "") }
-        guard let sealed = try? await encrypt(plain),
-              !sealed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .cannotSeal }
+        guard let sealed = await ListMerge.sealed(plain, nip04: false, decrypt: decrypt, encrypt: encrypt)
+        else { return .cannotSeal }
         return .list(tags: edit.list.publicTags, content: sealed)
     }
 }

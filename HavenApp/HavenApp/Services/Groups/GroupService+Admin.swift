@@ -47,6 +47,7 @@ extension GroupService {
         store.joined(GroupList10009.Entry(ref: ref, name: details.name.isEmpty ? nil : details.name))
         GroupListStore.save(store, account: account)
         apply(store.shown)
+        if details.closed { createdClosed.insert(ref) }
         writeList()
 
         let tags = GroupAdmin.editTags(ref, details: details, current: nil) ?? []

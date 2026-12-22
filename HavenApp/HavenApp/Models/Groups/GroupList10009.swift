@@ -162,18 +162,23 @@ enum GroupList10009 {
     /// `content` (`edit`), with the private part as it then is (nil when it
     /// couldn't be opened). The content goes back as it was when it couldn't
     /// be opened or didn't change; when it can't be sealed, nothing changes.
+    ///
+    /// `hidden` is nil for a group whose details (39000) haven't come in: a
+    /// join of it waits, since its public tag would show a private group's
+    /// name to everyone.
     static func rewritten(tags: [[String]], content: String, joins: [Entry], leaves: Set<GroupRef>,
-                          hidden: (GroupRef) -> Bool,
+                          hidden: (GroupRef) -> Bool?,
                           decrypt: (String, Bool) async throws -> String,
-                          encrypt: (String) async throws -> String) async
+                          encrypt: (String, Bool) async throws -> String) async
         -> (tags: [[String]], content: String, privateTags: [[String]]?) {
         let base = await openPrivate(content, decrypt: decrypt)
-        let edit = edit(tags: tags, privateTags: base ?? [], joins: joins, leaves: leaves, move: base != nil, hidden: hidden)
+        let edit = edit(tags: tags, privateTags: base ?? [], joins: joins.filter { hidden($0.ref) != nil }, leaves: leaves,
+                        move: base != nil, hidden: { hidden($0) ?? false })
         guard let base, edit.privateTags != base else { return (edit.tags, content, base) }
         if edit.privateTags.isEmpty { return (edit.tags, "", []) }
         guard let data = try? JSONEncoder().encode(edit.privateTags),
-              let sealed = try? await encrypt(String(decoding: data, as: UTF8.self)),
-              !sealed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (tags, content, base) }
+              let sealed = await ListMerge.sealed(String(decoding: data, as: UTF8.self), nip04: false,
+                                                  decrypt: decrypt, encrypt: encrypt) else { return (tags, content, base) }
         return (edit.tags, sealed, edit.privateTags)
     }
 
