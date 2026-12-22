@@ -190,6 +190,7 @@ struct FeedThreadCard: View {
             profile: profileFor(shown.pubkey),
             displayPubkey: original?.pubkey,
             original: original,
+            reposterName: note.repostedBy.map { profileFor($0)?.bestName ?? CondensedNoteLine.shortKey($0) },
             depth: entry.depth,
             isFocused: note.id == focusedNoteId,
             replyCount: replyCount,
