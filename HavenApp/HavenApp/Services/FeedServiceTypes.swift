@@ -608,7 +608,6 @@ struct AccountFeedSnapshot {
     var parentNotesCache: [String: FeedNote] = [:]
     var followedPubkeys: [String] = []
     var extendedNetworkPubkeys: [String] = []
-    var seenIds: Set<String> = []
     var noteStats: [String: NoteStats] = [:]
     var likedEventIds: Set<String> = []
     var zappedEventIds: [String: Int] = [:]
@@ -617,7 +616,33 @@ struct AccountFeedSnapshot {
     var lastFetchedContactCount: Int = 0
     var hasAttemptedContactLoad: Bool = false
     var capturedAt: Date = Date()
-    var lastEventTimestamp: Int64 = 0
+
+    /// Seen is exactly what was saved. A post left out can then come back from
+    /// relays instead of being refused as already seen.
+    var seenIds: Set<String> { Set(notes.map(\.id)) }
+    /// Relays are asked for posts from here on: the newest one saved.
+    var lastEventTimestamp: Int64 { Self.resumeTimestamp(notes) }
+
+    /// The newest notes of a feed, and as many again for the waiting ones
+    /// (`FeedService.maxPendingNotes`).
+    static let maxFeedNotes = 200
+    static let maxNotes = 400
+
+    /// What a snapshot keeps of a feed: its newest notes, plus the posts still
+    /// `waiting` (behind the "New Posts" pill, or not merged in yet). A feed
+    /// with none waiting keeps its own order: Popular's is a ranking.
+    static func notesToSave(_ notes: [FeedNote], waiting: [FeedNote]) -> [FeedNote] {
+        let shown = notes.prefix(maxFeedNotes)
+        guard !waiting.isEmpty else { return Array(shown) }
+        var kept = Set<String>()
+        let saved = (waiting + shown).filter { kept.insert($0.id).inserted }
+            .sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id > $1.id }
+        return Array(saved.prefix(maxNotes))
+    }
+
+    static func resumeTimestamp(_ notes: [FeedNote]) -> Int64 {
+        notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
+    }
 }
 
 /// Lightweight, Codable subset of AccountFeedSnapshot persisted to disk so that
@@ -633,6 +658,9 @@ struct DiskFeedSnapshot: Codable {
     var contactListPTags: [[String]]
     var lastFetchedContactCount: Int
     var capturedAt: Date
+    /// Written for older builds, which need it to decode the file. Restoring
+    /// uses the newest saved note instead: files from builds that left out the
+    /// waiting posts carry a time past them, so relays were never asked.
     var lastEventTimestamp: Int64 = 0
     /// `created_at` of the contact list last published/committed locally.
     /// Optional so existing snapshots (written before this field) still decode.
