@@ -1,50 +1,245 @@
 #if os(macOS)
 import AppKit
-import Darwin
 import Foundation
 
-/// Hosts one nsite from this Mac at `http://<FIPS Node npub>.fips:8080/`.
+/// Hosts nsites from this Mac, each at `http://<FIPS Node npub>.fips:<port>/`.
 ///
-/// The standard nsite (NIP-5A): Host puts every file into the Vault's own
-/// Blossom store by sha256, signs a kind 15128 root-site manifest with the
-/// account (the normal signer, never the node key) and sends it to the
-/// account's relays. This Mac then serves its node's mesh address on :8080
-/// from that manifest and those blobs. Nostr Vault is only a client of
-/// FIPS Node: the node owns the address; NV binds it and asks the bridge to
-/// `listen` on 8080 (fips-apple docs/BRIDGE_CONTRACT.md, the Mac gate).
+/// The standard nsite (NIP-5A): Add and Update put every file into the
+/// Vault's own Blossom store by sha256, sign one manifest with the account
+/// (the normal signer, never the node key; kind 35128 with the site's `d`, or
+/// 15128 for the root site from before there were several) and send it to the
+/// account's relays. This Mac then serves its node's mesh address from that
+/// manifest and those blobs, one port per site (`NsiteRunner`). Nostr Vault
+/// is only a client of FIPS Node: the node owns the address.
+///
+/// The list is saved (`NsiteBook`), so a site keeps its name, port and
+/// switch. Only `publish(name:)`, a tap in the preview, ever asks for a
+/// signature; starting sites as the app opens serves what was already signed.
 @MainActor
 final class NsiteHost: ObservableObject {
     static let shared = NsiteHost()
 
-    enum Phase: Equatable {
-        case idle
+    /// A picked folder on its way to being a new site, or a new version.
+    enum Draft: Equatable {
+        case none
         case preparing
-        /// Picked and previewing on loopback; nothing published.
-        case previewing(previewURL: URL, fileCount: Int)
+        /// On loopback; nothing saved or published yet.
+        case previewing(Preview)
         case working(String)
-        case hosting(link: String)
         case failed(String)
     }
 
-    @Published private(set) var phase: Phase = .idle
+    struct Preview: Equatable {
+        let url: URL
+        let fileCount: Int
+        let suggestedName: String
+        /// The site being updated and what would change, nil for a new site.
+        let update: Update?
 
-    private var siteRoot: URL?
+        struct Update: Equatable {
+            let name: String
+            let changes: NsiteHostLogic.Changes
+        }
+    }
+
+    @Published private(set) var draft: Draft = .none
+    @Published private(set) var book = NsiteBook()
+    @Published private(set) var states: [String: NsiteRunner.State] = [:]
+    /// The sites switched on since the app opened.
+    @Published private(set) var wanted: Set<String> = []
+    /// "7 of 9 files …" for a site whose files aren't all in the Vault.
+    @Published private(set) var missing: [String: String] = [:]
+    /// One line about the last thing that didn't work outside a draft.
+    @Published private(set) var problem: String?
+    /// The saved list is there but can't be read: nothing may change it.
+    private(set) var unreadable = false
+
     private var files: [(file: NsiteHostLogic.SiteFile, url: URL)] = []
+    private var updating: String?
+    /// The publish under way got its signature.
+    private var signed = false
     private var preview: NsiteServer?
-    private var mesh: NsiteServer?
-    private var manifest: [String: String] = [:]
-    private var boundAddress: String?
-    private var renew: Timer?
+    private var pickRun = 0
+    private var timer: Timer?
+    private var looking = false
+    private var lookAgain = false
 
-    nonisolated private static var workDir: URL {
+    private lazy var runner = NsiteRunner(
+        listen: { await NsiteNodeBridge.listen($0) },
+        unlisten: { await NsiteNodeBridge.unlisten($0) },
+        blob: { await NsiteVault.blob($0, cachedIn: Self.blobDir) },
+        onChange: { [weak self] in self?.states = $0 })
+
+    nonisolated private static var support: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NsiteHost", isDirectory: true)
+    }
+    nonisolated private static var workDir: URL { support.appendingPathComponent("NsiteHost", isDirectory: true) }
+    nonisolated private static var blobDir: URL { workDir.appendingPathComponent("blobs", isDirectory: true) }
+    private let file = NsiteBookFile(url: NsiteHost.support.appendingPathComponent("NsiteHostSites.json"))
+
+    private init() {
+        do {
+            book = try file.load()
+            let sites = book.sites
+            Task.detached(priority: .utility) { NsiteVault.prune(Self.blobDir, keeping: sites) }
+        } catch {
+            unreadable = true
+            problem = NsiteBookFile.unreadableLine
+        }
+    }
+
+    private var config: HavenConfig { ConfigService.shared.config }
+    private var account: String { ConfigService.shared.activeAccountHexPubkey.lowercased() }
+
+    /// The active account's sites, and any other account's that are on.
+    var shown: [NsiteSite] { book.sites.filter { $0.account == account || wanted.contains($0.key) } }
+
+    func isYours(_ site: NsiteSite) -> Bool { site.account == account }
+
+    /// Add and Update need an account that signs with a remote signer.
+    var mayHost: Bool { !unreadable && NsiteHostLogic.mayHost(signingMode: config.activeSigningMode()) }
+
+    // MARK: - The list
+
+    /// Changes the list and saves it. False, with the list as it was, when it can't be saved.
+    @discardableResult
+    private func change(_ edit: (inout NsiteBook) -> Void) -> Bool {
+        guard !unreadable else { return false }
+        var next = book
+        edit(&next)
+        guard next != book else { return true }
+        do { try file.save(next) } catch { problem = NsiteBookFile.notSavedLine; return false }
+        book = next
+        return true
+    }
+
+    /// The app delegate's one line. After launch, starts the sites that were
+    /// on, if the owner asked for that; else nothing. Never signs. With FIPS
+    /// Node not up yet, `look` keeps trying.
+    static func appOpened() { Task { shared.startSaved() } }
+
+    private func startSaved() {
+        let start = book.toStart
+        guard !start.isEmpty else { return }
+        wanted.formUnion(start.map(\.key))
+        look()
+    }
+
+    func setStartWithApp(_ on: Bool) { change { $0.setStartWithApp(on, running: wanted) } }
+
+    func setOn(_ key: String, _ on: Bool) {
+        problem = nil
+        guard let site = book.site(key) else { return }
+        guard on else {
+            wanted.remove(key)
+            missing[key] = nil
+            runner.stop(key)
+            change { $0.set(key, on: false) }
+            look()
+            return
+        }
+        guard wanted.contains(key) || wanted.count < NsiteHostLogic.maxOn else { problem = NsiteHostLogic.maxOnLine; return }
+        guard change({ $0.set(key, on: true) }) else { return }
+        wanted.insert(key)
+        look()
+        countFiles(site)
+    }
+
+    func rename(_ key: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        problem = nil
+        change { $0.rename(key, to: name) }
+    }
+
+    /// Off the list. Its files and its signed file list stay where they are.
+    func remove(_ key: String) {
+        setOn(key, false)
+        change { $0.remove(key) }
+    }
+
+    /// The account's root site was hosted before there was a list, or taken
+    /// off it: the button puts it back, on the same port.
+    var removedRoot: Bool { book.removed[NsiteBook.key(account: account, d: "")] != nil }
+
+    func putBackRoot() {
+        let key = NsiteBook.key(account: account, d: "")
+        change { $0.allowRoot(key) }
+        findRoot()
+    }
+
+    /// Shown for a root site without a title; never published as one.
+    private static let rootName = "My site"
+
+    /// Lists the root site this account already published, off, so its link
+    /// on port 8080 stays the same.
+    func findRoot() {
+        let account = account
+        let key = NsiteBook.key(account: account, d: "")
+        guard mayHost, !account.isEmpty, book.site(key) == nil, book.removed[key] == nil else { return }
+        Task {
+            let found = await NsiteVault.manifests(account: account, kinds: [NsiteHostLogic.rootSiteKind], from: [config.nostrURL])
+            guard let root = found.first else { return }
+            let sizes = await NsiteVault.held(NsiteHostLogic.blobs(of: root.version.paths))
+            guard book.removed[key] == nil else { return }
+            change { $0.add(account: account, d: "", name: root.title ?? Self.rootName, version: root.version,
+                            bytes: sizes.values.reduce(0, +)) }
+        }
+    }
+
+    private func countFiles(_ site: NsiteSite) {
+        let blobs = NsiteHostLogic.blobs(of: site.version.paths)
+        Task {
+            let held = await NsiteVault.held(blobs).count
+            guard wanted.contains(site.key) else { return }
+            missing[site.key] = held < blobs.count
+                ? "\(held) of \(blobs.count) files are in this Mac's Vault. Use Update to add the rest." : nil
+        }
+    }
+
+    // MARK: - Serving
+
+    /// Brings what is up in line with what is on. Runs on every switch and
+    /// every `lookEvery` while a site is on.
+    private func look() {
+        guard !looking else { lookAgain = true; return }
+        looking = true
+        Task {
+            repeat {
+                lookAgain = false
+                // Always, also with nothing on: the runner stops what is left.
+                let node = wanted.isEmpty ? nil : await Self.node()
+                let sites = book.sites.filter { wanted.contains($0.key) }
+                if let node {
+                    runner.serve(sites, node: (node.npub, node.address))
+                } else {
+                    runner.stopAll(sites.map(\.key), why: "FIPS Node isn't running. The site comes back when it is.", nodeGone: true)
+                }
+            } while lookAgain
+            looking = false
+            keepLooking(!wanted.isEmpty)
+        }
+    }
+
+    private func keepLooking(_ on: Bool) {
+        guard on else { timer?.invalidate(); timer = nil; return }
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: NsiteRunner.lookEvery, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.look() }
+        }
+    }
+
+    /// The node's answer now. One lost datagram doesn't take the sites down.
+    private static func node() async -> (npub: String, address: String, run: String?)? {
+        if let node = await NsiteNodeBridge.status() { return node }
+        return await NsiteNodeBridge.status()
     }
 
     // MARK: - Pick and preview
 
-    /// A folder with index.html at its root, or a .zip of one.
-    func pick() {
+    /// A folder with index.html at its root, or a .zip of one: a new site, or
+    /// the next version of `updating`, which stays up meanwhile.
+    func pick(updating key: String? = nil) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
@@ -53,20 +248,31 @@ final class NsiteHost: ObservableObject {
         panel.prompt = "Preview"
         panel.message = "Choose a site folder (index.html at the top) or a .zip of one."
         guard panel.runModal() == .OK, let picked = panel.url else { return }
-        stopAll()
-        phase = .preparing
+        // A publish that is waiting for its signature keeps its own files.
+        if case .working = draft { return }
+        cancel()
+        problem = nil
+        updating = key
+        draft = .preparing
+        let run = pickRun
         Task.detached {
             let result = Self.copyIn(picked)
-            await MainActor.run { self.prepared(result) }
+            await MainActor.run {
+                guard run == self.pickRun else { return }
+                self.prepared(result, name: picked.deletingPathExtension().lastPathComponent)
+            }
         }
     }
+
+    enum NsiteError: Error { case message(String) }
 
     /// The pick copied into the app's own folder (a zip unpacked), so what
     /// is previewed is exactly what gets hosted.
     nonisolated private static func copyIn(_ picked: URL) -> Result<(URL, [(file: NsiteHostLogic.SiteFile, url: URL)]), NsiteError> {
         let fm = FileManager.default
         let dest = workDir.appendingPathComponent("site", isDirectory: true)
-        try? fm.removeItem(at: workDir)
+        // Only the last pick: hosted sites are served from `blobs` beside it.
+        try? fm.removeItem(at: dest)
         do { try fm.createDirectory(at: workDir, withIntermediateDirectories: true) } catch { return .failure(.message("Couldn't make a folder for the site.")) }
         let access = picked.startAccessingSecurityScopedResource()
         defer { if access { picked.stopAccessingSecurityScopedResource() } }
@@ -87,195 +293,195 @@ final class NsiteHost: ObservableObject {
         return .success((root, files))
     }
 
-    enum NsiteError: Error { case message(String) }
-
-    private func prepared(_ result: Result<(URL, [(file: NsiteHostLogic.SiteFile, url: URL)]), NsiteError>) {
+    private func prepared(_ result: Result<(URL, [(file: NsiteHostLogic.SiteFile, url: URL)]), NsiteError>, name: String) {
         switch result {
-        case .failure(.message(let m)): phase = .failed(m)
-        case .success(let (root, files)):
-            siteRoot = root
+        case .failure(.message(let m)): draft = .failed(m)
+        case .success(let (_, files)):
             self.files = files
             // The preview runs the same manifest routing, from the picked files.
             let local = Dictionary(files.map { ($0.file.sha256, $0.url) }, uniquingKeysWith: { a, _ in a })
-            let map = Dictionary(files.map { ($0.file.path, $0.file.sha256) }, uniquingKeysWith: { a, _ in a })
+            let map = Self.paths(files)
+            let run = pickRun
+            let update = updating.flatMap(book.site).map {
+                Preview.Update(name: $0.name, changes: .init(from: $0.version.paths, to: map))
+            }
             do {
                 preview = try NsiteServer(manifest: map, host: nil, port: 0,
                                           blob: { sha in local[sha] },
                                           onEvent: { [weak self] ev in
                     Task { @MainActor in
-                        guard let self else { return }
+                        guard let self, run == self.pickRun, self.draft == .preparing else { return }
                         switch ev {
                         case .ready(let port):
                             if let url = URL(string: "http://127.0.0.1:\(port)/") {
-                                self.phase = .previewing(previewURL: url, fileCount: files.count)
+                                self.draft = .previewing(Preview(url: url, fileCount: files.count, suggestedName: name, update: update))
                             }
-                        case .failed(let m): self.phase = .failed("Preview couldn't start: \(m)")
+                        case .failed(let m): self.draft = .failed("Preview couldn't start: \(m)")
                         }
                     }
                 })
-            } catch { phase = .failed("Preview couldn't start.") }
+            } catch { draft = .failed("Preview couldn't start.") }
         }
     }
 
-    func cancel() { stopAll(); phase = .idle }
+    private static func paths(_ files: [(file: NsiteHostLogic.SiteFile, url: URL)]) -> [String: String] {
+        Dictionary(files.map { ($0.file.path, $0.file.sha256) }, uniquingKeysWith: { a, _ in a })
+    }
 
-    // MARK: - Host
-
-    /// Host is on only for an account that signs with a remote signer.
-    var mayHost: Bool { NsiteHostLogic.mayHost(signingMode: ConfigService.shared.config.activeSigningMode()) }
-
-    func host() {
-        guard !files.isEmpty else { return }
-        guard mayHost else { phase = .failed(NsiteHostLogic.needsRemoteSignerLine); return }
-        let files = self.files
+    func cancel() {
+        if case .working = draft { return }
         preview?.stop(); preview = nil
-        phase = .working("Checking FIPS Node…")
+        files = []
+        updating = nil
+        pickRun += 1
+        draft = .none
+    }
+
+    /// Why a new site can't have this name, nil when it can.
+    func nameProblem(_ name: String) -> String? {
+        guard let d = NsiteHostLogic.siteID(fromName: name) else { return "Give it a name with letters or numbers." }
+        return book.site(NsiteBook.key(account: account, d: d)) == nil ? nil : "You already have a site called \(d)."
+    }
+
+    // MARK: - Publish
+
+    private enum PublishError: LocalizedError {
+        case message(String)
+        var errorDescription: String? { if case .message(let m) = self { return m }; return nil }
+    }
+
+    /// The owner's tap in the preview: saves the files that aren't in the
+    /// Vault yet, asks for the one signature, then swaps the new version in.
+    /// Until that signature is back the site runs on as it was.
+    func publish(name: String) {
+        guard case .previewing = draft, !files.isEmpty else { return }
+        guard mayHost else { draft = .failed(NsiteHostLogic.needsRemoteSignerLine); return }
+        let files = files, key = updating
+        let lock = ModePostPublisher.lockAccount(configService: ConfigService.shared)
+        preview?.stop(); preview = nil
+        draft = .working("Getting ready…")
+        signed = false
         Task {
-            guard let node = await Self.nodeStatus() else {
-                phase = .failed("FIPS Node isn't running. Start it, then host again."); return
-            }
-            guard let link = NsiteHostLogic.link(nodeNpub: node.npub) else {
-                phase = .failed("FIPS Node didn't give its address."); return
-            }
-            let config = ConfigService.shared
-            let lock = ModePostPublisher.lockAccount(configService: config)
-            let blossom = BlossomService(configService: config, nostrService: NostrService.shared)
-            for (i, f) in files.enumerated() {
-                phase = .working("Saving \(i + 1) of \(files.count) files to your Vault…")
-                let saved = await blossom.uploadToLocalWithRecovery(source: .file(f.url), sha256: f.file.sha256,
-                                                                    contentType: NsiteHostLogic.mimeType(forPath: f.file.path))
-                guard saved != nil else { phase = .failed("Your Vault didn't take \(f.file.path)."); return }
-            }
-            phase = .working("Waiting for your remote signer…")
-            let event: NostrEvent
             do {
-                event = try await NsiteManifestPublisher.publish(
-                    tags: NsiteHostLogic.manifestTags(files.map(\.file), title: nil), lock: lock)
+                let done = try await publish(files, updating: key, name: name, lock: lock)
+                draft = .none
+                if key == nil { setOn(done, true) } else if let site = book.site(done), wanted.contains(done) { countFiles(site) }
             } catch {
-                phase = .failed(error.localizedDescription); return
+                draft = .failed(error.localizedDescription + (key == nil || signed ? "" : " Your site is unchanged."))
             }
-            manifest = NsiteHostLogic.pathMap(fromTags: event.tags)
-            serveMesh(address: node.address, link: link)
+            self.files = []
+            updating = nil
         }
     }
 
-    /// Binds the node's mesh address on :8080 (the Mac gate wants the socket
-    /// before the `listen`), then asks the bridge to let the mesh in.
-    private func serveMesh(address: String, link: String) {
-        mesh?.stop()
-        boundAddress = address
-        let port = config.relayPort
-        do {
-            mesh = try NsiteServer(manifest: manifest, host: address, port: NsiteHostLogic.meshPort,
-                                   blob: { sha in await Self.vaultBlob(sha, relayPort: port) },
-                                   onEvent: { [weak self] ev in
-                Task { @MainActor in
-                    guard let self else { return }
-                    switch ev {
-                    case .ready: await self.listen(link: link)
-                    case .failed(let m): self.phase = .failed("Couldn't serve on the mesh address: \(m)")
+    /// Returns the site's key.
+    private func publish(_ files: [(file: NsiteHostLogic.SiteFile, url: URL)], updating key: String?,
+                         name: String, lock: PostingAccount.Lock) async throws -> String {
+        let account = lock.hex.lowercased()
+        guard !account.isEmpty else { throw NsiteManifestPublisher.Failure.accountChanged }
+        let d: String, title: String
+        var replaced: NsiteVersion?
+        if let key {
+            guard let site = book.site(key), site.account == account else {
+                throw PublishError.message("This site belongs to another account. Switch to it, then update.")
+            }
+            (d, title) = (site.d, site.name)
+            replaced = try await checkRelays(d, account: account, base: site.version)
+        } else {
+            if let problem = nameProblem(name) { throw PublishError.message(problem) }
+            d = NsiteHostLogic.siteID(fromName: name) ?? ""
+            title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            replaced = try await checkNew(d, account: account)
+        }
+        let site = key ?? NsiteBook.key(account: account, d: d)
+
+        // Files with a hash the Vault already holds are not stored again.
+        let held = await NsiteVault.held(Array(Set(files.map(\.file.sha256))))
+        let toSave = files.filter { held[$0.file.sha256] == nil }
+        let blossom = BlossomService(configService: ConfigService.shared, nostrService: NostrService.shared)
+        for (i, f) in toSave.enumerated() {
+            draft = .working("Saving \(i + 1) of \(toSave.count) files to your Vault…")
+            let saved = await blossom.uploadToLocalWithRecovery(source: .file(f.url), sha256: f.file.sha256,
+                                                                contentType: NsiteHostLogic.mimeType(forPath: f.file.path))
+            guard saved != nil else { throw PublishError.message("Your Vault didn't take \(f.file.path).") }
+        }
+
+        let bytes = files.reduce(0) { $0 + $1.file.size }
+        draft = .working("Waiting for your remote signer…")
+        try await NsiteHostLogic.update(
+            sign: {
+                let event = try await NsiteManifestPublisher.publish(
+                    kind: NsiteHostLogic.kind(forSite: d),
+                    tags: NsiteHostLogic.manifestTags(files.map(\.file), d: d,
+                                                      title: d.isEmpty && title == Self.rootName ? nil : title),
+                    notBefore: replaced.map { $0.createdAt + 1 }, lock: lock)
+                return NsiteVersion(id: event.id, createdAt: event.created_at, paths: NsiteHostLogic.pathMap(fromTags: event.tags))
+            },
+            save: { version in
+                signed = true
+                let saved = change { book in
+                    if key == nil {
+                        _ = book.add(account: account, d: d, name: title, version: version, bytes: bytes)
+                    } else {
+                        book.set(site, version: version, bytes: bytes)
                     }
                 }
-            })
-        } catch { phase = .failed("Couldn't serve on the mesh address.") }
-    }
-
-    private var config: HavenConfig { ConfigService.shared.config }
-
-    private func listen(link: String) async {
-        let reply = await Self.ask(NsiteHostLogic.listenRequest("listen"))
-        switch NsiteHostLogic.listenReply(reply, op: "listen") {
-        case .ok:
-            phase = .hosting(link: link)
-            startRenewing(link: link)
-        case .refused(let why):
-            stopAll(); phase = .failed("FIPS Node refused port \(NsiteHostLogic.meshPort) (\(why)).")
-        case .none:
-            stopAll(); phase = .failed("FIPS Node didn't answer. Is it up to date (build 11 or later)?")
-        }
-    }
-
-    /// The Mac keeps a listen 24 h; renewing every few minutes also notices
-    /// a node restart that moved the address, and binds again.
-    private func startRenewing(link: String) {
-        renew?.invalidate()
-        renew = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, case .hosting = self.phase else { return }
-                if let node = await Self.nodeStatus(), node.address != self.boundAddress {
-                    self.serveMesh(address: node.address, link: NsiteHostLogic.link(nodeNpub: node.npub) ?? link)
-                } else {
-                    await self.listen(link: link)
+                guard saved, book.site(site)?.version == version else {
+                    throw PublishError.message("The new version was signed and sent, but this Mac couldn't save it to your list of sites.")
                 }
-            }
+            },
+            swap: { runner.swap(site, paths: $0.paths) })
+        return site
+    }
+
+    /// Before a new site is signed: FIPS Node is there to serve it, and the
+    /// name isn't one the account already uses somewhere else. A site made on
+    /// this Mac before may come back over its last version, which is returned.
+    private func checkNew(_ d: String, account: String) async throws -> NsiteVersion? {
+        draft = .working("Checking FIPS Node…")
+        guard await Self.node() != nil else {
+            throw PublishError.message("FIPS Node isn't running or needs an update. Check it, then host again.")
         }
+        return try await checkRelays(d, account: account, base: book.removed[NsiteBook.key(account: account, d: d)])
     }
 
-    func stopHosting() {
-        let wasHosting = mesh != nil
-        stopAll()
-        phase = .idle
-        if wasHosting {
-            Task { _ = await Self.ask(NsiteHostLogic.listenRequest("unlisten")) }
+    /// Before any signature: it would replace nothing but `base`, the last
+    /// version signed here. Returns `base`. Asks this Mac's Vault and the
+    /// account's relays, and refuses when none of the relays the list goes to
+    /// answered: replacing a site can't be undone.
+    private func checkRelays(_ d: String, account: String, base: NsiteVersion?) async throws -> NsiteVersion? {
+        draft = .working("Checking your relays…")
+        let config = config
+        let kind = NsiteHostLogic.kind(forSite: d)
+        let own = config.writeRelays(forAuthor: account)
+        let lists = config.relayLists(for: config.broadcastAccount(forAuthor: account))
+        let listLoaded = NsiteHostLogic.relayListLoaded(
+            write: Set(lists.write.map(RelayMatrix.key)), updatedAt: lists.relayListUpdatedAt,
+            starter: Set(HavenConfig.starterRelays.map(RelayMatrix.key)))
+        async let vault = NsiteVault.manifests(account: account, kinds: [kind], from: [config.nostrURL])
+        let lookup = await NostrService.shared.lookupNewestReplaceable(kind: kind, for: account, alsoAsk: own,
+                                                                       dTag: d.isEmpty ? nil : d)
+        var found = await vault.first { $0.d == d }?.version
+        if let e = lookup.event {
+            let there = NsiteVersion(id: e.id, createdAt: e.created_at, paths: NsiteHostLogic.pathMap(fromTags: e.tags))
+            if found.map(there.isNewer(than:)) ?? true { found = there }
         }
-    }
-
-    private func stopAll() {
-        renew?.invalidate(); renew = nil
-        preview?.stop(); preview = nil
-        mesh?.stop(); mesh = nil
-        boundAddress = nil
-    }
-
-    // MARK: - Node and vault
-
-    /// One datagram to the node's bridge on 127.0.0.1:4240 and its reply
-    /// (1 s; no reply means FIPS Node is not running).
-    nonisolated private static func ask(_ request: String) async -> Data? {
-        await Task.detached { () -> Data? in
-            let s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-            guard s >= 0 else { return nil }
-            defer { close(s) }
-            var tv = timeval(tv_sec: 1, tv_usec: 0)
-            setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-            var to = sockaddr_in()
-            to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-            to.sin_family = sa_family_t(AF_INET)
-            to.sin_port = UInt16(4240).bigEndian
-            to.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
-            let out = Array(request.utf8)
-            let sent = withUnsafePointer(to: &to) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    sendto(s, out, out.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-                }
-            }
-            guard sent == out.count else { return nil }
-            var buf = [UInt8](repeating: 0, count: 9216)
-            let n = recv(s, &buf, buf.count, 0)
-            return n > 0 ? Data(buf[0..<n]) : nil
-        }.value
-    }
-
-    nonisolated private static func nodeStatus() async -> (npub: String, address: String, run: String?)? {
-        NsiteHostLogic.node(fromStatusReply: await ask(NsiteHostLogic.statusRequest))
-    }
-
-    /// A blob from the Vault's own Blossom store, by hash (GET by exact hash
-    /// is open on the relay port; relay_blob_gate.go), as a file: downloaded
-    /// once to disk (never into memory), kept only when it hashes to its
-    /// name, then served from there.
-    nonisolated private static func vaultBlob(_ sha: String, relayPort: Int) async -> URL? {
-        let dir = workDir.appendingPathComponent("blobs", isDirectory: true)
-        let dest = dir.appendingPathComponent(sha)
-        if FileManager.default.fileExists(atPath: dest.path) { return dest }
-        guard let url = URL(string: "http://127.0.0.1:\(relayPort)/\(sha)"),
-              let (tmp, resp) = try? await URLSession.shared.download(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        guard NsiteHostLogic.sha256(ofFile: tmp) == sha else { return nil }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? FileManager.default.moveItem(at: tmp, to: dest)
-        return FileManager.default.fileExists(atPath: dest.path) ? dest : nil
+        let vaults = config.desktopVaultWssURLs.flatMap { [$0, PulledInjection.url($0)?.absoluteString ?? $0] } + ["wss://" + config.sanitizedRelayURL]
+        let settled = NsiteHostLogic.relaysSettled(
+            listLoaded: listLoaded,
+            publishedTo: Set(own.filter { !NostrService.isLoopbackRelay($0) }.map(RelayMatrix.key)),
+            ownVaults: Set(vaults.map(RelayMatrix.key)),
+            answeredBy: Set(lookup.answeredBy.map(RelayMatrix.key)))
+        switch NsiteHostLogic.replaces(base: base, found: found, settled: settled) {
+        case .nothingUnseen: return base
+        case .another where base != nil:
+            throw PublishError.message("This site has a newer version, published from another Mac or app. Nothing was replaced.")
+        case .another:
+            throw PublishError.message("Your account already has a site called \(d), made somewhere else. Pick another name.")
+        case .unknown:
+            throw PublishError.message(listLoaded ? "Couldn't reach your relays to check this name. Try again."
+                                                  : "Your relay list hasn't loaded yet. Check your relays in Settings, then try again.")
+        }
     }
 }
 #endif
