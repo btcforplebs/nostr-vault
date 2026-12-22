@@ -13,6 +13,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 OWNER = "npub1xtscya34g58tk0z605fvr788k263gsu6cy9x0mhnm87echrgufzsevkk5s"  # as linux/test/check.sh: a throwaway
+NODE = "npub14gku5gr63f0cjxffz75rqnljsh5skue2harlyk9mlsgqmzckthwqc5vphr"  # stands in for the Archy node; its secret was never kept
 NAME, SECRET = "nv-archy-check", "nv-archy-check-code"
 failed = []
 
@@ -129,7 +130,7 @@ def run_image(app, image):
         if not unclaimed:
             return
         confined(app)
-        form = lambda c: urllib.parse.urlencode({"npub": OWNER, "code": c, "node": OWNER}).encode()
+        form = lambda c: urllib.parse.urlencode({"npub": OWNER, "code": c, "node": NODE}).encode()
         check(get(base + "/setup", form("0" * 64))[0] == 403, "a wrong setup code is refused")
         status, body = get(base + "/setup", form(code))
         check(status == 200, f"the setup code claims it ({status})")
