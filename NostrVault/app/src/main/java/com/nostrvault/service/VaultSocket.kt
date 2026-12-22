@@ -142,8 +142,8 @@ internal object VaultSocket {
                         val auth = runCatching { sign(effect.challenge) }.getOrNull()
                         lock.withLock {
                             apply(
-                                if (auth == null) core.authUnavailable()
-                                else core.authSigned(auth.id, "[\"AUTH\",${EventPublisher.serializeSignedEvent(auth)}]"),
+                                if (auth == null) core.authUnavailable(effect.login)
+                                else core.authSigned(effect.login, auth.id, "[\"AUTH\",${EventPublisher.serializeSignedEvent(auth)}]"),
                             )
                         }
                     }
