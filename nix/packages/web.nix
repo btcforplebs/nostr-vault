@@ -20,7 +20,7 @@ let
   relayDeps = fetchNpmDeps {
     name = "nostr-vault-web-relay-npm-deps";
     src = "${src}/web-relay";
-    hash = "sha256-711Z2GOsq7iLq5N9EZmdZ9RbbL0hGNs/tvwZEuygqFQ=";
+    hash = "sha256-hghVtQjVdlyGMrMcILv2kn7sKQdjl3GR/U+FwoPaBs0=";
   };
   vaultDeps = fetchNpmDeps {
     name = "nostr-vault-web-vault-npm-deps";

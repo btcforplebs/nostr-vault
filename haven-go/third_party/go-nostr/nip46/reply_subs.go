@@ -148,3 +148,12 @@ func (bunker *BunkerClient) openReplySub(rs *replySub, url string, relay *nostr.
 	}
 	return relay
 }
+
+// ListenUntil keeps the reply subscription on url open until ctx ends, so an
+// answer that comes after the RPC that opened it still reaches the request
+// waiting for it. relay is the open socket to url.
+func (bunker *BunkerClient) ListenUntil(ctx context.Context, url string, relay *nostr.Relay) {
+	_, release := bunker.joinReplySub(url, relay)
+	defer release()
+	<-ctx.Done()
+}
