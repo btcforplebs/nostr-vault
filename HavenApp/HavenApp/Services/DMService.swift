@@ -175,10 +175,12 @@ class DMService: ObservableObject {
     /// When the last DM catch-up from external relays ran, to space them out,
     /// one per account (`DMCatchUp`).
     var lastExternalFetchTimestamp: Int64 {
-        get { Int64(UserDefaults.standard.integer(forKey: DMCatchUp.key(account: loadedAccountPubkey))) }
+        get { DMCatchUp.believable(Int64(UserDefaults.standard.integer(forKey: DMCatchUp.key(account: loadedAccountPubkey)))) }
     }
     /// The external fetch in flight: its account, start and how many relays sent EOSE.
     var externalCatchUp: DMCatchUp?
+    /// Its reads, until every message they brought is open (`DMReadProgress`).
+    var readProgress = DMReadProgress()
 
     private init() {
         loadedAccountPubkey = NostrService.shared.activeHexPubkey

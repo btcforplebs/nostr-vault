@@ -11,6 +11,7 @@ extension DMService {
 
         seenGiftWrapIds.insert(event.id)
         trimSeenGiftWrapIdsIfNeeded()
+        readProgress.queued(event.id)
         // The relay's copy came back (a refresh): it is being tried now.
         if signerWaiting.removeValue(forKey: event.id) != nil {
             waitingForSignerCount = signerWaiting.count
@@ -45,6 +46,7 @@ extension DMService {
     /// open already (or known unreadable) are dropped, the rest are opened.
     func resumeGiftWrapsAfterCacheLoad(known: Set<String>) {
         pendingGiftWraps.removeAll { known.contains($0.id) }
+        dmsOpened(known)
         startGiftWrapWorkersIfNeeded()
     }
 
@@ -92,7 +94,10 @@ extension DMService {
             // Before any early return below: a probe that opened releases the rest.
             signerAnswered(event.id)
             // An alert waiting for this DM is decided once it is stored (or not).
-            defer { LocalNotificationService.shared.dmOpened(event.id) }
+            defer {
+                LocalNotificationService.shared.dmOpened(event.id)
+                dmsOpened([event.id])
+            }
 
             let ownPubkey = self.loadedAccountPubkey
             let isFromMe = senderPubkey == ownPubkey
@@ -171,6 +176,7 @@ extension DMService {
             print("Failed to unwrap gift wrap: \(error)")
             #endif
             guard self.switchGeneration == generation else { return }
+            dmNotOpened(event.id, error, usedKey: usedKey)
             if Self.openFailure(error, usedKey: usedKey).isUnreadable(account: loadedAccountPubkey) {
                 // Not a chat message, or this account's own key can't open
                 // it: it will not change, so never try it again.
@@ -193,12 +199,14 @@ extension DMService {
     }
 
     /// `usedKey`: the key in the app that tried, nil for a remote signer.
-    private static func openFailure(_ error: Error, usedKey: String?) -> GiftWrapOpenFailure {
+    static func openFailure(_ error: Error, usedKey: String?) -> GiftWrapOpenFailure {
         if error is NIP17Service.NIP17Error { return .notAMessage }
-        if case NIP44Service.NIP44Error.decryptionFailed = error {
+        switch error {
+        case NIP44Service.NIP44Error.decryptionFailed, NIP04Service.NIP04Error.decryptionFailed:
             return .localDecryptFailed(keyPubkey: usedKey.flatMap(publicKey(ofPrivateKey:)))
+        default:
+            return .notTried
         }
-        return .notTried
     }
 
     private static func publicKey(ofPrivateKey hex: String) -> String? {

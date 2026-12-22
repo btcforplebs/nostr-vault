@@ -125,13 +125,10 @@ extension DMService {
                 DispatchQueue.main.async {
                     guard self.switchGeneration == generation else { return }
                     let frame = self.routeExternalFrame(message, auth: auth, client: client, forAccount: account)
-                    guard let frame, frame.0 == "EOSE" else { return }
-                    if self.externalCatchUp?.account == account {
+                    guard let frame, frame.0 != "EVENT" else { return }
+                    self.externalReadFrame(frame.0, frame.1)
+                    if frame.0 == "EOSE", self.externalCatchUp?.account == account {
                         self.externalCatchUp?.relayFinished()
-                    }
-                    if account == self.loadedAccountPubkey, let subId = frame.1[safe: 1] as? String,
-                       auth.read?.finished(by: subId) == true, let read = auth.read {
-                        DMRelayMark.save(read.startedAt, account: account, relay: auth.url)
                     }
                 }
             }
@@ -147,39 +144,28 @@ extension DMService {
 
     private func sendExternalReads(client: WebSocketClient, auth: DMReadAuthLink) {
         let ownPubkey = auth.account
-        let startedAt = Int64(Date().timeIntervalSince1970)
-        // Nil: this relay never finished a read, ask for everything once.
-        let since = DMRelayMark.since(mark: DMRelayMark.mark(account: ownPubkey, relay: auth.url))
+        // No mark: this relay never finished a read, ask for everything once.
+        func read(_ kind: DMRelayMark.Kind, _ reqs: [(prefix: String, filter: [String: Any])]) {
+            let mark = DMRelayMark.mark(kind, account: ownPubkey, relay: auth.url)
+            let since = DMRelayMark.since(kind, mark: mark)
+            let startedAt = DMCatchUp.now
+            var subIds = Set<String>()
+            for req in reqs {
+                var filter = req.filter
+                filter["limit"] = 500
+                if let since { filter["since"] = since }
+                guard let subId = sendReadREQ(prefix: req.prefix, filter: filter, client: client, auth: auth) else { return }
+                subIds.insert(subId)
+            }
+            readProgress.begin(.init(account: ownPubkey, relay: auth.url, kind: kind,
+                                     startedAt: startedAt, previous: mark, subIds: subIds))
+        }
 
-        // NIP-17 gift wraps, asked for further back (`DMRelayMark.wrapBackdate`).
-        var nip17Filter: [String: Any] = [
-            "kinds": [1059],
-            "#p": [ownPubkey],
-            "limit": 500
-        ]
-        if let since { nip17Filter["since"] = since.wraps }
-        let wraps = sendReadREQ(prefix: "ext-nip17-", filter: nip17Filter, client: client, auth: auth)
-
-        // NIP-04 legacy DMs (received)
-        var nip04FilterReceived: [String: Any] = [
-            "kinds": [4],
-            "#p": [ownPubkey],
-            "limit": 500
-        ]
-        if let since { nip04FilterReceived["since"] = since.nip04 }
-        let received = sendReadREQ(prefix: "ext-nip04-in-", filter: nip04FilterReceived, client: client, auth: auth)
-
-        // NIP-04 legacy DMs (sent)
-        var nip04FilterSent: [String: Any] = [
-            "kinds": [4],
-            "authors": [ownPubkey],
-            "limit": 500
-        ]
-        if let since { nip04FilterSent["since"] = since.nip04 }
-        let sent = sendReadREQ(prefix: "ext-nip04-out-", filter: nip04FilterSent, client: client, auth: auth)
-
-        let subIds = [wraps, received, sent].compactMap { $0 }
-        auth.read = subIds.count == 3 ? DMRelayRead(startedAt: startedAt, subIds: subIds) : nil
+        // NIP-17 gift wraps
+        read(.wraps, [("ext-nip17-", ["kinds": [1059], "#p": [ownPubkey]])])
+        // NIP-04 legacy DMs, received and sent
+        read(.nip04, [("ext-nip04-in-", ["kinds": [4], "#p": [ownPubkey]]),
+                      ("ext-nip04-out-", ["kinds": [4], "authors": [ownPubkey]])])
     }
 
     /// Ends the read after `delay`. A relay that asked for AUTH gets longer
@@ -212,7 +198,7 @@ extension DMService {
         guard let run = externalCatchUp else { return }
         externalCatchUp = nil
         let key = DMCatchUp.key(account: run.account)
-        let previous = Int64(UserDefaults.standard.integer(forKey: key))
+        let previous = DMCatchUp.believable(Int64(UserDefaults.standard.integer(forKey: key)))
         let next = run.nextMark(previous: previous)
         if next != previous { UserDefaults.standard.set(Int(next), forKey: key) }
     }
@@ -497,6 +483,8 @@ extension DMService {
                     self.handleIncomingNIP04(event)
                 }
 
+                if let subId = json[1] as? String { readProgress.arrived(event.id, subId: subId) }
+
                 // Also inject the raw event into the local relay so it persists
                 // across app restarts and syncs to other devices via the Go relay.
                 self.injectExternalDmIntoLocalRelay(eventData, eventId: event.id, kind: event.kind)
@@ -519,8 +507,6 @@ final class DMReadAuthLink {
     /// The `switchGeneration` it was dialled in.
     var generation: UInt64 = 0
     var connected = false
-    /// The read under way, for this relay's mark.
-    var read: DMRelayRead?
     /// The connection, held while it is kept for the next fetch.
     var kept: WebSocketClient?
     var resentAt: Date?
