@@ -155,13 +155,15 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if defDoor > 65535 {
 		defDoor = 0
 	}
-	if c.MeshDoorPort, err = port(getenv("NV_MESH_DOOR_PORT"), defDoor, "NV_MESH_DOOR_PORT"); err != nil {
+	if mode := strings.TrimSpace(getenv("NV_MODE")); mode == "archy" {
+		c.Archy = true // no mesh door (archy_config.go)
+	} else if mode != "" {
+		return c, fmt.Errorf("NV_MODE must be archy or unset, got %q", mode)
+	} else if c.MeshDoorPort, err = port(getenv("NV_MESH_DOOR_PORT"), defDoor, "NV_MESH_DOOR_PORT"); err != nil {
 		return c, err
-	}
-	if c.MeshDoorPort == 0 {
+	} else if c.MeshDoorPort == 0 {
 		return c, errors.New("NV_MESH_DOOR_PORT must be set when NV_PORT is 65535")
-	}
-	if c.MeshDoorPort == c.Port || c.MeshDoorPort == c.EnginePort {
+	} else if c.MeshDoorPort == c.Port || c.MeshDoorPort == c.EnginePort {
 		return c, errors.New("NV_MESH_DOOR_PORT must differ from NV_PORT and NV_ENGINE_PORT")
 	}
 	if !filepath.IsAbs(c.DataDir) {
@@ -208,12 +210,8 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 			}
 		}
 	}
-	switch mode := strings.TrimSpace(getenv("NV_MODE")); mode {
-	case "":
-	case "archy":
+	if c.Archy {
 		return c, c.applyArchy(getenv)
-	default:
-		return c, fmt.Errorf("NV_MODE must be archy or unset, got %q", mode)
 	}
 	return c, c.readOwner(getenv("NV_OWNER"), getenv("NV_SETUP_CODE"))
 }

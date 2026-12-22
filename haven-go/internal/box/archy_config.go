@@ -24,7 +24,6 @@ const MinArchyCode = 32
 // applyArchy turns c into an Archy box. The owner is only ever box/owner:
 // NV_OWNER may repeat it, never set or change it.
 func (c *Config) applyArchy(getenv func(string) string) error {
-	c.Archy = true
 	c.WebDir, c.RelayURL, c.MoveRoot = "", "", ""
 	c.MeshNpubFile = filepath.Join(c.BoxDir(), "vault-id")
 	c.MeshDevicesFile = filepath.Join(c.BoxDir(), "archy-devices.json")

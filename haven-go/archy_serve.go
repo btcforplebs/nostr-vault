@@ -47,7 +47,7 @@ func (s *archyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refresh()
 	if strings.HasPrefix(r.URL.Path, "/copy/v2/") {
-		copyV2.ServeHTTP(w, markArchyCopy(r))
+		copyV2.ServeHTTP(w, r) // its own signature and token checks decide
 		return
 	}
 

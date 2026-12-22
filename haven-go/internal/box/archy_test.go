@@ -493,7 +493,7 @@ func TestArchyConfig(t *testing.T) {
 			t.Errorf("%s: started", name)
 		}
 	}
-	c, err := load(map[string]string{"NV_WEB_DIR": "/web", "NV_RELAY_URL": "wss://x", "NV_MESH_DEVICES": "/elsewhere"})
+	c, err := load(map[string]string{"NV_WEB_DIR": "/web", "NV_RELAY_URL": "wss://x", "NV_ENGINE_PORT": "8081", "NV_MESH_DEVICES": "/elsewhere"})
 	if err != nil || !c.Archy || c.OwnerHex != "" || c.WebDir != "" || c.RelayURL != "" || c.MoveRoot != "" || !strings.HasPrefix(c.MeshDevicesFile, c.BoxDir()) {
 		t.Fatalf("%+v %v", c, err)
 	}

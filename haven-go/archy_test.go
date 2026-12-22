@@ -357,11 +357,4 @@ func TestArchyOffChangesNothing(t *testing.T) {
 	if _, _, _, ok := meshDeviceVerb(r); ok {
 		t.Error("/files wants a device token outside Archy mode")
 	}
-	r = httptest.NewRequest("POST", "/copy/v2/start", nil)
-	r.RemoteAddr = "192.168.1.9:5000"
-	w := httptest.NewRecorder()
-	newTestCopyServer(failingBuild).ServeHTTP(w, markArchyCopy(r))
-	if w.Code != 404 {
-		t.Errorf("a LAN copy start outside Archy mode: %d, want 404", w.Code)
-	}
 }

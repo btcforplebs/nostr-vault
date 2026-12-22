@@ -15,7 +15,6 @@ package main
 // changes anything.
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"net"
@@ -31,19 +30,6 @@ var archyMode bool
 
 // archyFilesVerb is the t tag of a device token that opens /files.
 const archyFilesVerb = "files"
-
-// archyCopyKey marks a /copy/v2 request archyServer let through to the copy
-// server, whose own signature and token checks decide (copyv2_server.go):
-// the loopback test there means nothing behind the gate.
-type archyCopyKey struct{}
-
-func isArchyCopy(r *http.Request) bool {
-	return archyMode && r.Context().Value(archyCopyKey{}) != nil
-}
-
-func markArchyCopy(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), archyCopyKey{}, true))
-}
 
 // archyAuthURL is the NIP-42 URL in Archy mode: ws://<vault ID><path>, a name
 // that belongs to this vault alone. Never the Host header, and never an
