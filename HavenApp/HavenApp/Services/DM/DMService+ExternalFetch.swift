@@ -144,10 +144,14 @@ extension DMService {
 
     private func sendExternalReads(client: WebSocketClient, auth: DMReadAuthLink) {
         let ownPubkey = auth.account
+        // No usable key: nothing opens, so no relay gets a mark. Read on from
+        // the last fetch instead of everything each time; once there is a key,
+        // the missing mark still asks for it all.
+        let canOpen = canDecryptNIP04()
         // No mark: this relay never finished a read, ask for everything once.
         func read(_ kind: DMRelayMark.Kind, _ reqs: [(prefix: String, filter: [String: Any])]) {
             let mark = DMRelayMark.mark(kind, account: ownPubkey, relay: auth.url)
-            let since = DMRelayMark.since(kind, mark: mark)
+            let since = DMRelayMark.since(kind, mark: canOpen ? mark : max(mark, lastExternalFetchTimestamp))
             let startedAt = DMCatchUp.now
             var subIds = Set<String>()
             for req in reqs {
@@ -157,6 +161,7 @@ extension DMService {
                 guard let subId = sendReadREQ(prefix: req.prefix, filter: filter, client: client, auth: auth) else { return }
                 subIds.insert(subId)
             }
+            guard canOpen else { return }
             readProgress.begin(.init(account: ownPubkey, relay: auth.url, kind: kind,
                                      startedAt: startedAt, previous: mark, subIds: subIds))
         }
