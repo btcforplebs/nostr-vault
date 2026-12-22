@@ -115,6 +115,23 @@ final class ArchyVaultTests: XCTestCase {
                        [MeshDeleteTarget(npub: link.peer, name: "Box")])
         XCTAssertEqual(MeshDeleteTargets.of(devices: [], archy: [v], ownNpub: nil, includeHomeVault: false), [])
     }
+
+    /// A vault files a device's delete under its own account: another
+    /// account's delete must not go there.
+    func testDeleteEverywhereStaysWithItsAccount() throws {
+        var c = HavenConfig()
+        c.setArchyVault(link, name: "Box")
+        let other = try XCTUnwrap(ArchyVaultLink(nodeNpub: node, port: 18182, vaultID: Self.npub("66"), ownerNpub: mac))
+        c.setArchyVault(other, name: "Other")
+        XCTAssertEqual(c.archyVaults(ownerNpub: owner).map(\.name), ["Box"])
+        XCTAssertEqual(c.archyVaults(ownerNpub: mac).map(\.name), ["Other"])
+        XCTAssertEqual(c.archyVaults(ownerNpub: Self.npub("77")), [])
+        // The app passes on only the active account's.
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HavenApp/Services/Blossom/BlossomService+MeshDelete.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("archy: config.archyVaults(ownerNpub: active)"))
+    }
 }
 
 /// Adding this device: the link, the proof and the order things happen in.

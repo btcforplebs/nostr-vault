@@ -7,9 +7,11 @@ extension ArchyVaultRoute {
         return (try? FipsNodeBridge.stream(npub: link.nodeNpub, port: link.port, ask: FipsNodeBridgeClient.ask))
             .map(FipsNodeStreamProxy.Way.stream)
         #else
-        guard let address = FipsNodeBridge.resolve(npub: link.nodeNpub, ask: FipsNodeBridgeClient.ask),
+        // `resolve` also answers while the node is stopped.
+        guard let own = FipsNodeBridge.ownAddress(ask: FipsNodeBridgeClient.ask),
+              let address = FipsNodeBridge.resolve(npub: link.nodeNpub, ask: FipsNodeBridgeClient.ask),
               let ip = IPv6Address(address) else { return nil }
-        return .direct(host: .ipv6(ip), port: link.port, onMesh: ArchyVaultRoute.isOnMesh)
+        return .direct(host: .ipv6(ip), port: link.port, onMesh: { ArchyVaultRoute.isOnMesh($0, own: own) })
         #endif
     }
 

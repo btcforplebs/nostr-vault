@@ -104,13 +104,60 @@ final class ArchyVaultRouteTests: XCTestCase {
     // MARK: The Mac's tunnel
 
     func testOnMeshNeedsTheTunnelsOwnAddress() {
-        let tunnel = (name: "utun5", address: "fd17:a8f6:ef95:c1a9:b9e3:76b:bd43:44ff")
-        let home = (name: "en0", address: "fd2d:b864:a993::451")
-        XCTAssertTrue(ArchyVaultRoute.isOnMesh(local: tunnel.address, interfaces: [home, tunnel]))
-        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: home.address, interfaces: [home, tunnel]), "a home fd… address")
-        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: tunnel.address, interfaces: [home]))
-        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: "fd7a:115c:a1e0::1", interfaces: [("utun3", "fd7a:115c:a1e0::1")]), "Tailscale")
-        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: nil, interfaces: [tunnel]))
+        let own = "fd17:a8f6:ef95:c1a9:b9e3:76b:bd43:44ff"
+        let tunnel = (name: "utun5", address: own), home = (name: "en0", address: "fd2d:b864:a993::451")
+        let vpn = (name: "utun6", address: "fdd0:838e:ab2::2")
+        let all = [home, vpn, tunnel]
+        XCTAssertTrue(ArchyVaultRoute.isOnMesh(local: own, own: own, interfaces: all))
+        XCTAssertTrue(ArchyVaultRoute.isOnMesh(local: own + "%utun5", own: own, interfaces: all))
+        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: home.address, own: own, interfaces: all), "a home fd… address")
+        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: vpn.address, own: own, interfaces: all), "another VPN")
+        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: own, own: own, interfaces: [home, vpn]), "the tunnel is down")
+        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: own, own: own, interfaces: [(name: "en0", address: own)]))
+        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: nil, own: own, interfaces: all))
+        XCTAssertFalse(ArchyVaultRoute.isOnMesh(local: "", own: "", interfaces: all))
+    }
+
+    func testOwnAddressOnlyFromARunningNode() throws {
+        let npub = ArchyVaultTests.npub("44"), own = try XCTUnwrap(FipsNodeRouteLogic.fipsAddress(npub: npub))
+        func ask(_ rest: String) -> String? {
+            FipsNodeBridge.ownAddress { _ in Data(#"{"v":1,"op":"status","ok":"status",\#(rest)}"#.utf8) }
+        }
+        XCTAssertEqual(ask(#""running":true,"npub":"\#(npub)","address":"\#(own)","peers":[]"#), own)
+        XCTAssertNil(ask(#""running":false"#))
+        XCTAssertNil(ask(#""running":false,"npub":"\#(npub)","address":"\#(own)""#))
+        XCTAssertNil(ask(#""running":true,"npub":"\#(npub)","address":"fdd0:838e:ab2::2""#), "not its npub's")
+        XCTAssertNil(ask(#""running":true,"npub":"\#(npub)""#))
+        XCTAssertNil(FipsNodeBridge.ownAddress { _ in throw FipsNodeBridge.Failure.noReply })
+    }
+
+    /// Remove ends a request under way, not just the port.
+    func testReleaseEndsWhatIsUnderWay() async throws {
+        let vault = try StubVault(answers: false)
+        let r = route(vault)
+        let base = try XCTUnwrap(r.base(for: link))
+        let ended = expectation(description: "ended")
+        let task = URLSession(configuration: .ephemeral).dataTask(with: base.appendingPathComponent("health")) { _, _, error in
+            XCTAssertNotNil(error)
+            ended.fulfill()
+        }
+        task.resume()
+        for _ in 0..<100 where vault.heads.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(vault.heads.count, 1)
+        r.release(vaultID: link.vaultID)
+        await fulfillment(of: [ended], timeout: 3)
+    }
+
+    /// A box can't point a request at another address.
+    func testNoRedirectIsFollowed() async throws {
+        let elsewhere = try StubVault()
+        let vault = try StubVault(redirect: "http://127.0.0.1:\(elsewhere.port)/x")
+        let r = route(vault)
+        defer { r.release(vaultID: link.vaultID) }
+        let base = try XCTUnwrap(r.base(for: link))
+        let (_, response) = try await NoRedirects.session().data(from: base.appendingPathComponent("health"))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 307)
+        XCTAssertEqual(elsewhere.heads, [])
     }
 
     func testResolveMustAgreeOnTheAddress() throws {
@@ -128,13 +175,15 @@ final class ArchyVaultRouteTests: XCTestCase {
 /// Reads one request per connection and answers with its own body.
 private final class StubVault: @unchecked Sendable {
     let port: UInt16
+    private let redirect: String?
     private let listener: NWListener
     private let queue = DispatchQueue(label: "StubVault")
     private var _heads: [String] = [], _bytes = 0
     var heads: [String] { queue.sync { _heads } }
     var bytes: Int { queue.sync { _bytes } }
 
-    init(answers: Bool = true) throws {
+    init(answers: Bool = true, redirect: String? = nil) throws {
+        self.redirect = redirect
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: params)
@@ -162,7 +211,8 @@ private final class StubVault: @unchecked Sendable {
                     .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
                 let body = all[end.upperBound...]
                 if answers, body.count >= length {
-                    let reply = Data("HTTP/1.1 200 OK\r\nContent-Length: \(length)\r\nConnection: close\r\n\r\n".utf8) + body
+                    let start = self.redirect.map { "307 Temporary Redirect\r\nLocation: \($0)" } ?? "200 OK"
+                    let reply = Data("HTTP/1.1 \(start)\r\nContent-Length: \(length)\r\nConnection: close\r\n\r\n".utf8) + body
                     c.send(content: reply, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
                     return
                 }

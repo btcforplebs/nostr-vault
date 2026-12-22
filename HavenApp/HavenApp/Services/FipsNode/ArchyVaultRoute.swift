@@ -36,7 +36,8 @@ final class ArchyVaultRoute: @unchecked Sendable {
         return FipsNodeStreamLogic.vaultBase(port: proxy.port, token: proxy.token)
     }
 
-    /// The vault was removed, or never got added: its port closes.
+    /// The vault was removed, or never got added: its port closes and
+    /// what is under way ends.
     func release(vaultID: String) {
         lock.lock()
         let gone = open.filter { $0.key.vaultID == vaultID }
@@ -47,22 +48,21 @@ final class ArchyVaultRoute: @unchecked Sendable {
 
     // MARK: The Mac's tunnel
 
-    /// Whether a connection left by the tunnel: its own address is a FIPS
-    /// address on a `utun`. A home router can hand out fd… addresses too, and
-    /// with FIPS Node off the system would try them for the box's.
-    static func isOnMesh(local: String?, interfaces: [(name: String, address: String)]) -> Bool {
-        guard let local, let own = IPv6Address(local.prefix { $0 != "%" }.description) else { return false }
-        return interfaces.contains {
-            $0.name.hasPrefix("utun") && FipsNodeRouteLogic.isFipsAddress($0.address)
-                && IPv6Address($0.address)?.rawValue == own.rawValue
-        }
+    /// Whether a connection left by FIPS Node's tunnel: from `own`, the
+    /// node's address, and that address is on a `utun`. Another VPN or a home
+    /// router can hand out fd… addresses too, and with FIPS Node off the
+    /// system would try them for the box's.
+    static func isOnMesh(local: String?, own: String, interfaces: [(name: String, address: String)]) -> Bool {
+        guard FipsNodeRouteLogic.isFipsAddress(own), let node = IPv6Address(own)?.rawValue,
+              let local, IPv6Address(local.prefix { $0 != "%" }.description)?.rawValue == node else { return false }
+        return interfaces.contains { $0.name.hasPrefix("utun") && IPv6Address($0.address)?.rawValue == node }
     }
 
-    static func isOnMesh(_ connection: NWConnection) -> Bool {
+    static func isOnMesh(_ connection: NWConnection, own: String) -> Bool {
         guard let path = connection.currentPath, case let .hostPort(host, _)? = path.localEndpoint,
               case let .ipv6(address) = host else { return false }
         let interfaces = FipsURL.interfaceAddresses()
-        guard isOnMesh(local: "\(address)", interfaces: interfaces) else { return false }
+        guard isOnMesh(local: "\(address)", own: own, interfaces: interfaces) else { return false }
         // And the way out is that tunnel, not a home network the address was
         // merely chosen for.
         return path.availableInterfaces.first.map { $0.name.hasPrefix("utun") } ?? false

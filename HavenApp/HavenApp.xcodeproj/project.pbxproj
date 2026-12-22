@@ -148,6 +148,7 @@
 		09CB11E9A2910514821C1006 /* UploadAuthCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1450181E9BA44C1EA1E766D5 /* UploadAuthCache.swift */; };
 		09CE702BB2D2168BE7DBBA41 /* EveryoneBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE754D297405B0C13943D892 /* EveryoneBanner.swift */; };
 		09D04B982198099B5A77646F /* StatusShareTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 950A4AEC4559ADDDA57CEE49 /* StatusShareTags.swift */; };
+		09DCF330424E5312AA2FDBEA /* NoRedirects.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD958A0FA258C5CDA5CCC0CC /* NoRedirects.swift */; };
 		09EAA8A64F1AD51552012B79 /* FeedService+ModeCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2AB34DA20A23140E417E72 /* FeedService+ModeCache.swift */; };
 		09EE495904ECC83CD74C087B /* VaultMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EEB872564518AF0F379EEA9 /* VaultMeter.swift */; };
 		09FE21A0505086214027FF1A /* NVShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200B7EA08917B874F06B2AF /* NVShareInbox.swift */; };
@@ -631,6 +632,7 @@
 		2B824C45CDD6EE2BD50E7E6B /* ShowTheftWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D605E3637303584C89C597D /* ShowTheftWatch.swift */; };
 		2B973F40006833CBC5D8ECC2 /* GroupMemberWebCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7AD77351A3E7DE8BA7E0EDB /* GroupMemberWebCheck.swift */; };
 		2B98298EF4A39E428128391C /* ReferralProfilePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C14BBE3D7CB0D610AF059D0 /* ReferralProfilePreview.swift */; };
+		2B9AC56E148F40E3BC9CA09C /* NoRedirects.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD958A0FA258C5CDA5CCC0CC /* NoRedirects.swift */; };
 		2BA514517B8B78DD053A757B /* ServerListPublishOutcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E607DAA12110826242922A /* ServerListPublishOutcome.swift */; };
 		2BBA22EBA6B6216010C79E8B /* NVShareIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69FCE89FDCC4D758B3B2AE81 /* NVShareIntent.swift */; };
 		2BBFA0202A19CFC211D437D4 /* HighlightPageLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66E432CD99DC05DA1799FCF /* HighlightPageLink.swift */; };
@@ -5244,6 +5246,7 @@
 		BD189D3728C9702A5C95D0E2 /* ComposeView+Attachments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ComposeView+Attachments.swift"; sourceTree = "<group>"; };
 		BD4B45DE383F6C996BFC0A51 /* VaultActivityBeside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultActivityBeside.swift; sourceTree = "<group>"; };
 		BD6E5C17CEA6CCBFDE0710DE /* KeyBackupStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyBackupStep.swift; sourceTree = "<group>"; };
+		BD958A0FA258C5CDA5CCC0CC /* NoRedirects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoRedirects.swift; sourceTree = "<group>"; };
 		BD9985D2718F64F8D0F52630 /* LiveNow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveNow.swift; sourceTree = "<group>"; };
 		BDAD290D5323C4E69E647941 /* ZapNotificationBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapNotificationBanner.swift; sourceTree = "<group>"; };
 		BDC11A2762E55A9335AA685B /* Bech32.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bech32.swift; sourceTree = "<group>"; };
@@ -7482,6 +7485,7 @@
 				DFA1340FD03E8DB6CA418503 /* NIP10Thread.swift */,
 				35CEC11DFB9799BD11CD5E4F /* NIP46SessionChoice.swift */,
 				EABB53459772E6F0C0ACEACE /* NIP88Poll.swift */,
+				BD958A0FA258C5CDA5CCC0CC /* NoRedirects.swift */,
 				B629C6222E327F0A0F66AB74 /* NostrConnectQR.swift */,
 				6BDD4A69FC958C65BE060213 /* NostrConnectURI.swift */,
 				C3D0631CF48FD1659E6F1005 /* NostrEvent.swift */,
@@ -9843,6 +9847,7 @@
 				A26B08A0FC9DACF708C22754 /* NewToVaultStep.swift in Sources */,
 				DDA2AEDD9A5128AAF9B41263 /* NewsDot.swift in Sources */,
 				4BAF07B858A6399E88FFB5A5 /* NextFrame.swift in Sources */,
+				09DCF330424E5312AA2FDBEA /* NoRedirects.swift in Sources */,
 				193C334FD581A1B218B2FFD7 /* NostrBuildGifService.swift in Sources */,
 				76DD6E196F5657BCE55DAC73 /* NostrConnectQR.swift in Sources */,
 				F2ACE26D0D9F635172FBA819 /* NostrConnectQRCard.swift in Sources */,
@@ -11705,6 +11710,7 @@
 				B386724A8940928483234E37 /* NewToVaultStep.swift in Sources */,
 				971602015BEA863AC30DE815 /* NewsDot.swift in Sources */,
 				0FCC57E5AD14159DF8FFD1F5 /* NextFrame.swift in Sources */,
+				2B9AC56E148F40E3BC9CA09C /* NoRedirects.swift in Sources */,
 				7A9B2685E614251A85B23B4F /* NostrBuildGifService.swift in Sources */,
 				90A91961D41204162A8408E8 /* NostrConnectQR.swift in Sources */,
 				594F4BE1E3D3B20755C3889C /* NostrConnectQRCard.swift in Sources */,

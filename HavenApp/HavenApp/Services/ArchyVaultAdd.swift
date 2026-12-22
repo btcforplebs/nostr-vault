@@ -50,7 +50,7 @@ private extension ArchySetup.Steps {
                 request.setValue("Nostr \(auth)", forHTTPHeaderField: "Authorization")
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = body
-                let session = URLSession(configuration: .ephemeral)
+                let session = NoRedirects.session()
                 defer { session.finishTasksAndInvalidate() }
                 guard let (data, response) = try? await session.data(for: request),
                       let status = (response as? HTTPURLResponse)?.statusCode else { return nil }

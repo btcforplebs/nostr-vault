@@ -28,6 +28,9 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
     private let queue = DispatchQueue(label: "FipsNodeStreamProxy")
     private var listener: NWListener?
     private(set) var port: UInt16 = 0
+    private let lock = NSLock()
+    private var stopped = false
+    private var live: [ObjectIdentifier: NWConnection] = [:]
 
     init(grant: @escaping Grant) {
         way = { grant().map(Way.stream) }
@@ -80,12 +83,45 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
         } }
     }
 
+    /// Closes the port and ends what is under way.
     func stop() {
         listener?.cancel()
         listener = nil
+        lock.lock()
+        stopped = true
+        let open = Array(live.values)
+        live = [:]
+        lock.unlock()
+        open.forEach { $0.cancel() }
+    }
+
+    /// Kept until it closes, so `stop` can end it. False: stopped already.
+    private func keep(_ c: NWConnection) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped else { return false }
+        live[ObjectIdentifier(c)] = c
+        return true
+    }
+
+    /// Lets go of `c` once it has closed.
+    private func watchClose(_ c: NWConnection) {
+        c.stateUpdateHandler = { [weak self, weak c] state in
+            // A failed one still hands over what it had read (`pipe`).
+            guard let self, let c else { return }
+            switch state {
+            case .failed, .cancelled:
+                self.lock.lock()
+                self.live[ObjectIdentifier(c)] = nil
+                self.lock.unlock()
+            default: break
+            }
+        }
     }
 
     private func accept(_ app: NWConnection) {
+        guard keep(app) else { app.cancel(); return }
+        watchClose(app)
         app.start(queue: queue)
         readHead(app, Data())
     }
@@ -121,6 +157,8 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
             case .stream(let g):
                 guard let port = NWEndpoint.Port(rawValue: g.local) else { app.cancel(); return }
                 let node = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+                guard self.keep(node) else { node.cancel(); app.cancel(); return }
+                self.watchClose(node)
                 node.start(queue: self.queue)
                 node.send(content: Data((g.token + "\n").utf8), completion: .contentProcessed { _ in })
                 node.receive(minimumIncompleteLength: 33, maximumLength: 33) { d, _, _, err in
@@ -136,17 +174,22 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
                 let params = NWParameters(tls: nil, tcp: tcp)
                 params.preferNoProxies = true
                 let node = NWConnection(host: host, port: port, using: params)
+                guard self.keep(node) else { node.cancel(); app.cancel(); return }
                 node.stateUpdateHandler = { state in
                     switch state {
                     case .ready:
-                        node.stateUpdateHandler = nil
+                        self.watchClose(node)
                         guard onMesh(node) else { node.cancel(); app.cancel(); return }
                         Self.splice(app, node, first: first, left: left)
                     case .waiting, .failed:
                         // No route or refused: said now, never retried on a
                         // network that comes up later.
-                        node.stateUpdateHandler = nil
+                        self.watchClose(node)
                         node.cancel(); app.cancel()
+                    case .cancelled:
+                        // Stopped while it dialled.
+                        self.watchClose(node)
+                        app.cancel()
                     default: break
                     }
                 }

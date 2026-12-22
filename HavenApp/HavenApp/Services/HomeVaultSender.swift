@@ -651,7 +651,7 @@ enum HomeVaultTransport {
             request.setValue(forward.server, forHTTPHeaderField: "X-Forward-To")
             request.setValue("Nostr \(forward.authBase64)", forHTTPHeaderField: "X-Forward-Authorization")
         }
-        let session = URLSession(configuration: .ephemeral)
+        let session = NoRedirects.session()
         defer { session.finishTasksAndInvalidate() }
         do {
             let (_, response) = try await session.upload(for: request, fromFile: file)
@@ -666,7 +666,7 @@ enum HomeVaultTransport {
     /// door answers 404 for a blob no posted note names yet.
     static func vaultHas(sha256: String, base: URL, authBase64: String?) async -> Bool {
         let request = HomeVaultLogic.vaultCheckRequest(sha256: sha256, base: base, authBase64: authBase64)
-        let session = URLSession(configuration: .ephemeral)
+        let session = NoRedirects.session()
         defer { session.finishTasksAndInvalidate() }
         guard let (_, response) = try? await session.data(for: request) else { return false }
         return (response as? HTTPURLResponse)?.statusCode == 200

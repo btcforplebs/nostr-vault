@@ -401,6 +401,16 @@ func (s *copyServer) serveSyncDeletes(w http.ResponseWriter, r *http.Request, to
 	}
 }
 
+// copyArchyPeer: what the apps call a vault on an Archy box, before its ID
+// (ArchyPeer in ArchyVault.swift): it has no mesh key to dial.
+const copyArchyPeer = "archy:"
+
+// copyPeerHex: the key a peer vouches under: its mesh key, or the vault ID
+// of a vault on an Archy box.
+func copyPeerHex(peer string) string {
+	return meshKeyHex(strings.TrimPrefix(strings.TrimSpace(peer), copyArchyPeer))
+}
+
 // syncDeletes swaps the delete lists with A: A's first (kept, applied),
 // then B's. An A from before this answers 404: nothing to take, and B's
 // own still keeps its files out of what it lists. Any other failure stops
@@ -427,7 +437,7 @@ func (c *copyClient) syncDeletes(ctx context.Context, since int64) (int, error) 
 		resp.Body.Close()
 		return 0, statusError(resp.StatusCode)
 	}
-	gone := takeCopyDeletes(ctx, theirs.Deletes, meshKeyHex(strings.TrimSpace(c.peer)))
+	gone := takeCopyDeletes(ctx, theirs.Deletes, copyPeerHex(c.peer))
 	if len(mine) == 0 {
 		return gone, nil
 	}

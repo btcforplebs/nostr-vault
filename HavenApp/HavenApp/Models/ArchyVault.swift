@@ -73,9 +73,14 @@ extension HavenConfig {
         archyVaults.lazy.compactMap(\.archy).first { $0.vaultID == vaultID }
     }
 
-    /// The Archy vaults that keep `ownerNpub`'s things, as peers.
+    /// The Archy vaults that keep `ownerNpub`'s things: the only ones its
+    /// files are sent to and its deletes reach.
+    func archyVaults(ownerNpub: String) -> [DesktopVault] {
+        archyVaults.filter { $0.archy?.ownerNpub == ownerNpub.lowercased() }
+    }
+
     func archyPeers(ownerNpub: String) -> [String] {
-        archyVaults.compactMap(\.archy).filter { $0.ownerNpub == ownerNpub.lowercased() }.map(\.peer)
+        archyVaults(ownerNpub: ownerNpub).compactMap(\.archy?.peer)
     }
 
     /// Adds the vault, or gives one already here its new way there (the box's

@@ -35,7 +35,9 @@ extension BlossomService {
         return result
     }
 
-    /// The owner's devices, from My Devices on this platform.
+    /// The owner's devices, from My Devices on this platform, and the active
+    /// account's vaults on Archy: a vault takes a device's delete as its own
+    /// account's, so another account's would lose that account's copy.
     @MainActor
     private static func meshDeleteTargets(includeHomeVault: Bool) -> [MeshDeleteTarget] {
         let config = ConfigService.shared.config
@@ -46,7 +48,8 @@ extension BlossomService {
         let devices = config.meshDevices
         let own = MacFipsMeshService.shared.ownNpub
         #endif
-        return MeshDeleteTargets.of(devices: devices, archy: config.archyVaults, ownNpub: own, includeHomeVault: includeHomeVault)
+        let active = MeshPairing.npub(hex: NostrService.shared.activeHexPubkey.lowercased())
+        return MeshDeleteTargets.of(devices: devices, archy: config.archyVaults(ownerNpub: active), ownNpub: own, includeHomeVault: includeHomeVault)
     }
 
     @MainActor
@@ -63,7 +66,7 @@ extension BlossomService {
     /// The ingress URL carries a token: logged by npub only.
     private static func deleteOverMesh(npub: String, sha256: String, auth: String, checkAuth: String?) async -> Bool {
         let giveUp = Date().addingTimeInterval(30)
-        let session = URLSession(configuration: .ephemeral)
+        let session = NoRedirects.session()
         defer { session.finishTasksAndInvalidate() }
         while true {
             guard let base = await ingress(npub) else {
