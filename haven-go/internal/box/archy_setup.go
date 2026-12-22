@@ -124,7 +124,7 @@ func (s *ArchySetup) noteWrong() {
 }
 
 type archyPage struct {
-	View    string // claim, code, devices, add, remove
+	View    string // claim, code, devices, add, remove, https
 	Error   string
 	Note    string
 	Npub    string
@@ -150,6 +150,10 @@ func (s *ArchySetup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	if archyProto(r) != "https" {
+		s.needHTTPS(w, r)
+		return
+	}
 	_, owner := s.Owner()
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
@@ -259,11 +263,11 @@ func (s *ArchySetup) saveNode(in, owner string) string {
 	case strings.HasPrefix(in, "nsec"):
 		return "That is a secret key (nsec). Never paste it anywhere: paste your node's npub instead."
 	case err != nil:
-		return "That isn't your node's npub. Copy it from your node's FIPS page (npub1…)."
+		return "That isn't your node's npub (npub1…). " + archyNodeHelp
 	case npub == owner:
-		return "That is your own npub. Paste your node's npub, from its FIPS page."
+		return "That is your own npub. " + archyNodeHelp
 	case npub == s.Devices.VaultNpub:
-		return "That is this vault's ID. Paste your node's npub, from its FIPS page."
+		return "That is this vault's ID. " + archyNodeHelp
 	}
 	if err := writeFileAtomic(s.NodeFile, []byte(npub+"\n"), 0o600); err != nil {
 		log.Printf("box: saving the node's npub: %v", err)

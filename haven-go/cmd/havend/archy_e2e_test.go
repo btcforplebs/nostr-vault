@@ -78,8 +78,12 @@ func TestArchyEndToEnd(t *testing.T) {
 		s, _ := out["state"].(string)
 		return s
 	}
+	proto := "https" // as Archy's gate says it
 	page := func(form url.Values) (int, string) {
-		resp, err := http.PostForm(base+"/setup", form)
+		req, _ := http.NewRequest("POST", base+"/setup", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Forwarded-Proto", proto)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,6 +100,11 @@ func TestArchyEndToEnd(t *testing.T) {
 		t.Fatalf("wrong setup code: %d", st)
 	}
 	claim.Set("code", setupCode)
+	proto = "http"
+	if st, _ := page(claim); st != 403 || state() != "setup" {
+		t.Fatalf("claim over plain HTTP: %d, %s", st, state())
+	}
+	proto = "https"
 	st, html := page(claim)
 	m := regexp.MustCompile(`name="s" value="([0-9a-f]+)"`).FindStringSubmatch(html)
 	if st != 200 || m == nil {

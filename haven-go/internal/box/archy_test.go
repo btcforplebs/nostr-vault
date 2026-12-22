@@ -96,7 +96,17 @@ func newArchyBox(t *testing.T) *archyBox {
 
 func (b *archyBox) post(form url.Values) (int, string) {
 	b.t.Helper()
-	resp, err := http.PostForm(b.base+"/setup", form)
+	return b.postProto(form, "https")
+}
+
+// postProto posts to the setup page with these X-Forwarded-Proto headers, as
+// Archy's gate sets it.
+func (b *archyBox) postProto(form url.Values, proto ...string) (int, string) {
+	b.t.Helper()
+	req, _ := http.NewRequest("POST", b.base+"/setup", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header["X-Forwarded-Proto"] = proto
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -405,6 +415,7 @@ func TestArchyConnectionFlood(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		c.(*net.TCPConn).SetLinger(0)             // or the ports stay taken for other tests
 		fmt.Fprint(c, "GET /health HTTP/1.1\r\n") // and never the rest
 		conns = append(conns, c)
 	}
@@ -430,9 +441,14 @@ func TestArchyConnectionFlood(t *testing.T) {
 		t.Errorf("paired device in the flood: %v", err)
 	}
 	if err := inAFlood(func() error {
-		resp, err := fresh.Get(b.base + "/setup")
+		req, _ := http.NewRequest("GET", b.base+"/setup", nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		resp, err := fresh.Do(req)
 		if err != nil {
 			return err
+		}
+		if resp.StatusCode != 200 {
+			return fmt.Errorf("status %d", resp.StatusCode)
 		}
 		return resp.Body.Close()
 	}); err != nil {
@@ -467,7 +483,7 @@ func TestArchySlowOwnerInAFlood(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer owner.Close()
-	fmt.Fprintf(owner, "POST /setup HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n", len(form))
+	fmt.Fprintf(owner, "POST /setup HTTP/1.1\r\nHost: x\r\nX-Forwarded-Proto: https\r\nContent-Length: %d\r\n\r\n", len(form))
 	for i := 0; i < 600; i++ {
 		c, err := net.Dial("tcp", addr)
 		if err != nil {
@@ -553,7 +569,9 @@ func TestArchyFrontRoutes(t *testing.T) {
 	}
 	get := func(path string) (int, http.Header) {
 		t.Helper()
-		resp, err := c.Get(b.base + path)
+		req, _ := http.NewRequest("GET", b.base+path, nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
