@@ -306,3 +306,20 @@ test("a note embedding a live stream: the card is the post, its playlist and pic
   assert.equal(liveRefs(`nostr:${naddr} nostr:${naddr} nostr:${article}`).length, 1)
   assert.deepEqual(liveQuoteTags(`x nostr:${naddr}`), [["q", `30311:${service}:lot-radio`, "wss://relay.zap.stream"]])
 })
+
+test("in a DM or group chat a note link is a tap-to-open Note, never a card that loads by itself; a group opens the group", () => {
+  const id = "ef".repeat(32), pk = "ab".repeat(32)
+  const els = content => [NoteText({ content, depth: 1, dm: true }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
+  const [n] = els(`see nostr:${noteEncode(id)}`)
+  assert.equal(n.type.name, "DmNoteRef", "no QuotedNote: that one fetches the moment it draws")
+  assert.equal(n.props.link.hash, `#/thread/${id}`)
+  const [a] = els(`see nostr:${naddrEncode({ kind: 30023, pubkey: pk, identifier: "post" })}`)
+  assert.equal(a.type.name, "DmNoteRef")
+  assert.equal(a.props.link.hash, null, "an article is looked up on the tap")
+  const [g] = els(`join nostr:${naddrEncode({ kind: 39000, pubkey: pk, identifier: "room", relays: ["wss://groups.example"] })}`)
+  assert.equal(g.type, "a")
+  assert.match(g.props.class, /group-link/)
+  // Outside a chat the same note is still its card.
+  const card = [NoteText({ content: `nostr:${noteEncode(id)}` }).props.children].flat(Infinity).filter(c => c && typeof c !== "string")
+  assert.equal(card[0].type, QuotedNote)
+})
