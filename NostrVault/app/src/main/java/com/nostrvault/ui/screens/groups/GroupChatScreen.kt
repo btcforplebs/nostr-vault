@@ -158,7 +158,7 @@ fun GroupChatScreen(
     // Left, or another account now: the chat closes. Not before the rows first load.
     var wasListed by remember { mutableStateOf(false) }
     LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }
-    LaunchedEffect(items.size) { if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1) }
+    FollowNewestGroupMessage(listState, items)
     // The @ strip offers members by name, so their profiles load when the chat opens (item 2).
     val memberKeys = state?.members.orEmpty().map { it.pubkey }
     LaunchedEffect(memberKeys) { if (memberKeys.isNotEmpty()) viewModel.fetchProfiles(memberKeys) }
