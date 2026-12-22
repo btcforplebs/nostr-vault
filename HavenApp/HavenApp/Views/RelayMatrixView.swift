@@ -127,10 +127,15 @@ struct RelayMatrixView: View {
     }
 
     private func lookUp() {
+        let account = account
+        let visit = trail.visit(account)
         Task {
             let published = await NostrService.shared.lookupRelayLists(for: account)
+            // Another account's page by now: its own lookup fills it.
+            guard trail.isStill(visit, account: self.account) else { return }
             // Edits made meanwhile stay: only an untouched draft starts again.
             if let current = draft, RelayDraft.changeCount(current) > 0, !checking { return }
+            guard trail.reloads(from: published) else { checking = false; return }
             let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
             draft = state
             checking = false
@@ -176,19 +181,21 @@ struct RelayMatrixView: View {
         guard let state = draft else { return }
         let plan = plan(for: state, confirmedNoList: confirmedNoList)
         guard plan.publishes else { commit(state, plan: plan); return }
-        let page = trail.page
         let account = account
+        let visit = trail.visit(account)
         Task {
             var fresh = await NostrService.shared.lookupRelayLists(for: account)
             var checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
             // Relays still sending the copy from before our own last Save
             // are asked again; nothing goes out until they catch up.
-            for _ in 0..<RelaySaveTrail.lookAgain where RelaySaveTrail.worthAnotherLook(checks) && draft == state && trail.page == page {
+            for _ in 0..<RelaySaveTrail.lookAgain where RelaySaveTrail.worthAnotherLook(checks) && draft == state
+                && trail.isStill(visit, account: self.account) {
                 try? await Task.sleep(nanoseconds: RelaySaveTrail.lookAgainAfter)
                 fresh = await NostrService.shared.lookupRelayLists(for: account)
                 checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
             }
-            guard draft == state, trail.page == page else {
+            // `commit` saves as the live account, so it must still be this one.
+            guard draft == state, trail.isStill(visit, account: self.account) else {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
                                                message: "Not saved: the list changed while it was being checked. Tap Save again.",
                                                tone: .error, seconds: 6)
