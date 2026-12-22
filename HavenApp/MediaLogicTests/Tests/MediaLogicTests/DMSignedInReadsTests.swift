@@ -49,6 +49,25 @@ final class DMSignedInReadsTests: XCTestCase {
                        .giveUp("still closed after AUTH: auth-required: x"))
     }
 
+    /// Tapped, but the app wasn't in front when the challenge came: nothing
+    /// was asked, so nothing is waited for, and a tap can still sign.
+    func testSignerNeverAskedIsNotSigning() {
+        var auth = DMReadAuth(mayAuth: true, auto: true)
+        auth.sent(subId: "s1", req: "REQ1")
+        XCTAssertTrue(auth.mayStillAsk)
+        _ = auth.receive(type: "AUTH", json: ["AUTH", "c1"])
+        XCTAssertEqual(auth.receive(type: "CLOSED", json: ["CLOSED", "s1", "auth-required: x"]), .sign(challenge: "c1"))
+        XCTAssertFalse(auth.mayStillAsk)
+        auth.signNotAsked()
+        XCTAssertFalse(auth.isSigning)
+        XCTAssertFalse(auth.isAuthenticating)
+        XCTAssertEqual(auth.signManually(), .sign(challenge: "c1"))
+        auth.authSent(id: "a1")
+        // Once sent, it can't be taken back.
+        auth.signNotAsked()
+        XCTAssertTrue(auth.isAuthenticating)
+    }
+
     func testKeptPerAccountAndRelay() {
         var reads = DMSignedInReads<Socket>()
         let a = Socket()
