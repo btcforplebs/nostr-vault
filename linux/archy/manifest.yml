@@ -50,7 +50,7 @@ app:
       protocol: tcp
       bind: 127.0.0.1
       auth: open
-      auth_rationale: Phones and Macs have no dashboard login. Each device signs every request with its own key and the vault checks it; setup needs the code from the app's card.
+      auth_rationale: Phones and Macs have no dashboard login. The vault checks each request itself. A device signs it with its own key, or during a vault copy sends the token it got for a signed start, which stops working when the device is removed. Only the health check and the setup page answer without either, and setup needs the code from the app's card.
 
   volumes:
     - type: bind

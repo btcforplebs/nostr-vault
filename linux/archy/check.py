@@ -7,7 +7,7 @@
 Archy runs apps in rootless podman: every capability dropped, then the manifest's added back. This does the same, and
 turns off podman's automatic tmpfs mounts, so only what the manifest declares is writable.
 """
-import argparse, json, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, http.client, json, re, secrets, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 import yaml
 
@@ -89,6 +89,22 @@ def wait_state(base, want, seconds=60):
     return False
 
 
+def strangers_refused(port):
+    """Archy's gate lets everyone through (auth: open), so the vault itself must turn away whoever didn't sign."""
+    upgrade = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+               "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA=="}
+    for what, path, headers in (("file read", "/" + "0" * 64, {}), ("WebSocket", "/", upgrade)):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", path, headers=headers)
+            status = conn.getresponse().status
+        except (OSError, http.client.HTTPException) as e:
+            status = repr(e)
+        finally:
+            conn.close()
+        check(status == 401, f"an unsigned {what} is refused ({status})")
+
+
 def confined(app):
     """What the running container is, seen from inside it."""
     uid = app["security"]["user"]
@@ -135,6 +151,7 @@ def run_image(app, image):
         status, body = get(base + "/setup", form(code))
         check(status == 200, f"the setup code claims it ({status})")
         check(wait_state(base, "ready"), "the vault starts for its owner, and /health says ready")
+        strangers_refused(app["ports"][0]["host"])
         confined(app)
         owner = lambda: sh("podman", "exec", NAME, "cat", "/data/box/owner", must=False).stdout.strip()
         check(owner() == OWNER, "the owner is saved in /data")

@@ -25,6 +25,7 @@ on:
       - "linux/Dockerfile.dockerignore"
       - "linux/supervise.sh"
       - "linux/archy/**"
+      - "haven-go/**"
       - ".github/workflows/linux-image.yml"
 
 permissions:
