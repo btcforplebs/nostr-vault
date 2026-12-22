@@ -65,6 +65,22 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 0), 0)
     }
 
+    /// Opened from its own saved copy, a computed feed has a last-post time.
+    /// Relays were never asked for it, so it is saved as 0.
+    func testComputedFeedsAreSavedWithNoLastPostTime() {
+        for mode in [FeedMode.popular, .catchUp, .underrated] {
+            let live = AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000)
+            XCTAssertEqual(live, 0, mode.rawValue)
+            XCTAssertEqual(AccountFeedSnapshot(notes: feed(3), liveEventTimestamp: live).lastEventTimestamp, 0, mode.rawValue)
+        }
+    }
+
+    func testFeedsFromRelaysKeepTheirLastPostTime() {
+        for mode in FeedMode.allCases where LocalDvmFeed(rawValue: mode.rawValue) == nil {
+            XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000), 1_790_000_000, mode.rawValue)
+        }
+    }
+
     func testResumeTimeIsTheLowerOfLiveAndNewestSaved() {
         let notes = feed(3)
         XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 1_790_000_100), 1_790_000_000)
@@ -114,9 +130,9 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         }
         XCTAssertTrue(try function("notesForSnapshot").contains("notesToSave(notes, waiting: pendingNotes + noteBuffer)"))
         XCTAssertTrue(try function("captureSnapshot").contains("notes: notesForSnapshot(),"))
-        XCTAssertTrue(try function("captureSnapshot").contains("liveEventTimestamp: lastEventTimestamp"))
+        XCTAssertTrue(try function("captureSnapshot").contains("liveEventTimestamp: liveTimestampForSnapshot"))
         XCTAssertTrue(try function("saveDiskSnapshot").contains("let saved = notesForSnapshot()"))
-        XCTAssertTrue(try function("saveDiskSnapshot").contains("resumeTimestamp(saved, live: lastEventTimestamp)"))
+        XCTAssertTrue(try function("saveDiskSnapshot").contains("resumeTimestamp(saved, live: liveTimestampForSnapshot)"))
         XCTAssertTrue(try function("applyDiskSnapshot").contains("lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes, live: diskSnap.lastEventTimestamp)"))
     }
 }
