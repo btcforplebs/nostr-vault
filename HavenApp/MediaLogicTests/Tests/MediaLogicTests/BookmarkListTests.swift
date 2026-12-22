@@ -32,9 +32,9 @@ final class BookmarkListTests: XCTestCase {
     }
 
     func testPrivateEntriesFromDecryptedContent() {
-        XCTAssertEqual(BookmarkList.privateEntries(plaintext: #"[["e","\#(id)"],["t","x"],["a","30023:\#(pk):d"]]"#),
+        XCTAssertEqual(BookmarkList.privateTags(opened: #"[["e","\#(id)"],["t","x"],["a","30023:\#(pk):d"]]"#).map(BookmarkList.entries),
                        [.address("30023:\(pk):d"), .event(id)])
-        XCTAssertEqual(BookmarkList.privateEntries(plaintext: "not json"), [])
+        XCTAssertNil(BookmarkList.privateTags(opened: "not json"), "unreadable is not the same as none")
     }
 
     /// A note only in the private part is never offered "Bookmark": a tap would

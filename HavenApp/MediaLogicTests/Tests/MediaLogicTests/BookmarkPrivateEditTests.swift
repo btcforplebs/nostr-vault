@@ -81,9 +81,25 @@ final class BookmarkPrivateEditTests: XCTestCase {
     }
 
     func testAPartThatIsNotAListOfTagsIsNeverWrittenOver() async {
-        for plain in ["not json", #"{"e":"x"}"#, #"[["e",1]]"#, #"["e"]"#] {
+        for plain in ["", " \n", "not json", #"{"e":"x"}"#, #"[["e",1]]"#, #"["e"]"#] {
             let out = await edit([], Self.seal(plain, false), .makePrivate)
             XCTAssertEqual(out, .cannotOpen, plain)
+            let added = await edit([], Self.seal(plain, false), .add)
+            XCTAssertEqual(added, .cannotOpen, "add: \(plain)")
+        }
+    }
+
+    /// The signer answers the first decrypt with nothing, then works: the new
+    /// part would open again fine, with every private bookmark gone (Tron, #4037).
+    func testAnEmptyDecryptAnswerNeverWipesThePrivatePart() async {
+        let held = (0..<50).map { ["e", "note\($0)"] }
+        for change in [BookmarkList.Change.add, .makePrivate, .makePublic, .removePrivate] {
+            var calls = 0
+            let out = await edit([], sealed(held), change, decrypt: { s, nip04 in
+                calls += 1
+                return calls == 1 ? "" : try Self.open(s, nip04)
+            })
+            XCTAssertEqual(out, .cannotOpen, "\(change)")
         }
     }
 
@@ -117,11 +133,12 @@ final class BookmarkPrivateEditTests: XCTestCase {
         XCTAssertEqual(added, .list(tags: [["e", id]], content: other))
     }
 
-    /// Public taps give the private part back byte for byte, even when it can't be opened.
-    func testPublicTapsKeepAnUnreadablePrivatePart() async {
+    /// The note may be in the part that won't open, so a plain Bookmark is
+    /// refused. Removing a public one needs no look and gives it back as it was.
+    func testWithAnUnreadablePrivatePartAddIsRefusedAndRemoveKeepsIt() async {
         let decrypt: (String, Bool) async throws -> String = { _, _ in throw Refused() }
         let added = await edit([], " unreadable ", .add, decrypt: decrypt)
-        XCTAssertEqual(added, .list(tags: [["e", id]], content: " unreadable "))
+        XCTAssertEqual(added, .cannotOpen)
         let removed = await edit([["e", id]], " unreadable ", .remove, decrypt: decrypt)
         XCTAssertEqual(removed, .list(tags: [], content: " unreadable "))
     }
