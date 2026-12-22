@@ -49,20 +49,18 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
     func testSeenAndResumeTimeComeFromWhatWasSaved() {
         let all = feed(500)
         let snap = AccountFeedSnapshot(notes: AccountFeedSnapshot.notesToSave(all, waiting: [note("w", at: 7)]),
-                                       liveEventTimestamp: 1_790_000_050)
+                                       liveEventTimestamp: 1_790_000_050, feed: "Following")
         XCTAssertEqual(snap.seenIds, Set(snap.notes.map(\.id)))
         XCTAssertTrue(snap.seenIds.contains("w"))
         XCTAssertFalse(snap.seenIds.contains("n499"), "a post not saved must be able to come back")
-        XCTAssertEqual(snap.lastEventTimestamp, 1_790_000_007)
-        XCTAssertEqual(AccountFeedSnapshot(liveEventTimestamp: 9).lastEventTimestamp, 0)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(snap.notes, live: snap.liveEventTimestamp), 1_790_000_007)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp([], live: 9), 0)
     }
 
     /// Popular's notes are computed, not asked from relays, so its last-post
     /// time is 0. Restored into Following, that must still mean "ask for all".
     func testResumeTimeOfZeroStaysZero() {
-        let notes = feed(3)
-        XCTAssertEqual(AccountFeedSnapshot(notes: notes, liveEventTimestamp: 0).lastEventTimestamp, 0)
-        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 0), 0)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(feed(3), live: 0), 0)
     }
 
     /// Opened from its own saved copy, a computed feed has a last-post time.
@@ -71,7 +69,7 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         for mode in [FeedMode.popular, .catchUp, .underrated] {
             let live = AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000)
             XCTAssertEqual(live, 0, mode.rawValue)
-            XCTAssertEqual(AccountFeedSnapshot(notes: feed(3), liveEventTimestamp: live).lastEventTimestamp, 0, mode.rawValue)
+            XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(feed(3), live: live), 0, mode.rawValue)
         }
     }
 
@@ -94,9 +92,39 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         XCTAssertEqual(saved.map(\.id), all.prefix(400).map(\.id))
     }
 
+    /// Every feed there is, as snapshots name them.
+    private var everyFeed: [String] {
+        FeedMode.allCases.flatMap { mode in
+            MediaFeedMode.allCases.map { AccountFeedSnapshot.feedId(mode, media: $0, articles: $0, polls: $0) }
+        }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    func testMediaArticlesAndPollsAreTwoFeedsEach() {
+        XCTAssertEqual(everyFeed.count, FeedMode.allCases.count + 3)
+        XCTAssertEqual(AccountFeedSnapshot.feedId(.media, media: .global, articles: .following, polls: .following), "Media|Global")
+        XCTAssertEqual(AccountFeedSnapshot.feedId(.articles, media: .following, articles: .global, polls: .following), "Articles|Global")
+        XCTAssertEqual(AccountFeedSnapshot.feedId(.polls, media: .following, articles: .following, polls: .global), "Polls|Global")
+    }
+
+    /// Left on Global, relaunched into Following: Global's time must not carry over.
+    func testOnlyTheSameFeedResumesFromTheSavedTime() {
+        let notes = feed(3)
+        for saved in everyFeed {
+            for opening in everyFeed {
+                XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 1_790_000_000, savedFrom: saved, opening: opening),
+                               saved == opening ? 1_790_000_000 : 0, "\(saved) into \(opening)")
+            }
+        }
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 0, savedFrom: "Following", opening: "Following"), 0)
+    }
+
+    func testAnUnknownFeedAsksForTheFullWindow() {
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(feed(3), live: 1_790_000_000, savedFrom: nil, opening: "Following"), 0)
+    }
+
     /// The file an earlier build wrote: same fields, and a last-event time past
     /// its newest note because the waiting posts were left out.
-    func testFileFromAnEarlierBuildLoadsAndResumesFromItsNewestNote() throws {
+    func testFileFromAnEarlierBuildLoadsAndAsksForTheFullWindow() throws {
         let json = """
         {"notes":[{"id":"a","pubkey":"p","content":"hi","createdAt":811692800,"tags":[],"kind":1,"isReply":false,
         "mediaURLs":[],"quotedEventIds":[]}],"followedPubkeys":["p"],"extendedNetworkPubkeys":[],"noteStats":{},
@@ -106,16 +134,19 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         let disk = try JSONDecoder().decode(DiskFeedSnapshot.self, from: Data(json.utf8))
         XCTAssertEqual(disk.notes.map(\.id), ["a"])
         XCTAssertNil(disk.ownContactListCreatedAt)
-        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(disk.notes, live: disk.lastEventTimestamp), 1_790_000_000)
+        XCTAssertNil(disk.feed)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(disk.notes, live: disk.lastEventTimestamp,
+                                                           savedFrom: disk.feed, opening: "Following"), 0)
     }
 
     /// An earlier build must be able to read a new file: it needs this field.
     func testNewFileStillCarriesTheLastEventTime() throws {
         let disk = DiskFeedSnapshot(notes: [], followedPubkeys: [], extendedNetworkPubkeys: [], noteStats: [:],
                                     contactListContent: "", contactListPTags: [], lastFetchedContactCount: 0,
-                                    capturedAt: Date(), lastEventTimestamp: 5, ownContactListCreatedAt: nil)
+                                    capturedAt: Date(), lastEventTimestamp: 5, ownContactListCreatedAt: nil, feed: "Media|Global")
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(disk)) as? [String: Any]
         XCTAssertEqual(object?["lastEventTimestamp"] as? Int, 5)
+        XCTAssertEqual(object?["feed"] as? String, "Media|Global")
     }
 
     /// Source check: FeedService is not in this package.
@@ -130,9 +161,12 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         }
         XCTAssertTrue(try function("notesForSnapshot").contains("notesToSave(notes, waiting: pendingNotes + noteBuffer)"))
         XCTAssertTrue(try function("captureSnapshot").contains("notes: notesForSnapshot(),"))
-        XCTAssertTrue(try function("captureSnapshot").contains("liveEventTimestamp: liveTimestampForSnapshot"))
+        XCTAssertTrue(try function("captureSnapshot").contains("liveEventTimestamp: liveTimestampForSnapshot,"))
+        XCTAssertTrue(try function("captureSnapshot").contains("feed: feedForSnapshot"))
         XCTAssertTrue(try function("saveDiskSnapshot").contains("let saved = notesForSnapshot()"))
         XCTAssertTrue(try function("saveDiskSnapshot").contains("resumeTimestamp(saved, live: liveTimestampForSnapshot)"))
-        XCTAssertTrue(try function("applyDiskSnapshot").contains("lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes, live: diskSnap.lastEventTimestamp)"))
+        XCTAssertTrue(try function("saveDiskSnapshot").contains("feed: feedForSnapshot"))
+        XCTAssertTrue(try function("restoreSnapshot").contains("savedFrom: snap.feed, opening: feedForSnapshot)"))
+        XCTAssertTrue(try function("applyDiskSnapshot").contains("live: diskSnap.lastEventTimestamp, savedFrom: diskSnap.feed, opening: feedForSnapshot)"))
     }
 }

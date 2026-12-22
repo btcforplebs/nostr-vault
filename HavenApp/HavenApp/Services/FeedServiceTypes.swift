@@ -618,12 +618,12 @@ struct AccountFeedSnapshot {
     var capturedAt: Date = Date()
     /// The feed's own last-post time when this was taken.
     var liveEventTimestamp: Int64
+    /// The feed the notes came from (`feedId`).
+    var feed: String
 
     /// Seen is exactly what was saved. A post left out can then come back from
     /// relays instead of being refused as already seen.
     var seenIds: Set<String> { Set(notes.map(\.id)) }
-    /// Relays are asked for posts from here on.
-    var lastEventTimestamp: Int64 { Self.resumeTimestamp(notes, live: liveEventTimestamp) }
 
     /// The newest notes of a feed with none waiting, and room for as many
     /// again (`FeedService.maxPendingNotes`) when some are.
@@ -657,6 +657,26 @@ struct AccountFeedSnapshot {
     static func resumeTimestamp(_ notes: [FeedNote], live: Int64) -> Int64 {
         min(live, notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0)
     }
+
+    /// Where relays are asked from when a snapshot is put on screen. Its time
+    /// only holds for the feed it came from (`savedFrom`): Global's newest post
+    /// is seconds old, and Following resumed from there never asked for what
+    /// your follows posted before it. Any other feed, or one not known (a file
+    /// from an earlier build), asks for its full first window.
+    static func resumeTimestamp(_ notes: [FeedNote], live: Int64, savedFrom: String?, opening: String) -> Int64 {
+        savedFrom == opening ? resumeTimestamp(notes, live: live) : 0
+    }
+
+    /// Names a feed in a snapshot. Media, Articles and Polls each hold two
+    /// feeds, Following and Global.
+    static func feedId(_ mode: FeedMode, media: MediaFeedMode, articles: MediaFeedMode, polls: MediaFeedMode) -> String {
+        switch mode {
+        case .media: return "\(mode.rawValue)|\(media.rawValue)"
+        case .articles: return "\(mode.rawValue)|\(articles.rawValue)"
+        case .polls: return "\(mode.rawValue)|\(polls.rawValue)"
+        default: return mode.rawValue
+        }
+    }
 }
 
 /// Lightweight, Codable subset of AccountFeedSnapshot persisted to disk so that
@@ -679,6 +699,9 @@ struct DiskFeedSnapshot: Codable {
     /// `created_at` of the contact list last published/committed locally.
     /// Optional so existing snapshots (written before this field) still decode.
     var ownContactListCreatedAt: Int64?
+    /// The feed the notes came from (`AccountFeedSnapshot.feedId`). Optional:
+    /// files from builds before this field have none.
+    var feed: String?
 
     /// Snapshots older than 7 days are considered stale.
     static let maxAge: TimeInterval = 7 * 24 * 60 * 60
