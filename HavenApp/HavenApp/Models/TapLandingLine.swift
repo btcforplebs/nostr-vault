@@ -43,6 +43,14 @@ enum TapLandingLine {
         return max(0, middle - min(noteHeight / 2, middle) - contentAbove)
     }
 
+    /// `scrollTo` anchor that puts a zero-height mark `top` points under the
+    /// thread page's edge. That page's content starts `lineGap` down, and its
+    /// anchors count from there; above the screen they are negative.
+    static func scrollAnchorY(top: CGFloat, viewportHeight: CGFloat, lineGap: CGFloat = TapLandingLine.gap) -> CGFloat {
+        guard viewportHeight > lineGap else { return 0 }
+        return (top - lineGap) / (viewportHeight - lineGap)
+    }
+
     /// Room under the last row while a post is open, so one near the end of
     /// the list can still scroll up to the line: everything from the line to
     /// the bottom edge.

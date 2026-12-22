@@ -82,4 +82,13 @@ final class TapLandingLineTests: XCTestCase {
         XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 778, noteHeight: 2000, contentAbove: 0), 0)
         XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 0, noteHeight: 200, contentAbove: 0), 0)
     }
+
+    /// 0 is the line, 0.5 the middle between it and the bottom edge, and a
+    /// mark above the screen gets a negative anchor.
+    func testThreadPageAnchorsCountFromTheLine() {
+        XCTAssertEqual(TapLandingLine.scrollAnchorY(top: 10, viewportHeight: 778), 0)
+        XCTAssertEqual(TapLandingLine.scrollAnchorY(top: 394, viewportHeight: 778), 0.5)
+        XCTAssertEqual(TapLandingLine.scrollAnchorY(top: -758, viewportHeight: 778), -1)
+        XCTAssertEqual(TapLandingLine.scrollAnchorY(top: 100, viewportHeight: 5), 0)
+    }
 }

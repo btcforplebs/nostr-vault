@@ -96,6 +96,8 @@ struct NoteDetailView: View {
     /// A tapped note is in focus: it stands in the middle of the screen, not
     /// on the landing line.
     @State var centresNote = false
+    /// Keeps a tapped note in place while posts load in above it.
+    @State var hold = ReadingHold()
     /// Height of the scroll view, for the room left under a short thread.
     @State private var viewportHeight: CGFloat = 0
     /// Space under the last row; counts toward the room above.
@@ -265,7 +267,10 @@ struct NoteDetailView: View {
                     .centreMark(viewportHeight: viewportHeight)
                     .onGeometryChange(for: CGFloat.self) {
                         $0.frame(in: .named(Self.contentSpace)).minY
-                    } action: { _ in landOnOpenedNote(proxy) }
+                    } action: {
+                        hold.noteMoved(to: $0)
+                        landOnOpenedNote(proxy)
+                    }
                     // Over the rows it rises from. Last: under another
                     // modifier the layout doesn't see it.
                     .zIndex(1)
@@ -281,6 +286,10 @@ struct NoteDetailView: View {
                     }
                 }
                 .coordinateSpace(.named(Self.contentSpace))
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.pageSpace)).minY } action: {
+                    stage.moved()
+                    hold.contentMoved(to: $0)
+                }
                 .padding(.bottom, Self.bottomPadding)
                 // iPad: a note's text runs to a readable measure down the
                 // middle of the pane rather than the full 13in. The scroll
@@ -294,8 +303,13 @@ struct NoteDetailView: View {
             // top-anchored scrolls stop on the line instead of the bar's edge,
             // and a note with nothing above it sits on the line too.
             .contentMargins(.top, TapLandingLine.gap, for: .scrollContent)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+            .coordinateSpace(.named(Self.pageSpace))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                viewportHeight = $0
+                hold.viewportHeight = $0
+            }
             .reportsFinger(to: stage)
+            .onAppear { holdNote(proxy) }
             .onChange(of: viewportHeight) { _, _ in landOnOpenedNote(proxy) }
             .task {
                 guard !revealsBelow else { return }
@@ -337,7 +351,7 @@ struct NoteDetailView: View {
                         isSelected: condensedReplies,
                         color: .havenPurple
                     ) {
-                        withAnimation(Motion.panel) { condensedReplies.toggle() }
+                        toggleCondensed()
                     }
 
                     // Both act on the note shown full size. Behind the

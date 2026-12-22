@@ -16,13 +16,26 @@ import SwiftUI
 extension NoteDetailView {
     /// The scroll content's own space, which scrolling leaves alone.
     static let contentSpace = "noteDetailContent"
-    static let landingMark = "noteDetail.landing"
+    /// The scroll view itself, from its top edge.
+    static let pageSpace = "noteDetailPage"
+    static let landingMark = ReadingHold.note
     static let centreMark = "noteDetail.centre"
 
     /// The spinner counts: a note that dropped under it and then rose again
     /// would be the first thing seen.
     var hasContentAbove: Bool {
         !dynamicParents.isEmpty || (isLoadingParents && note.parentEventId != nil)
+    }
+
+    /// Until the reader's first tap or drag the landing keeps the opened note
+    /// in place. From a tap on, `ReadingHold` keeps the tapped one where the
+    /// move left it, until they drag.
+    func holdNote(_ proxy: ScrollViewProxy) {
+        hold.scroll = { id, y in proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: y)) }
+        stage.onMove = { [hold] in hold.release() }
+        stage.onRest = { [hold, weak stage] in
+            if stage?.tapHasIt == true { hold.rest() }
+        }
     }
 
     /// The opened note back on the landing line, unless the reader has the page.
@@ -62,17 +75,27 @@ extension NoteDetailView {
         focusedNoteId = id
     }
 
-    /// The posts above are in. Unseen while the opened note is held on its
-    /// line; a fade once the reader has the page, and never during their tap.
-    func revealParents() {
-        guard isLoadingParents else { return }
-        guard stage.readerHasIt else {
-            isLoadingParents = false
+    /// Every row changes height. A held note stays in place, in one move.
+    func toggleCondensed() {
+        guard let top = hold.top else {
+            withAnimation(Motion.panel) { condensedReplies.toggle() }
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + stage.remaining) {
-            withAnimation(Motion.fade) { isLoadingParents = false }
+        stage.tap {
+            condensedReplies.toggle()
+            hold.scroll(to: top)
         }
+    }
+
+    /// The posts above are in. No fade: it would change heights over several
+    /// frames, and what is held in place is held in one.
+    func revealParents() {
+        stage.whenResting { isLoadingParents = false }
+    }
+
+    /// Posts above that are showing stay: a second ask doesn't hide them.
+    func startLoadingParents() {
+        if dynamicParents.isEmpty { isLoadingParents = true }
     }
 }
 

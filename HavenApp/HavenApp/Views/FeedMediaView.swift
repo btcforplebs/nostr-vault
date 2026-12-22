@@ -259,9 +259,17 @@ struct FeedMediaView: View {
         MediaHints.shared.hint(for: url)?.aspectRatio
     }
 
+    /// The shape to wait in. An opened post keeps the shape it opens with, so
+    /// this is already that one, also before the type is known.
+    private var placeholderRatio: CGFloat? {
+        let known = MediaShapes.shared[url] ?? hintAspectRatio
+        if !fillsFrame, let heldShapes { return heldShapes.ratio(for: url, known: known) }
+        return known
+    }
+
     @ViewBuilder
     private var placeholderView: some View {
-        if !isThumbnail, let ratio = hintAspectRatio {
+        if !isThumbnail, let ratio = placeholderRatio {
             // Reserve the media's real shape so the row doesn't resize when
             // the type resolves and the image lands.
             placeholderShape

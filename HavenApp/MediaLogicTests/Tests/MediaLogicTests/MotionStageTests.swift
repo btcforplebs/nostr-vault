@@ -175,4 +175,48 @@ final class MotionStageTests: XCTestCase {
         stage.settleIfStill()
         XCTAssertEqual(ran, 1)
     }
+
+    // MARK: Rest: no finger, no coast, no spring
+
+    func testRestingWorkWaitsForTheFingerAndTheCoastAndKeepsItsOrder() {
+        let stage = stage(readerKeepsIt: true)
+        var log: [String] = []
+        stage.onMove = { log.append("move") }
+        stage.onRest = { log.append("rest") }
+        stage.dragged()
+        stage.whenResting { log.append("a") }
+        stage.whenResting { log.append("b") }
+        stage.scrolling(true)
+        stage.finger(down: false)
+        XCTAssertEqual(log, ["move"], "it still coasts")
+        stage.scrolling(false)
+        XCTAssertEqual(log, ["move", "rest", "a", "b"])
+        stage.whenResting { log.append("c") }
+        XCTAssertEqual(log.last, "c")
+    }
+
+    /// A scroll of ours with nowhere to go is announced and never ends.
+    func testAScrollThatNeverMovesIsOver() async throws {
+        let stage = stage()
+        var ran = false
+        stage.scrolling(true)
+        stage.whenResting { ran = true }
+        clock += 0.1
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertFalse(ran)
+        clock += 0.2
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(ran)
+    }
+
+    /// A tapped note is held in place until the reader drags, not touches.
+    func testATapHasItUntilADrag() {
+        let stage = stage(readerKeepsIt: true)
+        XCTAssertFalse(stage.tapHasIt)
+        stage.tap {}
+        stage.finger(down: true)
+        XCTAssertTrue(stage.tapHasIt)
+        stage.dragged()
+        XCTAssertFalse(stage.tapHasIt)
+    }
 }
