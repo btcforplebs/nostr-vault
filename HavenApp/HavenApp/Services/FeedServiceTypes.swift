@@ -643,6 +643,14 @@ struct AccountFeedSnapshot {
         return Array(saved.prefix(maxNotes))
     }
 
+    /// The last-post time to save for the feed on screen. Popular, Catch Up and
+    /// Underrated are computed: opened from its own saved copy, one carries that
+    /// copy's newest post, a time relays were never asked up to. Saved as 0, so
+    /// a feed restored from this asks for its full first window.
+    static func liveTimestamp(of mode: FeedMode, lastEvent: Int64) -> Int64 {
+        mode.isLocalDvm ? 0 : lastEvent
+    }
+
     /// The newest saved post, or the feed's own (`live`) time when that is
     /// lower. 0 stays 0: the notes came without relays being asked (Popular
     /// is computed), so the next feed must ask for its full first window.
