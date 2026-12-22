@@ -18,10 +18,11 @@ extension FipsSchemeHandler {
     }
 
     nonisolated static var liveRoute: Route {
-        { port in
+        { npub, port in
             #if os(iOS)
-            return .onPhone(await FipsNodeLink.shared.presence(), port: port,
-                            appOpen: UIApplication.shared.applicationState != .background)
+            return await .onPhone(paired: pairedDevices().contains(npub), port: port,
+                                  node: { await FipsNodeLink.shared.presence() },
+                                  appOpen: { UIApplication.shared.applicationState != .background })
             #else
             return .onMac(linked: FipsNodeLink.shared.node != nil, port: port)
             #endif
@@ -31,16 +32,23 @@ extension FipsSchemeHandler {
     /// Trust the FIPS Node that answers now. The browser asks first.
     static func trustNewNode() async { await FipsNodeLink.shared.forgetPinnedNode() }
 
-    /// My Devices and this device itself, by mesh npub.
-    static func ownDevices() -> Set<String> {
+    /// My Devices, by mesh npub: only what was paired, never a name.
+    static func pairedDevices() -> Set<String> {
         let config = ConfigService.shared.config
         #if os(iOS)
-        let devices = FipsMeshDevices.current(config)
+        return Set(FipsMeshDevices.current(config).map(\.npub))
+        #else
+        return Set(config.meshDevices.map(\.npub))
+        #endif
+    }
+
+    /// My Devices and this device itself, by mesh npub.
+    static func ownDevices() -> Set<String> {
+        #if os(iOS)
         let own = FipsMeshService.shared.ownMeshNpub
         #else
-        let devices = config.meshDevices
         let own = MacFipsMeshService.shared.ownNpub
         #endif
-        return Set(devices.map(\.npub) + [own].compactMap { $0 })
+        return pairedDevices().union([own].compactMap { $0 })
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Where FIPS Node stands on this iPhone, for the pages the mesh browser
 /// opens (Logen 2026-12-22): Nostr Vault's built-in node opens them only when
-/// FIPS Node isn't installed.
+/// FIPS Node isn't installed, except those on My Devices.
 ///
 /// - Installed: iOS says an app opens `fipsnode://` (`canOpenURL`; the
 ///   scheme is in LSApplicationQueriesSchemes).
@@ -57,9 +57,15 @@ enum MeshPageBlock: Equatable {
 }
 
 extension MeshPageRoute {
-    /// iPhone and iPad. `appOpen`: the app is not in the background.
-    static func onPhone(_ node: FipsNodePresence, port: Int, appOpen: Bool) -> MeshPageRoute {
-        switch node {
+    /// iPhone and iPad. `paired`: the npub is on My Devices. Such a device
+    /// shows its page only to the key it paired with, which is the built-in
+    /// node's, so its port 80 never goes through FIPS Node.
+    /// `appOpen`: the app is not in the background.
+    @MainActor
+    static func onPhone(paired: Bool, port: Int, node: @MainActor () async -> FipsNodePresence,
+                        appOpen: @MainActor () -> Bool) async -> MeshPageRoute {
+        if paired, port == FipsURL.meshPort { return appOpen() ? .builtIn : .blocked(.appNotOpen) }
+        switch await node() {
         case .running: return .fipsNode
         case .installedNotReady(.noTunnel): return .blocked(.fipsNodeStarting)
         case .installedNotReady(.tooOld): return .blocked(.updateFipsNode)
@@ -67,7 +73,7 @@ extension MeshPageRoute {
         case .installedNotReady: return .blocked(.turnOnFipsNode)
         case .notInstalled:
             guard port == FipsURL.meshPort else { return .blocked(.portNeedsFipsNode) }
-            return appOpen ? .builtIn : .blocked(.appNotOpen)
+            return appOpen() ? .builtIn : .blocked(.appNotOpen)
         }
     }
 

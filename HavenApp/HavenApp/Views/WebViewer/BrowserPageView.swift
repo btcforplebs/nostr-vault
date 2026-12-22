@@ -34,5 +34,65 @@ final class BrowserPageView: WKWebView {
         noteTouch()
         super.keyDown(with: event)
     }
+
+    // MARK: Right-click, "Open Link"
+
+    /// WebKit opens a menu's link as if a script had, so the navigation rules
+    /// drop it. The link under the right-click is kept here, in a world the
+    /// page's scripts can't reach, and the menu hands it to those rules.
+    static let menuWorld = WKContentWorld.world(name: "nv-menu")
+    static let menuScript = """
+    addEventListener('contextmenu', function (e) {
+      if (!e.isTrusted) return;
+      nvMenuLink = '';
+      var path = e.composedPath();
+      for (var i = 0; i < path.length; i++) {
+        var n = path[i];
+        if (n.nodeType === 1 && /^(a|area)$/i.test(n.localName) && typeof n.href === 'string') { nvMenuLink = n.href; return; }
+      }
+    }, true);
+    var nvMenuLink = '', nvMenuOpen = '';
+    """
+    private static let openItems: Set<String> = ["WKMenuItemIdentifierOpenLink", "WKMenuItemIdentifierOpenLinkInNewWindow"]
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.menuScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.menuWorld))
+        super.init(frame: frame, configuration: configuration)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        // Each menu takes its own link: one opened in a frame has none.
+        evaluateJavaScript("nvMenuOpen = nvMenuLink; nvMenuLink = ''", in: nil, in: Self.menuWorld)
+        for item in menu.items where Self.openItems.contains(item.identifier?.rawValue ?? "") {
+            item.representedObject = MenuAction(target: item.target, action: item.action, object: item.representedObject)
+            item.target = self
+            item.action = #selector(openMenuLink)
+        }
+    }
+
+    /// What WebKit's own item does, for a link that isn't a mesh one.
+    private final class MenuAction {
+        let target: AnyObject?, action: Selector?, object: Any?
+        init(target: AnyObject?, action: Selector?, object: Any?) {
+            self.target = target
+            self.action = action
+            self.object = object
+        }
+    }
+
+    @objc private func openMenuLink(_ item: NSMenuItem) {
+        guard let webKit = item.representedObject as? MenuAction else { return }
+        evaluateJavaScript("nvMenuOpen", in: nil, in: Self.menuWorld) { [weak self] result in
+            guard let self else { return }
+            if let text = try? result.get() as? String, let link = URL(string: text),
+               (self.navigationDelegate as? InAppBrowserNavigation)?.openMenuLink(link, in: self) == true { return }
+            item.representedObject = webKit.object
+            if let action = webKit.action { NSApp.sendAction(action, to: webKit.target, from: item) }
+        }
+    }
     #endif
 }

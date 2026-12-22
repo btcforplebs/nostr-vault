@@ -47,6 +47,66 @@ final class CountingServer: @unchecked Sendable {
     }
 }
 
+/// A server that takes no connection until `letIn()`, then reads and drops
+/// each request: its waiting line is kept full (Tron's probe).
+final class LateServer: @unchecked Sendable {
+    private let fd = socket(AF_INET, SOCK_STREAM, 0)
+    private(set) var port = 0
+    private var line: [Int32] = []
+    private let lock = NSLock()
+    private var seen: [String] = []
+    /// The first line of each request.
+    var heads: [String] { lock.withLock { seen } }
+
+    init() {
+        var a = sockaddr_in()
+        a.sin_family = sa_family_t(AF_INET)
+        a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &a) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                _ = bind(fd, $0, size)
+                _ = getsockname(fd, $0, &size)
+                listen(fd, 1)
+                for _ in 0..<6 {
+                    let c = socket(AF_INET, SOCK_STREAM, 0)
+                    _ = fcntl(c, F_SETFL, O_NONBLOCK)
+                    _ = connect(c, $0, size)
+                    line.append(c)
+                }
+            }
+        }
+        port = Int(UInt16(bigEndian: a.sin_port))
+    }
+
+    deinit { close(fd) }
+
+    func letIn() {
+        line.forEach { close($0) }
+        let fd = self.fd
+        Thread.detachNewThread { [weak self] in
+            while case let c = accept(fd, nil, nil), c >= 0 {
+                Thread.detachNewThread {
+                    var bytes = [UInt8](repeating: 0, count: 4096)
+                    let n = read(c, &bytes, bytes.count)
+                    if n > 0, let head = String(decoding: bytes[..<n], as: UTF8.self).components(separatedBy: "\r\n").first {
+                        self?.lock.withLock { self?.seen.append(head) }
+                    }
+                    close(c)
+                }
+            }
+        }
+    }
+}
+
+#if os(macOS)
+/// WebKit's own target of a menu item.
+final class MenuTarget: NSObject {
+    private(set) var picked = false
+    @objc func pick() { picked = true }
+}
+#endif
+
 /// WebKit's side of one mesh request.
 final class FakeSchemeTask: NSObject, WKURLSchemeTask {
     let request: URLRequest

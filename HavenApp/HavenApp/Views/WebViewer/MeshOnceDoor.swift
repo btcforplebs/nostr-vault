@@ -14,14 +14,12 @@ final class MeshOnceDoor: @unchecked Sendable {
     private let port: NWEndpoint.Port
     private let token = FipsNodeBridge.hex(FipsNodeBridge.randomBytes(16))
     private let queue = DispatchQueue(label: "MeshOnceDoor")
-    private let lock = NSLock()
     private var listener: NWListener?
     private var site: NWConnection?
+    // On `queue` only.
     private var used = false
-    private var wasSent = false
-
-    /// The request may have reached the site.
-    var sent: Bool { lock.withLock { wasSent } }
+    private var sent = false
+    private var shut = false
 
     /// `target` is the site's `http://<literal address>:<port>/…`.
     init?(target: URL) {
@@ -60,14 +58,26 @@ final class MeshOnceDoor: @unchecked Sendable {
         return out
     }
 
-    func close() {
-        queue.async { [self] in
-            listener?.cancel()
-            site?.cancel()
+    func close() { queue.async { self.shutNow() } }
+
+    /// Shuts the door, then says whether the request may have reached the
+    /// site. Nothing is sent after the answer.
+    func finish() async -> Bool {
+        await withCheckedContinuation { done in
+            queue.async {
+                self.shutNow()
+                done.resume(returning: self.sent)
+            }
         }
     }
 
     // MARK: - On `queue`
+
+    private func shutNow() {
+        shut = true
+        listener?.cancel()
+        site?.cancel()
+    }
 
     private func accept(_ app: NWConnection) {
         app.start(queue: queue)
@@ -83,7 +93,7 @@ final class MeshOnceDoor: @unchecked Sendable {
                 return
             }
             // One request: a second is URLSession's own repeat.
-            guard !self.used, let head = FipsNodeStreamLogic.rewrite(
+            guard !self.shut, !self.used, let head = FipsNodeStreamLogic.rewrite(
                 head: all[..<end.upperBound], token: self.token, methods: ["GET", "HEAD"]) else { return app.cancel() }
             self.used = true
             self.carry(head, for: app)
@@ -98,8 +108,8 @@ final class MeshOnceDoor: @unchecked Sendable {
         site.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
-                guard let self, !self.sent else { return }
-                self.lock.withLock { self.wasSent = true }
+                guard let self, !self.shut, !self.sent else { return }
+                self.sent = true
                 site.send(content: head, completion: .contentProcessed { _ in })
                 Self.pipe(site, app)
             case .waiting, .failed:

@@ -35,8 +35,9 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     /// The mesh site the app itself is opening (typed, a link in the app, or
     /// a yes to the question). Used once.
     var allowedMesh: URL?
-    /// When the reader used the browser's own Back or Forward button.
-    var historyButton: Date?
+    /// The one page the reader's Back or Forward button is going to. Used
+    /// once, and gone when any page loads, so no page can move on it.
+    private var historyMove: (to: URL, at: Date)?
     /// The page on screen, and a load on its way to replace it. Read here
     /// and not from `webView.url`, which already names a page still loading.
     private var committed: URL?
@@ -118,9 +119,15 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
             allowedMesh = nil
             return true
         }
-        if type == .backForward, let pressed = historyButton {
-            historyButton = nil
-            if Date().timeIntervalSince(pressed) < 2 { return true }
+        var pressed = false
+        if type == .backForward, let move = historyMove, Date().timeIntervalSince(move.at) < 2 {
+            if move.to == viewer {
+                historyMove = nil
+                return true
+            }
+            // WebKit's Back skips pages that trapped the reader, so it may
+            // land further away: the reader pressed, so ask.
+            pressed = true
         }
         // A load under way to another site speaks for itself, not for the
         // page on screen: its redirect must not pass as that page's own.
@@ -128,8 +135,12 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
         if let moving = loading, !FipsURL.sameSite(moving, viewer) { from = nil }
         let byLink = type == .linkActivated || type == .backForward
         let same = from.map { FipsURL.sameSite($0, viewer) } == true
-        let touched = !same && byLink && (webView as? BrowserPageView)?.takeTouch() == true
-        switch MeshPageRules.verdict(to: viewer, from: from, byLink: byLink, touched: touched, ownDevices: ownDevices()) {
+        let touched = !same && byLink && (pressed || (webView as? BrowserPageView)?.takeTouch() == true)
+        return follow(MeshPageRules.verdict(to: viewer, from: from, byLink: byLink, touched: touched, ownDevices: ownDevices()), to: viewer)
+    }
+
+    private func follow(_ verdict: MeshPageRules.Verdict, to viewer: URL) -> Bool {
+        switch verdict {
         case .open: return true
         case .ask: onOpenMesh?(viewer)
         case .mustType: onMustType?(viewer)
@@ -138,9 +149,32 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
         return false
     }
 
+    // MARK: The reader's own buttons
+
+    func goBack(in webView: WKWebView) {
+        historyMove = webView.backForwardList.backItem.map { ($0.url, Date()) }
+        webView.goBack()
+    }
+
+    func goForward(in webView: WKWebView) {
+        historyMove = webView.backForwardList.forwardItem.map { ($0.url, Date()) }
+        webView.goForward()
+    }
+
+    /// The Mac's right-click "Open Link" on `link`: treated as a click on it.
+    /// False when it isn't a mesh link, which WebKit opens itself.
+    func openMenuLink(_ link: URL, in webView: WKWebView) -> Bool {
+        guard case .mesh(let viewer) = FipsURL.route(link, inApp: true) else { return false }
+        if follow(MeshPageRules.verdict(to: viewer, from: committed, byLink: true, touched: true, ownDevices: ownDevices()), to: viewer) {
+            openMesh(viewer, in: webView)
+        }
+        return true
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         committed = webView.url
         loading = nil
+        historyMove = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

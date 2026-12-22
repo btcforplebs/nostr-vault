@@ -274,13 +274,11 @@ final class InAppBrowserModel: ObservableObject {
     }
 
     func goBack() {
-        navigation.historyButton = Date()
-        webView.goBack()
+        navigation.goBack(in: webView)
     }
 
     func goForward() {
-        navigation.historyButton = Date()
-        webView.goForward()
+        navigation.goForward(in: webView)
     }
 
     /// What Share hands out: a mesh page as its `http://<npub>.fips/…` address.

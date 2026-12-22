@@ -10,11 +10,19 @@ final class MeshPageRulesTests: XCTestCase {
 
     // MARK: R4, which node reads the page
 
-    func testTheBuiltInNodeOpensPagesOnlyWhenFipsNodeIsNotInstalled() {
+    private func onPhone(_ node: FipsNodePresence, paired: Bool = false, port: Int, appOpen: Bool = true) async -> MeshPageRoute {
+        await .onPhone(paired: paired, port: port, node: { node }, appOpen: { appOpen })
+    }
+
+    private func expect(_ got: MeshPageRoute, _ want: MeshPageRoute, _ note: String = "", line: UInt = #line) {
+        XCTAssertEqual(got, want, note, line: line)
+    }
+
+    func testTheBuiltInNodeOpensPagesOnlyWhenFipsNodeIsNotInstalled() async {
         let on = FipsNodeLinkLogic.State.connected(npub: real, address: "fd33::1")
         XCTAssertEqual(FipsNodePresence.of(installed: true, link: on), .running)
-        XCTAssertEqual(MeshPageRoute.onPhone(.running, port: 80, appOpen: true), .fipsNode, "port 80 too")
-        XCTAssertEqual(MeshPageRoute.onPhone(.running, port: 8080, appOpen: true), .fipsNode)
+        expect(await onPhone(.running, port: 80), .fipsNode, "port 80 too")
+        expect(await onPhone(.running, port: 8080), .fipsNode)
         // Installed but not usable: said, never a silent fallback.
         let blocks: [(FipsNodeLinkLogic.State, MeshPageBlock)] = [
             (.off, .turnOnFipsNode), (.stopped, .turnOnFipsNode), (.unknown, .turnOnFipsNode),
@@ -23,16 +31,28 @@ final class MeshPageRulesTests: XCTestCase {
         for (link, why) in blocks {
             let node = FipsNodePresence.of(installed: true, link: link)
             for port in [80, 8080] {
-                XCTAssertEqual(MeshPageRoute.onPhone(node, port: port, appOpen: true), .blocked(why), "\(link) \(port)")
+                expect(await onPhone(node, port: port), .blocked(why), "\(link) \(port)")
             }
         }
         // Not installed: the built-in node, port 80, app on screen. Whatever answered on loopback.
         for link in [on, .off, .notYours(other)] {
             XCTAssertEqual(FipsNodePresence.of(installed: false, link: link), .notInstalled)
         }
-        XCTAssertEqual(MeshPageRoute.onPhone(.notInstalled, port: 80, appOpen: true), .builtIn)
-        XCTAssertEqual(MeshPageRoute.onPhone(.notInstalled, port: 80, appOpen: false), .blocked(.appNotOpen))
-        XCTAssertEqual(MeshPageRoute.onPhone(.notInstalled, port: 8080, appOpen: true), .blocked(.portNeedsFipsNode))
+        expect(await onPhone(.notInstalled, port: 80), .builtIn)
+        expect(await onPhone(.notInstalled, port: 80, appOpen: false), .blocked(.appNotOpen))
+        expect(await onPhone(.notInstalled, port: 8080), .blocked(.portNeedsFipsNode))
+    }
+
+    func testAPairedDeviceOnPort80AlwaysUsesTheBuiltInNode() async {
+        let nodes: [FipsNodePresence] = [.running, .installedNotReady(.off), .installedNotReady(.notYours(other)), .notInstalled]
+        for node in nodes {
+            expect(await onPhone(node, paired: true, port: 80), .builtIn, "\(node)")
+            expect(await onPhone(node, paired: true, port: 80, appOpen: false), .blocked(.appNotOpen), "\(node)")
+        }
+        // Its other ports follow the table.
+        expect(await onPhone(.running, paired: true, port: 8080), .fipsNode)
+        expect(await onPhone(.installedNotReady(.off), paired: true, port: 8080), .blocked(.turnOnFipsNode))
+        expect(await onPhone(.notInstalled, paired: true, port: 8080), .blocked(.portNeedsFipsNode))
     }
 
     func testOneLostHelloIsNotANodeThatIsOff() {

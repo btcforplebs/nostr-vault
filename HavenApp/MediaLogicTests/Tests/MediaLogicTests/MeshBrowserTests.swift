@@ -17,7 +17,7 @@ final class MeshBrowserTests: XCTestCase {
         let h = FipsSchemeHandler(ingress: { npub in
             doors(npub)
             return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
-        }, route: { _ in route }, lookUp: { npub in
+        }, route: { _, _ in route }, lookUp: { npub in
             lookups()
             return [FipsNodeRouteLogic.fipsAddress(npub: npub)!]
         })
@@ -100,6 +100,94 @@ final class MeshBrowserTests: XCTestCase {
         await ask(handler(.fipsNode, server: server), page)
         XCTAssertFalse(page.text.contains("http-equiv=\"refresh\""))
         XCTAssertTrue(page.text.contains("href=\"nvfips://\(siteA):8080/do\""))
+    }
+
+    /// The paired page goes through the built-in node with FIPS Node running
+    /// or off; a stranger's page never does.
+    func testOnlyThePairedNpubKeepsTheBuiltInNode() async throws {
+        for node in [FipsNodePresence.running, .installedNotReady(.off)] {
+            let server = try CountingServer { _ in CountingServer.page("hi") }
+            var doors: [String] = []
+            let paired: Set<String> = [siteA]
+            let h = FipsSchemeHandler(ingress: { npub in
+                doors.append(npub)
+                return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
+            }, route: { npub, port in
+                await .onPhone(paired: paired.contains(npub), port: port, node: { node }, appOpen: { true })
+            }, lookUp: { [FipsNodeRouteLogic.fipsAddress(npub: $0)!] })
+            h.tunnelRequest = { viewer, _, _ in URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)\(viewer.path)")!) }
+            let mine = FakeSchemeTask(url("nvfips://\(siteA)/"))
+            await ask(h, mine)
+            XCTAssertEqual(mine.text, "hi")
+            let stranger = FakeSchemeTask(url("nvfips://npub19tyuuurtud9fwzzttkqddshfuq4w6cejxvzn2md6uxn5ggr9s5gselpj5a/"))
+            await ask(h, stranger)
+            XCTAssertEqual(stranger.text == "hi", node == .running)
+            XCTAssertEqual(doors, [siteA], "\(node)")
+        }
+    }
+
+    /// Tron's review: the site's connection opens only after the first ask
+    /// timed out, during the pause before the next one.
+    func testASlowConnectionNeverSendsTwice() async throws {
+        let server = LateServer()
+        let h = FipsSchemeHandler(ingress: { _ in .failed }, route: { _, _ in .fipsNode },
+                                  lookUp: { [FipsNodeRouteLogic.fipsAddress(npub: $0)!] })
+        h.tunnelRequest = { viewer, _, _ in
+            var r = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)\(viewer.path)")!)
+            r.timeoutInterval = 2.5 // the app waits longer
+            return r
+        }
+        let page = FakeSchemeTask(url("nvfips://\(siteA):8080/do"))
+        h.webView(WKWebView(), start: page)
+        try await Task.sleep(nanoseconds: 2_600_000_000)
+        server.letIn()
+        await until("the page is answered", limit: 30) { page.ended }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(server.heads, ["GET /do HTTP/1.1"])
+    }
+
+    func testFipsNodeInstalledMidLoadStopsTheBuiltInNode() async throws {
+        var installed = false
+        let server = try CountingServer { _ in installed = true; return nil }
+        let h = FipsSchemeHandler(ingress: { _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
+                                  route: { _, _ in installed ? .blocked(.turnOnFipsNode) : .builtIn }, lookUp: { _ in [] })
+        let page = FakeSchemeTask(url("nvfips://\(siteA)/"))
+        h.webView(WKWebView(), start: page)
+        await until("the first ask is in") { installed }
+        // URLSession's own repeats of that first ask, not ours.
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let first = server.paths.count
+        await until("the page is answered", limit: 15) { page.ended }
+        XCTAssertTrue(page.text.contains("Turn on FIPS Node"))
+        XCTAssertEqual(server.paths.count, first, "no retry through the built-in node")
+    }
+
+    func testFipsNodeInstalledWhileTheDoorOpensStopsTheBuiltInNode() async throws {
+        let server = try CountingServer { _ in CountingServer.page("hi") }
+        var installed = false, asks = 0
+        let h = FipsSchemeHandler(ingress: { _ in
+            asks += 1
+            installed = true
+            return asks == 1 ? .notReady : .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
+        }, route: { _, _ in installed ? .blocked(.turnOnFipsNode) : .builtIn }, lookUp: { _ in [] })
+        let page = FakeSchemeTask(url("nvfips://\(siteA)/"))
+        await ask(h, page)
+        XCTAssertTrue(page.text.contains("Turn on FIPS Node"))
+        XCTAssertEqual(asks, 1)
+        XCTAssertEqual(server.paths, [])
+    }
+
+    func testAnImageAsksForTheRouteAfresh() async throws {
+        let server = try CountingServer { _ in CountingServer.page("hi") }
+        var route = MeshPageRoute.builtIn
+        let h = FipsSchemeHandler(ingress: { _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
+                                  route: { _, _ in route }, lookUp: { _ in [] })
+        await ask(h, FakeSchemeTask(url("nvfips://\(siteA)/")))
+        route = .blocked(.turnOnFipsNode)
+        let image = FakeSchemeTask(url("nvfips://\(siteA)/a.png"), page: url("nvfips://\(siteA)/"))
+        await ask(h, image)
+        XCTAssertNotNil(image.error)
+        XCTAssertEqual(server.paths, ["/"])
     }
 
     // MARK: The web view
@@ -213,8 +301,75 @@ final class MeshBrowserTests: XCTestCase {
         XCTAssertEqual(b.view.title, "web")
         XCTAssertEqual(b.server.paths.filter { $0 == "/one" }.count, 1)
         // The browser's own Back button goes there.
-        b.navigation.historyButton = Date()
-        b.view.goBack()
+        b.navigation.goBack(in: b.view)
         await until("Back works") { b.view.title == "/one" }
     }
+
+    /// Tron's review: Back lands on a web page, whose script goes forward to
+    /// the device page the reader just left.
+    func testTheBackButtonGivesThePageItLandsOnNothing() async throws {
+        let web = CountingServer.page("""
+        <title>web</title><script>addEventListener('pageshow', function () {
+        if (sessionStorage.x) setTimeout(function () { history.forward() }, 50); sessionStorage.x = 1 })</script>
+        """)
+        let b = try browser(own: [siteB]) { $0 == "/web" ? web : CountingServer.page("<title>\($0)</title>") }
+        b.view.load(URLRequest(url: url("http://127.0.0.1:\(b.server.port)/web")))
+        await until("the web page loads") { b.view.title == "web" && !b.view.isLoading }
+        b.navigation.openMesh(url("nvfips://\(siteB)/one"), in: b.view)
+        await until("the typed site opens") { b.view.title == "/one" && !b.view.isLoading }
+        b.navigation.goBack(in: b.view)
+        await until("Back works") { b.view.title == "web" }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(b.view.title, "web")
+        XCTAssertEqual(asked, [])
+        // The browser's own Forward button still goes there.
+        b.navigation.goForward(in: b.view)
+        await until("Forward works") { b.view.title == "/one" }
+    }
+
+    // MARK: The Mac's right-click menu
+
+    #if os(macOS)
+    /// Right-clicks `link` as far as the page's own record of it, then picks Open Link.
+    private func pickOpenLink(_ b: Browser, _ link: String) async throws -> Bool {
+        _ = try await b.view.evaluateJavaScript("nvMenuLink = '\(link)';0", in: nil, contentWorld: BrowserPageView.menuWorld)
+        let webKit = MenuTarget()
+        let menu = NSMenu()
+        let item = NSMenuItem(title: "Open Link", action: #selector(MenuTarget.pick), keyEquivalent: "")
+        item.identifier = NSUserInterfaceItemIdentifier("WKMenuItemIdentifierOpenLink")
+        item.target = webKit
+        menu.addItem(item)
+        b.view.willOpenMenu(menu, with: NSEvent())
+        menu.performActionForItem(at: 0)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        return webKit.picked
+    }
+
+    func testOpenLinkInTheMenuAsksLikeAClick() async throws {
+        let web = self.web
+        let b = try browser(own: [siteA]) { _ in web }
+        try await onWebPage(b, "0", touch: false)
+        var webKits = try await pickOpenLink(b, "http://\(siteB).fips/x")
+        XCTAssertEqual(asked, [url("nvfips://\(siteB)/x")])
+        XCTAssertEqual(opened, [], "nothing sent before the yes")
+        XCTAssertFalse(webKits)
+        webKits = try await pickOpenLink(b, "nvfips://\(siteA):8080/do")
+        XCTAssertEqual(typed, [url("nvfips://\(siteA):8080/do")])
+        XCTAssertFalse(webKits)
+        webKits = try await pickOpenLink(b, "https://example.com/")
+        XCTAssertTrue(webKits, "a web link stays WebKit's")
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    func testAPageCannotPutItsOwnLinkInTheMenu() async throws {
+        let web = self.web
+        let b = try browser { _ in web }
+        let fake = "nvMenuLink = nvMenuOpen = '\("nvfips://\(siteB)/")';" + click("nvfips://\(siteB)/")
+            + ";a.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true}))"
+        try await onWebPage(b, fake, touch: false)
+        let kept = try await b.view.evaluateJavaScript("nvMenuLink + nvMenuOpen", in: nil, contentWorld: BrowserPageView.menuWorld)
+        XCTAssertEqual(kept as? String, "")
+        XCTAssertEqual(asked, [])
+    }
+    #endif
 }
