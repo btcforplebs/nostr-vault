@@ -182,7 +182,7 @@ import org.json.JSONObject
         // The signer is the account now; drop any key pasted before Back.
         forgetWizardKeys(except = null)
         val npub = HavenBridge.hexToNpub(signerPubkey) ?: signerPubkey
-        configStore.setBunkerConfig(
+        saveWizardSigner(
             npub,
             AccountBunkerConfig(
                 bunkerURI = uri,

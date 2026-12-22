@@ -111,8 +111,10 @@ import kotlinx.coroutines.withContext
                 _error.value = "Amber signing was cancelled or timed out"
             } else {
                 forgetWizardKeys(except = null)
+                val npub = HavenBridge.hexToNpub(hexPubkey) ?: hexPubkey
+                forgetWizardSigner(except = npub)
                 configStore.update { it.copy(
-                    ownerNpub = HavenBridge.hexToNpub(hexPubkey) ?: hexPubkey,
+                    ownerNpub = npub,
                     ownerHexKey = null,
                     ownerNcryptsec = null,
                     signingMode = "amber",
@@ -130,6 +132,7 @@ import kotlinx.coroutines.withContext
     private fun SetupWizardViewModel.adoptReadOnly(npub: String): Boolean {
         // Clear a key pasted before Back, so it can't stay behind for this account.
         forgetWizardKeys(except = null)
+        forgetWizardSigner(except = npub)
         configStore.update { it.copy(
             ownerNpub = npub, ownerHexKey = null, ownerNcryptsec = null, setupMode = "browse", signingMode = "browse",
         ) }
@@ -149,6 +152,7 @@ import kotlinx.coroutines.withContext
         val npub = HavenBridge.hexToNpub(pkHex) ?: pkHex
         val encrypted = ncryptsec ?: withContext(Dispatchers.IO) { NIP49Service.encrypt(skHex, password) }
         forgetWizardKeys(except = pkHex)
+        forgetWizardSigner(except = npub)
         storeWizardKey(skHex, pkHex)
         configStore.update { it.copy(
             ownerNpub = npub,
