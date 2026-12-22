@@ -29,6 +29,9 @@ struct DMReadAuth {
         case resend([String])
         /// Stop asking this relay for the session.
         case giveUp(String)
+        /// The relay ended the sign-in of a connection kept from an earlier
+        /// fetch: close it. The next fetch dials and asks again.
+        case signInEnded
     }
 
     private enum Phase: Equatable { case idle, signing, sent(String), accepted, done }
@@ -42,6 +45,7 @@ struct DMReadAuth {
     private(set) var challenge: String?
     private var phase: Phase = .idle
     private var asked = false
+    private var reused = false
     private var reqs: [String: String] = [:]   // sub id -> REQ text
     private var waiting: [String] = []          // sub ids closed for auth, in order
 
@@ -62,6 +66,21 @@ struct DMReadAuth {
         phase = .signing
         return .sign(challenge: challenge)
     }
+
+    /// The relay let this connection in: later fetches can read on it.
+    var isSignedIn: Bool { phase == .accepted }
+
+    /// Waiting for the signer itself, not the relay.
+    var isSigning: Bool { phase == .signing }
+
+    /// The read is over: forget its REQs. Returns their sub ids, to CLOSE.
+    mutating func endRead() -> [String] {
+        defer { reqs = [:]; waiting = [] }
+        return reqs.keys.sorted()
+    }
+
+    /// Another fetch reads on this signed-in connection.
+    mutating func beginReuse() { reused = true }
 
     /// True while an AUTH is being signed or answered: the connection should
     /// stay open a little longer than a plain read.
@@ -97,6 +116,8 @@ struct DMReadAuth {
             case .accepted:
                 // Closed again after the relay let us in: AUTH can't help here.
                 phase = .done
+                // It did help on an earlier fetch: the sign-in ran out.
+                if reused { return .signInEnded }
                 return .giveUp("still closed after AUTH: \(reason)")
             case .done:
                 return .none
