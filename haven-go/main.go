@@ -27,6 +27,7 @@ func main() {
 	}
 	config = loadConfig()
 	behindProxy = hostGetenv("HAVEN_BEHIND_PROXY") == "1"
+	archyMode = hostGetenv("HAVEN_ARCHY") == "1"
 	nostr.InfoLogger = log.New(io.Discard, "", 0)
 	slog.SetLogLoggerLevel(getLogLevelFromConfig())
 	green := "\033[32m"
@@ -134,6 +135,11 @@ func main() {
 		runsafe.Go("wot.RefreshWhileEmpty", func() { wot.RefreshWhileEmpty(mainCtx, wot.EmptyGraphRefreshInterval, ownerFollowListStamp) })
 		runsafe.Go("wot.RefreshOnFollowListChange", func() { wot.RefreshOnFollowListChange(mainCtx, wot.FollowListCheckInterval, ownerFollowListAt) })
 	})
+
+	if archyMode {
+		// Archy mode replaces every handler and door below (archy.go).
+		log.Fatal("🚫 error starting server:", serveArchy(mainCtx))
+	}
 
 	http.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("templates/static"))))
 	// The mesh vault copy (copyv2_server.go): on the handler the own devices

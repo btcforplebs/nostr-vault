@@ -135,6 +135,9 @@ func filesReader(pk string) bool {
 	if pk == "" {
 		return false
 	}
+	if archyMode {
+		return filesWriter(pk) // never an account key (archy.go)
+	}
 	return filesAccountReader(pk) || filesWriter(pk)
 }
 

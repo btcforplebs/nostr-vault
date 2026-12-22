@@ -397,7 +397,7 @@ func (s *copyServer) dropDevice(device string) bool {
 
 // ServeHTTP is /copy/v2/*.
 func (s *copyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if copyThroughTunnel(r) || !copyFromLoopback(r) {
+	if copyThroughTunnel(r) || !(copyFromLoopback(r) || isArchyCopy(r)) {
 		http.NotFound(w, r)
 		return
 	}

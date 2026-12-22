@@ -153,6 +153,9 @@ func EngineEnv(c Config, vaultDir string) map[string]string {
 	// And the file itself: nv-mesh may write it after the engine starts,
 	// and the engine reads it when a mesh AUTH comes (haven-go meshOwnNpub).
 	env["HAVEN_MESH_NPUB_FILE"] = c.MeshNpubFile
+	if c.Archy {
+		archyEngineEnv(env)
+	}
 	return env
 }
 

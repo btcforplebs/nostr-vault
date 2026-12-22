@@ -82,6 +82,12 @@ type Config struct {
 	// NV_MESH_RELAYS, the relays nv-mesh and the phones find each other on
 	// (linux/mesh/src/main.rs FINDER_RELAYS). Default: the same three.
 	FinderRelays []string
+	// Archy is NV_MODE=archy (archy_config.go). PublicPort is then the port
+	// the node gives this app (NV_PUBLIC_PORT), and ArchyNode the node's FIPS
+	// npub if its environment names it (NV_ARCHY_NODE_NPUB).
+	Archy      bool
+	PublicPort int
+	ArchyNode  string
 }
 
 // DefaultDirectoryRelays are the relays the apps write the owner's 10063 to
@@ -102,7 +108,7 @@ var DefaultFinderRelays = []string{
 }
 
 // UpdateStores are the NV_UPDATE_VIA values: the stores that own updates.
-var UpdateStores = map[string]bool{"startos": true, "umbrel": true}
+var UpdateStores = map[string]bool{"startos": true, "umbrel": true, "archy": true}
 
 // MinSetupCode is the shortest NV_SETUP_CODE the box takes: a short code
 // could be guessed by a LAN visitor before the owner claims the box.
@@ -133,7 +139,7 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		c.MoveRoot = strings.TrimSpace(v)
 	}
 	if c.UpdateVia != "" && !UpdateStores[c.UpdateVia] {
-		return c, fmt.Errorf("NV_UPDATE_VIA must be startos or umbrel, got %q", c.UpdateVia)
+		return c, fmt.Errorf("NV_UPDATE_VIA must be startos, umbrel or archy, got %q", c.UpdateVia)
 	}
 	var err error
 	if c.Port, err = port(getenv("NV_PORT"), 8080, "NV_PORT"); err != nil {
@@ -201,6 +207,13 @@ func ConfigFromLookup(lookup func(string) (string, bool)) (Config, error) {
 				c.FinderRelays = append(c.FinderRelays, r)
 			}
 		}
+	}
+	switch mode := strings.TrimSpace(getenv("NV_MODE")); mode {
+	case "":
+	case "archy":
+		return c, c.applyArchy(getenv)
+	default:
+		return c, fmt.Errorf("NV_MODE must be archy or unset, got %q", mode)
 	}
 	return c, c.readOwner(getenv("NV_OWNER"), getenv("NV_SETUP_CODE"))
 }

@@ -16,7 +16,11 @@
 //	                    $NV_DATA_DIR/box/accounts.json (box/accounts.go)
 //	NV_SETUP_CODE       claim mode (no owner yet): only the setup page runs,
 //	                    and the npub sent with this code becomes the owner
-//	NV_UPDATE_VIA       startos or umbrel: the store updates the box, so POST
+//	NV_MODE             archy: run as an app on an Archipelago node (archy.go,
+//	                    haven-go/ARCHY_CONTRACT.md). Needs NV_SETUP_CODE and
+//	                    NV_PUBLIC_PORT, the port the node gives this app;
+//	                    NV_ARCHY_NODE_NPUB, the node's npub, is optional
+//	NV_UPDATE_VIA       startos, umbrel or archy: the store updates the box, so POST
 //	                    update answers managed
 //	NV_DATA_DIR         data dir, default /data
 //	NV_PORT             the box's port, default 8080
@@ -107,6 +111,14 @@ func run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+
+	if cfg.Archy {
+		ln, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(cfg.Port)))
+		if err != nil {
+			return err
+		}
+		return runArchy(ctx, cfg, ln)
+	}
 
 	if cfg.Claiming() {
 		if err := serveClaim(ctx, cfg); err != nil {

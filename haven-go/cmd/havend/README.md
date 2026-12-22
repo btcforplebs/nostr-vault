@@ -33,6 +33,11 @@ for LMDB.
 | Update | `NV_UPDATE_VIA` (`startos`, `umbrel`): the answer is `managed` with `via` the store, nothing runs. Else `NV_UPDATE_HOOK` is run on `POST update`; unset, the answer is `manual` (install the newer package) and nothing is written |
 | Move | `POST move {path}` only into `NV_MOVE_ROOT` (`/mnt`): mount extra disks there. `NV_MOVE_ROOT` set but empty: Move is off (403), and status and storage say `move_off: true` |
 
+## Archy mode
+
+`NV_MODE=archy` runs the vault as an app on an Archipelago node: no nv-mesh, no
+web app, no box API, and paired devices only. See [ARCHY_CONTRACT.md](../../ARCHY_CONTRACT.md).
+
 ## Box API
 
 Owner-only, NIP-98 (`Authorization: Nostr <base64 kind 27235>`): `u` must
