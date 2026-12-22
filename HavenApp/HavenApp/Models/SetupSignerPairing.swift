@@ -50,7 +50,13 @@ struct SetupSignerPairing {
         let host = store.config.nip46SignerPubkey
         do {
             let pubkey = try await UnstoppableWork.value(of: connect, late: { closeLate(host) })
-            if this == Self.latest { Self.saved = nil }
+            guard this == Self.latest else {
+                // A newer try replaced this one while it connected: the
+                // shared fields are that one's now.
+                closeLate(host)
+                throw CancellationError()
+            }
+            Self.saved = nil
             return pubkey
         } catch {
             guard this == Self.latest else { throw error }

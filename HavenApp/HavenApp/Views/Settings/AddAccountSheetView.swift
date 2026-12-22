@@ -153,7 +153,10 @@ struct AddAccountSheetView: View {
         performDismiss()
     }
 
+    /// One at a time: a new try cancels the one still running.
     private func beginAttempt() -> Attempt {
+        attempt.cancelled = true
+        addTask?.cancel()
         let new = Attempt()
         attempt = new
         errorText = nil
