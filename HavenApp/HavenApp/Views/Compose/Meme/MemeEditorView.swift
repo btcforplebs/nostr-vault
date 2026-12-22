@@ -49,6 +49,7 @@ struct MemeEditorView: View {
     }
 
     private var selectedIndex: Int? { boxes.firstIndex { $0.id == selectedID } }
+    private var selected: MemeTextBox? { boxes.first { $0.id == selectedID } }
     private var hasText: Bool {
         boxes.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
@@ -116,7 +117,8 @@ struct MemeEditorView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { deselect() }
                 .accessibilityLabel(template.name)
-            ForEach($boxes) { $box in
+            ForEach(boxes) { box in
+                let live = $boxes.element(box)
                 let shown = animation == nil || box.isShown(during: frameSpan)
                 MemeTextBoxHandle(
                     box: box,
@@ -125,20 +127,21 @@ struct MemeEditorView: View {
                     onSelect: { select(box.id) },
                     onEdit: { select(box.id); textFocused = true },
                     onDrag: { translation in
-                        if dragStart?.id != box.id { dragStart = box; select(box.id) }
+                        if dragStart?.id != box.id { dragStart = live.wrappedValue; select(box.id) }
                         guard let start = dragStart else { return }
-                        box.move(to: CGPoint(x: start.center.x + translation.width / size.width,
-                                             y: start.center.y + translation.height / size.height))
+                        live.wrappedValue.move(to: CGPoint(x: start.center.x + translation.width / size.width,
+                                                           y: start.center.y + translation.height / size.height))
                     },
                     onScale: { factor in
-                        if scaleStart?.id != box.id { scaleStart = box; select(box.id) }
+                        if scaleStart?.id != box.id { scaleStart = live.wrappedValue; select(box.id) }
                         guard let start = scaleStart else { return }
-                        box.scale(by: factor, from: start)
+                        live.wrappedValue.scale(by: factor, from: start)
                     },
                     onDragEnd: { dragStart = nil },
                     onScaleEnd: { scaleStart = nil },
                     onNudge: { dx, dy in
-                        box.move(to: CGPoint(x: box.center.x + dx, y: box.center.y + dy))
+                        let center = live.wrappedValue.center
+                        live.wrappedValue.move(to: CGPoint(x: center.x + dx, y: center.y + dy))
                     }
                 )
                 // Off at this point of the GIF: hidden, or faint while
@@ -162,9 +165,9 @@ struct MemeEditorView: View {
                     .foregroundColor(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let index = selectedIndex {
+            if let selected {
                 HStack(spacing: 8) {
-                    TextField("Type your caption", text: $boxes[index].text, axis: .vertical)
+                    TextField("Type your caption", text: $boxes.element(selected).text, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.appSystem(size: 16, weight: .semibold))
                         .lineLimit(1...3)
@@ -225,7 +228,7 @@ struct MemeEditorView: View {
             MemeTimeline(animation: animation,
                          time: $time,
                          isPlaying: $isPlaying,
-                         caption: selectedIndex.map { $boxes[$0] },
+                         caption: selected.map { $boxes.element($0) },
                          captionName: selectedIndex.map { "Text \($0 + 1)" } ?? "Text")
         } else if let animationError {
             HStack(spacing: 10) {
