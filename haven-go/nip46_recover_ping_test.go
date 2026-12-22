@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -26,13 +27,14 @@ type fakeDoor struct {
 	relay                   bool
 	signTakes               time.Duration
 
-	mu    sync.Mutex
-	conns map[*doorConn]bool
-	held  []nostr.Event
-	pings int
-	signs int
-	hang  bool // new sockets are accepted and never answered
-	signC chan struct{}
+	mu     sync.Mutex
+	conns  map[*doorConn]bool
+	held   []nostr.Event
+	pings  int
+	signs  int
+	hang   bool // new sockets are accepted and never answered
+	refuse bool // new sockets are turned away
+	signC  chan struct{}
 }
 
 type doorConn struct {
@@ -48,8 +50,12 @@ func newFakeDoor(t *testing.T) *fakeDoor {
 	quit := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
-		hang := d.hang
+		hang, refuse := d.hang, d.refuse
 		d.mu.Unlock()
+		if refuse {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
 		if hang {
 			<-quit
 			return
@@ -333,4 +339,129 @@ func TestAnOversizedSignGetsNoPing(t *testing.T) {
 	if pings, _ := d.counts(); pings != 0 {
 		t.Errorf("pings=%d, want 0", pings)
 	}
+}
+
+// SignEvent decodes the answer into its event's tags while a look compares a
+// reply with the request's. Only `go test -race` sees them share an array.
+func TestALookDoesNotShareTagsWithTheAnswer(t *testing.T) {
+	d := newFakeDoor(t)
+	d.relay = true // stores replies, so looks find one to compare
+	sess := d.session(t, false, time.Millisecond)
+	for i, end := 0, time.Now().Add(5*time.Second); time.Now().Before(end); i++ {
+		d.mu.Lock()
+		d.signTakes = time.Duration(i%10) * time.Millisecond
+		d.held = nil
+		d.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		evt := nostr.Event{PubKey: d.signerPK, Kind: 1, CreatedAt: nostr.Now(), Tags: nostr.Tags{{"p", d.signerPK}, {"t", "a"}}}
+		if err := signWithRecovery(ctx, sess, &evt); err != nil {
+			t.Fatal(err)
+		}
+		<-d.signC
+		time.Sleep(3 * time.Millisecond) // the answer may still be landing
+		cancel()
+	}
+}
+
+// The ping is over and the pool's own listener, which waits 3 s or more after
+// a drop, isn't back when the signer answers. Several looks follow.
+func TestAReplyAfterThePingIsNotLost(t *testing.T) {
+	d := newFakeDoor(t)
+	d.signTakes = time.Second
+	sess := d.session(t, true, 100*time.Millisecond)
+	took, err := d.sign(t, sess, 8*time.Second, func() { d.drop(false) })
+	if err != nil {
+		t.Fatalf("the reply was lost: %v", err)
+	}
+	if took > 2500*time.Millisecond {
+		t.Errorf("took %v: it came by the pool's listener, not the kept one", took)
+	}
+	if pings, _ := d.counts(); pings != 1 {
+		t.Errorf("pings=%d, want 1", pings)
+	}
+}
+
+// Another request proves the new socket before this sign's own look: the look
+// must not use the held reply up.
+func TestALookOnASocketAnotherRequestProved(t *testing.T) {
+	d := newFakeDoor(t)
+	d.signTakes = 500 * time.Millisecond
+	sess := d.session(t, true, time.Second)
+	_, err := d.sign(t, sess, 8*time.Second, func() {
+		d.drop(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		time.Sleep(50 * time.Millisecond)
+		if err := sess.client.Ping(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	if err != nil {
+		t.Fatalf("the reply was lost: %v", err)
+	}
+}
+
+// replySubs is how many reply subscriptions the door has open.
+func (d *fakeDoor) replySubs() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 0
+	for c := range d.conns {
+		for sub := range c.subs {
+			if strings.Contains(sub, "bunker46reply") {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func listenersLeft() int {
+	b := make([]byte, 1<<22)
+	return strings.Count(string(b[:runtime.Stack(b, true)]), "ListenUntil(")
+}
+
+func TestTheKeptSubscriptionEndsWithTheSign(t *testing.T) {
+	gone := func(t *testing.T, d *fakeDoor) {
+		t.Helper()
+		for i := 0; i < 100; i++ {
+			if d.replySubs() == 0 && listenersLeft() == 0 {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Errorf("left open: %d subscriptions, %d listeners", d.replySubs(), listenersLeft())
+	}
+	for name, limit := range map[string]time.Duration{"answered": 8 * time.Second, "timed out": 700 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			d := newFakeDoor(t)
+			d.signTakes = time.Second
+			sess := d.session(t, true, 100*time.Millisecond)
+			_, err := d.sign(t, sess, limit, func() {
+				d.drop(false)
+				time.Sleep(500 * time.Millisecond) // a few looks later
+				if subs, l := d.replySubs(), listenersLeft(); subs != 1 || l != 1 {
+					t.Errorf("%d subscriptions and %d listeners, want 1 and 1", subs, l)
+				}
+			})
+			if (err == nil) != (name == "answered") {
+				t.Errorf("err=%v", err)
+			}
+			gone(t, d)
+		})
+	}
+	t.Run("door gone", func(t *testing.T) {
+		d := newFakeDoor(t)
+		d.signTakes = 100 * time.Millisecond
+		sess := d.session(t, true, 100*time.Millisecond)
+		if _, err := d.sign(t, sess, time.Second, func() {
+			d.mu.Lock()
+			d.refuse = true
+			d.mu.Unlock()
+			d.drop(false)
+		}); err == nil {
+			t.Error("signed with no door")
+		}
+		gone(t, d)
+	})
 }
