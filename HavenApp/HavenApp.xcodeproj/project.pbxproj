@@ -1560,6 +1560,7 @@
 		691DE632A6F2142C7868CE0B /* NoteInvoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41941842EAF3EFE0A1C87C96 /* NoteInvoices.swift */; };
 		692B163C4D52E1A676D3F689 /* FeedFilterBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1561DFB2E86099BD5DDA1160 /* FeedFilterBadge.swift */; };
 		69320BE5D0BFC6871A821EA6 /* PreviewThrottle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7365F550F494F44F0C9A4FF5 /* PreviewThrottle.swift */; };
+		69365B067698CCE5E60CB592 /* ReadingAnchor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57CA1763337A0D87C6764E30 /* ReadingAnchor.swift */; };
 		693733A109826EB1A68CB4B2 /* ProfileTopHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1085BEDFF90267831D66CF48 /* ProfileTopHold.swift */; };
 		6959B69A4A474EC70C6EBDA4 /* BlossomService+ServerUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF3573CB587310AF650A307 /* BlossomService+ServerUpload.swift */; };
 		696250FAFE0AF9E441EBBE0E /* WotLiveLensService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9144D6D096808E1812565161 /* WotLiveLensService.swift */; };
@@ -3179,6 +3180,7 @@
 		D6D4E20107F221F91D070C0A /* RelayAccessLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95DAB8620C73EF55984EF22A /* RelayAccessLimits.swift */; };
 		D6D7B75E3B62CB8764254858 /* MediaPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4C43890E8EB9A15FFAD39A /* MediaPrivacy.swift */; };
 		D6DB303C4F4CADFF7AF5053B /* DMService+Publishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B66DBC6F906E98DB63E2AAD /* DMService+Publishing.swift */; };
+		D6DCE650212ADBAA633049CA /* ReadingAnchor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57CA1763337A0D87C6764E30 /* ReadingAnchor.swift */; };
 		D6E1C39D6F0D44A8B6A8E292 /* VaultOwnStuffLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1229294F04B352E6718ECFD6 /* VaultOwnStuffLoader.swift */; };
 		D703F001CC044D01130E02C6 /* WalletAndZapsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 509A400C44BBAD38E4E6797F /* WalletAndZapsPane.swift */; };
 		D70D5D2A4C419AE701099A57 /* NetworkSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F57E728F782BF1D8DD5B13 /* NetworkSyncService.swift */; };
@@ -4514,6 +4516,7 @@
 		576C719C06EC5AFB9BCF5744 /* MediaPixelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPixelStore.swift; sourceTree = "<group>"; };
 		5783CD615F19621931B601F5 /* DMSendButtonLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMSendButtonLabel.swift; sourceTree = "<group>"; };
 		579A1C5EC941EABED1012F88 /* PrivateCopyReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateCopyReviewView.swift; sourceTree = "<group>"; };
+		57CA1763337A0D87C6764E30 /* ReadingAnchor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingAnchor.swift; sourceTree = "<group>"; };
 		57D02908E7A6D2AEA9E7B769 /* TrustPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrustPath.swift; sourceTree = "<group>"; };
 		5810CA0660B7B0631DDB7F4E /* AddPinSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddPinSheet.swift; sourceTree = "<group>"; };
 		582DDF4F701425585AD04D1B /* RelaysFeedModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaysFeedModel.swift; sourceTree = "<group>"; };
@@ -7645,6 +7648,7 @@
 				771CF9A4E3F7A9F3E2726673 /* QuoteReferenceIDs.swift */,
 				78FF5CDA9642898C97A55DBD /* ReactionGrouping.swift */,
 				9143C19F879FE286EB21EBB9 /* Reactions */,
+				57CA1763337A0D87C6764E30 /* ReadingAnchor.swift */,
 				F8BC6C1B7108F0D538B2C558 /* ReferencedNoteRepair.swift */,
 				56C696946159C30CCFD23453 /* ReferralSuggestions.swift */,
 				95DAB8620C73EF55984EF22A /* RelayAccessLimits.swift */,
@@ -10274,6 +10278,7 @@
 				34C89682438D81A85B22AF4E /* ReactionOverlay.swift in Sources */,
 				A3D6E0A7DE89A876AB480F5D /* ReactionTapback.swift in Sources */,
 				F729A10AD8D000B7FF4B28C2 /* ReactionWire.swift in Sources */,
+				D6DCE650212ADBAA633049CA /* ReadingAnchor.swift in Sources */,
 				752496F2C6F683BFD0152851 /* ReadingHold.swift in Sources */,
 				A8D1B7605EEFA219B78B155D /* RecentlyDeletedSettingsView.swift in Sources */,
 				0A25EF3C485CE440985C8FAA /* RecipeFeedService.swift in Sources */,
@@ -12153,6 +12158,7 @@
 				9E1A122512C160062E59B1B1 /* ReactionOverlay.swift in Sources */,
 				DD3D1EAE19617E5D635A109B /* ReactionTapback.swift in Sources */,
 				DD9DD139B85C43E18BFC354C /* ReactionWire.swift in Sources */,
+				69365B067698CCE5E60CB592 /* ReadingAnchor.swift in Sources */,
 				77F4BAB9AE417096E118BEB6 /* ReadingHold.swift in Sources */,
 				6D7E0497CAA49F705E08D6E5 /* RecentlyDeletedSettingsView.swift in Sources */,
 				ED54837C471D65DD0BF8DC2F /* RecipeFeedService.swift in Sources */,

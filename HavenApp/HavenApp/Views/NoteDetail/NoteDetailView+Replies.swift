@@ -43,8 +43,8 @@ extension NoteDetailView {
         // Reveal whatever has arrived after 6 seconds even if no relay has
         // finished. The subscriptions stay open: later replies stream in.
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
-            if self.isLoadingReplies {
-                self.flushPendingReplies()
+            self.stage.whenResting {
+                if self.isLoadingReplies { self.flushPendingReplies() }
             }
         }
     }
@@ -163,6 +163,11 @@ extension NoteDetailView {
     }
 
     private func handleReplyMessage(_ msg: String, client: WebSocketClient?) {
+        // It can change heights: not under a finger, a coast or a tap's move.
+        guard stage.isResting else {
+            stage.whenResting { self.handleReplyMessage(msg, client: client) }
+            return
+        }
         guard let frame = RelayFrame.parse(msg) else { return }
         let type = frame.type, json = frame.json
 
@@ -280,7 +285,8 @@ extension NoteDetailView {
         feedService.addNotes(pendingReplies.filter { feedService.findNote(id: $0.id) == nil })
         pendingReplies.removeAll()
 
-        withAnimation(Motion.fade) {
+        // Once the reader has the page, unanimated: see `revealParents`.
+        withAnimation(stage.readerHasIt ? nil : Motion.fade) {
             isLoadingReplies = false
         }
     }
@@ -303,7 +309,7 @@ extension NoteDetailView {
 
             client.messageSubject
                 .receive(on: DispatchQueue.main)
-                .sink { msg in
+                .sink { msg in self.stage.whenResting {
                     guard let frame = RelayFrame.parse(msg) else { return }
                     let type = frame.type, json = frame.json
 
@@ -339,7 +345,7 @@ extension NoteDetailView {
                     } else if type == "EOSE" {
                         client.disconnect()
                     }
-                }
+                } }
                 .store(in: &cancellables)
 
             client.$connectionState

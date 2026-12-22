@@ -1,5 +1,25 @@
 import SwiftUI
 
+/// The height a tapped note was centred at. Likes that arrive under its text
+/// make it taller; the room above must not shrink for that, or the note would
+/// move up the screen.
+final class CentredNote {
+    private struct Page: Hashable {
+        let width, viewport: CGFloat
+    }
+    private var heights: [Page: CGFloat] = [:]
+
+    func height(now: CGFloat, width: CGFloat, viewport: CGFloat) -> CGFloat {
+        let page = Page(width: width, viewport: viewport)
+        if let height = heights[page] { return height }
+        heights[page] = now
+        return now
+    }
+
+    /// Another note is about to be centred.
+    func reset() { heights = [:] }
+}
+
 /// The thread page's column: the posts above, the note the page is about, and
 /// what is under it (exactly those three, in that order; any may be empty).
 ///
@@ -15,6 +35,8 @@ struct ThreadPageLayout: Layout {
     var reachesLine: Bool
     /// Room above, so the note can reach the middle of the screen.
     var reachesCentre: Bool
+    /// The height the note had when it was centred.
+    var centred: CentredNote
     /// Already under the last row, outside this layout.
     var bottomPadding: CGFloat
 
@@ -39,7 +61,9 @@ struct ThreadPageLayout: Layout {
         }
         let above = heights[0] > 0 ? heights[0] + Self.spacing : 0
         let room = reachesCentre
-            ? TapLandingLine.topRoom(viewportHeight: viewportHeight, noteHeight: heights[1], contentAbove: above) : 0
+            ? TapLandingLine.topRoom(viewportHeight: viewportHeight,
+                                     noteHeight: centred.height(now: heights[1], width: width, viewport: viewportHeight),
+                                     contentAbove: above) : 0
         let note = room + above
         let below = note + heights[1] + (heights[2] > 0 ? Self.spacing : 0)
         let end = below + heights[2]

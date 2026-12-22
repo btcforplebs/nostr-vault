@@ -28,16 +28,21 @@ extension NoteDetailView {
     }
 
     /// Until the reader's first tap or drag the landing keeps the opened note
-    /// in place. From a tap on, `ReadingHold` keeps the tapped one where the
-    /// move left it, until they drag.
-    func holdNote(_ proxy: ScrollViewProxy) {
+    /// in place. From then on `ReadingHold` keeps what they are reading: the
+    /// note they tapped, or after a drag whatever is in view.
+    func holdReading(_ proxy: ScrollViewProxy) {
         hold.scroll = { [weak stage] id, y in
             stage?.placed()
             proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: y))
         }
+        // First of all: a move that ended just now still has to say what is held.
+        hold.onLayout = { [weak stage] in
+            stage?.restMayHaveChanged()
+            stage?.placed()
+        }
         stage.onMove = { [hold] in hold.release() }
         stage.onRest = { [hold, weak stage] in
-            if stage?.tapHasIt == true { hold.rest() }
+            if let stage, stage.readerHasIt { hold.rest(onNote: stage.tapHasIt) }
         }
     }
 
@@ -54,6 +59,7 @@ extension NoteDetailView {
     func openReply(_ id: String, _ proxy: ScrollViewProxy) {
         guard id != focusedNoteId else { return }
         rowFrames.tapped(id)
+        centredNote.reset()
         stage.tap {
             centresNote = true
             focus(id)
@@ -81,15 +87,17 @@ extension NoteDetailView {
         focusedNoteId = id
     }
 
-    /// Every row changes height. A held note stays in place, in one move.
+    /// Every row changes height. With the note in view it is one move around
+    /// the note; further down the list, the row being read is held instead.
     func toggleCondensed() {
-        guard let top = hold.top else {
-            withAnimation(Motion.panel) { condensedReplies.toggle() }
+        if stage.isResting { hold.rest(onNote: stage.tapHasIt) }
+        guard let kept = hold.anchor, kept.id == ReadingHold.note else {
+            condensedReplies.toggle()
             return
         }
         stage.tap {
             condensedReplies.toggle()
-            hold.scroll(to: top)
+            hold.scroll(to: kept)
         }
     }
 
