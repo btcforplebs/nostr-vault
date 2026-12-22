@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -67,6 +68,9 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 	defer cancel()
 
 	signed := *evt
+	// Its own tags: SignEvent decodes the answer into this array while a look
+	// reads req.Tags.
+	signed.Tags = slices.Clone(evt.Tags)
 	proved := meshSockets(sess)
 	done := make(chan error, 1)
 	go func() { done <- sess.client.SignEvent(ctx, &signed) }()
@@ -88,7 +92,14 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 			}
 			return err
 		case <-timer.C:
-			go func() { looked <- fetchSignReply(ctx, sess, req, since) }()
+			go func() {
+				if isMeshSigner(sess) {
+					redialMesh(sess)
+					looked <- nil
+					return
+				}
+				looked <- fetchSignReply(ctx, sess, req, since)
+			}()
 		case got := <-looked:
 			if got != nil {
 				log.Printf("NIP46SignEventC: reply recovered from relay (missed by the live subscription) kind=%d", got.Kind)
@@ -102,11 +113,25 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 	}
 }
 
+func isMeshSigner(sess signerReplies) bool {
+	return sess.client != nil && sess.client.NIP04Disabled()
+}
+
+// redialMesh is a look at a mesh signer: it only makes sure there is a socket
+// for pingOnNewSocket. Asking for the reply here could lose it: the door sends
+// EOSE before a held reply and counts it as delivered, and fetchSignReply
+// stops at EOSE.
+func redialMesh(sess signerReplies) {
+	for _, url := range sess.relays {
+		_, _ = sess.pool.EnsureRelay(url)
+	}
+}
+
 // meshSockets is the open socket to each URL of a mesh signer. It never
 // dials. Empty for a signer on relays: they replay a reply to any REQ.
 func meshSockets(sess signerReplies) map[string]*nostr.Relay {
 	socks := map[string]*nostr.Relay{}
-	if sess.client == nil || !sess.client.NIP04Disabled() {
+	if !isMeshSigner(sess) {
 		return socks
 	}
 	for _, url := range sess.relays {
@@ -121,20 +146,25 @@ func meshSockets(sess signerReplies) map[string]*nostr.Relay {
 // replaced since `proved`, and returns the sockets as they are now. The
 // signer's door holds a reply its client missed, and hands it only to a
 // connection that sent a signed request: a REQ alone never gets it. The reply
-// then reaches the waiting SignEvent. Once per new socket, not on every look:
-// Meshign lists each ping in its Activity.
+// then reaches the waiting SignEvent; the new socket keeps listening for it
+// until ctx ends, since the signer may answer after the ping is over. Each
+// waiting sign pings once per new socket, not on every look: Meshign lists
+// each ping in its Activity.
 func pingOnNewSocket(ctx context.Context, sess signerReplies, proved map[string]*nostr.Relay) map[string]*nostr.Relay {
 	now := meshSockets(sess)
+	changed := false
 	for url, r := range now {
-		if proved[url] == r {
-			continue
+		if proved[url] != r {
+			changed = true
+			go sess.client.ListenUntil(ctx, url, r)
 		}
+	}
+	if changed {
 		go func() {
 			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 			_ = sess.client.Ping(pctx) // it proves the socket; the pong itself is not needed
 		}()
-		break // a ping goes to every URL
 	}
 	return now
 }
