@@ -105,7 +105,9 @@ class MeshSiteFetcher(
                     // target is said, not followed.
                     return Reply.Page(if (FipsUrl.meshNpub(next) == npub) MeshPage.redirectHtml(next) else MeshPage.leaveHtml(next))
                 }
-                if (FipsUrl.meshNpub(next) != npub) return Reply.Fail
+                // The answer reaches the page as its own ([site]), so another port on the same node is refused
+                // like another npub.
+                if (!FipsUrl.sameSite(next, site)) return Reply.Fail
                 target = next
                 redirects++
                 continue
@@ -123,7 +125,7 @@ class MeshSiteFetcher(
                 reason = response.message.ifBlank { reasonFor(response.code) },
                 mime = type?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream",
                 charset = type?.charset()?.name(),
-                headers = FipsUrl.meshHeaders(npub, headers),
+                headers = FipsUrl.meshHeaders(npub, FipsUrl.portOf(site), headers),
                 stream = Capped(body.byteStream(), pageBytes, PAGE_BYTE_CAP),
             )
         }
