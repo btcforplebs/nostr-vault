@@ -42,6 +42,7 @@ class DesktopVaultsRoutingTest {
         OwnMeshNpub.value = null
         MeshVaultDial.failed = null
         MeshVaultDial.droppedAt = null
+        MeshVaultDial.deadURL = null
     }
 
     // ── N1, N2: the list follows My Devices ──
@@ -417,14 +418,18 @@ class DesktopVaultsRoutingTest {
         var answer: FipsIngress = FipsIngress(url = newBase)
         var clock = 1_000_000L
         val ingress: (String) -> FipsIngress = { dials++; answer }
+        var restartsInTime = true
         val restart: suspend () -> Boolean = {
             restarts++
-            launched = RelayConfiguration.launchInputs(webAndMesh, dir, ingress).env["MAC_RELAY_URL"]
-            true
+            if (restartsInTime) launched = RelayConfiguration.launchInputs(webAndMesh, dir, ingress).env["MAC_RELAY_URL"]
+            restartsInTime
         }
 
         fun engineRestarts() = kotlinx.coroutines.runBlocking {
             MeshVaultDial.engineStarted({ webAndMesh }, { clock }, { launched }, restart, ingress)?.join()
+        }
+        fun engineStops(comingBack: Boolean) = kotlinx.coroutines.runBlocking {
+            MeshVaultDial.engineStopped(comingBack, { clock }, { launched }, restart)?.join()
         }
         /** The mesh manager's 30 s poll. */
         fun polls() = kotlinx.coroutines.runBlocking {
@@ -463,6 +468,9 @@ class DesktopVaultsRoutingTest {
         relay.engineRestarts()
         assertNull(RelayConfiguration.macMeshRelay)
         assertNull(VaultPublishHandoff.target(webAndMesh))
+        // The running relay still had the dead port: one restart takes it off, back to the web Vault.
+        assertEquals(1, relay.restarts)
+        assertEquals("wss://web.example.com", relay.launched)
         val dials = relay.dials
         repeat(9) { relay.clock += 30_000; relay.polls() }
         assertEquals("dialed again too soon", dials, relay.dials)
@@ -474,25 +482,45 @@ class DesktopVaultsRoutingTest {
         relay.clock += 30_000
         relay.polls()
         assertEquals(second, relay.dials)
-        assertEquals(0, relay.restarts)
+        assertEquals("no restart loop", 1, relay.restarts)
         // It answers at the next due poll: one relay restart onto it.
         relay.answer = FipsIngress(url = newBase)
         relay.clock += MeshVaultDial.RETRY_AFTER_SAVE_MS
         relay.polls()
-        assertEquals(1, relay.restarts)
+        assertEquals(2, relay.restarts)
         assertEquals(RelayConfiguration.MacMeshRelay(macA, newURL), RelayConfiguration.macMeshRelay)
     }
 
-    /** A stop drops the address at once; only a restart that failed is owed a later dial. */
+    /** A relay restart that didn't finish in time is asked for again at the next failed retry, and then no more. */
+    @Test fun aRelayStillOnTheDeadAddressIsRestartedAtTheNextRetry() {
+        val relay = relayHolding(meshURL)
+        relay.answer = unreachable
+        relay.restartsInTime = false
+        relay.engineRestarts()
+        assertEquals(1, relay.restarts)
+        assertEquals(meshURL, relay.launched)
+        relay.restartsInTime = true
+        repeat(3) { relay.clock += MeshVaultDial.RETRY_AFTER_SAVE_MS; relay.polls() }
+        assertEquals(2, relay.restarts)
+        assertEquals("wss://web.example.com", relay.launched)
+    }
+
+    /** A stop drops the address at once; only a restart that failed is owed a later dial and restarts the relay itself. */
     @Test fun aStoppedEngineLeavesNoAddress() {
-        relayHolding(meshURL)
-        MeshVaultDial.engineStopped(comingBack = false)
+        // The user's own switch: its save restarts the relay.
+        val off = relayHolding(meshURL)
+        off.engineStops(comingBack = false)
         assertNull(RelayConfiguration.macMeshRelay)
         assertNull(MeshVaultDial.droppedAt)
-        relayHolding(meshURL)
-        MeshVaultDial.engineStopped(comingBack = true)
+        assertEquals(0, off.restarts)
+        val failed = relayHolding(meshURL)
+        failed.engineStops(comingBack = true)
         assertNull(RelayConfiguration.macMeshRelay)
         assertTrue(MeshVaultDial.droppedAt != null)
+        assertEquals(1, failed.restarts)
+        assertEquals("wss://web.example.com", failed.launched)
+        failed.engineStops(comingBack = true)
+        assertEquals(1, failed.restarts)
     }
 
     /** The first engine start, with no address held or owed, dials nothing: the relay's own start does that. */

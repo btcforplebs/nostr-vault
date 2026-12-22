@@ -38,6 +38,12 @@ object MeshVaultDial {
      */
     @Volatile internal var droppedAt: Long? = null
 
+    /**
+     * The last address dropped here. While the running relay was launched with it, the relay still sends there, and
+     * the freed port may be another app's by then: [leaveDeadAddress].
+     */
+    @Volatile internal var deadURL: String? = null
+
     /** How long a save waits before dialing a list that just found nobody again. A start always dials. */
     const val RETRY_AFTER_SAVE_MS = 5 * 60_000L
 
@@ -134,7 +140,8 @@ object MeshVaultDial {
      * since [afterStart] never dials while one is held). Dials the held Vault again, then the others:
      *  - the address the running relay already has: kept, no relay restart;
      *  - another one: handed over to one relay restart;
-     *  - nobody: dropped, and dialed again later ([retryDropped], the next save, start or engine start).
+     *  - nobody: dropped, the relay restarted once without it, and dialed again later ([retryDropped], the next save,
+     *    start or engine start).
      *
      * The old address stays in place while this dials (up to ~20 s), so a settings save meanwhile doesn't restart the
      * relay once without a Vault and once more with it; a send to it is refused at once and the phone sends itself.
@@ -182,6 +189,7 @@ object MeshVaultDial {
         if (run != engineRun.get()) return
         if (found == null || found.npub !in latest().desktopVaultMeshNpubs) {
             drop(retryAt = now())
+            leaveDeadAddress(launchedURL, restart)
             return
         }
         droppedAt = null
@@ -189,8 +197,10 @@ object MeshVaultDial {
         if (launched == null || launched == found.url) {
             RelayConfiguration.pendingMeshRelay = null
             RelayConfiguration.macMeshRelay = found.takeIf { launched != null }
+            deadURL = null
             return
         }
+        RelayConfiguration.macMeshRelay?.let { deadURL = it.url }
         RelayConfiguration.pendingMeshRelay = found
         RelayConfiguration.macMeshRelay = null
         if (restart()) RelayConfiguration.droppingUnusedHandOver(found)
@@ -198,12 +208,37 @@ object MeshVaultDial {
 
     /**
      * The mesh engine stopped. Its local addresses are dead, so the held one is dropped now. [comingBack]: a restart
-     * whose start failed, so the Vault is still owed a dial; false when the user turned the mesh off.
+     * whose start failed, so the Vault is still owed a dial and the relay restarts once without the dead address;
+     * false when the user turned the mesh off, whose own save restarts the relay ([RelayConfigApplier]).
      */
-    fun engineStopped(comingBack: Boolean, now: () -> Long = System::currentTimeMillis) {
-        engineRun.incrementAndGet()
+    fun engineStopped(
+        comingBack: Boolean,
+        now: () -> Long = System::currentTimeMillis,
+        launchedURL: () -> String? = { RelayForegroundService.launchedInputs?.env?.get("MAC_RELAY_URL") },
+        restart: suspend () -> Boolean = { RelayForegroundService.restartForSavedConfig() },
+    ): Job? {
+        val run = engineRun.incrementAndGet()
         val owed = RelayConfiguration.macMeshRelay != null || RelayConfiguration.pendingMeshRelay != null || droppedAt != null
         drop(retryAt = if (comingBack && owed) now() else null)
+        if (!comingBack || !owed) return null
+        synchronized(this) {
+            val previous = background?.takeIf { it.isActive }
+            return scope.launch {
+                previous?.join()
+                // Back meanwhile: that start's own redial settles it.
+                if (run == engineRun.get()) leaveDeadAddress(launchedURL, restart)
+            }.also { background = it }
+        }
+    }
+
+    /**
+     * Restarts the relay without a dropped address it still runs with. Once: the new start no longer has it. A wait
+     * that ran out leaves [deadURL] set, so the next failed retry asks again if the relay still has it.
+     */
+    private suspend fun leaveDeadAddress(launchedURL: () -> String?, restart: suspend () -> Boolean) {
+        val dead = deadURL ?: return
+        if (launchedURL() == dead && !restart()) return
+        deadURL = null
     }
 
     /**
@@ -231,6 +266,7 @@ object MeshVaultDial {
     }
 
     private fun drop(retryAt: Long?) {
+        RelayConfiguration.macMeshRelay?.let { deadURL = it.url }
         RelayConfiguration.pendingMeshRelay = null
         RelayConfiguration.macMeshRelay = null
         droppedAt = retryAt
