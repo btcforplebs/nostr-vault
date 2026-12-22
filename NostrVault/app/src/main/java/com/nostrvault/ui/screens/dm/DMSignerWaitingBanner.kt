@@ -26,7 +26,16 @@ import com.nostrvault.ui.theme.SecondaryText
 
 /** iOS DMInboxView signerWaitingBanner: what the signer hasn't opened, and a Retry. */
 @Composable
-internal fun DMSignerWaitingBanner(count: Int, onRetry: () -> Unit) {
+internal fun DMSignerWaitingBanner(count: Int, onRetry: () -> Unit) =
+    SignerBanner(DMSignerWaiting.text(count), DMSignerWaiting.HINT, "Retry", onRetry)
+
+/** The phone's own /chat relay waits for a login Amber must ask about (#2901): nothing opens Amber but this tap. */
+@Composable
+internal fun DMChatSignInBanner(onSignIn: () -> Unit) =
+    SignerBanner(DMSignerWaiting.SIGN_IN_TEXT, DMSignerWaiting.SIGN_IN_HINT, "Sign in", onSignIn)
+
+@Composable
+private fun SignerBanner(text: String, hint: String, action: String, onAction: () -> Unit) {
     val orange = Color(0xFFFF9500) // iOS .orange
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -38,19 +47,31 @@ internal fun DMSignerWaitingBanner(count: Int, onRetry: () -> Unit) {
         Icon(Icons.Filled.Key, contentDescription = null, tint = orange, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(DMSignerWaiting.text(count), color = PrimaryText, fontSize = 13.sp)
+            Text(text, color = PrimaryText, fontSize = 13.sp)
             // Android's own line: Retry asks Amber silently, so it only works
             // once auto-sign is on (iOS asks again through its normal path).
-            Text(DMSignerWaiting.HINT, color = SecondaryText, fontSize = 12.sp)
+            Text(hint, color = SecondaryText, fontSize = 12.sp)
         }
         Spacer(Modifier.width(8.dp))
-        TextButton(onClick = onRetry) {
-            Text("Retry", color = LocalNostrVaultColors.current.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = onAction) {
+            Text(action, color = LocalNostrVaultColors.current.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 internal object DMSignerWaiting {
+    enum class Banner { NONE, SIGN_IN, MESSAGES }
+
+    /** Which banner Messages shows. The login comes first: without it no message arrives to be opened. */
+    fun banner(signInWaiting: Boolean, blocked: Boolean, pending: Int): Banner = when {
+        signInWaiting -> Banner.SIGN_IN
+        blocked && pending > 0 -> Banner.MESSAGES
+        else -> Banner.NONE
+    }
+
+    const val SIGN_IN_TEXT = "Sign in to load the messages saved on this phone."
+    const val SIGN_IN_HINT = "Amber will ask you. Allow it always, and you won't need to tap here again."
+
     const val HINT = "Turn on auto-sign for Nostr Vault in Amber, then tap Retry."
 
     /** iOS wording, word for word. */
