@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { MOVE, POP, move, moving, scrollMove, scrollToTop, springLeft, springTime, stopMove } from "../src/components/motion.js"
 import { partAt, partGap } from "../src/components/feed-morph.js"
-import { centreLine, threadKey, threadShown } from "../src/components/thread-tap.js"
+import { centreLine, inShownThread, threadKey, threadShown } from "../src/components/thread-tap.js"
 import { holdSpot } from "../src/components/feed-stay.js"
 
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")
@@ -68,7 +68,7 @@ test("the replaced move is told it was stopped, once", () => {
   assert.deepEqual(ends, [false])
 })
 
-for (const touch of ["touchstart", "wheel", "keydown", "mousedown"]) test(`${touch} stops a scroll where it is, and nothing starts it again`, () => {
+for (const touch of ["touchstart", "wheel", "keydown", "mousedown", "hashchange"]) test(`${touch} stops a scroll where it is, and nothing starts it again`, () => {
   const p = pane(3000)
   scrollToTop(p)
   frames(6)
@@ -244,7 +244,17 @@ test("the screen stays for a tap inside one thread, and is a new one for any oth
   assert.equal(threadKey("r1"), "root")
   assert.equal(threadKey("r2"), "root")
   assert.equal(threadKey("root"), "root", "and Back")
+  assert.equal(inShownThread("r2"), true)
+  assert.equal(inShownThread("other"), false)
   assert.equal(threadKey("other"), "other")
   threadShown([])
   assert.equal(threadKey("r1"), "r1")
+})
+
+test("every place that draws the thread keeps it for a tap inside it: the phone, the desktop pane, a guest", () => {
+  assert.match(read("main.jsx"), /<ThreadScreen key=\{threadKey\(arg\)\}/)
+  assert.match(read("src/guest/GuestApp.jsx"), /<ThreadScreen key=\{threadKey\(id\)\}/)
+  const desk = read("src/desktop/DesktopShell.jsx")
+  assert.match(desk, /<ThreadPane key=\{napplets \? "reader" : threadKey\(note\)\}/)
+  assert.match(desk, /<ComposeScreen key=\{id\}/, "the reply box starts over for each post: a draft is for the post it was written to")
 })

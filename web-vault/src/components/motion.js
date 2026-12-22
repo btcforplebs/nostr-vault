@@ -50,7 +50,8 @@ const wake = () => { if (!raf && running.size) raf = requestAnimationFrame(tick)
 
 /**
  * Moves `object`: `frame(left)` is told how much of the way is left, 1 at once, before the browser paints, then down to
- * exactly 0. A move already running on `object` is stopped first. `finger`: the reader's touch, wheel or key stops it.
+ * exactly 0. A move already running on `object` is stopped first. `finger`: the reader's touch, wheel or key stops it,
+ * and so does going to another page: a scroll is for the page it started on.
  * `onEnd(finished)`: false when it was stopped.
  * -> its stop: the object stays where it is.
  */
@@ -76,7 +77,11 @@ export function move(object, frame, { spring = MOVE, finger = false, onEnd, redu
     },
   }
   running.set(object, self)
-  if (finger && globalThis.addEventListener) off = onReaderScroll(self.stop)
+  if (finger && globalThis.addEventListener) {
+    const offReader = onReaderScroll(self.stop)
+    addEventListener("hashchange", self.stop)
+    off = () => { offReader(); removeEventListener("hashchange", self.stop) }
+  }
   frame(1)
   wake()
   return self.stop
