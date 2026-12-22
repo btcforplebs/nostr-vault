@@ -15,6 +15,12 @@ struct DMCatchUp: Equatable {
 
     static func key(account: String) -> String { "\(legacyKey).\(account)" }
 
+    static var now: Int64 { Int64(Date().timeIntervalSince1970) }
+
+    /// A mark later than now was saved while the device clock ran ahead. It
+    /// would hold every fetch back until that date, so it counts as none.
+    static func believable(_ mark: Int64, now: Int64 = DMCatchUp.now) -> Int64 { mark > now ? 0 : mark }
+
     let account: String
     let startedAt: Int64
     private(set) var relaysFinished = 0
