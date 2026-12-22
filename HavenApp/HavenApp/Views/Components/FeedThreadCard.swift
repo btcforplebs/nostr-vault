@@ -231,7 +231,7 @@ struct FeedThreadCard: View {
             if let onOpenInPlace {
                 onOpenInPlace(note.id)
             } else {
-                FeedTapOpen.run { setOpenNoteId(note.id) }
+                MotionStage.feed.tap { setOpenNoteId(note.id) }
             }
         }
     }
