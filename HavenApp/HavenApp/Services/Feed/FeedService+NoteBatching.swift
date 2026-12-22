@@ -208,15 +208,13 @@ extension FeedService {
             rawEntries.append((id: innerId, json: content))
         }
 
-        // Accumulate on processing queue — NO per-event main thread dispatch
+        // Accumulate on processing queue — NO per-event main thread dispatch.
+        // The frame passed the stale check in this generation; a switch may
+        // already be queued ahead of the block below.
         let acc = self.bgAccumulator
+        let generation = acc.feedSubGeneration
         processingQueue.async { [weak self] in
-            acc.notes.append(note)
-            acc.profiles.append(pubkey)
-            acc.rawEventEntries.append(contentsOf: rawEntries)
-            // After FeedNote.init swaps for kind 6 reposts, note.pubkey is the original author.
-            // Fetch their profile too so the reposted card renders with the right name/avatar.
-            if note.pubkey != pubkey { acc.profiles.append(note.pubkey) }
+            acc.addPost(note, sender: pubkey, rawEntries: rawEntries, generation: generation)
 
             // Track engagement: reposts (kind 6 and 16), each person once per note
             if feedKind == 6 {
@@ -293,8 +291,10 @@ extension FeedService {
         if connectionStatus != status { connectionStatus = status }
     }
 
-    /// Apply a drained snapshot to main-actor state.
-    private func applySnapshot(_ snap: BackgroundAccumulator.Snapshot) {
+    /// Apply a drained snapshot to main-actor state. Posts drained for a feed
+    /// left since (tab or account switch) are not applied.
+    private func applySnapshot(_ drained: BackgroundAccumulator.Snapshot) {
+        let snap = drained.applicable(to: feedSubGeneration)
         var added = false
         var parentIdsToFetch: [String] = []
         var referencedAuthors = Set<String>()

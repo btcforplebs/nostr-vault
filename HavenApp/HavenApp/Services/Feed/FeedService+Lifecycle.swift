@@ -466,11 +466,14 @@ extension FeedService {
 
     /// New feed subscription ids from here on, for a tab or account switch.
     /// Frames for the old ones are dropped on processingQueue, which runs this
-    /// before any new sink's (FeedSpeedPolicy.isStaleFeedSub).
+    /// before any new sink's (FeedSpeedPolicy.isStaleFeedSub). Posts already
+    /// parsed for the old feed are dropped too, wherever they are on the way to
+    /// main (BackgroundAccumulator.beginGeneration, Snapshot.applicable). Not
+    /// for a refresh of the same feed: that keeps its generation and its posts.
     func beginFeedSubGeneration() {
         feedSubGeneration = FeedSpeedPolicy.nextFeedSubGeneration(after: feedSubGeneration)
         let generation = feedSubGeneration
-        processingQueue.async { [bgAccumulator] in bgAccumulator.feedSubGeneration = generation }
+        processingQueue.async { [bgAccumulator] in bgAccumulator.beginGeneration(generation) }
         chunkWindows.reset()
     }
 

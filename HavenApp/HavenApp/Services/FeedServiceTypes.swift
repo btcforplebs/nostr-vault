@@ -372,7 +372,8 @@ extension FeedNote: ThreadGroupable {
 final class BackgroundAccumulator: @unchecked Sendable {
     /// The feed's current subscription generation, read on processingQueue
     /// to drop frames for an earlier one (FeedSpeedPolicy.isStaleFeedSub).
-    var feedSubGeneration = 0
+    /// Changed only by `beginGeneration`.
+    private(set) var feedSubGeneration = 0
     var notes: [FeedNote] = []
     var profiles: [String] = []
     /// Reaction events. Used for both self-like detection and per-note
@@ -435,12 +436,50 @@ final class BackgroundAccumulator: @unchecked Sendable {
         return isInitialLoad ? Self.flushIntervalFast : Self.flushIntervalNormal
     }
 
+    /// The feed on screen changed (tab or account switch, factory reset): the
+    /// posts waiting here were parsed for the old one, so they go. The new
+    /// feed asks its relays again and gets any it shares.
+    ///
+    /// Reaction and repost counts stay. They hold for a note whoever is
+    /// reading, and `seenEngagementIds` would refuse them if sent again.
+    func beginGeneration(_ generation: Int) {
+        guard generation != feedSubGeneration else { return }
+        feedSubGeneration = generation
+        notes.removeAll()
+        profiles.removeAll()
+        rawEventEntries.removeAll()
+    }
+
+    /// Adds a post parsed while `generation` was current. Adding is its own
+    /// step on processingQueue, so a switch can come between the two: the
+    /// post is then the old feed's and is dropped.
+    func addPost(_ note: FeedNote, sender: String, rawEntries: [(id: String, json: String)], generation: Int) {
+        guard generation == feedSubGeneration else { return }
+        notes.append(note)
+        profiles.append(sender)
+        rawEventEntries.append(contentsOf: rawEntries)
+        // After FeedNote.init swaps for kind 6 reposts, note.pubkey is the original author.
+        // Fetch their profile too so the reposted card renders with the right name/avatar.
+        if note.pubkey != sender { profiles.append(note.pubkey) }
+    }
+
     struct Snapshot {
+        /// The feed generation the posts belong to.
+        let generation: Int
         let notes: [FeedNote]
         let profiles: [String]
         let reactionEvents: [EngagementTracker.ReactionEvent]
         let repostTargets: [String]
         let rawEventEntries: [(id: String, json: String)]
+
+        /// What main may apply once `current` is the feed's generation: all of
+        /// it, or only the engagement counts when the feed changed while this
+        /// was on its way (see `beginGeneration`).
+        func applicable(to current: Int) -> Snapshot {
+            guard generation != current else { return self }
+            return Snapshot(generation: generation, notes: [], profiles: [], reactionEvents: reactionEvents,
+                            repostTargets: repostTargets, rawEventEntries: [])
+        }
     }
 
     func drain() -> Snapshot {
@@ -448,6 +487,7 @@ final class BackgroundAccumulator: @unchecked Sendable {
         // storage, so keeping capacity allocated a new burst-sized buffer on
         // every flush (BufferTake).
         let snap = Snapshot(
+            generation: feedSubGeneration,
             notes: BufferTake.take(&notes),
             profiles: BufferTake.take(&profiles),
             reactionEvents: BufferTake.take(&reactionEvents),
