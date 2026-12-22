@@ -48,12 +48,34 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
 
     func testSeenAndResumeTimeComeFromWhatWasSaved() {
         let all = feed(500)
-        let snap = AccountFeedSnapshot(notes: AccountFeedSnapshot.notesToSave(all, waiting: [note("w", at: 7)]))
+        let snap = AccountFeedSnapshot(notes: AccountFeedSnapshot.notesToSave(all, waiting: [note("w", at: 7)]),
+                                       liveEventTimestamp: 1_790_000_050)
         XCTAssertEqual(snap.seenIds, Set(snap.notes.map(\.id)))
         XCTAssertTrue(snap.seenIds.contains("w"))
         XCTAssertFalse(snap.seenIds.contains("n499"), "a post not saved must be able to come back")
         XCTAssertEqual(snap.lastEventTimestamp, 1_790_000_007)
-        XCTAssertEqual(AccountFeedSnapshot().lastEventTimestamp, 0)
+        XCTAssertEqual(AccountFeedSnapshot(liveEventTimestamp: 9).lastEventTimestamp, 0)
+    }
+
+    /// Popular's notes are computed, not asked from relays, so its last-post
+    /// time is 0. Restored into Following, that must still mean "ask for all".
+    func testResumeTimeOfZeroStaysZero() {
+        let notes = feed(3)
+        XCTAssertEqual(AccountFeedSnapshot(notes: notes, liveEventTimestamp: 0).lastEventTimestamp, 0)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 0), 0)
+    }
+
+    func testResumeTimeIsTheLowerOfLiveAndNewestSaved() {
+        let notes = feed(3)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 1_790_000_100), 1_790_000_000)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(notes, live: 1_789_999_000), 1_789_999_000)
+    }
+
+    /// A post dated below the newest 200 can still be waiting to be merged.
+    func testOldWaitingPostLeavesNoGap() {
+        let all = feed(500)
+        let saved = AccountFeedSnapshot.notesToSave(all.filter { $0.id != "n300" }, waiting: [all[300]])
+        XCTAssertEqual(saved.map(\.id), all.prefix(400).map(\.id))
     }
 
     /// The file an earlier build wrote: same fields, and a last-event time past
@@ -68,7 +90,7 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         let disk = try JSONDecoder().decode(DiskFeedSnapshot.self, from: Data(json.utf8))
         XCTAssertEqual(disk.notes.map(\.id), ["a"])
         XCTAssertNil(disk.ownContactListCreatedAt)
-        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(disk.notes), 1_790_000_000)
+        XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(disk.notes, live: disk.lastEventTimestamp), 1_790_000_000)
     }
 
     /// An earlier build must be able to read a new file: it needs this field.
@@ -92,7 +114,9 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
         }
         XCTAssertTrue(try function("notesForSnapshot").contains("notesToSave(notes, waiting: pendingNotes + noteBuffer)"))
         XCTAssertTrue(try function("captureSnapshot").contains("notes: notesForSnapshot(),"))
+        XCTAssertTrue(try function("captureSnapshot").contains("liveEventTimestamp: lastEventTimestamp"))
         XCTAssertTrue(try function("saveDiskSnapshot").contains("let saved = notesForSnapshot()"))
-        XCTAssertTrue(try function("applyDiskSnapshot").contains("lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes)"))
+        XCTAssertTrue(try function("saveDiskSnapshot").contains("resumeTimestamp(saved, live: lastEventTimestamp)"))
+        XCTAssertTrue(try function("applyDiskSnapshot").contains("lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes, live: diskSnap.lastEventTimestamp)"))
     }
 }

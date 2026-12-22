@@ -49,7 +49,8 @@ extension FeedService {
             contactListPTags: contactListPTags,
             lastFetchedContactCount: lastFetchedContactCount,
             hasAttemptedContactLoad: hasAttemptedContactLoad,
-            capturedAt: Date()
+            capturedAt: Date(),
+            liveEventTimestamp: lastEventTimestamp
         )
         accountSnapshots[key] = snap
         saveDiskSnapshot(forKey: key)
@@ -169,7 +170,7 @@ extension FeedService {
             contactListPTags: contactListPTags,
             lastFetchedContactCount: lastFetchedContactCount,
             capturedAt: Date(),
-            lastEventTimestamp: AccountFeedSnapshot.resumeTimestamp(saved),
+            lastEventTimestamp: AccountFeedSnapshot.resumeTimestamp(saved, live: lastEventTimestamp),
             ownContactListCreatedAt: ownContactListCreatedAt
         )
         DispatchQueue.global(qos: .utility).async {
@@ -241,7 +242,7 @@ extension FeedService {
         ownContactListCreatedAt = diskSnap.ownContactListCreatedAt ?? 0
         ownContactListAccountKey = key
         seenIds = Set(diskSnap.notes.map { $0.id })
-        lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes)
+        lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes, live: diskSnap.lastEventTimestamp)
         pendingNotes.removeAll()
         noteBuffer.removeAll()
         loadInteractionState(forKey: key)
