@@ -80,9 +80,10 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
         guard let url = load.task.request.url, let npub = FipsURL.npub(inViewer: url) else {
             return finish(load, page: .refused)
         }
-        // Only a mesh page reads its own site: an internet page that embeds
-        // `nvfips://` must not start the engine or dial npubs by itself.
-        guard let main = load.task.request.mainDocumentURL, FipsURL.npub(inViewer: main) == npub else {
+        // Only a mesh page reads its own site (npub and port): an internet
+        // page that embeds `nvfips://` must not start the engine or dial npubs
+        // by itself, and a site must not read another port of its node.
+        guard let main = load.task.request.mainDocumentURL, FipsURL.sameSite(main, url) else {
             return fail(load, URLError(.noPermissionsToReadFile))
         }
         let isMain = main == url
@@ -149,7 +150,9 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
                     return finish(load, status: 200, html: FipsURL.scheme == next.scheme?.lowercased()
                         ? Self.redirectPage(to: next) : Self.leavePage(to: next))
                 }
-                guard FipsURL.npub(inViewer: next) == npub else {
+                // The answer reaches the page as its own (`url`), so another
+                // port on the same node is refused like another npub.
+                guard FipsURL.sameSite(next, url) else {
                     return fail(load, URLError(.redirectToNonExistentLocation))
                 }
                 target = next
@@ -508,6 +511,9 @@ private final class MeshLoad: NSObject, URLSessionDataDelegate {
 
     nonisolated func urlSession(_ session: URLSession, task sessionTask: URLSessionTask, didCompleteWithError error: Error?) {
         MainActor.assumeIsolated {
+            // A followed redirect cancels its own task, and that ending comes
+            // in after the next request has begun: it must not end that one.
+            guard session === self.session else { return }
             guard let error else { return resume(.done) }
             if (error as? URLError)?.code == .cancelled { return resume(.done) }
             resume(started ? .failedMidway(error) : .unreachable)

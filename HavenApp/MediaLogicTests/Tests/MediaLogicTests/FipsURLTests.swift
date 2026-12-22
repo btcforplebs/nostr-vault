@@ -119,6 +119,33 @@ final class FipsURLTests: XCTestCase {
                        "nvfips://\(npub):8443/", "another port stays on the mesh")
     }
 
+    func testASiteIsItsNpubAndItsPort() {
+        let page = url("nvfips://\(npub):4881/a")
+        XCTAssertTrue(FipsURL.sameSite(page, url("nvfips://\(npub):4881/b?c=1#d")))
+        XCTAssertTrue(FipsURL.sameSite(url("nvfips://\(npub)/"), url("nvfips://\(npub):80/x")), "no port is port 80")
+        XCTAssertFalse(FipsURL.sameSite(page, url("nvfips://\(npub):8080/a")))
+        XCTAssertFalse(FipsURL.sameSite(page, url("nvfips://\(npub)/a")), "port 80 is another site too")
+        XCTAssertFalse(FipsURL.sameSite(url("nvfips://\(npub)/a"), page))
+        XCTAssertFalse(FipsURL.sameSite(page, url("https://example.com:4881/")))
+        XCTAssertFalse(FipsURL.sameSite(url("https://example.com/"), url("https://example.com/")), "not a mesh page")
+    }
+
+    func testARedirectToAnotherPortIsAnotherSite() throws {
+        for from in ["", ":4881"] {
+            let page = url("nvfips://\(npub)\(from)/a.png")
+            for to in ["/b.png", "b.png", "http://\(npub).fips\(from)/b.png", "nvfips://\(npub)\(from)/b.png"] {
+                let next = try XCTUnwrap(FipsURL.redirectTarget(to, from: page))
+                XCTAssertTrue(FipsURL.sameSite(next, page), "same port: \(to)")
+            }
+            for to in ["http://\(npub).fips:8080/b", "//\(npub):8080/b", "nvfips://\(npub):8080/b", "https://\(npub).fips:443/b"] {
+                let next = try XCTUnwrap(FipsURL.redirectTarget(to, from: page))
+                XCTAssertFalse(FipsURL.sameSite(next, page), "another port: \(to)")
+            }
+        }
+        let next = try XCTUnwrap(FipsURL.redirectTarget("http://\(npub).fips/b", from: url("nvfips://\(npub):4881/a")))
+        XCTAssertFalse(FipsURL.sameSite(next, url("nvfips://\(npub):4881/a")), "4881 to 80")
+    }
+
     func testLinkTapsRouteByHost() {
         let site = url("http://\(npub).fips/")
         XCTAssertEqual(FipsURL.route(site, inApp: true), .mesh(url("nvfips://\(npub)/")))

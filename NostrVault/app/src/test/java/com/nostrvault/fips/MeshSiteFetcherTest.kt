@@ -67,6 +67,19 @@ class MeshSiteFetcherTest {
         assertEquals(Reply.Fail, fetcher().fetch(npub, "http://$npub.fips/a.png", "GET", isMain = false))
     }
 
+    @Test fun aSubresourceIsNotFollowedToAnotherPortOfItsNode() {
+        for (to in listOf("http://$npub.fips:8080/b.png", "//$npub.fips:4881/b.png")) {
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", to))
+            assertEquals(to, Reply.Fail, fetcher().fetch(npub, "http://$npub.fips/a.png", "GET", isMain = false))
+        }
+        assertEquals("only the first ask of each", 2, server.requestCount)
+        // Its own port, written out, still works.
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://$npub.fips:80/b.png"))
+        server.enqueue(MockResponse().setBody("png"))
+        val ok = fetcher().fetch(npub, "http://$npub.fips/a.png", "GET", isMain = false) as Reply.Body
+        assertEquals("png", ok.stream.readBytes().decodeToString())
+    }
+
     @Test fun formsAreNotSentAnywhere() {
         val reply = fetcher().fetch(npub, site, "POST", isMain = true) as Reply.Page
         assertEquals(405, reply.status)
