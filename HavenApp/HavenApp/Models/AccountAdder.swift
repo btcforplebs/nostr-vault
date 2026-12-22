@@ -58,7 +58,8 @@ struct AccountAdder {
 
     /// Logins still running, by signer. A cancelled one's session is closed
     /// when it ends, unless a newer try at the same signer is still going.
-    private static var loginsRunning: [String: Int] = [:]
+    /// Each is kept as the client key it logs in with.
+    private static var loginsRunning: [String: [(secret: String, pubkey: String)]] = [:]
 
     // MARK: npub
 
@@ -104,14 +105,17 @@ struct AccountAdder {
         // or replace, the session that account signs with.
         guard !isSignerInUse(host) else { throw Problem.signerInUse }
         if isCancelled() { throw CancellationError() }
-        guard let key = clientKey ?? signer.newClientKey() else { throw Problem.signerDidNotAnswer }
+        // A retry may be answered from the session a cancelled try is still
+        // opening, which only that try's key is paired for: use the same key.
+        guard let key = clientKey ?? Self.loginsRunning[host]?.last ?? signer.newClientKey() else { throw Problem.signerDidNotAnswer }
 
-        Self.loginsRunning[host, default: 0] += 1
+        Self.loginsRunning[host, default: []].append(key)
         do {
             let answer = try await UnstoppableWork.value(of: {
                 defer {
-                    let left = Self.loginsRunning[host, default: 1] - 1
-                    Self.loginsRunning[host] = left > 0 ? left : nil
+                    var left = Self.loginsRunning[host] ?? []
+                    if let i = left.firstIndex(where: { $0.secret == key.secret }) { left.remove(at: i) }
+                    Self.loginsRunning[host] = left.isEmpty ? nil : left
                 }
                 return try await signer.login(clientSecret: key.secret, link: link)
             }, late: { closeIfUnused(host) })
@@ -165,7 +169,11 @@ struct AccountAdder {
         var used = config.accountBunkerConfigs.values.map {
             HavenConfig.signerSessionKey(bunkerURI: $0.bunkerURI, signerPubkey: $0.signerPubkey)
         }
-        used.append(HavenConfig.signerSessionKey(bunkerURI: config.nip46BunkerURI, signerPubkey: config.nip46SignerPubkey))
+        // A connect that failed at sign-in leaves its link in the shared
+        // fields; they are only in use while the mode says so.
+        if config.signingMode == "nip46" {
+            used.append(HavenConfig.signerSessionKey(bunkerURI: config.nip46BunkerURI, signerPubkey: config.nip46SignerPubkey))
+        }
         return used.contains { $0.lowercased() == host }
     }
 
