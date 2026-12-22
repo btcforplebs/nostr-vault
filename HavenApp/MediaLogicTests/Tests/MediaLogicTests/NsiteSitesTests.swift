@@ -175,6 +175,20 @@ final class NsiteManifestTests: XCTestCase {
         XCTAssertEqual(check(old, old, false), .unknown)
     }
 
+    /// Tron on #4057, M1b: the owner's list starts out as the starter relays.
+    func testStarterRelaysAreNotALoadedList() {
+        let starter: Set<String> = ["wss://s1", "wss://s2"]
+        func loaded(_ write: Set<String>, _ at: Int64?) -> Bool {
+            NsiteHostLogic.relayListLoaded(write: write, updatedAt: at, starter: starter)
+        }
+        XCTAssertFalse(loaded(starter, nil), "the owner before their list arrives")
+        XCTAssertTrue(loaded(starter, 5), "the same relays, by choice")
+        XCTAssertTrue(loaded(["wss://mine"], nil))
+        XCTAssertTrue(loaded(["wss://s1"], nil), "part of them is a choice, too")
+        XCTAssertFalse(loaded([], nil))
+        XCTAssertFalse(loaded([], 5))
+    }
+
     /// Tod on #4057: whose silence and whose answer count.
     func testWhichRelaysSettleIt() {
         func settled(loaded: Bool = true, to: Set<String> = ["wss://a", "wss://b"], vaults: Set<String> = [], by: Set<String>) -> Bool {
@@ -462,7 +476,8 @@ final class NsiteHostWiringTests: XCTestCase {
     func testPublishChecksTheRelaysAndDatesAfterWhatItReplaces() throws {
         let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
         let sign = try XCTUnwrap(mac.range(of: "NsiteManifestPublisher.publish("))
-        XCTAssertEqual(mac.components(separatedBy: "RelayMatrix.key)").count, 4, "relays compared as the app does")
+        XCTAssertEqual(mac.components(separatedBy: "RelayMatrix.key)").count, 6, "relays compared as the app does")
+        XCTAssertTrue(mac.contains("updatedAt: lists.relayListUpdatedAt"))
         for check in ["replaced = try await checkRelays(", "replaced = try await checkNew("] {
             XCTAssertLessThan(try XCTUnwrap(mac.range(of: check), check).lowerBound, sign.lowerBound)
         }

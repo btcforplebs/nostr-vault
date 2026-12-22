@@ -467,8 +467,10 @@ final class NsiteHost: ObservableObject {
         let config = config
         let kind = NsiteHostLogic.kind(forSite: d)
         let own = config.writeRelays(forAuthor: account)
-        // Empty here means `own` is the starter relays, not the account's.
-        let listLoaded = !config.relayLists(for: config.broadcastAccount(forAuthor: account)).write.isEmpty
+        let lists = config.relayLists(for: config.broadcastAccount(forAuthor: account))
+        let listLoaded = NsiteHostLogic.relayListLoaded(
+            write: Set(lists.write.map(RelayMatrix.key)), updatedAt: lists.relayListUpdatedAt,
+            starter: Set(HavenConfig.starterRelays.map(RelayMatrix.key)))
         async let vault = NsiteVault.manifests(account: account, kinds: [kind], from: [config.nostrURL])
         let lookup = await NostrService.shared.lookupNewestReplaceable(kind: kind, for: account, alsoAsk: own,
                                                                        dTag: d.isEmpty ? nil : d)

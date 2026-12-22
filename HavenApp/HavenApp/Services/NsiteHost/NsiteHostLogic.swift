@@ -290,6 +290,13 @@ enum NsiteHostLogic {
         return settled ? .nothingUnseen : .unknown
     }
 
+    /// Whether an account's write list (as `RelayMatrix.key`) is its own. The
+    /// owner's starts out as the starter relays, so those count only once a
+    /// list was taken over or published (`updatedAt`).
+    static func relayListLoaded(write: Set<String>, updatedAt: Int64?, starter: Set<String>) -> Bool {
+        !write.isEmpty && (updatedAt != nil || write != starter)
+    }
+
     /// Whether "none found" can be believed: at least one of the outside
     /// relays the file list is published to finished answering (relays as
     /// `RelayMatrix.key`). The account's own Vaults don't count while there
