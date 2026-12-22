@@ -72,7 +72,7 @@ enum BookmarkShareTags {
         case alreadyPrivate
         /// The private part couldn't be opened.
         case cannotOpen
-        /// The new private part couldn't be encrypted.
+        /// The new private part couldn't be encrypted and opened again.
         case cannotSeal
     }
 
@@ -89,9 +89,8 @@ enum BookmarkShareTags {
         case .publicTags(let next): return .list(tags: next, content: content)
         case .privateTags(let next):
             // To self, in the scheme the part already uses (NIP-44 for a new one), as the mute list path.
-            // A blank answer is no ciphertext: publishing it would drop the private part.
-            guard let sealed = try? await encrypt(json(next), sealsAsNip04(existingContent: content)),
-                  !sealed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .cannotSeal }
+            guard let sealed = await ListMerge.sealed(json(next), nip04: sealsAsNip04(existingContent: content),
+                                                      decrypt: decrypt, encrypt: encrypt) else { return .cannotSeal }
             return .list(tags: tags, content: sealed)
         }
     }
