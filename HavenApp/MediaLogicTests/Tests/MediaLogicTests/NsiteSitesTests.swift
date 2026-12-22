@@ -187,9 +187,9 @@ final class NsiteManifestTests: XCTestCase {
     }
 
     func testTooFarAheadForRelays() {
-        XCTAssertFalse(NsiteHostLogic.tooFarAhead(ver("a", 1_000), now: 1_000, limit: 900))
-        XCTAssertFalse(NsiteHostLogic.tooFarAhead(ver("a", 1_899), now: 1_000, limit: 900), "the new one is dated 1,900")
-        XCTAssertTrue(NsiteHostLogic.tooFarAhead(ver("a", 1_900), now: 1_000, limit: 900))
+        XCTAssertFalse(NsiteHostLogic.tooFarAhead(ver("a", 1_000), now: 1_000))
+        XCTAssertFalse(NsiteHostLogic.tooFarAhead(ver("a", 1_599), now: 1_000), "the new one is dated 1,600")
+        XCTAssertTrue(NsiteHostLogic.tooFarAhead(ver("a", 1_600), now: 1_000))
     }
 
     /// Tron on #4057, M1b: the owner's list starts out as the starter relays.
@@ -517,6 +517,12 @@ final class NsiteHostWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains("notBefore: replaced.map { $0.createdAt + 1 }"))
         let publisher = try source("HavenApp/Services/NsiteHost/NsiteManifestPublisher.swift")
         XCTAssertTrue(publisher.contains("tags: tags, notBefore: notBefore)"))
+    }
+
+    /// The warning starts where our own Vault starts refusing.
+    func testTheWarningUsesTheVaultsLimit() throws {
+        XCTAssertEqual(NsiteHostLogic.vaultSkew, 600)
+        XCTAssertTrue(try source("../haven-go/future_events.go").contains("const maxFutureSkew = 10 * time.Minute"))
     }
 
     /// Nothing in hosting deletes a file from the Vault.

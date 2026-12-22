@@ -368,7 +368,7 @@ final class NsiteHost: ObservableObject {
     }
 
     private static func tooFarAheadLine(_ old: NsiteVersion) -> String? {
-        NsiteHostLogic.tooFarAhead(old, now: Int64(Date().timeIntervalSince1970), limit: ListMerge.maxSkew)
+        NsiteHostLogic.tooFarAhead(old, now: Int64(Date().timeIntervalSince1970))
             ? NsiteHostLogic.tooFarAheadLine(date: date(of: old)) : nil
     }
 
