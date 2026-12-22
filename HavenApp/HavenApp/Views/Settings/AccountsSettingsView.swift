@@ -45,6 +45,8 @@ struct AccountsSettingsView: View {
 
             Section {
                 Button(action: {
+                    // An answer meant for another screen must not add an account here.
+                    MeshignSignIn.shared.cancel()
                     showAddAccount = true
                 }) {
                     Label("Add Account", systemImage: "plus.circle.fill")
