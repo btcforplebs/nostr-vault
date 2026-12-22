@@ -71,11 +71,11 @@ private final class Driver {
                 apply(core.disconnected())
             case .send(let text):
                 for m in vault.receive(text) { apply(core.received(type: m[0] as! String, m)) }
-            case .signAuth(let challenge):
+            case .signAuth(let challenge, let login):
                 authN += 1
                 let id = "auth-\(authN)"
                 let frame = String(data: try! JSONSerialization.data(withJSONObject: ["AUTH", ["id": id, "kind": 22242, "challenge": challenge]]), encoding: .utf8)!
-                apply(core.authSigned(id: id, frame: frame))
+                apply(core.authSigned(login: login, id: id, frame: frame))
             case .finish(let key, let outcome):
                 results[key] = outcome
             }
@@ -192,7 +192,7 @@ final class VaultSessionCoreTests: XCTestCase {
         let challenge = core.received(type: "AUTH", ["AUTH", "c1"])
         guard case .signAuth = challenge.first else { return XCTFail("challenge not answered") }
         XCTAssertTrue(core.submit(key: "b", kind: .req, frame: "B").effects.isEmpty, "sent while signing")
-        _ = core.authSigned(id: "x", frame: "AUTHFRAME")
+        _ = core.authSigned(login: 1, id: "x", frame: "AUTHFRAME")
         let onOK = core.received(type: "OK", ["OK", "x", true, ""])
         let sent = onOK.compactMap { if case .send(let t) = $0 { return t } else { return nil } }
         XCTAssertTrue(sent.contains("B"))
@@ -206,7 +206,7 @@ final class VaultSessionCoreTests: XCTestCase {
         _ = core.submit(key: "a", kind: .req, frame: "A")
         _ = core.connected()
         _ = core.received(type: "AUTH", ["AUTH", "c1"])
-        _ = core.authSigned(id: "x", frame: "AF")
+        _ = core.authSigned(login: 1, id: "x", frame: "AF")
         _ = core.received(type: "OK", ["OK", "x", true, ""])
         let first = core.received(type: "CLOSED", ["CLOSED", "a", "auth-required: again"])
         guard case .send("A")? = first.first else { return XCTFail("no retry") }
@@ -224,7 +224,7 @@ final class VaultSessionCoreTests: XCTestCase {
         _ = core.submit(key: "a", kind: .req, frame: "A")
         _ = core.connected()
         _ = core.received(type: "AUTH", ["AUTH", "c1"])
-        let none = core.authUnavailable()
+        let none = core.authUnavailable(login: 1)
         guard case .disconnect? = none.first else { return XCTFail("socket kept") }
         XCTAssertTrue(core.isIdle)
         guard case .connect? = core.submit(key: "b", kind: .req, frame: "B").effects.first else { return XCTFail("no new socket") }
@@ -318,5 +318,48 @@ final class VaultSessionCoreTests: XCTestCase {
         XCTAssertEqual(VaultPaging.nextUntil(page: page, known: [], limit: 3), 500)
         XCTAssertEqual(VaultPaging.nextUntil(page: page, known: Set(page.map(\.id)), limit: 3), 499)
         XCTAssertNil(VaultPaging.nextUntil(page: Array(page.prefix(2)), known: [], limit: 3))
+    }
+
+    /// Two connections, the first dropped while its AUTH was still being
+    /// signed; the second is signing its own. Returns both logins (#1744).
+    private func signingAgainAfterADrop() -> (core: VaultSessionCore, old: Int, new: Int) {
+        var core = VaultSessionCore()
+        func login(_ effects: [VaultSessionCore.Effect]) -> Int {
+            guard case .signAuth(_, let login)? = effects.first else { XCTFail("challenge not answered"); return -1 }
+            return login
+        }
+        _ = core.submit(key: "a", kind: .req, frame: "A")
+        _ = core.connected()
+        let old = login(core.received(type: "AUTH", ["AUTH", "c1"]))
+        _ = core.disconnected()
+        _ = core.submit(key: "b", kind: .req, frame: "B")
+        _ = core.connected()
+        let new = login(core.received(type: "AUTH", ["AUTH", "c2"]))
+        return (core, old, new)
+    }
+
+    /// A signature that comes back after its socket dropped is not sent on
+    /// the next one, whose own signature still logs it in.
+    func testLateSignatureIsNotSentOnTheNextSocket() {
+        var (core, old, new) = signingAgainAfterADrop()
+        XCTAssertTrue(core.authSigned(login: old, id: "x1", frame: "AUTH1").isEmpty, "challenge 1's AUTH sent on socket 2")
+        XCTAssertEqual(core.auth, .signing)
+        guard case .send("AUTH2")? = core.authSigned(login: new, id: "x2", frame: "AUTH2").first else {
+            return XCTFail("socket 2's own AUTH not sent")
+        }
+        XCTAssertEqual(core.auth, .sent(id: "x2"))
+        _ = core.received(type: "OK", ["OK", "x2", true, ""])
+        XCTAssertEqual(core.auth, .authed)
+        XCTAssertFalse(core.isIdle, "b was failed")
+    }
+
+    /// The signer giving up on the dropped socket's challenge doesn't close
+    /// the next socket.
+    func testLateSignerFailureKeepsTheNextSocket() {
+        var (core, old, new) = signingAgainAfterADrop()
+        XCTAssertTrue(core.authUnavailable(login: old).isEmpty, "socket 2 closed for socket 1's signer")
+        XCTAssertEqual(core.link, .up)
+        XCTAssertFalse(core.isIdle, "b was failed")
+        guard case .disconnect? = core.authUnavailable(login: new).first else { return XCTFail("socket 2 kept unsigned") }
     }
 }

@@ -34,8 +34,8 @@ internal class VaultSessionCore {
         data object Connect : Effect
         data object Disconnect : Effect
         data class Send(val frame: String) : Effect
-        /** Sign a kind 22242 for this challenge, then call [authSigned] (or [authUnavailable]). */
-        data class SignAuth(val challenge: String) : Effect
+        /** Sign a kind 22242 for this challenge, then call [authSigned] (or [authUnavailable]) with [login]. */
+        data class SignAuth(val challenge: String, val login: Int) : Effect
         data class Finish(val key: String, val outcome: Outcome) : Effect
     }
 
@@ -68,6 +68,11 @@ internal class VaultSessionCore {
     private var heard = 0
     /** Submissions so far: a timer set for an earlier submission of a key can't end a later one. */
     private var submissions = 0
+    /**
+     * Which login is under way, so which connection: each one answers one challenge. A signer's answer to an older
+     * one, whose socket dropped meanwhile, is ignored rather than sent on this socket (#1744).
+     */
+    private var login = 0
 
     /** No request waiting: the socket may be closed when it stays so. */
     val isIdle: Boolean get() = ops.isEmpty()
@@ -108,16 +113,16 @@ internal class VaultSessionCore {
         return failAll()
     }
 
-    /** The AUTH for the challenge is signed: send it, and hold every request until the vault's OK for it. */
-    fun authSigned(id: String, frame: String): List<Effect> {
-        if (auth != Auth.Signing) return emptyList()
+    /** The AUTH for [login]'s challenge is signed: send it, and hold every request until the vault's OK for it. */
+    fun authSigned(login: Int, id: String, frame: String): List<Effect> {
+        if (auth != Auth.Signing || login != this.login) return emptyList()
         auth = Auth.Sent(id)
         return listOf(Effect.Send(frame))
     }
 
-    /** No AUTH could be signed (no signer session yet): close; the next request tries again. */
-    fun authUnavailable(): List<Effect> {
-        if (auth != Auth.Signing) return emptyList()
+    /** No AUTH could be signed for [login] (no signer session yet): close; the next request tries again. */
+    fun authUnavailable(login: Int): List<Effect> {
+        if (auth != Auth.Signing || login != this.login) return emptyList()
         link = Link.DOWN
         auth = Auth.None
         return listOf(Effect.Disconnect) + failAll()
@@ -157,7 +162,8 @@ internal class VaultSessionCore {
                 if (auth != Auth.None || challenge == null) emptyList()
                 else {
                     auth = Auth.Signing
-                    listOf(Effect.SignAuth(challenge))
+                    login += 1
+                    listOf(Effect.SignAuth(challenge, login))
                 }
             }
             "OK" -> {
