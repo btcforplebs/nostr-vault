@@ -86,6 +86,7 @@ class ChatSignInTest {
         every { nostr.dmRelayLists } returns MutableStateFlow(emptyMap())
         // As NostrServiceSigning routes an owner-forced event in Amber mode.
         coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            check(arg<Boolean>(4)) { "/chat only takes the owner's login" }
             amber.signEvent("{}", asOwner = true, silentOnly = arg(6))?.let { signed } ?: throw IllegalStateException("Amber signer failed")
         }
         service = DMService(configStore, CredentialStore, nostr, amber, stubFeedService())
