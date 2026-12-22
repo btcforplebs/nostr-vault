@@ -113,6 +113,31 @@ final class FeedLifecycleTrimTests: XCTestCase {
         XCTAssertTrue(fn.contains("if hasAttemptedContactLoad { hasAttemptedContactLoad = false }"))
     }
 
+    /// Neither snapshot carries thread replies, note lookups or Popular's
+    /// scores, so both restores (and the cold load) must drop the last
+    /// account's. Source check: FeedService is not in this package.
+    func testEveryAccountChangeDropsNoteLookupState() throws {
+        let snaps = try src("HavenApp/Services/Feed/FeedService+Snapshots.swift")
+        func function(_ name: String) throws -> Substring {
+            let start = try XCTUnwrap(snaps.range(of: "func \(name)("), "missing \(name)")
+            let end = try XCTUnwrap(snaps.range(of: "\n    }\n", range: start.upperBound..<snaps.endIndex))
+            return snaps[start.lowerBound..<end.lowerBound]
+        }
+        let clear = try function("clearNoteLookupState")
+        for line in ["resetFeedThreadReplies()", "unavailableNoteIds.removeAll()", "popularNoteScores.removeAll()",
+                     "fetchingNoteIds.removeAll()", "fetchingNoteTimestamps.removeAll()", "noteFetchQueue.removeAll()",
+                     "noteFetchTimer?.invalidate()", "noteFetchTimer = nil", "noteFetchPasses.removeAll()"] {
+            XCTAssertTrue(clear.contains(line), "clearNoteLookupState: \(line)")
+        }
+        for name in ["restoreSnapshot", "applyDiskSnapshot", "clearInMemoryFeedState"] {
+            let fn = try function(name)
+            let call = try XCTUnwrap(fn.range(of: "\n        clearNoteLookupState()"), name)
+            // Before the rows are rebuilt from what is left.
+            let rebuild = try XCTUnwrap(fn.range(of: "recomputeFilteredNotes()"), name)
+            XCTAssertLessThan(call.lowerBound, rebuild.lowerBound, name)
+        }
+    }
+
     /// #3: the mute list is applied on main, before it reads the config.
     func testMuteListRunsOnMain() throws {
         let mute = try src("HavenApp/Services/Nostr/NostrService+MuteList.swift")

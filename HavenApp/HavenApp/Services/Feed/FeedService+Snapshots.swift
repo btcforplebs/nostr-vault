@@ -67,6 +67,7 @@ extension FeedService {
     @discardableResult
     func restoreSnapshot(forKey key: String) -> Bool {
         guard let snap = accountSnapshots[key] else { return false }
+        clearNoteLookupState()
         notes = withoutDeletedNotes(snap.notes)
         parentNotesCache = withoutDeletedNotes(snap.parentNotesCache)
         followedPubkeys = snap.followedPubkeys
@@ -92,6 +93,22 @@ extension FeedService {
         return true
     }
 
+    /// Drops what no snapshot carries: thread replies (with their fetches in
+    /// flight), the referenced-note lookups and their "unavailable" answers,
+    /// and Popular's scores. Every account change goes through here, restored
+    /// or cold, so none of it reaches the next account's feed.
+    private func clearNoteLookupState() {
+        fetchingNoteIds.removeAll()
+        fetchingNoteTimestamps.removeAll()
+        noteFetchQueue.removeAll()
+        noteFetchTimer?.invalidate()
+        noteFetchTimer = nil
+        noteFetchPasses.removeAll()
+        if !unavailableNoteIds.isEmpty { unavailableNoteIds.removeAll() }
+        popularNoteScores.removeAll()
+        resetFeedThreadReplies()
+    }
+
     /// Reset just the in-memory published feed state (does not touch snapshots).
     /// Used before a cold load when no snapshot exists for the new account.
     func clearInMemoryFeedState() {
@@ -104,16 +121,8 @@ extension FeedService {
         pendingNotes.removeAll()
         noteBuffer.removeAll()
         seenIds.removeAll()
-        fetchingNoteIds.removeAll()
-        fetchingNoteTimestamps.removeAll()
-        noteFetchQueue.removeAll()
-        noteFetchTimer?.invalidate()
-        noteFetchTimer = nil
-        noteFetchPasses.removeAll()
-        unavailableNoteIds.removeAll()
+        clearNoteLookupState()
         noteStats.removeAll()
-        popularNoteScores.removeAll()
-        resetFeedThreadReplies()
         loadingDvmFeeds.removeAll()
         likedEventIds.removeAll()
         myReactions.removeAll()
@@ -208,10 +217,10 @@ extension FeedService {
         guard let diskSnap = loadDiskSnapshot(forKey: key), !diskSnap.notes.isEmpty else { return false }
         notes = withoutDeletedNotes(diskSnap.notes)
         LoadTiming.feedPublished(count: notes.count, via: "snapshot")
+        clearNoteLookupState()
         // The disk snapshot carries neither of these. Left alone, an account
-        // switch keeps the previous account's parent notes, and its "contact
-        // list was loaded" flag would let this account publish a follow list
-        // before its own has been fetched.
+        // switch keeps the previous account's parent notes and its "contact
+        // list was loaded" answer.
         if !parentNotesCache.isEmpty { parentNotesCache.removeAll() }
         parentNotesCacheTrimAt = 500
         processingQueue.async { [bgAccumulator] in bgAccumulator.resetParentFetchClaims() }
