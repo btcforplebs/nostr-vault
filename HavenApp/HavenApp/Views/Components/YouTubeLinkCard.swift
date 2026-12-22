@@ -22,26 +22,10 @@ struct YouTubeLinkCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 thumbnail
-                VStack(alignment: .leading, spacing: 3) {
-                    if let title = metadata?.title ?? (isLoading ? nil : "YouTube") {
-                        Text(CleanMode.shown(title))
-                            .font(.appSystem(size: 15, weight: .semibold))
-                            .foregroundColor(.primary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    } else {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.platformSecondaryGroupedBackground)
-                            .frame(maxWidth: 220)
-                            .frame(height: 13)
-                    }
-                    Text(byline)
-                        .font(.appSystem(size: 12, weight: .regular))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Room for a two-line title from the start: the title arrives
+                // later, and a second line pushed the posts below down.
+                CardSpace(shape: .videoCaption, font: Font.card) { caption }
+                    .padding(10)
             }
             .background(Color.platformTertiaryGroupedBackground)
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -59,6 +43,28 @@ struct YouTubeLinkCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
         .accessibilityAddTraits(.isLink)
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let title = metadata?.title ?? (isLoading ? nil : "YouTube") {
+                Text(CleanMode.shown(title))
+                    .font(.appSystem(size: 15, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color.platformSecondaryGroupedBackground)
+                    .frame(maxWidth: 220)
+                    .frame(height: 13)
+            }
+            Text(byline)
+                .font(.appSystem(size: 12, weight: .regular))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
     }
 
     private var thumbnail: some View {
