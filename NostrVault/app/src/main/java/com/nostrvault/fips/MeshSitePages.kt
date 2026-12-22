@@ -21,7 +21,13 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
     ),
     Refused(
         "This address can't open here",
-        "Only addresses in the form npub….fips open here, and only on port 80. They never go to the internet.",
+        "Only addresses in the form npub….fips open here. They never go to the internet.",
+    ),
+    OtherPort(
+        "This port needs FIPS Node",
+        "Ports other than 80 open through FIPS Node's tunnel, and this one didn't answer. " +
+            "Turn FIPS Node on, or try again once the site is up.",
+        retries = true,
     ),
     TooBig("This page is too big", "It went past what one page may load over the mesh."),
     ReadOnly("Reading only", ".fips sites open for reading here; forms that send data can't be used."),

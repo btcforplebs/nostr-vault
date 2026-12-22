@@ -477,6 +477,7 @@ fun NoteCard(
                         content = invoiceBody,
                         cards = shownCards,
                         emojis = note.customEmojis,
+                        boost = remember(note.content, note.tags) { com.nostrvault.data.podcast.BoostNote.find(note.tags, note.content) },
                         profiles = profiles,
                         mediaURLs = mediaSet,
                         fontSize = 17.sp,

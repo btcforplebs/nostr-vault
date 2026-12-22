@@ -458,6 +458,8 @@ class FeedService @Inject constructor(
      * reset is the previous list's, and is dropped.
      */
     @Volatile internal var feedEpoch = 0
+    /** The list on screen was filled by a computed feed: [FeedResumeSince.start]. */
+    @Volatile internal var notesAreComputed = false
     /** Account whose saved Discover / Popular are in [modeCaches]: FeedModeCacheDisk.kt */
     internal var savedModeCachesLoadedFor: String? = null
 

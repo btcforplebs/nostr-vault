@@ -17,6 +17,7 @@ import com.nostrvault.ui.theme.PrimaryText
  * A note's text with each link's preview card at the spot the link was
  * written (iOS #1246), not piled under the note. [cards] are the links that
  * get a card; links past the cap stay in the text as ordinary links.
+ * A podcast [boost] note's page becomes a Play row, or one sits under the text.
  */
 @Composable
 fun NoteTextWithLinkCards(
@@ -31,6 +32,7 @@ fun NoteTextWithLinkCards(
     lineHeight: TextUnit = 21.sp,
     selectable: Boolean = false,
     emojis: Map<String, CustomEmoji> = emptyMap(),
+    boost: com.nostrvault.data.podcast.BoostNote? = null,
 ) {
     val segments = remember(content, cards) { NoteLinkSegments.split(content, cards) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -48,8 +50,10 @@ fun NoteTextWithLinkCards(
                     selectable = selectable,
                     emojis = emojis,
                 )
-                is NoteLinkSegments.Segment.Link -> LinkPreviewCard(url = segment.url)
+                // A podcast boost's episode link plays here (BoostPlayCard).
+                is NoteLinkSegments.Segment.Link -> com.nostrvault.ui.screens.podcasts.NoteLinkCard(segment.url, boost)
             }
         }
+        com.nostrvault.ui.screens.podcasts.BoostPlayTail(boost, cards)
     }
 }

@@ -96,6 +96,7 @@ extern char* NIP46NIP44DecryptC(const char* targetPubkey, const char* ciphertext
 extern char* NIP46NIP04EncryptC(const char* targetPubkey, const char* plaintext);
 extern char* NIP46NIP04DecryptC(const char* targetPubkey, const char* ciphertext);
 extern int NIP46PingC(void);
+extern char* NIP46LastErrorC(void);
 extern char* NIP46GetPendingAuthURLC(void);
 extern char* NIP46ActivateC(const char* signerPubkey);
 extern void NIP46DropC(const char* signerPubkey);
@@ -489,6 +490,12 @@ Java_com_nostrvault_relay_HavenBridge_nip46SignEvent(JNIEnv *env, jobject thiz, 
 }
 
 /* One live bunker session per signer (#168). */
+/* Why the last NIP-46 call returned nil: "timeout", "offline", "disconnected", "rejected:…", "error:…" or "". */
+JNIEXPORT jstring JNICALL
+Java_com_nostrvault_relay_HavenBridge_nip46LastError(JNIEnv *env, jobject thiz) {
+    return goStringToJstring(env, NIP46LastErrorC());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_nostrvault_relay_HavenBridge_nip46Activate(JNIEnv *env, jobject thiz, jstring signerPubkey) {
     const char *cKey = GET_CSTR(env, signerPubkey);

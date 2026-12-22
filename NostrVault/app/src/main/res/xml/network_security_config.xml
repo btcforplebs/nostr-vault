@@ -5,4 +5,9 @@
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>
     </domain-config>
+    <!-- .fips sites on a port other than 80: plain HTTP over FIPS Node's tunnel (the mesh session is the
+         encryption). Their names are answered in the app (MeshPortRoute.client), never by DNS. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">fips</domain>
+    </domain-config>
 </network-security-config>
