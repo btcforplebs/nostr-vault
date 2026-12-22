@@ -34,6 +34,8 @@ type cutRelay struct {
 	replyDelay  time.Duration     // wait before the signer's answer goes out
 	beforeReply func(nostr.Event) // sees the real answer first (hostile relay)
 	maxOpenSubs int               // most REQs open at once, across sockets
+
+	hold func(req Request, reply nostr.Event) bool // true: the signer keeps this answer back
 }
 
 func (r *cutRelay) openSubsLocked() int {
@@ -163,6 +165,9 @@ func (r *cutRelay) answer(evt nostr.Event) {
 	content, _ := nip44.Encrypt(string(resp), ck)
 	reply := nostr.Event{Kind: nostr.KindNostrConnect, CreatedAt: nostr.Now(), Content: content, Tags: nostr.Tags{{"p", evt.PubKey}}}
 	reply.Sign(r.signerSK)
+	if r.hold != nil && r.hold(req, reply) {
+		return
+	}
 	if r.beforeReply != nil {
 		r.beforeReply(reply)
 	}
