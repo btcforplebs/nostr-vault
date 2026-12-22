@@ -616,32 +616,38 @@ struct AccountFeedSnapshot {
     var lastFetchedContactCount: Int = 0
     var hasAttemptedContactLoad: Bool = false
     var capturedAt: Date = Date()
+    /// The feed's own last-post time when this was taken.
+    var liveEventTimestamp: Int64
 
     /// Seen is exactly what was saved. A post left out can then come back from
     /// relays instead of being refused as already seen.
     var seenIds: Set<String> { Set(notes.map(\.id)) }
-    /// Relays are asked for posts from here on: the newest one saved.
-    var lastEventTimestamp: Int64 { Self.resumeTimestamp(notes) }
+    /// Relays are asked for posts from here on.
+    var lastEventTimestamp: Int64 { Self.resumeTimestamp(notes, live: liveEventTimestamp) }
 
-    /// The newest notes of a feed, and as many again for the waiting ones
-    /// (`FeedService.maxPendingNotes`).
+    /// The newest notes of a feed with none waiting, and room for as many
+    /// again (`FeedService.maxPendingNotes`) when some are.
     static let maxFeedNotes = 200
     static let maxNotes = 400
 
-    /// What a snapshot keeps of a feed: its newest notes, plus the posts still
-    /// `waiting` (behind the "New Posts" pill, or not merged in yet). A feed
-    /// with none waiting keeps its own order: Popular's is a ranking.
+    /// What a snapshot keeps of a feed: its newest notes, counting the posts
+    /// still `waiting` (behind the "New Posts" pill, or not merged in yet). All
+    /// of `notes` is merged before the cut: a waiting post older than the notes
+    /// kept would leave a gap that scrolling down never fills. A feed with none
+    /// waiting keeps its own order: Popular's is a ranking.
     static func notesToSave(_ notes: [FeedNote], waiting: [FeedNote]) -> [FeedNote] {
-        let shown = notes.prefix(maxFeedNotes)
-        guard !waiting.isEmpty else { return Array(shown) }
+        guard !waiting.isEmpty else { return Array(notes.prefix(maxFeedNotes)) }
         var kept = Set<String>()
-        let saved = (waiting + shown).filter { kept.insert($0.id).inserted }
+        let saved = (waiting + notes).filter { kept.insert($0.id).inserted }
             .sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id > $1.id }
         return Array(saved.prefix(maxNotes))
     }
 
-    static func resumeTimestamp(_ notes: [FeedNote]) -> Int64 {
-        notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
+    /// The newest saved post, or the feed's own (`live`) time when that is
+    /// lower. 0 stays 0: the notes came without relays being asked (Popular
+    /// is computed), so the next feed must ask for its full first window.
+    static func resumeTimestamp(_ notes: [FeedNote], live: Int64) -> Int64 {
+        min(live, notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0)
     }
 }
 
@@ -658,9 +664,9 @@ struct DiskFeedSnapshot: Codable {
     var contactListPTags: [[String]]
     var lastFetchedContactCount: Int
     var capturedAt: Date
-    /// Written for older builds, which need it to decode the file. Restoring
-    /// uses the newest saved note instead: files from builds that left out the
-    /// waiting posts carry a time past them, so relays were never asked.
+    /// Where relays are asked from again. Files from builds that left out the
+    /// waiting posts carry a time past them, so restoring passes this through
+    /// `AccountFeedSnapshot.resumeTimestamp`. Older builds need it to decode.
     var lastEventTimestamp: Int64 = 0
     /// `created_at` of the contact list last published/committed locally.
     /// Optional so existing snapshots (written before this field) still decode.
