@@ -81,6 +81,7 @@ class AppDelegate: NSObject, ObservableObject {
         // The one checked link to FIPS Node (signed hello every 30 s).
         #if os(macOS)
         FipsNodeLink.shared.start()
+        NsiteHost.appOpened()
         #endif
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
