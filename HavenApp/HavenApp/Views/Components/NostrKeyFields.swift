@@ -9,6 +9,8 @@ struct NostrKeyFields: View {
     /// A signer app is already connected (sign-in, after pairing).
     var signerConnected = false
     var colors: NostrKeyFieldColors = .wizard
+    /// The signer app buttons are open from the start, not behind one button.
+    var showsSignerButtons = false
     /// Return on the keyboard: the caller checks it can go on.
     let onSubmit: () -> Void
     /// A signer app answered: store and connect it; throws to show an error.
@@ -154,7 +156,7 @@ struct NostrKeyFields: View {
 
     @ViewBuilder
     private var signerSection: some View {
-        if showingSigner {
+        if showingSigner || showsSignerButtons {
             VStack(spacing: 8) {
                 SignInWithClaveView(onPaired: onPaired)
                     .tint(colors.accentPrimary)
