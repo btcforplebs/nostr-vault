@@ -43,6 +43,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.service.DMConversation
 import com.nostrvault.service.DMService
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.signInToChat
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.GlassScaffold
@@ -85,6 +86,10 @@ class DMInboxViewModel @Inject constructor(
     /** True when the signer can't silently decrypt — user must enable Amber's
      *  background/auto signing for this app. */
     val decryptBlocked: StateFlow<Boolean> = dmService.decryptBlocked
+
+    /** The phone's /chat relay waits for a login Amber must ask about. */
+    val chatSignInWaiting: StateFlow<Boolean> = dmService.chatSignInWaiting
+    fun signInToChat() = dmService.signInToChat()
 
     /** Why this account can't use DMs, or null when it can. See DMService.dmUnavailable. */
     val dmUnavailable: StateFlow<String?> = dmService.dmUnavailable
@@ -245,6 +250,7 @@ private fun DMInboxList(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pendingDecrypt by viewModel.pendingDecryptCount.collectAsState()
     val decryptBlocked by viewModel.decryptBlocked.collectAsState()
+    val chatSignInWaiting by viewModel.chatSignInWaiting.collectAsState()
     val retrying by viewModel.retrying.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val colors = LocalNostrVaultColors.current
@@ -349,8 +355,11 @@ private fun DMInboxList(
             if (searching) DMInboxSearchField(query) { query = it }
             // iOS: messages the signer hasn't opened yet, in a banner above the list.
             // A normal drain shows nothing, as on iOS (the old "Decrypting N" pill is gone on purpose).
-            if ((decryptBlocked || retrying) && pendingDecrypt > 0) {
-                DMSignerWaitingBanner(count = pendingDecrypt, onRetry = viewModel::retryWaitingForSigner)
+            when (DMSignerWaiting.banner(chatSignInWaiting, decryptBlocked || retrying, pendingDecrypt)) {
+                DMSignerWaiting.Banner.SIGN_IN -> DMChatSignInBanner(onSignIn = viewModel::signInToChat)
+                DMSignerWaiting.Banner.MESSAGES ->
+                    DMSignerWaitingBanner(count = pendingDecrypt, onRetry = viewModel::retryWaitingForSigner)
+                DMSignerWaiting.Banner.NONE -> Unit
             }
             // iOS has no loading state: the list, or its empty state, straight away.
             PullToRefreshBox(

@@ -41,6 +41,7 @@ class DesktopVaultsRoutingTest {
         RelayConfiguration.pendingMeshRelay = null
         OwnMeshNpub.value = null
         MeshVaultDial.failed = null
+        MeshVaultDial.droppedAt = null
     }
 
     // ── N1, N2: the list follows My Devices ──
@@ -401,5 +402,103 @@ class DesktopVaultsRoutingTest {
         val now = System.currentTimeMillis()
         assertEquals(found, RelayConfiguration.freshHandOver(now))
         assertNull(RelayConfiguration.freshHandOver(now + RelayConfiguration.HAND_OVER_MAX_AGE_MS + 1))
+    }
+
+    // ── #2901: an engine restart closes the local port the relay holds ──
+
+    private val newBase = "http://127.0.0.1:42345/fedcba9876543210"
+    private val newURL = "ws://127.0.0.1:42345/fedcba9876543210"
+    private val webAndMesh = config(slot = "https://web.example.com", devices = listOf(mac(macA)), fips = true).takingInDesktopVaultSlot(ownNpub = null)
+
+    /** A stand-in relay: [launched] is the address it started with; a restart takes the hand-over, as a real start does. */
+    private inner class FakeRelay(var launched: String?) {
+        var restarts = 0
+        var dials = 0
+        var answer: FipsIngress = FipsIngress(url = newBase)
+        var clock = 1_000_000L
+        val ingress: (String) -> FipsIngress = { dials++; answer }
+        val restart: suspend () -> Boolean = {
+            restarts++
+            launched = RelayConfiguration.launchInputs(webAndMesh, dir, ingress).env["MAC_RELAY_URL"]
+            true
+        }
+
+        fun engineRestarts() = kotlinx.coroutines.runBlocking {
+            MeshVaultDial.engineStarted({ webAndMesh }, { clock }, { launched }, restart, ingress)?.join()
+        }
+        /** The mesh manager's 30 s poll. */
+        fun polls() = kotlinx.coroutines.runBlocking {
+            MeshVaultDial.retryDropped({ webAndMesh }, { clock }, { launched }, restart, ingress)?.join()
+        }
+    }
+    private fun relayHolding(url: String): FakeRelay {
+        RelayConfiguration.macMeshRelay = RelayConfiguration.MacMeshRelay(macA, url)
+        return FakeRelay(url)
+    }
+    private val unreachable = FipsIngress(error = com.nostrvault.fips.FipsBridge.ERR_START)
+
+    @Test fun anEngineRestartMovesTheRelayToTheNewAddressOnce() {
+        val relay = relayHolding(meshURL)
+        relay.engineRestarts()
+        assertEquals(RelayConfiguration.MacMeshRelay(macA, newURL), RelayConfiguration.macMeshRelay)
+        assertEquals(newURL, relay.launched)
+        assertEquals(1, relay.restarts)
+        assertNull(RelayConfiguration.pendingMeshRelay)
+        relay.clock += MeshVaultDial.RETRY_AFTER_SAVE_MS * 2
+        relay.polls()
+        assertEquals(1, relay.restarts)
+    }
+
+    @Test fun anEngineRestartWithTheSameAddressRestartsNothing() {
+        val relay = relayHolding(newURL)
+        relay.engineRestarts()
+        assertEquals(1, relay.dials)
+        assertEquals(0, relay.restarts)
+        assertEquals(RelayConfiguration.MacMeshRelay(macA, newURL), RelayConfiguration.macMeshRelay)
+    }
+
+    @Test fun aFailedRedialDropsTheAddressAndRetriesLaterWithoutLooping() {
+        val relay = relayHolding(meshURL)
+        relay.answer = unreachable
+        relay.engineRestarts()
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertNull(VaultPublishHandoff.target(webAndMesh))
+        val dials = relay.dials
+        repeat(9) { relay.clock += 30_000; relay.polls() }
+        assertEquals("dialed again too soon", dials, relay.dials)
+        // Due, still nobody: one more round, then quiet again.
+        relay.clock += 30_000
+        relay.polls()
+        assertTrue(relay.dials > dials)
+        val second = relay.dials
+        relay.clock += 30_000
+        relay.polls()
+        assertEquals(second, relay.dials)
+        assertEquals(0, relay.restarts)
+        // It answers at the next due poll: one relay restart onto it.
+        relay.answer = FipsIngress(url = newBase)
+        relay.clock += MeshVaultDial.RETRY_AFTER_SAVE_MS
+        relay.polls()
+        assertEquals(1, relay.restarts)
+        assertEquals(RelayConfiguration.MacMeshRelay(macA, newURL), RelayConfiguration.macMeshRelay)
+    }
+
+    /** A stop drops the address at once; only a restart that failed is owed a later dial. */
+    @Test fun aStoppedEngineLeavesNoAddress() {
+        relayHolding(meshURL)
+        MeshVaultDial.engineStopped(comingBack = false)
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertNull(MeshVaultDial.droppedAt)
+        relayHolding(meshURL)
+        MeshVaultDial.engineStopped(comingBack = true)
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertTrue(MeshVaultDial.droppedAt != null)
+    }
+
+    /** The first engine start, with no address held or owed, dials nothing: the relay's own start does that. */
+    @Test fun anEngineStartWithNothingHeldDialsNothing() {
+        val relay = FakeRelay("wss://web.example.com")
+        relay.engineRestarts()
+        assertEquals(0, relay.dials)
     }
 }
