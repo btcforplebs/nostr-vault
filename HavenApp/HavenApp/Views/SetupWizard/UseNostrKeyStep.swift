@@ -121,6 +121,7 @@ struct UseNostrKeyStep: View {
     /// Same storage as the full-setup bunker field (`testBunkerConnection`).
     private func connectBunker(_ uri: String) {
         isWorking = true
+        connecting?.cancel()
         connecting = Task {
             defer { isWorking = false }
             do {
@@ -144,6 +145,8 @@ struct UseNostrKeyStep: View {
     /// the signer fields back and adopts nothing, whenever the signer answers.
     private func pairSigner(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
         let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
+        // One at a time: a new signer replaces the one still connecting.
+        connecting?.cancel()
         let pairing = Task {
             let pubkey = try await SetupSignerPairing.app.pair {
                 $0.nip46SignerPubkey = signerPubkey

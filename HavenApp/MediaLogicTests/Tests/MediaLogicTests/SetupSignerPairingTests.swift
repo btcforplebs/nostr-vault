@@ -116,6 +116,31 @@ final class SetupSignerPairingTests: XCTestCase {
         assertNoSigner()
     }
 
+    /// Neither try is cancelled by its screen; the first signer lands
+    /// before or after the second.
+    func testOnlyTheNewerOfTwoOverlappingTriesIsAdopted() async throws {
+        for oldLandsFirst in [true, false] {
+            store.config = HavenConfig()
+            closed = []
+            let first = Gate(), second = Gate()
+            let old = start(first, signer: "one")
+            await first.reached()
+            let new = start(second, signer: "two")
+            await second.reached()
+            for gate in oldLandsFirst ? [first, second] : [second, first] {
+                gate.open()
+                await settle()
+            }
+            await assertCancelled(old)
+            let adopted = try await new.value
+            XCTAssertEqual(adopted, "pubkey")
+            XCTAssertEqual(store.config.nip46SignerPubkey, "two")
+            XCTAssertEqual(store.config.nip46ClientSecretKey, "two-sk")
+            XCTAssertEqual(store.config.signingMode, "nip46")
+            XCTAssertEqual(closed, ["one"])
+        }
+    }
+
     func testAFailedConnectGoesBackToLocalSigning() async {
         do {
             _ = try await pairing(nil, answer: .failure(NostrKeyEntry.Problem("no"))).pair { $0.nip46SignerPubkey = "one" }

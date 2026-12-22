@@ -111,7 +111,8 @@ struct SignInWithMeshignView: View {
                 lastLink = nil
             } catch {
                 guard tries.isCurrent(this) else { return }
-                errorMessage = error.localizedDescription
+                // Cancelled by the screen, for another signer: nothing went wrong.
+                if !(error is CancellationError) { errorMessage = error.localizedDescription }
             }
             waiting = false
             connecting = false
