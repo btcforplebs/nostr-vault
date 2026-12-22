@@ -40,10 +40,12 @@ enum BookmarkShareTags {
     }
 
     /// The private part's tags: nil when it isn't a JSON array of string
-    /// arrays, so a part this device can't read is never written over. An
-    /// empty or blank part is no private entries.
+    /// arrays, so a part this device can't read is never written over.
+    /// Blank is nil too, not "no entries" (that is "[]"): a signer can answer
+    /// with nothing, and taking that for an empty list would write over every
+    /// private entry.
     static func privateTags(plaintext: String) -> [[String]]? {
-        if plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+        if plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let data = plaintext.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
         var out: [[String]] = []
@@ -87,7 +89,9 @@ enum BookmarkShareTags {
         case .publicTags(let next): return .list(tags: next, content: content)
         case .privateTags(let next):
             // To self, in the scheme the part already uses (NIP-44 for a new one), as the mute list path.
-            guard let sealed = try? await encrypt(json(next), sealsAsNip04(existingContent: content)) else { return .cannotSeal }
+            // A blank answer is no ciphertext: publishing it would drop the private part.
+            guard let sealed = try? await encrypt(json(next), sealsAsNip04(existingContent: content)),
+                  !sealed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .cannotSeal }
             return .list(tags: tags, content: sealed)
         }
     }

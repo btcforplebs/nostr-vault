@@ -98,12 +98,14 @@ struct PodcastSubscriptionList: Equatable, Sendable {
         return list
     }
 
-    /// NIP-51's private part: a JSON array of tags. Empty text is no tags;
-    /// anything else that isn't a tag array is nil, so a write never
-    /// replaces a private part it couldn't read.
+    /// NIP-51's private part: a JSON array of tags. Anything else
+    /// is nil, so a write never replaces a private part it couldn't read.
+    /// Blank is nil too, not "no entries" (that is "[]"): a signer can answer
+    /// with nothing, and taking that for an empty list would write over every
+    /// private entry.
     static func privateTags(plaintext: String) -> [[String]]? {
         let t = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { return [] }
+        if t.isEmpty { return nil }
         guard let data = t.data(using: .utf8),
               let tags = try? JSONDecoder().decode([[String]].self, from: data) else { return nil }
         return tags
@@ -217,7 +219,7 @@ extension PodcastSubscriptionList {
         if edit.keepContent { return .list(tags: edit.list.publicTags, content: content) }
         guard let plain = edit.list.privatePlaintext else { return .list(tags: edit.list.publicTags, content: "") }
         guard let sealed = try? await encrypt(plain),
-              !sealed.isEmpty else { return .cannotSeal }
+              !sealed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .cannotSeal }
         return .list(tags: edit.list.publicTags, content: sealed)
     }
 }

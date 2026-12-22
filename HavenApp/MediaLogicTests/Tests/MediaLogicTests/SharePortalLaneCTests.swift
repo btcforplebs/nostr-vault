@@ -82,6 +82,11 @@ final class SharePortalLaneCTests: XCTestCase {
             XCTAssertEqual(BookmarkShareTags.privateTags(plaintext: try XCTUnwrap(p["plaintext"] as? String)),
                            tags(p["tags"]), name)
         }
+        // Blank is a signer that didn't answer; a sealed empty list is "[]". (Not in the shared
+        // fixture: Android still reads blank as no entries.)
+        XCTAssertNil(BookmarkShareTags.privateTags(plaintext: ""))
+        XCTAssertNil(BookmarkShareTags.privateTags(plaintext: "  "))
+        XCTAssertEqual(BookmarkShareTags.privateTags(plaintext: "[]"), [])
         // What it writes, it reads back the same.
         let written: [[String]] = [["r", "https://x.example/a?b=c&d=é"], ["e", "aa"]]
         XCTAssertEqual(BookmarkShareTags.privateTags(plaintext: BookmarkShareTags.json(written)), written)
