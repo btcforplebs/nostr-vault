@@ -362,4 +362,70 @@ final class VaultSessionCoreTests: XCTestCase {
         XCTAssertFalse(core.isIdle, "b was failed")
         guard case .disconnect? = core.authUnavailable(login: new).first else { return XCTFail("socket 2 kept unsigned") }
     }
+
+    /// The login in `effects`, if a challenge was answered.
+    private func login(_ effects: [VaultSessionCore.Effect], _ challenge: String) -> Int? {
+        guard case .signAuth(challenge, let login)? = effects.first else { return nil }
+        return login
+    }
+
+    /// The vault's challenge handled before `.connected` (Tron, PR 4023: all
+    /// 80 connections with the main thread busy). That login goes on; the
+    /// vault's repeat of the challenge is not signed again.
+    func testChallengeBeforeConnectedIsSignedOnce() {
+        var core = VaultSessionCore()
+        _ = core.submit(key: "a", kind: .req, frame: "A")
+        guard let first = login(core.received(type: "AUTH", ["AUTH", "c1"]), "c1") else { return XCTFail("challenge not answered") }
+        XCTAssertTrue(core.connected().isEmpty, "request sent during the login")
+        XCTAssertTrue(core.received(type: "AUTH", ["AUTH", "c1"]).isEmpty, "same challenge signed twice")
+        guard case .send("AUTH1")? = core.authSigned(login: first, id: "x1", frame: "AUTH1").first else {
+            return XCTFail("valid signature dropped")
+        }
+        XCTAssertTrue(core.received(type: "AUTH", ["AUTH", "c1"]).isEmpty, "signed again after the AUTH went")
+        let onOK = core.received(type: "OK", ["OK", "x1", true, ""])
+        XCTAssertTrue(onOK.contains { if case .send("A") = $0 { return true } else { return false } }, "request not sent after the login")
+    }
+
+    /// The signer answers before `.connected` too: the AUTH's OK still counts.
+    func testLoginSentBeforeConnectedIsKept() {
+        var core = VaultSessionCore()
+        _ = core.submit(key: "a", kind: .req, frame: "A")
+        guard let first = login(core.received(type: "AUTH", ["AUTH", "c1"]), "c1") else { return XCTFail("challenge not answered") }
+        _ = core.authSigned(login: first, id: "x1", frame: "AUTH1")
+        XCTAssertTrue(core.connected().isEmpty)
+        _ = core.received(type: "OK", ["OK", "x1", true, ""])
+        XCTAssertEqual(core.auth, .authed)
+    }
+
+    /// The old socket's challenge handled just after the redial, signed or
+    /// not: the new socket's own challenge takes over.
+    func testNewSocketsChallengeReplacesAStaleOne() {
+        for signedFirst in [false, true] {
+            var core = VaultSessionCore()
+            _ = core.submit(key: "a", kind: .req, frame: "A")
+            guard let stale = login(core.received(type: "AUTH", ["AUTH", "old"]), "old") else { return XCTFail("challenge not answered") }
+            if signedFirst { _ = core.authSigned(login: stale, id: "x0", frame: "AUTH0") }
+            _ = core.connected()
+            guard let own = login(core.received(type: "AUTH", ["AUTH", "new"]), "new") else {
+                return XCTFail("own challenge ignored (stale one signed: \(signedFirst))")
+            }
+            XCTAssertTrue(core.authSigned(login: stale, id: "x0", frame: "AUTH0").isEmpty)
+            _ = core.authSigned(login: own, id: "x1", frame: "AUTH1")
+            // The vault refusing the stale AUTH doesn't end this login.
+            XCTAssertTrue(core.received(type: "OK", ["OK", "x0", false, "error: failed to authenticate"]).isEmpty)
+            _ = core.received(type: "OK", ["OK", "x1", true, ""])
+            XCTAssertEqual(core.auth, .authed)
+        }
+    }
+
+    /// A closed socket's challenge, handled before anything redials, is not
+    /// signed: its signature could only go out on the next socket.
+    func testChallengeWithTheLinkDownIsNotSigned() {
+        var core = VaultSessionCore()
+        _ = core.submit(key: "a", kind: .req, frame: "A")
+        _ = core.connected()
+        _ = core.disconnected()
+        XCTAssertTrue(core.received(type: "AUTH", ["AUTH", "old"]).isEmpty)
+        XCTAssertEqual(core.auth, .none)
+    }
 }
