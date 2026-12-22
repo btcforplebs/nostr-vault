@@ -67,10 +67,12 @@ struct VaultSessionCore {
     /// Submissions so far: each one's token, so a timer set for an earlier
     /// submission of the same key can't end a later one.
     private var submissions = 0
-    /// Which login is under way, so which connection: each one answers one
-    /// challenge. A signer's answer to an older one, whose socket dropped
-    /// meanwhile, is ignored rather than sent on this socket (#1744).
+    /// Which login is under way: a new number for each challenge answered. A
+    /// signer's answer to an older one, whose socket dropped meanwhile, is
+    /// ignored rather than sent on this socket (#1744).
     private(set) var login = 0
+    /// The challenge `login` answers.
+    private var challenge = ""
 
     /// No request waiting: the socket may be closed when it stays so.
     var isIdle: Bool { ops.isEmpty }
@@ -99,7 +101,9 @@ struct VaultSessionCore {
 
     mutating func connected() -> [Effect] {
         link = .up
-        auth = .none
+        // The vault's challenge is often handled before `.connected` (which
+        // takes one more hop to the main thread): keep that login under way
+        // rather than forget it and sign again. Every way down reset `auth`.
         heard = 0
         return sendReady()
     }
@@ -154,9 +158,18 @@ struct VaultSessionCore {
         heard += 1
         switch type {
         case "AUTH":
-            // One login per connection: a later challenge on a logged-in
-            // socket is not answered.
-            guard auth == .none, let challenge = arr.count > 1 ? arr[1] as? String : nil else { return [] }
+            // With the link down it is a closed socket's, delivered late.
+            guard link != .down, let challenge = arr.count > 1 ? arr[1] as? String : nil else { return [] }
+            switch auth {
+            case .none: break
+            // The vault repeats its challenge when it refuses a request: that
+            // login is under way. A different one means the first came late
+            // from the socket before this one (the client is reused).
+            case .signing, .sent: guard challenge != self.challenge else { return [] }
+            // A later challenge on a logged-in socket is not answered.
+            case .authed: return []
+            }
+            self.challenge = challenge
             auth = .signing
             login += 1
             return [.signAuth(challenge: challenge, login: login)]
