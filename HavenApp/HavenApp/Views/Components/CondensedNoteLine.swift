@@ -35,6 +35,9 @@ struct CondensedNoteLine: View, Equatable {
     /// The note a bare repost carries, when the caller has it, so the line can
     /// mark what kind of post it is showing (an article, a highlight).
     var original: FeedNote? = nil
+    /// Who brought a repost into the feed, drawn as the full post's
+    /// "X reposted" line. nil keeps only the repost mark in the header.
+    var reposterName: String? = nil
 
     /// 0 is a root or standalone note; each step indents under a thread rail.
     var depth: Int = 0
@@ -69,7 +72,7 @@ struct CondensedNoteLine: View, Equatable {
     /// ones act the same. Whether there is a tap still counts, for VoiceOver.
     static func == (lhs: CondensedNoteLine, rhs: CondensedNoteLine) -> Bool {
         lhs.note == rhs.note && lhs.profile == rhs.profile && lhs.displayPubkey == rhs.displayPubkey
-            && lhs.original == rhs.original
+            && lhs.original == rhs.original && lhs.reposterName == rhs.reposterName
             && lhs.depth == rhs.depth && lhs.isFocused == rhs.isFocused
             && lhs.replyCount == rhs.replyCount && lhs.contentOverride == rhs.contentOverride
             && lhs.postedAt == rhs.postedAt && lhs.mediaURLs == rhs.mediaURLs
@@ -185,6 +188,14 @@ struct CondensedNoteLine: View, Equatable {
 
                     VStack(alignment: .leading, spacing: 2) {
                         headerRow
+                        // Under the header, where the opened line has it too
+                        // (`openFromLineLayout`), so the photo and name stay put.
+                        if let reposter = note.repostedBy, let reposterName {
+                            RepostedByLine(name: reposterName) { onProfile?(reposter) }
+                                // The line reads as one element; its label and
+                                // action below carry this for VoiceOver.
+                                .accessibilityHidden(true)
+                        }
                         bodyText
                         if showsTranslate {
                             NoteTranslateButton(noteID: note.id, content: contentOverride ?? note.content,
@@ -214,6 +225,11 @@ struct CondensedNoteLine: View, Equatable {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityAddTraits(onTap == nil ? [] : .isButton)
+        .accessibilityActions {
+            if let reposter = note.repostedBy, let reposterName {
+                Button("Open \(reposterName)'s profile") { onProfile?(reposter) }
+            }
+        }
         .onDisappear { showingUserMenu = false; menuExpanded = false }
         .trustWebPresentation(isPresented: $showingTrustWeb, author: authorPubkey)
     }
@@ -331,7 +347,8 @@ struct CondensedNoteLine: View, Equatable {
                     .font(.appSystem(size: 10))
                     .foregroundColor(Color.accentText.opacity(0.7))
             }
-            if note.repostedBy != nil {
+            // The "X reposted" line carries the same mark.
+            if note.repostedBy != nil && reposterName == nil {
                 Image(systemName: "arrow.2.squarepath")
                     .font(.appSystem(size: 10))
                     .foregroundColor(.green.opacity(0.7))
@@ -461,6 +478,7 @@ struct CondensedNoteLine: View, Equatable {
 
     private var accessibilityLabel: String {
         var parts = [displayName, CondensedNoteLine.relativeTime(shownDate)]
+        if note.repostedBy != nil, let reposterName { parts.append("\(reposterName) reposted") }
         if depth > 0 { parts.append("reply, level \(depth)") }
         let text = bodyPlainText
         if !text.isEmpty {
