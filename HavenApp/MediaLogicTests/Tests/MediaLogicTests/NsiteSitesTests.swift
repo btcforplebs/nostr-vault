@@ -505,6 +505,22 @@ final class NsiteHostWiringTests: XCTestCase {
         XCTAssertEqual(sheet.components(separatedBy: "onHost(name)").count, 3, "the button and the confirm, nothing else")
     }
 
+    /// A new site's name is checked before its files are saved, and again
+    /// after that, before the signature. Another site there stops it.
+    func testANewSitesNameIsCheckedAgainBeforeTheSignature() throws {
+        let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
+        let first = try XCTUnwrap(mac.range(of: "replaced = try await checkNew(d, account: account)")).lowerBound
+        let saved = try XCTUnwrap(mac.range(of: "uploadToLocalWithRecovery(")).lowerBound
+        let again = try XCTUnwrap(mac.range(of: "if key == nil {\n            replaced = try await checkName(d, account: account)\n        }")).lowerBound
+        let sign = try XCTUnwrap(mac.range(of: "NsiteManifestPublisher.publish(")).lowerBound
+        XCTAssertLessThan(first, saved)
+        XCTAssertLessThan(saved, again)
+        XCTAssertLessThan(again, sign)
+        XCTAssertTrue(try body(mac, from: "private func checkNew(").contains("return try await checkName(d, account: account)"))
+        XCTAssertTrue(try body(mac, from: "private func checkName(")
+            .contains("if try await newest(d, account: account, over: last) != nil {\n            throw "))
+    }
+
     /// Both checks run before the signature, which is dated after the version it replaces.
     func testPublishChecksTheRelaysAndDatesAfterWhatItReplaces() throws {
         let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
