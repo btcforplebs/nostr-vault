@@ -70,6 +70,16 @@ struct DMReadAuth {
     /// The relay let this connection in: later fetches can read on it.
     var isSignedIn: Bool { phase == .accepted }
 
+    /// Nothing signed on this connection yet: a relay that wants a sign-in
+    /// will still ask for it here.
+    var mayStillAsk: Bool { mayAuth && phase == .idle }
+
+    /// The signer was never asked (the app wasn't in front): nothing to wait
+    /// for, and a later tap may still sign here.
+    mutating func signNotAsked() {
+        if phase == .signing { phase = .idle }
+    }
+
     /// Waiting for the signer itself, not the relay.
     var isSigning: Bool { phase == .signing }
 

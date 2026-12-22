@@ -26,7 +26,9 @@ extension DMService {
     /// by itself.
     private func mayKeepSignedIn(_ client: WebSocketClient, auth: DMReadAuthLink) -> Bool {
         let policy = RelayAuthResponder.shared.currentPolicy
-        return auth.state.isSignedIn && client.connectionState == .connected
+        // An account switch since the dial, even there and back: this
+        // connection's frames are no longer read.
+        return auth.state.isSignedIn && auth.generation == switchGeneration && client.connectionState == .connected
             && auth.account == loadedAccountPubkey
             && policy.account == auth.account && policy.canSign && !policy.signsSilently
             && !appIsInBackground
