@@ -29,6 +29,17 @@ extension View {
     }
 }
 
+extension View {
+    /// Around one of the page's two lists, outside anything lazy.
+    func holdSection(_ section: ReadingHold.Section, _ hold: ReadingHold) -> some View {
+        coordinateSpace(.named(section))
+            .environment(\.holdSection, section)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.frame(in: .named(NoteDetailView.contentSpace)).minY
+            } action: { hold.sectionMoved(section, to: $0) }
+    }
+}
+
 extension AnyTransition {
     /// Rows of the thread page: they take turns, and the tapped one knows it left.
     static var threadRow: AnyTransition { .takeTurns.combined(with: .openDeparture) }
@@ -38,12 +49,23 @@ private struct ThreadRow: ViewModifier {
     let noteId: String
     let frames: TappedRowFrames
     @Environment(\.openDeparture) private var departure
+    @Environment(\.readingHold) private var hold
+    @Environment(\.holdSection) private var list
+    @State private var token = ReadingHold.Token()
 
     func body(content: Content) -> some View {
+        let section = list.map { NamedCoordinateSpace.named($0) }
         content
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(NoteDetailView.contentSpace))
             } action: { frames.write($0, of: noteId) }
+            .onGeometryChange(for: CGRect.self) {
+                section.map($0.frame(in:)) ?? .zero
+            } action: {
+                if let list { hold?.rowMoved(noteId, to: $0, in: list, token: token) }
+            }
+            .onAppear { hold?.rowIsBack(noteId, token: token) }
+            .onDisappear { hold?.rowGone(noteId, token: token) }
             // The tapped row is the main note now: gone at once, or it is
             // seen a second time further down while it fades.
             .animation(nil) { $0.opacity(departure < 1 && frames.tappedId == noteId ? 0 : 1) }

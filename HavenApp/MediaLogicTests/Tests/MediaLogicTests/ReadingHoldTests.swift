@@ -24,12 +24,38 @@ final class ReadingHoldTests: XCTestCase {
                 stage.placed()
                 scroll(noteTo: 10 + y * (778 - 10))
             }
+            hold.onLayout = { [unowned self] in
+                stage.restMayHaveChanged()
+                stage.placed()
+            }
             stage.onMove = { [hold] in hold.release() }
             stage.onRest = { [hold, unowned self] in
-                if stage.tapHasIt { hold.rest() }
+                if stage.readerHasIt { hold.rest(onNote: stage.tapHasIt) }
             }
             hold.contentMoved(to: contentTop)
-            hold.noteMoved(to: above)
+            report()
+        }
+
+        /// The note is 200 pt tall, then the replies: `lateReplies` pt of new
+        /// ones, then the one being read.
+        var noteHeight: CGFloat = 200
+        var lateReplies: CGFloat = 600
+        private let row = ReadingHold.Token()
+        var replyOnScreen: CGFloat { noteOnScreen + noteHeight + lateReplies }
+
+        func report() {
+            hold.noteMoved(to: CGRect(x: 0, y: above, width: 390, height: noteHeight))
+            hold.sectionMoved(.below, to: above + noteHeight)
+            hold.rowMoved("reply", to: CGRect(x: 0, y: lateReplies, width: 390, height: 150), in: .below, token: row)
+        }
+
+        /// A layout pass that changes something, and where the reply is drawn.
+        func replyAfter(_ change: (Page) -> Void) -> CGFloat {
+            change(self)
+            report()
+            let drawn = replyOnScreen
+            hold.contentMoved(to: contentTop)
+            return drawn
         }
 
         func scroll(noteTo top: CGFloat) { contentTop = max(top - above, -end) }
@@ -50,9 +76,7 @@ final class ReadingHoldTests: XCTestCase {
         /// One layout pass and the frame it draws.
         func load(_ height: CGFloat) {
             above += height
-            stage.restMayHaveChanged()
-            stage.placed()
-            hold.noteMoved(to: above)
+            report()
             drawn.append(noteOnScreen)
             hold.contentMoved(to: contentTop)
         }
@@ -128,7 +152,7 @@ final class ReadingHoldTests: XCTestCase {
         }
         XCTAssertFalse(page.stage.tapHasIt, "the reader has it now")
         XCTAssertFalse(page.stage.isResting)
-        XCTAssertNil(page.hold.top)
+        XCTAssertNil(page.hold.anchor)
     }
 
     /// One jump, such as Page Down without an animation: the note is held
@@ -152,9 +176,9 @@ final class ReadingHoldTests: XCTestCase {
         clock += 1
         page.stage.restMayHaveChanged()
         page.above += 400
-        page.hold.noteMoved(to: page.above)
+        page.report()
         page.above -= 400
-        page.hold.noteMoved(to: page.above)
+        page.report()
         page.hold.contentMoved(to: page.contentTop)
         XCTAssertEqual(page.noteOnScreen, 280, accuracy: 0.01)
     }
@@ -170,6 +194,68 @@ final class ReadingHoldTests: XCTestCase {
         let reached = page.noteOnScreen
         XCTAssertGreaterThan(reached, 281)
         try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(try XCTUnwrap(page.hold.top), reached, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(page.hold.anchor?.top), reached, accuracy: 0.01)
+    }
+
+    /// Reading a reply after a drag: late replies, likes and posts above come in.
+    func testAReplyBeingReadStaysAfterADrag() {
+        let page = page()
+        page.stage.dragged()
+        page.scroll(noteTo: -700)
+        page.hold.contentMoved(to: page.contentTop)
+        let place = page.replyOnScreen
+        XCTAssertEqual(place, 100)
+        page.stage.finger(down: false)
+        XCTAssertEqual(page.hold.anchor?.id, "reply")
+        XCTAssertEqual(page.replyAfter { $0.lateReplies += 450 }, place, accuracy: 0.01)
+        XCTAssertEqual(page.replyAfter { $0.noteHeight += 60 }, place, accuracy: 0.01)
+        XCTAssertEqual(page.replyAfter { $0.above += 1400 }, place, accuracy: 0.01)
+        XCTAssertEqual(page.replyAfter { $0.above -= 300; $0.lateReplies += 90; $0.noteHeight += 20 }, place, accuracy: 0.01)
+    }
+
+    /// Under a finger nothing is scrolled.
+    func testNothingIsHeldUnderAFinger() {
+        let page = page()
+        page.stage.dragged()
+        let before = page.contentTop
+        _ = page.replyAfter { $0.lateReplies += 450 }
+        XCTAssertNil(page.hold.anchor)
+        XCTAssertEqual(page.contentTop, before)
+    }
+
+    /// A lazy row that scrolled off and back in the same place isn't measured
+    /// again, and still has to be there to hold.
+    func testARowThatComesBackCanBeHeld() {
+        let hold = ReadingHold()
+        let row = ReadingHold.Token()
+        hold.viewportHeight = 778
+        hold.sectionMoved(.below, to: 0)
+        hold.rowMoved("reply", to: CGRect(x: 0, y: 50, width: 390, height: 150), in: .below, token: row)
+        hold.rowGone("reply", token: row)
+        hold.rest()
+        XCTAssertNil(hold.anchor)
+        hold.rowIsBack("reply", token: row)
+        hold.rest()
+        XCTAssertEqual(hold.anchor, ReadingAnchor(id: "reply", top: 50))
+    }
+
+    /// After a drag, a scroll nobody announces moves on from the reply that
+    /// was held, and what comes in later holds the new place.
+    func testAfterADragAnUnannouncedScrollIsNotUndone() {
+        let page = page()
+        page.stage.dragged()
+        page.scroll(noteTo: -700)
+        page.hold.contentMoved(to: page.contentTop)
+        page.stage.finger(down: false)
+        clock += 1
+        page.stage.restMayHaveChanged()
+        XCTAssertEqual(page.hold.anchor, ReadingAnchor(id: "reply", top: 100))
+        for step in 1...5 {
+            clock += 0.016
+            page.readerScrolls(by: 30)
+            XCTAssertEqual(page.replyOnScreen, 100 + CGFloat(step) * 30, accuracy: 0.01)
+        }
+        page.stage.scrolling(false)
+        XCTAssertEqual(page.replyAfter { $0.lateReplies += 300 }, 250, accuracy: 0.01)
     }
 }

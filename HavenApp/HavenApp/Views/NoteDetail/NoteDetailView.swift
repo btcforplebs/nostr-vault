@@ -96,7 +96,8 @@ struct NoteDetailView: View {
     /// A tapped note is in focus: it stands in the middle of the screen, not
     /// on the landing line.
     @State var centresNote = false
-    /// Keeps a tapped note in place while posts load in above it.
+    @State var centredNote = CentredNote()
+    /// Keeps what is being read in place while the page fills in.
     @State var hold = ReadingHold()
     /// Height of the scroll view, for the room left under a short thread.
     @State private var viewportHeight: CGFloat = 0
@@ -229,7 +230,7 @@ struct NoteDetailView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 ThreadPageLayout(viewportHeight: viewportHeight, reachesLine: hasContentAbove,
-                                 reachesCentre: centresNote && hasContentAbove, bottomPadding: Self.bottomPadding) {
+                                 reachesCentre: centresNote && hasContentAbove, centred: centredNote, bottomPadding: Self.bottomPadding) {
                     VStack(alignment: .leading, spacing: 12) {
                         // Thread History (Parents) — only revealed once all parents are loaded
                         if !dynamicParents.isEmpty && !isLoadingParents {
@@ -252,6 +253,7 @@ struct NoteDetailView: View {
                             .transition(.opacity)
                         }
                     }
+                    .holdSection(.above, hold)
 
                     // The note's container: it stays when the note in it
                     // changes, so the page always has it to scroll to.
@@ -265,13 +267,9 @@ struct NoteDetailView: View {
                         }
                     }
                     .centreMark(viewportHeight: viewportHeight)
-                    .onGeometryChange(for: CGFloat.self) {
-                        $0.frame(in: .named(Self.contentSpace)).minY
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(Self.contentSpace))
                     } action: {
-                        // First: a move that ended just now still has to
-                        // say where the note is held.
-                        stage.restMayHaveChanged()
-                        stage.placed()
                         hold.noteMoved(to: $0)
                         landOnOpenedNote(proxy)
                     }
@@ -288,6 +286,7 @@ struct NoteDetailView: View {
                                 .transition(.opacity)
                         }
                     }
+                    .holdSection(.below, hold)
                 }
                 .coordinateSpace(.named(Self.contentSpace))
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.pageSpace)).minY } action: {
@@ -314,7 +313,8 @@ struct NoteDetailView: View {
                 stage.placed()
             }
             .reportsFinger(to: stage)
-            .onAppear { holdNote(proxy) }
+            .environment(\.readingHold, hold)
+            .onAppear { holdReading(proxy) }
             .onChange(of: viewportHeight) { _, _ in landOnOpenedNote(proxy) }
             .task {
                 guard !revealsBelow else { return }
@@ -420,7 +420,14 @@ struct NoteDetailView: View {
                 nostrService.fetchMissingProfiles(for: [note.pubkey])
             }
         }
-        .onChange(of: replyPoolInputs) { _, _ in rebuildReplyPool() }
+        .onChange(of: replyPoolInputs) { old, new in
+            // Another note, or a block: now. Posts that came in: at rest.
+            if old.target != new.target || old.gate != new.gate {
+                rebuildReplyPool()
+            } else {
+                stage.whenResting { rebuildReplyPool() }
+            }
+        }
         .onChange(of: configService.config.activeAccountNpub) { _, active in
             openedAs = PostingAccount.resolve(active: active, owner: configService.config.ownerNpub)
         }
