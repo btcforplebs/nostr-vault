@@ -37,7 +37,7 @@ internal class FipsWebViewClient(
     var onPage: (String) -> Unit = {}
     var onFinished: (String) -> Unit = {}
 
-    /** The npub of the mesh page on screen, or null on a web page. Read on WebView's intercept threads. */
+    /** The site URL of the mesh page on screen, or null on a web page. Read on WebView's intercept threads. */
     @Volatile var meshPage: String? = null
         private set
 
@@ -87,7 +87,7 @@ internal class FipsWebViewClient(
         if (isMain) {
             if (allowed) allowedOnce = null
             when (decision) {
-                is FipsUrl.Request.Mesh -> { meshPage = decision.npub; MeshProxy.set(this, mesh = true, wait = true) }
+                is FipsUrl.Request.Mesh -> { meshPage = decision.site; MeshProxy.set(this, mesh = true, wait = true) }
                 FipsUrl.Request.Pass -> { meshPage = null; MeshProxy.set(this, mesh = false, wait = true) }
                 FipsUrl.Request.Block -> {}
             }
@@ -115,7 +115,7 @@ internal class FipsWebViewClient(
     private fun pageOnScreen(url: String) {
         // Our own pages (data:, about:) keep the mesh rules of the page before them.
         if (!url.startsWith("data:") && !url.startsWith("about:")) {
-            meshPage = FipsUrl.meshNpub(url)
+            meshPage = FipsUrl.siteUrl(url)
             claimProxy()
         }
         onPage(url)

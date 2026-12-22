@@ -125,17 +125,35 @@ class FipsUrlTest {
 
     @Test fun everyRequestOnAMeshPageStaysOnItsSite() {
         val site = "http://$npub.fips/img.png"
-        assertEquals(Request.Mesh(npub, site), FipsUrl.request(site, isMainFrame = false, meshPage = npub, allowedTopLevel = false))
+        assertEquals(Request.Mesh(npub, site), FipsUrl.request(site, isMainFrame = false, meshPage = site, allowedTopLevel = false))
         assertEquals(Request.Mesh(npub, "http://$npub.fips/"), FipsUrl.request("https://$npub.fips", isMainFrame = true, meshPage = null, allowedTopLevel = false))
         assertEquals("another npub's assets stay off a mesh page", Request.Block,
-            FipsUrl.request("http://$other.fips/x", isMainFrame = false, meshPage = npub, allowedTopLevel = false))
+            FipsUrl.request("http://$other.fips/x", isMainFrame = false, meshPage = site, allowedTopLevel = false))
         for (u in listOf("https://cdn.example/a.js", "http://10.0.2.2:9/p", "wss://relay.example/")) {
-            assertEquals("a mesh page would reach $u", Request.Block, FipsUrl.request(u, isMainFrame = false, meshPage = npub, allowedTopLevel = false))
+            assertEquals("a mesh page would reach $u", Request.Block, FipsUrl.request(u, isMainFrame = false, meshPage = site, allowedTopLevel = false))
         }
         assertEquals("a top-level leave the app did not ask for (a form POST, a script) is blocked", Request.Block,
-            FipsUrl.request("https://evil.example/", isMainFrame = true, meshPage = npub, allowedTopLevel = false))
-        assertEquals(Request.Pass, FipsUrl.request("https://ok.example/", isMainFrame = true, meshPage = npub, allowedTopLevel = true))
-        assertEquals(Request.Pass, FipsUrl.request("data:image/png;base64,AA", isMainFrame = false, meshPage = npub, allowedTopLevel = false))
+            FipsUrl.request("https://evil.example/", isMainFrame = true, meshPage = site, allowedTopLevel = false))
+        assertEquals(Request.Pass, FipsUrl.request("https://ok.example/", isMainFrame = true, meshPage = site, allowedTopLevel = true))
+        assertEquals(Request.Pass, FipsUrl.request("data:image/png;base64,AA", isMainFrame = false, meshPage = site, allowedTopLevel = false))
+    }
+
+    @Test fun aSiteIsItsNpubAndItsPort() {
+        val page = "http://$npub.fips:4881/a"
+        assertTrue(FipsUrl.sameSite(page, "http://$npub.fips:4881/b?c=1#d"))
+        assertTrue("no port is port 80", FipsUrl.sameSite("http://$npub.fips/", "http://$npub.fips:80/x"))
+        for (u in listOf("http://$npub.fips:8080/a", "http://$npub.fips/a", "http://$other.fips:4881/a", "https://example.com:4881/", null))
+            assertFalse("$u is not the page's site", FipsUrl.sameSite(page, u))
+        assertFalse("not a mesh page", FipsUrl.sameSite("https://example.com/", "https://example.com/"))
+    }
+
+    @Test fun aPageCannotReadAnotherPortOfItsNode() {
+        fun sub(url: String, page: String) = FipsUrl.request(url, isMainFrame = false, meshPage = page, allowedTopLevel = false)
+        assertEquals(Request.Mesh(npub, "http://$npub.fips/x"), sub("http://$npub.fips:80/x", "http://$npub.fips/"))
+        assertEquals(Request.Block, sub("http://$npub.fips:8080/x", "http://$npub.fips/"))
+        assertEquals("port 80 is another site too", Request.Block, sub("http://$npub.fips/x", "http://$npub.fips:4881/"))
+        assertTrue(FipsUrl.meshPolicy(npub, 4881).contains("connect-src http://$npub.fips:4881;"))
+        assertTrue(FipsUrl.meshPolicy(npub, 80).contains("connect-src http://$npub.fips;"))
     }
 
     @Test fun aWebPageCannotMakeTheEngineDialAnyone() {
@@ -146,7 +164,7 @@ class FipsUrlTest {
     }
 
     @Test fun meshRepliesCarryAPolicyThatKeepsThemOnTheSite() {
-        val headers = FipsUrl.meshHeaders(npub, mapOf(
+        val headers = FipsUrl.meshHeaders(npub, 80, mapOf(
             "Content-Type" to "text/html", "Set-Cookie" to "a=1", "Link" to "<https://x.example>; rel=preconnect",
             "Strict-Transport-Security" to "max-age=1", "Content-Security-Policy" to "img-src 'self'", "X-Site" to "kept",
         ))
@@ -156,7 +174,7 @@ class FipsUrlTest {
         assertTrue("the site's own policy still holds", csp.startsWith("img-src 'self', "))
         assertTrue(csp.contains("default-src http://$npub.fips "))
         assertTrue("no websocket: WebView never intercepts one", csp.contains("connect-src http://$npub.fips;"))
-        assertFalse("'self' would allow ws://<npub>.fips, which goes to DNS", FipsUrl.meshPolicy(npub).contains("'self'"))
+        assertFalse("'self' would allow ws://<npub>.fips, which goes to DNS", FipsUrl.meshPolicy(npub, 80).contains("'self'"))
         assertEquals("off", headers["X-DNS-Prefetch-Control"])
     }
 
