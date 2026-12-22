@@ -532,17 +532,14 @@ class ComposeNoteViewModel @Inject constructor(
 
     private suspend fun downloadAndAttachUrl(url: String) = withContext(Dispatchers.IO) {
         try {
-            val connection = java.net.URL(url).openConnection()
-            connection.connect()
-            val mimeType = connection.contentType ?: "application/octet-stream"
-            val isVideo = mimeType.startsWith("video/")
-
             val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
-            connection.getInputStream().use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+            val mimeType = try {
+                PastedMediaUrl.download(url, tempFile)
+            } catch (e: Exception) {
+                tempFile.delete()
+                throw e
             }
+            val isVideo = mimeType.startsWith("video/")
 
             val uri = Uri.fromFile(tempFile)
             withContext(Dispatchers.Main) {

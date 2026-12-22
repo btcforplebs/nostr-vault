@@ -10,6 +10,7 @@ import java.net.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
 
 /**
  * Reads one request of a `<npub>.fips` page through the mesh door to that npub's port 80 (`NvFipsIngress`,
@@ -29,12 +30,12 @@ class MeshSiteFetcher(
     private val client: OkHttpClient = defaultClient,
     private val retryWindowMs: Long = RETRY_WINDOW_MS,
     private val retryPauseMs: Long = RETRY_PAUSE_MS,
-    private val portRoute: PortRoute = MeshPortRoute.Live,
+    private val portRoute: PortRoute = MeshPortRoute.None,
 ) {
-    /** The way to a site on a port other than 80: FIPS Node's tunnel. Live: [MeshPortRoute.Live]. */
+    /** The way to a site on a port other than 80: FIPS Node's tunnel. Live: [MeshPortRoute.Live]. Without one, none. */
     interface PortRoute {
-        /** A tunnel holds a FIPS address (fd00::/8, not Tailscale's). */
-        fun hasMeshRoute(): Boolean
+        /** Sockets through FIPS Node's own tunnel as it is right now, or null while it isn't up ([MeshTunnel]). */
+        fun tunnel(): SocketFactory?
         /** [npub]'s own fd address, the node told about it where it can be; null for a bad npub. Blocks. */
         fun address(npub: String): InetAddress?
         /** The site didn't answer: ask the node afresh next time. */
@@ -95,9 +96,11 @@ class MeshSiteFetcher(
             val url = if (viaNode) {
                 // Another port: FIPS Node's tunnel, to the site's fd address. Without a tunnel route the address
                 // has nowhere to go.
-                if (!portRoute.hasMeshRoute()) return page(isMain, MeshPage.OtherPort, site)
+                if (portRoute.tunnel() == null) return page(isMain, MeshPage.OtherPort, site)
                 val address = portRoute.address(npub) ?: return page(isMain, MeshPage.Refused, site)
-                call = MeshPortRoute.client(client, npub, address)
+                // Asked again: telling the node about the npub can take a while, and the tunnel may have gone since.
+                val tunnel = portRoute.tunnel() ?: return page(isMain, MeshPage.OtherPort, site)
+                call = MeshPortRoute.client(client, npub, address, tunnel)
                 target
             } else {
                 val base = when (val d = doorFor(npub)) {

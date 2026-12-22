@@ -56,6 +56,8 @@ data class QueuedMediaPost(
     val refusedStatus: Int? = null,
     /** The server's own words with that no (`X-Reason`), when it gave any. */
     val refusedReason: String? = null,
+    /** The person cancelled the sign or their signer declined it: held until they tap send ([MediaPostRetry]). */
+    val signerSaidNo: Boolean = false,
 ) {
     @Serializable
     data class Media(

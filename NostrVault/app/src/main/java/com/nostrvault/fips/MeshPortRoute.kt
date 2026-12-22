@@ -6,22 +6,25 @@ import java.net.DatagramSocket
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.UnknownHostException
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /**
  * How the in-app browser reaches a `.fips` site on a port other than 80: through FIPS Node's tunnel, to the
- * site's own fd address (iOS/Mac: MeshPortRoute.swift + FipsURL.hasMeshRoute).
+ * site's own fd address (iOS/Mac: MeshPortRoute.swift + FipsURL.hasMeshRoute; the tunnel itself: [MeshTunnel]).
  *
  * The mesh door in the app serves port 80 only. Another port needs FIPS Node (the separate VPN app), whose
  * tunnel routes fd00::/8. The address is the one the npub derives (`fd` + the first 15 bytes of
  * SHA-256(pubkey)), so it is never taken from a resolver. The request keeps the site's name (in `Host` too) and its
- * socket goes to that literal address ([client]); an fd literal can only take the tunnel's fd00::/8 route.
+ * socket goes to that literal address ([client]), bound to FIPS Node's own network: with the tunnel gone the dial
+ * fails, it never takes another VPN or the LAN.
  *
  * Unlike iOS, FIPS Node on Android sets no DNS server for its tunnel, so `<npub>.fips` is never handed to the
  * system resolver (it would go to the network's DNS). Before the first dial the npub is asked once of FIPS Node's
@@ -36,6 +39,7 @@ object MeshPortRoute {
     const val LOOKUP_TIMEOUT_MS = 2_000
 
     private const val TAG = "MeshPortRoute"
+    private val NO_REUSE = ConnectionPool(0, 1, TimeUnit.SECONDS)
     private val TAILSCALE = byteArrayOf(0xfd.toByte(), 0x7a, 0x11, 0x5c, 0xa1.toByte(), 0xe0.toByte())
 
     /** A FIPS address: fd00::/8, not Tailscale's fd7a:115c:a1e0::/48, not scoped. */
@@ -44,22 +48,6 @@ object MeshPortRoute {
         val b = address.address
         if (b[0] != 0xfd.toByte()) return false
         return !(0 until 6).all { b[it] == TAILSCALE[it] }
-    }
-
-    /**
-     * Whether a tunnel (`tun…`, an Android VPN) holds a FIPS address. Read from the OS, never from the node. A
-     * router's fd… LAN prefix on Wi-Fi (`wlan0`) is not one. Without a route, another port has no way to the site.
-     */
-    fun hasMeshRoute(interfaces: List<Pair<String, InetAddress>>): Boolean =
-        interfaces.any { (name, address) -> name.startsWith("tun") && isFipsAddress(address) }
-
-    /** This device's interface addresses, with their interface names. Empty when the OS won't say. */
-    fun interfaceAddresses(): List<Pair<String, InetAddress>> = try {
-        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-            .filter { runCatching { it.isUp }.getOrDefault(false) }
-            .flatMap { nif -> nif.inetAddresses.toList().map { nif.name to it } }
-    } catch (_: Exception) {
-        emptyList()
     }
 
     /** The fd address [npub] derives (fips `FipsAddress::from_node_addr`), or null for anything not an npub. */
@@ -76,11 +64,14 @@ object MeshPortRoute {
      * [base] with its names answered here: `<npub>.fips` is [address], any other name fails. The request keeps
      * the site's own URL (`http://<npub>.fips:<port>/…`, so `Host` is the site's name and port, and the app's
      * cleartext rule for `.fips` applies), and its socket goes to the fd literal. The system resolver is never
-     * asked.
+     * asked. Sockets come from [tunnel], and none is kept for a later request: each one is dialed through the tunnel
+     * found for it.
      */
-    fun client(base: OkHttpClient, npub: String, address: InetAddress): OkHttpClient {
+    fun client(base: OkHttpClient, npub: String, address: InetAddress, tunnel: SocketFactory): OkHttpClient {
         val name = "$npub.fips"
         return base.newBuilder()
+            .socketFactory(tunnel)
+            .connectionPool(NO_REUSE)
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> =
                     if (hostname.equals(name, ignoreCase = true)) listOf(address) else throw UnknownHostException(hostname)
@@ -202,11 +193,18 @@ object MeshPortRoute {
         }
     }
 
-    /** The live route: the OS's interfaces, and each npub's address primed once. */
-    object Live : MeshSiteFetcher.PortRoute {
+    /** No tunnel: every port but 80 says it needs FIPS Node. */
+    object None : MeshSiteFetcher.PortRoute {
+        override fun tunnel(): SocketFactory? = null
+        override fun address(npub: String): InetAddress? = null
+        override fun forget(npub: String) = Unit
+    }
+
+    /** The live route: FIPS Node's network, looked up each time ([tunnels]), and each npub's address primed once. */
+    class Live(private val tunnels: () -> SocketFactory?) : MeshSiteFetcher.PortRoute {
         private val primed = ConcurrentHashMap<String, InetAddress>()
 
-        override fun hasMeshRoute(): Boolean = hasMeshRoute(interfaceAddresses())
+        override fun tunnel(): SocketFactory? = tunnels()
 
         override fun address(npub: String): InetAddress? {
             primed[npub]?.let { return it }
