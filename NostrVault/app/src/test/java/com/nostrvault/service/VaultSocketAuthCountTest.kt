@@ -1,6 +1,11 @@
 package com.nostrvault.service
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
@@ -37,6 +42,8 @@ class VaultSocketAuthCountTest {
     private val connections = AtomicInteger()
     private val sockets = CopyOnWriteArrayList<WebSocket>()
     private val signs = AtomicInteger()
+    /** The challenge each AUTH the vault received was signed for. */
+    private val answered = CopyOnWriteArrayList<String>()
 
     @Before
     fun setUp() {
@@ -70,6 +77,8 @@ class VaultSocketAuthCountTest {
             when (arr[0].jsonPrimitive.content) {
                 "AUTH" -> {
                     auths.incrementAndGet()
+                    answered += arr[1].jsonObject["tags"]!!.jsonArray.map { it.jsonArray }
+                        .first { it[0].jsonPrimitive.content == "challenge" }[1].jsonPrimitive.content
                     authed = true
                     val id = arr[1].jsonObject["id"]!!.jsonPrimitive.content
                     webSocket.send("[\"OK\",\"$id\",true,\"\"]")
@@ -116,6 +125,37 @@ class VaultSocketAuthCountTest {
         repeat(3) { assertTrue(VaultSocket.query(url, "{\"kinds\":[3]}", signAuth) != null) }
 
         assertEquals("one login per connection", 2, signs.get())
+        assertEquals(2, connections.get())
+    }
+
+    /** #1744: the signer answers socket 1's challenge only after socket 1 dropped and socket 2 is signing its own. */
+    @Test
+    fun `a signature that comes back after its socket dropped is not sent on the next one`() = runBlocking {
+        val asked = CopyOnWriteArrayList<String>()
+        val late = CompletableDeferred<Unit>()
+        val current = CompletableDeferred<Unit>()
+        val slowSigner: suspend (String) -> NostrEvent? = { challenge ->
+            asked += challenge
+            (if (challenge == "challenge-1") late else current).await()
+            signAuth(challenge)
+        }
+        suspend fun until(what: () -> Boolean) = withTimeout(5_000) { while (!what()) delay(10) }
+
+        val first = async(Dispatchers.IO) { VaultSocket.query(url, "{\"kinds\":[3]}", slowSigner) }
+        until { "challenge-1" in asked }
+        sockets.forEach { it.close(1001, "going away") }
+        assertEquals("dropped before its login", null, first.await())
+
+        val second = async(Dispatchers.IO) { VaultSocket.query(url, "{\"kinds\":[3]}", slowSigner) }
+        until { "challenge-2" in asked }
+        late.complete(Unit)
+        until { signs.get() == 1 }
+        delay(300) // time for the late signature to reach the vault, if it is sent
+        assertEquals("AUTH sent on socket 2 for socket 1's challenge", emptyList<String>(), answered.toList())
+
+        current.complete(Unit)
+        assertTrue("socket 2 answered", second.await() != null)
+        assertEquals(listOf("challenge-2"), answered.toList())
         assertEquals(2, connections.get())
     }
 }

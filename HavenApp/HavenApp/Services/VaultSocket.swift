@@ -172,8 +172,8 @@ final class VaultSocket {
                 client.disconnect()
             case .send(let text):
                 client.send(text: text)
-            case .signAuth(let challenge):
-                signAuth(challenge)
+            case .signAuth(let challenge, let login):
+                signAuth(challenge, login: login)
             case .finish(let key, let outcome):
                 waiters.removeValue(forKey: key)?(outcome)
             }
@@ -181,7 +181,7 @@ final class VaultSocket {
         scheduleIdleClose()
     }
 
-    private func signAuth(_ challenge: String) {
+    private func signAuth(_ challenge: String, login: Int) {
         let relayTag = self.relayTag
         Task { @MainActor in
             guard let auth = await NostrService.shared.signEventAsync(
@@ -194,11 +194,14 @@ final class VaultSocket {
                 // A bunker owner with no session yet (restart with
                 // another account active): log it in for next time.
                 NIP46Service.shared.connectOwnerInBackgroundIfNeeded()
-                RelayStatusRecorder.shared.signInRefused(self.url.absoluteString, why: "not signed")
-                self.apply(self.core.authUnavailable())
+                // Not over a newer connection's login (#1744).
+                if login == self.core.login {
+                    RelayStatusRecorder.shared.signInRefused(self.url.absoluteString, why: "not signed")
+                }
+                self.apply(self.core.authUnavailable(login: login))
                 return
             }
-            self.apply(self.core.authSigned(id: auth.id, frame: frame))
+            self.apply(self.core.authSigned(login: login, id: auth.id, frame: frame))
         }
     }
 
