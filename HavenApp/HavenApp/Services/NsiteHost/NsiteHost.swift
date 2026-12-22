@@ -468,8 +468,11 @@ final class NsiteHost: ObservableObject {
             guard saved != nil else { throw PublishError.message("Your Vault didn't take \(f.file.path).") }
         }
 
-        if key != nil, let agreed = replaced {
-            // Last thing before the signature: still the version named in the preview.
+        // Last thing before the signature: a new site's name is still free, an
+        // update still replaces the version named in the preview.
+        if key == nil {
+            replaced = try await checkName(d, account: account)
+        } else if let agreed = replaced {
             draft = .working("Checking your relays…")
             if let newer = try await newest(d, account: account, over: agreed) { throw PublishError.newer(newer) }
         }
@@ -502,14 +505,20 @@ final class NsiteHost: ObservableObject {
         return site
     }
 
-    /// Before a new site is signed: FIPS Node is there to serve it, and the
-    /// name isn't one the account already uses somewhere else. A site made on
-    /// this Mac before may come back over its last version, which is returned.
+    /// Before a new site's files are saved: FIPS Node is there to serve it,
+    /// and `checkName`.
     private func checkNew(_ d: String, account: String) async throws -> NsiteVersion? {
         draft = .working("Checking FIPS Node…")
         guard await Self.node() != nil else {
             throw PublishError.message("FIPS Node isn't running or needs an update. Check it, then host again.")
         }
+        return try await checkName(d, account: account)
+    }
+
+    /// A new site's name isn't one the account already uses somewhere else. A
+    /// site made on this Mac before may come back over its last version, which
+    /// is returned.
+    private func checkName(_ d: String, account: String) async throws -> NsiteVersion? {
         draft = .working("Checking your relays…")
         let last = book.removed[NsiteBook.key(account: account, d: d)]
         if try await newest(d, account: account, over: last) != nil {
