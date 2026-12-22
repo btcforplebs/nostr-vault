@@ -110,6 +110,8 @@ internal class AccountAdder(
         // Sessions are kept per signer. One an account here already uses is that account's: nothing is sent to it,
         // so the session closed below is only ever the one opened here.
         if (signer.isEmpty()) return IdentityInputText.SIGNER_NOT_REACHED
+        // A listed account's signer first: clearing a leftover on the same signer would close that account's session.
+        if (signerListed(signer)) return SIGNER_IN_USE
         removeLeftoverSigner(signer)
         if (signerInUse(signer)) return SIGNER_IN_USE
         val client = SignerClientKeys.hold(signer, pairedKey) ?: return "Could not create a client key for the signer"
@@ -186,8 +188,10 @@ internal class AccountAdder(
     }
 
     private fun signerInUse(signer: String): Boolean =
-        signer.equals(NIP46Service.activeSignerKey, ignoreCase = true) ||
-            config.allAccountNpubs().any { uses(config.accountBunkerConfigs[it], signer) }
+        signer.equals(NIP46Service.activeSignerKey, ignoreCase = true) || signerListed(signer)
+
+    private fun signerListed(signer: String): Boolean =
+        config.allAccountNpubs().any { uses(config.accountBunkerConfigs[it], signer) }
 
     private fun uses(bunker: AccountBunkerConfig?, signer: String): Boolean =
         bunker != null && NIP46Service.signerKey(bunker).equals(signer, ignoreCase = true)

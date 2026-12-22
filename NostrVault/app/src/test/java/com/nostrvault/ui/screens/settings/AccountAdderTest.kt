@@ -526,6 +526,15 @@ class AccountAdderTest {
         assertNull(bridge.active)
     }
 
+    @Test fun `a leftover on a listed account's signer doesn't close that account's session`() {
+        val ownerLink = "bunker://$ownerSigner?relay=wss://r.example"
+        val mine = AccountBunkerConfig(ownerLink, ownerHex, clientSecretKey = "sk", clientPubkey = "pk")
+        store.update { it.copy(accountBunkerConfigs = mapOf(owner to mine, new to mine.copy(signerPubkey = newHex))) }
+        assertEquals(ownerHex, runBlocking { NIP46Service.connectForAccount(mine, ownerHex) })
+        assertRefused(AccountAdder.SIGNER_IN_USE, ownerLink)
+        assertEquals(ownerSigner, bridge.active)
+    }
+
     // ── No key in logs ──────────────────────────────────────────
 
     @Test fun `no key, password or signer secret reaches the log`() {
