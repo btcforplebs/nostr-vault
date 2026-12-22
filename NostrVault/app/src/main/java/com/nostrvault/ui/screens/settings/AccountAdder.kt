@@ -54,11 +54,7 @@ internal class AccountAdder(
                 } ?: return IdentityInputText.WRONG_PASSWORD
                 addKey(hex)
             }
-            is IdentityInput.RemoteSigner -> {
-                val client = HavenBridge.generateKeyPair()?.split(":")
-                if (client == null || client.size != 2) return "Could not create a client key for the signer"
-                addSigner(input.uri.trim(), client[0], client[1])
-            }
+            is IdentityInput.RemoteSigner -> addSigner(input.uri.trim(), pairedKey = null)
             IdentityInput.Empty, IdentityInput.HexKey, IdentityInput.Unrecognised -> input.hint ?: IdentityInput.Unrecognised.hint
         }
     }
@@ -67,8 +63,7 @@ internal class AccountAdder(
     suspend fun addPaired(request: NIP46Service.NostrConnectRequest, signerPubkey: String): String? =
         addSigner(
             NIP46Service.bunkerUri(signerPubkey, request.relays),
-            request.clientSecretKey,
-            request.clientPubkey,
+            pairedKey = SignerClientKeys.Key(request.clientSecretKey, request.clientPubkey),
         )
 
     /** A public key alone: the account can be looked at, not posted from. */
@@ -105,19 +100,23 @@ internal class AccountAdder(
      * through its own. Switching to the new account later takes this session up (NIP46Service.connectForAccount).
      * A look-only account the signer answers as gets this signer, as it gets a pasted key.
      * Unless the signer is saved for an account, the session is closed again.
+     *
+     * [pairedKey] is the app key a nostrconnect:// pairing already used; a pasted link gets one from
+     * [SignerClientKeys].
      */
-    private suspend fun addSigner(uri: String, clientSecretKey: String, clientPubkey: String): String? {
+    private suspend fun addSigner(uri: String, pairedKey: SignerClientKeys.Key?): String? {
         if (FipsSignerLink.namesFips(uri)) return FipsSignerLink.NEEDS_NEWER_BUILD
-        val pairing = AccountBunkerConfig(bunkerURI = uri, clientSecretKey = clientSecretKey, clientPubkey = clientPubkey)
-        val signer = signerIn(uri)
+        val signer = NIP46Service.signerKey(AccountBunkerConfig(bunkerURI = uri))
         // Sessions are kept per signer. One an account here already uses is that account's: nothing is sent to it,
         // so the session closed below is only ever the one opened here.
         if (signer.isEmpty()) return IdentityInputText.SIGNER_NOT_REACHED
+        removeLeftoverSigner(signer)
         if (signerInUse(signer)) return SIGNER_IN_USE
+        val client = SignerClientKeys.hold(signer, pairedKey) ?: return "Could not create a client key for the signer"
         var added = false
         try {
             val pubkey = withContext(Dispatchers.IO) {
-                runCatching { NIP46Service.bridge.connectBackground(clientSecretKey, uri) }.getOrNull()
+                runCatching { NIP46Service.bridge.connectBackground(client.secret, uri) }.getOrNull()
             } ?: return IdentityInputText.SIGNER_NOT_REACHED
             val npub = HavenBridge.encodeNpub(pubkey) ?: return IdentityInputText.SIGNER_NOT_REACHED
             // Looked at only now: the account may have got a key or signer while this one was asked.
@@ -125,7 +124,12 @@ internal class AccountAdder(
             if (here != null && canSign(here, pubkey)) return ALREADY_ADDED
             if (here != null && here == config.ownerNpub) return OWNER_NEEDS_SIGNER
             // Stored without the secret this login just spent.
-            val saved = pairing.copy(bunkerURI = storedLink(uri), signerPubkey = pubkey)
+            val saved = AccountBunkerConfig(
+                bunkerURI = BunkerSecret.withoutSecret(uri),
+                signerPubkey = pubkey,
+                clientSecretKey = client.secret,
+                clientPubkey = client.pubkey,
+            )
             save(here ?: npub, "nip46", saved)
             added = true
             // The account in use, look-only until now: its own signer goes live, on the session just opened.
@@ -134,9 +138,14 @@ internal class AccountAdder(
             }
             return null
         } finally {
-            // Checked again: the same link, tried twice, can have been added by the other try.
-            if (!added && !signerInUse(signer)) {
-                withContext(NonCancellable + Dispatchers.IO) { runCatching { NIP46Service.bridge.drop(signer) } }
+            try {
+                // Checked again: the same link, tried twice, can have been added by the other try.
+                if (!added && !signerInUse(signer)) {
+                    withContext(NonCancellable + Dispatchers.IO) { runCatching { NIP46Service.bridge.drop(signer) } }
+                }
+            } finally {
+                // Only now: until the session is closed, a retry can be answered from it.
+                SignerClientKeys.letGo(signer)
             }
         }
     }
@@ -178,22 +187,21 @@ internal class AccountAdder(
 
     private fun signerInUse(signer: String): Boolean =
         signer.equals(NIP46Service.activeSignerKey, ignoreCase = true) ||
-            config.accountBunkerConfigs.values.any {
-                signerIn(it.bunkerURI).ifEmpty { it.signerPubkey }.equals(signer, ignoreCase = true)
-            }
+            config.allAccountNpubs().any { uses(config.accountBunkerConfigs[it], signer) }
+
+    private fun uses(bunker: AccountBunkerConfig?, signer: String): Boolean =
+        bunker != null && NIP46Service.signerKey(bunker).equals(signer, ignoreCase = true)
 
     /**
-     * The signer a bunker link names, which Go files its session under. Read from the text: java.net.URI refuses a
-     * whole link over a raw space or `|` in it, which Go takes.
+     * Forgets [signer] and closes its session where no account here has it: older builds' setup kept a signer the
+     * person had gone Back from, which no screen can remove.
      */
-    private fun signerIn(uri: String): String = uri.substringAfter("://", "").substringBefore("?").trimEnd('/')
-
-    /**
-     * [uri] to keep: without its secret, and with the characters java.net.URI refuses escaped, so
-     * NIP46Service.signerKey finds this signer's session again. Go reads both forms the same.
-     */
-    private fun storedLink(uri: String): String =
-        BunkerSecret.withoutSecret(uri).map { if (it in REFUSED_BY_URI) "%%%02X".format(it.code) else "$it" }.joinToString("")
+    private fun removeLeftoverSigner(signer: String) {
+        val cfg = config
+        (cfg.accountBunkerConfigs.keys - cfg.allAccountNpubs().toSet())
+            .filter { uses(cfg.accountBunkerConfigs[it], signer) }
+            .forEach(configStore::removeBunkerConfig)
+    }
 
     companion object {
         /** The account is here already, on its own key or signer (or look-only, given only its public key again). */
@@ -201,7 +209,6 @@ internal class AccountAdder(
         const val OWNER_NEEDS_IMPORT = "That account is already added. Tap it above, then Import Private Key, to post with it."
         const val OWNER_NEEDS_SIGNER =
             "That account is already added. Tap it above and connect its signer there, with a new link: this one is used up."
-        private const val REFUSED_BY_URI = " |\"<>\\^`{}"
         const val SIGNER_IN_USE = "That signer is already connected to an account here."
         const val KEY_NOT_SAVED = "Couldn't save the key on this device. Try again."
     }

@@ -264,8 +264,12 @@ object NIP46Service {
         return true
     }
 
+    /**
+     * The signer a bunker link names, read from its text: java.net.URI refuses the whole link over a raw space, `|`
+     * or stray `%` in it, which Go takes.
+     */
     private fun bunkerHost(uri: String): String =
-        runCatching { java.net.URI(uri).host }.getOrNull().orEmpty()
+        uri.substringAfter("://", "").takeWhile { it !in "/?#" }.substringAfterLast('@').substringBefore(':')
 
     /**
      * The key the Go core files a signer's session under: the bunker link's

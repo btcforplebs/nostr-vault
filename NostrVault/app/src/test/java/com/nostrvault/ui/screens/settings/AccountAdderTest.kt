@@ -63,6 +63,9 @@ class AccountAdderTest {
         @Volatile var active: String? = null
         val sent = Collections.synchronizedList(mutableListOf<String>())
         val logins = Collections.synchronizedList(mutableListOf<String>())
+        /** The app keys the signer has seen: only one of these can sign after a restart. */
+        val paired = Collections.synchronizedList(mutableListOf<String>())
+        var onDrop: () -> Unit = {}
         var onBackground: () -> Unit = {}
         private fun host(url: String) = url.removePrefix("bunker://").substringBefore("?")
         override fun connect(clientSecretKey: String, bunkerUrl: String): String? {
@@ -76,12 +79,14 @@ class AccountAdderTest {
             live[host(bunkerUrl)]?.let { return it }
             sent += bunkerUrl
             onBackground()
+            paired += clientSecretKey
             val user = answersAs[host(bunkerUrl)] ?: return null
             live[host(bunkerUrl)] = user
             return user
         }
         override fun activate(signerPubkey: String): String? = live[signerPubkey]?.also { active = signerPubkey }
         override fun drop(signerPubkey: String) {
+            onDrop()
             live.remove(signerPubkey)
             if (active == signerPubkey) active = null
         }
@@ -93,6 +98,7 @@ class AccountAdderTest {
     private val credentialKeys = mutableMapOf<String, String>()
     private val nsecs = mutableMapOf<String, String>()
     private var nsecStoreWorks = true
+    private var keysMade = 0
     private val credentials = mockk<CredentialStore>(relaxed = true) {
         every { getCredentialHexKey(any()) } answers { credentialKeys[firstArg()] }
         every { getNsec(any()) } answers { nsecs[firstArg()] }
@@ -121,7 +127,10 @@ class AccountAdderTest {
     @Before fun setUp() {
         mockkObject(HavenBridge)
         every { HavenBridge.getPublicKey(newKeyHex) } returns newHex
-        every { HavenBridge.generateKeyPair() } returns "f6".repeat(32) + ":" + "07".repeat(32)
+        // A new key each time, as Go makes them.
+        every { HavenBridge.generateKeyPair() } answers {
+            "%02x".format(0xf6 - keysMade).repeat(32) + ":" + "%02x".format(0x07 + keysMade++).repeat(32)
+        }
         mockkObject(NIP49Service)
         every { NIP49Service.decrypt(any(), any()) } answers {
             if (secondArg<String>() == "right") newKeyHex else error("wrong password")
@@ -439,8 +448,8 @@ class AccountAdderTest {
         assertNull(config.bunkerConfig(new))
     }
 
-    @Test fun `a link with a raw space or bar connects, and its signer is found again`() {
-        for (mark in listOf(" ", "|")) {
+    @Test fun `a link with a raw space, bar or percent connects, and its signer is found again`() {
+        for (mark in listOf(" ", "|", "50%")) {
             val odd = "bunker://$newSigner?relay=wss://r.example&name=my${mark}phone&secret=once"
             assertNull(mark, add(odd))
             // Sent as pasted.
@@ -453,6 +462,68 @@ class AccountAdderTest {
             runBlocking { store.removeAccount(new) }
             assertTrue(bridge.live.isEmpty())
         }
+    }
+
+    // ── Cancelled, then tried again ──────────────────────────────
+
+    private fun assertSavedKeyIsPaired() {
+        assertTrue(config.bunkerConfig(new)!!.clientSecretKey in bridge.paired)
+    }
+
+    @Test fun `a retry between the first login and its close saves the key the signer knows`() = runBlocking {
+        val loggingIn = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        bridge.onBackground = { loggingIn.countDown(); answer.await(10, TimeUnit.SECONDS) }
+        val closing = CountDownLatch(1)
+        val close = CountDownLatch(1)
+        bridge.onDrop = { closing.countDown(); close.await(10, TimeUnit.SECONDS) }
+        val first = launch(Dispatchers.Default) { adder.add(IdentityInput.parse(link)) }
+        assertTrue(loggingIn.await(10, TimeUnit.SECONDS))
+        first.cancel()
+        answer.countDown()
+        assertTrue(closing.await(10, TimeUnit.SECONDS))
+
+        // Logged in, not closed yet: Go answers the retry from the first try's session, sending nothing.
+        assertNull(adder.add(IdentityInput.parse(link)))
+        assertEquals(1, bridge.sent.size)
+        assertSavedKeyIsPaired()
+        close.countDown()
+        first.join()
+        assertEquals(listOf(new), config.accountNpubs)
+        assertSavedKeyIsPaired()
+    }
+
+    @Test fun `a retry while the first login still runs uses the same key`() = runBlocking {
+        val loggingIn = CountDownLatch(2)
+        bridge.onBackground = { loggingIn.countDown(); loggingIn.await(10, TimeUnit.SECONDS) }
+        val first = launch(Dispatchers.Default) { adder.add(IdentityInput.parse(link)) }
+        while (bridge.sent.isEmpty()) Thread.sleep(5)
+        first.cancel()
+        assertNull(adder.add(IdentityInput.parse(link)))
+        first.join()
+        assertEquals(1, bridge.paired.toSet().size)
+        assertSavedKeyIsPaired()
+    }
+
+    @Test fun `once a login is closed its key is forgotten`() {
+        cancelDuringLogin()
+        assertNull(add(link))
+        assertEquals(2, bridge.paired.toSet().size)
+        assertEquals(bridge.paired.last(), config.bunkerConfig(new)!!.clientSecretKey)
+    }
+
+    // ── A signer left behind by an older build's setup ───────────
+
+    @Test fun `a signer no account here has is closed and can be added`() {
+        val left = AccountBunkerConfig(storedLink, newHex, clientSecretKey = "old", clientPubkey = "old")
+        store.update { it.copy(accountBunkerConfigs = mapOf(new to left)) }
+        assertEquals(newHex, runBlocking { NIP46Service.connectForAccount(left, newHex) })
+        assertNull(add(link))
+        assertAdded("nip46")
+        // Logged in afresh, not answered from the old session.
+        assertEquals(listOf(link), bridge.sent)
+        assertSavedKeyIsPaired()
+        assertNull(bridge.active)
     }
 
     // ── No key in logs ──────────────────────────────────────────
