@@ -172,7 +172,7 @@ class DMService: ObservableObject {
     var injectedDmIds = Set<String>()
     let maxInjectedDmIds = 5_000
 
-    /// Persisted timestamp for efficient DM catch-up from external relays,
+    /// When the last DM catch-up from external relays ran, to space them out,
     /// one per account (`DMCatchUp`).
     var lastExternalFetchTimestamp: Int64 {
         get { Int64(UserDefaults.standard.integer(forKey: DMCatchUp.key(account: loadedAccountPubkey))) }

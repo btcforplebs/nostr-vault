@@ -1,6 +1,7 @@
 import Foundation
 
-/// Where the next DM catch-up from outside relays starts.
+/// When the last DM catch-up from outside relays ran, to space out automatic
+/// ones. Where a read starts is each relay's own mark (`DMRelayMark`).
 ///
 /// It used to be one timestamp for every account, moved to "now" whenever a
 /// fetch ended, reached or not. Account B then started from account A's last
