@@ -332,6 +332,31 @@ func TestArchyRemovedDeviceIsCutOff(t *testing.T) {
 	}
 }
 
+// A token is good for this vault, this action and this file, once.
+// archyServer and the handler behind it both check this.
+func TestArchyTokenMustFit(t *testing.T) {
+	a := startArchy(t)
+	body := []byte("keep me")
+	sha := archySha(body)
+	if code, b := a.do(t, "PUT", "/upload", a.token(t, a.phone, "upload", sha), body); code != 200 {
+		t.Fatalf("upload: %d %s", code, b)
+	}
+	in := func(d time.Duration) time.Time { return time.Now().Add(d) }
+	for name, auth := range map[string]string{
+		"another vault": deviceBlobAuth(t, a.phone, "delete", sha, a.stranger.pk, in(time.Minute)),
+		"a get token":   a.token(t, a.phone, "get", sha),
+		"another file":  a.token(t, a.phone, "delete", strings.Repeat("a", 64)),
+		"expired":       deviceBlobAuth(t, a.phone, "delete", sha, a.vault.pk, in(-time.Minute)),
+	} {
+		if code, _ := a.do(t, "DELETE", "/"+sha, auth, nil); code < 400 {
+			t.Errorf("delete with %s: %d", name, code)
+		}
+	}
+	if code, _ := a.do(t, "GET", "/"+sha, a.token(t, a.phone, "get", sha), nil); code != 200 {
+		t.Fatalf("the file is gone: %d", code)
+	}
+}
+
 func TestArchyOnlyServesDevicePaths(t *testing.T) {
 	a := startArchy(t)
 	for _, p := range []string{"/private", "/chat", "/inbox", "/feed", "/lists"} {
