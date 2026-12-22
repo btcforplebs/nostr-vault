@@ -462,8 +462,11 @@ fun ComposeNoteScreen(
                 }
             }
 
+            ComposeSignerRetryLine(isPublishing)
             // Error message
-            error?.let { errMsg ->
+            if (isSignerPostFailure(error)) {
+                ComposeSignerFailure(error.orEmpty(), onTryAgain = { viewModel.publish(onPublished) }, onKeepEditing = viewModel::clearError)
+            } else error?.let { errMsg ->
                 Surface(
                     color = ErrorRed.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(8.dp),
@@ -552,6 +555,23 @@ fun ComposeNoteScreen(
                 }
 
                 Spacer(Modifier.weight(1f))
+
+                // Your media (Blossom) keeps its own button on the right too
+                // (iOS #3988); the Photo/Video long-press menu still has it.
+                IconButton(
+                    onClick = { viewModel.setShowBlossomPicker(true) },
+                    enabled = !attachmentLimitReached && !isPublishing,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(colors.primary.copy(alpha = 0.1f), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = NostrVaultIcons.Blossom,
+                        contentDescription = "Your media",
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
 
                 // Emoji: opens the panel below; while it is open, back to the keyboard.
                 IconButton(

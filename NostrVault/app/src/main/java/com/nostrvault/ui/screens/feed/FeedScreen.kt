@@ -210,6 +210,15 @@ fun FeedScreen(
         com.nostrvault.ui.screens.audio.AudioTabState.select(com.nostrvault.ui.screens.audio.AudioTab.MUSIC)
     }
 
+    // A boost note's Play row: the Audio feed comes up on Podcasts with the show open.
+    val podcastReveal by com.nostrvault.ui.screens.podcasts.PodcastsTabState.revealRequested.collectAsState()
+    LaunchedEffect(podcastReveal) {
+        if (!podcastReveal) return@LaunchedEffect
+        com.nostrvault.ui.screens.podcasts.PodcastsTabState.consumeReveal()
+        if (feedMode != FeedMode.MUSIC) viewModel.setFeedMode(FeedMode.MUSIC)
+        com.nostrvault.ui.screens.audio.AudioTabState.select(com.nostrvault.ui.screens.audio.AudioTab.PODCASTS)
+    }
+
     // Reset expanded note when feed mode or layout mode changes
     LaunchedEffect(feedMode, isThreaded) {
         expandedNoteId = null

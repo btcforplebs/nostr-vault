@@ -98,11 +98,16 @@ import com.nostrvault.data.model.PostingAccount
                     pubkey = if (forceOwner) ownerHexPubkey else activeHexPubkey,
                     notBefore = notBefore,
                 )
-                ensureBunkerConnected()
-                val signed = gatedIfBackground(kind) {
-                    NIP46Service.signEvent(eventJson, userInitiated = kind in NIP46Service.userActionKinds)
+                val signed = if (kind in NIP46Service.userActionKinds) {
+                    // Something the person did: the log-in counts toward each try's deadline, an
+                    // unanswered try is asked again, and the reason comes back (NIP46PersonSign).
+                    val bunker = configStore.config.value.let { it.bunkerConfig(it.activeOrOwnerNpub()) }
+                    NIP46Service.signForPerson(eventJson, bunker?.bunkerURI.orEmpty(), bunker?.let(NIP46Service::signerKey).orEmpty()) { ensureBunkerConnected() }
+                } else {
+                    ensureBunkerConnected()
+                    gatedIfBackground(kind) { NIP46Service.signEvent(eventJson) }
+                        ?: throw IllegalStateException("NIP-46 remote signer failed")
                 }
-                    ?: throw IllegalStateException("NIP-46 remote signer failed")
                 return@withContext requireSignedAsRequested(eventJson, parseSignedEvent(signed), "NIP-46 signer")
             }
             "amber" -> {

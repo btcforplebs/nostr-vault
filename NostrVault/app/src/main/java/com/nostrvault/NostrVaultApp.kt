@@ -107,6 +107,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
                 }
                 if (!on) trimGoMemory()
                 foregroundCatchUp.onForeground(on)
+                // A phone signer is most likely awake again now: ask an unanswered sign at once.
+                if (on) com.nostrvault.service.NIP46SignRetries.nudgeAll()
                 // A list another app clobbered while we were away (docs/LIST_WIPE_ALARM.md).
                 if (on) listWipeWatcher.onForeground()
                 // A cut mesh copy resumes, a linked device due one gets a catch-up (Tron, #1784).

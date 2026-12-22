@@ -19,6 +19,7 @@ import com.nostrvault.service.publishFirstDMRelayList
 import com.nostrvault.service.publishFirstRelayList
 import com.nostrvault.relay.RelayListsUnknownNote
 import com.nostrvault.relay.RelayMatrix
+import com.nostrvault.relay.RelaySaveTrail
 import com.nostrvault.relay.RelayMatrix.Job
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
@@ -116,6 +117,10 @@ class RelayMatrixViewModel @Inject constructor(
     private val _blockedThisVisit = MutableStateFlow(false)
     /** Never Connect changed on this visit: it is saved and published at once, not at Save (D6). */
     val blockedThisVisit = _blockedThisVisit.asStateFlow()
+
+    /** A Save of this list is with the signer, no answer yet ([RelaySaveTrail]). */
+    @Volatile private var relayListWaiting = false
+    @Volatile private var dmListWaiting = false
 
     private var blockedJob: CoroutineJob? = null
     private var blockedPending = false
@@ -294,6 +299,15 @@ class RelayMatrixViewModel @Inject constructor(
             _saveReport.value = listOf(RelaysPageModel.Words.notSaved(RelaysPageModel.Words.RELAY_LIST, RelayListPublish.ACCOUNT_CHANGED))
             return
         }
+        // The last Save of the same list isn't answered yet: what is published isn't known. The edits stay.
+        val waiting = buildList {
+            if (plan.relayListTags != null && relayListWaiting) add(RelaysPageModel.Words.RELAY_LIST)
+            if (plan.dmRelays != null && dmListWaiting) add(RelaysPageModel.Words.DM_INBOX)
+        }
+        if (waiting.isNotEmpty()) {
+            _saveReport.value = waiting.map { RelaysPageModel.Words.notSaved(it, RelaySaveTrail.WAITING) }
+            return
+        }
         configStore.update { RelaySaveConfig.saved(it, accountNpub, state, plan, System.currentTimeMillis() / 1000) }
         _notPublished.value = emptyList()
         editLog.clear()
@@ -306,10 +320,14 @@ class RelayMatrixViewModel @Inject constructor(
         }
         val p = state.published
         // A publish that fails keeps the edit on this device: held again, so reopening doesn't undo it (D5).
-        val notPublished = { name: String, hold: (HavenConfig, Long) -> HavenConfig ->
+        val saved = RelayDraft.saved(state, plan)
+        _draft.value = saved
+        val notPublished = { name: String, refused: (RelayDraft.State) -> RelayDraft.State, hold: (HavenConfig, Long) -> HavenConfig ->
             { why: String? ->
                 report(name, why)
                 if (why != null) {
+                    // On main, where the page's edits are made.
+                    viewModelScope.launch { _draft.value = _draft.value?.let(refused) }
                     _notPublished.update { it + (name to why) }
                     configStore.update { RelaySaveConfig.held(it, accountNpub, System.currentTimeMillis() / 1000, hold) }
                 }
@@ -317,18 +335,21 @@ class RelayMatrixViewModel @Inject constructor(
         }
         // Save edits the newest copy, fetched now; the published copy the screen opened with is what it changed.
         plan.relayListTags?.let {
-            val onDone = notPublished("Relay list") { c, now -> c.copy(relayListHeldAt = now) }
+            relayListWaiting = true
+            val settled = notPublished("Relay list", { s -> RelaySaveTrail.relayListRefused(s, saved.published, p) }) { c, now -> c.copy(relayListHeldAt = now) }
+            val onDone = { why: String? -> relayListWaiting = false; settled(why) }
             // A first list after the confirm: published only while Save's own lookup still finds none.
             if (!p.relayListKnown) nostrService.publishFirstRelayList(it, onDone, account = accountHex)
             else nostrService.publishOwnerRelayListTagsImpl(it, before = p.relayListBefore, openedAt = p.relayListAt, onDone = onDone, account = accountHex)
         }
         plan.dmRelays?.let {
-            val onDone = notPublished("DM inbox") { c, now -> c.copy(dmRelaysHeldAt = now) }
+            dmListWaiting = true
+            val settled = notPublished("DM inbox", { s -> RelaySaveTrail.dmListRefused(s, saved.published, p) }) { c, now -> c.copy(dmRelaysHeldAt = now) }
+            val onDone = { why: String? -> dmListWaiting = false; settled(why) }
             // A first DM inbox list after the confirm: published only while Save's own lookup still finds none.
             if (!p.dmListKnown) nostrService.publishFirstDMRelayList(it, onDone, account = accountHex)
             else nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = onDone, account = accountHex)
         }
-        _draft.value = RelayDraft.saved(state, plan)
     }
 
     // ── Probe ────────────────────────────────────────────────────

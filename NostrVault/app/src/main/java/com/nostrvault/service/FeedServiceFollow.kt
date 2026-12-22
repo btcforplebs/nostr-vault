@@ -232,7 +232,7 @@ import com.nostrvault.ui.notification.FollowKind
                         retryKeptFollow(pubkey, owner, attempt = 1)
                     }
                 } else publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey)), rollback = previous) { why ->
-                    notificationManager.showFollow(displayName, FollowKind.FAILED(followFailedMessage(follow = true, why)))
+                    notificationManager.followPublishFailed(listOf(pubkey), displayName, followFailedMessage(follow = true, why))
                 }
                 // Re-filter so already-loaded notes from the newly-followed author
                 // surface immediately in the Following feed.
@@ -285,7 +285,7 @@ import com.nostrvault.ui.notification.FollowKind
                 val previous = _followedPubkeys.value
                 _followedPubkeys.value = followResult.pubkeys
                 publishContactList(followResult.pubkeys, ContactManager.FollowEdit(remove = listOf(pubkey)), rollback = previous) { why ->
-                    notificationManager.showFollow(displayName, FollowKind.FAILED(followFailedMessage(follow = false, why)))
+                    notificationManager.followPublishFailed(listOf(pubkey), displayName, followFailedMessage(follow = false, why))
                 }
                 // Re-filter so the unfollowed author's notes disappear from the
                 // Following feed immediately (the filter excludes non-follows).

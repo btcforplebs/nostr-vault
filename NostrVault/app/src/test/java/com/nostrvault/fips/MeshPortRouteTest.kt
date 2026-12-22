@@ -1,0 +1,138 @@
+package com.nostrvault.fips
+
+import com.nostrvault.fips.MeshSiteFetcher.Reply
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+/** A `.fips` site on a port other than 80: FIPS Node's tunnel, the npub's own fd address, never the system's DNS. */
+class MeshPortRouteTest {
+    private val npub = "npub1z2g42utgkc5tv49xgwy7lplfd8048vuwv9krcc23m828kdjm3clss4j33m" // checksum valid: the fd address needs it
+    private fun ip(text: String) = InetAddress.getByName(text)
+
+    @Test fun theAddressIsTheOneTheNpubDerives() {
+        // fd + the first 15 bytes of SHA-256 of the key (fips FipsAddress), checked against a Python derivation.
+        assertEquals(ip("fd7a:a109:3710:cb70:4068:d101:fe9c:ec6a"), MeshPortRoute.fipsAddress(npub))
+        assertNull("a mistyped npub never becomes a stranger's address", MeshPortRoute.fipsAddress(npub.dropLast(1) + "q"))
+        assertNull(MeshPortRoute.fipsAddress("nsec1z2g42utgkc5tv49xgwy7lplfd8048vuwv9krcc23m828kdjm3cl68tgcyy"))
+        assertNull(MeshPortRoute.fipsAddress("site"))
+    }
+
+    @Test fun onlyATunnelHoldingAFipsAddressIsARoute() {
+        assertTrue(MeshPortRoute.isFipsAddress(ip("fd32:1::5")))
+        assertFalse("Tailscale's ULA is not the mesh", MeshPortRoute.isFipsAddress(ip("fd7a:115c:a1e0::1")))
+        assertTrue("fd7a outside Tailscale's /48 is", MeshPortRoute.isFipsAddress(ip("fd7a:a109::1")))
+        assertFalse(MeshPortRoute.isFipsAddress(ip("fe80::1")))
+        assertFalse(MeshPortRoute.isFipsAddress(ip("10.0.0.1")))
+        assertTrue(MeshPortRoute.hasMeshRoute(listOf("wlan0" to ip("192.168.1.4"), "tun0" to ip("fd32:1::5"))))
+        assertFalse("a router's fd… LAN prefix on Wi-Fi is not FIPS Node", MeshPortRoute.hasMeshRoute(listOf("wlan0" to ip("fd12:3456::9"))))
+        assertFalse("Tailscale's tunnel", MeshPortRoute.hasMeshRoute(listOf("tun0" to ip("fd7a:115c:a1e0::7"))))
+        assertFalse(MeshPortRoute.hasMeshRoute(emptyList()))
+    }
+
+    @Test fun theNodeDnsQueryAndItsAnswerRoundTrip() {
+        val q = MeshPortRoute.dnsQuery("$npub.fips", 0x1234)
+        assertEquals(0x12, q[0].toInt()); assertEquals(0x34, q[1].toInt())
+        val own = MeshPortRoute.fipsAddress(npub)!!
+        val reply = answer(q, own)
+        assertEquals(listOf<InetAddress>(own), MeshPortRoute.dnsAnswers(reply, reply.size, 0x1234))
+        assertTrue("another id is not our answer", MeshPortRoute.dnsAnswers(reply, reply.size, 0x1235).isEmpty())
+        assertTrue("a short packet", MeshPortRoute.dnsAnswers(reply, 20, 0x1234).isEmpty())
+        val nx = reply.copyOf().also { it[3] = 3 }
+        assertTrue("NXDOMAIN", MeshPortRoute.dnsAnswers(nx, nx.size, 0x1234).isEmpty())
+    }
+
+    @Test fun primingAsksTheLoopbackResponderOnce() {
+        val own = MeshPortRoute.fipsAddress(npub)!!
+        DatagramSocket(0, ip("::1")).use { dns ->
+            dns.soTimeout = 3000
+            val t = thread {
+                val buf = ByteArray(512)
+                val p = DatagramPacket(buf, buf.size)
+                dns.receive(p)
+                val r = answer(buf.copyOf(p.length), own)
+                dns.send(DatagramPacket(r, r.size, p.socketAddress))
+            }
+            assertTrue(MeshPortRoute.prime(npub, own, dns.localPort))
+            t.join(3000)
+        }
+        DatagramSocket(0, ip("::1")).use { silent ->
+            val port = silent.localPort
+            silent.close()
+            assertFalse("nothing listening: no answer, no hang", MeshPortRoute.prime(npub, own, port))
+        }
+    }
+
+    @Test fun anotherPortIsReadAtTheFdAddressUnderItsOwnName() {
+        val server = MockWebServer().apply { start(ip("127.0.0.1"), 0) }
+        try {
+            server.enqueue(MockResponse().setBody("<h1>8080</h1>").setHeader("Content-Type", "text/html"))
+            // The stand-in route answers loopback for the npub, where the server listens.
+            val route = FakeRoute(ip("127.0.0.1"))
+            val f = MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
+            val site = "http://$npub.fips:${server.port}/fips/?a=1#frag"
+            val reply = f.fetch(npub, site, "GET", isMain = true) as Reply.Body
+            val req = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("/fips/?a=1", req.path)
+            assertEquals("$npub.fips:${server.port}", req.getHeader("Host"))
+            assertTrue(reply.headers["Content-Security-Policy"]!!.contains("connect-src http://$npub.fips:${server.port};"))
+            assertEquals("<h1>8080</h1>", reply.stream.readBytes().decodeToString())
+            assertEquals(listOf(npub), route.asked)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun withoutATunnelOrAnAnswerItSaysThePortNeedsFipsNode() {
+        val title = FipsUrl.htmlEscaped(MeshPage.OtherPort.title)
+        val none = MeshSiteFetcher({ error("port 80 only") }, portRoute = FakeRoute(ip("127.0.0.1"), route = false))
+        val page = none.fetch(npub, "http://$npub.fips:8080/", "GET", isMain = true) as Reply.Page
+        assertTrue(page.html.contains(title))
+        assertEquals(Reply.Fail, none.fetch(npub, "http://$npub.fips:8080/a.css", "GET", isMain = false))
+
+        val server = MockWebServer().apply { start(ip("127.0.0.1"), 0) }
+        try {
+            repeat(20) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }
+            val route = FakeRoute(ip("127.0.0.1"))
+            val f = MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
+            val down = f.fetch(npub, "http://$npub.fips:${server.port}/", "GET", isMain = true) as Reply.Page
+            assertTrue(down.html.contains(title))
+            assertTrue("asked again, the node told afresh", route.forgot > 0 && server.requestCount > 1)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    private class FakeRoute(val address: InetAddress, val route: Boolean = true) : MeshSiteFetcher.PortRoute {
+        val asked = mutableListOf<String>()
+        var forgot = 0
+        override fun hasMeshRoute() = route
+        override fun address(npub: String): InetAddress { asked += npub; return address }
+        override fun forget(npub: String) { forgot++ }
+    }
+
+    /** A responder's AAAA reply to [query]: the question echoed, one compressed-name answer. */
+    private fun answer(query: ByteArray, address: InetAddress): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(query, 0, 2)
+        out.write(0x84); out.write(0x00) // response, authoritative, no error
+        out.write(0); out.write(1); out.write(0); out.write(1); repeat(4) { out.write(0) }
+        out.write(query, 12, query.size - 12)
+        out.write(0xc0); out.write(12)
+        out.write(0); out.write(28); out.write(0); out.write(1)
+        out.write(0); out.write(0); out.write(0x01); out.write(0x2c)
+        out.write(0); out.write(16)
+        out.write(address.address)
+        return out.toByteArray()
+    }
+}
