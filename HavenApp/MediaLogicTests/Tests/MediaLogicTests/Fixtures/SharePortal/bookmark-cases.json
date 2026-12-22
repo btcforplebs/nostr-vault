@@ -191,16 +191,6 @@
  ],
  "private_parts": [
   {
-   "name": "empty",
-   "plaintext": "",
-   "tags": []
-  },
-  {
-   "name": "blank",
-   "plaintext": "  ",
-   "tags": []
-  },
-  {
    "name": "tags",
    "plaintext": "[[\"r\",\"https://x.example/\"],[\"e\",\"aa\",\"wss://r\"]]",
    "tags": [

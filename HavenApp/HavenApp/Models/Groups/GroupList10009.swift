@@ -114,6 +114,8 @@ enum GroupList10009 {
         }
         for entry in joins where !leaves.contains(entry.ref) {
             if hidden(entry.ref) {
+                // It can't go in the private part, so its public entry (if any) stays.
+                guard move else { continue }
                 pub = removing(entry.ref, from: pub)
                 priv = adding(entry, to: priv)
             } else if !priv.contains(where: { names($0, entry.ref) }) {
@@ -135,12 +137,14 @@ enum GroupList10009 {
         entries(tags: tags, allowLoopbackWS: true).contains { hidden($0.ref) }
     }
 
-    /// The decrypted content as tags: a JSON array of tags. Empty text is no
-    /// tags; anything else that isn't a tag array is nil, so a write never
-    /// replaces a private part it couldn't read.
+    /// The decrypted content as tags: a JSON array of tags. Anything else
+    /// is nil, so a write never replaces a private part it couldn't read.
+    /// Blank is nil too, not "no entries" (that is "[]"): a signer can answer
+    /// with nothing, and taking that for an empty list would write over every
+    /// private entry.
     static func privateTags(plaintext: String) -> [[String]]? {
         let t = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { return [] }
+        if t.isEmpty { return nil }
         guard let data = t.data(using: .utf8),
               let tags = try? JSONDecoder().decode([[String]].self, from: data) else { return nil }
         return tags
@@ -166,10 +170,11 @@ enum GroupList10009 {
         let base = await openPrivate(content, decrypt: decrypt)
         let edit = edit(tags: tags, privateTags: base ?? [], joins: joins, leaves: leaves, move: base != nil, hidden: hidden)
         guard let base, edit.privateTags != base else { return (edit.tags, content, base) }
+        if edit.privateTags.isEmpty { return (edit.tags, "", []) }
         guard let data = try? JSONEncoder().encode(edit.privateTags),
               let sealed = try? await encrypt(String(decoding: data, as: UTF8.self)),
-              !sealed.isEmpty else { return (tags, content, base) }
-        return (edit.tags, edit.privateTags.isEmpty ? "" : sealed, edit.privateTags)
+              !sealed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (tags, content, base) }
+        return (edit.tags, sealed, edit.privateTags)
     }
 
     /// The rows to show: the published list without the groups left here,
