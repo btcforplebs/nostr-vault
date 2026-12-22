@@ -46,7 +46,7 @@ extension BlossomService {
         let devices = config.meshDevices
         let own = MacFipsMeshService.shared.ownNpub
         #endif
-        return MeshDeleteTargets.of(devices: devices, ownNpub: own, includeHomeVault: includeHomeVault)
+        return MeshDeleteTargets.of(devices: devices, archy: config.archyVaults, ownNpub: own, includeHomeVault: includeHomeVault)
     }
 
     @MainActor

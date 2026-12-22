@@ -70,10 +70,10 @@ struct MyDevicesPanel: View {
 
     private func row(_ entry: DevicesPageLogic.Entry) -> some View {
         DeviceListRow(kind: entry.kind, name: entry.name,
-                      status: DeviceLive.status(entry.meshNpub, connected: DeviceLive.connected(entry.meshNpub),
+                      status: DeviceLive.status(entry.peer, connected: DeviceLive.connected(entry.meshNpub),
                                                 adverts: entry.meshNpub.flatMap { model.adverts[$0] } ?? [],
                                                 checked: model.checked),
-                      detail: DevicesPageLogic.detail(entry.kind, copiedAt: DeviceLive.copiedAt(entry.meshNpub),
+                      detail: DevicesPageLogic.detail(entry.kind, copiedAt: DeviceLive.copiedAt(entry.peer),
                                                       waiting: nil, now: Int(Date().timeIntervalSince1970)))
             .contentShape(Rectangle())
     }

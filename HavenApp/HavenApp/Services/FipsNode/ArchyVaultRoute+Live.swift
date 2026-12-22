@@ -1,0 +1,26 @@
+import Foundation
+import Network
+
+extension ArchyVaultRoute {
+    static let shared = ArchyVaultRoute { link in
+        #if os(iOS)
+        return (try? FipsNodeBridge.stream(npub: link.nodeNpub, port: link.port, ask: FipsNodeBridgeClient.ask))
+            .map(FipsNodeStreamProxy.Way.stream)
+        #else
+        guard let address = FipsNodeBridge.resolve(npub: link.nodeNpub, ask: FipsNodeBridgeClient.ask),
+              let ip = IPv6Address(address) else { return nil }
+        return .direct(host: .ipv6(ip), port: link.port, onMesh: ArchyVaultRoute.isOnMesh)
+        #endif
+    }
+
+    /// The answer for a peer FipsMeshService or MacFipsMeshService is asked
+    /// to reach, nil when it isn't an Archy vault. They ask this first, so an
+    /// Archy vault never gets as far as NV's own engine, also once removed.
+    @MainActor
+    static func ingress(peer: String) async -> MeshSiteIngress? {
+        guard let id = ArchyPeer.vaultID(peer) else { return nil }
+        guard let link = ConfigService.shared.config.archyLink(vaultID: id) else { return .failed }
+        let base = await Task.detached(priority: .userInitiated) { shared.base(for: link) }.value
+        return base.map(MeshSiteIngress.ready) ?? .failed
+    }
+}

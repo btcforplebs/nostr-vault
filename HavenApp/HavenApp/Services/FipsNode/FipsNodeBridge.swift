@@ -57,6 +57,16 @@ enum FipsNodeBridge {
         try streamGrant(ask(streamRequest(npub: npub, port: port)))
     }
 
+    /// `resolve`: whether FIPS Node is running, and that it derives the same
+    /// fd address for `npub` as this app does. Nil when not.
+    static func resolve(npub: String, ask: (Data) throws -> Data) -> String? {
+        guard let own = FipsNodeRouteLogic.fipsAddress(npub: npub),
+              let reply = try? ask(body(["v": 1, "op": "resolve", "npub": npub, "app": appName])),
+              let r = strictObject(reply), r["v"].flatMap(int) == 1, r["op"] as? String == "resolve",
+              r["ok"] as? String == "resolved", r["addr"] as? String == own else { return nil }
+        return own
+    }
+
     // MARK: encodings
 
     static func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }

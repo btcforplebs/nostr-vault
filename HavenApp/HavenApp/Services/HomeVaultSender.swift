@@ -156,6 +156,13 @@ final class HomeVaultSender: ObservableObject {
         return laneTargets
     }
 
+    /// `owner`'s vaults on Archy boxes: photos and files only, with no public
+    /// copy asked of them (that would carry the account's token). Its notes
+    /// go with the copy's catch-up; sent here the vault would post them.
+    private func archyTargets(owner: String) -> [String] {
+        ConfigService.shared.config.archyPeers(ownerNpub: MeshPairing.npub(hex: owner.lowercased()))
+    }
+
     /// My Devices' Macs and phones with a lane, whichever account is active.
     private var laneTargets: [String] {
         let config = ConfigService.shared.config
@@ -172,7 +179,7 @@ final class HomeVaultSender: ObservableObject {
     @discardableResult
     func enqueue(blobSha256 sha256: String, contentType: String, signer: String, byteCount: Int, forwardTo: String? = nil) -> Bool {
         if byteCount <= Self.maxBlobBytes {
-            for target in phoneTargets(owner: signer) {
+            for target in phoneTargets(owner: signer) + archyTargets(owner: signer) {
                 _ = add(HomeVaultItem(kind: .blob, id: sha256, ownerHex: signer, eventJSON: nil, contentType: contentType,
                                       added: Date(), attempts: 0, notBefore: nil, target: target))
             }
@@ -314,7 +321,7 @@ final class HomeVaultSender: ObservableObject {
         // that became the media vault (Mac A removed, the setting moved to
         // Mac B) is still linked: what waits on its own lane still goes
         // there, not dropped (Tron #1997). New sends use the vault lane.
-        let linked = Set(laneTargets + [mediaVault?.meshNpub, homeVault?.meshNpub].compactMap { $0 })
+        let linked = Set(laneTargets + ConfigService.shared.config.archyVaults.compactMap { $0.archy?.peer } + [mediaVault?.meshNpub, homeVault?.meshNpub].compactMap { $0 })
         for item in queue where item.target.map({ !linked.contains($0) }) ?? false {
             appLog("dropped \(item.kind.rawValue) \(item.id.prefix(8)): that device is no longer linked")
             remove(item)
