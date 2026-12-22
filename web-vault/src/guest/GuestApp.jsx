@@ -11,6 +11,7 @@ import { setQuoteSource } from "../net/quotes.js"
 import { guestContext, guestPerson, guestRelays, guestTarget } from "./guest.js"
 import { guestPostDeleted } from "./deleted.js"
 import { SkeletonRows } from "../components/FeedExtras.jsx"
+import { inShownThread, threadKey } from "../components/thread-tap.js"
 import "../styles/guest.css"
 
 /** `bootHash`: the address the page opened with, before the desktop layout rewrote it (it carries the link's relay
@@ -58,9 +59,10 @@ export function GuestApp({ bootHash, onSignedIn, startWith = null }) {
   return (
     <div class="app guest-app">
       {person ? <PersonScreen key={person} ctx={ctx} pubkey={person} />
-        : checked?.id !== id ? <main class="screen"><SkeletonRows count={2} label="Opening the post…" /></main>
-        : checked.deleted ? <main class="screen"><p class="empty">This post was deleted by its author.</p></main>
-        : <ThreadScreen key={id} ctx={ctx} id={id} />}
+        // A post of the thread on screen is drawn already: the screen stays while it is asked about.
+        : checked?.id !== id && !inShownThread(id) ? <main class="screen"><SkeletonRows count={2} label="Opening the post…" /></main>
+        : checked?.id === id && checked.deleted ? <main class="screen"><p class="empty">This post was deleted by its author.</p></main>
+        : <ThreadScreen key={threadKey(id)} ctx={ctx} id={id} />}
       <div class="guest-bar" role="region" aria-label="Guest">
         <a class="button small guest-home" href="#/" aria-label="Home" title="Home">‹</a>
         <span class="guest-note">Viewing as a guest</span>
