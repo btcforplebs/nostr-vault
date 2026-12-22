@@ -136,10 +136,14 @@ final class UserListSignGuardTests: XCTestCase {
 
     func testSaveInRelaysReadsTheNewestListAtSave() throws {
         let view = src("HavenApp/Views/RelayMatrixView.swift")
-        let save = view.components(separatedBy: "private func save()").last?
+        let save = view.components(separatedBy: "private func save(").last?
             .components(separatedBy: "private func commit(").first ?? ""
         XCTAssertTrue(save.contains("await NostrService.shared.lookupRelayLists(for: account)"), "Save reads the lists again")
-        // Each list checked on its own, so a refusal names the list (Tron #3508 1); RelaysPageLogic.checks runs saveCheck per list.
-        XCTAssertTrue(save.contains("RelaysPageLogic.checks(opened: state.published, fresh: fresh, plan: plan)"))
+        // Each list checked on its own, so a refusal names the list (Tron #3508 1); RelaySaveTrail.checks runs
+        // RelaysPageLogic.checks, which runs saveCheck per list. Every lookup is followed by a check.
+        XCTAssertEqual(save.components(separatedBy: "lookupRelayLists(for: account)").count,
+                       save.components(separatedBy: "trail.checks(opened: state.published, fresh: fresh, plan: plan)").count)
+        XCTAssertTrue(save.contains("RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox)"))
+        XCTAssertTrue(src("HavenApp/Models/RelaySaveTrail.swift").contains("RelaysPageLogic.checks(opened:"))
     }
 }
