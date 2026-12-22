@@ -118,43 +118,34 @@ struct UseNostrKeyStep: View {
             defer { isWorking = false }
             do {
                 let info = try NIP46Service.parseBunkerURI(uri)
-                let config = ConfigService.shared
-                config.config.nip46SignerPubkey = info.signerPubkey
-                config.config.nip46RelayURL = info.relayURL
-                config.config.nip46Secret = info.secret
-                config.config.nip46BunkerURI = uri
-                config.config.signingMode = "nip46"
-                config.save()
-                let pubkey = try await NIP46Service.shared.connect(adoptSignerAccount: true)
+                let pubkey = try await SetupSignerPairing.app.pair {
+                    $0.nip46SignerPubkey = info.signerPubkey
+                    $0.nip46RelayURL = info.relayURL
+                    $0.nip46Secret = info.secret
+                    $0.nip46BunkerURI = uri
+                }
                 adoptSigner(pubkey: pubkey, uri: uri)
                 onContinue()
             } catch {
-                ConfigService.shared.config.signingMode = "local"
                 errorText = "Couldn't connect to the signer: \(error.localizedDescription)"
             }
         }
     }
 
-    /// Same storage as full setup's "Sign in with Clave".
+    /// Same storage as full setup's "Sign in with Clave". Cancelled, it puts
+    /// the signer fields back and adopts nothing, whenever the signer answers.
     private func pairSigner(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
         let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
-        let config = ConfigService.shared
-        config.config.nip46SignerPubkey = signerPubkey
-        config.config.nip46RelayURL = request.relays.first ?? ""
-        config.config.nip46Secret = ""
-        config.config.nip46BunkerURI = uri
-        config.config.nip46ClientSecretKey = request.clientSecretKey
-        config.config.nip46ClientPubkey = request.clientPubkey
-        config.config.signingMode = "nip46"
-        config.save()
-        do {
-            let pubkey = try await NIP46Service.shared.connect(adoptSignerAccount: true)
-            adoptSigner(pubkey: pubkey, uri: uri)
-            signerConnected = true
-        } catch {
-            config.config.signingMode = "local"
-            throw error
+        let pubkey = try await SetupSignerPairing.app.pair {
+            $0.nip46SignerPubkey = signerPubkey
+            $0.nip46RelayURL = request.relays.first ?? ""
+            $0.nip46Secret = ""
+            $0.nip46BunkerURI = uri
+            $0.nip46ClientSecretKey = request.clientSecretKey
+            $0.nip46ClientPubkey = request.clientPubkey
         }
+        adoptSigner(pubkey: pubkey, uri: uri)
+        signerConnected = true
     }
 
     private func adoptSigner(pubkey: String, uri: String) {
