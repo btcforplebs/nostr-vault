@@ -52,12 +52,14 @@ enum NsiteHostLogic {
         return o["port"] as? Int == Int(port) && o["ok"] != nil ? .ok : .none
     }
 
-    /// The node's `npub` and mesh `address` from a bridge `status` reply.
+    /// The node's `npub` and mesh `address` from a bridge `status` reply. Nil
+    /// unless the address is the one that npub gives: a site would be served
+    /// on one and linked by the other.
     static func node(fromStatusReply data: Data?) -> (npub: String, address: String, run: String?)? {
         guard let data, let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               o["op"] as? String == "status", o["ok"] != nil,
               let npub = o["npub"] as? String, let address = o["address"] as? String,
-              address.lowercased().hasPrefix("fd") else { return nil }
+              FipsNodeRouteLogic.fipsAddress(npub: npub) == address.lowercased() else { return nil }
         return (npub, address, o["run_id"] as? String)
     }
 

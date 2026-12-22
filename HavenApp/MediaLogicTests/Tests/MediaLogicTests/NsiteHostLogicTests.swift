@@ -13,10 +13,26 @@ final class NsiteHostLogicTests: XCTestCase {
         XCTAssertNil(NsiteHostLogic.link(nodeNpub: "npub1abc/../x", port: 8080))
     }
 
+    // A real pair.
+    private let npub = "npub1690jjwlmcpj0up5qtacx05sxl86ec5d6tflpyhjxr25hqenl7pls9keeq0"
+    private let address = "fd33:1e92:fecc:90ef:1c96:ae8c:463a:fe6e"
+
+    /// Without a node nothing starts and no link is shown.
+    func testNodeFromStatusNeedsTheAddressOfItsOwnNpub() {
+        func node(_ npub: String, _ address: String) -> String? {
+            let reply = #"{"op":"status","ok":"status","npub":"\#(npub)","address":"\#(address)"}"#
+            return NsiteHostLogic.node(fromStatusReply: Data(reply.utf8))?.address
+        }
+        XCTAssertNotNil(node(npub, address))
+        XCTAssertNotNil(node(npub, address.uppercased()))
+        XCTAssertNil(node(npub, "fd32::1"), "another node's address")
+        XCTAssertNil(node("npub1x", address), "not an npub")
+    }
+
     func testNodeFromStatusNeedsAMeshAddress() {
-        let ok = #"{"op":"status","ok":"status","npub":"npub1x","address":"fd32::1","run_id":"ab"}"#
-        XCTAssertEqual(NsiteHostLogic.node(fromStatusReply: Data(ok.utf8))?.address, "fd32::1")
-        let noAddr = #"{"op":"status","ok":"status","npub":"npub1x"}"#
+        let ok = #"{"op":"status","ok":"status","npub":"\#(npub)","address":"\#(address)","run_id":"ab"}"#
+        XCTAssertEqual(NsiteHostLogic.node(fromStatusReply: Data(ok.utf8))?.address, address)
+        let noAddr = #"{"op":"status","ok":"status","npub":"\#(npub)"}"#
         XCTAssertNil(NsiteHostLogic.node(fromStatusReply: Data(noAddr.utf8)))
         XCTAssertNil(NsiteHostLogic.node(fromStatusReply: nil))
     }
