@@ -122,11 +122,7 @@ extension NoteDetailView {
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 client.disconnect()
-                if self.isLoadingParents {
-                    withAnimation(Motion.fade) {
-                        self.isLoadingParents = false
-                    }
-                }
+                self.revealParents()
             }
         }
     }
@@ -173,9 +169,7 @@ extension NoteDetailView {
             }
         } else if type == "EOSE" {
             client?.disconnect()
-            withAnimation(Motion.fade) {
-                isLoadingParents = false
-            }
+            revealParents()
         }
     }
 

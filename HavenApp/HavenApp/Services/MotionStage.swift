@@ -90,6 +90,9 @@ final class MotionStage {
     /// Seconds until the last tap's spring comes to rest; 0 when still.
     var remaining: Double { ledger.remaining(at: now()) }
 
+    /// The reader has taken the object over (`readerKeepsIt`).
+    var readerHasIt: Bool { ledger.readerHasIt }
+
     /// Runs `change` as a tap's move: everything in it (what opens, what
     /// closes, the scroll, the bars) is one transaction on one spring.
     func tap(_ change: () -> Void) {

@@ -44,7 +44,8 @@ private struct ScrollChromeModifier: ViewModifier {
                 handle(offset: offset)
             }
             .onScrollPhaseChange { _, newPhase, context in
-                motion.phaseChanged(idle: newPhase == .idle, coasting: newPhase == .decelerating)
+                motion.phaseChanged(idle: newPhase == .idle, coasting: newPhase == .decelerating,
+                                    scripted: newPhase == .animating)
                 handle(phase: newPhase, velocity: context.velocity?.dy)
             }
     }
@@ -147,6 +148,8 @@ extension View {
 /// class, written every frame of a scroll without redrawing anything.
 final class ScrollMotion {
     private(set) var phaseIsIdle = true
+    /// Moving on our own animation, not a finger's.
+    private(set) var isScripted = false
     private var coasting = false
     /// The last offset change and when it came.
     private var lastStep: CGFloat = 0
@@ -160,7 +163,7 @@ final class ScrollMotion {
         lastStepAt = CACurrentMediaTime()
     }
 
-    func phaseChanged(idle: Bool, coasting nowCoasting: Bool) {
+    func phaseChanged(idle: Bool, coasting nowCoasting: Bool, scripted: Bool = false) {
         let now = CACurrentMediaTime()
         #if DEBUG
         CleanTapRule.log.notice("clean tap: idle=\(idle) coasting=\(self.coasting) step=\(self.lastStep) ago=\(now - self.lastStepAt)")
@@ -171,11 +174,16 @@ final class ScrollMotion {
         }
         if !idle { caughtAt = nil }
         phaseIsIdle = idle
+        isScripted = scripted
         coasting = nowCoasting
     }
 
     /// Moving now: known on the touch's own frame, no waiting for quiet.
     var isMoving: Bool { !phaseIsIdle }
+
+    /// Still enough for a tap: `whileScripted` lets our own scroll count as
+    /// still, for the one post that scroll is about.
+    func isStill(whileScripted: Bool) -> Bool { phaseIsIdle || (whileScripted && isScripted) }
 
     /// Whether a tap ending now is the touch that caught a coast. Taken
     /// once, so the next tap on the stopped list opens.
@@ -247,6 +255,7 @@ final class CleanTapTouch {
 }
 
 private struct CleanTapModifier: ViewModifier {
+    var whileScripted = false
     let action: () -> Void
     @Environment(\.scrollMotion) private var motion
     @State private var touch = CleanTapTouch()
@@ -257,11 +266,14 @@ private struct CleanTapModifier: ViewModifier {
                 // A touch that catches a coast can end its tap before the
                 // watcher below sees it go down; the scroll saw it stop.
                 let caught = motion?.takeCaught(touchLife: CleanTapRule.recordLife) ?? false
-                let listStill = !caught && !(motion?.isMoving ?? false)
                 // No fresh record: the watcher hasn't seen this touch (VoiceOver,
                 // keyboard, an OS without it), so only the list counts.
                 let fresh = touch.start != nil
                     && CACurrentMediaTime() - touch.downAt < CleanTapRule.recordLife
+                // The touch itself stops our own scroll, so by now the list
+                // can read as held: what it was at touch-down counts.
+                let stoppedOurs = whileScripted && fresh && touch.listStillAtDown
+                let listStill = !caught && (stoppedOurs || (motion?.isStill(whileScripted: whileScripted) ?? true))
                 let opens = listStill && (!fresh
                     || CleanTapRule.opens(listStillAtDown: touch.listStillAtDown, travel: touch.travel))
                 #if DEBUG
@@ -270,7 +282,7 @@ private struct CleanTapModifier: ViewModifier {
                 touch.start = nil
                 if opens { action() }
             }
-            .modifier(CleanTapWatch(touch: touch, motion: motion))
+            .modifier(CleanTapWatch(touch: touch, motion: motion, whileScripted: whileScripted))
     }
 }
 
@@ -280,17 +292,18 @@ private struct CleanTapModifier: ViewModifier {
 private struct CleanTapWatch: ViewModifier {
     let touch: CleanTapTouch
     let motion: ScrollMotion?
+    let whileScripted: Bool
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 18.0, *) {
-            content.gesture(TouchWatchGesture(touch: touch, motion: motion))
+            content.gesture(TouchWatchGesture(touch: touch, motion: motion, whileScripted: whileScripted))
         } else {
             content
         }
         #else
         if #available(macOS 26.0, *) {
-            content.gesture(TouchWatchGesture(touch: touch, motion: motion))
+            content.gesture(TouchWatchGesture(touch: touch, motion: motion, whileScripted: whileScripted))
         } else {
             content
         }
@@ -304,11 +317,12 @@ private struct CleanTapWatch: ViewModifier {
 private final class TouchWatchRecognizer: UIGestureRecognizer {
     var touch: CleanTapTouch?
     var motion: ScrollMotion?
+    var whileScripted = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first else { return }
         touch?.down(at: t.location(in: nil),
-                    listStill: !(motion?.isMoving ?? false))
+                    listStill: motion?.isStill(whileScripted: whileScripted) ?? true)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -330,6 +344,7 @@ private final class TouchWatchRecognizer: UIGestureRecognizer {
 private struct TouchWatchGesture: UIGestureRecognizerRepresentable {
     let touch: CleanTapTouch
     let motion: ScrollMotion?
+    let whileScripted: Bool
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ g: UIGestureRecognizer,
@@ -346,12 +361,14 @@ private struct TouchWatchGesture: UIGestureRecognizerRepresentable {
         r.delegate = context.coordinator
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
         return r
     }
 
     func updateUIGestureRecognizer(_ r: TouchWatchRecognizer, context: Context) {
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
     }
 }
 #else
@@ -360,10 +377,11 @@ private struct TouchWatchGesture: UIGestureRecognizerRepresentable {
 private final class TouchWatchRecognizer: NSGestureRecognizer {
     var touch: CleanTapTouch?
     var motion: ScrollMotion?
+    var whileScripted = false
 
     override func mouseDown(with event: NSEvent) {
         touch?.down(at: event.locationInWindow,
-                    listStill: !(motion?.isMoving ?? false))
+                    listStill: motion?.isStill(whileScripted: whileScripted) ?? true)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -380,6 +398,7 @@ private final class TouchWatchRecognizer: NSGestureRecognizer {
 private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
     let touch: CleanTapTouch
     let motion: ScrollMotion?
+    let whileScripted: Bool
 
     final class Coordinator: NSObject, NSGestureRecognizerDelegate {
         func gestureRecognizer(_ g: NSGestureRecognizer,
@@ -394,12 +413,14 @@ private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
         r.delegate = context.coordinator
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
         return r
     }
 
     func updateNSGestureRecognizer(_ r: TouchWatchRecognizer, context: Context) {
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
     }
 }
 #endif
@@ -407,7 +428,9 @@ private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
 extension View {
     /// `onTapGesture` for opening a post from a feed: ignored when the touch
     /// stopped a moving list or slid. See `CleanTapRule`.
-    func cleanTap(perform action: @escaping () -> Void) -> some View {
-        modifier(CleanTapModifier(action: action))
+    /// `whileScripted` also takes a tap while the list moves on our own
+    /// animation: only for the post that animation is opening.
+    func cleanTap(whileScripted: Bool = false, perform action: @escaping () -> Void) -> some View {
+        modifier(CleanTapModifier(whileScripted: whileScripted, action: action))
     }
 }

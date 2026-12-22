@@ -61,4 +61,25 @@ final class TapLandingLineTests: XCTestCase {
         XCTAssertEqual(TapLandingLine.bottomRoom(viewportHeight: 724, lineGap: 58), 666)
         XCTAssertEqual(TapLandingLine.bottomRoom(viewportHeight: 724, contentBelowTop: 300, lineGap: 58), 366)
     }
+
+    // MARK: The thread page: a tapped note in the middle
+
+    /// Centring the mark centres a short note, and leaves a tall one's top on
+    /// the line instead of off the screen.
+    func testTallNoteKeepsItsTopOnTheLine() {
+        let cap = TapLandingLine.centre(viewportHeight: 778)
+        XCTAssertEqual(cap, 384)
+        XCTAssertEqual(cap - min(200 / 2, cap), 284)
+        XCTAssertEqual(cap - min(2000 / 2, cap), 0)
+        XCTAssertEqual(TapLandingLine.centre(viewportHeight: 0), 0)
+    }
+
+    /// Only what the posts above don't fill.
+    func testRoomAboveIsOnlyTheShortfall() {
+        XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 778, noteHeight: 200, contentAbove: 104), 180)
+        XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 778, noteHeight: 200, contentAbove: 284), 0)
+        XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 778, noteHeight: 200, contentAbove: 3000), 0)
+        XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 778, noteHeight: 2000, contentAbove: 0), 0)
+        XCTAssertEqual(TapLandingLine.topRoom(viewportHeight: 0, noteHeight: 200, contentAbove: 0), 0)
+    }
 }
