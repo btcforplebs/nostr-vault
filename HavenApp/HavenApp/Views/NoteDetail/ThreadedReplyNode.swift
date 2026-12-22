@@ -10,8 +10,11 @@ struct ThreadedReplyNode: View {
     var onQuote: ((FeedNote) -> Void)? = nil
     var onProfile: ((String) -> Void)? = nil
     var onMedia: ((URL, [URL]) -> Void)? = nil
-    @Binding var focusedNoteId: String
-    let proxy: ScrollViewProxy
+    let focusedNoteId: String
+    /// Where each row sits, for the one that is tapped (`TappedRowRise`).
+    let rowFrames: OpenMorphFrames
+    /// A reply was tapped: the page is about it now.
+    let onPick: (String) -> Void
 
     // Per-note stats, shown inside each reply's card
     var perNoteReactions: [String: [NostrEvent]] = [:]
@@ -37,10 +40,7 @@ struct ThreadedReplyNode: View {
                 if depth >= 3 {
                     // Prevent excessive indentation squishing on narrow mobile screens
                     Button {
-                        withAnimation(Motion.scrollJump) {
-                            focusedNoteId = reply.id
-                            proxy.scrollTo(reply.id, anchor: .center)
-                        }
+                        onPick(reply.id)
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "arrow.turn.down.right")
@@ -76,12 +76,14 @@ struct ThreadedReplyNode: View {
                                     onQuote: onQuote,
                                     onProfile: onProfile,
                                     onMedia: onMedia,
-                                    focusedNoteId: $focusedNoteId,
-                                    proxy: proxy,
+                                    focusedNoteId: focusedNoteId,
+                                    rowFrames: rowFrames,
+                                    onPick: onPick,
                                     perNoteReactions: perNoteReactions,
                                     perNoteReposts: perNoteReposts,
                                     perNoteZaps: perNoteZaps
                                 )
+                                .transition(.threadRow)
                             }
                         }
                     }
@@ -127,14 +129,9 @@ struct ThreadedReplyNode: View {
                 )) : nil
             )
         }
-        .id(reply.id)
         .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(Motion.scrollJump) {
-                focusedNoteId = reply.id
-                proxy.scrollTo(reply.id, anchor: .center)
-            }
-        }
+        .onTapGesture { onPick(reply.id) }
+        .threadRow(reply.id, in: rowFrames)
     }
 
     // Per-note engagement helpers for this reply node

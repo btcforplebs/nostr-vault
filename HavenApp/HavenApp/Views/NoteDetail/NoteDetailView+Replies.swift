@@ -365,11 +365,6 @@ extension NoteDetailView {
     }
 
     func fetchEngagement(for eventId: String) {
-        // Clear previous reactions to prevent flash of wrong data
-        detailedReactions.removeAll()
-        detailedReposts.removeAll()
-        detailedZaps.removeAll()
-
         let relayURLs = threadReadURLs(author: eventId == note.id ? note.pubkey : feedService.findNote(id: eventId)?.pubkey)
 
         let subId = "eng-\(eventId.prefix(6))-\(UUID().uuidString.prefix(4))"

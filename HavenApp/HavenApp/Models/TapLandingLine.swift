@@ -26,6 +26,23 @@ enum TapLandingLine {
         max(gap, floatBottom + gap)
     }
 
+    /// How far below a note's top the mark sits that the thread page puts in
+    /// the middle of the screen, at most. A note shorter than the space under
+    /// the line is centred by its own middle; a taller one would lose its top
+    /// off the screen, so the cap leaves its top on the line.
+    static func centre(viewportHeight: CGFloat, lineGap: CGFloat = TapLandingLine.gap) -> CGFloat {
+        max(0, (viewportHeight - lineGap) / 2)
+    }
+
+    /// Room over the posts above a tapped note, so a note near the top of the
+    /// page can still come down to the middle: what they (`contentAbove`) don't
+    /// fill themselves.
+    static func topRoom(viewportHeight: CGFloat, noteHeight: CGFloat, contentAbove: CGFloat,
+                        lineGap: CGFloat = TapLandingLine.gap) -> CGFloat {
+        let middle = centre(viewportHeight: viewportHeight, lineGap: lineGap)
+        return max(0, middle - min(noteHeight / 2, middle) - contentAbove)
+    }
+
     /// Room under the last row while a post is open, so one near the end of
     /// the list can still scroll up to the line: everything from the line to
     /// the bottom edge.

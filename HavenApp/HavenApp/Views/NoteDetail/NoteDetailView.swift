@@ -88,33 +88,16 @@ struct NoteDetailView: View {
     /// what the old compact mode got wrong (#56). Remembered across threads.
     @AppStorage("thread.condensedReplies") var condensedReplies = false
 
-    /// The note pinned to the top of the scroll view. Kept in step with
-    /// `focusedNoteId` so that whichever note the reader landed on never
-    /// moves on screen — thread history that loads in above it just extends
-    /// the scrollable area upward instead of shoving the note (and
-    /// everything below it) down mid-read.
-    @State private var pinnedScrollId: String?
-    /// Set once the reader scrolls or picks another note; until then the
-    /// opened note is kept at the top as the thread above it loads.
-    @State private var didLandOnFocusedNote = false
-    /// Shown from the first frame: the opened note is placed by
-    /// `scrollPosition` before the screen draws. Kept so a late landing
-    /// (history still loading) animates rather than jumps.
-    @State private var isSettled = true
-    private static let settleCap: TimeInterval = 0.6
-    /// Where the opened note's top sits: on the tap landing line, 20 pt
-    /// under the toolbar buttons. The scroll content's top margin is the gap
-    /// to that line, so a top anchor puts every note there, short or long;
-    /// the old 12% anchor put a short reply lower than a long one.
-    private static let landingAnchor = UnitPoint.top
+    /// Owns every move of the page: the landing, then the reader's taps
+    /// (`NoteDetailView+Landing`).
+    @State var stage = MotionStage(readerKeepsIt: true)
+    /// Where the rows are, for the one that becomes the main note.
+    @State var rowFrames = OpenMorphFrames()
+    /// A tapped note is in focus: it stands in the middle of the screen, not
+    /// on the landing line.
+    @State var centresNote = false
     /// Height of the scroll view, for the room left under a short thread.
     @State private var viewportHeight: CGFloat = 0
-    /// Tops of the opened note and of the room under the thread, in the
-    /// scroll content's space: the content between them already counts
-    /// toward the room, so only the shortfall is added.
-    @State private var openedNoteTop: CGFloat = -1
-    @State private var bottomRoomTop: CGFloat = 0
-    private static let contentSpace = "noteDetailContent"
     /// Space under the last row; counts toward the room above.
     private static let bottomPadding: CGFloat = 90
 
@@ -236,47 +219,6 @@ struct NoteDetailView: View {
         (focusedNote.kind == 6 && focusedNote.repostedEventId != nil) ? focusedNote.repostedEventId! : focusedNote.id
     }
 
-    /// Puts the note you opened on the landing line, with the posts it
-    /// answers scrollable above. Runs again whenever the content above it changes
-    /// (history arriving, images in it loading, the screen size settling),
-    /// until the reader scrolls: a single jump was undone by whatever loaded
-    /// next, and the opened reply ended up down the screen.
-    private func landOnFocusedNote(proxy: ScrollViewProxy) {
-        guard !didLandOnFocusedNote, !dynamicParents.isEmpty else { return }
-        let target = focusedNoteId.isEmpty ? note.id : focusedNoteId
-        // Next runloop turn, once the revealed history has laid out, and once
-        // more after images above have had a moment to size themselves.
-        // Hidden until settled, these moves are invisible; once the thread is
-        // showing (a slow history arriving later) it glides instead of jumping.
-        let move = { (animated: Bool) in
-            guard !didLandOnFocusedNote else { return }
-            if animated && isSettled {
-                withAnimation(Motion.scrollJump) { proxy.scrollTo(target, anchor: Self.landingAnchor) }
-            } else {
-                proxy.scrollTo(target, anchor: Self.landingAnchor)
-            }
-        }
-        DispatchQueue.main.async { move(true) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            move(true)
-            settle()
-        }
-    }
-
-    private func settle() {
-        guard !isSettled else { return }
-        withAnimation(Motion.fade) { isSettled = true }
-    }
-
-    func selectAndScrollToNote(_ targetId: String, proxy: ScrollViewProxy) {
-        didLandOnFocusedNote = true
-        withAnimation(Motion.scrollJump) {
-            focusedNoteId = targetId
-            pinnedScrollId = targetId
-            proxy.scrollTo(targetId, anchor: .center)
-        }
-    }
-
     private var noteDetailFeedActions: FeedActions {
         .make(feedService: feedService, nostrService: nostrService)
     }
@@ -284,38 +226,52 @@ struct NoteDetailView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    // Thread History (Parents) — only revealed once all parents are loaded
-                    if !dynamicParents.isEmpty && !isLoadingParents {
-                        threadHistory(proxy: proxy)
-                            .transition(.opacity)
-                    }
-
-                    // Loading indicator while thread is being fetched
-                    if isLoadingParents && note.parentEventId != nil {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(Color.havenPurple)
-                            Text("Loading thread\u{2026}")
-                                .font(.appSystem(size: 12, weight: .medium, design: .monospaced))
-                                .foregroundColor(.secondary)
+                ThreadPageLayout(viewportHeight: viewportHeight, reachesLine: hasContentAbove,
+                                 reachesCentre: centresNote && hasContentAbove, bottomPadding: Self.bottomPadding) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        // Thread History (Parents) — only revealed once all parents are loaded
+                        if !dynamicParents.isEmpty && !isLoadingParents {
+                            threadHistory(proxy: proxy)
+                                .transition(.threadRow)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .transition(.opacity)
+
+                        // Loading indicator while thread is being fetched
+                        if isLoadingParents && note.parentEventId != nil {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(Color.havenPurple)
+                                Text("Loading thread\u{2026}")
+                                    .font(.appSystem(size: 12, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .transition(.opacity)
+                        }
                     }
 
-                    if focusedNoteBlockState == .placeholder {
-                        blockedNotePlaceholder
-                    } else {
-                        // Main Note (focused hero note) + engagement merged into one card
-                        mainNoteSection(proxy: proxy)
-                            .onGeometryChange(for: CGFloat.self) {
-                                $0.frame(in: .named(Self.contentSpace)).minY
-                            } action: { openedNoteTop = $0 }
+                    // The note's container: it stays when the note in it
+                    // changes, so the page always has it to scroll to.
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.landingMark)
+                        if focusedNoteBlockState == .placeholder {
+                            blockedNotePlaceholder
+                        } else {
+                            // Main Note (focused hero note) + engagement merged into one card
+                            mainNoteSection()
+                        }
+                    }
+                    .centreMark(viewportHeight: viewportHeight)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.frame(in: .named(Self.contentSpace)).minY
+                    } action: { _ in landOnOpenedNote(proxy) }
+                    // Over the rows it rises from. Last: under another
+                    // modifier the layout doesn't see it.
+                    .zIndex(1)
 
-                        if revealsBelow {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if focusedNoteBlockState != .placeholder && revealsBelow {
                             repliesSection(proxy: proxy)
                                 .transition(.opacity)
 
@@ -323,35 +279,13 @@ struct NoteDetailView: View {
                                 .transition(.opacity)
                         }
                     }
-
-                    // Room under a short thread, so the opened note can scroll
-                    // up to the landing line with the posts it answers above it.
-                    // Without it a reply with few replies of its own stayed at
-                    // the bottom of the screen: there was nothing below to scroll into.
-                    // Only the shortfall: a full screen here was a black page
-                    // at the end of every reply's thread.
-                    if !dynamicParents.isEmpty {
-                        Color.clear
-                            .frame(height: TapLandingLine.bottomRoom(
-                                viewportHeight: viewportHeight,
-                                contentBelowTop: openedNoteTop < 0 ? -1 : bottomRoomTop - openedNoteTop + Self.bottomPadding))
-                            .onGeometryChange(for: CGFloat.self) {
-                                $0.frame(in: .named(Self.contentSpace)).minY
-                            } action: { bottomRoomTop = $0 }
-                    }
                 }
-                // Makes the opened note (a direct child with its id) a scroll
-                // target, so `scrollPosition` below can hold it at the top.
-                // Without this the pin was ignored, and the posts loading in
-                // above pushed the opened reply down out of view.
-                .scrollTargetLayout()
                 .coordinateSpace(.named(Self.contentSpace))
                 .padding(.bottom, Self.bottomPadding)
                 // iPad: a note's text runs to a readable measure down the
                 // middle of the pane rather than the full 13in. The scroll
                 // view and its background stay full width.
                 .readableWidthCap()
-                .opacity(isSettled ? 1 : 0)
                 // No refresh pull: the page updates live. Pulling down from
                 // the top closes it instead, like a sheet.
                 .pullDownToClose { presentationMode.wrappedValue.dismiss() }
@@ -360,44 +294,25 @@ struct NoteDetailView: View {
             // top-anchored scrolls stop on the line instead of the bar's edge,
             // and a note with nothing above it sits on the line too.
             .contentMargins(.top, TapLandingLine.gap, for: .scrollContent)
-            .scrollPosition(id: $pinnedScrollId, anchor: Self.landingAnchor)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
-            // The reader took over: stop putting the opened note back on top.
-            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in didLandOnFocusedNote = true })
-            .onChange(of: dynamicParents.count) { _, _ in landOnFocusedNote(proxy: proxy) }
-            .onChange(of: viewportHeight) { _, _ in landOnFocusedNote(proxy: proxy) }
-            // Opening a reply loads the conversation above it, which pushed the
-            // reply below the fold: the pin above does not hold, because the
-            // parents are not direct scroll targets. Once they are shown, put
-            // the note you tapped at the top, with its parents scrollable above.
-            .onChange(of: isLoadingParents) { _, loading in
-                guard !loading else { return }
-                landOnFocusedNote(proxy: proxy)
-            }
+            .reportsFinger(to: stage)
+            .onChange(of: viewportHeight) { _, _ in landOnOpenedNote(proxy) }
             .task {
                 guard !revealsBelow else { return }
                 // The next frame: the slide has started, and only the
                 // replies on screen are built (lazy lists).
                 NextFrame.run { revealsBelow = true }
             }
-            .task {
-                // Parents already cached: they are on screen from the first frame.
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                if !isLoadingParents { landOnFocusedNote(proxy: proxy) }
-                // Nothing above to wait for, or a slow thread: show it anyway.
-                if dynamicParents.isEmpty && !isLoadingParents { settle(); return }
-                try? await Task.sleep(nanoseconds: UInt64(Self.settleCap * 1_000_000_000))
-                settle()
-            }
             // Blocked the author of the reply you tapped into: back to the
             // note you opened, as the reply itself is now hidden.
             .onChange(of: focusedNoteBlockState) { _, state in
                 guard state == .backToOpened else { return }
-                focusedNoteId = note.id
-                pinnedScrollId = note.id
+                backToOpenedNote(proxy)
             }
             .onChange(of: focusedNoteId) { _, newId in
-                if !newId.isEmpty {
+                guard !newId.isEmpty else { return }
+                // What comes back changes heights: not during the move.
+                stage.whenStill {
                     fetchEngagement(for: newId)
                     fetchRepliesForNote(newId)
                 }
@@ -477,9 +392,6 @@ struct NoteDetailView: View {
             // fetch below adds to it (each list skips ids it already has).
             if focusedNoteId.isEmpty {
                 focusedNoteId = note.id
-            }
-            if pinnedScrollId == nil {
-                pinnedScrollId = note.id
             }
             fetchParents()
             fetchReplies()

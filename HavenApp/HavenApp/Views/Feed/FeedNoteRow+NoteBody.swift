@@ -159,11 +159,13 @@ extension FeedNoteRow {
                 }
                 NoteTranslateButton(noteID: bodySource.id, content: bodySource.content, kind: bodySource.kind)
             }
+            .morphsPostText(size: 17)
             .padding(.top, 4)
 
             // Media previews
             if !body.mediaURLs.isEmpty {
                 feedMediaCarousel(urls: body.mediaURLs)
+                    .morphsPostPicture()
                     .padding(.top, 4)
             }
 

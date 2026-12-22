@@ -27,7 +27,11 @@ struct FeedPhotoView: View {
     @State private var waitsForTap: Int64?? = nil
     @State private var tapped = false
     @State private var attempt = 0
+    /// The small copy its line's thumbnail drew, under the photo until that
+    /// has landed: a post opening from a line never flashes a grey box.
+    private let standIn: PlatformImage?
     @Environment(\.meshMediaNote) private var meshNote
+    @Environment(\.heldMediaShapes) private var heldShapes
 
     init(url: URL, isThumbnail: Bool, fillsFrame: Bool = false, fits: Bool = false, light: Bool = false,
          landscapeMaxHeight: CGFloat = 400, portraitMaxHeight: CGFloat = 600) {
@@ -47,6 +51,12 @@ struct FeedPhotoView: View {
             ?? MediaEngine.shared.memoryImage(request, lowData: LightMediaMode.shared.lowData) {
             _image = State(initialValue: cached)
             _aspectRatio = State(initialValue: Self.ratioFor(cached))
+            standIn = nil
+        } else if !isThumbnail {
+            let small = Self.request(url: url, isThumbnail: true, light: light, tapped: false)
+            standIn = MediaEngine.shared.memoryImage(small, lowData: LightMediaMode.shared.lowData)
+        } else {
+            standIn = nil
         }
     }
 
@@ -56,6 +66,13 @@ struct FeedPhotoView: View {
             if (isThumbnail && !fits) || image == nil {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color.platformTertiaryGroupedBackground)
+            }
+
+            if let standIn, image == nil {
+                Image(platformImage: standIn)
+                    .resizable()
+                    .aspectRatio(contentMode: fillsFrame ? .fill : .fit)
+                    .transition(MediaLoadingPlaceholder.removal)
             }
 
             if let image = image {
@@ -72,8 +89,10 @@ struct FeedPhotoView: View {
             } else if loadFailed {
                 MediaFailedPlaceholder(url: url, compact: isThumbnail)
             } else {
-                MediaLoadingPlaceholder(url: url, isLoading: isLoading && phase == .loading)
-                    .transition(MediaLoadingPlaceholder.removal)
+                if standIn == nil {
+                    MediaLoadingPlaceholder(url: url, isLoading: isLoading && phase == .loading)
+                        .transition(MediaLoadingPlaceholder.removal)
+                }
                 MeshMediaStatusView(phase: phase)
             }
         }
@@ -92,16 +111,13 @@ struct FeedPhotoView: View {
 
     /// The decoded image's ratio, or the note's `imeta` `dim` until it lands,
     /// so the row is already the right height when the pixels arrive.
+    /// In a post that a tap opened, the shape it opened with (`HeldMediaShapes`).
     private var displayAspectRatio: CGFloat? {
-        aspectRatio ?? Self.knownRatios[url] ?? MediaHints.shared.hint(for: url)?.aspectRatio
-            ?? (loadFailed ? 16 / 9 : nil)
+        let known = aspectRatio ?? standIn.flatMap(Self.ratioFor) ?? MediaShapes.shared[url]
+            ?? MediaHints.shared.hint(for: url)?.aspectRatio
+        if !isThumbnail, let heldShapes { return heldShapes.ratio(for: url, known: known) }
+        return known ?? (loadFailed ? 16 / 9 : nil)
     }
-
-    /// Ratios of photos already decoded this session. A row that scrolls off
-    /// and back comes back as a new view; without this it opened at the
-    /// placeholder height and snapped to the photo's shape again, moving
-    /// everything below it.
-    @MainActor private static var knownRatios: [URL: CGFloat] = [:]
 
     private var heightCap: CGFloat {
         if isThumbnail { return .infinity }
@@ -123,7 +139,7 @@ struct FeedPhotoView: View {
         // every post below it mid-scroll. The image's own `.transition`
         // still fades the pixels in.
         image = loaded
-        aspectRatio = ratioFor(loaded); Self.knownRatios[url] = aspectRatio
+        aspectRatio = ratioFor(loaded); MediaShapes.shared[url] = aspectRatio
         isLoading = false
     }
 

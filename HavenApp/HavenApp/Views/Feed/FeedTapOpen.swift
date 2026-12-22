@@ -51,31 +51,17 @@ extension FeedView {
 ///
 /// Both sit in one top-aligned stack that is clipped to its own (animating)
 /// height. Opening: the post goes in underneath at once, and the line fades
-/// out over it; the two share the header and text, so only the line's
-/// thumbnail visibly leaves, and the rest of the post is revealed as the
-/// height grows. Closing: the line fades back in over the post, which stays
+/// out over it; the two share the header, the text and picture grow from the
+/// line's to the post's (`OpenMorph`), and the rest of the post is revealed
+/// as the height grows. Closing: the line fades back in over the post, which stays
 /// until the spring ends while the height shrinks over it. Neither ever fades
 /// from nothing, so the tapped post is never blank.
 enum OpenLineSwap {
     /// The opened post: in at once, out only when the spring is done.
-    static var openRow: AnyTransition {
-        .asymmetric(insertion: .identity,
-                    removal: .modifier(active: Stay(progress: 0), identity: Stay(progress: 1)))
-    }
+    static var openRow: AnyTransition { .openProgress }
 
     /// The line: fades over the post both ways.
-    static var line: AnyTransition { .opacity }
-
-    /// Draws nothing different; animatable only so a removal lasts as long
-    /// as the transaction's animation.
-    private struct Stay: ViewModifier, Animatable {
-        var progress: Double
-        var animatableData: Double {
-            get { progress }
-            set { progress = newValue }
-        }
-        func body(content: Content) -> some View { content }
-    }
+    static var line: AnyTransition { .opacity.combined(with: .openProgress) }
 
     /// Clips to the stack's own height but not its width, so a reveal never
     /// spills over the next line while side overhangs (a zap burst) still

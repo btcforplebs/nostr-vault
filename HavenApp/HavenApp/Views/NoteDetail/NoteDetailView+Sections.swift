@@ -2,7 +2,7 @@ import SwiftUI
 import Combine
 
 extension NoteDetailView {
-    func mainNoteSection(proxy: ScrollViewProxy) -> some View {
+    func mainNoteSection() -> some View {
         let profile = nostrService.profiles[focusedNote.pubkey]
         let rowData = FeedNoteRowData.resolve(
             for: focusedNote,
@@ -11,14 +11,19 @@ extension NoteDetailView {
         )
         let hasEngagement = (!insideReactions.isEmpty && !configService.config.zapsOnlyMode) || !detailedZaps.isEmpty || !insideReposts.isEmpty
 
-        return mainNoteLayout(profile: profile, rowData: rowData, hasEngagement: hasEngagement)
-            .transition(.asymmetric(
-                insertion: AnyTransition.opacity.combined(with: AnyTransition.scale(scale: 0.95)),
-                removal: AnyTransition.opacity
-            ))
-            .id(focusedNote.id)
-            .padding(.horizontal, isCarded ? 16 : 0)
-            .postSeam()
+        // It rises from its row and grows to its size (`TappedRowRise`,
+        // `OpenMorph`). The stack is there for the transition, which reaches
+        // only what a view contains.
+        return VStack(spacing: 0) {
+            mainNoteLayout(profile: profile, rowData: rowData, hasEngagement: hasEngagement)
+                .coordinateSpace(.named(OpenMorph.space))
+                .environment(\.openMorph, OpenMorph(frames: rowFrames, noteId: focusedNote.id, inPlace: false))
+                .risesFromRow(focusedNote.id, in: rowFrames)
+        }
+        .transition(.asymmetric(insertion: .openProgress, removal: .opacity))
+        .id(focusedNote.id)
+        .padding(.horizontal, isCarded ? 16 : 0)
+        .postSeam()
     }
 
     /// Carded / Uncarded: whether posts on this page sit in cards.
@@ -38,52 +43,38 @@ extension NoteDetailView {
                 .padding(.bottom, 6)
             }
 
-            FeedNoteRow(
-                note: focusedNote,
-                profile: profile,
-                rowData: rowData,
-                onReply: {
-                    composeContext = ComposeContext(replyTo: feedService.replyTarget(for: focusedNote), quoteTo: nil)
-                },
-                onQuote: {
-                    composeContext = ComposeContext(replyTo: nil, quoteTo: feedService.quoteTarget(for: focusedNote))
-                },
-                onProfile: { pubkey in
-                    showingProfilePubkey = pubkey
-                },
-                onMedia: { url, urls in
-                    showingMediaUrl = IdentifiableURL(url: url, allURLs: urls)
-                },
-                showParent: false,
-                layoutMode: .wide,
-                isFocused: true,
-                suppressCardStyling: true
-            )
+            // Its pictures keep the shape they open with (no late resize).
+            HoldsMediaShapes(holds: focusedNote.id != note.id) {
+                FeedNoteRow(
+                    note: focusedNote,
+                    profile: profile,
+                    rowData: rowData,
+                    onReply: {
+                        composeContext = ComposeContext(replyTo: feedService.replyTarget(for: focusedNote), quoteTo: nil)
+                    },
+                    onQuote: {
+                        composeContext = ComposeContext(replyTo: nil, quoteTo: feedService.quoteTarget(for: focusedNote))
+                    },
+                    onProfile: { pubkey in
+                        showingProfilePubkey = pubkey
+                    },
+                    onMedia: { url, urls in
+                        showingMediaUrl = IdentifiableURL(url: url, allURLs: urls)
+                    },
+                    showParent: false,
+                    layoutMode: .wide,
+                    isFocused: true,
+                    suppressCardStyling: true
+                )
+            }
 
             if hasEngagement && revealsBelow {
                 engagementDetailSection
                     .transition(.opacity)
             }
         }
-        .if(!PostStyle(setting: postStyleSetting).isCarded) { view in
-            view.uncardedPostSurface(isFocused: true)
-        }
-        .if(PostStyle(setting: postStyleSetting).isCarded) { view in
-            view
-                .padding(14)
-                .background(
-                    ZStack {
-                        Color.platformSecondaryGroupedBackground
-                        Color.havenPurple.opacity(0.015)
-                    }
-                )
-                .cornerRadius(12)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.havenPurple, lineWidth: 2.0)
-                )
-                .shadow(color: Color.havenPurple.opacity(0.35), radius: 8)
-        }
+        .if(isCarded) { $0.mainNoteCard(focusedNote.id, in: rowFrames) }
+        .if(!isCarded) { $0.mainNoteFlat(focusedNote.id, in: rowFrames) }
     }
 
     @ViewBuilder
@@ -110,7 +101,7 @@ extension NoteDetailView {
             ForEach(BlockedPeople.visibleNotes(dynamicParents, blocked: configService.activeAccountBlockedHexPubkeys) { $0.pubkey }) { parent in
                 let parentProfile = nostrService.profiles[parent.pubkey]
 
-                Group {
+                VStack(alignment: .leading, spacing: 0) {
                     let rowData = FeedNoteRowData.resolve(
                         for: parent,
                         feedService: feedService,
@@ -153,14 +144,13 @@ extension NoteDetailView {
                             )) : nil
                         )
                     }
-                    .id(parent.id)
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        selectAndScrollToNote(parent.id, proxy: proxy)
-                    }
+                    .onTapGesture { openReply(parent.id, proxy) }
+                    .threadRow(parent.id, in: rowFrames)
                     .padding(.horizontal, isCarded ? 16 : 0)
                     .postSeam()
                 }
+                .transition(.threadRow)
             }
 
             if isLoadingParents {
@@ -187,7 +177,6 @@ extension NoteDetailView {
             .padding(.vertical, 24)
             .background(Color.platformSecondaryGroupedBackground)
             .cornerRadius(12)
-            .id(note.id)
             .padding(.horizontal, 16)
     }
 
@@ -331,7 +320,7 @@ extension NoteDetailView {
             }
             .threadCard()
             .padding(.horizontal, isCarded ? 16 : 0)
-            .transition(.opacity)
+            .transition(.threadRow)
         } else {
             fullRepliesList(currentReplies, pool: pool, proxy: proxy)
         }
@@ -352,7 +341,7 @@ extension NoteDetailView {
         let override = original.map { $0.condensedTitle ?? $0.content }
         let live = LiveNoteCleanup.cleaned(content: override ?? shown.content, mediaURLs: shown.mediaURLs,
                                            find: { feedService.findNote(id: $0) })
-        return CondensedNoteLine(
+        let line = CondensedNoteLine(
             note: note,
             profile: nostrService.profiles[shown.pubkey],
             displayPubkey: original?.pubkey,
@@ -369,9 +358,16 @@ extension NoteDetailView {
             onProfile: { showingProfilePubkey = $0 },
             // No zap bolt on short reply lines (Logen 11-17); the main post
             // and full replies keep theirs.
-            onTap: { selectAndScrollToNote(note.id, proxy: proxy) }
+            onTap: { openReply(note.id, proxy) }
         )
-        .id(note.id)
+        return VStack(spacing: 0) {
+            line
+                .coordinateSpace(.named(OpenMorph.space))
+                .environment(\.openMorph, OpenMorph(frames: rowFrames, noteId: note.id,
+                                                    lineTextSize: CondensedNoteLine.bodySize(forDepth: depth), inPlace: false))
+                .threadRow(note.id, in: rowFrames)
+        }
+        .transition(.threadRow)
     }
 
     private func fullRepliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
@@ -396,16 +392,18 @@ extension NoteDetailView {
                         onMedia: { url, urls in
                             showingMediaUrl = IdentifiableURL(url: url, allURLs: urls)
                         },
-                        focusedNoteId: $focusedNoteId,
-                        proxy: proxy,
+                        focusedNoteId: focusedNoteId,
+                        rowFrames: rowFrames,
+                        onPick: { openReply($0, proxy) },
                         perNoteReactions: perNoteReactions,
                         perNoteReposts: perNoteReposts,
                         perNoteZaps: perNoteZaps
                     )
                     .padding(.horizontal, isCarded ? 16 : 0)
+                    .transition(.threadRow)
                 }
         }
-        .transition(.opacity)
+        .transition(.threadRow)
     }
     
     @ViewBuilder
