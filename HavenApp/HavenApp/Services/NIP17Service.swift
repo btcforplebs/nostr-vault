@@ -295,7 +295,8 @@ enum NIP17Service {
         let isNIP46 = await ConfigService.shared.config.activeSigningMode() == "nip46"
 
         if !isNIP46 {
-            guard let sk = recipientPrivkey else { throw NIP17Error.decryptionFailed }
+            // No key is not an unreadable message: never NIP17Error here.
+            guard let sk = recipientPrivkey else { throw NIP44Service.NIP44Error.invalidKeyFormat }
             return try unwrapGiftWrap(event, recipientPrivkey: sk)
         }
 

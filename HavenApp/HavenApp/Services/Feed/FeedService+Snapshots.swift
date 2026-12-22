@@ -23,22 +23,29 @@ extension FeedService {
         FollowingBackupService.shared.loadSnapshots(forAccountKey: key)
     }
 
+    /// The feed's newest notes and the posts still waiting to be shown.
+    private func notesForSnapshot() -> [FeedNote] {
+        AccountFeedSnapshot.notesToSave(notes, waiting: pendingNotes + noteBuffer)
+    }
+
+    private var liveTimestampForSnapshot: Int64 {
+        AccountFeedSnapshot.liveTimestamp(of: feedMode, lastEvent: lastEventTimestamp)
+    }
+
     /// Capture the current published feed state into `accountSnapshots[key]`.
-    /// Bounded to ~200 notes so re-switching is cheap; full backfill comes
-    /// from the top-up subscription that runs immediately after.
+    /// Bounded (`AccountFeedSnapshot.maxNotes`) so re-switching is cheap; full
+    /// backfill comes from the top-up subscription that runs immediately after.
     func captureSnapshot(forKey key: String) {
         // Leaving an account before its feed loaded has nothing worth keeping,
         // and writing it would replace that account's last good snapshot — in
         // memory and on disk — with an empty one that later restores as a
         // blank feed.
         guard !key.isEmpty, !notes.isEmpty else { return }
-        let cappedNotes = Array(notes.prefix(200))
         let snap = AccountFeedSnapshot(
-            notes: cappedNotes,
+            notes: notesForSnapshot(),
             parentNotesCache: parentNotesCache,
             followedPubkeys: followedPubkeys,
             extendedNetworkPubkeys: extendedNetworkPubkeys,
-            seenIds: seenIds,
             noteStats: noteStats,
             likedEventIds: likedEventIds,
             zappedEventIds: zappedEventIds,
@@ -47,7 +54,7 @@ extension FeedService {
             lastFetchedContactCount: lastFetchedContactCount,
             hasAttemptedContactLoad: hasAttemptedContactLoad,
             capturedAt: Date(),
-            lastEventTimestamp: lastEventTimestamp
+            liveEventTimestamp: liveTimestampForSnapshot
         )
         accountSnapshots[key] = snap
         saveDiskSnapshot(forKey: key)
@@ -157,8 +164,9 @@ extension FeedService {
 
     private func saveDiskSnapshot(forKey key: String) {
         guard !key.isEmpty else { return }
+        let saved = notesForSnapshot()
         let disk = DiskFeedSnapshot(
-            notes: Array(notes.prefix(200)),
+            notes: saved,
             followedPubkeys: followedPubkeys,
             extendedNetworkPubkeys: extendedNetworkPubkeys,
             noteStats: noteStats,
@@ -166,7 +174,7 @@ extension FeedService {
             contactListPTags: contactListPTags,
             lastFetchedContactCount: lastFetchedContactCount,
             capturedAt: Date(),
-            lastEventTimestamp: lastEventTimestamp,
+            lastEventTimestamp: AccountFeedSnapshot.resumeTimestamp(saved, live: liveTimestampForSnapshot),
             ownContactListCreatedAt: ownContactListCreatedAt
         )
         DispatchQueue.global(qos: .utility).async {
@@ -238,7 +246,7 @@ extension FeedService {
         ownContactListCreatedAt = diskSnap.ownContactListCreatedAt ?? 0
         ownContactListAccountKey = key
         seenIds = Set(diskSnap.notes.map { $0.id })
-        lastEventTimestamp = diskSnap.lastEventTimestamp
+        lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes, live: diskSnap.lastEventTimestamp)
         pendingNotes.removeAll()
         noteBuffer.removeAll()
         loadInteractionState(forKey: key)

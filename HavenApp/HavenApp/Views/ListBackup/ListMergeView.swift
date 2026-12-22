@@ -208,11 +208,11 @@ private struct ListMergeReview: View {
     var body: some View {
         let titles = ListVersionWording.titles(kind)
         Form {
-            section(titles.back, rows.indices.filter { rows[$0].status != .current },
+            section(titles.back, rows.filter { $0.status != .current },
                     footer: ListVersionMerge.relayKinds.contains(kind)
                         ? "Everything an older relay list held comes back ticked; untick what you don't want back."
                         : "In a list of \(ListVersionMerge.shortList) or more, ones you removed yourself, and ones we can't tell about, are left unticked; tick them to bring them back.")
-            section(titles.stays, rows.indices.filter { rows[$0].status == .current },
+            section(titles.stays, rows.filter { $0.status == .current },
                     footer: kind == 3 ? "Untick someone to unfollow them." : "Untick an entry to take it out.")
         }
         .warmFormBackground()
@@ -222,15 +222,15 @@ private struct ListMergeReview: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ indices: [Int], footer: String) -> some View {
-        if !indices.isEmpty {
+    private func section(_ title: String, _ shown: [ListVersionMerge.Row], footer: String) -> some View {
+        if !shown.isEmpty {
             Section {
-                ForEach(indices.prefix(500), id: \.self) { i in
-                    Toggle(isOn: $rows[i].ticked) { ListEntryLabel(key: rows[i].key, note: note(rows[i])) }
+                ForEach(shown.prefix(500)) { row in
+                    Toggle(isOn: $rows.element(row).ticked) { ListEntryLabel(key: row.key, note: note(row)) }
                 }
-                if indices.count > 500 { Text("and \(indices.count - 500) more").foregroundColor(.secondary) }
+                if shown.count > 500 { Text("and \(shown.count - 500) more").foregroundColor(.secondary) }
             } header: {
-                Text("\(title) (\(indices.count))")
+                Text("\(title) (\(shown.count))")
             } footer: {
                 Text(footer)
             }
