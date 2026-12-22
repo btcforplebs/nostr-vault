@@ -21,11 +21,26 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     var onFailure: ((Error) -> Void)?
     /// The reader tapped a link from a mesh page to the internet: ask first.
     var onLeaveMesh: ((URL) -> Void)?
+    /// The reader tapped a link to another mesh site (npub or port): ask first.
+    var onOpenMesh: ((URL) -> Void)?
+    /// The reader tapped a link to one of My Devices on another port: only a typed address opens it.
+    var onMustType: ((URL) -> Void)?
+    /// My Devices, by mesh npub (`MeshPageRules.verdict`).
+    var ownDevices: () -> Set<String> = { [] }
     /// WebKit's page process died (memory, a crash in the page): the view is blank until something reloads it.
     var onProcessGone: (() -> Void)?
     /// The one internet page a mesh page may go to next: what the reader
     /// typed, or confirmed. Used once.
     var allowedOnce: URL?
+    /// The mesh site the app itself is opening (typed, a link in the app, or
+    /// a yes to the question). Used once.
+    var allowedMesh: URL?
+    /// When the reader used the browser's own Back or Forward button.
+    var historyButton: Date?
+    /// The page on screen, and a load on its way to replace it. Read here
+    /// and not from `webView.url`, which already names a page still loading.
+    private var committed: URL?
+    private var loading: URL?
     /// The last link taken out of an app's open-in-Safari wrapper: if the
     /// site wraps it again, it goes to the system browser instead of looping.
     private var lastUnwrapped: URL?
@@ -36,6 +51,7 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         let isMain = action.targetFrame?.isMainFrame ?? true
+        let isHere = action.targetFrame?.isMainFrame == true
         let fromMesh = webView.url?.scheme?.lowercased() == FipsURL.scheme
         // x.com sends in-app browsers to `x-safari-https://…`: open the real link here.
         if isMain, let real = FipsURL.unwrapAppRedirect(url) {
@@ -50,11 +66,20 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
             return
         }
         switch FipsURL.navigation(to: url, isMainFrame: isMain, fromMesh: fromMesh) {
+        case .allow where url.scheme?.lowercased() == FipsURL.scheme:
+            guard isMain else {
+                // A frame shows its own page's site only.
+                return decisionHandler(committed.map { FipsURL.sameSite($0, url) } == true ? .allow : .cancel)
+            }
+            let open = mayOpenMesh(url, in: webView, by: action.navigationType)
+            if open, isHere { loading = url }
+            decisionHandler(open ? .allow : .cancel)
         case .allow:
+            if isHere { loading = url }
             decisionHandler(.allow)
         case .load(let viewer):
             decisionHandler(.cancel)
-            webView.load(URLRequest(url: viewer))
+            if mayOpenMesh(viewer, in: webView, by: action.navigationType) { openMesh(viewer, in: webView) }
         case .refuse:
             decisionHandler(.cancel)
             if isMain { webView.loadHTMLString(FipsSchemeHandler.page(.refused, url: url), baseURL: nil) }
@@ -65,10 +90,14 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
         case .leaveMesh(let target):
             if isMain, target == url, let allowed = allowedOnce, allowed == url {
                 allowedOnce = nil
+                if isHere { loading = url }
                 return decisionHandler(.allow)
             }
             // Back/forward goes where the reader already was.
-            if isMain, target == url, action.navigationType == .backForward { return decisionHandler(.allow) }
+            if isMain, target == url, action.navigationType == .backForward {
+                if isHere { loading = url }
+                return decisionHandler(.allow)
+            }
             decisionHandler(.cancel)
             // A page can fake a link tap (`a.click()`), so even a tap only
             // asks, natively; script, refresh and redirect leaves are dropped.
@@ -76,7 +105,46 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
         }
     }
 
+    /// The app opens this mesh site itself: the one load no page asked for.
+    func openMesh(_ viewer: URL, in webView: WKWebView) {
+        allowedMesh = viewer
+        webView.load(URLRequest(url: viewer))
+    }
+
+    /// Whether a move to a mesh site goes ahead now. One the reader must be
+    /// asked about is handed to `onOpenMesh` and stops here.
+    private func mayOpenMesh(_ viewer: URL, in webView: WKWebView, by type: WKNavigationType) -> Bool {
+        if type == .other, let allowed = allowedMesh, FipsURL.sameSite(allowed, viewer) {
+            allowedMesh = nil
+            return true
+        }
+        if type == .backForward, let pressed = historyButton {
+            historyButton = nil
+            if Date().timeIntervalSince(pressed) < 2 { return true }
+        }
+        // A load under way to another site speaks for itself, not for the
+        // page on screen: its redirect must not pass as that page's own.
+        var from = committed
+        if let moving = loading, !FipsURL.sameSite(moving, viewer) { from = nil }
+        let byLink = type == .linkActivated || type == .backForward
+        let same = from.map { FipsURL.sameSite($0, viewer) } == true
+        let touched = !same && byLink && (webView as? BrowserPageView)?.takeTouch() == true
+        switch MeshPageRules.verdict(to: viewer, from: from, byLink: byLink, touched: touched, ownDevices: ownDevices()) {
+        case .open: return true
+        case .ask: onOpenMesh?(viewer)
+        case .mustType: onMustType?(viewer)
+        case .drop: break
+        }
+        return false
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        committed = webView.url
+        loading = nil
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loading = nil
         if (error as? URLError)?.code == .cancelled || (error as NSError).code == NSURLErrorCancelled { return }
         // WebKit's own "frame load interrupted" when a policy cancelled it.
         if (error as NSError).domain == "WebKitErrorDomain", (error as NSError).code == 102 { return }

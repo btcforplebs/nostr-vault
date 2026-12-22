@@ -1,7 +1,7 @@
 import Foundation
 
-/// How the mesh browser reaches a `.fips` site on a port other than 80:
-/// through FIPS Node's tunnel, to the site's own fd address.
+/// How the mesh browser reaches a `.fips` site through FIPS Node's tunnel:
+/// to the site's own fd address, on any port.
 ///
 /// The name is looked up once through the system (FIPS Node's DNS answers
 /// `.fips`, and the lookup tells the node which key it is routing to), the
@@ -23,16 +23,16 @@ enum MeshPortRoute {
     }
 
     /// `nvfips://<npub>:<port>/a?b#c` → `http://[<address>]:<port>/a?b`, the
-    /// fragment left in the page. Nil on port 80 (the app's own door), for
+    /// fragment left in the page. Port 80 is left out. Nil for
     /// a URL that is not a viewer URL, and for an address that is not a FIPS one.
     static func requestURL(forViewer url: URL, address: String) -> URL? {
-        guard FipsURL.systemURL(forViewer: url) != nil, FipsNodeRouteLogic.isFipsAddress(address),
+        guard FipsURL.npub(inViewer: url) != nil, FipsNodeRouteLogic.isFipsAddress(address),
               !address.contains("%"),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.scheme = "http"
         parts.host = nil
         parts.percentEncodedHost = "[\(address)]"
-        parts.port = FipsURL.port(inViewer: url)
+        parts.port = FipsURL.port(inViewer: url) == FipsURL.meshPort ? nil : url.port
         parts.fragment = nil
         if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
         return parts.url

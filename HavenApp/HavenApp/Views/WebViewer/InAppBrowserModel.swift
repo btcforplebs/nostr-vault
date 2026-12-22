@@ -32,6 +32,12 @@ final class InAppBrowserModel: ObservableObject {
     @Published private(set) var failure: String?
     /// An internet page the reader tapped from a mesh page, waiting on their yes.
     @Published var leavingMesh: URL?
+    /// Another mesh site the reader tapped from a page, waiting on their yes.
+    @Published var openingMesh: URL?
+    /// One of My Devices on another port, tapped from a page: only a typed address opens it.
+    @Published var mustType: URL?
+    /// Another FIPS Node key answered: "Trust it?" is up.
+    @Published var otherNode = false
     /// False until the `.fips` block rules are in: no page loads before.
     @Published private(set) var ready = false
 
@@ -44,6 +50,8 @@ final class InAppBrowserModel: ObservableObject {
     private let navigation: InAppBrowserNavigation
     private var observers: [NSKeyValueObservation] = []
     private var pending: URL?
+    /// The site the reader last typed (`MeshPageRules.needsTyping`).
+    private var typedSite: URL?
     private var recovery = BrowserCrashRecovery()
     /// The `.fips` block rules once compiled, for a web view made again.
     private var rules: WKContentRuleList?
@@ -59,7 +67,7 @@ final class InAppBrowserModel: ObservableObject {
 
     /// `nil` starts blank, as a mesh page, with an empty address bar.
     init(url: URL?, ingress: @escaping FipsSchemeHandler.Ingress = FipsSchemeHandler.live) {
-        let handler = FipsSchemeHandler(ingress: ingress)
+        let handler = FipsSchemeHandler(ingress: ingress, route: FipsSchemeHandler.liveRoute)
         let navigation = InAppBrowserNavigation()
         self.handler = handler
         self.navigation = navigation
@@ -67,8 +75,12 @@ final class InAppBrowserModel: ObservableObject {
         webView = Self.makeWebView(handler: handler, navigation: navigation)
 
         handler.onStatus = { [weak self] status in self?.meshStatus = status }
+        handler.onOtherNode = { [weak self] in self?.otherNode = true }
         navigation.onExternal = { [weak self] url in self?.onExternal?(url) }
         navigation.onLeaveMesh = { [weak self] url in self?.leavingMesh = url }
+        navigation.onOpenMesh = { [weak self] url in self?.openingMesh = url }
+        navigation.onMustType = { [weak self] url in self?.mustType = url }
+        navigation.ownDevices = FipsSchemeHandler.ownDevices
         navigation.onFailure = { [weak self] error in
             self?.failure = (error as NSError).localizedDescription
         }
@@ -96,7 +108,7 @@ final class InAppBrowserModel: ObservableObject {
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
         #endif
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = BrowserPageView(frame: .zero, configuration: config)
         webView.navigationDelegate = navigation
         webView.uiDelegate = navigation
         webView.allowsBackForwardNavigationGestures = true
@@ -168,13 +180,19 @@ final class InAppBrowserModel: ObservableObject {
     private func processGone() {
         let url = webView.url ?? URL(string: address)
         switch recovery.processDied(at: Date()) {
-        case .reload where url != nil:
+        case .reload where url.map(Self.mayRepeat) == true:
             failure = nil
             if webView.url != nil { webView.reload() } else if let url { load(url) }
         default:
             isLoading = false
             failure = BrowserCrashRecovery.message
         }
+    }
+
+    /// Whether the page may load again with nobody asking (`MeshPageRules.mayRepeat`).
+    private static func mayRepeat(_ url: URL) -> Bool {
+        guard case .mesh(let viewer) = FipsURL.route(url, inApp: true) else { return true }
+        return MeshPageRules.mayRepeat(viewer)
     }
 
     // MARK: - Actions
@@ -195,7 +213,12 @@ final class InAppBrowserModel: ObservableObject {
         case .mesh(let viewer):
             kind = .mesh
             address = FipsURL.siteURL(forViewer: viewer)?.absoluteString ?? address
-            webView.load(URLRequest(url: viewer))
+            if MeshPageRules.needsTyping(viewer, ownDevices: FipsSchemeHandler.ownDevices()),
+               typedSite.map({ FipsURL.sameSite($0, viewer) }) != true {
+                webView.loadHTMLString(FipsSchemeHandler.page(.typeAddress, url: viewer), baseURL: nil)
+                return
+            }
+            navigation.openMesh(viewer, in: webView)
         case .web(let page):
             kind = .web
             address = page.absoluteString
@@ -215,6 +238,7 @@ final class InAppBrowserModel: ObservableObject {
     @discardableResult
     func submit(_ text: String) -> Bool {
         guard let url = FipsURL.typedURL(text) else { return false }
+        if case .mesh(let viewer) = FipsURL.route(url, inApp: true) { typedSite = viewer }
         open(url)
         return true
     }
@@ -226,6 +250,21 @@ final class InAppBrowserModel: ObservableObject {
         open(url)
     }
 
+    /// The reader said yes to opening `openingMesh`.
+    func openMesh() {
+        guard let url = openingMesh else { return }
+        openingMesh = nil
+        open(url)
+    }
+
+    /// The reader said yes to the FIPS Node that answers now.
+    func trustNode() {
+        Task {
+            await FipsSchemeHandler.trustNewNode()
+            webView.reload()
+        }
+    }
+
     func reloadOrStop() {
         if isLoading { webView.stopLoading() } else if failure != nil, let url = webView.url ?? URL(string: address) {
             open(url)
@@ -234,8 +273,15 @@ final class InAppBrowserModel: ObservableObject {
         }
     }
 
-    func goBack() { webView.goBack() }
-    func goForward() { webView.goForward() }
+    func goBack() {
+        navigation.historyButton = Date()
+        webView.goBack()
+    }
+
+    func goForward() {
+        navigation.historyButton = Date()
+        webView.goForward()
+    }
 
     /// What Share hands out: a mesh page as its `http://<npub>.fips/…` address.
     var shareURL: URL? {
@@ -305,6 +351,10 @@ final class InAppBrowserModel: ObservableObject {
     func reopenAfterBackground() {
         guard !closed, let url = dropped else { return }
         dropped = nil
+        guard Self.mayRepeat(url) else {
+            failure = "This page closed while Nostr Vault was in the background. Tap Try Again to load it again."
+            return
+        }
         if ready { load(url) } else { pending = url }
     }
     #endif

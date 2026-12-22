@@ -512,6 +512,8 @@ final class FipsMeshService: ObservableObject {
             if FipsMeshSettings.middleServer == .publicSeeds { options["public_seeds"] = true }
             options["relay_socket"] = relaySocketPath
         }
+        // No public ad with no device paired (FipsMeshServiceAdvert).
+        options = FipsMeshServiceAdvert.applied(to: options, browserRelay: BrowserRelaySender.isOn)
         // With the public seeds, also FIPS Node's two join.fips.network
         // nodes, so npub….fips sites off your vault peers are in reach.
         options = MeshPublicBootstrap.applied(to: options, ownNpub: meshNpubFromKey())
