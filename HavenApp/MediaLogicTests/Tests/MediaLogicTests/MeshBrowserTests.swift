@@ -1,3 +1,6 @@
+#if os(macOS)
+import AppKit
+#endif
 import WebKit
 import XCTest
 @testable import MediaLogic
@@ -359,6 +362,44 @@ final class MeshBrowserTests: XCTestCase {
         webKits = try await pickOpenLink(b, "https://example.com/")
         XCTAssertTrue(webKits, "a web link stays WebKit's")
         XCTAssertEqual(asked.count, 1)
+    }
+
+    /// Tron's review: a page blocks the menu on one link, then the reader
+    /// right-clicks in a frame. Real clicks; the page blocks both menus.
+    func testARightClickInAFrameForgetsTheLastLink() async throws {
+        let block = "<script>addEventListener('contextmenu', function (e) { e.preventDefault() })</script>"
+        let page = CountingServer.page("""
+        <title>web</title>\(block)<body style="margin:0"><a href="nvfips://\(siteB)/x" style="display:block;height:150px">link</a>
+        <iframe style="border:0;width:300px;height:150px" srcdoc="\(block)frame"></iframe>
+        """)
+        let b = try browser { _ in page }
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 300, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = b.view
+        window.orderBack(nil)
+        defer { window.close() }
+        try await onWebPage(b, "0", touch: false)
+        // The page's top half is the window's upper half.
+        try await rightClick(b.view, y: 225)
+        let link = try await savedLink(b)
+        XCTAssertEqual(link, "nvfips://\(siteB)/x")
+        try await rightClick(b.view, y: 75)
+        let left = try await savedLink(b)
+        XCTAssertEqual(left, "", "the frame's menu has no link of the page's")
+    }
+
+    private func rightClick(_ view: BrowserPageView, y: CGFloat) async throws {
+        for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 100, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            if type == .rightMouseDown { view.rightMouseDown(with: event) } else { view.rightMouseUp(with: event) }
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+    }
+
+    private func savedLink(_ b: Browser) async throws -> String? {
+        try await b.view.evaluateJavaScript("nvMenuLink", in: nil, contentWorld: BrowserPageView.menuWorld) as? String
     }
 
     func testAPageCannotPutItsOwnLinkInTheMenu() async throws {

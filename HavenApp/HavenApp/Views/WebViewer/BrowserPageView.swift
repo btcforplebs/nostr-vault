@@ -27,6 +27,7 @@ final class BrowserPageView: WKWebView {
     #else
     override func mouseDown(with event: NSEvent) {
         noteTouch()
+        if event.modifierFlags.contains(.control) { forgetMenuLink() }
         super.mouseDown(with: event)
     }
 
@@ -62,6 +63,17 @@ final class BrowserPageView: WKWebView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func rightMouseDown(with event: NSEvent) {
+        forgetMenuLink()
+        super.rightMouseDown(with: event)
+    }
+
+    /// Before the page sees a right-click: one in a frame never reaches the
+    /// script above, so the last link must be gone by then.
+    private func forgetMenuLink() {
+        evaluateJavaScript("nvMenuLink = ''", in: nil, in: Self.menuWorld)
+    }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
