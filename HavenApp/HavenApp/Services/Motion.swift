@@ -182,14 +182,10 @@ enum Motion {
     /// open closing, the rows around them moving and the list scrolling the
     /// post to the landing line, all on this one spring from one frame
     /// (`FeedTapOpen`). Critically damped like `scrollJump`, a little
-    /// quicker because it starts under the finger.
+    /// quicker because it starts under the finger. The feed's other moves run
+    /// on it too: folds, new posts dropping in, the jump to the top
+    /// (`MotionStage`).
     static var tapOpen: Animation { spring(0.36, 0.92) }
-
-    /// New posts dropping in at the top of the feed from behind the top bar,
-    /// pushing the posts below them down. Quick and snappy: a touch less
-    /// damped than `chrome`, so the arrival has a little give, but not the
-    /// bounce of `pop`.
-    static var dropIn: Animation { spring(0.32, 0.8) }
 
     /// A dragged element returning to rest after a gesture that did not commit.
     static var snapBack: Animation { spring(0.32, 0.72) }

@@ -30,4 +30,16 @@ enum FeedThreadRegroup {
         guard generation >= floor, generation > lastApplied else { return false }
         return generation == current || showingNothing
     }
+
+    /// The threads of a new grouping that only go on under the ones shown:
+    /// after the last of them, and holding no note that is already on screen
+    /// in another card. None when the last one shown is gone from it.
+    static func older<Note: ThreadGroupable>(in placed: [FeedThread<Note>], than shown: [FeedThread<Note>]) -> [FeedThread<Note>] {
+        guard let last = shown.last, let end = placed.lastIndex(where: { $0.rootId == last.rootId }) else { return [] }
+        var seen = Set(shown.map(\.rootId))
+        for thread in shown { seen.formUnion(thread.entries.map(\.note.id)) }
+        return placed[(end + 1)...].filter { thread in
+            !seen.contains(thread.rootId) && !thread.entries.contains { seen.contains($0.note.id) }
+        }
+    }
 }

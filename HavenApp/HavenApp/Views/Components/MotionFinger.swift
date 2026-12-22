@@ -15,6 +15,11 @@ private struct MotionFinger: ViewModifier {
     let stage: MotionStage
 
     func body(content: Content) -> some View {
+        reporting(content).onDisappear { stage.left() }
+    }
+
+    @ViewBuilder
+    private func reporting(_ content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
             content.onScrollPhaseChange { _, phase in
                 switch phase {

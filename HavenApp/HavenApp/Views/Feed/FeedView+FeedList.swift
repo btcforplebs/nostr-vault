@@ -241,7 +241,6 @@ extension FeedView {
                         }
 
                     }
-                    .coordinateSpace(.named(ThreadLineTops.contentSpace))
                     .environment(\.feedActions, feedActionsValue)
                     .frame(maxWidth: .infinity)
                     // The first post sits on the tap landing line at rest, so
@@ -250,6 +249,7 @@ extension FeedView {
                     .padding(.bottom, 16)
                     }
                     }
+                    .modifier(FeedListPlace(lineTops: threadLineTops))
                     .tabBarBottomPadding()
                     // The last post scrolls clear of the open meter.
                     .padding(.bottom, fillGuide.meterLift)
@@ -303,6 +303,7 @@ extension FeedView {
                         pendingLayoutAnimation = nil
                     }
                 }
+                .reportsFinger(to: MotionStage.feed)
                 .scrollDirectionTracking(feedService: feedService, isAtTop: $isAtTop)
                 // By person picked or left: the new list starts at the top,
                 // not at the old one's offset (no mode switch runs for it).
@@ -313,12 +314,7 @@ extension FeedView {
                         // Always cleared, so a leftover never fires later; the
                         // jump only when the reader is still at the top (FeedStayPut).
                         feedService.shouldScrollToTopOnLoad = false
-                        guard FeedStayPut.scrollsToTopAfterLoad(isAtTop: isAtTop) else { return }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                            withAnimation(Motion.scrollJump) {
-                                proxy.scrollTo("top", anchor: .top)
-                            }
-                        }
+                        settleAtTop(proxy)
                     }
                 }
                 .onChange(of: feedService.visiblePendingCount) { _, count in
@@ -385,10 +381,10 @@ extension FeedView {
                     Group {
                         #if os(iOS)
                         NewPostsFold(isEnabled: isCompactWidth) {
-                            newPostsButton(compact: false) { scrollToTopAfterLoad(proxy) }
+                            newPostsButton(compact: false) { jumpToTop(proxy) }
                         }
                         #else
-                        newPostsButton(compact: false) { scrollToTopAfterLoad(proxy) }
+                        newPostsButton(compact: false) { jumpToTop(proxy) }
                         #endif
                     }
                     .padding(.top, 12)
@@ -418,10 +414,8 @@ extension FeedView {
                 } else if !isAtTop {
                     // At feed root but scrolled down — scroll to top, with
                     // the threads re-sorted by latest activity.
-                    resortThreads(immediate: true)
-                    withAnimation(Motion.scrollJump) {
-                        proxy.scrollTo("top", anchor: .top)
-                    }
+                    resortForJump()
+                    jumpToTop(proxy)
                 } else {
                     // Already at feed root and at top — refresh
                     FeedService.shared.refresh()
@@ -434,11 +428,7 @@ extension FeedView {
                 resortThreads()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ScrollToTop"))) { _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    withAnimation(Motion.scrollJump) {
-                        proxy.scrollTo("top", anchor: .top)
-                    }
-                }
+                jumpToTop(proxy)
             }
             .onChange(of: configService.activeAccountHexPubkey) { _, _ in
                 // Identity change flips isOwnNote on every row; rebuild fully so

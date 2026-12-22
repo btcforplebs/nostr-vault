@@ -27,26 +27,52 @@ struct MotionLedger {
     private(set) var tapHasIt = false
     /// The object coasts, or runs a scroll of ours.
     private(set) var isScrolling = false
-    /// When the last tap's spring comes to rest.
+    /// When the last opening tap's spring comes to rest.
+    private var openingUntil: CFTimeInterval = 0
+    /// When the last spring of any kind does: an opening, a fold, posts
+    /// dropping in, a jump.
     private var movingUntil: CFTimeInterval = 0
+    /// Until when a jump runs: only the list's place moves, so a finger that
+    /// stops it ends it.
+    private var jumpingUntil: CFTimeInterval = 0
 
     init(readerKeepsIt: Bool = false) {
         self.readerKeepsIt = readerKeepsIt
     }
 
-    /// Seconds until the last move comes to rest; 0 when still. A finger
-    /// doesn't end it: it stops the scroll, but heights that are still
-    /// springing run to their end.
+    /// Seconds until the post a tap opens has come to rest; 0 when it has.
+    /// Only that spring: a tap on the post while it runs is the second tap
+    /// (`OpeningTapRule`), one during a fold or a jump isn't.
     func remaining(at now: CFTimeInterval) -> CFTimeInterval {
-        max(0, movingUntil - now)
+        max(0, openingUntil - now)
     }
 
-    /// Seconds since the last tap's spring came to rest.
-    func settledFor(at now: CFTimeInterval) -> CFTimeInterval { now - movingUntil }
+    /// Seconds until the last move of any kind comes to rest; 0 when still.
+    /// A finger ends a jump, but not heights that are still springing: those
+    /// run to their end.
+    func movingFor(at now: CFTimeInterval) -> CFTimeInterval {
+        max(0, max(movingUntil, jumpingUntil) - now)
+    }
+
+    func isJumping(at now: CFTimeInterval) -> Bool { jumpingUntil > now }
+
+    /// Heights change on a spring that isn't an opening: a fold, a drop-in.
+    mutating func moved(at now: CFTimeInterval) {
+        movingUntil = now + Self.settle
+    }
+
+    mutating func jumped(at now: CFTimeInterval) {
+        jumpingUntil = now + Self.settle
+    }
+
+    /// Seconds since the last spring came to rest.
+    func settledFor(at now: CFTimeInterval) -> CFTimeInterval { now - max(movingUntil, jumpingUntil) }
 
     /// A tap always runs.
     mutating func tapped(at now: CFTimeInterval) {
-        movingUntil = now + Self.settle
+        openingUntil = now + Self.settle
+        movingUntil = openingUntil
+        jumpingUntil = 0
         tapHasIt = true
         if readerKeepsIt { readerHasIt = true }
     }
@@ -54,6 +80,7 @@ struct MotionLedger {
     /// The finger rests on the object, or is off it.
     mutating func finger(down: Bool) {
         fingerIsDown = down
+        if down { jumpingUntil = 0 }
     }
 
     mutating func scrolling(_ on: Bool) {
@@ -62,12 +89,12 @@ struct MotionLedger {
 
     /// Nothing moves the object: no finger, no coast, no spring.
     func isResting(at now: CFTimeInterval) -> Bool {
-        !fingerIsDown && !isScrolling && remaining(at: now) <= 0
+        !fingerIsDown && !isScrolling && movingFor(at: now) <= 0
     }
 
     /// The finger moves the object.
     mutating func dragged() {
-        fingerIsDown = true
+        finger(down: true)
         tapHasIt = false
         if readerKeepsIt { readerHasIt = true }
     }
@@ -75,7 +102,7 @@ struct MotionLedger {
     /// What an automatic move may do now.
     func automatic(at now: CFTimeInterval) -> Verdict {
         if readerHasIt { return .drop }
-        return fingerIsDown || remaining(at: now) > 0 ? .wait : .run
+        return fingerIsDown || movingFor(at: now) > 0 ? .wait : .run
     }
 }
 
@@ -96,8 +123,8 @@ final class MotionStage {
     private let now: () -> CFTimeInterval
     /// The automatic move waiting for its turn. Only the newest is kept.
     private var waitingMove: (() -> Void)?
-    /// Height-changing work waiting for the object to be still. Only the
-    /// newest is kept.
+    /// Height-changing work waiting for the object to rest. Only the newest
+    /// is kept.
     private var waitingWork: (() -> Void)?
     private var alarmIsSet = false
     /// Work that waits for full rest: every piece of it, in order.
@@ -127,8 +154,14 @@ final class MotionStage {
         self.now = now
     }
 
-    /// Seconds until the last tap's spring comes to rest; 0 when still.
+    /// Seconds until the post a tap opens has come to rest; 0 when it has.
     var remaining: Double { ledger.remaining(at: now()) }
+
+    /// One of our springs runs: an opening, a fold, a drop-in, a jump.
+    var isMoving: Bool { movingFor > 0 }
+    /// The list is on its way to somewhere else (`jump`).
+    var isJumping: Bool { ledger.isJumping(at: now()) }
+    private var movingFor: Double { ledger.movingFor(at: now()) }
 
     /// The reader has taken the object over (`readerKeepsIt`).
     var readerHasIt: Bool { ledger.readerHasIt }
@@ -141,7 +174,34 @@ final class MotionStage {
         waitingMove = nil
         restMayHaveChanged()
         withAnimation(Motion.tapOpen, change)
-        setRestAlarm(after: remaining)
+        setRestAlarm(after: movingFor)
+    }
+
+    /// Runs `change` as a move that isn't an opening, on the same spring: a
+    /// fold, new posts dropping in. At once, like a tap: a second one turns
+    /// the first around from where it is.
+    func move(_ change: () -> Void) {
+        ledger.moved(at: now())
+        waitingMove = nil
+        restMayHaveChanged()
+        withAnimation(Motion.tapOpen, change)
+        setRestAlarm(after: movingFor)
+    }
+
+    /// The reader asks for another place in the list (the Feed tab, a pill):
+    /// `scroll` replaces whatever moves the list now, another jump included.
+    /// Only a finger on the list goes before it; it then runs when that
+    /// lifts, or not at all if it drags.
+    func jump(_ scroll: @escaping () -> Void) {
+        guard !ledger.fingerIsDown else {
+            waitingMove = { [weak self] in self?.jump(scroll) }
+            return
+        }
+        ledger.jumped(at: now())
+        waitingMove = nil
+        restMayHaveChanged()
+        withAnimation(Motion.tapOpen, scroll)
+        setRestAlarm(after: movingFor)
     }
 
     /// Nothing moves the object. A spring ends by the clock: asked in the
@@ -153,12 +213,23 @@ final class MotionStage {
     }
 
     /// Runs `work` when nothing moves the object: at once when that is now.
-    /// Unlike `whenStill` it waits for a finger and a coast too, and nothing
-    /// is dropped: for what arrives from outside and has to be shown.
+    /// Every piece runs, in order: for what arrives from outside and has to
+    /// be shown.
     func whenResting(_ work: @escaping () -> Void) {
         guard !isResting || !restingWork.isEmpty else { return work() }
         restingWork.append(work)
-        setRestAlarm(after: max(remaining, 0.05))
+        setRestAlarm(after: max(movingFor, 0.05))
+    }
+
+    /// The same for work that stands in for what waited before it (a regroup
+    /// of the whole list): only the newest runs, once, and first.
+    func whenStill(_ work: @escaping () -> Void) {
+        guard !isResting else {
+            waitingWork = nil
+            return work()
+        }
+        waitingWork = work
+        setRestAlarm(after: max(movingFor, 0.05))
     }
 
     /// The object coasts or runs a scroll of ours, or has stopped.
@@ -166,7 +237,7 @@ final class MotionStage {
         if on { lastMovedAt = now() }
         ledger.scrolling(on)
         restMayHaveChanged()
-        if on { setRestAlarm(after: max(remaining, 0.1)) }
+        if on { setRestAlarm(after: max(movingFor, 0.1)) }
     }
 
     /// The object is somewhere else than a frame ago.
@@ -174,9 +245,11 @@ final class MotionStage {
     /// Not every scroll is announced: a tap on the status bar, the Mac's
     /// scroll bar and Page Down only show up here. So a move at rest that we
     /// didn't make is the reader's. One alone can be the page getting
-    /// shorter; two in a row are a scroll.
+    /// shorter; two in a row are a scroll, if no more than `scrollIsOver`
+    /// lies between them.
     func moved() {
         let now = now()
+        if now - lastMovedAt > Self.scrollIsOver { strayMoves = 0 }
         lastMovedAt = now
         guard ledger.isResting(at: now), now > placedUntil, ledger.settledFor(at: now) > Self.springTail else {
             strayMoves = 0
@@ -211,11 +284,27 @@ final class MotionStage {
         }
         guard resting else { return }
         isRunningWork = true
-        defer { isRunningWork = false }
+        if let work = waitingWork {
+            waitingWork = nil
+            work()
+        }
         while ledger.isResting(at: now()), !restingWork.isEmpty { restingWork.removeFirst()() }
+        isRunningWork = false
+        // One of them can be a move itself (new posts that drop in).
+        if wasResting, !ledger.isResting(at: now()) {
+            wasResting = false
+            onMove()
+        }
     }
 
-    /// A tap's spring ends by the clock, not by an event.
+    /// The list is gone from the screen, with whatever finger or coast it had:
+    /// nobody reports their end any more.
+    func left() {
+        ledger.scrolling(false)
+        finger(down: false)
+    }
+
+    /// A spring ends by the clock, not by an event.
     private func setRestAlarm(after wait: CFTimeInterval) {
         guard !restAlarmIsSet else { return }
         restAlarmIsSet = true
@@ -226,7 +315,7 @@ final class MotionStage {
                 ledger.scrolling(false)
             }
             restMayHaveChanged()
-            if !ledger.isResting(at: now()) { setRestAlarm(after: max(remaining, 0.1)) }
+            if !ledger.isResting(at: now()) { setRestAlarm(after: max(movingFor, 0.1)) }
         }
     }
 
@@ -247,17 +336,6 @@ final class MotionStage {
         }
     }
 
-    /// Runs `work` once the object is still: at once when it already is.
-    func whenStill(_ work: @escaping () -> Void) {
-        guard remaining > 0 else {
-            waitingWork = nil
-            work()
-            return
-        }
-        waitingWork = work
-        setAlarm()
-    }
-
     /// The finger came down on the object, or left it.
     func finger(down: Bool) {
         ledger.finger(down: down)
@@ -275,10 +353,8 @@ final class MotionStage {
     /// Runs what waited, if the object is still. Its own alarm calls this;
     /// a tap meanwhile sets it back.
     func settleIfStill() {
-        guard remaining <= 0 else { return setAlarm() }
-        let work = waitingWork
-        waitingWork = nil
-        work?()
+        guard !isMoving else { return setAlarm() }
+        restMayHaveChanged()
         runWaitingMove()
     }
 
@@ -288,7 +364,7 @@ final class MotionStage {
     }
 
     private func setAlarm() {
-        let wait = remaining
+        let wait = movingFor
         // Nothing is moving: a finger is what it waits for, and lifting it runs the move.
         guard wait > 0, !alarmIsSet else { return }
         alarmIsSet = true
