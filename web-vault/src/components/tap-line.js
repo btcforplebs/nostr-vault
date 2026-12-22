@@ -19,21 +19,9 @@ export function tapLine(bar, gap = TAP_GAP) {
 /** The window scroll that puts a post whose top is at `top` (window y) on `line`. Never above the page top. */
 export const landingScroll = (scrollY, top, line) => Math.max(0, Math.round(scrollY + top - line))
 
-export const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-
-/** Scrolls so `el`'s top sits on `line`: a glide, or a jump under Reduce Motion or when `instant`. */
-export function landOn(el, line, { instant = false } = {}) {
+/** Puts `el`'s top on `line` at once: the thread screen's first landing. A tap's move is motion.js's. */
+export function landOn(el, line) {
   if (!el) return
   const top = landingScroll(scrollY, el.getBoundingClientRect().top, line)
-  if (Math.abs(top - scrollY) < 1) return
-  scrollTo({ top, behavior: instant || reducedMotion() ? "instant" : "smooth" })
-}
-
-/** Calls `fn` once the reader takes over the scroll (a touch, the wheel, a key); returns a stop. */
-export function onReaderScroll(fn) {
-  const evs = ["touchstart", "wheel", "keydown", "mousedown"]
-  const on = () => { stop(); fn() }
-  const stop = () => evs.forEach(e => removeEventListener(e, on, true))
-  evs.forEach(e => addEventListener(e, on, { capture: true, passive: true }))
-  return stop
+  if (Math.abs(top - scrollY) >= 1) scrollTo({ top, behavior: "instant" })
 }
