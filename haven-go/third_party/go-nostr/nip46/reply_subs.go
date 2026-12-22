@@ -15,6 +15,9 @@ import (
 type replySubs struct {
 	mu    sync.Mutex
 	byURL map[string]*replySub
+	// waiting counts the requests on each relay that have joined and not left,
+	// whichever subscription they joined. It decides when the open one closes.
+	waiting map[string]int
 }
 
 type replySub struct {
@@ -22,7 +25,6 @@ type replySub struct {
 	cancel context.CancelFunc
 	ready  chan struct{} // closed after EOSE, CLOSED, socket end or replySubWait
 	relay  *nostr.Relay  // the relay to publish on; set before ready closes
-	refs   int
 }
 
 // joinReplySub makes sure a kind-24133 subscription for answers to us is open
@@ -37,7 +39,7 @@ func (bunker *BunkerClient) joinReplySub(url string, relay *nostr.Relay) (*nostr
 	} else {
 		<-rs.ready
 	}
-	release := func() { bunker.replySubs.leave(url, rs) }
+	release := func() { bunker.replySubs.leave(url) }
 	if rs.relay == nil || !rs.relay.IsConnected() {
 		return relay, release
 	}
@@ -58,26 +60,33 @@ func (r *replySubs) join(base context.Context, url string) (*replySub, bool) {
 	defer r.mu.Unlock()
 	if r.byURL == nil {
 		r.byURL = map[string]*replySub{}
+		r.waiting = map[string]int{}
 	}
+	r.waiting[url]++
 	if rs := r.byURL[url]; rs != nil && rs.ctx.Err() == nil {
-		rs.refs++
 		return rs, false
 	}
 	ctx, cancel := context.WithCancel(base)
-	rs := &replySub{ctx: ctx, cancel: cancel, ready: make(chan struct{}), refs: 1}
+	rs := &replySub{ctx: ctx, cancel: cancel, ready: make(chan struct{})}
 	r.byURL[url] = rs
 	return rs, true
 }
 
-func (r *replySubs) leave(url string, rs *replySub) {
+// leave ends one request's wait. The subscription closes with the last request
+// waiting on url, not with the last one that joined it: after a socket drop
+// the open one may have been opened by another request, and an answer to a
+// request that joined the old one can come on it just as that other request
+// ends. The relay counts the answer as delivered and won't send it again.
+func (r *replySubs) leave(url string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	rs.refs--
-	if rs.refs > 0 {
+	r.waiting[url]--
+	if r.waiting[url] > 0 {
 		return
 	}
-	rs.cancel()
-	if r.byURL[url] == rs {
+	delete(r.waiting, url)
+	if rs := r.byURL[url]; rs != nil {
+		rs.cancel()
 		delete(r.byURL, url)
 	}
 }

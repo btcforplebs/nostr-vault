@@ -32,6 +32,8 @@ struct RelayMatrixView: View {
     @State private var newRelay = ""
     /// Nil until the published lists have been looked up.
     @State private var draft: RelayDraft.State?
+    /// This page's own last Save on this account, until the relays send it back.
+    @State private var trail = RelaySaveTrail()
     /// The draft is from this device's lists and the cached copies while
     /// the published lists are looked up: shown at once, edited after.
     @State private var checking = true
@@ -174,15 +176,24 @@ struct RelayMatrixView: View {
         guard let state = draft else { return }
         let plan = plan(for: state, confirmedNoList: confirmedNoList)
         guard plan.publishes else { commit(state, plan: plan); return }
+        let page = trail.page
+        let account = account
         Task {
-            let fresh = await NostrService.shared.lookupRelayLists(for: account)
-            guard draft == state else {
+            var fresh = await NostrService.shared.lookupRelayLists(for: account)
+            var checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
+            // Relays still sending the copy from before our own last Save
+            // are asked again; nothing goes out until they catch up.
+            for _ in 0..<RelaySaveTrail.lookAgain where RelaySaveTrail.worthAnotherLook(checks) && draft == state && trail.page == page {
+                try? await Task.sleep(nanoseconds: RelaySaveTrail.lookAgainAfter)
+                fresh = await NostrService.shared.lookupRelayLists(for: account)
+                checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
+            }
+            guard draft == state, trail.page == page else {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
                                                message: "Not saved: the list changed while it was being checked. Tap Save again.",
                                                tone: .error, seconds: 6)
                 return
             }
-            let checks = RelaysPageLogic.checks(opened: state.published, fresh: fresh, plan: plan)
             if let refused = RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox) {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
             } else {
@@ -206,16 +217,19 @@ struct RelayMatrixView: View {
         // Vault dashboard, where nothing else would (A3). Coalesced and
         // skipped when nothing the relay reads changed.
         RelayProcessManager.shared.applySavedConfig(configService.config)
+        let page = trail.began(plan, opened: state.published)
         // Signed as the account the page edits; a refused sign says so
         // (#3939: the owner's list was refused silently on another account).
         if let tags = plan.relayListTags {
-            NostrService.shared.publishRelayListTags(tags, signAsNpub: account, fromDeviceLists: true) { signed in
-                if !signed { Self.notSignedToast(L.Words.relayList) }
+            NostrService.shared.publishRelayListTags(tags, signAsNpub: account, fromDeviceLists: true) { signedAt in
+                trail.settled(.relayList, signedAt: signedAt, of: page)
+                if signedAt == nil { Self.notSignedToast(L.Words.relayList) }
             }
         }
         if let dms = plan.dmRelays {
-            NostrService.shared.publishDMRelays(dms, for: account) { signed in
-                if !signed { Self.notSignedToast(L.Words.dmInbox) }
+            NostrService.shared.publishDMRelays(dms, for: account) { signedAt in
+                trail.settled(.dmInbox, signedAt: signedAt, of: page)
+                if signedAt == nil { Self.notSignedToast(L.Words.dmInbox) }
             }
         }
         draft = RelayDraft.saved(state, plan: plan)
@@ -451,6 +465,7 @@ struct RelayMatrixView: View {
         // Another account: its own lists, never the last one's draft (#3939).
         .onReceive(configService.$activeAccountHexPubkey.removeDuplicates().dropFirst()) { _ in
             draft = nil
+            trail.switchedAccount()
             checking = true
             loadDraft()
         }

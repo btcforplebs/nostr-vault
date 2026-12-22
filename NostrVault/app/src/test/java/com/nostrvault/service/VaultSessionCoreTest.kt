@@ -23,7 +23,7 @@ class VaultSessionCoreTest {
         all += core.submit("s1", VaultSessionCore.Kind.REQ, "[\"REQ\",\"s1\",{}]").second
         all += core.connected()
         all += core.recv("[\"AUTH\",\"c1\"]")
-        all += core.authSigned("auth1", "[\"AUTH\",{\"id\":\"auth1\"}]")
+        all += core.authSigned(1, "auth1", "[\"AUTH\",{\"id\":\"auth1\"}]")
         all += core.recv("[\"OK\",\"auth1\",true,\"\"]")
         all += core.recv("[\"EOSE\",\"s1\"]")
         return core to all
@@ -62,7 +62,7 @@ class VaultSessionCoreTest {
         assertEquals(listOf("[\"REQ\",\"s\",{}]"), core.connected().sends())
         core.recv("[\"CLOSED\",\"s\",\"auth-required: log in\"]")
         core.recv("[\"AUTH\",\"c\"]")
-        assertEquals(listOf("[\"AUTH\",{}]"), core.authSigned("a", "[\"AUTH\",{}]").sends())
+        assertEquals(listOf("[\"AUTH\",{}]"), core.authSigned(1, "a", "[\"AUTH\",{}]").sends())
         assertEquals("held during the login", 0, core.submit("t", VaultSessionCore.Kind.REQ, "[\"REQ\",\"t\",{}]").second.sends().size)
         assertEquals(listOf("[\"REQ\",\"s\",{}]", "[\"REQ\",\"t\",{}]"), core.recv("[\"OK\",\"a\",true,\"\"]").sends())
     }
@@ -83,7 +83,7 @@ class VaultSessionCoreTest {
         core.submit("s", VaultSessionCore.Kind.REQ, "[\"REQ\",\"s\",{}]")
         core.connected()
         core.recv("[\"AUTH\",\"c\"]")
-        core.authSigned("a", "[\"AUTH\",{}]")
+        core.authSigned(1, "a", "[\"AUTH\",{}]")
         val out = core.recv("[\"OK\",\"a\",false,\"blocked\"]")
         assertTrue(out.first() is VaultSessionCore.Effect.Disconnect)
         assertEquals(VaultSessionCore.Link.DOWN, core.link)
@@ -95,7 +95,7 @@ class VaultSessionCoreTest {
         core.submit("s", VaultSessionCore.Kind.REQ, "[\"REQ\",\"s\",{}]")
         core.connected()
         core.recv("[\"AUTH\",\"c\"]")
-        val out = core.authUnavailable()
+        val out = core.authUnavailable(1)
         assertTrue(out.first() is VaultSessionCore.Effect.Disconnect)
         assertEquals(VaultSessionCore.Outcome.Failed, out.finishes().single().outcome)
     }
@@ -140,12 +140,46 @@ class VaultSessionCoreTest {
         val all = mutableListOf<VaultSessionCore.Effect>()
         all += core.submit("s1", VaultSessionCore.Kind.REQ, "[\"REQ\",\"s1\",{}]").second
         all += core.recv("[\"AUTH\",\"c1\"]")
-        all += core.authSigned("auth1", "[\"AUTH\",{\"id\":\"auth1\"}]")
+        all += core.authSigned(1, "auth1", "[\"AUTH\",{\"id\":\"auth1\"}]")
         all += core.connected()
         // Held for the login's OK, not sent unauthed.
         assertEquals(listOf("[\"AUTH\",{\"id\":\"auth1\"}]"), all.sends())
         all += core.recv("[\"OK\",\"auth1\",true,\"\"]")
         assertEquals(1, all.signs())
         assertTrue("[\"REQ\",\"s1\",{}]" in all.sends())
+    }
+
+    /** Socket 1 dropped while its AUTH was being signed; socket 2 is signing its own. Both logins (#1744). */
+    private fun signingAgainAfterADrop(): Triple<VaultSessionCore, Int, Int> {
+        val core = VaultSessionCore()
+        fun List<VaultSessionCore.Effect>.login() = filterIsInstance<VaultSessionCore.Effect.SignAuth>().single().login
+        core.submit("a", VaultSessionCore.Kind.REQ, "[\"REQ\",\"a\",{}]")
+        core.connected()
+        val old = core.recv("[\"AUTH\",\"c1\"]").login()
+        core.disconnected()
+        core.submit("b", VaultSessionCore.Kind.REQ, "[\"REQ\",\"b\",{}]")
+        core.connected()
+        val new = core.recv("[\"AUTH\",\"c2\"]").login()
+        return Triple(core, old, new)
+    }
+
+    @Test
+    fun `a late signature is not sent on the next socket`() {
+        val (core, old, new) = signingAgainAfterADrop()
+        assertEquals(emptyList<VaultSessionCore.Effect>(), core.authSigned(old, "x1", "AUTH1"))
+        assertEquals(VaultSessionCore.Auth.Signing, core.auth)
+        assertEquals(listOf("AUTH2"), core.authSigned(new, "x2", "AUTH2").sends())
+        core.recv("[\"OK\",\"x2\",true,\"\"]")
+        assertEquals(VaultSessionCore.Auth.Authed, core.auth)
+        assertEquals("b still waits", false, core.isIdle)
+    }
+
+    @Test
+    fun `a late signer failure keeps the next socket`() {
+        val (core, old, new) = signingAgainAfterADrop()
+        assertEquals(emptyList<VaultSessionCore.Effect>(), core.authUnavailable(old))
+        assertEquals(VaultSessionCore.Link.UP, core.link)
+        assertEquals("b still waits", false, core.isIdle)
+        assertTrue(core.authUnavailable(new).first() is VaultSessionCore.Effect.Disconnect)
     }
 }

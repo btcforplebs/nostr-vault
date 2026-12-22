@@ -17,7 +17,7 @@ struct FeedThreadCardInput: Equatable {
     let openNoteId: String?
     let isExpanded: Bool
     let isOLED: Bool
-    /// Each entry's author, a bare repost's original author and each loaded
+    /// Each entry's author, a repost's reposter, a bare repost's original author and each loaded
     /// quote's author.
     let profiles: [FeedProfile?]
     /// Row data the card asks for: the open note's, and each bare repost's
@@ -41,6 +41,7 @@ struct FeedThreadCardInput: Equatable {
             entries.append(note)
             depths.append(entry.depth)
             profiles.append(profileFor(note.pubkey))
+            if let reposter = note.repostedBy { profiles.append(profileFor(reposter)) }
             let isBareRepost = note.kind == 6 && note.content.isEmpty && note.repostedEventId != nil
             var shown = note
             if isBareRepost || note.id == openNoteId {
