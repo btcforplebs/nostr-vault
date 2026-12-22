@@ -1,4 +1,3 @@
-import QuartzCore
 import SwiftUI
 
 /// One tap, one motion: how a feed line opens in place (Logen 12-14,
@@ -17,29 +16,13 @@ import SwiftUI
 /// one start frame. The opened row keeps the line's own layout
 /// (`FeedNoteRow.lineDepth`) and is revealed through the line's growing
 /// height (`OpenLineSwap`), so nothing under the finger is replaced.
-@MainActor
+///
+/// The spring, and the hold on the world until it settles, are
+/// `MotionStage.feed`'s.
 enum FeedTapOpen {
     /// The feed list's stack, scroll view and floating pill together: the
     /// space the New Posts pill's bottom is measured in.
     static let stackSpace = "feedListStack"
-
-    /// About how long `Motion.tapOpen` takes to come to rest.
-    static let settle: CFTimeInterval = 0.45
-
-    /// When the last tap's spring comes to rest, in `CACurrentMediaTime`.
-    private static var movingUntil: CFTimeInterval = 0
-
-    /// Seconds until the last tap's spring comes to rest; 0 when still.
-    /// Work that would change heights in the list (a regroup) waits this
-    /// long, so nothing moves the rows under the spring.
-    static var remaining: Double { max(0, movingUntil - CACurrentMediaTime()) }
-
-    /// Runs `change` as a tap's open: on the one spring, with the world held
-    /// until it settles.
-    static func run(_ change: () -> Void) {
-        movingUntil = CACurrentMediaTime() + settle
-        withAnimation(Motion.tapOpen, change)
-    }
 }
 
 extension FeedView {
@@ -53,7 +36,7 @@ extension FeedView {
     func openInPlace(_ noteId: String, proxy: ScrollViewProxy) {
         let height = threadLineTops.viewportHeight
         let lineGap = TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0)
-        FeedTapOpen.run {
+        MotionStage.feed.tap {
             // Folded bars come back on the same spring: the post lands under them.
             ChromeCollapse.shared.showInCallersAnimation()
             expandedNoteId = noteId

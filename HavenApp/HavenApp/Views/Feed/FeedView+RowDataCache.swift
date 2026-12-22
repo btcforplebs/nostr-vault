@@ -114,10 +114,9 @@ extension FeedView {
         // heights under it. Land it when the spring has settled, unless a
         // newer grouping has been applied by then, or the feed was cleared
         // (a feed or layout switch raises the floor past this grouping).
-        let wait = FeedTapOpen.remaining
-        if wait > 0 {
+        guard MotionStage.feed.remaining <= 0 else {
             let generation = rowStore.appliedThreadGeneration
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            MotionStage.feed.whenStill {
                 guard rowStore.appliedThreadGeneration == generation, generation >= rowStore.threadFloor,
                       isThreadedModeActive else { return }
                 applyThreads(built, keepFeedOrder: keepFeedOrder)
