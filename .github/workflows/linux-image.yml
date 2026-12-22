@@ -181,7 +181,8 @@ jobs:
       - name: Run it as the manifest says, in rootless podman as Archy does
         run: |
           ref=localhost/nostr-vault-archy:check
-          skopeo copy -q "oci-archive:$RUNNER_TEMP/nostr-vault-archy.tar" "containers-storage:$ref"
+          # Through podman: Ubuntu's AppArmor lets podman make a user namespace, but not skopeo by itself.
+          podman unshare skopeo copy -q "oci-archive:$RUNNER_TEMP/nostr-vault-archy.tar" "containers-storage:$ref"
           test "$(podman image inspect -f '{{.Architecture}}' "$ref")" = ${{ matrix.arch }}
           python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y -q python3-yaml
           python3 linux/archy/check.py --image "$ref"

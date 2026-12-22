@@ -79,7 +79,7 @@ def get(url, data=None):
 def wait_state(base, want, seconds=60):
     status = body = None
     end = time.time() + seconds
-    while time.time() < end:
+    while time.time() < end and sh("podman", "inspect", "-f", "{{.State.Running}}", NAME).stdout.strip() == "true":
         status, body = get(base + "/health")
         if status == 200 and json.loads(body).get("state") == want:
             return True
@@ -128,7 +128,10 @@ def run_image(app, image):
         refuses(app, image, "outside Archy mode", "--env=NV_MODE=")
 
         sh("podman", "run", "-d", f"--name={NAME}", *run_args(app, image))
-        check(wait_state(base, "setup"), "starts unclaimed, and /health says setup")
+        unclaimed = wait_state(base, "setup")
+        check(unclaimed, "starts unclaimed, and /health says setup")
+        if not unclaimed:
+            return
         confined(app)
         form = lambda c: urllib.parse.urlencode({"npub": OWNER, "code": c, "node": OWNER}).encode()
         check(get(base + "/setup", form("0" * 64))[0] == 403, "a wrong setup code is refused")
