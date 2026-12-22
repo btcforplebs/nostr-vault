@@ -74,6 +74,7 @@ extension DMService {
             waitForSigner(event, autoRetry: true)
             return
         }
+        var usedKey: String?
         do {
             // Verify account hasn't switched since we started processing
             guard self.switchGeneration == generation else { return }
@@ -81,6 +82,7 @@ extension DMService {
             let recipientPrivkey = try await key.privateKey(
                 isBunker: { ConfigService.shared.config.activeSigningMode() == "nip46" },
                 { try await self.activePrivateKey() })
+            usedKey = recipientPrivkey
 
             let opened = try await NIP17Service.unwrapGiftWrapAsync(event, recipientPrivkey: recipientPrivkey)
             let (senderPubkey, content, timestamp, rumorTags) = (opened.senderPubkey, opened.content, opened.timestamp, opened.rumorTags)
@@ -164,23 +166,20 @@ extension DMService {
             refusedWraps.answered(event.id)
             // The signer answered: the next failure starts the backoff over.
             if signerWaiting.isEmpty { signerRetryAttempt = 0 }
-        } catch let error as NIP17Service.NIP17Error {
-            // The wrap opened to something that is not a chat message (or
-            // cannot be opened with this key): it will not change, so do not
-            // ask the signer about it again on the next launch.
-            #if DEBUG
-            print("Failed to unwrap gift wrap: \(error)")
-            #endif
-            guard self.switchGeneration == generation else { return }
-            rememberUnreadableGiftWrap(event.id)
-            refusedWraps.answered(event.id)
-            signerAnswered(event.id)
         } catch {
-            // Signer offline, timed out or refused: keep it and try again.
             #if DEBUG
             print("Failed to unwrap gift wrap: \(error)")
             #endif
             guard self.switchGeneration == generation else { return }
+            if Self.openFailure(error, usedKey: usedKey).isUnreadable(account: loadedAccountPubkey) {
+                // Not a chat message, or this account's own key can't open
+                // it: it will not change, so never try it again.
+                rememberUnreadableGiftWrap(event.id)
+                refusedWraps.answered(event.id)
+                signerAnswered(event.id)
+                return
+            }
+            // No key, or the signer was offline, timed out or refused: keep it.
             let mayAnswerLater = Self.signerMayAnswerLater(error)
             if mayAnswerLater {
                 signerGate.noAnswer()
@@ -191,6 +190,21 @@ extension DMService {
             }
             waitForSigner(event, autoRetry: mayAnswerLater)
         }
+    }
+
+    /// `usedKey`: the key in the app that tried, nil for a remote signer.
+    private static func openFailure(_ error: Error, usedKey: String?) -> GiftWrapOpenFailure {
+        if error is NIP17Service.NIP17Error { return .notAMessage }
+        if case NIP44Service.NIP44Error.decryptionFailed = error {
+            return .localDecryptFailed(keyPubkey: usedKey.flatMap(publicKey(ofPrivateKey:)))
+        }
+        return .notTried
+    }
+
+    private static func publicKey(ofPrivateKey hex: String) -> String? {
+        guard let pk = withCStrings([hex], { p in GetPublicKeyC(p[0]) }) else { return nil }
+        defer { free(pk) }
+        return String(cString: pk)
     }
 
     /// The probe got an answer, so the signer is back: send every waiting
