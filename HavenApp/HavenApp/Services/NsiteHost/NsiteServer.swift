@@ -28,7 +28,8 @@ final class NsiteServer {
     private let blob: (String) async -> URL?
     private let listener: NWListener
     private let queue = DispatchQueue(label: "nsite.server")
-    private var open = 0
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var stopped = false
 
     /// `host` nil binds 127.0.0.1 on a free port (the preview). `blob` gives
     /// a local file whose content hashes to the sha256 asked for.
@@ -53,8 +54,14 @@ final class NsiteServer {
         listener.start(queue: queue)
     }
 
+    /// Shuts the port and cuts every open connection, also one in the middle
+    /// of a file.
     func stop() {
         listener.cancel()
+        queue.async {
+            self.stopped = true
+            for c in self.connections.values { c.forceCancel() }
+        }
         // Never keeps the next start waiting for ever.
         queue.asyncAfter(deadline: .now() + 2) { self.portFreed() }
     }
@@ -81,12 +88,12 @@ final class NsiteServer {
     // Everything below runs on `queue`.
 
     private func accept(_ c: NWConnection) {
-        guard open < Self.maxConnections else { c.cancel(); return }
-        open += 1
+        guard !stopped, connections.count < Self.maxConnections else { c.cancel(); return }
+        connections[ObjectIdentifier(c)] = c
         c.stateUpdateHandler = { [weak self] state in
             switch state {
             case .cancelled, .failed:
-                self?.open -= 1
+                self?.connections[ObjectIdentifier(c)] = nil
                 self?.headDone.remove(ObjectIdentifier(c))
                 c.stateUpdateHandler = nil
             default: break

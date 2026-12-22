@@ -121,7 +121,7 @@ final class NsitePhoneHost: ObservableObject {
         if offScreen { paused = true } else { look() }
     }
 
-    func setStartWithApp(_ on: Bool) { change { $0.startWithApp = on } }
+    func setStartWithApp(_ on: Bool) { change { $0.setStartWithApp(on, running: wanted) } }
 
     func setOn(_ key: String, _ on: Bool) {
         problem = nil

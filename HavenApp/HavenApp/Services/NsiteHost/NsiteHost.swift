@@ -127,7 +127,7 @@ final class NsiteHost: ObservableObject {
         look()
     }
 
-    func setStartWithApp(_ on: Bool) { change { $0.startWithApp = on } }
+    func setStartWithApp(_ on: Bool) { change { $0.setStartWithApp(on, running: wanted) } }
 
     func setOn(_ key: String, _ on: Bool) {
         problem = nil
@@ -162,7 +162,7 @@ final class NsiteHost: ObservableObject {
 
     /// The account's root site was hosted before there was a list, or taken
     /// off it: the button puts it back, on the same port.
-    var removedRoot: Bool { book.removedRoots.contains(NsiteBook.key(account: account, d: "")) }
+    var removedRoot: Bool { book.removed[NsiteBook.key(account: account, d: "")] != nil }
 
     func putBackRoot() {
         let key = NsiteBook.key(account: account, d: "")
@@ -178,12 +178,12 @@ final class NsiteHost: ObservableObject {
     func findRoot() {
         let account = account
         let key = NsiteBook.key(account: account, d: "")
-        guard mayHost, !account.isEmpty, book.site(key) == nil, !book.removedRoots.contains(key) else { return }
+        guard mayHost, !account.isEmpty, book.site(key) == nil, book.removed[key] == nil else { return }
         Task {
             let found = await NsiteVault.manifests(account: account, kinds: [NsiteHostLogic.rootSiteKind], from: [config.nostrURL])
             guard let root = found.first else { return }
             let sizes = await NsiteVault.held(NsiteHostLogic.blobs(of: root.version.paths))
-            guard !book.removedRoots.contains(key) else { return }
+            guard book.removed[key] == nil else { return }
             change { $0.add(account: account, d: "", name: root.title ?? Self.rootName, version: root.version,
                             bytes: sizes.values.reduce(0, +)) }
         }
@@ -390,16 +390,18 @@ final class NsiteHost: ObservableObject {
         let account = lock.hex.lowercased()
         guard !account.isEmpty else { throw NsiteManifestPublisher.Failure.accountChanged }
         let d: String, title: String
+        var replaced: NsiteVersion?
         if let key {
             guard let site = book.site(key), site.account == account else {
                 throw PublishError.message("This site belongs to another account. Switch to it, then update.")
             }
             (d, title) = (site.d, site.name)
+            replaced = try await checkRelays(d, account: account, base: site.version)
         } else {
             if let problem = nameProblem(name) { throw PublishError.message(problem) }
             d = NsiteHostLogic.siteID(fromName: name) ?? ""
             title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            try await checkNew(d, account: account)
+            replaced = try await checkNew(d, account: account)
         }
         let site = key ?? NsiteBook.key(account: account, d: d)
 
@@ -421,7 +423,8 @@ final class NsiteHost: ObservableObject {
                 let event = try await NsiteManifestPublisher.publish(
                     kind: NsiteHostLogic.kind(forSite: d),
                     tags: NsiteHostLogic.manifestTags(files.map(\.file), d: d,
-                                                      title: d.isEmpty && title == Self.rootName ? nil : title), lock: lock)
+                                                      title: d.isEmpty && title == Self.rootName ? nil : title),
+                    notBefore: replaced.map { $0.createdAt + 1 }, lock: lock)
                 return NsiteVersion(id: event.id, createdAt: event.created_at, paths: NsiteHostLogic.pathMap(fromTags: event.tags))
             },
             save: { version in
@@ -442,9 +445,9 @@ final class NsiteHost: ObservableObject {
     }
 
     /// Before a new site is signed: FIPS Node is there to serve it, and the
-    /// name isn't one the account already uses somewhere else, which signing
-    /// it here would replace. A site made on this Mac before may come back.
-    private func checkNew(_ d: String, account: String) async throws {
+    /// name isn't one the account already uses somewhere else. A site made on
+    /// this Mac before may come back over its last version, which is returned.
+    private func checkNew(_ d: String, account: String) async throws -> NsiteVersion? {
         draft = .working("Checking FIPS Node…")
         let state = await FipsNodeLink.shared.refresh()
         switch state {
@@ -452,11 +455,43 @@ final class NsiteHost: ObservableObject {
         case .notYours: throw PublishError.message(Self.notLinkedLine(state))
         default: throw PublishError.message("FIPS Node isn't running or needs an update. Check it, then host again.")
         }
-        guard book.ports[NsiteBook.key(account: account, d: d)] == nil else { return }
-        let relays = [config.nostrURL] + config.writeRelays(forAuthor: account)
-        let theirs = await NsiteVault.manifests(account: account, kinds: [NsiteHostLogic.namedSiteKind], from: relays)
-        if theirs.contains(where: { $0.d == d }) {
+        return try await checkRelays(d, account: account, base: book.removed[NsiteBook.key(account: account, d: d)])
+    }
+
+    /// Before any signature: it would replace nothing but `base`, the last
+    /// version signed here. Returns `base`. Asks this Mac's Vault and the
+    /// account's relays, and refuses when none of the relays the list goes to
+    /// answered: replacing a site can't be undone.
+    private func checkRelays(_ d: String, account: String, base: NsiteVersion?) async throws -> NsiteVersion? {
+        draft = .working("Checking your relays…")
+        let config = config
+        let kind = NsiteHostLogic.kind(forSite: d)
+        let own = config.writeRelays(forAuthor: account)
+        // Empty here means `own` is the starter relays, not the account's.
+        let listLoaded = !config.relayLists(for: config.broadcastAccount(forAuthor: account)).write.isEmpty
+        async let vault = NsiteVault.manifests(account: account, kinds: [kind], from: [config.nostrURL])
+        let lookup = await NostrService.shared.lookupNewestReplaceable(kind: kind, for: account, alsoAsk: own,
+                                                                       dTag: d.isEmpty ? nil : d)
+        var found = await vault.first { $0.d == d }?.version
+        if let e = lookup.event {
+            let there = NsiteVersion(id: e.id, createdAt: e.created_at, paths: NsiteHostLogic.pathMap(fromTags: e.tags))
+            if found.map(there.isNewer(than:)) ?? true { found = there }
+        }
+        let vaults = config.desktopVaultWssURLs.flatMap { [$0, PulledInjection.url($0)?.absoluteString ?? $0] } + ["wss://" + config.sanitizedRelayURL]
+        let settled = NsiteHostLogic.relaysSettled(
+            listLoaded: listLoaded,
+            publishedTo: Set(own.filter { !NostrService.isLoopbackRelay($0) }.map(RelayMatrix.key)),
+            ownVaults: Set(vaults.map(RelayMatrix.key)),
+            answeredBy: Set(lookup.answeredBy.map(RelayMatrix.key)))
+        switch NsiteHostLogic.replaces(base: base, found: found, settled: settled) {
+        case .nothingUnseen: return base
+        case .another where base != nil:
+            throw PublishError.message("This site has a newer version, published from another Mac or app. Nothing was replaced.")
+        case .another:
             throw PublishError.message("Your account already has a site called \(d), made somewhere else. Pick another name.")
+        case .unknown:
+            throw PublishError.message(listLoaded ? "Couldn't reach your relays to check this name. Try again."
+                                                  : "Your relay list hasn't loaded yet. Check your relays in Settings, then try again.")
         }
     }
 }

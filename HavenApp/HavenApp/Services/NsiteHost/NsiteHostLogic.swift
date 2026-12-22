@@ -153,7 +153,7 @@ enum NsiteHostLogic {
 
     /// Nil when the event is not a site: another kind, a root with a `d`, a
     /// named site without one, or no files.
-    static func manifest(id: String, kind: Int, createdAt: Int, tags: [[String]]) -> Manifest? {
+    static func manifest(id: String, kind: Int, createdAt: Int64, tags: [[String]]) -> Manifest? {
         let d = tags.first { $0.first == "d" }.map { $0.count > 1 ? $0[1] : "" }
         switch kind {
         case rootSiteKind: guard d == nil else { return nil }
@@ -272,6 +272,36 @@ enum NsiteHostLogic {
         let version = try await sign()
         defer { swap(version) }
         try save(version)
+    }
+
+    /// Whether signing now would replace a version its owner hasn't seen.
+    enum Replaces: Equatable {
+        case nothingUnseen
+        /// The account published this site, or a newer version, somewhere else.
+        case another
+        /// None of the relays that would replace it answered, so nobody can say.
+        case unknown
+    }
+
+    /// `base` is the last version signed here, nil for a site never made
+    /// here; `found` the newest one seen; `settled` from `relaysSettled`.
+    static func replaces(base: NsiteVersion?, found: NsiteVersion?, settled: Bool) -> Replaces {
+        if let found, base.map(found.isNewer(than:)) ?? true { return .another }
+        return settled ? .nothingUnseen : .unknown
+    }
+
+    /// Whether "none found" can be believed: at least one of the outside
+    /// relays the file list is published to finished answering (relays as
+    /// `RelayMatrix.key`). The account's own Vaults don't count while there
+    /// are others, as they may never have been sent the other version. With
+    /// no outside relay nothing outside is replaced, and this device's Vault,
+    /// asked apart, is enough. A relay list that hasn't loaded says nothing.
+    static func relaysSettled(listLoaded: Bool, publishedTo outside: Set<String>, ownVaults: Set<String>,
+                              answeredBy: Set<String>) -> Bool {
+        guard listLoaded else { return false }
+        let others = outside.subtracting(ownVaults)
+        let asked = others.isEmpty ? outside : others
+        return asked.isEmpty || !asked.isDisjoint(with: answeredBy)
     }
 
     /// The version an iPhone serves: the newest one only once every file of
@@ -410,7 +440,7 @@ enum NsiteHostLogic {
 /// One signed version of a site: its manifest event and the files it names.
 struct NsiteVersion: Codable, Equatable {
     var id: String
-    var createdAt: Int
+    var createdAt: Int64
     var paths: [String: String]
 
     /// NIP-01's order for replaceable events: later wins, then the lower id.
@@ -445,10 +475,12 @@ struct NsiteBook: Codable, Equatable {
     /// Which site each port was given to. Entries are never taken out, also
     /// not when a site is removed: an old link must never open another site.
     private(set) var ports: [String: UInt16] = [:]
-    /// Root sites taken off the list, so the Vault's copy doesn't bring them back.
-    private(set) var removedRoots: [String] = []
+    /// The last version of each site taken off the list: a root site isn't
+    /// brought back by the Vault's copy, and a site added again only replaces
+    /// what was signed here.
+    private(set) var removed: [String: NsiteVersion] = [:]
     /// "Start my sites when Nostr Vault opens".
-    var startWithApp = false
+    private(set) var startWithApp = false
 
     static func key(account: String, d: String) -> String { "\(account):\(d)" }
 
@@ -478,8 +510,16 @@ struct NsiteBook: Codable, Equatable {
         guard site(key) == nil, let port = givePort(key, root: d.isEmpty) else { return nil }
         let new = NsiteSite(account: account, d: d, name: name, port: port, on: false, version: version, bytes: bytes)
         sites.append(new)
-        removedRoots.removeAll { $0 == key }
+        removed[key] = nil
         return new
+    }
+
+    /// Turning it on starts from what is on now (`running`): a switch left on
+    /// in an earlier run, shown as off since, must not come up by surprise.
+    mutating func setStartWithApp(_ start: Bool, running: Set<String>) {
+        startWithApp = start
+        guard start else { return }
+        for i in sites.indices { sites[i].on = running.contains(sites[i].key) }
     }
 
     mutating func rename(_ key: String, to name: String) { edit(key) { $0.name = name } }
@@ -497,10 +537,10 @@ struct NsiteBook: Codable, Equatable {
     mutating func remove(_ key: String) {
         guard let site = site(key) else { return }
         sites.removeAll { $0.key == key }
-        if site.d.isEmpty { removedRoots.append(key) }
+        removed[key] = site.version
     }
 
-    mutating func allowRoot(_ key: String) { removedRoots.removeAll { $0 == key } }
+    mutating func allowRoot(_ key: String) { removed[key] = nil }
 
     /// The sites to start as the app opens: none unless the owner asked.
     var toStart: [NsiteSite] { startWithApp ? Array(sites.filter(\.on).prefix(NsiteHostLogic.maxOn)) : [] }

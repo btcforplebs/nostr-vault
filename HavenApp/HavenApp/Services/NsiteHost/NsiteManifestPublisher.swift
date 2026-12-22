@@ -25,14 +25,16 @@ enum NsiteManifestPublisher {
         }
     }
 
-    static func publish(kind: Int, tags: [[String]], lock: PostingAccount.Lock,
+    /// `notBefore`: one second after the version this replaces, so relays keep
+    /// the new one also when that version is dated ahead of this Mac's clock.
+    static func publish(kind: Int, tags: [[String]], notBefore: Int64?, lock: PostingAccount.Lock,
                         nostrService: NostrService = .shared) async throws -> NostrEvent {
         let config = { ConfigService.shared.config }
         guard NsiteHostLogic.mayHost(signingMode: config().activeSigningMode()) else { throw Failure.notRemoteSigner }
         guard PostingAccount.resolve(active: config().activeAccountNpub, owner: config().ownerNpub) == lock.npub,
               !lock.hex.isEmpty else { throw Failure.accountChanged }
         let unsigned = EventPublisher.buildUnsignedEvent(pubkey: lock.hex, kind: kind,
-                                                         content: "", tags: tags)
+                                                         content: "", tags: tags, notBefore: notBefore)
         guard let json = try? JSONSerialization.data(withJSONObject: unsigned),
               let jsonStr = String(data: json, encoding: .utf8) else { throw Failure.signerRefused }
         let event: NostrEvent

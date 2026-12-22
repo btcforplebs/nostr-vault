@@ -4,7 +4,7 @@ import XCTest
 private let shaA = String(repeating: "a", count: 64), shaB = String(repeating: "b", count: 64)
 private let me = String(repeating: "1", count: 64), other = String(repeating: "2", count: 64)
 
-private func ver(_ id: String, _ at: Int = 1, _ paths: [String: String] = ["/index.html": shaA]) -> NsiteVersion {
+private func ver(_ id: String, _ at: Int64 = 1, _ paths: [String: String] = ["/index.html": shaA]) -> NsiteVersion {
     NsiteVersion(id: id, createdAt: at, paths: paths)
 }
 
@@ -34,7 +34,7 @@ final class NsiteBookTests: XCTestCase {
     }
 
     func testNoPortLeftAndNoDoubles() throws {
-        let full = #"{"sites":[],"ports":{"x:y":16383},"removedRoots":[],"startWithApp":false}"#
+        let full = #"{"sites":[],"ports":{"x:y":16383},"removed":{},"startWithApp":false}"#
         var b = try JSONDecoder().decode(NsiteBook.self, from: Data(full.utf8))
         XCTAssertNil(b.add(account: me, d: "blog", name: "Blog", version: ver("b"), bytes: 1))
         XCTAssertTrue(b.sites.isEmpty)
@@ -55,10 +55,10 @@ final class NsiteBookTests: XCTestCase {
         var b = book([""])
         let key = b.sites[0].key
         b.remove(key)
-        XCTAssertEqual(b.removedRoots, [key])
+        XCTAssertEqual(b.removed, [key: ver("")], "its last version is kept, to add it again over that one only")
         b.allowRoot(key)
         XCTAssertEqual(b.add(account: me, d: "", name: "My site", version: ver("r"), bytes: 1)?.port, 8080)
-        XCTAssertEqual(b.removedRoots, [])
+        XCTAssertEqual(b.removed, [:])
     }
 
     func testSaveAndRestore() throws {
@@ -68,7 +68,7 @@ final class NsiteBookTests: XCTestCase {
         XCTAssertEqual(try file.load(), NsiteBook(), "no file yet")
         var b = book(["", "blog"])
         b.set(b.sites[1].key, on: true)
-        b.startWithApp = true
+        b.setStartWithApp(true, running: Set(b.sites.filter(\.on).map(\.key)))
         try file.save(b)
         let back = try file.load()
         XCTAssertEqual(back, b)
@@ -84,12 +84,40 @@ final class NsiteBookTests: XCTestCase {
         b.set(b.sites[1].key, on: true)
         XCTAssertFalse(b.startWithApp, "off by default")
         XCTAssertEqual(b.toStart, [])
-        b.startWithApp = true
+        b.setStartWithApp(true, running: Set(b.sites.filter(\.on).map(\.key)))
         XCTAssertEqual(b.toStart.map(\.d), ["blog"], "only what was on")
         var many = book((1...9).map { "s\($0)" })
         for s in many.sites { many.set(s.key, on: true) }
-        many.startWithApp = true
+        many.setStartWithApp(true, running: Set(many.sites.map(\.key)))
         XCTAssertEqual(many.toStart.count, NsiteHostLogic.maxOn)
+    }
+}
+
+/// Tron on #4057, M2: turning the setting on goes by what is on now.
+final class NsiteStartSettingTests: XCTestCase {
+    private func leftOn(_ names: [String]) -> NsiteBook {
+        var b = NsiteBook()
+        for n in names { b.add(account: me, d: n, name: n, version: ver(n), bytes: 1) }
+        for s in b.sites { b.set(s.key, on: true) }
+        return b
+    }
+
+    func testASwitchLeftOnInAnEarlierRunDoesNotStart() {
+        var b = leftOn(["a", "b"])
+        b.setStartWithApp(true, running: [NsiteBook.key(account: me, d: "b")])
+        XCTAssertEqual(b.toStart.map(\.d), ["b"])
+    }
+
+    func testOldSwitchesDoNotCrowdOutTheOneThatIsOn() {
+        var b = leftOn((1...8).map { "s\($0)" })
+        b.setStartWithApp(true, running: [NsiteBook.key(account: me, d: "s8")])
+        XCTAssertEqual(b.toStart.map(\.d), ["s8"])
+    }
+
+    func testTurningItOffChangesNoSwitch() {
+        var b = leftOn(["a"])
+        b.setStartWithApp(false, running: [])
+        XCTAssertEqual(b.sites.map(\.on), [true])
     }
 }
 
@@ -132,6 +160,37 @@ final class NsiteManifestTests: XCTestCase {
         XCTAssertTrue(NsiteHostLogic.Changes(from: old, to: old).isEmpty)
     }
 
+    /// Tron on #4057, M1 and S1.
+    func testNothingUnseenIsEverReplaced() {
+        let old = ver("old", 1), newer = ver("newer", 2)
+        func check(_ base: NsiteVersion?, _ found: NsiteVersion?, _ answered: Bool) -> NsiteHostLogic.Replaces {
+            NsiteHostLogic.replaces(base: base, found: found, settled: answered)
+        }
+        XCTAssertEqual(check(nil, nil, false), .unknown, "silence is not \"no such site\"")
+        XCTAssertEqual(check(nil, nil, true), .nothingUnseen)
+        XCTAssertEqual(check(nil, old, false), .another, "found in the Vault is found")
+        XCTAssertEqual(check(old, newer, true), .another)
+        XCTAssertEqual(check(old, old, true), .nothingUnseen)
+        XCTAssertEqual(check(newer, old, true), .nothingUnseen, "a relay that is behind")
+        XCTAssertEqual(check(old, old, false), .unknown)
+    }
+
+    /// Tod on #4057: whose silence and whose answer count.
+    func testWhichRelaysSettleIt() {
+        func settled(loaded: Bool = true, to: Set<String> = ["wss://a", "wss://b"], vaults: Set<String> = [], by: Set<String>) -> Bool {
+            NsiteHostLogic.relaysSettled(listLoaded: loaded, publishedTo: to, ownVaults: vaults, answeredBy: by)
+        }
+        XCTAssertTrue(settled(by: ["wss://b"]), "one of them is enough")
+        XCTAssertFalse(settled(by: []), "nobody answered")
+        XCTAssertFalse(settled(by: ["wss://general"]), "only a relay the list doesn't go to")
+        XCTAssertFalse(settled(vaults: ["wss://a"], by: ["wss://a"]), "only the account's own Vault")
+        XCTAssertTrue(settled(to: ["wss://a"], vaults: ["wss://a"], by: ["wss://a"]))
+        XCTAssertFalse(settled(to: ["wss://a"], vaults: ["wss://a"], by: []))
+        XCTAssertTrue(settled(to: [], by: []), "nothing outside to replace")
+        XCTAssertFalse(settled(loaded: false, by: ["wss://a"]), "the relay list hasn't loaded")
+        XCTAssertFalse(settled(loaded: false, to: [], by: []))
+    }
+
     func testPhoneSwitchesOnlyWithEveryFile() {
         let old = ver("old", 1), new = ver("new", 2, ["/index.html": shaA, "/x": shaB])
         XCTAssertEqual(NsiteHostLogic.phoneVersion(serving: old, newest: new, held: [shaA]), old)
@@ -169,9 +228,28 @@ final class NsiteRunnerTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    /// A port nothing on this Mac holds now, and neither the one after it.
+    private func freePort() -> UInt16 {
+        func free(_ port: UInt16) -> Bool {
+            let fd = socket(AF_INET, SOCK_STREAM, 0)
+            defer { close(fd) }
+            var at = sockaddr_in()
+            at.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            at.sin_family = sa_family_t(AF_INET)
+            at.sin_port = port.bigEndian
+            at.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+            return withUnsafePointer(to: &at) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            } == 0
+        }
+        var port: UInt16
+        repeat { port = .random(in: 15000...16000) } while !free(port) || !free(port + 1)
+        return port
+    }
+
     /// Two sites on high ports, so a site hosted on this Mac isn't in the way.
     private func sites() throws -> [NsiteSite] {
-        let start = #"{"sites":[],"ports":{"x:y":\#(UInt16.random(in: 15000...16000))},"removedRoots":[],"startWithApp":true}"#
+        let start = #"{"sites":[],"ports":{"x:y":\#(freePort() - 1)},"removed":{},"startWithApp":true}"#
         var b = try JSONDecoder().decode(NsiteBook.self, from: Data(start.utf8))
         b.add(account: me, d: "one", name: "One", version: ver("1"), bytes: 3)
         b.add(account: me, d: "two", name: "Two", version: ver("2", 1, ["/index.html": shaB]), bytes: 3)
@@ -259,6 +337,57 @@ final class NsiteRunnerTests: XCTestCase {
         XCTAssertFalse(wentDown)
     }
 
+    /// Tron on #4057, M3: off cuts what is already open, too.
+    func testOffCutsARunningDownloadAndAWaitingConnection() async throws {
+        let s = try sites()
+        let size = 64 << 20
+        try Data(count: size).write(to: dir.appendingPathComponent(shaA))
+        runner.serve(s, node: node)
+        await wait("up") { s.allSatisfy(up) }
+        let running = try connect(s[0].port), waiting = try connect(s[0].port)
+        defer { close(running); close(waiting) }
+        let ask = Array("GET / HTTP/1.1\r\nHost: x\r\n\r\n".utf8)
+        XCTAssertEqual(write(running, ask, ask.count), ask.count)
+        let first = await Self.receive(running, atMost: 1)
+        XCTAssertGreaterThan(first, 0, "the download is under way")
+
+        runner.stop(s[0].key)
+        try await Task.sleep(for: .milliseconds(300))
+        _ = write(waiting, ask, ask.count)
+        let late = await Self.receive(waiting)
+        XCTAssertEqual(late, 0, "asked after off")
+        let rest = await Self.receive(running)
+        XCTAssertLessThan(rest, size / 2, "the download stops")
+        let two = try await get(s[1].port)
+        XCTAssertEqual(two, "two", "the other site is untouched")
+    }
+
+    /// Bytes read until the end or `atMost`, off the main actor, which the server needs.
+    private nonisolated static func receive(_ fd: Int32, atMost: Int = .max) async -> Int {
+        await Task.detached {
+            var buf = [UInt8](repeating: 0, count: 64 * 1024), got = 0
+            while got < atMost, case let n = read(fd, &buf, buf.count), n > 0 { got += n }
+            return got
+        }.value
+    }
+
+    private func connect(_ port: UInt16) throws -> Int32 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        var one: Int32 = 1, wait = timeval(tv_sec: 3, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        var to = sockaddr_in()
+        to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        to.sin_family = sa_family_t(AF_INET)
+        to.sin_port = port.bigEndian
+        to.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        let rc = withUnsafePointer(to: &to) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        XCTAssertEqual(rc, 0)
+        return fd
+    }
+
     func testADeclinedSignatureLeavesTheSiteUpUntouched() async throws {
         let s = try sites()
         runner.serve(s, node: node)
@@ -327,6 +456,19 @@ final class NsiteHostWiringTests: XCTestCase {
         XCTAssertFalse(try body(mac, from: "private func look() {").contains("publish"))
         XCTAssertTrue(try source("HavenApp/App/AppDelegate.swift").contains("        NsiteHost.appOpened()\n"))
         XCTAssertTrue(try source("HavenApp-iOS/AppDelegate.swift").contains("        NsitePhoneHost.appOpened()\n"))
+    }
+
+    /// Both checks run before the signature, which is dated after the version it replaces.
+    func testPublishChecksTheRelaysAndDatesAfterWhatItReplaces() throws {
+        let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
+        let sign = try XCTUnwrap(mac.range(of: "NsiteManifestPublisher.publish("))
+        XCTAssertEqual(mac.components(separatedBy: "RelayMatrix.key)").count, 4, "relays compared as the app does")
+        for check in ["replaced = try await checkRelays(", "replaced = try await checkNew("] {
+            XCTAssertLessThan(try XCTUnwrap(mac.range(of: check), check).lowerBound, sign.lowerBound)
+        }
+        XCTAssertTrue(mac.contains("notBefore: replaced.map { $0.createdAt + 1 }"))
+        let publisher = try source("HavenApp/Services/NsiteHost/NsiteManifestPublisher.swift")
+        XCTAssertTrue(publisher.contains("tags: tags, notBefore: notBefore)"))
     }
 
     /// Nothing in hosting deletes a file from the Vault.
