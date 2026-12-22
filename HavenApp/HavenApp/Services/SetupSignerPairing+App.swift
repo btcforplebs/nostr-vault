@@ -6,7 +6,13 @@ extension SetupSignerPairing {
     static var app: SetupSignerPairing {
         SetupSignerPairing(
             store: ConfigService.shared,
-            connect: { try await NIP46Service.shared.connect(adoptSignerAccount: true) },
+            connect: {
+                // Any connect still out is a try this one replaced. Waiting
+                // for it, as connect() does for a link with a secret, would
+                // stall this one and then let it spend this link's secret.
+                NIP46Service.shared.connectTask = nil
+                return try await NIP46Service.shared.connect(adoptSignerAccount: true)
+            },
             closeLate: { host in
                 let config = ConfigService.shared.config
                 if config.activeSigningMode() != "nip46" {

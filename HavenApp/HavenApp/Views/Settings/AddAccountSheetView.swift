@@ -94,6 +94,10 @@ struct AddAccountSheetView: View {
                 }
             }
 
+            if isWorking || isPairing {
+                SignerWakingNote(font: .appCaption)
+            }
+
             if let errorText {
                 Text(errorText)
                     .font(.appSystem(size: 13))

@@ -28,11 +28,13 @@ final class AccountAddSignerLogin: AccountAddSigner {
     }
 
     func login(clientSecret: String, link: String) async throws -> String? {
-        let installed = FipsNodeBridgeClient.fipsNodeInstalled
+        // A FIPS signer may be a locked phone waking up: say so while it does.
+        let waking = NIP46Service.shared.startWakingHint(link: link)
+        defer { NIP46Service.shared.endWakingHint(waking) }
         // Blocking in Go until the signer answers: off the main actor.
         return try await Task.detached(priority: .userInitiated) {
-            // A FIPS signer link goes through FIPS Node, never a relay.
-            let goLink = try FipsSignerLink.goLink(for: link, installed: installed).link
+            // A FIPS signer link goes over the mesh path, never a relay.
+            let goLink = try FipsSignerLink.goLink(for: link).link
             guard let pubkey = withCStrings([clientSecret, goLink], { p in NIP46ConnectBackgroundC(p[0], p[1]) }) else {
                 return nil as String?
             }
