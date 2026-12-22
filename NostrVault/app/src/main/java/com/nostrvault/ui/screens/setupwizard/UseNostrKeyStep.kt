@@ -52,7 +52,6 @@ import com.nostrvault.ui.components.NostrConnectPairing
 import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.components.identityFieldShowsSecret
 import com.nostrvault.ui.components.modeLine
-import com.nostrvault.ui.components.modeLine
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText

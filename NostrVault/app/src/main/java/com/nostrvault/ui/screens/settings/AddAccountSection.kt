@@ -21,6 +21,7 @@ import com.nostrvault.ui.components.ModeCard
 import com.nostrvault.ui.components.ModeTone
 import com.nostrvault.ui.components.NostrConnectPairing
 import com.nostrvault.ui.components.SecureWindowEffect
+import com.nostrvault.ui.components.SignerWakingNote
 import com.nostrvault.ui.components.identityFieldShowsSecret
 import com.nostrvault.ui.components.modeLine
 import com.nostrvault.ui.theme.*
@@ -124,6 +125,7 @@ private fun AddAccountForm(viewModel: AccountSettingsViewModel, onClose: () -> U
     }
     if (working && kind is IdentityInput.RemoteSigner) {
         Text("Approve the connection in your signer app", color = SecondaryText, fontSize = 12.sp)
+        SignerWakingNote(color = SecondaryText)
     }
 
     if (!kind.canPost && !working) {

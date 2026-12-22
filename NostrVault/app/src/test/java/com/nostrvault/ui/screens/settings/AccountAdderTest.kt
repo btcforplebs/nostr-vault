@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
-import com.nostrvault.fips.FipsSignerLink
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
@@ -228,8 +227,21 @@ class AccountAdderTest {
         assertRefused(IdentityInputText.SIGNER_NOT_REACHED, link)
     }
 
-    @Test fun `a FIPS signer link is refused before anything is sent`() {
-        assertRefused(FipsSignerLink.NEEDS_NEWER_BUILD, "$link&fips=npub1x&fips_port=80")
+    @Test fun `a FIPS signer link is added whole, without its spent secret`() {
+        val fips = "bunker://$newSigner?fips=$owner&fips_port=80"
+        assertNull(add("$fips&secret=once"))
+        assertAdded("nip46")
+        assertEquals(listOf("$fips&secret=once"), bridge.sent)
+        assertEquals(fips, config.bunkerConfig(new)!!.bunkerURI)
+    }
+
+    @Test fun `a FIPS signer out of reach adds nothing`() {
+        bridge.answersAs = emptyMap()
+        assertRefused(IdentityInputText.SIGNER_NOT_REACHED, "bunker://$newSigner?fips=$owner&fips_port=80")
+    }
+
+    @Test fun `a broken FIPS link is never sent, not even to its relay`() {
+        assertRefused(IdentityInput.Unrecognised.hint, "$link&fips=npub1x&fips_port=80")
         assertTrue(bridge.sent.isEmpty())
     }
 

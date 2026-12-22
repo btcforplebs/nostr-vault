@@ -2,13 +2,13 @@ package com.nostrvault.ui.screens.settings
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
-import com.nostrvault.fips.FipsSignerLink
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.BunkerSecret
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.NIP49Service
+import com.nostrvault.service.SignerWaking
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.setup.IdentityInputText
 import com.nostrvault.setup.Nip05Lookup
@@ -107,7 +107,6 @@ internal class AccountAdder(
      * Unless the signer is saved for an account, the session is closed again.
      */
     private suspend fun addSigner(uri: String, clientSecretKey: String, clientPubkey: String): String? {
-        if (FipsSignerLink.namesFips(uri)) return FipsSignerLink.NEEDS_NEWER_BUILD
         val pairing = AccountBunkerConfig(bunkerURI = uri, clientSecretKey = clientSecretKey, clientPubkey = clientPubkey)
         val signer = signerIn(uri)
         // Sessions are kept per signer. One an account here already uses is that account's: nothing is sent to it,
@@ -117,7 +116,10 @@ internal class AccountAdder(
         var added = false
         try {
             val pubkey = withContext(Dispatchers.IO) {
-                runCatching { NIP46Service.bridge.connectBackground(clientSecretKey, uri) }.getOrNull()
+                runCatching {
+                    // The bridge takes a FIPS link over the mesh, never a relay. Its signer's phone may need waking.
+                    SignerWaking.around(uri) { NIP46Service.bridge.connectBackground(clientSecretKey, uri) }
+                }.getOrNull()
             } ?: return IdentityInputText.SIGNER_NOT_REACHED
             val npub = HavenBridge.encodeNpub(pubkey) ?: return IdentityInputText.SIGNER_NOT_REACHED
             // Looked at only now: the account may have got a key or signer while this one was asked.
@@ -136,7 +138,8 @@ internal class AccountAdder(
         } finally {
             // Checked again: the same link, tried twice, can have been added by the other try.
             if (!added && !signerInUse(signer)) {
-                withContext(NonCancellable + Dispatchers.IO) { runCatching { NIP46Service.bridge.drop(signer) } }
+                // A FIPS signer's mesh path goes with its session. Go and FipsSignerLink file it in lower case.
+                withContext(NonCancellable + Dispatchers.IO) { runCatching { NIP46Service.dropSession(signer.lowercase()) } }
             }
         }
     }
