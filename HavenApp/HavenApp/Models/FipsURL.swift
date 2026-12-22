@@ -67,6 +67,14 @@ enum FipsURL {
         return HomeVaultLogic.meshNpub(fromEntry: "fipsmesh://\(host.lowercased())/")
     }
 
+    /// Whether two viewer URLs are one site: the same npub **and** port. One
+    /// node may serve several sites, each on its own port, and a page may
+    /// read its own only. False when either is not a viewer URL.
+    static func sameSite(_ a: URL, _ b: URL) -> Bool {
+        guard let npub = npub(inViewer: a), npub == Self.npub(inViewer: b) else { return false }
+        return port(inViewer: a) == port(inViewer: b)
+    }
+
     /// `nvfips://<npub>:<port>/a?b#c` → `http://<npub>.fips:<port>/a?b#c`:
     /// what the address bar shows and Share hands out.
     static func siteURL(forViewer url: URL) -> URL? {

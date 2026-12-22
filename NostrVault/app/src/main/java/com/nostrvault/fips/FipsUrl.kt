@@ -60,6 +60,23 @@ object FipsUrl {
     /** The npub a page URL reads from over the mesh, or null for anything else. */
     fun meshNpub(url: String?): String? = url?.let { siteUrl(it) }?.let { npubInFipsHost(hostOf(it)) }
 
+    /** The port a site URL names: its own, or [MESH_PORT]. */
+    fun portOf(site: String): Int = parse(site)?.port?.takeIf { it != -1 } ?: MESH_PORT
+
+    /**
+     * Whether two `http(s)://<npub>.fips[:port]/…` URLs are one site: the same npub **and** port. One node may
+     * serve several sites, each on its own port, and a page may read its own only. False when either is not one.
+     */
+    fun sameSite(a: String?, b: String?): Boolean {
+        if (a == null || b == null) return false
+        val npub = fipsNpub(a) ?: return false
+        return npub == fipsNpub(b) && portOf(a) == portOf(b)
+    }
+
+    /** The npub an http(s) `.fips` URL names, on any port. */
+    private fun fipsNpub(url: String): String? =
+        npubInFipsHost(hostOf(url))?.takeIf { schemeOf(url) == "http" || schemeOf(url) == "https" }
+
     /**
      * The loopback door request for a site URL: `<base><path>?<query>`, where `base` is the engine's
      * `http://127.0.0.1:<port>/<token>`. The fragment stays in the page. Null when either is not one.
@@ -210,9 +227,10 @@ object FipsUrl {
     }
 
     /**
-     * What one request may do. [meshPage] is the npub of the mesh page on screen, or null on a web page.
-     * - A `.fips` request never passes: a page's own site (or a top-level load) reads over the mesh; any other
-     *   `.fips` request, a web page's included, is blocked, so a web page can't make the engine dial an npub.
+     * What one request may do. [meshPage] is the site URL of the mesh page on screen, or null on a web page.
+     * - A `.fips` request never passes: a page's own site, npub and port ([sameSite]), or a top-level load reads
+     *   over the mesh; any other `.fips` request, a web page's included, is blocked, so a web page can't make the
+     *   engine dial an npub.
      * - On a mesh page nothing reaches an internet host: every subresource is blocked, and a top-level load only
      *   passes when the app asked for it ([allowedTopLevel]: the reader typed it or confirmed leaving the mesh).
      */
@@ -224,7 +242,7 @@ object FipsUrl {
                 val npub = npubInFipsHost(host)
                 val site = siteUrl(url)
                 if (npub == null || site == null) return Request.Block
-                return if (isMainFrame || npub == meshPage) Request.Mesh(npub, site) else Request.Block
+                return if (isMainFrame || sameSite(site, meshPage)) Request.Mesh(npub, site) else Request.Block
             }
             if (meshPage == null) return Request.Pass
             return if (isMainFrame && allowedTopLevel) Request.Pass else Request.Block
@@ -234,12 +252,12 @@ object FipsUrl {
     }
 
     /**
-     * The policy every mesh page is served with, on top of the site's own: it may load from its own site only
-     * (no other host, no websocket: a `ws://<npub>.fips` would go to DNS, as WebView never intercepts sockets),
+     * The policy every mesh page is served with, on top of the site's own: it may load from its own site only,
+     * npub and [port] (no other host, no websocket: a `ws://<npub>.fips` would go to DNS, as WebView never intercepts sockets),
      * and post forms nowhere. Inline script and style stay allowed: the policy is about where bytes go.
      */
-    fun meshPolicy(npub: String): String {
-        val self = "http://$npub.fips"
+    fun meshPolicy(npub: String, port: Int): String {
+        val self = "http://$npub.fips" + if (port == MESH_PORT) "" else ":$port"
         return "default-src $self data: blob: 'unsafe-inline' 'unsafe-eval'; " +
             "connect-src $self; form-action $self; frame-src $self; worker-src $self blob:; " +
             "base-uri $self; object-src 'none'"
@@ -258,7 +276,7 @@ object FipsUrl {
      * A mesh reply's headers for the WebView: the site's own minus [droppedHeaders], with [meshPolicy] added to
      * any policy the site sent (two policies both hold) and DNS prefetch off.
      */
-    fun meshHeaders(npub: String, site: Map<String, String>): Map<String, String> {
+    fun meshHeaders(npub: String, port: Int, site: Map<String, String>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         var sitePolicy: String? = null
         for ((k, v) in site) {
@@ -267,7 +285,7 @@ object FipsUrl {
             if (key == "content-security-policy") { sitePolicy = v; continue }
             out[k] = v
         }
-        out["Content-Security-Policy"] = listOfNotNull(sitePolicy, meshPolicy(npub)).joinToString(", ")
+        out["Content-Security-Policy"] = listOfNotNull(sitePolicy, meshPolicy(npub, port)).joinToString(", ")
         out["X-DNS-Prefetch-Control"] = "off"
         out["Cache-Control"] = "no-store"
         return out
