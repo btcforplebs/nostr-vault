@@ -29,6 +29,21 @@ object MeshVaultDial {
     /** The list the last background dial found nobody on, and when: a save doesn't dial it again for a while. */
     @Volatile internal var failed: Pair<List<String>, Long>? = null
 
+    /** Bumped each time the engine starts or stops: an address dialed before that may be dead ([engineStarted]). */
+    private val engineRun = java.util.concurrent.atomic.AtomicLong(0)
+
+    /**
+     * When the last redial after an engine restart found nobody, or the engine didn't come back; null when nothing
+     * is owed. [retryDropped] dials again once it is [RETRY_AFTER_SAVE_MS] old.
+     */
+    @Volatile internal var droppedAt: Long? = null
+
+    /**
+     * The last address dropped here. While the running relay was launched with it, the relay still sends there, and
+     * the freed port may be another app's by then: [leaveDeadAddress].
+     */
+    @Volatile internal var deadURL: String? = null
+
     /** How long a save waits before dialing a list that just found nobody again. A start always dials. */
     const val RETRY_AFTER_SAVE_MS = 5 * 60_000L
 
@@ -117,5 +132,143 @@ object MeshVaultDial {
                 if (restart()) RelayConfiguration.droppingUnusedHandOver(found)
             }.also { background = it }
         }
+    }
+
+    /**
+     * The mesh engine (re)started ([com.nostrvault.fips.FipsMeshManager.start]). Its old local ports died with it, so
+     * the address the relay holds is most likely dead (#2901: refused on 127.0.0.1 until the relay's next start,
+     * since [afterStart] never dials while one is held). Dials the held Vault again, then the others:
+     *  - the address the running relay already has: kept, no relay restart;
+     *  - another one: handed over to one relay restart;
+     *  - nobody: dropped, the relay restarted once without it, and dialed again later ([retryDropped], the next save,
+     *    start or engine start).
+     *
+     * The old address stays in place while this dials (up to ~20 s), so a settings save meanwhile doesn't restart the
+     * relay once without a Vault and once more with it; a send to it is refused at once and the phone sends itself.
+     * Waits for a dial already running, whose answer may come from the old engine. Nothing with no address held or owed.
+     */
+    fun engineStarted(
+        latest: () -> HavenConfig,
+        now: () -> Long = System::currentTimeMillis,
+        launchedURL: () -> String? = { RelayForegroundService.launchedInputs?.env?.get("MAC_RELAY_URL") },
+        restart: suspend () -> Boolean = { RelayForegroundService.restartForSavedConfig() },
+        ingress: (String) -> FipsIngress = FipsBridge::ingress,
+    ): Job? {
+        val run = engineRun.incrementAndGet()
+        synchronized(this) {
+            val previous = background?.takeIf { it.isActive }
+            if (previous == null && RelayConfiguration.macMeshRelay == null && RelayConfiguration.pendingMeshRelay == null && droppedAt == null) return null
+            return scope.launch {
+                previous?.join()
+                redialAfterEngineStart(run, latest, now, launchedURL, restart, ingress)
+            }.also { background = it }
+        }
+    }
+
+    private suspend fun redialAfterEngineStart(
+        run: Long,
+        latest: () -> HavenConfig,
+        now: () -> Long,
+        launchedURL: () -> String?,
+        restart: suspend () -> Boolean,
+        ingress: (String) -> FipsIngress,
+    ) {
+        // The engine changed again: that start's own redial, or the stop, settles it.
+        if (run != engineRun.get()) return
+        val held = RelayConfiguration.pendingMeshRelay ?: RelayConfiguration.macMeshRelay
+        if (held == null && droppedAt == null) return
+        val config = latest()
+        val npubs = if (config.fipsMeshEnabled) config.desktopVaultMeshNpubs else emptyList()
+        // No relay up (its next start dials), the mesh off or no mesh Vault left: nothing to dial for.
+        if (launchedURL() == null || npubs.isEmpty()) {
+            drop(retryAt = null)
+            return
+        }
+        val still = held?.takeIf { it.npub in npubs }
+        val found = still?.let { redial(it, ingress) } ?: dial(npubs.filterNot { it == still?.npub }, ingress)
+        if (run != engineRun.get()) return
+        if (found == null || found.npub !in latest().desktopVaultMeshNpubs) {
+            drop(retryAt = now())
+            leaveDeadAddress(launchedURL, restart)
+            return
+        }
+        droppedAt = null
+        val launched = launchedURL()
+        if (launched == null || launched == found.url) {
+            RelayConfiguration.pendingMeshRelay = null
+            RelayConfiguration.macMeshRelay = found.takeIf { launched != null }
+            deadURL = null
+            return
+        }
+        RelayConfiguration.macMeshRelay?.let { deadURL = it.url }
+        RelayConfiguration.pendingMeshRelay = found
+        RelayConfiguration.macMeshRelay = null
+        if (restart()) RelayConfiguration.droppingUnusedHandOver(found)
+    }
+
+    /**
+     * The mesh engine stopped. Its local addresses are dead, so the held one is dropped now. [comingBack]: a restart
+     * whose start failed, so the Vault is still owed a dial and the relay restarts once without the dead address;
+     * false when the user turned the mesh off, whose own save restarts the relay ([RelayConfigApplier]).
+     */
+    fun engineStopped(
+        comingBack: Boolean,
+        now: () -> Long = System::currentTimeMillis,
+        launchedURL: () -> String? = { RelayForegroundService.launchedInputs?.env?.get("MAC_RELAY_URL") },
+        restart: suspend () -> Boolean = { RelayForegroundService.restartForSavedConfig() },
+    ): Job? {
+        val run = engineRun.incrementAndGet()
+        val owed = RelayConfiguration.macMeshRelay != null || RelayConfiguration.pendingMeshRelay != null || droppedAt != null
+        drop(retryAt = if (comingBack && owed) now() else null)
+        if (!comingBack || !owed) return null
+        synchronized(this) {
+            val previous = background?.takeIf { it.isActive }
+            return scope.launch {
+                previous?.join()
+                // Back meanwhile: that start's own redial settles it.
+                if (run == engineRun.get()) leaveDeadAddress(launchedURL, restart)
+            }.also { background = it }
+        }
+    }
+
+    /**
+     * Restarts the relay without a dropped address it still runs with. Once: the new start no longer has it. A wait
+     * that ran out leaves [deadURL] set, so the next failed retry asks again if the relay still has it.
+     */
+    private suspend fun leaveDeadAddress(launchedURL: () -> String?, restart: suspend () -> Boolean) {
+        val dead = deadURL ?: return
+        if (launchedURL() == dead && !restart()) return
+        deadURL = null
+    }
+
+    /**
+     * While the engine runs (its 30 s poll): a Vault dropped by [engineStarted] is dialed again, at most every
+     * [RETRY_AFTER_SAVE_MS]. Nothing when none is owed, a dial runs, or the relay found one meanwhile.
+     */
+    fun retryDropped(
+        latest: () -> HavenConfig,
+        now: () -> Long = System::currentTimeMillis,
+        launchedURL: () -> String? = { RelayForegroundService.launchedInputs?.env?.get("MAC_RELAY_URL") },
+        restart: suspend () -> Boolean = { RelayForegroundService.restartForSavedConfig() },
+        ingress: (String) -> FipsIngress = FipsBridge::ingress,
+    ): Job? {
+        val since = droppedAt ?: return null
+        if (now() - since < RETRY_AFTER_SAVE_MS) return null
+        synchronized(this) {
+            if (background?.isActive == true) return null
+            if (RelayConfiguration.macMeshRelay != null) {
+                droppedAt = null
+                return null
+            }
+            val run = engineRun.get()
+            return scope.launch { redialAfterEngineStart(run, latest, now, launchedURL, restart, ingress) }.also { background = it }
+        }
+    }
+
+    private fun drop(retryAt: Long?) {
+        RelayConfiguration.macMeshRelay?.let { deadURL = it.url }
+        RelayConfiguration.pendingMeshRelay = null
+        RelayConfiguration.macMeshRelay = null
+        droppedAt = retryAt
     }
 }

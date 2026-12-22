@@ -5,6 +5,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
 import com.nostrvault.di.ApplicationScope
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.relay.MeshVaultDial
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -200,6 +201,8 @@ class FipsMeshManager @Inject constructor(
             ) offerToOwnDevices()
             // B: the other vault's lasting address comes back with the engine it forwards through.
             otherVaultLink.restore()
+            // A restart closed the local port the relay reaches the desktop Vault on: dial it again (#2901).
+            MeshVaultDial.engineStarted(latest = { configStore.config.value })
         }
         if (rc != 0) {
             Log.w(TAG, "FipsBridgeStartWithIdentity failed: $rc")
@@ -233,6 +236,7 @@ class FipsMeshManager @Inject constructor(
                 kotlinx.coroutines.delay(WATCH_INTERVAL_MS)
                 refresh()
                 if (!_status.value.running) break
+                MeshVaultDial.retryDropped(latest = { configStore.config.value })
             }
         }
     }
@@ -297,7 +301,7 @@ class FipsMeshManager @Inject constructor(
             saveBudget(force = true)
         }
         FipsBridge.stop()
-        start(persist = false)
+        if (!start(persist = false)) MeshVaultDial.engineStopped(comingBack = true)
     }
 
     /**
@@ -452,7 +456,7 @@ class FipsMeshManager @Inject constructor(
             // persisted, so the address survives the restart.
             HavenBridge.setMeshServing(false)
             FipsBridge.stop()
-            start(persist = false)
+            if (!start(persist = false)) MeshVaultDial.engineStopped(comingBack = true)
         }
         refresh()
     }
@@ -460,6 +464,7 @@ class FipsMeshManager @Inject constructor(
     suspend fun stop() = withContext(Dispatchers.IO) {
         HavenBridge.setMeshServing(false)
         FipsBridge.stop()
+        MeshVaultDial.engineStopped(comingBack = false)
         configStore.updateAsync { it.copy(fipsMeshEnabled = false) }
         refresh()
     }

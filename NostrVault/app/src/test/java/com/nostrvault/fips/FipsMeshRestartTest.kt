@@ -4,6 +4,10 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
+import com.nostrvault.relay.MeshVaultDial
+import com.nostrvault.relay.RelayConfiguration
+import com.nostrvault.relay.RelayForegroundService
+import com.nostrvault.relay.desktopVaultMeshNpubs
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -15,7 +19,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,7 +62,15 @@ class FipsMeshRestartTest {
         every { HavenBridge.setMeshServing(any()) } returns Unit
     }
 
-    @After fun tearDown() = unmockkAll()
+    @After fun tearDown() {
+        unmockkAll()
+        RelayForegroundService.launchedInputs = null
+        RelayConfiguration.macMeshRelay = null
+        RelayConfiguration.pendingMeshRelay = null
+        MeshVaultDial.failed = null
+        MeshVaultDial.droppedAt = null
+        MeshVaultDial.deadURL = null
+    }
 
     private suspend fun running(): FipsMeshManager =
         FipsMeshManager(CredentialStore, configStore, CoroutineScope(UnconfinedTestDispatcher()), mockk(relaxed = true), mockk(relaxed = true))
@@ -107,6 +121,58 @@ class FipsMeshRestartTest {
         val m = running()
         m.setPeers(listOf(mac))
         assertRestarts(1)
+    }
+
+    // ── #2901: the local port the relay reaches the desktop Vault on dies with the engine ──
+
+    private val deadURL = "ws://127.0.0.1:41234/abcdef0123456789"
+
+    /** A running engine, and a relay launched with the desktop Vault's local address. */
+    private suspend fun runningWithVault(): FipsMeshManager {
+        config.value = config.value.copy(fipsMesh = config.value.fipsMesh.copy(devices = listOf(FipsDevice(mac, DeviceRole.MAC, linkedBy = owner))))
+        assertEquals(listOf(mac), config.value.desktopVaultMeshNpubs)
+        every { FipsBridge.ingress(any()) } returns FipsIngress(url = "http://127.0.0.1:42345/fedcba9876543210")
+        return running().also {
+            RelayConfiguration.macMeshRelay = RelayConfiguration.MacMeshRelay(mac, deadURL)
+            RelayForegroundService.launchedInputs = RelayConfiguration.LaunchInputs(
+                env = mapOf("MAC_RELAY_URL" to deadURL), importSeedRelays = emptyList(), blastrRelays = emptyList(), dmRelays = emptyList(),
+            )
+        }
+    }
+
+    @Test fun `an engine restart dials the desktop Vault again`() = runTest {
+        val m = runningWithVault()
+        verify(exactly = 0) { FipsBridge.ingress(any()) }
+        m.setAdvanced(emptyList(), FipsMeshSettings.MIDDLE_NONE)
+        verify(timeout = 5_000) { FipsBridge.ingress(mac) }
+        // The new address is handed to a relay restart; with no service in this test it is then let go.
+        val end = System.currentTimeMillis() + 5_000
+        while ((RelayConfiguration.macMeshRelay != null || RelayConfiguration.pendingMeshRelay != null) && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertNull(RelayConfiguration.pendingMeshRelay)
+    }
+
+    @Test fun `an engine that doesn't come back leaves no dead address`() = runTest {
+        val m = runningWithVault()
+        every { FipsBridge.start(any(), any()) } returns 1
+        m.setAdvanced(emptyList(), FipsMeshSettings.MIDDLE_NONE)
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertTrue("still owed a dial", MeshVaultDial.droppedAt != null)
+    }
+
+    @Test fun `turning sharing off with a start that fails leaves no dead address`() = runTest {
+        val m = runningWithVault()
+        every { FipsBridge.start(any(), any()) } returns 1
+        m.setShareRelay(false)
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertTrue("still owed a dial", MeshVaultDial.droppedAt != null)
+    }
+
+    @Test fun `turning the mesh off leaves no dead address and no dial owed`() = runTest {
+        val m = runningWithVault()
+        m.stop()
+        assertNull(RelayConfiguration.macMeshRelay)
+        assertNull(MeshVaultDial.droppedAt)
     }
 
     @Test fun `the rule restarts for each start-time setting and not for the allowance`() {

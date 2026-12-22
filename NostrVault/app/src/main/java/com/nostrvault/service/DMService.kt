@@ -181,6 +181,12 @@ class DMService @Inject constructor(
      */
     @Volatile internal var chatAuthEventId: String? = null
 
+    /** The /chat login Amber couldn't sign without asking; see [ChatSignIn]. */
+    internal val chatSignIn = ChatSignIn()
+
+    /** /chat waits for a login the user has to allow in Amber: Messages shows "Sign in" ([signInToChat]). */
+    val chatSignInWaiting: StateFlow<Boolean> = chatSignIn.waiting.asStateFlow()
+
     // ── Notification lookups ──────────────────────────────────────────
     // The relay raises a notification marker for every DM event it stores,
     // and the marker cannot say who wrote a gift wrap. These let
