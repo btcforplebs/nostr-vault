@@ -124,8 +124,9 @@ final class BookmarkService: ObservableObject {
                 try? await Task.sleep(for: .seconds(1.5))
                 outcome = await publish(entry, change, author: hex, signAsNpub: npub)
             }
-            // They never took it: the next tap builds on what they have.
-            if outcome == .relaysBehind { signed[hex] = nil }
+            // Send it again and keep it: taps are refused until the relays have
+            // it or something newer, or the next one would undo it for good.
+            if outcome == .relaysBehind, let mine = signed[hex] { NostrService.shared.postEvent(mine) }
             saving.remove(entry)
             show(outcome, of: change)
         }
@@ -216,11 +217,12 @@ final class BookmarkService: ObservableObject {
     /// `list`'s private bookmarks, decrypted with the active account's key;
     /// nil when they can't be opened here.
     private func decryptPrivate(_ list: NostrEvent) async -> [BookmarkList.Entry]? {
-        guard !list.content.isEmpty else { return [] }
+        guard !list.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         guard list.pubkey == ConfigService.shared.activeAccountHexPubkey else { return nil }
         let nip04 = list.content.contains("?iv=")
-        guard let plain = try? await MuteListStore.decryptToSelf(list.content, me: list.pubkey, nip04: nip04) else { return nil }
-        return BookmarkList.privateEntries(plaintext: plain)
+        guard let plain = try? await MuteListStore.decryptToSelf(list.content, me: list.pubkey, nip04: nip04),
+              let tags = BookmarkList.privateTags(opened: plain) else { return nil }
+        return BookmarkList.entries(tags)
     }
 
     /// The events behind `entries`, by entry. Public ones from the vault and

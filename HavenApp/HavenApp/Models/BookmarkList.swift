@@ -98,14 +98,6 @@ enum BookmarkList {
             return key != skip && seen.insert(key).inserted
         }
     }
-
-    /// The private bookmarks: the decrypted content, a JSON array of tags.
-    /// Empty when it is anything else.
-    static func privateEntries(plaintext: String) -> [Entry] {
-        guard let data = plaintext.data(using: .utf8),
-              let array = (try? JSONSerialization.jsonObject(with: data)) as? [[Any]] else { return [] }
-        return entries(array.map { $0.compactMap { $0 as? String } })
-    }
 }
 
 // MARK: - Changes
@@ -137,6 +129,15 @@ extension BookmarkList {
         case cannotSeal
     }
 
+    /// The tags in a private part that was there and has been decrypted; nil
+    /// when it isn't a list of tags. Blank is not "none" (a sealed empty list
+    /// is "[]"): a signer can answer with nothing, and taking that for an
+    /// empty list would write over every private bookmark (Tron, #4037).
+    static func privateTags(opened plaintext: String) -> [[String]]? {
+        guard !plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return BookmarkShareTags.privateTags(plaintext: plaintext)
+    }
+
     /// `change` made to the newest list's `tags` and encrypted `content`.
     /// Anything but `.list` means nothing may be published. Every other tag,
     /// public or private, goes back as it was.
@@ -159,7 +160,7 @@ extension BookmarkList {
         func openPrivate() async -> [[String]]? {
             if ciphertext.isEmpty { return [] }
             guard let plain = try? await decrypt(ciphertext, nip04) else { return nil }
-            return BookmarkShareTags.privateTags(plaintext: plain)
+            return privateTags(opened: plain)
         }
         func result(_ newTags: [[String]], _ newContent: String) -> Edited {
             newTags == tags && newContent == content ? .unchanged : .list(tags: newTags, content: newContent)
@@ -169,10 +170,11 @@ extension BookmarkList {
         case .remove:
             return result(toggled(tags, entry, on: false), content)
         case .add:
-            // A private part that can't be opened here doesn't stop a public
-            // bookmark: it goes back as it was.
-            if !checkedNotPrivate, !contains(tags, entry), let held = await openPrivate(), contains(held, entry) {
-                return .alreadyPrivate
+            // A private part that can't be opened may hold this very entry:
+            // adding it here would show a private bookmark to everyone.
+            if !checkedNotPrivate, !contains(tags, entry) {
+                guard let held = await openPrivate() else { return .cannotOpen }
+                if contains(held, entry) { return .alreadyPrivate }
             }
             return result(toggled(tags, entry, on: true), content)
         case .makePrivate, .makePublic, .removePrivate:
