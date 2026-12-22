@@ -46,7 +46,8 @@ import { applyFilters, layoutFilters, loadFilters, newerNotes, onFilters, saveFi
 import { takeFeedReload } from "../net/feed-reload.js"
 import { useFeedRetry, FeedFailedEmpty, FirstPublishNote } from "../components/FeedRetry.jsx"
 import { markFeedShown } from "../net/feed-shown.js"
-import { EmptyFollowing, NewPostsPill, OlderButton, PullIndicator, SkeletonRows, usePullToRefresh, feedScroller, scrollTopOf, scrollToTop } from "../components/FeedExtras.jsx"
+import { EmptyFollowing, NewPostsPill, OlderButton, PullIndicator, SkeletonRows, usePullToRefresh, feedScroller, scrollTopOf } from "../components/FeedExtras.jsx"
+import { scrollToTop } from "../components/motion.js"
 
 if (import.meta.env) import("../styles/feeds.css")
 

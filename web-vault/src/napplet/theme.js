@@ -12,7 +12,8 @@ export const THEME_TOKENS = [
   "--blue", "--yellow", "--gold", "--purple", "--grey", "--text", "--ink", "--text-2", "--text-3", "--hair", "--strong",
   "--s1-hover", "--action", "--action-bg", "--seg-on", "--menu", "--shade", "--shade-k", "--scrim-k", "--bar-rgb", "--dock",
   "--glass", "--glass-blur", "--font", "--font-round", "--mono", "--t-title", "--t-title2", "--t-headline", "--t-body", "--t-sub",
-  "--t-foot", "--t-cap", "--radius", "--gutter", "--tabbar-h", "--tabbar-gap", "--press",
+  "--t-foot", "--t-cap", "--radius", "--gutter", "--tabbar-h", "--tabbar-gap",
+  "--press", "--fade", "--move", "--pop", "--loop",
 ]
 
 // A token value goes into a <style> block and a style property: a value that could end the rule or the block is dropped.

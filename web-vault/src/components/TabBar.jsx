@@ -4,6 +4,7 @@ import { useVaultUnread } from "./useVaultUnread.js"
 import { dashboardHref, openDashboard } from "../net/dashboard-route.js"
 import { useEffect, useState } from "preact/hooks"
 import { isFolded, onFoldedChange, unfold } from "./chrome-fold.js"
+import { scrollToTop } from "./motion.js"
 import { useAccountSwitch } from "./AccountSwitch.jsx"
 import { DOCK_MENU_TABS, useDockMenus } from "./DockTabMenu.jsx"
 import { WOT_GLOBE } from "./wot-glyph.js"
@@ -110,7 +111,7 @@ function useFolded() {
 function retapFeed(e) {
   if (e.defaultPrevented) return // the click ending a hold on the tab (holdHandlers)
   e.preventDefault()
-  if (scrollY > 0) scrollTo({ top: 0, behavior: "smooth" })
+  if (scrollY > 0) scrollToTop(null)
   else dispatchEvent(new Event("nv:feed-refresh"))
 }
 

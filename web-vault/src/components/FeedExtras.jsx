@@ -32,8 +32,6 @@ export function EmptyFollowing() {
 export const feedScroller = el => el?.closest?.(".desk-list") ?? null
 /** How far `pane` (feedScroller) is scrolled; the window's scrollY when it is null. */
 export const scrollTopOf = pane => (pane ? pane.scrollTop : globalThis.scrollY ?? 0)
-/** Back to the top of `pane` (feedScroller), or of the window when it is null. */
-export const scrollToTop = (pane, behavior = "smooth") => (pane ?? globalThis).scrollTo?.({ top: 0, behavior })
 
 /** New notes held back (Auto-load off, or a post open in place). Small (a count) once the feed is scrolled, as the
  *  iPhone's folds when you scroll. `text`: the label for a count, when what is held isn't posts. */

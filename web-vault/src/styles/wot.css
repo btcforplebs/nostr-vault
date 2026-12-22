@@ -67,7 +67,7 @@
 .wot-middle { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; font-size: 14px; }
 .wot-spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgb(255 255 255 / .35); border-top-color: #fff; animation: wot-spin .8s linear infinite; }
 @keyframes wot-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .wot-spin { animation-duration: 2.4s; } }
+@media (prefers-reduced-motion: reduce) { .wot-spin { animation: none; } }
 
 /* The floating My Web button, where other tabs have Post (myWebButton): the accent's gradient capsule. */
 .wot-myweb-button { position: fixed; z-index: 10; right: max(20px, calc(50% - 320px + 20px));

@@ -3,7 +3,9 @@
 // was opened still open.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { unfold } from "./chrome-fold.js"
-import { landOn, onReaderScroll, tapLine } from "./tap-line.js"
+import { morphPosts, postLook } from "./feed-morph.js"
+import { onReaderScroll, scrollMove } from "./motion.js"
+import { tapLine } from "./tap-line.js"
 
 const PIN_MS = 5000 // the spot is held this long at most as the list draws again
 let kept = { openId: null }
@@ -19,30 +21,36 @@ export const savedFeedSpot = key => spots.get(key) ?? null
 export const feedPostOpen = () => !!kept.openId && !!globalThis.document?.querySelector("[data-tap-open]")
 
 const head = () => document.querySelector(".feed-head")
-const rowTop = id => document.querySelector(`.condensed[data-note-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top
+const lineOf = id => document.querySelector(`.condensed[data-note-id="${CSS.escape(id)}"]`)
+const openOf = id => document.querySelector(`[data-tap-open="${CSS.escape(id)}"]`)
 
 /**
- * The open post's id and the tap that opens one. A tap holds the tapped line where it was tapped while the post that
- * was open above it closes (the iPhone's heldRow), then glides the opened post's top onto the tap line, with the bars
- * back (TapLandingLine, FeedView glideToLandingLine). On the desktop layout the list scrolls in its own pane: no glide.
+ * The open post's id and the tap that opens one. One tap is one move, on one spring (motion.js MOVE, the iPhone's
+ * FeedTapOpen): the line grows into the full post, the post that was open closes, the bars come back, and the tapped
+ * post's top travels from where it was tapped to the tap line. A finger stops the travel; the sizes finish. On the
+ * desktop layout the list scrolls in its own pane: the tapped post opens where it is, and doesn't travel.
  */
 export function useFeedTap() {
   const [openId, setOpenId] = useState(kept.openId)
   const tap = useRef(null)
   const open = id => {
-    tap.current = globalThis.document && !document.querySelector(".desk-app") ? { id, top: rowTop(id) } : null
+    const was = kept.openId
+    // How both posts look now, read before the redraw: the tapped line, and the open one about to become a line.
+    tap.current = globalThis.document && { id, line: postLook(lineOf(id)), was, open: was && was !== id ? postLook(openOf(was)) : null }
     kept = { openId: id }
     setOpenId(id)
   }
   useLayoutEffect(() => {
     const t = tap.current
     tap.current = null
-    const el = t && document.querySelector("[data-tap-open]")
+    const el = t && openOf(t.id)
     if (!el) return
-    if (t.top != null) scrollTo({ top: scrollY + el.getBoundingClientRect().top - t.top, behavior: "instant" })
+    const pane = el.closest(".desk-list")
+    // Sizes first: the scroll reads where the post is after them, in the same frame.
+    morphPosts([[el, t.line], [t.open && lineOf(t.was), t.open]])
+    const line = pane ? t.line?.top ?? null : tapLine(head())
     unfold()
-    const raf = requestAnimationFrame(() => landOn(el, tapLine(head())))
-    return () => cancelAnimationFrame(raf)
+    if (line != null) scrollMove(pane, () => (el.isConnected ? el.getBoundingClientRect().top - line : null), { from: t.line ? t.line.top - line : undefined })
   }, [openId])
   return [openId, open]
 }

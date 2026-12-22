@@ -50,7 +50,7 @@
 .tapback button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 24px; line-height: 1; }
 .tapback button.on { background: rgb(var(--accent-rgb) / .25); }
 .tapback .tapback-more { color: var(--text-2); font: 300 26px var(--font); }
-@media (prefers-reduced-motion: no-preference) { .tapback { animation: qm-pop .18s ease-out both; transform-origin: bottom left; } }
+@media (prefers-reduced-motion: no-preference) { .tapback { animation: qm-pop var(--pop) both; transform-origin: bottom left; } }
 .picker-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .picker-cell { aspect-ratio: 1; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 22px; line-height: 1; }
 .picker-cell:hover { background: var(--s2); } .picker-cell.on { background: rgb(var(--accent-rgb) / .25); }
