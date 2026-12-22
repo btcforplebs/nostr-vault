@@ -145,5 +145,10 @@ final class UserListSignGuardTests: XCTestCase {
                        save.components(separatedBy: "trail.checks(opened: state.published, fresh: fresh, plan: plan)").count)
         XCTAssertTrue(save.contains("RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox)"))
         XCTAssertTrue(src("HavenApp/Models/RelaySaveTrail.swift").contains("RelaysPageLogic.checks(opened:"))
+        // An account switch starts a new trail, and a Save or answer from before it never counts (Tron, #4021).
+        let onSwitch = view.components(separatedBy: "$activeAccountHexPubkey").last?.components(separatedBy: "loadDraft()").first ?? ""
+        XCTAssertTrue(onSwitch.contains("trail.switchedAccount()"), onSwitch)
+        XCTAssertTrue(save.contains("guard draft == state, trail.page == page else"))
+        XCTAssertEqual(view.components(separatedBy: "trail.settled(").count, view.components(separatedBy: "signedAt: signedAt, of: page)").count)
     }
 }

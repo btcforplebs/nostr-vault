@@ -25,18 +25,28 @@ struct RelaySaveTrail: Equatable {
         var signedAt: Int64?
     }
 
+    /// This run of the page on one account. A new one on every switch, so an
+    /// answer from before it is told apart even back on the same account.
+    private(set) var page = UUID()
     private var relayList = Step()
     private var dmInbox = Step()
 
-    /// A Save goes to the signer: `opened` is what the page took as published until now.
-    mutating func began(_ plan: RelayDraft.Plan, opened: RelayDraft.Published) {
+    /// The page now edits another account: nothing of the last one's Saves counts here.
+    mutating func switchedAccount() { self = RelaySaveTrail() }
+
+    /// A Save goes to the signer: `opened` is what the page took as published
+    /// until now. The answer comes back to `settled` with the `page` returned here.
+    mutating func began(_ plan: RelayDraft.Plan, opened: RelayDraft.Published) -> UUID {
         let before = published(opened)
         if plan.relayListTags != nil { relayList.waiting = true; relayList.before = before }
         if plan.dmRelays != nil { dmInbox.waiting = true; dmInbox.before = before }
+        return page
     }
 
-    /// The signer's answer: the signed list's created_at, or nil when it didn't sign.
-    mutating func settled(_ list: List, signedAt: Int64?) {
+    /// The signer's answer: the signed list's created_at, or nil when it
+    /// didn't sign. One for a Save from before an account switch is ignored.
+    mutating func settled(_ list: List, signedAt: Int64?, of savedOn: UUID) {
+        guard savedOn == page else { return }
         func next(_ step: Step) -> Step {
             Step(before: signedAt == nil ? step.before : nil, signedAt: signedAt ?? step.signedAt)
         }

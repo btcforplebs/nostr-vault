@@ -360,10 +360,11 @@ enum RelaysPageLogic {
         guard !parts.isEmpty else { return nil }
         let other = relayList == .ok ? " Your relay list was held back too, so nothing was changed."
             : dmInbox == .ok ? " Your DM inbox was held back too, so nothing was changed." : " Nothing was changed."
-        // Only our own last Save in the way: opening the page again wouldn't help.
-        let own = [relayList, dmInbox].allSatisfy { $0 != .changed && $0 != .unknown }
+        // Only waiting for the signer: opening the page again wouldn't help.
+        let stops: [RelayDraft.SaveCheck] = [relayList, dmInbox].compactMap { $0 }
+        let signing: Bool = !stops.contains(.changed) && !stops.contains(.unknown) && !stops.contains(.lagging)
         return parts.joined(separator: " ") + other
-            + (own ? " Try again in a moment." : " Close Relays and open it again, or try again in a moment.")
+            + (signing ? " Try again in a moment." : " Close Relays and open it again, or try again in a moment.")
     }
 
     // MARK: - Per account (#3939)
