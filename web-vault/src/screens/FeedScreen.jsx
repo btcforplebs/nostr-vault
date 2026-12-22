@@ -517,7 +517,8 @@ export function FeedScreen({ ctx }) {
   const followSet = new Set(follows)
   // Every note drawn is judged once by the web-of-trust gate (net/feed-gate.js): outside ones fold, blocked ones go.
   const reach = feedReach(choice)
-  const gated = gateFeed(list && (media ? list : applyFilters(popular ? list.filter(n => audienceKeeps(n, audience, followSet)) : list, filters, { threaded })), gate, { reach })
+  // Media draws tiles, not rows, so it has no "Hidden: muted word" row: a note a muted word hides is left out there.
+  const gated = gateFeed(list && (media ? list : applyFilters(popular ? list.filter(n => audienceKeeps(n, audience, followSet)) : list, filters, { threaded })), gate, { reach, dropWordHidden: media })
   const shown = gated.shown, outside = media ? [] : gated.outside
   // What the pill holds: the notes a sync or a live watch brought that are not on screen yet (Auto-load off, or a post
   // open in place). Media shows no pill, as before.
@@ -582,7 +583,8 @@ export function FeedScreen({ ctx }) {
   useCardSizes(screen, !Reader && !media && layout === "expanded")
   // The same toggles the old Feed options menu offered: Auto-load on Following, Replies off on Global only (the iPhone
   // shows them on a threaded feed too, and the switch filters there as well).
-  const toggles = Reader || !hasLayouts(choice.mode) ? []
+  // By person draws Following's notes grouped, so it takes Following's Reposts switch (issue #3977).
+  const toggles = choice.mode === "byperson" ? ["reposts"] : Reader || !hasLayouts(choice.mode) ? []
     : [following && "autoLoad", "reposts", !global && "replies"].filter(Boolean)
   return (
     <main class="screen" ref={screen}>

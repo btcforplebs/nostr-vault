@@ -1,5 +1,6 @@
 package com.nostrvault.service
 
+import com.nostrvault.relay.blastrRelaysForAccount
 import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.relay.vaultMediaServers
 import android.util.Log
@@ -43,25 +44,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     internal suspend fun NostrService.syncOwnerDMInboxList() {
         val owner = ownerHexPubkey
         if (owner.isBlank()) return
-        val config = configStore.config.value
-        val lookup = lookupNewestReplaceable(10050, owner, config.dmInboxRelays)
-        // No relay answered: "none found" is unknown, not empty. A new install
-        // of an existing account would otherwise publish the defaults over
-        // the real list.
-        if (lookup.event == null && !lookup.confirmedNone) {
-            Log.w(TAG, "DM inbox sync: no list found, not every relay answered; nothing adopted")
-            return
-        }
-        val newest = lookup.event?.let { profileRepository.parseDMRelayListTags(it.tags) to it.createdAt }
-        val published = newest?.first?.filter { !isLoopbackRelay(it) }
-
-        val action = DMInbox.syncAction(config.dmInboxRelays, config.dmRelaysUpdatedAt, published, newest?.second)
-        if (action == DMInbox.SyncAction.ADOPT && newest != null && published != null) {
-            configStore.updateAsync {
-                it.copy(dmRelays = published.ifEmpty { it.dmRelays }, dmRelaysUpdatedAt = newest.second, dmRelaysHeldAt = null)
-            }
-            if (BuildConfig.DEBUG) Log.i(TAG, "Adopted published DM inbox list (${published.size} relays)")
-        }
+        syncAccountDMInboxList(owner, configStore.config.value.ownerNpub)
     }
 
     /**
@@ -78,8 +61,10 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * what Settings > Relays shows while [lookupOwnerRelayListsImpl] waits on
      * slow relays. Never known, so nothing is published from it.
      */
-    internal fun NostrService.cachedOwnerRelayListsImpl(): com.nostrvault.relay.RelayDraft.Published {
-        val owner = ownerHexPubkey
+    internal fun NostrService.cachedOwnerRelayListsImpl(): com.nostrvault.relay.RelayDraft.Published = cachedRelayListsImpl(ownerHexPubkey)
+
+    /** [cachedOwnerRelayListsImpl] for any of this device's accounts, by hex pubkey (#3939). */
+    internal fun NostrService.cachedRelayListsImpl(owner: String): com.nostrvault.relay.RelayDraft.Published {
         if (owner.isBlank()) return com.nostrvault.relay.RelayDraft.Published()
         // The Vault entries split out as the lookup does, so the dashboard counts them as the Relays page does.
         val (vaultRelays, read, write) = com.nostrvault.relay.DesktopVaultsEditing.splittingCached(
@@ -88,7 +73,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         return com.nostrvault.relay.RelayDraft.Published(
             read = read.filter(com.nostrvault.relay.RelayDraft::listable),
             write = write.filter(com.nostrvault.relay.RelayDraft::listable),
-            dms = configStore.config.value.dmInboxRelays.filterNot(::isLoopbackRelay),
+            dms = deviceDMInbox(owner).filterNot(::isLoopbackRelay),
             relayListAt = relayListCreatedAt[owner],
             vaultRelays = vaultRelays,
         )
@@ -102,7 +87,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             .filterNot { isLoopbackRelay(it) || com.nostrvault.relay.RelayBlocklist.isBlocked(it, config.blockedRelays) }.distinctBy(com.nostrvault.relay.RelayMatrix::key)
         // Up to 10 s; a found copy ends it at once when both indexers answered, else 1 s later (Logen 98fe1822).
         val relayList = async { runCatching { lookupOwnListImpl(10002, owner, ask) }.getOrNull() }
-        val dmList = async { runCatching { lookupOwnListImpl(10050, owner, (ask + config.dmInboxRelays).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)) }.getOrNull() }
+        val dmList = async { runCatching { lookupOwnListImpl(10050, owner, (ask + deviceDMInbox(owner)).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)) }.getOrNull() }
         val rl = relayList.await()
         val dl = dmList.await()
         // Desktop Vault entries are their switches' (P7, §2.4): split out, carried through by Save as published.
@@ -115,7 +100,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // A "none" from a lookup that didn't settle is not an empty list: this device's copy stands in, as the
         // cached lists do, so the screen never strips DM relays it can't see (D2).
         val dms = dl?.event?.let { profileRepository.parseDMRelayListTags(dmTags) }
-            ?: if (dmKnown) emptyList() else config.dmInboxRelays
+            ?: if (dmKnown) emptyList() else deviceDMInbox(owner)
         // Entries the screen can't edit (ws://, home network) stay as published; loopback ones are dropped, they
         // never worked for anyone.
         val kept = relayTags.filter {
@@ -157,11 +142,15 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         openedAt: Long?,
         onDone: (String?) -> Unit = {},
         confirmedNoList: Boolean = false,
+        account: String = ownerHexPubkey,
     ) {
-        val owner = ownerHexPubkey
+        val owner = account
         if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
+        // The owner's list is signed by the owner's key; an added account's only while it is the active one (#3939).
         scope.launch(Dispatchers.IO) {
-            val lookup = runCatching { lookupOwnListImpl(10002, owner, relayListLookupRelays()) }.getOrNull()
+            val forceOwner = RelayListPublish.forceOwnerFor(owner, ownerHexPubkey, activeHexPubkey)
+                ?: return@launch onDone(RelayListPublish.ACCOUNT_CHANGED)
+            val lookup = runCatching { lookupOwnListImpl(10002, owner, relayListLookupRelays(owner)) }.getOrNull()
             // Found anywhere, or a confirmed first list ([publishFirstRelayList]) while still nothing is found.
             if (lookup == null || !com.nostrvault.relay.RelayDraft.saveMaySign(lookup.event != null, lookup.answeredBy, lookup.ahead, confirmedNoList)) {
                 Log.w(TAG, "kind 10002: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
@@ -174,7 +163,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             val next = com.nostrvault.relay.RelayDraft.rebaseRelayList(before, tags, lookup.event?.tags.orEmpty())
             if (lookup.event != null && next == lookup.event.tags) return@launch onDone(null)
             val why = RelayListPublish.signThenPost({
-                signEventAsync(kind = 10002, content = lookup.event?.content.orEmpty(), tags = next, forceOwner = true, notBefore = ListMerge.notBefore(lookup.event))
+                RelayListPublish.signedBy(owner, signEventAsync(kind = 10002, content = lookup.event?.content.orEmpty(), tags = next, forceOwner = forceOwner, notBefore = ListMerge.notBefore(lookup.event)))
             }, ::postEvent)
             if (why != null) Log.w(TAG, "kind 10002: not signed at Save: $why")
             onDone(why)
@@ -201,10 +190,10 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     }
 
     /** Where Save looks up the owner's relay lists: the same relays the screen read them from. */
-    internal fun NostrService.relayListLookupRelays(): List<String> {
+    internal fun NostrService.relayListLookupRelays(account: String = ownerHexPubkey): List<String> {
         val config = configStore.config.value
         return (config.writeRelays + config.readRelays.take(3) + NostrService.PROFILE_RELAYS + com.nostrvault.relay.RelayDraft.INDEXERS +
-            com.nostrvault.relay.RelayDraft.LIST_LOOKUPS + config.dmInboxRelays).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)
+            com.nostrvault.relay.RelayDraft.LIST_LOOKUPS + deviceDMInbox(account)).filterNot(::isLoopbackRelay).distinctBy(com.nostrvault.relay.RelayMatrix::key)
     }
 
     /**
@@ -240,11 +229,21 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * and Save found none or an older copy than [openedAt]. [onDone] gets why not then, on IO, or null
      * once it went out ([RelayListPublish]); a signer that refuses is a why not too.
      */
-    fun NostrService.publishDMRelayList(dmRelays: List<String>, before: List<String>, openedAt: Long?, onDone: (String?) -> Unit = {}, confirmedNoList: Boolean = false) {
-        val owner = ownerHexPubkey
+    fun NostrService.publishDMRelayList(
+        dmRelays: List<String>,
+        before: List<String>,
+        openedAt: Long?,
+        onDone: (String?) -> Unit = {},
+        confirmedNoList: Boolean = false,
+        account: String = ownerHexPubkey,
+    ) {
+        val owner = account
         if (owner.isBlank()) return onDone(RelayListPublish.NO_ACCOUNT)
+        // As the kind 10002: the owner's key for the owner, else only the active account's own (#3939).
         scope.launch(Dispatchers.IO) {
-            val lookup = runCatching { lookupOwnListImpl(10050, owner, relayListLookupRelays()) }.getOrNull()
+            val forceOwner = RelayListPublish.forceOwnerFor(owner, ownerHexPubkey, activeHexPubkey)
+                ?: return@launch onDone(RelayListPublish.ACCOUNT_CHANGED)
+            val lookup = runCatching { lookupOwnListImpl(10050, owner, relayListLookupRelays(owner)) }.getOrNull()
             if (lookup == null || !com.nostrvault.relay.RelayDraft.saveMaySign(lookup.event != null, lookup.answeredBy, lookup.ahead, confirmedNoList)) {
                 Log.w(TAG, "kind 10050: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
                 return@launch onDone(RelayListPublish.NOT_READ)
@@ -256,14 +255,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             val newest = lookup.event?.tags.orEmpty().filter { !(it.size >= 2 && (it[0] == "relay" || it[0] == "r") && isLoopbackRelay(it[1])) }
             val tags = com.nostrvault.relay.RelayDraft.rebaseDMList(before, dmRelays.filter { !isLoopbackRelay(it) }, newest)
             if (lookup.event != null && tags == lookup.event.tags) return@launch onDone(null)
-            val why = signDMRelayList(tags, ListMerge.notBefore(lookup.event))
+            val why = signDMRelayList(tags, ListMerge.notBefore(lookup.event), owner, forceOwner)
             if (why != null) Log.w(TAG, "kind 10050: not signed at Save: $why")
             onDone(why)
         }
     }
 
     /** Signs and posts the kind 10050: null once posted, else why not ([RelayListPublish.signThenPost]). */
-    private suspend fun NostrService.signDMRelayList(tags: List<List<String>>, notBefore: Long): String? {
+    private suspend fun NostrService.signDMRelayList(tags: List<List<String>>, notBefore: Long, account: String, forceOwner: Boolean): String? {
         // A kind 10050 is a PUBLIC announcement of where others should deliver
         // DMs to us. The embedded Haven relay lives on 127.0.0.1 and is never
         // reachable by anyone else, so loopback URLs must be stripped — otherwise
@@ -275,7 +274,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // which no other client reads — they saw an empty list and had nowhere
         // to deliver our DMs.
         return RelayListPublish.signThenPost({
-            signEventAsync(kind = 10050, content = "", tags = tags, forceOwner = true, notBefore = notBefore)
+            RelayListPublish.signedBy(account, signEventAsync(kind = 10050, content = "", tags = tags, forceOwner = forceOwner, notBefore = notBefore))
         }, ::postEvent)
     }
 
@@ -545,6 +544,12 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
                 val lookup = lookupNewestReplaceable(10002, owner, relayListLookupRelays())
                 lookup.event?.let { parseRelayListEvent(owner, it.tags, it.createdAt) }
             }.onFailure { Log.w(TAG, "Relay list sync failed: ${it.message}") }
+            // The active added account's own list, into its own copy (#3939): parseRelayListEvent adopts it.
+            runCatching {
+                val (hex, _) = activeAddedAccount() ?: return@runCatching
+                val lookup = lookupNewestReplaceable(10002, hex, relayListLookupRelays(hex))
+                lookup.event?.let { parseRelayListEvent(hex, it.tags, it.createdAt) }
+            }.onFailure { Log.w(TAG, "Account relay list sync failed: ${it.message}") }
         }
     }
 
@@ -553,6 +558,8 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         scope.launch(Dispatchers.IO) {
             runCatching { syncOwnerDMInboxList() }
                 .onFailure { Log.w(TAG, "DM inbox sync failed: ${it.message}") }
+            runCatching { activeAddedAccount()?.let { (hex, npub) -> syncAccountDMInboxList(hex, npub) } }
+                .onFailure { Log.w(TAG, "Account DM inbox sync failed: ${it.message}") }
         }
     }
 
@@ -601,9 +608,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty()) return
         // Every write relay the owner's 10002 names, and purplepag.es, not only this phone's broadcast
         // list: readers look a 10063 up on the author's write relays (Logen 2026-10-22: each list landed
-        // on one relay).
+        // on one relay). The owner's list, never an added account's while it is active (#3939).
         val extraRelays = {
-            ServerListRelays.extra(_outboxRelays.value[ownerHexPubkey], config.activeBlastrRelays)
+            ServerListRelays.extra(_outboxRelays.value[ownerHexPubkey], config.blastrRelaysForAccount(config.ownerNpub))
         }
         // Their published order stays first (BUD-03: the first server is their default); a server
         // only this device has goes after it.

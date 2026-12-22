@@ -363,34 +363,47 @@ extension NostrService {
     }
 
     /// Takes the owner's newest published DM inbox list (kind 10050) when it
-    /// is newer than this device's. Never publishes: launch and setup used to
-    /// publish this device's list, or the app's defaults when the account had
-    /// none, and signed one for every other account too, without anyone
-    /// saving anything (Logen 2026-10-31). Only Save in Settings > Relays
-    /// publishes it; see `NostrService+RelayListSave`.
+    /// is newer than this device's, and the active account's into its own
+    /// lists when it is another one (#3939). Never publishes: launch and
+    /// setup used to publish this device's list, or the app's defaults when
+    /// the account had none, and signed one for every other account too,
+    /// without anyone saving anything (Logen 2026-10-31). Only Save in
+    /// Settings > Relays publishes it; see `NostrService+RelayListSave`.
     @MainActor
     func adoptPublishedDMRelayList() async {
+        let config = ConfigService.shared.config
+        for account in [config.ownerNpub] + [config.otherActiveRelayAccount].compactMap({ $0 }) {
+            await adoptPublishedDMRelayList(for: account)
+        }
+    }
+
+    @MainActor
+    func adoptPublishedDMRelayList(for account: String) async {
         let configService = ConfigService.shared
-        let config = configService.config
-        guard let ownerHex = Bech32.decode(config.ownerNpub)?.hexString else { return }
-        let lookup = await lookupNewestReplaceable(kind: 10050, for: ownerHex, alsoAsk: config.dmInboxRelays)
+        let hex = HavenConfig.relayAccountKey(account)
+        guard hex.count == 64 else { return }
+        let lookup = await lookupNewestReplaceable(kind: 10050, for: hex,
+                                                   alsoAsk: configService.config.dmInboxRelays(for: hex, cached: dmRelayLists[hex]))
         guard let event = lookup.event else { return }
         // A published list can still carry relays that are gone; adopting it
         // would undo the one-time drop of them from the saved config.
         let published = ProfileRepository.parseDMRelayListTags(event.tags)
             .filter { !Self.isLoopbackRelay($0) && !HavenConfig.isDeadRelay($0) }
+        let isOwner = configService.config.isOwnerRelayAccount(hex)
+        var lists = configService.config.relayLists(for: hex)
         let action = HavenConfig.dmInboxSyncAction(
-            local: configService.config.dmInboxRelays,
-            localUpdatedAt: configService.config.dmRelaysUpdatedAt,
+            local: isOwner ? configService.config.dmInboxRelays : lists.dms,
+            localUpdatedAt: lists.dmRelaysUpdatedAt,
             published: published, publishedAt: event.created_at)
         guard action == .adopt else { return }
         if !published.isEmpty {
-            configService.config.dmRelays = published
+            lists.dms = published
         }
-        configService.config.dmRelaysUpdatedAt = event.created_at
+        lists.dmRelaysUpdatedAt = event.created_at
+        configService.config.setRelayLists(lists, for: hex)
         configService.save()
         #if DEBUG
-        print("NostrService: Adopted published DM inbox list (\(published.count) relays)")
+        print("NostrService: Adopted published DM inbox list (\(published.count) relays) for \(hex.prefix(8))")
         #endif
     }
 }

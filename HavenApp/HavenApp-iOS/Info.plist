@@ -48,6 +48,11 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>fipsnode</string>
+		<string>meshign</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -129,5 +134,9 @@
 	</array>
 	<key>NostrBuildGIFAPIKey</key>
 	<string>$(NOSTR_BUILD_GIF_KEY)</string>
+	<key>PodcastIndexAPIKey</key>
+	<string>$(PODCAST_INDEX_KEY)</string>
+	<key>PodcastIndexAPISecret</key>
+	<string>$(PODCAST_INDEX_SECRET)</string>
 </dict>
 </plist>

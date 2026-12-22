@@ -61,4 +61,51 @@ final class PeerCheckingDelegateTests: XCTestCase {
         XCTAssertTrue(peers.contains { ["127.0.0.1", "::1"].contains($0.address ?? "") }, "\(peers)")
         XCTAssertFalse(check.peersWerePublic, "connected to loopback, so the page must be dropped")
     }
+
+    /// The streamed read link cards use (`session.bytes`) returns at the
+    /// headers, before any metrics (Tron, #3847 must-fix 1: every card came
+    /// back empty). Reading a prefix of a big page, cancelling, then
+    /// `waitForPeers` must deliver the real peer.
+    func testStreamedReadGetsPeersAfterCancelAndWait() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { conn in
+            conn.start(queue: .global())
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                // 2 MB page: far more than the 50 KB a card reads.
+                let body = String(repeating: "<p>filler</p>", count: 160_000)
+                let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                conn.send(content: Data(reply.utf8), completion: .contentProcessed { _ in conn.cancel() })
+            }
+        }
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: .global())
+        await fulfillment(of: [ready], timeout: 5)
+        defer { listener.cancel() }
+        let port = try XCTUnwrap(listener.port?.rawValue)
+
+        let session = URLSession(configuration: .ephemeral)
+        let check = PeerCheckingDelegate()
+        let (bytes, response) = try await session.bytes(from: URL(string: "http://localhost:\(port)/")!, delegate: check)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        var read = 0
+        for try await _ in bytes {
+            read += 1
+            if read >= 50_000 { break }
+        }
+        XCTAssertEqual(read, 50_000)
+        bytes.task.cancel()
+        let arrived = await check.waitForPeers(timeout: 2)
+        XCTAssertTrue(arrived, "metrics never arrived after cancel")
+        let peers = try XCTUnwrap(check.collectedPeers)
+        XCTAssertTrue(peers.contains { ["127.0.0.1", "::1"].contains($0.address ?? "") }, "\(peers)")
+        XCTAssertFalse(check.peersWerePublic, "connected to loopback, so the page must be dropped")
+    }
+
+    func testWaitForPeersTimesOutWithoutMetrics() async {
+        let start = Date()
+        let arrived = await PeerCheckingDelegate().waitForPeers(timeout: 0.2)
+        XCTAssertFalse(arrived)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
 }

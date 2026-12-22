@@ -326,12 +326,18 @@ async function download(url, maxBytes, pri, ctl) {
   }
 }
 
+/** The most any one original may read when its caller sets no cap (a grid photo, a tapped original): a page tab
+ *  holds the whole body in memory, so a huge or endless file must stop somewhere. */
+export const HARD_CAP_BYTES = 25_000_000
+
 /**
- * `url`'s bytes, downloaded once while kept. `maxBytes`: over it, rejects with TooBig before (or while) the body comes.
+ * `url`'s bytes, downloaded once while kept. `maxBytes`: over it, rejects with TooBig before (or while) the body comes;
+ * 0 means HARD_CAP_BYTES.
  * `pri`: 0 avatars, 1 feed, 2 grids. Rejects: TooBig, NoCors, an AbortError (every view let go), or a failure (again
  * without asking until retry()).
  */
 export function loadOriginal(url, { maxBytes = 0, pri = 1 } = {}) {
+  if (!(maxBytes > 0)) maxBytes = HARD_CAP_BYTES
   const kept = originals.get(url)
   if (kept && (!maxBytes || kept.size <= maxBytes)) { originals.delete(url); originals.set(url, kept); return Promise.resolve(kept) }
   const why = failed.get(url)

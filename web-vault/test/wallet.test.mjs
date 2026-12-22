@@ -3,6 +3,7 @@
 // A fake wallet with throwaway keys answers in place of a relay: nothing is paid and nothing leaves the machine.
 import test from "node:test"
 import assert from "node:assert/strict"
+import { paidInvoice } from "./support/paid-invoice.mjs"
 import { generateSecretKey, getPublicKey, finalizeEvent, verifyEvent } from "nostr-tools/pure"
 import * as nip04 from "nostr-tools/nip04"
 import { bytesToHex } from "nostr-tools/utils"
@@ -77,9 +78,10 @@ test("a request is a kind 23194 signed by the link's secret, encrypted to the wa
 
 test("pay_invoice sends the invoice and returns the preimage", async () => {
   let asked
-  const w = fakeWallet({ answer: req => { asked = req; return { result_type: "pay_invoice", result: { preimage: "ab".repeat(32) } } } })
-  assert.equal(await payInvoice(conn, "lnbc210n1fake", { connect: w.connect }), "ab".repeat(32))
-  assert.deepEqual(asked, { method: "pay_invoice", params: { invoice: "lnbc210n1fake" } })
+  const P = paidInvoice("ab".repeat(32))
+  const w = fakeWallet({ answer: req => { asked = req; return { result_type: "pay_invoice", result: { preimage: P.preimage } } } })
+  assert.equal(await payInvoice(conn, P.invoice, { connect: w.connect }), P.preimage)
+  assert.deepEqual(asked, { method: "pay_invoice", params: { invoice: P.invoice } })
 })
 
 test("the wallet's error comes back with its code", async () => {

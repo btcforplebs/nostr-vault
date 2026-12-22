@@ -1,5 +1,6 @@
 // Notifications: other people's replies, mentions, quotes, reposts, reactions, zaps, follows, articles and
-// highlights that tag the user (`#p`), as the iPhone's Vault list reads them (Models/VaultActivity.swift).
+// highlights that tag the user (`#p`), as the iPhone's Vault list reads them (Models/VaultActivity.swift), and quotes
+// of the user's notes that don't tag them (fetchQuotes).
 // Read straight from the user's read relays and never signed. Haven has no route for other people's
 // reactions, so for M1 these aren't stored; the note each one is about is read from Haven's outbox first
 // (the user's own notes live there) and only then from the network.
@@ -7,14 +8,83 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool } from "./pool.js"
 import { parseRef } from "./quotes.js"
 import { mediaType } from "./media.js"
-import { meshHost } from "./fips-ref.js"
+import { meshHost } from "./mesh-host.js"
 import { reactionCode, rememberEmoji, seenEmoji } from "./custom-emoji.js"
+import { queryMany } from "./query-many.js"
 
 /** Notes, reposts, reactions, generic reposts, highlights, zaps, long-form articles, and the comments (1111) and polls
  *  (1068) the phones list too. Not contact lists: a follow's row comes from the follower lists this browser keeps
  *  (vault-lists.js readLists, followRows), since paging whole ~75 KB lists cost 95-190 MB a visit (Tidy's audit 11-20, W3). */
 export const NOTIFICATION_KINDS = [1, 6, 7, 16, 1068, 1111, 9802, 9735, 30023]
 const HEX64 = /^[0-9a-f]{64}$/
+
+// ---- Quotes that don't tag the user ----
+// Primal Web marks a quoted note with `["e", id, "", "mention"]` and noStrudel with `["q", id]`, and neither adds a
+// `p` for its author, so an ask for `#p=<me>` never brings them (Tory's trace, nv-apple 2026-12-18). They are asked
+// for by the user's own recent note ids instead, as the engine's inbox now does (haven-go inbox_kinds.go): `#q`, and
+// kind 1 `#e` with the `mention` marker, on the notes of the last QUOTE_DAYS.
+
+/** How far back the user's notes are watched for quotes. */
+export const QUOTE_DAYS = 30
+/** Note ids per filter (6.4 KB of tag values), and at most this many of the newest notes: ten filters, one REQ per relay. */
+export const QUOTE_IDS_PER_FILTER = 100
+export const QUOTE_MAX_IDS = 500
+/** Kinds that quote with `q` (NIP-18); only a kind 1 quotes with a mention `e` (NIP-10 / NIP-27). */
+export const QUOTE_KINDS = [1, 1068, 1111]
+/** Events this page found quoting one of the user's notes without a `p` for them: event id -> the quoted note. */
+const vouched = new Map()
+
+/**
+ * The user's note `ev` quotes without tagging them, or null: a `q` (kinds QUOTE_KINDS) or a kind 1's `mention` `e`
+ * naming one of `mine` (the user's note ids), or an event already found to (rememberQuote). Not the user's own, and
+ * an event with a `p` for the user is read the usual way (classify). A plain reply `e` doesn't count.
+ */
+export function quoteTarget(ev, me, mine = null) {
+  if (!ev || ev.pubkey === me || !Array.isArray(ev.tags)) return null
+  if (ev.tags.some(t => t[0] === "p" && t[1] === me)) return null
+  const named = id => HEX64.test(id ?? "") && (mine?.has(id) || vouched.get(ev.id) === id)
+  if (QUOTE_KINDS.includes(ev.kind)) for (const t of ev.tags) if (t[0] === "q" && named(t[1])) return t[1]
+  if (ev.kind === 1) for (const t of ev.tags) if (t[0] === "e" && t[3] === "mention" && named(t[1])) return t[1]
+  return null
+}
+
+/** Remembers that `ev` quotes the user's note `noteId`, so the lists read it as a quote without the note ids at hand. */
+export const rememberQuote = (ev, noteId) => { if (ev?.id && HEX64.test(noteId ?? "")) vouched.set(ev.id, noteId) }
+
+/** The asks for quotes of `ids`: per QUOTE_IDS_PER_FILTER ids, a `#q` filter and a kind 1 `#e` filter. Kinds always
+ *  set (tag filters without kinds are refused or slow on some relays). */
+export function quoteFilters(ids, { since, until, limit = 200 } = {}) {
+  const list = [...new Set(ids.filter(id => HEX64.test(id ?? "")))].slice(0, QUOTE_MAX_IDS)
+  const extra = { limit, ...(since ? { since } : {}), ...(until ? { until } : {}) }
+  const out = []
+  for (let i = 0; i < list.length; i += QUOTE_IDS_PER_FILTER) {
+    const chunk = list.slice(i, i + QUOTE_IDS_PER_FILTER)
+    out.push({ kinds: QUOTE_KINDS, "#q": chunk, ...extra }, { kinds: [1], "#e": chunk, ...extra })
+  }
+  return out
+}
+
+/**
+ * Quotes of the user's notes `ids` that don't tag them, from `relays`, all filters in one REQ per relay
+ * (query-many.js). Since QUOTE_DAYS ago unless `since` is later. Each one found is remembered (rememberQuote).
+ * -> [event], newest first
+ */
+export async function fetchQuotes(me, relays, ids, { since, now = Math.floor(Date.now() / 1000), query = queryMany, maxWait = 6000 } = {}) {
+  const from = Math.max(now - QUOTE_DAYS * 86400, since ?? 0)
+  const filters = quoteFilters(ids, { since: from })
+  if (!filters.length || !relays.length) return []
+  const mine = new Set(ids)
+  const seen = new Set(), out = []
+  for (const ev of await query([...new Set(relays)], filters, { maxWait }).catch(() => [])) {
+    if (!ev?.id || seen.has(ev.id)) continue
+    seen.add(ev.id)
+    const on = quoteTarget(ev, me, mine)
+    if (!on) continue
+    rememberQuote(ev, on)
+    out.push(ev)
+  }
+  return out.sort((a, b) => b.created_at - a.created_at)
+}
 
 /** Fetch events of the notification kinds that tag `pubkey`, newest first, the user's own left out. */
 export async function fetchNotifications(pubkey, relays, opts = {}) {
@@ -27,15 +97,25 @@ export async function fetchNotifications(pubkey, relays, opts = {}) {
  * `onEvents(events)`: everything so far, once half the relays have answered (or `firstMs` after the first did), then
  * again as each other relay answers, so the list never waits on the slowest relay (it waited up to 8 s).
  * `trust`: zaps.js trustedReceipts, dropping forged receipts. -> { events, until, done }, `until`/`done` as pageAfter.
+ * `quoteIds()`: the user's recent note ids (vault-lists.js myNoteIds); on the newest page (no `until`) quotes of them
+ * that don't tag the user come too (fetchQuotes). They don't move the paging: they are the last QUOTE_DAYS, asked once.
  */
 export async function fetchNotificationEvents(pubkey, relays, { limit = 100, since, until, trust = async evs => evs, onEvents = () => {},
-  firstMs = 700, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+  firstMs = 700, query = (r, f, o) => pool.querySync(r, f, o), quoteIds = null, quotes = fetchQuotes } = {}) {
   const filter = { kinds: NOTIFICATION_KINDS, "#p": [pubkey], limit, ...(since ? { since } : {}), ...(until ? { until } : {}) }
   const urls = [...new Set(relays)]
   const byId = new Map(), answers = []
   let open = false, timer = null
   const emit = () => onEvents([...byId.values()])
-  await Promise.all(urls.map(async url => {
+  const quoted = async () => {
+    if (until || !quoteIds) return
+    const ids = await Promise.resolve().then(quoteIds).catch(() => [])
+    const evs = ids?.length ? await quotes(pubkey, urls, ids, { since }).catch(() => []) : []
+    let added = false
+    for (const ev of evs) if (ev?.id && !byId.has(ev.id)) { byId.set(ev.id, ev); added = true }
+    if (added && open) emit()
+  }
+  await Promise.all([quoted(), ...urls.map(async url => {
     const evs = await query([url], filter, { maxWait: 8000 }).catch(() => [])
     const kept = await trust(evs).catch(() => [])
     for (const ev of kept) if (ev?.id && !byId.has(ev.id)) byId.set(ev.id, ev)
@@ -43,7 +123,7 @@ export async function fetchNotificationEvents(pubkey, relays, { limit = 100, sin
     if (open) return emit()
     if (answers.length * 2 >= urls.length) { open = true; clearTimeout(timer); return emit() }
     timer ??= setTimeout(() => { open = true; emit() }, firstMs)
-  }))
+  })])
   clearTimeout(timer)
   return { events: [...byId.values()], ...pageAfter(answers, until) }
 }
@@ -185,7 +265,11 @@ export function followEvents(lists, pubkey, from = 0) {
 /** One event -> { type, who, noteId, sats, emoji, comment, created_at, event }, or null when it isn't a notification for the user. */
 export function classify(ev, pubkey) {
   if (!ev || !Array.isArray(ev.tags)) return null
-  if (!ev.tags.some(t => t[0] === "p" && t[1] === pubkey)) return null
+  if (!ev.tags.some(t => t[0] === "p" && t[1] === pubkey)) {
+    // A quote of the user's note with no `p` for them, already found to quote it (fetchQuotes): "quoted your note".
+    const on = quoteTarget(ev, pubkey)
+    return on ? { who: ev.pubkey, type: "quote", noteId: on, sats: 0, emoji: "", comment: "", created_at: ev.created_at, event: ev } : null
+  }
   if (ev.pubkey === pubkey && ev.kind !== 9735) return null // own events aren't notifications; a zap's sender is checked below
   const base = { who: ev.pubkey, noteId: null, sats: 0, emoji: "", comment: "", created_at: ev.created_at, event: ev }
   switch (ev.kind) {
@@ -193,7 +277,11 @@ export function classify(ev, pubkey) {
       // A quote names the quoted note in a `q` tag (NIP-18); the iPhone reads it before any `e` tag.
       const quoted = firstTag(ev.tags, "q")
       if (quoted) return { ...base, type: "quote", noteId: quoted }
+      // A kind 1's `mention` `e` (Primal) is a quote, never a parent (haven-go owner_posts.go isReplyNote; Apple and
+      // Android QuoteOfMine). A reply that also quotes a note is still a reply.
       const parent = replyTarget(ev.tags)
+      const mentioned = ev.kind === 1 && !parent ? mentionTarget(ev.tags) : null
+      if (mentioned) return { ...base, type: "quote", noteId: mentioned }
       return parent ? { ...base, type: "reply", noteId: parent } : { ...base, type: "mention" }
     }
     // A contact list that names the user: they follow them. It is replaceable, so this is when their list last
@@ -219,9 +307,13 @@ export function classify(ev, pubkey) {
   }
 }
 
-/** The note a kind 1 replies to: the NIP-10 `reply` marker, else `root`, else the last positional `e` tag. */
+/** The note a kind 1 quotes with a NIP-10 `mention` marker on an `e` tag (Primal), or null. */
+export const mentionTarget = tags => tags.find(t => t[0] === "e" && t[3] === "mention" && HEX64.test(t[1] ?? ""))?.[1] ?? null
+
+/** The note a kind 1 replies to: the NIP-10 `reply` marker, else `root`, else the last positional `e` tag. A
+ *  `mention` `e` is a quoted note, never the parent. */
 export function replyTarget(tags) {
-  const es = tags.filter(t => t[0] === "e" && HEX64.test(t[1] ?? ""))
+  const es = tags.filter(t => t[0] === "e" && HEX64.test(t[1] ?? "") && t[3] !== "mention")
   if (!es.length) return null
   const marked = m => es.find(t => t[3] === m)?.[1]
   return marked("reply") || marked("root") || es[es.length - 1][1]

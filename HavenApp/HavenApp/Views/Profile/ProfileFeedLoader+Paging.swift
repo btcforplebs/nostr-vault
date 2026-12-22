@@ -100,7 +100,7 @@ extension ProfileFeedLoader {
         guard let newest = profileNotes.first ?? heldNotes.first else { return }
         guard !profileLinks.isEmpty else { return }
         let keys = profileLinks.map { Self.relayKey($0.url.absoluteString) }
-        let page = cursors.nextPage(keys, newestKnown: Int64(newest.createdAt.timeIntervalSince1970))
+        let page = cursors.nextPage(keys, newestKnown: FeedEventTime.seconds(newest.createdAt))
         let asks: [(link: ProfileRelayLink, key: String, until: Int64)] = page.compactMap { ask in
             keys.firstIndex(of: ask.key).map { (profileLinks[$0], ask.key, ask.until) }
         }
@@ -205,7 +205,7 @@ extension ProfileFeedLoader {
         let filter: [String: Any] = [
             "kinds": [1, 6, 30023, NIP88Poll.kind],
             "#p": [pubkey],
-            "until": Int(oldest.createdAt.timeIntervalSince1970),
+            "until": Int(FeedEventTime.seconds(oldest.createdAt)),
             "limit": 50
         ]
         for link in profileLinks {

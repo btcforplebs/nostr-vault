@@ -167,12 +167,12 @@ test("media: big files come in 8 MB parts, small ones whole", () => {
   assert.match(html2, /if \(part\.size !== r\.end - r\.start \+ 1\) throw/) // a server that ignored the range is caught
 })
 
-test("media pane: Posted in rows carry no tags or signature; live tiles map to the napplet's rows", () => {
+test("media pane: Posted in rows carry no tags or signature; no live tiles (the browser mesh is gone)", () => {
   const src = fs.readFileSync(new URL("../src/napplet/MediaPane.jsx", import.meta.url), "utf8")
   // MediaPane.jsx is JSX (not loadable in node): its shapes are checked in its source.
   assert.match(src, /return \{ id: ev\.id, pubkey: ev\.pubkey, createdAt: ev\.created_at, name: [^\n]*, preview: notePreview\(ev\.content\)\.slice\(0, 160\) \}/)
-  assert.match(src, /export const tileRows = tiles => tiles\.filter\(t => t\?\.urls\?\.length\)\.map\(t => \(\{ sha256: t\.sha256, url: t\.urls\[0\], type: t\.mime, size: t\.size, uploaded: t\.createdAt, \.\.\.\(t\.dim \? \{ dim: t\.dim \} : \{\}\) \}\)\)/)
-  assert.match(src, /actions: \{ media: \["open", "notes", "tiles"\] \}/)
+  assert.doesNotMatch(src, /watchFileNotes|tileRows|"tiles"/)
+  assert.match(src, /actions: \{ media: \["open", "notes"\] \}/)
   assert.match(src, /archetype: "note", actions: \["open"\][\s\S]*location\.hash = `#\/thread\/\$\{p\.id\}`/)
 })
 

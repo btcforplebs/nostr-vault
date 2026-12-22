@@ -50,6 +50,11 @@ struct SignInWithClaveView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch phase {
             case .idle:
+                #if os(iOS)
+                // Meshign through FIPS Node first; Clave (relay) stays below.
+                SignInWithMeshignView(onPaired: onPaired)
+                Divider()
+                #endif
                 Button { start(.thisDevice) } label: {
                     Label(Self.startTitle, systemImage: "key.horizontal.fill")
                         .frame(maxWidth: .infinity)

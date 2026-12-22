@@ -162,7 +162,7 @@ final class HashtagFeedModel: ObservableObject {
         guard let data = try? JSONSerialization.data(withJSONObject: message),
               let req = String(data: data, encoding: .utf8) else { return }
 
-        let relays = ConfigService.shared.config.activeFeedRelays.compactMap(URL.init(string:))
+        let relays = ConfigService.shared.config.accountFeedRelays.compactMap(URL.init(string:))
         let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
         let mutes = MuteListStore.shared.active
         for relay in relays {
@@ -275,7 +275,7 @@ final class HashtagFeedModel: ObservableObject {
             if added == 0 { self.exhausted.insert(section) }
             self.stopPage()
         }
-        let relays = ConfigService.shared.config.activeFeedRelays.compactMap(URL.init(string:))
+        let relays = ConfigService.shared.config.accountFeedRelays.compactMap(URL.init(string:))
         let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
         let mutes = MuteListStore.shared.active
         let wantedTags = wantedTags
@@ -454,7 +454,7 @@ final class HashtagFeedModel: ObservableObject {
         // Always finish, so a lookup can't leave its authors in `lookingUp`.
         guard let data = try? JSONSerialization.data(withJSONObject: (["REQ", subId] as [Any]) + filters),
               let req = String(data: data, encoding: .utf8) else { finish(false); return }
-        let relays = ConfigService.shared.config.activeFeedRelays.compactMap(URL.init(string:))
+        let relays = ConfigService.shared.config.accountFeedRelays.compactMap(URL.init(string:))
         var answered = Set<Int>()
         var finished = false
         var mine: [WebSocketClient] = []

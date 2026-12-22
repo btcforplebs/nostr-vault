@@ -59,14 +59,12 @@ test("one per address, the newest edit wins; a recipe is told apart by its t tag
   assert.ok(!isRecipe([["t", "cooking"]]))
 })
 
-test("Open in: YakiHonne for an article, zap.cooking for a recipe, as an naddr that decodes back", () => {
-  const a = longFormLink(art({ d: "hello" }))
-  assert.equal(a.site, "YakiHonne")
-  assert.match(a.url, /^https:\/\/yakihonne\.com\/article\/naddr1/)
-  assert.deepEqual(decode(a.url.split("/").pop()).data, { kind: 30023, pubkey: A, identifier: "hello", relays: [] })
+test("Open in: nothing for an article, zap.cooking for a recipe, as an naddr that decodes back", () => {
+  assert.equal(longFormLink(art({ d: "hello" })), null, "no Open in for an article")
   const r = longFormLink(art({ tags: [["d", "soup"], ["t", "nostrcooking"]] }))
   assert.equal(r.site, "zap.cooking")
   assert.match(r.url, /^https:\/\/zap\.cooking\/recipe\/naddr1/)
+  assert.deepEqual(decode(r.url.split("/").pop()).data, { kind: 30023, pubkey: A, identifier: "soup", relays: [] })
   assert.equal(longFormLink(art({ tags: [] })), null, "no d tag, no naddr")
   assert.equal(longFormLink({ ...art(), kind: 1 }), null)
 })

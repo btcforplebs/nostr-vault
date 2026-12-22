@@ -1,7 +1,6 @@
 // A note quoted inside another (nostr:nevent / note / naddr): author, time and text in an inset card, read from
 // Haven /feed first and the relays after. Tapping it opens that note's thread, not the note around it.
 import { useEffect, useState } from "preact/hooks"
-import { naddrEncode } from "nostr-tools/nip19"
 import { Avatar } from "./Avatar.jsx"
 import { AuthorName } from "./NoteCard.jsx"
 import { NoteText } from "./NoteText.jsx"
@@ -70,7 +69,7 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
   useEffect(() => { const t = setTimeout(() => setLate(true), 12_000); return () => clearTimeout(t) }, [quoteKey(q)])
 
   if (skip) return <div class="quote quote-missing">{OUTSIDE_TEXT.quote}</div>
-  if (ev === undefined && late) return <MissingQuote q={q} text={isArticleRef(q) ? "Article unavailable" : "Quoted note unavailable"} />
+  if (ev === undefined && late) return <MissingQuote text={isArticleRef(q) ? "Article unavailable" : "Quoted note unavailable"} />
   // Sized like a loaded two-line quote (24px avatar head + two text lines) so the card doesn't jump when the note lands.
   if (ev === undefined) return (
     <div class="quote quote-pending" aria-label="Loading quoted note">
@@ -79,7 +78,7 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
     </div>
   )
   if (ev === null) return isArticleRef(q)
-    ? <MissingQuote q={q} text="Article not found" />
+    ? <MissingQuote text="Article not found" />
     : <div class="quote quote-missing"><span class="quote-ref">{short}</span> Note not found</div>
   if (why) return <HiddenPost why={why} onShow={show} quote class="quote quote-missing" />
   if (outside?.(ev.pubkey)) return <div class="quote quote-missing">{OUTSIDE_TEXT.quote}</div>
@@ -99,19 +98,9 @@ export function QuotedNote({ q, short, depth = 0, memoryOnly = false, trusted })
 const ARTICLE_KIND = 30023 // FeedKinds.jsx imports this file, so its constant is not imported back
 const isArticleRef = q => q?.type === "addr" && q.kind === ARTICLE_KIND
 
-/** A quote no relay has. A long-form article is named as one, with a link to read it on YakiHonne (the apps'
- *  "Open in YakiHonne"): the app it was shared from often still serves it from its own cache. */
-function MissingQuote({ q, text }) {
-  let href = ""
-  if (isArticleRef(q)) {
-    try { href = `https://yakihonne.com/article/${naddrEncode({ kind: q.kind, pubkey: q.pubkey, identifier: q.d })}` } catch {}
-  }
-  return (
-    <div class="quote quote-missing">
-      {text}
-      {href && <> · <a href={href} target="_blank" rel="noopener noreferrer">Open in YakiHonne</a></>}
-    </div>
-  )
+/** A quote no relay has: just the words saying so. */
+function MissingQuote({ text }) {
+  return <div class="quote quote-missing">{text}</div>
 }
 
 /** The quoted note, once loaded. `trusted(pubkey)` (the Vault lists): its avatar and pictures load only for a quoted

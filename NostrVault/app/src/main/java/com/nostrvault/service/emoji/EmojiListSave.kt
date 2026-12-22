@@ -26,6 +26,9 @@ class EmojiListSave @Inject constructor(
     private val emojiList: EmojiListRepository,
     private val store: EmojiVaultStore,
 ) {
+    /** Changes one at a time, each on the list the last one saved (iOS #3118). */
+    private val chain = EmojiListChain()
+
     /** Null when saved, else what to tell the person. */
     suspend fun change(address: String, add: Boolean, setEvent: NostrEvent? = null): String? {
         val account = configStore.activeAccountHexPubkey.value
@@ -33,11 +36,13 @@ class EmojiListSave @Inject constructor(
         val forceOwner = nostrService.forceOwnerFor(configStore.config.value.activeOrOwnerNpub())
             ?: return "This list belongs to another account. Switch to it first."
         val vaultUrl = configStore.config.value.localRelayURL("") ?: return "Your vault isn't running. Nothing was changed."
-        val shown = emojiList.listEvent
-        val outcome = ListVersionSave(steps(account, forceOwner, vaultUrl)).save(account, KIND, shown?.id, if (add) "add" else "remove") { current ->
-            val tags = EmojiCopyRules.listTags(current?.tags.orEmpty(), address, add)
-                ?: return@save ListVersionSave.Build.Refuse(if (add) "That set is already in your emoji list." else "That set isn't in your emoji list.")
-            ListVersionSave.Build.Ready(tags, current?.content.orEmpty())
+        val outcome = chain.run(account, emojiList.listEvent) { shown ->
+            val done = ListVersionSave(steps(account, forceOwner, vaultUrl)).save(account, KIND, shown?.id, if (add) "add" else "remove") { current ->
+                val tags = EmojiCopyRules.listTags(current?.tags.orEmpty(), address, add)
+                    ?: return@save ListVersionSave.Build.Refuse(if (add) "That set is already in your emoji list." else "That set isn't in your emoji list.")
+                ListVersionSave.Build.Ready(tags, current?.content.orEmpty())
+            }
+            done to (done as? ListVersionSave.Outcome.Saved)?.event
         }
         return when (outcome) {
             is ListVersionSave.Outcome.Saved -> {
@@ -60,7 +65,7 @@ class EmojiListSave @Inject constructor(
             val lookup = runCatching {
                 nostrService.lookupNewestReplaceable(KIND, account, (own + configStore.config.value.readRelays.take(3)).distinct())
             }.getOrElse { NostrService.ReplaceableLookup(null, 0, 0) }
-            return when (val base = ListMerge.editBase(lookup, null, own)) {
+            return when (val base = ListMerge.editBase(lookup, chain.held(account), own)) {
                 is ListMerge.EditBase.Found -> Result.success(base.event)
                 ListMerge.EditBase.None -> Result.success(null)
                 is ListMerge.EditBase.Unknown -> Result.failure(IllegalStateException(base.why))

@@ -100,8 +100,12 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
                 resolvedTags = innerTags
             }
             if resolvedRepostedBy == nil { resolvedRepostedBy = pubkey }
+            // A valid signature says nothing about the date: one outside the
+            // sane range is ignored and the repost's own time stands in
+            // (FeedEventTime; Int(...) on it traps in Broadcast).
             if let innerCreatedAt = (inner["created_at"] as? NSNumber)?.doubleValue {
-                resolvedOriginalCreatedAt = Date(timeIntervalSince1970: innerCreatedAt)
+                let date = Date(timeIntervalSince1970: innerCreatedAt)
+                if FeedEventTime.isSane(date) { resolvedOriginalCreatedAt = date }
             }
         }
 
@@ -259,7 +263,9 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
             : Self.parseLinkURLs(from: content, excludingMedia: mediaURLs)
         self.quotedEventIds = try c.decode([String].self, forKey: .quotedEventIds)
         self.repostedEventId = try c.decodeIfPresent(String.self, forKey: .repostedEventId)
+        // Saved by a build that kept any inner date: drop one out of range.
         self.originalCreatedAt = try c.decodeIfPresent(Date.self, forKey: .originalCreatedAt)
+            .flatMap { FeedEventTime.isSane($0) ? $0 : nil }
         MediaHints.shared.register(tags: tags, mediaURLs: mediaURLs, author: pubkey)
     }
 

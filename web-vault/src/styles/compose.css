@@ -64,7 +64,8 @@
 .compose-photo-error { margin: 6px 0 0; overflow-wrap: anywhere; }
 
 .compose-tools { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.compose-add-photo, .compose-add-emoji { display: inline-flex; align-items: center; gap: 6px; }
+.compose-add-photo, .compose-add-emoji, .compose-tool { display: inline-flex; align-items: center; gap: 6px; }
+.compose-gif span { font: 800 12px/1 var(--font); letter-spacing: .02em; white-space: nowrap; }
 .compose-draft { margin-left: auto; }
 
 /* The compose sheet (lane E): the iPhone's ComposeView chrome, a sheet with no tab bar. Cancel and the title on the
@@ -88,9 +89,11 @@ body:has(.compose-sheet) .tabbar { display: none; }
 .compose-sheet .compose-area .compose:focus { outline: none; }
 .compose-sheet .compose-area.dragging .compose { border: 1px dashed var(--accent); border-radius: var(--radius); }
 .compose-sheet .compose-tools { grid-column: 1 / -1; margin-top: 10px; }
-.compose-sheet .compose-add-photo, .compose-sheet .compose-add-emoji { width: 52px; height: 52px; min-height: 0; padding: 0; display: grid; place-items: center;
+.compose-sheet .compose-add-photo, .compose-sheet .compose-add-emoji, .compose-sheet .compose-tool { width: 52px; height: 52px; min-height: 0; padding: 0; display: grid; place-items: center;
   border-radius: 50%; border: 0; background: var(--accent-pale); color: var(--accent-text); }
-.compose-sheet .compose-add-photo svg, .compose-sheet .compose-add-emoji svg { width: 24px; height: 24px; }
+.compose-sheet .compose-add-photo svg, .compose-sheet .compose-add-emoji svg, .compose-sheet .compose-tool svg { width: 24px; height: 24px; }
+.compose-sheet .compose-gif span { font-size: 14px; }
+@media (max-width: 400px) { .compose-sheet .compose-tools { gap: 8px; } .compose-sheet :is(.compose-add-photo, .compose-add-emoji, .compose-tool) { width: 46px; height: 46px; } }
 /* Keyboard up (ComposeScreen useKeyboardFrame gives the visible area as --kb-top and --kb-height): the bar stays at the top, the
    tools sit on the keyboard, and the editor takes what's between and scrolls. Phone layout only: the desktop's compose
    is a dialog. */

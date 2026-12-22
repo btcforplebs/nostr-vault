@@ -16,8 +16,6 @@ import { SettingsSection } from "../components/dashboard/SettingsSection.jsx"
 import { ActivitySection, ActivityWindow } from "../components/dashboard/ActivitySection.jsx"
 import { AdvancedSection } from "../components/dashboard/AdvancedSection.jsx"
 import { StillToBringIn } from "../components/dashboard/StillToBringIn.jsx"
-import { YourDevicesSection } from "../components/dashboard/YourDevicesSection.jsx"
-import { PairDevice } from "./PairDevice.jsx"
 import { DashboardPane } from "../napplet/DashboardPane.jsx"
 import { useBlocks } from "../components/useBlocks.js"
 import { useTrustedWeb } from "../components/useDmTrust.js"
@@ -154,9 +152,7 @@ export function VaultDashboard({ ctx, napplet = false, boxOptions }) {
   const media = box ? onBox.media : d.media
   const look = box ? () => { d.look(); box.look() } : d.look
   const items = box ? boxActivityItems(box.data.logs?.value?.lines) : d.items
-  const [view, setView] = useState("dashboard") // or "activity" (View All), "logs" (the box's full log), or "pair" (Link a device)
-  const [pairMode, setPairMode] = useState("show") // PairDevice: "show" this browser's code or "scan" the other's
-  const pair = mode => { setPairMode(mode); setView("pair") }
+  const [view, setView] = useState("dashboard") // or "activity" (View All), or "logs" (the box's full log)
   // Escape closes the sheet wherever focus is (the HUD that opened it keeps focus), unless a dialog over it has it.
   // The desktop shell leaves the keys to the sheet while it is open (DesktopShell's OVERLAY), so l/r/j/k can't act
   // on the note behind it.
@@ -171,18 +167,18 @@ export function VaultDashboard({ ctx, napplet = false, boxOptions }) {
       <div class="dash-panel">
         <header class="dash-bar-top">
           {view !== "dashboard" ? <button type="button" class="dash-link" onClick={() => setView("dashboard")}>Back</button> : <span />}
-          <h2 id="dash-title" tabIndex={-1} autofocus><DashIcon />{view === "activity" ? "Vault Activity" : view === "logs" ? "Box Log" : view === "pair" ? "Link a device" : "Vault Dashboard"}</h2>
+          <h2 id="dash-title" tabIndex={-1} autofocus><DashIcon />{view === "activity" ? "Vault Activity" : view === "logs" ? "Box Log" : "Vault Dashboard"}</h2>
           <button type="button" class="dash-link done" onClick={closeDashboard}>Done</button>
         </header>
         <div class={view === "dashboard" && napplet ? "dash-scroll napp" : "dash-scroll"}>
-          {view === "dashboard" && napplet ? <DashboardPane ctx={ctx} d={d} onPair={pair} version={`${APP_VERSION}${APP_COMMIT ? ` · ${APP_COMMIT}` : ""}`} />
+          {view === "dashboard" && napplet ? <DashboardPane ctx={ctx} d={d} version={`${APP_VERSION}${APP_COMMIT ? ` · ${APP_COMMIT}` : ""}`} />
           : view === "activity" ? <ActivityWindow items={items} version={`${APP_VERSION}${APP_COMMIT ? ` · ${APP_COMMIT}` : ""}`} onFullLogs={box ? () => setView("logs") : undefined} />
           : view === "logs" && box ? <BoxLogView state={box.data.logs} />
-          : view === "pair" ? <PairDevice key={pairMode} ctx={ctx} mode={pairMode} onMode={setPairMode} onClose={() => setView("dashboard")} /> : <>
+          : <>
             <StatusCard syncing={syncing} box={box ? { status: box.data.status, connections: box.data.connections, onRestart: bj?.first ? bj.restart : undefined } : undefined} />
             {box && <BoxStatusDetails box={box} />}
             {box && <BoxTrustRanking box={box} />}
-            {box ? <BoxDevices box={box} /> : <YourDevicesSection ctx={ctx} onPair={pair} />}
+            {box && <BoxDevices box={box} />}
             <ListWipeBanner ctx={ctx} />
             <SafetySection method={session.method} followSavedAt={followSavedAt} backupAt={history.notesBackup} onBackup={exportFile} backupBusy={jobs.export} />
             <ReachSection trusted={d.trusted} blocked={d.blocked}>

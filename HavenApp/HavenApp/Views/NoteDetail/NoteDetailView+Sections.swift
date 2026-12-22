@@ -240,7 +240,10 @@ extension NoteDetailView {
         let outsideCount = open || !folds ? 0 : split.outside.count
         // What the views draw from: the opened note, the notes above it, and
         // the replies under it that pass `threadReplies`.
-        let pool = split.context + replies
+        // The opened note is in `context` and, once focus moves to its
+        // parent, also a direct reply: keep one copy (ForEach needs unique ids).
+        var seenIds = Set<String>()
+        let pool = (split.context + replies).filter { seenIds.insert($0.id).inserted }
         let targetId = replyTargetId
         let currentReplies = pool.filter { $0.parentEventId == targetId }
             .sorted(by: { $0.createdAt < $1.createdAt })

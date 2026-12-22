@@ -55,7 +55,7 @@ export async function openNapplet({ html, manifestEvent, name = "napplet", title
   const themed = domains.includes("theme") && typeof deps.theme === "function"
   let stopTheme = null, gone = false
   mounted = await mountNapplet({
-    html, dTag: ident.dTag, domains, handlers, container, loader, origin: origin || undefined, needGuards: !firstParty, title: ident.title, expectHash: hash,
+    html, dTag: ident.dTag, domains, handlers, container, loader, origin: origin || undefined, needGuards: !firstParty, outside: !firstParty, title: ident.title, expectHash: hash,
     // Only ours: the block outranks a napplet's own :root, and an outside napplet styles itself (it still gets theme.get
     // and theme.changed, and follows if it wants).
     head: themed && firstParty ? themeHead(deps.theme()) : "",

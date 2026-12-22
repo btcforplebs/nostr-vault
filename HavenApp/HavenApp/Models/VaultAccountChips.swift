@@ -201,10 +201,49 @@ enum VaultAccountChips {
     /// sorts). A re-read only adds and updates, so the list never reshuffles
     /// under the finger, and a read that came back empty (the relay's port
     /// closed after a return) takes nothing away.
-    static func topUp<T>(held: [T], read: [T], id: (T) -> String, at: (T) -> Int64) -> [T] {
+    ///
+    /// Everything just read stays; held lines it didn't bring stay only
+    /// while the total is under `cap`, newest first. Without the cap every
+    /// re-read (each notification for an account on show) kept every line
+    /// ever held for the session (memory hunt 2026-12-17).
+    static func topUp<T>(held: [T], read: [T], id: (T) -> String, at: (T) -> Int64,
+                         cap: Int = otherAccountMaxLimit) -> [T] {
         let readIds = Set(read.map(id))
-        let kept = held.filter { !readIds.contains(id($0)) }
-        return (read + kept).sorted { at($0) != at($1) ? at($0) > at($1) : id($0) < id($1) }
+        let order: (T, T) -> Bool = { at($0) != at($1) ? at($0) > at($1) : id($0) < id($1) }
+        let kept = held.filter { !readIds.contains(id($0)) }.sorted(by: order)
+            .prefix(max(0, cap - read.count))
+        return (read + kept).sorted(by: order)
+    }
+
+    // MARK: One store read per account
+
+    /// The merged answer of one store read, split back into one list per
+    /// filter, in filter order. Matches what a store filter checks for the
+    /// fields the Vault's reads use: ids, authors, kinds and single-letter
+    /// tags (`#p`, `#P`, ...). `fields` gives (id, pubkey, kind, tags).
+    static func split<E>(_ events: [E], by filters: [[String: Any]],
+                         fields: (E) -> (String, String, Int, [[String]])) -> [[E]] {
+        filters.map { filter in events.filter { matches(fields($0), filter) } }
+    }
+
+    static func matches(_ e: (id: String, pubkey: String, kind: Int, tags: [[String]]), _ filter: [String: Any]) -> Bool {
+        for (key, value) in filter {
+            switch key {
+            case "ids":
+                guard let ids = value as? [String], ids.contains(e.id) else { return false }
+            case "authors":
+                guard let authors = value as? [String], authors.contains(e.pubkey) else { return false }
+            case "kinds":
+                guard let kinds = value as? [Int], kinds.contains(e.kind) else { return false }
+            case let tag where tag.count == 2 && tag.hasPrefix("#"):
+                let name = String(tag.dropFirst())
+                guard let wanted = value as? [String],
+                      e.tags.contains(where: { $0.count >= 2 && $0[0] == name && wanted.contains($0[1]) }) else { return false }
+            default:
+                continue // limit, since, until: not a match condition here
+            }
+        }
+        return true
     }
 
     /// Whether a badge change is news for the accounts on show: a count went

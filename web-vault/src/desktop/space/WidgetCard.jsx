@@ -24,12 +24,11 @@ export const isWidget = id => !!widgetFor(id)
 /** The intent each source-drawn card (widget-sources.jsx) asks for its data: napplet:space/<this>. */
 /** Cards that stay Dark in Light: the Web of Trust always draws Dark (Logen 2026-11-16), its napplet a dark island. */
 const DARK_CARDS = new Set(["wot-mini"])
-export const SOURCE_ASK = { "live-vault": "vault", messages: "messages", "my-devices": "devices", "wot-mini": "wot" }
+export const SOURCE_ASK = { "live-vault": "vault", messages: "messages", "wot-mini": "wot" }
 /** The shell's own footer link under each card that had one as a panel. */
 export const CARD_FOOT = {
   "live-vault": ["#/vault/activity", "Open the Vault list ›"],
   messages: ["#/messages", "Open Messages ›"],
-  "my-devices": ["#/devices", "Vault Mesh ›"],
   "wot-mini": ["#/wot", "Open the globe ›"],
 }
 

@@ -15,6 +15,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // NotificationCenter here would be dropped on the floor.
         if let url = connectionOptions.urlContexts.first?.url {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if MeshignSignIn.shared.handle(url) { return }
                 NVDeepLinkRouter.handle(url)
             }
         }
@@ -172,7 +173,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// Widget tap while the app is already running.
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
-        Task { @MainActor in NVDeepLinkRouter.handle(url) }
+        Task { @MainActor in
+            // Meshign's sign-in answer (FIPS signer, spec §1.1-1.2).
+            if MeshignSignIn.shared.handle(url) { return }
+            NVDeepLinkRouter.handle(url)
+        }
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {

@@ -71,16 +71,22 @@ data class LiveStream(
      * A `live` status alone is not enough: hosts who quit without publishing
      * `ended` leave it standing. Running streams are republished every few
      * minutes, so NIP-53's one-hour cutoff is safe — measured 2026-09-26,
-     * every older `live` tile's URL was a 404.
+     * every older `live` tile's URL was a 404. An announcement dated more than
+     * [FUTURE_SLACK_SECONDS] ahead (or before 1970) is not on air: it would
+     * pass the stale check and show on air forever (iOS #3854).
      */
     fun isOnAirAt(nowSeconds: Long): Boolean =
-        (ends == null || ends > nowSeconds) && nowSeconds - createdAt <= STALE_AFTER_SECONDS
+        createdAt in 0..nowSeconds + FUTURE_SLACK_SECONDS &&
+            (ends == null || ends > nowSeconds) && nowSeconds - createdAt <= STALE_AFTER_SECONDS
 
     companion object {
         const val KIND = 30311
 
         /** NIP-53: a `live` event not updated for an hour may be treated as ended. */
         const val STALE_AFTER_SECONDS = 60L * 60
+
+        /** How far ahead a relay-sent created_at may be (clock drift), as iOS FeedEventTime.futureSlack. */
+        const val FUTURE_SLACK_SECONDS = 600L
 
         /** @return null when the event is not a usable live event (no `d` tag). */
         fun from(pubkey: String, createdAt: Long, tags: List<List<String>>): LiveStream? {

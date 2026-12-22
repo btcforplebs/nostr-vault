@@ -151,3 +151,14 @@ final class CopySettingsSecretExportTests: XCTestCase {
     }
 }
 
+
+/// A FIPS wallet connect link carries a wallet secret like NWC does; the
+/// settings guard must refuse it in any case (FIPSWC follow-up).
+final class CopySettingsFipsWCSecretTests: XCTestCase {
+    func testFipsWCLinkIsSecret() {
+        for s in ["nostr+fipswc://abc?secret=s", "NOSTR+FipsWC://abc?secret=s", "see nostr+fipswc:abc"] {
+            XCTAssertTrue(CopySettings.secretString(s), s)
+        }
+        XCTAssertFalse(CopySettings.secretString("https://fipswc.example/"))
+    }
+}

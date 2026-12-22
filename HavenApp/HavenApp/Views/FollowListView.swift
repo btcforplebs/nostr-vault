@@ -571,10 +571,7 @@ final class FollowListFollowWatch: ObservableObject {
         guard followed.contains(pubkey) != follow else { return }
         // The list changes now; if the new list cannot be published the feed
         // puts it back and the button follows.
-        let failed: (FollowPublishFailure) -> Void = { reason in
-            banner.add(recipientName: name, kind: .failed(
-                reason.message(follow: follow)))
-        }
+        let failed = FollowActions.publishFailed(name, follow: follow, subjects: [pubkey])
         let result = follow
             ? feed.followUser(pubkey, onPublishFailed: failed)
             : feed.unfollowUser(pubkey, onPublishFailed: failed)
@@ -583,7 +580,7 @@ final class FollowListFollowWatch: ObservableObject {
             let undo: (() -> Void)? = offerUndo ? { [weak self] in
                 self?.set(pubkey, name: name, follow: !follow, offerUndo: false)
             } : nil
-            banner.add(recipientName: name, kind: follow ? .followed : .unfollowed, undo: undo)
+            banner.add(recipientName: name, kind: follow ? .followed : .unfollowed, undo: undo, subjects: [pubkey])
         case .failure(.contactsNotLoaded), .failure(.listUnavailable):
             queued[pubkey] = follow
             banner.addPending(pubkey: pubkey, recipientName: name, follow: follow)

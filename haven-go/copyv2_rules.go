@@ -294,7 +294,7 @@ var (
 const copySettingsFutureSlack = 10 * time.Minute
 
 var (
-	copySecretMarkers = []string{"nsec1", "ncryptsec1", "nostr+walletconnect:", "bunker:"}
+	copySecretMarkers = []string{"nsec1", "ncryptsec1", "nostr+walletconnect:", "nostr+fipswc:", "bunker:"}
 	copyHexRun        = regexp.MustCompile(`[0-9a-fA-F]{64}`)
 )
 

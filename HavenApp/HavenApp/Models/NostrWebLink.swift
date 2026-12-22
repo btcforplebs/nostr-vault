@@ -6,8 +6,7 @@ import Foundation
 ///
 /// - recipes → zap.cooking (`/recipe/<naddr>`)
 /// - live streams → zap.stream (`/<naddr>`)
-/// - long-form articles → YakiHonne (`/article/<naddr>`). Habla was the other
-///   choice; habla.news answered 404 on its own home page on 2026-10-20.
+/// - long-form articles: none (no outside reader is linked)
 /// - profiles and trust → Brainstorm (`/p/<nprofile>`), whose page shows the
 ///   person's web-of-trust scores.
 ///
@@ -17,12 +16,11 @@ import Foundation
 enum NostrWebLink: Equatable {
     case recipe(URL)
     case liveStream(URL)
-    case article(URL)
     case profile(URL)
 
     var url: URL {
         switch self {
-        case .recipe(let url), .liveStream(let url), .article(let url), .profile(let url): return url
+        case .recipe(let url), .liveStream(let url), .profile(let url): return url
         }
     }
 
@@ -31,7 +29,6 @@ enum NostrWebLink: Equatable {
         switch self {
         case .recipe: return "zap.cooking"
         case .liveStream: return "zap.stream"
-        case .article: return "YakiHonne"
         case .profile: return "Brainstorm"
         }
     }
@@ -39,15 +36,13 @@ enum NostrWebLink: Equatable {
     static let longFormKind = 30023
     static let liveStreamKind = 30311
 
-    /// A long-form post: a recipe when its tags say so, else an article.
-    /// Nil for any other kind or without a `d` tag, since an `naddr` needs one.
+    /// A long-form post: a link only for a recipe (its tags say so). Nil for
+    /// an article, any other kind, or without a `d` tag, since an `naddr` needs one.
     static func longForm(kind: Int, pubkey: String, tags: [[String]]) -> NostrWebLink? {
         guard kind == longFormKind, let dTag = dTag(in: tags),
               let naddr = naddr(kind: kind, pubkey: pubkey, identifier: dTag) else { return nil }
-        if VaultNoteScope.isRecipe(tags: tags) {
-            return URL(string: "https://zap.cooking/recipe/\(naddr)").map(NostrWebLink.recipe)
-        }
-        return URL(string: "https://yakihonne.com/article/\(naddr)").map(NostrWebLink.article)
+        guard VaultNoteScope.isRecipe(tags: tags) else { return nil }
+        return URL(string: "https://zap.cooking/recipe/\(naddr)").map(NostrWebLink.recipe)
     }
 
     /// A NIP-53 stream, addressed by who signed it (not the host), with the

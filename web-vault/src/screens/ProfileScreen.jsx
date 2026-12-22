@@ -24,6 +24,7 @@ import { parseHash } from "../desktop/routes.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import "../styles/person.css"
 import { ShareProfileButton } from "../components/ShareProfile.jsx"
+import { BOX } from "../box/mode.js"
 
 const GEAR = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
 // Vault Mesh: three filled dots on a triangle joined by dotted lines (Apple point.3.filled.connected.trianglepath.dotted, #3572).
@@ -119,12 +120,12 @@ export function ProfileScreen({ ctx }) {
   return (
     <OutsideWeb.Provider value={outside}>
     <main class="screen" ref={screen}>
-      {/* The phone's Profile toolbar: the Wallet on the left, Vault Mesh and Settings on the right, over the banner (iOS #3572). */}
+      {/* The phone's Profile toolbar: the Wallet on the left, Vault Mesh (a box's only) and Settings on the right, over the banner (iOS #3572). */}
       <header class="screen-head profile-hud">
         <a class="vault-pill-btn hud-accent" href="#/wallet" aria-label="Wallet" title="Wallet"><Icon d="M13 2L4 14h7l-1 8 9-12h-7z" fill /></a>
         <span class="hud-title" aria-hidden="true">Profile</span>
         <div class="vault-right">
-          <a class="vault-pill-btn hud-mesh" href="#/devices" aria-label="Vault Mesh" title="Vault Mesh"><MeshIcon /></a>
+          {BOX && <a class="vault-pill-btn hud-mesh" href="#/devices" aria-label="Vault Mesh" title="Vault Mesh"><MeshIcon /></a>}
           <a class="vault-pill-btn" href="#/settings" aria-label="Settings" title="Settings"><Icon d={GEAR} /></a>
         </div>
       </header>

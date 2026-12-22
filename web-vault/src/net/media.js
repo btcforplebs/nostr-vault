@@ -1,7 +1,7 @@
 // The Media feed: the image and video notes among the Following feed's (Haven /feed), one tile each, as the
 // iPhone's media grid (FeedView+MediaGrid.swift). A repost shows the note inside it.
 import { repostInner } from "./thread.js"
-import { fipsRef, meshHost } from "./fips-ref.js"
+import { meshHost } from "./mesh-host.js"
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif)(\?\S*)?$/i
 const VIDEO = /\.(mp4|webm|mov|m4v)(\?\S*)?$/i
@@ -15,19 +15,17 @@ export function mediaType(url) {
 
 /** The note a tile or a Threaded View line stands for: a kind 1 itself, or the note inside a kind 6 repost if its
  *  signature checks. Otherwise null, and the row fetches the note by id: a forged inner pubkey is never drawn as the
- *  author (whose mesh vault a photo would dial). */
+ *  author. */
 export function tileNote(ev) {
   return ev.kind === 6 ? repostInner(ev) : ev
 }
 
-/** The image and video links in a note, in order, once each: its text and its NIP-92 imeta tags. A NIP-F1 photo link
- *  (http://<npub>.fips/<sha256>) is kept, as an image: the Media grid, thread-line thumbs and reply previews draw images
- *  with MediaImage, which reads it over the mesh. Any other .fips link is left out: a <video>, or an <img> MediaImage
- *  doesn't read, would look the name up over DNS. */
+/** The image and video links in a note, in order, once each: its text and its NIP-92 imeta tags. A .fips link is
+ *  left out: the web has no mesh, and an <img> or <video> of it would look the name up over DNS (mesh-host.js). */
 export function mediaUrls(note) {
   const urls = (String(note.content ?? "").match(URL_RE) ?? []).map(u => u.replace(/[.,;:!?)]+$/, ""))
   for (const t of note.tags ?? []) if (t[0] === "imeta") for (const part of t.slice(1)) if (part.startsWith("url ")) urls.push(part.slice(4).trim())
-  return [...new Set(urls)].filter(u => fipsRef(u) || (mediaType(u) && !meshHost(u)))
+  return [...new Set(urls)].filter(u => mediaType(u) && !meshHost(u))
 }
 
 /** One tile per note with media, newest first as given: { id, note, url, type, count }. A repost of a note already

@@ -10,7 +10,6 @@ import {
   SECRET_KEY_BLOCKED, PUBLIC_KEY_LABEL, containsSecretKey, derivedPubkeys, eventHasSecretKey, assertNoSecretKey,
   isPublicKeyAccount, notePublicKeys, onPublicKeys, forgetPublicKeys, holdsSecretKey,
 } from "../src/net/secret-key-leak.js"
-import { localSession, localSigner } from "../src/signer/local.js"
 import { extensionSigner, forgetAccountCheck } from "../src/signer/nip07.js"
 import { sendMessage, wrapFor, rumorFor } from "../src/net/dms.js"
 import { isInbox } from "../src/net/dm-trust.js"
@@ -23,7 +22,8 @@ import { insideWeb } from "../src/net/web-trust.js"
 const fresh = () => { const sk = generateSecretKey(); return { sk, pk: getPublicKey(sk), nsec: nsecEncode(sk) } }
 /** The nsec with its last checksum character changed: same shape, bad checksum. */
 const badChecksum = nsec => nsec.slice(0, -1) + (nsec.at(-1) === "q" ? "p" : "q")
-const memKeys = () => { const m = new Map(); return { get: async n => m.get(n), add: async (n, k) => { if (m.has(n)) throw new Error("exists"); m.set(n, k) } } }
+// The web app keeps no key now (signer/local.js), so the guard is checked as every signer runs it: before signing.
+const guarded = sk => ({ signEvent: async t => { assertNoSecretKey(t, getPublicKey(sk)); return finalizeEvent({ ...t }, sk) } })
 
 test("a valid nsec is found anywhere in the text, in either case and as nostr:nsec1…", () => {
   const k = fresh()
@@ -61,10 +61,9 @@ test("an event carries a key in its content or any tag value", () => {
   assert.throws(() => assertNoSecretKey({ kind: 30023, content: `# Title\n${k.nsec}`, tags: [] }), e => e.message === SECRET_KEY_BLOCKED && e.fixed)
 })
 
-test("the browser's own key signer refuses a note, a profile and an article with a key in them", async () => {
+test("the guard before a signature refuses a note, a profile and an article with a key in them", async () => {
   const me = fresh(), leaked = fresh()
-  const ks = memKeys()
-  const signer = localSigner(await localSession(me.sk, "correct horse", { keyStore: ks, logn: 4 }), { keyStore: ks })
+  const signer = guarded(me.sk)
   for (const t of [
     { kind: 1, created_at: 1, tags: [], content: `my key ${leaked.nsec}` },
     { kind: 1111, created_at: 1, tags: [["K", "1"]], content: me.nsec },
@@ -164,8 +163,7 @@ test("a repost carries someone else's note as it is: the signer lets kinds 6 and
   const inner = finalizeEvent({ kind: 1, created_at: 1, tags: [], content: `oops ${leaked.nsec}` }, leaked.sk)
   assert.doesNotThrow(() => assertNoSecretKey({ kind: 6, content: JSON.stringify(inner), tags: [["e", inner.id], ["p", inner.pubkey]] }))
   assert.doesNotThrow(() => assertNoSecretKey({ kind: 16, content: JSON.stringify(inner), tags: [["k", "1"]] }))
-  const ks = memKeys()
-  const signer = localSigner(await localSession(me.sk, "correct horse", { keyStore: ks, logn: 4 }), { keyStore: ks })
+  const signer = guarded(me.sk)
   assert.equal((await signer.signEvent({ kind: 6, created_at: 1, tags: [], content: JSON.stringify(inner) })).kind, 6)
   // A quote is your own note: still refused.
   await assert.rejects(signer.signEvent({ kind: 1, created_at: 1, tags: [["q", inner.id]], content: `look nostr:${leaked.nsec}` }), e => e.message === SECRET_KEY_BLOCKED)

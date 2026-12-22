@@ -406,6 +406,10 @@ extension ProfileFeedLoader {
     func handleProfileNoteMessage(_ message: ProfileRelayMessage, relay: Int) {
         switch message {
         case .event(let event, let subId):
+            // Anyone can sign any created_at. One out of range would trap in
+            // date math or pin shownMetadataAt/shownContactsAt above every
+            // real update (FeedEventTime).
+            guard FeedEventTime.isSane(event.created_at) else { return }
 
             // Handle kind 0 (profile metadata) from the target user
             if event.kind == 0, event.pubkey == pubkey {

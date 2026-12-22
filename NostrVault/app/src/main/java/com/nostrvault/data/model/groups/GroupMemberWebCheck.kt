@@ -52,6 +52,21 @@ object GroupMemberWebCheck {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
+    /** Shown in place of the counts while [webReady] is false. */
+    const val CHECKING_LINE = "Checking members against your web\u2026"
+
+    /**
+     * Whether the open [account]'s web is loaded enough to count members against
+     * (iOS #3277, #3269): its follow list is known, and with follows, a saved web
+     * built for this account ([webOwner]) at its current follow count
+     * ([webFollows]). While the web loads, or right after an account switch, the
+     * trusted set is only the follows (or the old account's), and the warning
+     * marked too many members as outside.
+     */
+    fun webReady(account: String, followsKnown: Boolean, follows: Int, savedGraph: Int, webOwner: String?, webFollows: Int?): Boolean =
+        account.isNotEmpty() && followsKnown &&
+            (follows == 0 || (savedGraph > 0 && webOwner == account && webFollows == follows))
+
     /** Shown in place of the counts when the relay hides the member list. */
     const val HIDDEN_LINE = "Members hidden by the relay, so they can't be checked against your web"
 }

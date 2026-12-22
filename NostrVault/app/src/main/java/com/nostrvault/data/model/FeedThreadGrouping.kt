@@ -49,6 +49,17 @@ data class FeedThread(
      * than the oldest few, and a reply shown without the note it answers reads
      * as if it answered the root.
      */
+    /**
+     * The open note to keep once the card folds back to [limit] replies: null
+     * when the fold hides [openId], so the reply doesn't come back open on the
+     * next expand (iOS #3863). A note of another thread is kept.
+     */
+    fun openAfterFold(openId: String?, limit: Int): String? {
+        if (openId == null || replies.size <= limit) return openId
+        val shown = latestReplies(limit).mapTo(HashSet()) { it.id }
+        return if (replies.any { it.id == openId } && openId !in shown) null else openId
+    }
+
     fun latestReplies(limit: Int): List<FeedThreadEntry> {
         val all = replies
         if (all.size <= limit) return all

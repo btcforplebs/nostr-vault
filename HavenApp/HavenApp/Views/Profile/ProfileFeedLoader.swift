@@ -26,12 +26,23 @@ final class ProfileFeedLoader: ObservableObject {
                 self.heldNotes.removeAll { ids.contains($0.id) }
                 self.rebucket()
             }
+        // A note you just posted goes on your own profile at once.
+        postedObserver = NotificationCenter.default.publisher(for: .havenOwnNotePosted)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, let posted = note.object as? FeedNote,
+                      OwnPostedNote.belongs(author: posted.pubkey, id: posted.id, onProfileOf: self.pubkey,
+                                            have: self.profileNotes.map(\.id) + self.heldNotes.map(\.id)) else { return }
+                self.profileNotes.insert(posted, at: 0)
+                self.rebucket()
+            }
     }
 
     var nostrService: NostrService { .shared }
     var feedService: FeedService { .shared }
     var config: HavenConfig { ConfigService.shared.config }
     private var deletedObserver: AnyCancellable?
+    private var postedObserver: AnyCancellable?
 
     // MARK: - What the screen reads
 
@@ -238,7 +249,7 @@ final class ProfileFeedLoader: ObservableObject {
     /// (`ProfileFloorMove`). Also settles whether there is more to page for.
     func applyFloor() {
         if let moved = ProfileFloorMove.apply(shown: profileNotes, held: heldNotes, cursors: floorCursors,
-                                              createdAt: { Int64($0.createdAt.timeIntervalSince1970) },
+                                              createdAt: { FeedEventTime.seconds($0.createdAt) },
                                               by: Self.newestFirst) {
             profileNotes = moved.shown
             heldNotes = moved.held
@@ -262,7 +273,7 @@ final class ProfileFeedLoader: ObservableObject {
         guard !pending.notes.isEmpty || !pending.tagged.isEmpty else { return }
         if !pending.notes.isEmpty {
             // Posts under the floor wait for the relays to page down to them.
-            let split = floorCursors.split(pending.notes) { Int64($0.createdAt.timeIntervalSince1970) }
+            let split = floorCursors.split(pending.notes) { FeedEventTime.seconds($0.createdAt) }
             profileNotes.append(contentsOf: split.shown)
             profileNotes.sort(by: Self.newestFirst)
             if !split.held.isEmpty {

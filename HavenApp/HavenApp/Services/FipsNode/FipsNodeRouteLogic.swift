@@ -1,6 +1,17 @@
 import CryptoKit
 import Foundation
 
+/// What FIPS Node looks like to the switch. Nothing reports it on this
+/// release: the status probe trusted an unauthenticated loopback reply, so it
+/// was removed, and `FipsNodeSwitch` stays on the engine until a trusted
+/// source exists.
+enum FipsNodeState: Equatable {
+    case absent
+    case installedIdle
+    /// The node is up at this device's fd /128.
+    case running(npub: String?, address: String)
+}
+
 /// Which way this device reaches the mesh: NV's own engine (libnvfips), or
 /// the FIPS Node app's tunnel (plan P4, RESEARCH/NV_NEXT_VERSION_WITH_FIPS_NODE
 /// §5). Set only by `FipsNodeSwitch`; read from any thread.
@@ -80,6 +91,18 @@ enum FipsNodeRouteLogic {
     /// `url` is a base `ingressBase` makes: plain HTTP to an npub's `.fips`
     /// name or to an fd literal, default port, no path. For the checks that
     /// used to accept only a loopback ingress.
+    /// A FIPS mesh address: IPv6 in fd00::/8, but not Tailscale's
+    /// fd7a:115c:a1e0::/48, which also sits on a utun with a /128.
+    static func isFipsAddress(_ text: String) -> Bool {
+        let bare = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
+        var a = in6_addr()
+        guard inet_pton(AF_INET6, bare, &a) == 1 else { return false }
+        let b = withUnsafeBytes(of: a) { Array($0) }
+        guard b[0] == 0xfd else { return false }
+        let tailscale: [UInt8] = [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0]
+        return Array(b[0..<6]) != tailscale
+    }
+
     static func isFipsNodeBase(_ url: URL) -> Bool {
         guard url.scheme == "http", url.port == nil, url.path.isEmpty || url.path == "/",
               url.query == nil, url.user == nil, let host = url.host?.lowercased() else { return false }
@@ -88,17 +111,16 @@ enum FipsNodeRouteLogic {
             return fipsAddress(npub: npub) != nil
         }
         let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return FipsNodeProbeLogic.isFipsAddress(bare) && !bare.contains("%")
+        return isFipsAddress(bare) && !bare.contains("%")
     }
 }
 
-/// What the app does when FIPS Node's state settles (FipsNodeProbe, two
-/// matching answers). Pure, so the switch and the hand back are tested.
+/// What the app does when FIPS Node's state settles. Pure, so the switch and the hand back are tested.
 enum FipsNodeSwitchLogic {
     enum Step: Equatable {
         case none
-        /// Move to FIPS Node: stop the engine (unless the owner's kiosk holds
-        /// it), close the mesh door, open the fd listener, restart the relay.
+        /// Move to FIPS Node: stop the engine (iOS, kiosk mode too), close
+        /// the mesh door, open the fd listener, restart the relay.
         case handOver(address: String)
         /// FIPS Node is running but a copy is moving: ask again when it ends.
         case waitForIdle
@@ -186,10 +208,13 @@ enum FipsNodeRelayPush {
 protocol FipsNodeSwitchEffects: AnyObject {
     /// A copy or the Mac's full-history sync is running now.
     func busy() -> Bool
+    /// The Mac's full-history sync alone is running now (iOS; false on the
+    /// Mac). It still holds the switch after a stuck mesh copy is cancelled.
+    func macSyncBusy() -> Bool
     /// The app's Mesh switch is on. Off, the fd listener stays closed.
     func meshOn() -> Bool
-    /// Moving to FIPS Node: stop NV's engine (iOS, unless the owner's kiosk
-    /// holds it; the Mac keeps its engine as the strangers' door) and close
+    /// Moving to FIPS Node: stop NV's engine (iOS, kiosk mode too: FIPS
+    /// way only; the Mac keeps its engine as the strangers' door) and close
     /// the relay's mesh door with it (SetMeshServingC(0)).
     func stopEngine()
     /// Back on the engine: start again what was running before (kiosk mode
@@ -200,6 +225,12 @@ protocol FipsNodeSwitchEffects: AnyObject {
     func listenFd(address: String?)
     /// The relay dials the home Mac once per start: restart it on the new path.
     func restartRelay()
+    /// Where the running mesh copy is (stage, bytes, items), nil when none
+    /// runs. A mark that stays the same for `FipsNodeSwitcher.stallAfter`
+    /// is a stuck copy.
+    func copyMark() -> String?
+    /// Cancel the stuck mesh copy. It resumes later on the new path.
+    func cancelCopy()
 }
 
 /// Applies `FipsNodeSwitchLogic` steps in order. Not thread-safe: the live
@@ -209,16 +240,31 @@ final class FipsNodeSwitcher {
     private(set) var route: FipsNodeRoute = .engine
     /// The last settled probe state, kept while a copy delays the switch.
     private(set) var waiting: FipsNodeState?
+    /// A mesh copy that makes no progress this long is cancelled and the
+    /// switch goes ahead: on LogePhone a copy to an unreachable Mac held
+    /// it 11 minutes, with both nodes up (Tron, MESHIGN_FIRST_DEVICE_RUN_LOGS bug 1).
+    static let stallAfter: TimeInterval = 60
+    private let now: () -> Date
+    /// The copy's last mark and when it last changed, while waiting.
+    private var mark: (value: String, since: Date)?
 
-    init(effects: FipsNodeSwitchEffects) {
+    init(effects: FipsNodeSwitchEffects, now: @escaping () -> Date = Date.init) {
         self.effects = effects
+        self.now = now
     }
 
-    /// FipsNodeProbe settled on `probe`. Returns the step taken.
+    /// FIPS Node's state settled on `probe`. Returns the step taken.
     @discardableResult
     func settled(_ probe: FipsNodeState) -> FipsNodeSwitchLogic.Step {
-        let step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.busy())
+        var step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.busy())
+        if step == .waitForIdle, copyStalled() {
+            effects.cancelCopy()
+            // The cancel waits its own 60 s again if the Mac sync holds on.
+            mark = nil
+            step = FipsNodeSwitchLogic.step(route: route, probe: probe, busy: effects.macSyncBusy())
+        }
         waiting = step == .waitForIdle ? probe : nil
+        if waiting == nil { mark = nil }
         switch step {
         case .none, .waitForIdle:
             break
@@ -249,6 +295,22 @@ final class FipsNodeSwitcher {
     func meshSwitchChanged() {
         guard case let .fipsNode(address) = route else { return }
         effects.listenFd(address: effects.meshOn() ? address : nil)
+    }
+
+    /// The mesh copy holding the switch has not moved for `stallAfter`.
+    /// Only a mesh copy has a mark: the Mac's full-history sync still holds
+    /// the switch until it ends, also after a stuck copy is cancelled.
+    private func copyStalled() -> Bool {
+        guard let current = effects.copyMark() else {
+            mark = nil
+            return false
+        }
+        let t = now()
+        guard let last = mark, last.value == current else {
+            mark = (current, t)
+            return false
+        }
+        return t.timeIntervalSince(last.since) >= Self.stallAfter
     }
 
     /// Asked again while a switch waits for a copy to end.

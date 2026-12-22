@@ -78,7 +78,7 @@ enum ByPersonSeenGate {
 /// Threaded view: a person's notes are shown in the same conversation cards
 /// Following draws, not regrouped. These are Following's own threads, in
 /// Following's order, kept when they hold one of the person's notes (by id,
-/// so reposts stay out exactly as in `ByPersonFeed.notes(of:in:)`).
+/// so the same notes and reposts as `ByPersonFeed.notes(of:in:)`).
 enum ByPersonThreads {
     static func threads<Note: ThreadGroupable>(holding noteIds: Set<String>,
                                                in threads: [FeedThread<Note>]) -> [FeedThread<Note>] {

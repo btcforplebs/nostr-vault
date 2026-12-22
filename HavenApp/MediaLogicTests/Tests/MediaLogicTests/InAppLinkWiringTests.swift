@@ -24,6 +24,9 @@ final class InAppLinkWiringTests: XCTestCase {
         "Views/PlatformCompat.swift",          // the helpers themselves
         "Views/WebViewer/InAppBrowser.swift",  // the browser's "Open in Safari" and non-web links
         "Views/Components/SignInWithClaveView.swift", // hands a request to the signer app
+        "Views/Components/SignInWithMeshignView.swift", // hands a request to Meshign
+        "Views/Components/FipsSignerPill.swift", // opens FIPS Node / Meshign / the FIPS Node page
+        "Views/FipsNode/FipsNodeLinkSection.swift", // Mac: "Open FIPS Node" (fipsnode://)
         "Views/Dashboard/MacVaultAdvancedRows.swift", // Mac: opens this Mac's own relay web UI
     ]
 

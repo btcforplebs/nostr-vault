@@ -120,7 +120,6 @@ extern int CopySyncNotesOnlyC(char* peer, char* base);
 extern char* CopyHeldPeersC(void);
 extern char* CopyRefusedPeersC(void);
 extern int SetMeshDevicesC(char* devices);
-extern char* NodeBindingNodeC(char* eventJSON, char* meshNpub);
 extern int SetRelaySignInKeyC(char* sk);
 extern int CancelImportJobC(char* name);
 extern char* GetNotifyLogC(void);
@@ -685,17 +684,6 @@ Java_com_nostrvault_relay_HavenBridge_setMeshDevices(JNIEnv *env, jobject thiz, 
     int rc = SetMeshDevicesC((char*)cDevices);
     REL_CSTR(env, devices, cDevices);
     return rc;
-}
-
-// FIPS Node binding (haven-go mesh_node_binding.go): the node npub a binding binds to meshNpub, or "".
-JNIEXPORT jstring JNICALL
-Java_com_nostrvault_relay_HavenBridge_nodeBindingNodeNative(JNIEnv *env, jobject thiz, jstring eventJson, jstring meshNpub) {
-    const char *cJson = GET_CSTR(env, eventJson);
-    const char *cMesh = GET_CSTR(env, meshNpub);
-    char *result = NodeBindingNodeC((char*)cJson, (char*)cMesh);
-    REL_CSTR(env, eventJson, cJson);
-    REL_CSTR(env, meshNpub, cMesh);
-    return goStringToJstring(env, result);
 }
 
 // Mesh copy v2 (haven-go copyv2_client.go): the copy from an own device, and a catch-up with one.

@@ -94,6 +94,95 @@ final class FipsNodeRouteLogicTests: XCTestCase {
         func resumeEngine() { calls.append("resumeEngine") }
         func listenFd(address: String?) { calls.append("listenFd(\(address ?? "off"))") }
         func restartRelay() { calls.append("restartRelay") }
+        var mark: String?
+        var macSync = false
+        func macSyncBusy() -> Bool { macSync }
+        func copyMark() -> String? { mark }
+        func cancelCopy() { calls.append("cancelCopy") }
+    }
+
+    /// A clock the test moves by hand.
+    private final class Clock {
+        var t = Date(timeIntervalSince1970: 1_000)
+        func advance(_ s: TimeInterval) { t = t.addingTimeInterval(s) }
+    }
+
+    func testStuckCopyIsCancelledAfter60sThenSwitches() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.mark = "fetching notes 100 3"
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        XCTAssertEqual(sw.settled(.running(npub: gNpub, address: gAddr)), .waitForIdle)
+        clock.advance(55)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle, "under 60 s: still waits")
+        XCTAssertEqual(fx.calls, [])
+        clock.advance(5)
+        XCTAssertEqual(sw.retryIfWaiting(), .handOver(address: gAddr))
+        XCTAssertEqual(fx.calls, ["cancelCopy", "stopEngine", "listenFd(\(gAddr))", "restartRelay"])
+        XCTAssertNil(sw.waiting)
+    }
+
+    func testMovingCopyIsNeverCancelled() {
+        let fx = Recorder()
+        fx.isBusy = true
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        fx.mark = "fetching notes 100 3"
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        for i in 1...10 {
+            clock.advance(30)
+            fx.mark = "fetching notes \(100 + i) 3"
+            XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
+        }
+        XCTAssertEqual(fx.calls, [], "5 min of progress: no cancel, no switch")
+    }
+
+    func testMacSyncStillHoldsAfterAStuckCopyIsCancelled() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.macSync = true
+        fx.mark = "fetching notes 100 3"
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        clock.advance(60)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle, "the Mac sync holds the switch")
+        XCTAssertEqual(fx.calls, ["cancelCopy"])
+        clock.advance(5)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
+        XCTAssertEqual(fx.calls, ["cancelCopy"], "no cancel on every retry")
+        fx.mark = nil
+        fx.macSync = false
+        fx.isBusy = false
+        XCTAssertEqual(sw.retryIfWaiting(), .handOver(address: gAddr))
+    }
+
+    func testMacSyncAloneHasNoDeadline() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.mark = nil // the Mac's full-history sync, no mesh copy
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        clock.advance(600)
+        XCTAssertEqual(sw.retryIfWaiting(), .waitForIdle)
+        XCTAssertEqual(fx.calls, [])
+    }
+
+    func testNewWaitStartsItsOwnClock() {
+        let fx = Recorder()
+        fx.isBusy = true
+        fx.mark = "starting"
+        let clock = Clock()
+        let sw = FipsNodeSwitcher(effects: fx, now: { clock.t })
+        sw.settled(.running(npub: gNpub, address: gAddr))
+        clock.advance(50)
+        sw.settled(.absent) // FIPS Node went away: the wait ends
+        clock.advance(50)
+        XCTAssertEqual(sw.settled(.running(npub: gNpub, address: gAddr)), .waitForIdle,
+                       "an old wait's time does not count")
+        XCTAssertEqual(fx.calls, [])
     }
 
     func testHandOverStopsEngineOpensFdAndRestartsRelay() {
@@ -216,27 +305,5 @@ final class FipsNodeRouteLogicTests: XCTestCase {
         let all = FipsNodeRelayPush.result(ids: ["aa"], acks: [ok!], error: nil)
         XCTAssertTrue(all.contains(#""ok":true"#))
         XCTAssertEqual(FipsNodeRelayPush.pageURL(pageNpub: gNpub, useDNS: true)?.absoluteString, "ws://\(gNpub).fips/")
-    }
-}
-
-/// The probe believes a bridge "running" only with its address on a local
-/// utun (Tron, #3501 should-fix: the bridge is unauthenticated loopback UDP).
-final class FipsNodeProbeCheckTests: XCTestCase {
-    private let addr = "fd13:2f39:a98c:31ba:addb:a652:5f5d:43f2"
-    private let npub = "npub10xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqpkge6d"
-
-    func testRunningNeedsItsAddressOnALocalTunnel() {
-        let running = FipsNodeState.running(npub: npub, address: addr)
-        let onUtun = [("en0", "fe80::1%en0"), ("utun4", "fd13:2f39:a98c:31ba:addb:a652:5f5d:43f2")]
-        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: onUtun), running)
-        // Same bytes spelled differently, with a zone.
-        let spelled = [("utun2", "FD13:2F39:A98C:31BA:ADDB:A652:5F5D:43F2%utun2")]
-        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: spelled), running)
-        // A fake bridge answer: no such tunnel, or the address on a non-tunnel.
-        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: [("utun4", "fd00::9")]), .absent)
-        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: [("en0", addr)]), .absent)
-        XCTAssertEqual(FipsNodeProbeLogic.checked(running, interfaces: []), .absent)
-        // Other answers pass as they are.
-        XCTAssertEqual(FipsNodeProbeLogic.checked(.installedIdle, interfaces: []), .installedIdle)
     }
 }

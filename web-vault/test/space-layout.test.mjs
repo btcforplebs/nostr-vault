@@ -11,7 +11,7 @@ import { accountKeys } from "../src/haven/vault.js"
 
 const IDS = ["live-vault", "wot-mini", "messages"]
 // The panels the app ships (panels.js, panel-ids.js); the layout rules below run on IDS.
-const SHIPPED = [...IDS, "my-devices", "on-this-day"] // Live now went 12-02 (Logen: the avatar ring is its home)
+const SHIPPED = [...IDS, "on-this-day"] // Live now went 12-02 (Logen: the avatar ring is its home); Vault Mesh (my-devices) 12-18 with the browser mesh
 const ids = l => l.panels.map(p => p.id)
 const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), key: i => [...m.keys()][i] ?? null, get length() { return m.size } } }
 
@@ -23,19 +23,19 @@ test("the panel ids are the ones the iPad shares, in the default order", () => {
   assert.equal(SYNC_D, "nostr-vault-space-layout")
 })
 
-test("the default layout: the default pins, every panel in order, open; Web of Trust, Messages and My devices off", () => {
+test("the default layout: the default pins, every panel in order, open; Web of Trust and Messages off", () => {
   assert.deepEqual(defaultLayout(IDS), { v: LAYOUT_V, defaults: DEFAULTS_V, at: 0, pins: defaultPins(), panels: [{ id: "live-vault", on: true, open: true }, { id: "wot-mini", on: false, open: true }, { id: "messages", on: false, open: true }] })
   const d = defaultLayout(SHIPPED)
   assert.deepEqual(shownPanels(d, SHIPPED).map(p => p.id), ["live-vault", "on-this-day"])
   // Off, not gone: "+ add" offers them.
-  assert.deepEqual(hiddenPanels(d, SHIPPED), ["wot-mini", "messages", "my-devices"])
-  assert.deepEqual(DEFAULT_OFF, ["wot-mini", "messages", "my-devices"])
+  assert.deepEqual(hiddenPanels(d, SHIPPED), ["wot-mini", "messages"])
+  assert.deepEqual(DEFAULT_OFF, ["wot-mini", "messages"])
   assert.equal(DEFAULTS_V, 2)
   // Reset gives the same panels.
   assert.deepEqual(resetPanels(setOn(d, "messages", true, 4), SHIPPED, 5).panels, defaultPanels(SHIPPED))
 })
 
-test("a layout saved before the new default: the three are switched off once, then stay as the user sets them", () => {
+test("a layout saved before the new default: the default-off ones are switched off once, then stay as the user sets them", () => {
   const all = SHIPPED.map(id => ({ id, on: true, open: true }))
   const old = normalize({ v: 1, at: 40, pins: [], panels: [...all, { id: "zaps-in", on: true, open: true }], theme: 1 }, SHIPPED)
   assert.equal(old.defaults, DEFAULTS_V)
@@ -43,7 +43,7 @@ test("a layout saved before the new default: the three are switched off once, th
   assert.equal(old.at, 40, "the switch-off is not an edit")
   assert.equal(old.theme, 1)
   assert.deepEqual(shownPanels(old, SHIPPED).map(p => p.id), ["live-vault", "on-this-day"])
-  assert.equal(old.panels.find(p => p.id === "zaps-in").on, true, "only the three are touched")
+  assert.equal(old.panels.find(p => p.id === "zaps-in").on, true, "only the default-off ones are touched")
   // Messages added back: read again, it stays on (the marker went in with the edit).
   const s = store(), me = "d".repeat(64)
   writeLayout(me, setOn(old, "messages", true, 41), s)

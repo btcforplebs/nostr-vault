@@ -44,7 +44,7 @@ struct EventBroadcastSheet: View {
         let dict: [String: Any] = inspector.event ?? [
             "id": note.id,
             "pubkey": note.pubkey,
-            "created_at": Int(note.createdAt.timeIntervalSince1970),
+            "created_at": Int(FeedEventTime.seconds(note.createdAt)),
             "kind": note.kind,
             "tags": note.tags,
             "content": note.content

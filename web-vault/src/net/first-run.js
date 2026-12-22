@@ -4,7 +4,6 @@
 
 // The front door's two choices, no question above them, as the apps word them (Apple WelcomeStepView, Android
 // FrontDoor, Logen 2026-11-06): Create an account makes one; Bring an account signs in with yours.
-export const CREATE_ACCOUNT = "Create an account"
 export const BRING_ACCOUNT = "Bring an account"
 
 /** The tour a new account sees once, after it's in. Short: it teaches while the first notes come in. */

@@ -26,11 +26,19 @@ object VaultPageAccounts {
      * first of [owners] it tags (in [owners] order). Null when it is neither,
      * such as a whitelisted author's note.
      */
-    fun rowAccount(author: String, tags: List<List<String>>, owners: List<String>): String? {
+    fun rowAccount(
+        author: String,
+        tags: List<List<String>>,
+        owners: List<String>,
+        kind: Int = 1,
+        ownPostAuthor: Map<String, String> = emptyMap(),
+    ): String? {
         val by = author.lowercase()
         if (by in owners) return by
         val tagged = tags.asSequence().filter { it.size >= 2 && it[0] == "p" }.map { it[1].lowercase() }.toSet()
-        return owners.firstOrNull { it in tagged }
+        owners.firstOrNull { it in tagged }?.let { return it }
+        // A quote of an account's post that doesn't tag it (QuoteOfMine): that account's row.
+        return QuoteOfMine.quotedIds(kind, tags).firstNotNullOfOrNull { id -> ownPostAuthor[id]?.takeIf { it in owners } }
     }
 
     /**

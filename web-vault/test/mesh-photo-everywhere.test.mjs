@@ -1,7 +1,7 @@
-// Every place the web app draws a note's photo goes through MediaImage, so a photo whose Blossom server lost it (or a
-// NIP-F1 .fips link) still comes from the author's mesh vault: Media grid (Media feed, profile), Compact thumbs,
-// reply previews (ParentPreview, by source), Vault media grid and activity thumbnails. Before, only the note card and
-// lightbox did, and the rest showed a broken image. Vnodes only: nothing is fetched.
+// Every place the web app draws a note's photo goes through MediaImage (its "Try again" box instead of a broken
+// image): Media grid (Media feed, profile), Compact thumbs, reply previews (ParentPreview, by source), Vault media grid
+// and activity thumbnails. A .fips link is never drawn: the web has no mesh, and its name would go to DNS. Vnodes only:
+// nothing is fetched.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
@@ -44,20 +44,19 @@ function find(node, type, out = []) {
   return out
 }
 
-test("imageItem: the imeta entry, else the hash a Blossom path names; a .fips link carries its own", () => {
+test("imageItem: the imeta entry, else the hash a Blossom path names", () => {
   assert.deepEqual(imageItem(PHOTO, [imeta(PHOTO, OTHER)]), { url: PHOTO, type: "image", width: 1024, height: 768, x: OTHER }, "imeta x wins")
   assert.equal(imageItem(PHOTO, [imeta(PHOTO)]).x, HASH, "imeta with no x: the path's")
   assert.equal(imageItem(PHOTO, []).width, undefined)
   assert.equal(imageItem(PHOTO).x, HASH, "no tags at all")
   assert.equal(imageItem("https://media.example/photo.png").x, undefined, "not a Blossom path")
   assert.equal(imageItem(`https://media.example/${HASH}/thumb.png`).x, undefined, "the hash must be the last part")
-  assert.equal(imageItem(FIPS).x, undefined, "fipsRef reads it")
 })
 
-test("mediaUrls keeps a NIP-F1 photo link (as an image tile) and still drops any other .fips link", () => {
+test("mediaUrls drops every .fips link (the web has no mesh; its name would go to DNS)", () => {
   const n = note([], `${FIPS} http://npub1qqxjlqqqlr465efdc65pdqjzlm0tew3f3ca34u6p4yh6yn0edu6s79wkc6.fips/clip.mp4 ${PHOTO}`)
-  assert.deepEqual(mediaUrls(n), [FIPS, PHOTO])
-  assert.equal(mediaTiles([note([], FIPS)])[0].type, "image")
+  assert.deepEqual(mediaUrls(n), [PHOTO])
+  assert.deepEqual(mediaTiles([note([], FIPS)]), [])
 })
 
 test("Media grid: each photo tile hands MediaImage (via GridPhoto) the note's imeta hash and author", () => {
@@ -81,7 +80,7 @@ test("Compact thumb: MediaImage with the note's author; a video is still the pla
   assert.equal(find(Thumb({ url: "https://media.example/v.mp4", note: n, more: 0 }), ThumbPicture).length, 0)
 })
 
-test("Reply preview draws its photo with MediaImage, a .fips link included", () => {
+test("Reply preview draws its photo with MediaImage", () => {
   const src = readFileSync(fileURLToPath(new URL("../src/components/ParentPreview.jsx", import.meta.url)), "utf8")
   assert.match(src, /<MediaImage item=\{imageItem\(media\[0\], ev\.tags\)\} author=\{ev\.pubkey\}/)
   assert.doesNotMatch(src, /<img /)

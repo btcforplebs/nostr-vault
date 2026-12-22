@@ -1,11 +1,9 @@
 // The Emoji page's data (EmojiScreen.jsx): your emoji list (10030) and its sets, the copies the apps saved in this
 // browser's vault (read from /files when this browser is the home vault), and which links are dead.
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { readEmojiList, listedSets, fetchSets, setRelays, changeSet } from "../../net/emoji-sets.js"
 import { checkLinks } from "../../net/emoji-links.js"
 import { savedCopyFor } from "../../net/emoji-notes.js"
-import { watchFileNotes } from "../../net/file-notes-live.js"
-import { sealMeshAuth } from "../../net/pair-hello.js"
 import { mediaServers, DEFAULT_MEDIA_SERVERS } from "../../net/upload.js"
 import { authorServers } from "../../net/blossom-uri.js"
 import { ListNotSaved } from "../../net/list-edit.js"
@@ -18,10 +16,11 @@ export function useEmojiVault(ctx) {
   const [list, setList] = useState({ event: undefined, checked: false })
   const [sets, setSets] = useState(null)
   const [others, setOthers] = useState([])
-  const [copies, setCopies] = useState(() => new Map())
+  // The apps' saved copies came live from this browser vault's /files over the browser mesh, which is gone: none here.
+  const copies = useMemo(() => new Map(), [])
   const [links, setLinks] = useState(() => new Map())
   const run = useRef(0)
-  const homeVault = !!ctx.vault?.owners
+  const homeVault = false
 
   const load = async () => {
     const n = ++run.current
@@ -34,14 +33,6 @@ export function useEmojiVault(ctx) {
     setSets(addresses.map(a => got.get(a) ?? { address: a, missing: true, title: a.split(":").slice(2).join(":") || "Emoji set", author: a.split(":")[1], emoji: [] }))
   }
   useEffect(() => { setSets(null); load() }, [me])
-
-  // The apps' saved copies, live from this browser vault's /files (its own stream name: Media keeps one open too).
-  useEffect(() => {
-    setCopies(new Map())
-    if (!homeVault) return
-    return watchFileNotes({ haven: ctx.vault.haven, owner: me, name: "ui-files-emoji", auth: challenge => sealMeshAuth({ challenge }),
-      onChange: (_, state) => setCopies(state.emojiCopies()) })
-  }, [me, ctx.vault])
 
   // Sets your saved copies are filed under that your list no longer names: still shown, as "not in your list".
   const listed = new Set((sets ?? []).map(s => s.address))

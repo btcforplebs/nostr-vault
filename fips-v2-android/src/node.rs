@@ -64,6 +64,13 @@ impl NodeControl {
     }
 }
 
+/// Whether the node still has to be stopped once its rx loop returns. The
+/// loop's shutdown drain stops it itself; any other end (an error) leaves it
+/// running. Stop twice is safe either way.
+fn needs_stop(state: fips::NodeState) -> bool {
+    state.can_stop()
+}
+
 pub(crate) struct Spawned {
     pub npub: String,
     pub address: Ipv6Addr,
@@ -136,8 +143,12 @@ pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Sp
                 {
                     tracing::warn!("fips rx loop ended: {e}");
                 }
-                if let Err(e) = node.stop().await {
-                    tracing::warn!("fips stop: {e}");
+                // A shutdown drain already stops the node: stopping it again
+                // only logged "fips stop: node not started" on every restart.
+                if needs_stop(node.state()) {
+                    if let Err(e) = node.stop().await {
+                        tracing::warn!("fips stop: {e}");
+                    }
                 }
                 // The stopped engine's bridge goes too, so the app's radio has nothing to feed.
                 #[cfg(target_os = "android")]
@@ -155,4 +166,19 @@ pub(crate) fn spawn(identity: Identity, config: Config, name: &str) -> Result<Sp
         anyhow::bail!("mesh key changed: started as {npub}, expected {expected}");
     }
     Ok(Spawned { npub, address, mtu, tun, control, stop: stop_tx, thread })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_stop;
+    use fips::NodeState;
+
+    #[test]
+    fn only_a_running_node_is_stopped_again() {
+        assert!(needs_stop(NodeState::Running));
+        assert!(needs_stop(NodeState::Degraded));
+        assert!(!needs_stop(NodeState::Stopped), "the drain stopped it");
+        assert!(!needs_stop(NodeState::Stopping));
+        assert!(!needs_stop(NodeState::Created));
+    }
 }

@@ -7,6 +7,8 @@ import { bytesToHex, hexToBytes, normalizeURL } from "nostr-tools/utils"
 import { checkedPubkey, loadSession, saveSession, rememberAccount } from "../session.js"
 import { seal, unseal, assertCanSeal } from "./keyring.js"
 import { assertNoSecretKey } from "../net/secret-key-leak.js"
+import { meshHost } from "../net/mesh-host.js"
+import { fipsName } from "./readonly.js"
 
 // The bunker sends this URL, and a hostile bunker link is how a phishing attempt would start, so only web pages
 // are shown. The scheme check is what keeps a javascript: URL out; noopener only cuts the new page off from this one.
@@ -54,9 +56,7 @@ export function cleanBunkerInput(input) {
 export async function bunkerSignIn(input, pool) {
   assertCanSeal()
   const text = cleanBunkerInput(input)
-  const bp = await parseBunkerInput(text)
-  const refused = bunkerInputError(text, bp)
-  if (refused) throw new Error(refused)
+  const bp = await bunkerPointer(text)
   const clientSk = generateSecretKey()
   pool.keepForSigner?.(bp.relays)
   const signer = BunkerSigner.fromBunker(clientSk, bp, { pool, onauth: openAuthUrl })
@@ -64,6 +64,38 @@ export async function bunkerSignIn(input, pool) {
   try { await answered(signer.connect()) } catch (e) { signer.close(); throw e }
   return finishSignIn(signer, clientSk, bp)
 }
+
+export const FIPS_LINK_REFUSED = "That's a FIPS signer link, and the web vault has no mesh. Nothing was sent. In your signer app, copy a bunker link that uses a relay instead."
+export const FIPS_ADDRESS_REFUSED = "That's a FIPS mesh address (.fips), and the web vault has no mesh. Nothing was looked up. Paste the bunker:// link from your signer app instead."
+export const FIPS_SESSION_GONE = "This account signed in with a FIPS signer link, which the web vault no longer uses. Sign out, then sign in again with a bunker link that uses a relay."
+
+const FIPS_KEYS = new Set(["fips", "fips_addr", "fips_port"])
+const decodeKey = raw => { try { return decodeURIComponent(raw) } catch { return raw } }
+
+/** Whether a bunker link names a FIPS part (fips=, fips_addr=, fips_port=), parseable or not. Such a link is meant
+ *  for the mesh only, so it is refused whole: its relay= is never used instead. */
+export function namesFips(text) {
+  const t = String(text ?? "")
+  if (!/^bunker:/i.test(t.trim())) return false
+  const q = t.includes("?") ? t.slice(t.indexOf("?") + 1) : ""
+  return q.split("&").some(part => FIPS_KEYS.has(decodeKey(part.split("=")[0]).trim().toLowerCase()))
+}
+
+/** Whether a saved bunker relay is a FIPS mesh URL (a session from a FIPS link, before the web mesh was removed). */
+const meshRelay = url => /^wss?:\/\//i.test(String(url ?? "")) && meshHost(url)
+
+/** The bunker pointer for a cleaned link. A FIPS signer link is refused (namesFips); any other goes through nostr-tools. */
+export async function bunkerPointer(text) {
+  if (namesFips(text)) throw new Error(FIPS_LINK_REFUSED)
+  // A name@host.fips address: parseBunkerInput would look it up at https://host.fips/.well-known/, through DNS.
+  if (NIP05.test(text) && fipsName(text)) throw new Error(FIPS_ADDRESS_REFUSED)
+  const bp = await parseBunkerInput(text)
+  const refused = bunkerInputError(text, bp)
+  if (refused) throw new Error(refused)
+  if (bp.relays.some(meshRelay)) throw new Error(FIPS_LINK_REFUSED) // a .fips relay would go to DNS
+  return bp
+}
+
 
 // The signer answered: ask whose key it holds, seal this browser's client key, and make the session.
 async function finishSignIn(signer, clientSk, bp) {
@@ -158,6 +190,8 @@ export function bunkerSigner(session, pool, storage = globalThis.localStorage) {
     let hex = session.clientSk
     if (hex) await resealSession(session, storage).catch(() => {}) // next boot tries again; signing still works
     else hex = await unseal(session.clientSkSealed, keyStore)
+    // A mesh name is never dialled: it would go to DNS, and the web has no mesh to reach it on.
+    if (session.bunker.relays?.some(meshRelay)) throw new Error(FIPS_SESSION_GONE)
     pool.keepForSigner?.(session.bunker.relays)
     return BunkerSigner.fromBunker(hexToBytes(hex), session.bunker, { pool, onauth: openAuthUrl })
   })()

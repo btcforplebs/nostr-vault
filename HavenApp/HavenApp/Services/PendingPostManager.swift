@@ -186,9 +186,11 @@ class PendingPostManager: ObservableObject {
             // Look up from FeedService's raw event cache (includes sig for verification).
             let embedded = FeedService.shared.rawEventCache[originalId] ?? ""
 
-            // NIP-18: e tag MUST include a relay URL as its third entry.
-            let relayHint = ConfigService.shared.config.activeFeedRelays.first
-                ?? ConfigService.shared.config.activeBlastrRelays.first
+            // NIP-18: e tag MUST include a relay URL as its third entry. The
+            // reposting account's own relay: an owner's relay in a second
+            // account's repost would tie the two together (#3939).
+            let relayHint = ConfigService.shared.config.feedRelays(forAccount: queuedAccount).first
+                ?? ConfigService.shared.config.blastrRelays(forAccount: queuedAccount).first
                 ?? ConfigService.shared.config.replyRelayHint
 
             // NIP-18: kind 6 is reserved for reposting kind-1 notes. Anything else
@@ -250,13 +252,20 @@ class PendingPostManager: ObservableObject {
         }
     }
 
+    /// A post that will not be sent (undone, edited, or cancelled by a
+    /// switch) comes off the feed and off your profile.
+    private static func withdraw(_ id: String) {
+        FeedService.shared.removeNote(id: id)
+        NotificationCenter.default.post(name: .havenOwnEventsDeleted, object: Set([id]))
+    }
+
     func cancel() {
         countdown?.cancel()
         countdown = nil
         pendingCompletion = nil
         endBackgroundTaskIfNeeded()
         if let event = pendingEvent {
-            FeedService.shared.removeNote(id: event.id)
+            Self.withdraw(event.id)
         }
         pendingEvent = nil
         pendingDraftId = nil
@@ -290,7 +299,7 @@ class PendingPostManager: ObservableObject {
         pendingCompletion = nil
         endBackgroundTaskIfNeeded()
         if let event = pendingEvent {
-            FeedService.shared.removeNote(id: event.id)
+            Self.withdraw(event.id)
         }
         pendingEvent = nil
         withAnimation(Motion.bannerOut) {
@@ -363,7 +372,7 @@ class PendingPostManager: ObservableObject {
             // Its note stays in the feed: it is being sent.
             Task { @MainActor in await flush() }
         } else if let event = pendingEvent {
-            FeedService.shared.removeNote(id: event.id)
+            Self.withdraw(event.id)
         }
         pendingEvent = nil
         pendingDraftId = nil

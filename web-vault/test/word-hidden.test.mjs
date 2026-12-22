@@ -2,6 +2,7 @@
 // Logen 2026-12-13); a muted person's note, a muted thread's or hashtag's stays out, even when it holds the word too.
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { gateFeed } from "../src/net/feed-gate.js"
 import { gateWeb } from "../src/net/web-gate.js"
 import { muteSet } from "../src/net/blocks.js"
@@ -57,3 +58,15 @@ test("Show keeps that one note shown for the page load and tells listeners", () 
   forgetWordShown()
 })
 
+
+test("Media draws no 'Hidden: muted word' row, so a note a muted word hides stays out of its tiles", () => {
+  const photo = note(F, "spoiler https://h.example/a.jpg")
+  const fine = note(F, "https://h.example/b.jpg")
+  const { shown, outside } = gateFeed([photo, fine], web, { dropWordHidden: true })
+  assert.deepEqual(shown.map(n => n.id), [fine.id])
+  assert.deepEqual(outside, [])
+  assert.deepEqual(gateFeed([photo, fine], web).shown.map(n => n.id), [photo.id, fine.id], "the rows keep it, with Show")
+  const fs = readFileSync(new URL("../src/screens/FeedScreen.jsx", import.meta.url), "utf8")
+  assert.match(fs, /gate, \{ reach, dropWordHidden: media \}\)/)
+  assert.match(fs, /mediaTiles\(drawn\.filter/)
+})

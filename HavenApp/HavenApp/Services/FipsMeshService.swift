@@ -69,7 +69,7 @@ final class FipsMeshService: ObservableObject {
     /// (KioskCapPause, KioskDailyBudget).
     @Published private(set) var pausedUntil: Date?
     /// What strangers pulled today, across sessions and launches.
-    var budget = FipsMeshService.loadBudget() // + FipsNodeListen charges the fd door
+    var budget = FipsMeshService.loadBudget()
     /// The day the running kiosk session started, and took its limit from.
     private var sessionDay = ""
     private static let budgetKey = "fipsMesh.kioskDailyBudget"
@@ -183,6 +183,11 @@ final class FipsMeshService: ObservableObject {
             lastError = Self.offMessage
             return
         }
+        // FIPS way only: no second node beside FIPS Node.
+        if holdKioskForFipsNode() {
+            lastError = Self.fipsNodeHoldsMessage
+            return
+        }
         // Own devices get the relay in full, as on the Mac, but on its plain
         // loopback port: the iPhone relay port is TLS, and the mesh splices
         // plain HTTP (a sender hitting the TLS port got Go's 400 and dropped
@@ -249,7 +254,7 @@ final class FipsMeshService: ObservableObject {
         guard kioskActive else { return }
         kioskActive = false
         pausedUntil = nil
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.set(mesh: false)
         pollTimer?.invalidate()
         pollTimer = nil
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
@@ -357,7 +362,7 @@ final class FipsMeshService: ObservableObject {
             // A copy window isn't the owner's choice: it doesn't come back.
             UserDefaults.standard.set(!isTemporaryShare, forKey: Self.kioskWantedKey)
             // Sharing only while open lets the screen sleep as usual.
-            UIApplication.shared.isIdleTimerDisabled = !sharingWhileOpen
+            ScreenAwake.set(mesh: !sharingWhileOpen)
             // print reaches relay.log (stdout), the file pulled off a device.
             print("FipsMesh: kiosk live, My Devices only, strangers at the mesh door (\(budget.remaining) bytes left today)")
             // Today's budget was used up before this start: strangers wait

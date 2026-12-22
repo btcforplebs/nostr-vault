@@ -29,6 +29,16 @@ class NIP46Service: ObservableObject {
     @Published var waitingForSigner = false
     static let signerWaitHintDelay: UInt64 = 3_000_000_000
     var userRequestsWaiting = 0
+    /// Signs the person asked for that got no answer and are being asked
+    /// again (SignerRetry). The pill offers Cancel while any is retrying.
+    var signerRetries: [SignerRetry] = []
+    /// A sign the person asked for got no answer and is being asked again:
+    /// "Still trying your signer…" with Cancel.
+    @Published var isRetryingSign = false
+    /// Why the last post, reaction or follow the signer was asked for
+    /// failed, for screens that only get nil back (the composer). Cleared
+    /// when the next one starts.
+    var lastUserActionError: NIP46Error?
 
     var outstandingRequests = 0
 
@@ -138,7 +148,7 @@ class NIP46Service: ObservableObject {
         let expectedHex = Bech32.decode(accountNpub.trimmingCharacters(in: .whitespacesAndNewlines))?.hexString ?? ""
 
         // Build bunker URL from config
-        let bunkerURL: String
+        var bunkerURL: String
         if !config.nip46BunkerURI.isEmpty {
             bunkerURL = config.nip46BunkerURI
         } else {
@@ -149,6 +159,9 @@ class NIP46Service: ObservableObject {
             bunkerURL = urlStr
         }
 
+        // A FIPS-only signer: Go logs in through FIPS Node, never a relay.
+        let fips = try await resolveFipsLink(&bunkerURL)
+
         let clientSK = ConfigService.shared.config.nip46ClientSecretKey
 
         // Switching back to an account whose signer session is still alive:
@@ -158,7 +171,7 @@ class NIP46Service: ObservableObject {
         // A fresh pairing (a new bunker link still carrying its single-use
         // secret) must reach the signer, not reuse an older session.
         let freshPairing = !config.nip46Secret.isEmpty
-        if !signerKey.isEmpty, !freshPairing,
+        if !signerKey.isEmpty, !freshPairing, !fips.pathChanged,
            let cStr = withCStrings([signerKey], { p in NIP46ActivateC(p[0]) }) {
             let cached = String(cString: cStr)
             free(cStr)
@@ -384,7 +397,9 @@ class NIP46Service: ObservableObject {
         authPollerTask?.cancel()
         authPollerTask = nil
 
+        let signer = Self.activeSignerKey()
         NIP46DisconnectC()
+        FipsSignerLink.release(signer: signer)
 
         connectionState = .disconnected
         connectedSignerPubkey = nil

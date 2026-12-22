@@ -287,6 +287,17 @@ extension FeedView {
                     expandedThreadIds.insert(thread.rootId)
                 } else {
                     expandedThreadIds.remove(thread.rootId)
+                    // Show fewer sits at the card's bottom: the rows it folds
+                    // are above the screen, so without a scroll the whole
+                    // card left the screen and the next posts took its place.
+                    // Bring the card's first line to the landing line in the
+                    // same transaction (the button's own animation).
+                    let height = threadLineTops.viewportHeight
+                    if let proxy, height > 0, let id = FeedThreadCard.foldLandingId(of: thread) {
+                        let gap = TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0)
+                        proxy.scrollTo(ThreadLineTops.anchorId(for: id),
+                                       anchor: UnitPoint(x: 0.5, y: TapLandingLine.anchorY(viewportHeight: height, lineGap: gap)))
+                    }
                 }
             },
             profileFor: { nostrService.profiles[$0] },

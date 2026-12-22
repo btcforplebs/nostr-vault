@@ -148,13 +148,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             FillYourVaultCoordinator.shared.start()
             // Auto-Mirror runs when the app opens, not only from the Media tab.
             AutoMirrorOnOpen.start()
-            // Is the FIPS Node app here and running? Then this device's FIPS Node
-            // binding goes out, and the paired devices' come in (P2).
-            FipsNodeProbe.shared.start()
-            FipsNodeBindings.shared.start()
+            // FIPS Node bindings are gone: drop any an older build kept. The
+            // switch stays dark on this release (FipsNodeSwitch).
+            FipsNodeSwitch.forgetOldBindings()
             FipsNodeSwitch.shared.start()
-            // While this phone serves, FIPS Node's listen lets anyone reach the
-            // fd port; haven-go gives strangers the capped door (§5.4 PR 2).
+            // While this phone serves, FIPS Node's listen lets any mesh node
+            // reach the fd port; haven-go admits paired devices only.
             FipsNodeListen.shared.start()
             // The built-in wallet's Vault copy: restore at launch, publish
             // after payments. (The Mac starts it from App/HavenApp.swift.)

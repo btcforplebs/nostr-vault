@@ -292,6 +292,12 @@ struct HavenConfig: Codable, Equatable {
     /// replaces (Logen 2026-11-01). See `adoptRelayList`.
     var relayListUpdatedAt: Int64? = nil
 
+    /// Every other account's own relay lists, by lowercase hex (#3939). The
+    /// owner's are the fields above, unchanged; an account with no entry yet
+    /// uses its published lists once they are looked up. See
+    /// `HavenConfig+ActiveRelays`.
+    var relayListsPerAccount: [String: AccountRelayLists] = [:]
+
     /// Relays the app never connects to (Never connect), published as the
     /// owner's blocked relay list (NIP-51 kind 10006). Enforced in
     /// `WebSocketClient` through `RelayBlocklist`.
@@ -384,6 +390,7 @@ struct HavenConfig: Codable, Equatable {
         case meshDevices, meshPhotoDestination
         case blastrRelaysFile, blastrRelays
         case feedRelays, dmRelays, dmRelaysUpdatedAt, relayListUpdatedAt, blockedRelays, droppedDeadRelays
+        case relayListsPerAccount
         case whitelistedNpubs, whitelistedNpubsFile
         case blacklistedNpubs, blacklistedNpubsFile
         case blockedNpubsPerAccount
@@ -610,6 +617,8 @@ struct HavenConfig: Codable, Equatable {
         accountBunkerConfigs = try container.decodeIfPresent([String: AccountBunkerConfig].self, forKey: .accountBunkerConfigs) ?? defaults.accountBunkerConfigs
         accountSigningModes = try container.decodeIfPresent([String: String].self, forKey: .accountSigningModes) ?? defaults.accountSigningModes
         publishRelayListPerAccount = try container.decodeIfPresent([String: Bool].self, forKey: .publishRelayListPerAccount) ?? defaults.publishRelayListPerAccount
+        relayListsPerAccount = (try? container.decodeIfPresent([String: AccountRelayLists].self, forKey: .relayListsPerAccount))
+            ?? defaults.relayListsPerAccount
 
         // Migration: move global NIP-46 config into per-account dict
         if accountBunkerConfigs.isEmpty {

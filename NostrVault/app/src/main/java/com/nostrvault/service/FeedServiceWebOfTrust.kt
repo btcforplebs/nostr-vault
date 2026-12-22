@@ -96,6 +96,7 @@ import com.nostrvault.relay.reachFor
                     // The pooled web is every device account's; keep the open account's part.
                     // Its own file is already that, and narrowing it again changes nothing.
                     val minFollowers = reach.minFollowers
+                    val followsAtLoad = followedPubkeySet().size
                     val loaded = accountWeb(parsed.pubkeys, files.links, parsed.depth, minFollowers)
                     val loose = accountLoose(parsed.pubkeys, loaded, files.links, parsed.depth, minFollowers)
                     val vouches = parsed.vouches
@@ -109,6 +110,7 @@ import com.nostrvault.relay.reachFor
                         // An unreadable pooled file keeps the last one; never the open account's own web.
                         (pooled ?: parsed.takeUnless { files.perAccount })?.let { _pooledWotPubkeys.value = it.pubkeys }
                         _wotCacheRead.value = true
+                        _wotWebFor.value = WotWebFor(owner, followsAtLoad)
                         // Before the graph: its collectors read the vouches straight away.
                         _wotVouches.value = vouches
                         val looseChanged = loose != _wotLoosePubkeys.value
@@ -154,3 +156,6 @@ internal fun FeedService.accountWeb(saved: Set<String>, links: File, depth: Int?
  */
 internal fun graphArrivalReasksGlobal(old: Set<String>, new: Set<String>, mode: FeedMode, everyone: Boolean): Boolean =
     old.isEmpty() && new.isNotEmpty() && mode == FeedMode.GLOBAL && !everyone
+
+/** Whose web the loaded one is ([owner], hex) and how many follows it was counted with. */
+data class WotWebFor(val owner: String, val follows: Int)

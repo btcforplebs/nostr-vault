@@ -74,11 +74,14 @@ class AppDelegate: NSObject, ObservableObject {
         // Auto-Mirror runs when the app opens, not only from the Media tab.
         AutoMirrorOnOpen.start()
 
-        // Is the FIPS Node app here and running? Then this device's FIPS Node
-        // binding goes out, and the paired devices' come in (P2).
-        FipsNodeProbe.shared.start()
-        FipsNodeBindings.shared.start()
+        // FIPS Node bindings are gone: drop any an older build kept. The
+        // switch stays dark on this release (FipsNodeSwitch).
+        FipsNodeSwitch.forgetOldBindings()
         FipsNodeSwitch.shared.start()
+        // The one checked link to FIPS Node (signed hello every 30 s).
+        #if os(macOS)
+        FipsNodeLink.shared.start()
+        #endif
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
         // its copies, as on iOS. Less than iOS gets: the login keychain keeps

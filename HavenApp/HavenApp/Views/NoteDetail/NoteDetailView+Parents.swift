@@ -143,6 +143,9 @@ extension NoteDetailView {
            let createdAt = ev["created_at"] as? Int64,
            let kind = ev["kind"] as? Int,
            let tags = ev["tags"] as? [[String]] {
+            // Anyone can sign any created_at; one out of range traps in date
+            // math wherever the parent is drawn or broadcast (FeedEventTime).
+            guard FeedEventTime.isSane(createdAt) else { return }
             // A deleted post never comes back as a parent or a reply.
             if feedService.isDeleted(id) { return }
 

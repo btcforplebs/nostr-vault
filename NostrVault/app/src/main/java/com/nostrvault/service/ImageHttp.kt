@@ -26,6 +26,8 @@ object ImageHttp {
             .callTimeout(120, TimeUnit.SECONDS)
             // Low data's photo read cap; first, so the header never reaches a server.
             .addInterceptor(PhotoReadCap)
+            // A request's own download cap (custom emoji), around everything below.
+            .addInterceptor(ImageByteCap)
             // Blossom media through Morganite when it runs on this phone.
             .addInterceptor(LocalBlossomCache.interceptor)
             // A friend's vault on the FIPS mesh serves its blobs directly.

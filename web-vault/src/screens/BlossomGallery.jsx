@@ -13,8 +13,6 @@ import { BlossomUpload } from "./BlossomUpload.jsx"
 import { withBox, copyToServers } from "../box/box-media.js"
 import { blobSizeStore } from "../net/blob-size.js"
 import { listBlobs, deleteBlob, deleteTargets, outcome, byDay, TYPE_FILTERS, mergeNoteTiles, withoutEmoji } from "../net/blossom-gallery.js"
-import { watchFileNotes } from "../net/file-notes-live.js"
-import { sealMeshAuth } from "../net/pair-hello.js"
 import { SkeletonGrid, Waiting } from "../components/Loading.jsx"
 import { BlossomThumb } from "../components/BlossomThumb.jsx"
 import { Avatar } from "../components/Avatar.jsx"
@@ -118,17 +116,14 @@ export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
     if (entering && !needsAsking(shown.get(me))) return
     load()
   }, [me, refreshes])
-  // Live file notes on this browser vault's /files (net/file-notes-live.js): a paired phone's upload shows at once, before
-  // the servers are asked again. The in-page vault only (owners is null in box mode).
+  // File notes a paired phone wrote to this browser vault's /files came over the browser mesh, which is gone: the lists
+  // stay empty, and the servers' own lists are the page.
   const [noteTiles, setNoteTiles] = useState([])
   const [emojiOnly, setEmojiOnly] = useState(() => new Set()) // saved emoji images: the Emoji page shows them, not Media
   const handled = useRef(new Set()) // note-only files the viewer copied or deleted: the watcher's later lists keep them
   const vault = ctx.vault
   useEffect(() => {
     setNoteTiles([]); setEmojiOnly(new Set()); handled.current = new Set()
-    if (!vault?.owners) return
-    const onChange = (tiles, state) => { setNoteTiles(tiles); setEmojiOnly(state?.emojiOnly() ?? new Set()) }
-    return watchFileNotes({ haven: vault.haven, owner: me, auth: challenge => sealMeshAuth({ challenge }), onChange })
   }, [me, vault])
   // The mosaic (net/media-mosaic.js): shapes learned before this visit, read once, and columns from the width.
   const shapes = useMemo(() => shapesNow(), [])

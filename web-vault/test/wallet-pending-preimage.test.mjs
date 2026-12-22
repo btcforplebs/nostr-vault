@@ -4,6 +4,7 @@
 // service: nothing is paid and nothing is published.
 import test from "node:test"
 import assert from "node:assert/strict"
+import { paidInvoice } from "./support/paid-invoice.mjs"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import * as nip04 from "nostr-tools/nip04"
 import { bytesToHex } from "nostr-tools/utils"
@@ -34,7 +35,8 @@ test("an empty or missing preimage is WalletPending, a kind of WalletTimeout; a 
     assert.ok(e instanceof WalletTimeout, "handled everywhere a timeout is: may still pay")
     assert.match(e.message, /may still go through/)
   }
-  assert.equal(await payInvoice(conn, "lnbc210n1fake", { connect: answering({ preimage: "ab".repeat(32) }) }), "ab".repeat(32))
+  const P = paidInvoice("ab".repeat(32))
+  assert.equal(await payInvoice(conn, P.invoice, { connect: answering({ preimage: P.preimage }) }), P.preimage)
 })
 
 test("a pending answer tells the wallet screens to read again now and a little later, as a timeout does", async () => {
@@ -74,7 +76,9 @@ test("zap(): an empty preimage doesn't mark the note zapped; it carries the rece
   assert.deepEqual(zapTotal(n.id), { sats: 21, mine: true }, "zapped once the receipt turns up")
   // A real preimage marks it at once, as before.
   const m = finalizeEvent({ kind: 1, created_at: 2, tags: [], content: "paid" }, bob)
-  const paid = (c, pr, o) => payInvoice(c, pr, { ...o, connect: answering({ preimage: "cd".repeat(32) }) })
-  assert.deepEqual(await zap(ctx, { recipient: m.pubkey, note: m, sats: 21 }, { fetchImpl, wallet, lnOf, pay: paid }), { preimage: "cd".repeat(32) })
+  const P = paidInvoice("cd".repeat(32))
+  const paidFetch = async u => new URL(u).pathname.startsWith("/.well-known/") ? fetchImpl(u) : { ok: true, url: u, json: async () => ({ pr: P.invoice }) }
+  const paid = (c, pr, o) => payInvoice(c, pr, { ...o, connect: answering({ preimage: P.preimage }) })
+  assert.deepEqual(await zap(ctx, { recipient: m.pubkey, note: m, sats: 21 }, { fetchImpl: paidFetch, wallet, lnOf, pay: paid }), { preimage: P.preimage })
   assert.deepEqual(zapTotal(m.id), { sats: 21, mine: true })
 })

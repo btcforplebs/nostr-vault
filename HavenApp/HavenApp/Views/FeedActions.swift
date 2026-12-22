@@ -325,9 +325,9 @@ struct FeedActions {
             followUser: { hexPubkey in
                 // Same confirmation as following from a profile page.
                 let name = nostrService.profiles[hexPubkey]?.bestName ?? "npub…" + String(hexPubkey.suffix(6))
-                switch feedService.followUser(hexPubkey, onPublishFailed: FollowActions.publishFailed(name, follow: true)) {
+                switch feedService.followUser(hexPubkey, onPublishFailed: FollowActions.publishFailed(name, follow: true, subjects: [hexPubkey])) {
                 case .success:
-                    FollowNotificationManager.shared.add(recipientName: name, kind: .followed)
+                    FollowNotificationManager.shared.add(recipientName: name, kind: .followed, subjects: [hexPubkey])
                 case .failure(.contactsNotLoaded), .failure(.listUnavailable):
                     // Queued until the follow list is confirmed; not an error.
                     FollowNotificationManager.shared.addPending(pubkey: hexPubkey, recipientName: name, follow: true)
@@ -342,9 +342,9 @@ struct FeedActions {
             },
             unfollowUser: { hexPubkey in
                 let name = nostrService.profiles[hexPubkey]?.bestName ?? "npub…" + String(hexPubkey.suffix(6))
-                switch feedService.unfollowUser(hexPubkey, onPublishFailed: FollowActions.publishFailed(name, follow: false)) {
+                switch feedService.unfollowUser(hexPubkey, onPublishFailed: FollowActions.publishFailed(name, follow: false, subjects: [hexPubkey])) {
                 case .success:
-                    FollowNotificationManager.shared.add(recipientName: name, kind: .unfollowed)
+                    FollowNotificationManager.shared.add(recipientName: name, kind: .unfollowed, subjects: [hexPubkey])
                 case .failure(.contactsNotLoaded), .failure(.listUnavailable):
                     FollowNotificationManager.shared.addPending(pubkey: hexPubkey, recipientName: name, follow: false)
                 case .failure(.cannotUnfollowSelf):

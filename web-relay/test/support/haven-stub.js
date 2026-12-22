@@ -5,7 +5,14 @@
 import { verifyEvent } from "nostr-tools/pure"
 import { matchFilters } from "nostr-tools/filter"
 import { Nip01Session } from "./nip01-session.js"
-import { xOnly } from "../../src/fips/owners.js"
+import { decode } from "nostr-tools/nip19"
+
+/** x-only hex for a key given as hex or npub, else undefined. */
+function xOnly(key) {
+  const k = String(key ?? "").trim().toLowerCase()
+  if (/^[0-9a-f]{64}$/.test(k)) return k
+  try { const d = decode(k); return d.type === "npub" ? d.data : undefined } catch { return undefined }
+}
 
 export function havenStub() {
   let cfg, writers

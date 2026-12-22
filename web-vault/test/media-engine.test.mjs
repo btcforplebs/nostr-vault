@@ -3,7 +3,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 const E = await import("../src/net/media-engine.js")
-const { engineNet, loadOriginal, resetMediaEngine, want, retry, failedWhy, NoCors, TooBig, clearMediaCache, sizeOf } = E
+const { engineNet, loadOriginal, resetMediaEngine, want, retry, failedWhy, NoCors, TooBig, clearMediaCache, sizeOf, HARD_CAP_BYTES } = E
 
 const res = (status, bytes = 10, type = "image/png") => ({ ok: status >= 200 && status < 300, status,
   headers: { get: k => (k === "content-length" ? String(bytes) : k === "content-type" ? type : null) },
@@ -194,4 +194,22 @@ test("a job stopped while queued leaves the queue; the view that comes back gets
   drop(); assert.equal(await p1, "AbortError") // left the queue after the grace, not when a slot freed
   const w2 = want("https://h/q.png"); const p2 = loadOriginal("https://h/q.png")
   gates.forEach(g => g()); assert.equal((await p2).size, 10); w2(); await Promise.all(busy)
+})
+
+test("no cap from the caller still stops at the 25 MB hard cap, by its length or while the body comes", async () => {
+  assert.equal(HARD_CAP_BYTES, 25_000_000)
+  reset()
+  engineNet.fetch = async () => res(200, 30_000_000)
+  await assert.rejects(loadOriginal("https://h/huge.png"), e => e instanceof TooBig && e.size === 30_000_000)
+  reset()
+  // No Content-Length: the read stops once past the cap.
+  let read = 0
+  const chunk = new Uint8Array(1_000_000)
+  engineNet.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null },
+    body: { getReader: () => ({ read: async () => { read += chunk.byteLength; return { done: false, value: chunk } }, cancel: async () => {} }) } })
+  await assert.rejects(loadOriginal("https://h/endless.png"), TooBig)
+  assert.ok(read <= HARD_CAP_BYTES + chunk.byteLength, `stopped near the cap (read ${read})`)
+  reset()
+  engineNet.fetch = async () => res(200, 1_000)
+  assert.equal((await loadOriginal("https://h/small.png")).size, 1_000)
 })

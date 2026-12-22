@@ -1,7 +1,5 @@
 // The in-page Haven, started for the signed-in user. The UI talks to it in process: one NIP-01 stream per
-// route (havenConn, no socket). Its owner is the user and the page's device key is whitelisted. Paired FIPS vaults
-// are not: their mesh keys are network identities, gated by the FIPS layer (web-relay/src/fips), and never go
-// into Haven as Nostr identities. /feed reads need NIP-42 AUTH from a whitelisted key, answered with the device key, so
+// route (havenConn, no socket). Its owner is the user and the page's device key is whitelisted. /feed reads need NIP-42 AUTH from a whitelisted key, answered with the device key, so
 // reading the local cache never asks the user's signer and works offline.
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { bytesToHex, hexToBytes } from "nostr-tools/utils"
@@ -9,12 +7,9 @@ import { npubEncode } from "nostr-tools/nip19"
 import { makeAuthEvent } from "nostr-tools/nip42"
 import { loadHaven } from "../../../web-relay/src/haven/haven.js"
 import { HavenClient } from "../../../web-relay/src/haven/client.js"
-import { loadOwners } from "../../../web-relay/src/fips/owners.js"
-import { ownersForAccount, pairedDevices } from "../net/pair-devices.js"
-import { ownMeshHex } from "../net/pair-hello.js"
-import { meshDevicesConfig } from "../net/file-notes-live.js"
+import { forgetMeshData } from "../../../web-relay/src/old-mesh-data.js"
 import { clearMediaCache } from "../net/media-engine.js"
-import { VAULT_NS, RELAY_NS, pageStorage } from "../../../web-relay/src/page-storage.js"
+import { RELAY_NS } from "../../../web-relay/src/page-storage.js"
 import { clearSession } from "../session.js"
 import { forgetSynced } from "../net/feed-synced.js"
 import { closeShownNotices } from "../net/notify-show.js"
@@ -24,8 +19,6 @@ import { savedOne } from "../net/vault-saved.js"
 const RELAY_HOST = "vault.local"
 const DEVICE_KEY = "nv-device-sk"
 const WASM = new URL("../../../web-relay/public/haven.wasm", import.meta.url)
-// FIPS keys (this browser's mesh key, paired vaults) under VAULT_NS: /relay/ is the same origin and keeps its own.
-const FIPS_ITEMS = ["fips-relay-key", "fips-owners", "fips-owner-meta"] // fips-owner-meta: paired devices' names and roles (net/pair-devices.js)
 /** Starts haven.wasm downloading beside the app's own script, before startVault asks for it, unless index.html's boot
  *  script (nv-preload.js) already did: a fetch whose response loadHaven takes (web-relay haven.js wasmResponse), not a
  *  <link rel=preload>, which Safari's engine never handed to that fetch (two downloads, Tidy's audit 11-20 W5).
@@ -35,8 +28,6 @@ export function preloadHaven(g = globalThis) {
   g.__nvHavenWasm = { href: WASM.href, res: g.fetch(WASM.href, { credentials: "same-origin" }).catch(() => null) }
 }
 
-export const fipsStorage = (storage = localStorage) => pageStorage(storage, VAULT_NS)
-
 /** This browser's own key: answers Haven's AUTH. Not a user key, and it never signs anything public. */
 export function deviceKey(storage = localStorage) {
   let hex = storage.getItem(DEVICE_KEY)
@@ -45,30 +36,24 @@ export function deviceKey(storage = localStorage) {
 }
 
 export async function startVault({ pubkey, log = () => {} }) {
-  // Only this account's paired devices, and those paired by link: never one another account here paired (Tron 20).
-  const owners = ownersForAccount(loadOwners({ log, account: pubkey, storage: fipsStorage() }), pubkey)
+  // The browser mesh is gone: its keys and paired devices are deleted (old-mesh-data.js).
+  forgetMeshData()
   const sk = deviceKey()
   const t0 = Date.now()
   const haven = await loadHaven(WASM)
   const loadMs = Date.now() - t0
-  const selfHex = await ownMeshHex(localStorage)
   await haven.start({
     ownerNpub: npubEncode(pubkey),
     whitelist: [npubEncode(getPublicKey(sk))],
-    // HAVEN_MESH_NPUB: the mesh address a paired device's AUTH names over the mesh door (haven-go meshAuthURL,
-    // ws://<this npub>.fips/files). Without it every AUTH over the mesh fails (Tron, PR 1996).
-    env: { RELAY_URL: RELAY_HOST, HAVEN_MESH_NPUB: npubEncode(selfHex) },
+    env: { RELAY_URL: RELAY_HOST },
     // One set of stores per account, so a second account on this browser never opens the first one's data.
     storePrefix: pubkey,
-    // Who writes and reads /files (net/file-notes-live.js): this browser's mesh key and this account's paired devices.
-    // Read at start: a device paired later writes there after the next start.
-    meshDevices: meshDevicesConfig({ selfHex, owners, devices: pairedDevices(localStorage, pubkey) }),
   })
   const open = route => routeClient(haven, route, sk)
   // /inbox holds what others sent the user (replies, likes, zaps…): the Vault tab reads it and fills it from the relays.
   // /lists: every version of the user's lists Haven kept (Settings › Recover a List). Its one write is an older
   // version the import found on the relays, filed in history only (net/list-history-import.js).
-  return { haven, owners, outbox: open("/"), feed: open("/feed"), inbox: open("/inbox"), lists: open("/lists"), loadMs, startMs: Date.now() - t0 - loadMs }
+  return { haven, outbox: open("/"), feed: open("/feed"), inbox: open("/inbox"), lists: open("/lists"), loadMs, startMs: Date.now() - t0 - loadMs }
 }
 
 /** One route's client for the page: event, query and count like a HavenClient. Its stream can close under it (Safari
@@ -118,11 +103,9 @@ export async function storeNames(pubkey, idb = indexedDB) {
   const listed = idb.databases ? (await idb.databases().catch(() => [])).map(d => d.name).filter(n => mine.test(n ?? "")) : []
   return [...new Set([...known, ...listed])]
 }
-// Everything else this page keeps: the device key, its FIPS key and paired vaults, the activity log, and which
-// accounts the first sign-in's steps screen has filled (net/vault-ready.js READY_KEY). The bare
-// FIPS keys are from before the page prefixes: a vault that paired through its Relay screen left them, and nothing
-// reads them now unless /relay/ is opened again (src/page-storage.js migrateRelayKeys), which would then re-pair.
-const LOCAL_KEYS = [DEVICE_KEY, ...FIPS_ITEMS.map(k => VAULT_NS + k), ...FIPS_ITEMS, "nv-log", "nv-ready"]
+// Everything else this page keeps: the device key, the activity log, and which accounts the first sign-in's steps
+// screen has filled (net/vault-ready.js READY_KEY). The old browser mesh's keys go too (old-mesh-data.js).
+const LOCAL_KEYS = [DEVICE_KEY, "nv-log", "nv-ready"]
 const SESSION_KEY = "nv-session"
 
 /**
@@ -146,13 +129,14 @@ export function forgetAccountKeys(pubkey, { storage = localStorage, session = gl
   forgetSynced(pubkey, { storage: session })
 }
 
-/** Sign-out: stop Haven, delete its stores, and drop the session, the device and FIPS keys, the log, the account's own
+/** Sign-out: stop Haven, delete its stores, and drop the session, the device key, any old mesh keys, the log, the account's own
  *  keys, the notifications it has showing and the kept media. -> { failed } */
 export async function forgetThisBrowser({ vault, pubkey, storage = localStorage, idb = indexedDB, waitMs = 5000, session = globalThis.sessionStorage, sw = globalThis.navigator?.serviceWorker }) {
   await vault?.haven.stop().catch(() => {})
   // Removing the session is also what tells this page's other tabs to stop (see onSignedOutElsewhere).
   clearSession(storage)
   for (const k of LOCAL_KEYS) storage.removeItem(k)
+  forgetMeshData(storage, idb)
   forgetAccountKeys(pubkey, { storage, session })
   await closeShownNotices(sw)
   await clearMediaCache() // the photos this browser kept on disk (net/media-engine.js, Logen Q4)

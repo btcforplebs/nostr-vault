@@ -1,5 +1,5 @@
-// A visitor who isn't signed in (boot.jsx): Welcome on its own first, the rest of the guest screens (sign-in, Create
-// an account, a shared post: GuestApp) once it is drawn, and the app's own start of the theme, accent and back-depth
+// A visitor who isn't signed in (boot.jsx): Welcome on its own first, the rest of the guest screens (sign-in, a shared
+// post: GuestApp) once it is drawn, and the app's own start of the theme, accent and back-depth
 // (main.jsx starts them again on sign-in; each only repaints or re-reads what is already set).
 import { render } from "preact"
 import { WelcomeScreen } from "../screens/WelcomeScreen.jsx"
@@ -28,6 +28,6 @@ export function startGuest(el, app, { guest = () => import("./GuestApp.jsx"), id
   const away = () => { if (!isHome(location.hash)) full() }
   if (!isHome(bootHash)) return full()
   addEventListener("hashchange", away)
-  render(<WelcomeScreen onSignIn={() => full("signin")} onCreate={() => full("create")} />, el)
+  render(<WelcomeScreen onSignIn={() => full("signin")} />, el)
   idle(() => { guest() }) // fetched once Welcome is up, so a tap opens it at once
 }

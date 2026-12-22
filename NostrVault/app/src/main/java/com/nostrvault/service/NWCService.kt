@@ -50,9 +50,16 @@ class NWCService @Inject constructor(
         /**
          * The request went out and nothing proved it failed: the wallet may be
          * paying right now. A screen must not offer Send again (a retry fetches
-         * a new invoice and could pay twice).
+         * a new invoice and could pay twice). A wallet error counts too unless
+         * its code says the wallet refused before paying (PAYMENT_FAILED,
+         * INTERNAL, OTHER and unknown codes may still settle). Twin of
+         * NWCError.mayStillSettle (#3237).
          */
-        fun mayStillSettle(e: Throwable): Boolean = e is NWCTimeoutException || e is NWCNoPreimageException
+        fun mayStillSettle(e: Throwable): Boolean = when (e) {
+            is NWCTimeoutException, is NWCNoPreimageException -> true
+            is NWCWalletException -> !e.refusedBeforePaying
+            else -> false
+        }
 
         /** True when sha256(hex [preimage]) is [bolt11]'s payment hash. False if either can't be read. */
         internal fun preimageMatches(preimage: String, bolt11: String): Boolean {

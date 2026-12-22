@@ -191,8 +191,7 @@ extension NostrService {
     nonisolated static func queryVaultStore(filters: [[String: Any]], ifNot: String? = nil) -> VaultStoreRead? {
         guard let request = VaultStoreRead.request(filters: filters, ifNot: ifNot) else { return nil }
         guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
-        defer { free(ptr) }
-        let answer = Data(bytes: ptr, count: strlen(ptr))
+        let answer = VaultStoreBytes.take(ptr)
         RelayProcessManager.startupMarkOffMain("vault store bytes \(answer.count / 1024) KB")
         return VaultStoreRead(answer)
     }
@@ -200,14 +199,26 @@ extension NostrService {
     /// One filter's events from the store, read and decoded off the main
     /// thread: another account's lines for the Vault chips. Nil when the
     /// store can't answer now (the caller reads over the socket instead).
+    /// A few at a time (VaultStoreReadGate): an account switch starts
+    /// several per account at once. A read whose task was cancelled while
+    /// it waited is skipped.
     nonisolated static func storeEvents(filter: [String: Any]) async -> [NostrEvent]? {
-        await Task.detached(priority: .userInitiated) { () -> [NostrEvent]? in
-            guard let body = try? JSONSerialization.data(withJSONObject: ["filters": [filter]]),
-                  let request = String(data: body, encoding: .utf8) else { return nil }
-            guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
-            defer { free(ptr) }
-            return VaultStoreAnswer.events(Data(bytes: ptr, count: strlen(ptr)), as: NostrEvent.self)
-        }.value
+        await storeEvents(filters: [filter])
+    }
+
+    /// `storeEvents` for several filters in one store read: one Go answer,
+    /// one copy into Swift, one gate slot. The store runs each filter on
+    /// the outbox and the inbox and answers each event once.
+    nonisolated static func storeEvents(filters: [[String: Any]]) async -> [NostrEvent]? {
+        guard let body = try? JSONSerialization.data(withJSONObject: ["filters": filters]),
+              let request = String(data: body, encoding: .utf8) else { return nil }
+        let answer: [NostrEvent]?? = await VaultStoreReadGate.shared.runUnlessCancelled {
+            await Task.detached(priority: .userInitiated) { () -> [NostrEvent]? in
+                guard let ptr = request.withCString({ QueryVaultC(UnsafeMutablePointer(mutating: $0)) }) else { return nil }
+                return VaultStoreAnswer.events(VaultStoreBytes.take(ptr), as: NostrEvent.self)
+            }.value
+        }
+        return answer ?? nil
     }
 
     /// The Vault chips' read: the store when it can answer, else the
@@ -215,6 +226,28 @@ extension NostrService {
     func vaultAccountEvents(filter: [String: Any], from relays: [String]) async -> [NostrEvent] {
         if let events = await Self.storeEvents(filter: filter) { return events }
         return await fetchEvents(filter: filter, from: relays, includeLoopback: true)
+    }
+
+    /// Several of those reads for one account as ONE store read, answered
+    /// per read (an event that matches two reads is in both, as when each
+    /// was read alone). An account switch used to start 3 store reads per
+    /// other account, each copied Go -> JSON -> C -> Swift, all at once
+    /// (memory hunt 2026-12-17, the 132 crash). When the store can't
+    /// answer, each read goes over the socket to its own relays as before.
+    func vaultAccountEvents(reads: [(filter: [String: Any], from: [String])]) async -> [[NostrEvent]] {
+        let filters = reads.map(\.filter)
+        if let events = await Self.storeEvents(filters: filters) {
+            return VaultAccountChips.split(events, by: filters,
+                                           fields: { ($0.id, $0.pubkey, $0.kind, $0.tags) })
+        }
+        return await withTaskGroup(of: (Int, [NostrEvent]).self) { group in
+            for (i, read) in reads.enumerated() {
+                group.addTask { (i, await self.fetchEvents(filter: read.filter, from: read.from, includeLoopback: true)) }
+            }
+            var answers = Array(repeating: [NostrEvent](), count: reads.count)
+            for await (i, events) in group { answers[i] = events }
+            return answers
+        }
     }
 
     /// Deletes the saved Vault screens of earlier builds, off the main thread.

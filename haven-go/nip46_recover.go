@@ -106,6 +106,9 @@ func fetchSignReply(ctx context.Context, sess signerReplies, req nostr.Event, si
 	if err != nil {
 		return nil
 	}
+	if sess.client != nil && sess.client.NIP04Disabled() {
+		keys.nip04 = nil // a mesh signer answers NIP-44 only (Tron's audit N4)
+	}
 	fctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for ie := range sess.pool.FetchMany(fctx, sess.relays, nostr.Filter{
@@ -114,6 +117,10 @@ func fetchSignReply(ctx context.Context, sess signerReplies, req nostr.Event, si
 		Tags:    nostr.TagMap{"p": []string{clientPK}},
 		Since:   &since,
 	}) {
+		// The filter asks for the signer's events; a relay may not honour it.
+		if ie.Event == nil || ie.Event.PubKey != sess.signer {
+			continue
+		}
 		if got := signReplyFor(ie.Event, keys, req); got != nil {
 			return got
 		}

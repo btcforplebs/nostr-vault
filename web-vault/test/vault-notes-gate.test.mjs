@@ -101,7 +101,7 @@ test("QuoteCard: a quoted stranger's avatar and pictures wait; a quoted follow's
   }
 })
 
-test("ParentCard: a stranger's avatar stays blank and their https photo is left out; .fips stays with the mesh gate", () => {
+test("ParentCard: a stranger's avatar stays blank and their https photo is left out; a .fips one is never drawn", () => {
   const parent = (who, url) => note(who, { content: `the parent ${url}` })
   const s = ParentCard({ ev: parent(STRANGER, PIX), trusted })
   assert.equal(one(s, AvatarMenu).props.load, false)
@@ -109,7 +109,8 @@ test("ParentCard: a stranger's avatar stays blank and their https photo is left 
   const f = ParentCard({ ev: parent(FRIEND, PIX), trusted })
   assert.equal(one(f, AvatarMenu).props.load, true)
   assert.deepEqual(find(f, MediaImage).map(m => m.props.item.url), [PIX])
-  assert.equal(find(ParentCard({ ev: parent(STRANGER, FIPS), trusted }), MediaImage).length, 1)
+  assert.equal(find(ParentCard({ ev: parent(STRANGER, FIPS), trusted }), MediaImage).length, 0)
+  assert.equal(find(ParentCard({ ev: parent(FRIEND, FIPS), trusted }), MediaImage).length, 0)
 })
 
 test("Feeds pass no trust: everything loads as before", () => {

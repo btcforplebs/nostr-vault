@@ -14,6 +14,10 @@ enum FeedPrefetcher {
     /// same pixel-store entry the row will ask for.
     private static let photoMaxDimension: CGFloat = 800
 
+    /// Most quotes and media URLs warmed per note: a spam or gallery note
+    /// with hundreds started a task and a socket for each (crash review R3).
+    static let maxPerNote = 10
+
     private static var warmedNoteIds = Set<String>()
 
     static func warm<S: Sequence>(_ notes: S, feedService: FeedService, nostrService: NostrService) where S.Element == FeedNote {
@@ -33,14 +37,14 @@ enum FeedPrefetcher {
             if note.kind == 6, note.content.isEmpty, let refId = note.repostedEventId {
                 feedService.fetchMissingNote(id: refId)
             }
-            for quoteId in note.quotedEventIds {
+            for quoteId in note.quotedEventIds.prefix(maxPerNote) {
                 feedService.fetchMissingNote(id: quoteId)
             }
 
             // Low data (and light media) warms nothing: no bytes for rows
             // the user may never see (MediaPolicy, plan E4).
             if !LightMediaMode.shared.isOn {
-                for url in note.mediaURLs {
+                for url in note.mediaURLs.prefix(maxPerNote) {
                     warmMedia(url)
                 }
             }

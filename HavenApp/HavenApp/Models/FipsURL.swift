@@ -8,14 +8,16 @@ import Foundation
 /// so root-relative links resolve against the site and never against the
 /// loopback door (whose path holds a secret token). A `.fips` URL must never
 /// reach DNS: there it would only leak the npub and load whatever a resolver
-/// answered (the `FipsHostBlocker` promise). Android: fips/FipsUrl.kt.
+/// answered (the `FipsHostBlocker` promise). The one exception is a port
+/// other than 80, loaded through the system network only while an
+/// interface holds a FIPS address (`systemURL`). Android: fips/FipsUrl.kt.
 enum FipsURL {
     /// The browser's scheme for mesh pages.
     static let scheme = "nvfips"
 
     /// A site's default port. The app's own mesh door (the engine's loopback
-    /// ingress, fips-v2 `MESH_PORT`) reaches this port only; FIPS Node's
-    /// tunnel reaches any port.
+    /// ingress, fips-v2 `MESH_PORT`) reaches this port only; other ports go
+    /// through the system network (`systemURL`).
     static let meshPort = 80
 
     /// The site port a viewer URL reads from: its own, or `meshPort`.
@@ -109,6 +111,46 @@ enum FipsURL {
         port(inViewer: url) == meshPort || FipsNodeRouteLogic.isFipsNodeBase(base)
     }
 
+    // MARK: - Other ports: the system network
+
+    /// The URL a viewer URL on a port other than 80 loads from, through the
+    /// system network as Safari would: `http://<npub>.fips:<port>/a?b`, the
+    /// fragment left in the page. With FIPS Node on, the OS's DNS answers the
+    /// name and its tunnel carries it. Nil on port 80, which stays on the
+    /// app's own mesh door, and for anything not a viewer URL.
+    static func systemURL(forViewer url: URL) -> URL? {
+        guard port(inViewer: url) != meshPort, let site = siteURL(forViewer: url),
+              var parts = URLComponents(url: site, resolvingAgainstBaseURL: false) else { return nil }
+        parts.fragment = nil
+        return parts.url
+    }
+
+    /// Whether the system has a mesh route: a tunnel (`utun…`) holds a FIPS
+    /// address (fd00::/8, not Tailscale's). Read from the OS, never from the
+    /// node. A home router's fd… LAN prefix on Wi-Fi is not one. Without a
+    /// route a system load would only send the npub to a DNS resolver.
+    static func hasMeshRoute(interfaces: [(name: String, address: String)]) -> Bool {
+        interfaces.contains { $0.name.hasPrefix("utun") && FipsNodeRouteLogic.isFipsAddress($0.address) }
+    }
+
+    /// This device's IPv6 interface addresses, with their interface names.
+    static func interfaceAddresses() -> [(name: String, address: String)] {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0, let first else { return [] }
+        defer { freeifaddrs(first) }
+        var out: [(name: String, address: String)] = []
+        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let addr = entry.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET6) else { continue }
+            var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            addr.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { sin6 in
+                var a = sin6.pointee.sin6_addr
+                _ = inet_ntop(AF_INET6, &a, &text, socklen_t(text.count))
+            }
+            out.append((String(cString: entry.pointee.ifa_name), String(cString: text)))
+        }
+        return out
+    }
+
     /// The `Host` the site gets: its own name (and port, when not 80), as a
     /// daemon's browser would send.
     static func hostHeader(forViewer url: URL) -> String? {
@@ -167,7 +209,18 @@ enum FipsURL {
         /// signer link (`lightning:`, `bitcoin:`, `nostr+walletconnect:`,
         /// `nostrconnect:`), `intent:`, or any scheme not listed.
         case ask
+        /// Never handed on from content: `fipsnode:`, `meshign:`, and our own
+        /// `nostrvault:` (a `nostrvault://signer?link=` in a note would answer
+        /// a pending Meshign sign-in with a stranger's signer). FIPS Node
+        /// and Meshign trust a link Nostr Vault opens as Nostr Vault's own
+        /// (same-team opener ✓), so a note or page holding one would pair a
+        /// stranger's key, or bind a stranger's client, in our name (Tron's
+        /// L1 review, H5). Only the app's own pairing code opens these.
+        case refuse
     }
+
+    /// Schemes content can never send to another app (`Handoff.refuse`).
+    static let refusedHandoffSchemes: Set<String> = ["fipsnode", "meshign", "nostrvault"]
 
     /// The only schemes handed to the system without asking. A page or a
     /// note can fake a tap, so a link that makes another app act (pay,
@@ -176,6 +229,7 @@ enum FipsURL {
 
     static func handoff(for url: URL) -> Handoff {
         let scheme = url.scheme?.lowercased() ?? ""
+        if refusedHandoffSchemes.contains(scheme) { return .refuse }
         return directHandoffSchemes.contains(scheme) ? .direct : .ask
     }
 
