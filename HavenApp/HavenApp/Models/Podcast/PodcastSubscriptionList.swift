@@ -109,6 +109,14 @@ struct PodcastSubscriptionList: Equatable, Sendable {
         return tags
     }
 
+    /// The private part of `content`: [] when there is none, nil when it can't
+    /// be opened. `decrypt` takes the text and whether it is NIP-04.
+    static func openPrivate(_ content: String, decrypt: (String, Bool) async throws -> String) async -> [[String]]? {
+        guard !content.isEmpty else { return [] }
+        guard let plain = try? await decrypt(content, content.contains("?iv=")) else { return nil }
+        return privateTags(plaintext: plain)
+    }
+
     /// Public first, then private, each once.
     var all: [PodcastSubscription] { publicItems + privateItems }
     var isEmpty: Bool { publicItems.isEmpty && privateItems.isEmpty }
@@ -190,5 +198,26 @@ extension PodcastSubscriptionList {
             shared = on
         }
         return Edit(list: list, shared: shared, keepContent: list.privateTagList == before)
+    }
+
+    enum Rewrite: Equatable {
+        case list(tags: [[String]], content: String)
+        /// The private part couldn't be opened: nothing may be published.
+        case cannotOpen
+        /// The new private part couldn't be encrypted: nothing may be published.
+        case cannotSeal
+    }
+
+    /// `change` made to the newest list's `tags` and encrypted `content`.
+    static func rewritten(tags: [[String]], content: String, change: Change, shareWhenEmpty: Bool,
+                          decrypt: (String, Bool) async throws -> String,
+                          encrypt: (String) async throws -> String) async -> Rewrite {
+        guard let held = await openPrivate(content, decrypt: decrypt) else { return .cannotOpen }
+        let edit = edit(tags: tags, privateTags: held, change: change, shareWhenEmpty: shareWhenEmpty)
+        if edit.keepContent { return .list(tags: edit.list.publicTags, content: content) }
+        guard let plain = edit.list.privatePlaintext else { return .list(tags: edit.list.publicTags, content: "") }
+        guard let sealed = try? await encrypt(plain),
+              !sealed.isEmpty else { return .cannotSeal }
+        return .list(tags: edit.list.publicTags, content: sealed)
     }
 }

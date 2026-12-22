@@ -46,35 +46,18 @@ extension BookmarkShareHandler {
                                                                 skipIfUnchanged: true) { published in
             let tags = published?.tags ?? []
             let content = published?.content ?? ""
-            // The private part, opened with this account's key; unreadable → nothing is written.
-            var privateTags: [[String]] = []
-            if !content.isEmpty {
-                let nip04 = content.contains("?iv=")
-                guard let plain = try? await MuteListStore.decryptToSelf(content, me: hex, nip04: nip04),
-                      let open = BookmarkShareTags.privateTags(plaintext: plain) else {
-                    result = .failed("Your private bookmarks couldn't be opened here, so nothing was changed.")
-                    return (tags, content)
-                }
-                privateTags = open
+            let saved = await BookmarkShareTags.saving(
+                url, tags: tags, content: content, privately: privately,
+                decrypt: { try await MuteListStore.decryptToSelf($0, me: hex, nip04: $1) },
+                encrypt: { try await MuteListStore.encryptToSelf($0, me: hex, nip04: $1) })
+            switch saved {
+            case .list(let next, let sealed): return (next, sealed)
+            case .alreadyPublic: result = .alreadyPublic
+            case .alreadyPrivate: result = .alreadyPrivate
+            case .cannotOpen: result = .failed("Your private bookmarks couldn't be opened here, so nothing was changed.")
+            case .cannotSeal: result = .failed("Your signer couldn't encrypt the private bookmark, so nothing was changed.")
             }
-            switch BookmarkShareTags.adding(url, publicTags: tags, privateTags: privateTags, privately: privately) {
-            case .alreadyPublic:
-                result = .alreadyPublic
-                return (tags, content)
-            case .alreadyPrivate:
-                result = .alreadyPrivate
-                return (tags, content)
-            case .publicTags(let next):
-                return (next, content)
-            case .privateTags(let next):
-                // To self, in the scheme the part already uses (NIP-44 for a new one), as the mute list path.
-                let nip04 = BookmarkShareTags.sealsAsNip04(existingContent: content)
-                guard let sealed = try? await MuteListStore.encryptToSelf(BookmarkShareTags.json(next), me: hex, nip04: nip04) else {
-                    result = .failed("Your signer couldn't encrypt the private bookmark, so nothing was changed.")
-                    return (tags, content)
-                }
-                return (tags, sealed)
-            }
+            return (tags, content)
         }
         if let result { return result }
         guard let event, event.pubkey == hex, event.kind == BookmarkShareTags.kind else {

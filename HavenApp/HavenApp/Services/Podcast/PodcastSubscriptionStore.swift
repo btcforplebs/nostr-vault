@@ -102,11 +102,9 @@ final class PodcastSubscriptionStore: ObservableObject {
     /// The private part as tags: [] when there is none, nil when it can't be
     /// decrypted or isn't a tag array.
     private static func privateTags(of event: NostrEvent) async -> [[String]]? {
-        guard !event.content.isEmpty else { return [] }
-        let nip04 = event.content.contains("?iv=")
-        guard let plain = try? await MuteListStore.decryptToSelf(event.content, me: event.pubkey, nip04: nip04)
-        else { return nil }
-        return PodcastSubscriptionList.privateTags(plaintext: plain)
+        await PodcastSubscriptionList.openPrivate(event.content) {
+            try await MuteListStore.decryptToSelf($0, me: event.pubkey, nip04: $1)
+        }
     }
 
     // MARK: - Writing
@@ -138,18 +136,18 @@ final class PodcastSubscriptionStore: ObservableObject {
                 kind: PodcastSubscriptionList.kind, author: hex, signAsNpub: npub, skipIfUnchanged: true
             ) { base in
                 let tags = base?.tags ?? [], content = base?.content ?? ""
-                let unchanged = (tags, content)
-                let basePrivate: [[String]]?
-                if let base { basePrivate = await Self.privateTags(of: base) } else { basePrivate = [] }
-                guard let basePrivate else { failure = .unreadable; return unchanged }
-                let edit = PodcastSubscriptionList.edit(tags: tags, privateTags: basePrivate,
-                                                        change: change, shareWhenEmpty: shareWhenEmpty)
-                noChange = edit.keepContent && edit.list.publicTags == tags
-                if edit.keepContent { return (edit.list.publicTags, content) }
-                guard let plain = edit.list.privatePlaintext else { return (edit.list.publicTags, "") }
-                guard let sealed = try? await MuteListStore.encryptToSelf(plain, me: hex, nip04: false),
-                      !sealed.isEmpty else { failure = .encrypt; return unchanged }
-                return (edit.list.publicTags, sealed)
+                let out = await PodcastSubscriptionList.rewritten(
+                    tags: tags, content: content, change: change, shareWhenEmpty: shareWhenEmpty,
+                    decrypt: { try await MuteListStore.decryptToSelf($0, me: hex, nip04: $1) },
+                    encrypt: { try await MuteListStore.encryptToSelf($0, me: hex, nip04: false) })
+                switch out {
+                case .list(let newTags, let newContent):
+                    noChange = newTags == tags && newContent == content
+                    return (newTags, newContent)
+                case .cannotOpen: failure = .unreadable
+                case .cannotSeal: failure = .encrypt
+                }
+                return (tags, content)
             }
             isSaving = false
             if let failure {
