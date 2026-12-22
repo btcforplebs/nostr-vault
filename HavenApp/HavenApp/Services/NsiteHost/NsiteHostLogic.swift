@@ -305,10 +305,14 @@ enum NsiteHostLogic {
             + "This replaces the version from \(date), which isn't the one on this Mac."
     }
 
-    /// Whether relays would refuse a version dated after `old`: it would be
-    /// more than `limit` seconds ahead of the clock.
-    static func tooFarAhead(_ old: NsiteVersion, now: Int64, limit: Int64) -> Bool {
-        old.createdAt >= now + limit
+    /// The Vault refuses events dated further ahead than this
+    /// (haven-go/future_events.go, `maxFutureSkew`).
+    static let vaultSkew: Int64 = 10 * 60
+
+    /// Whether the Vault, and probably other relays, would refuse a version
+    /// dated after `old`.
+    static func tooFarAhead(_ old: NsiteVersion, now: Int64) -> Bool {
+        old.createdAt >= now + vaultSkew
     }
 
     static func tooFarAheadLine(date: String) -> String {
