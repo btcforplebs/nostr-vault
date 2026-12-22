@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- More address space (Extended Virtual Addressing). Without it iOS stops
+	     the app at about 7 GB of mapped memory, far below what the phone can
+	     map, and the next allocation aborts. It needs the capability on the
+	     App ID and a profile that carries it. -->
+	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
+	<true/>
 	<!-- Share sheet inbox (NVShareInbox). Unlike the keychain group below, an
 	     App Group must be registered on the developer portal; it carries the
 	     shared photos and videos, which are too big for a keychain item. -->
