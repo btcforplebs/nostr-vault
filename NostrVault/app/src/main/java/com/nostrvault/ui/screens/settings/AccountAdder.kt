@@ -179,6 +179,3 @@ internal class AccountAdder(
         const val KEY_NOT_SAVED = "Couldn't save the key on this device. Try again."
     }
 }
-
-/** An nsec anywhere in the field, with a nostr: prefix or other text around it, shows on screen in full. */
-internal fun addFieldShowsSecret(text: String): Boolean = text.contains("nsec1", ignoreCase = true)

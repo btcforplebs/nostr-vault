@@ -21,6 +21,7 @@ import com.nostrvault.ui.components.ModeCard
 import com.nostrvault.ui.components.ModeTone
 import com.nostrvault.ui.components.NostrConnectPairing
 import com.nostrvault.ui.components.SecureWindowEffect
+import com.nostrvault.ui.components.identityFieldShowsSecret
 import com.nostrvault.ui.components.modeLine
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.Job
@@ -55,7 +56,7 @@ private fun AddAccountForm(viewModel: AccountSettingsViewModel, onClose: () -> U
     var error by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<Job?>(null) }
 
-    SecureWindowEffect(addFieldShowsSecret(raw))
+    SecureWindowEffect(identityFieldShowsSecret(raw))
     val kind = remember(raw) { IdentityInput.parse(raw) }
     val line = remember(kind) { modeLine(kind, identityChecksumOK(kind)) }
     val needsPassword = kind is IdentityInput.EncryptedSecretKey

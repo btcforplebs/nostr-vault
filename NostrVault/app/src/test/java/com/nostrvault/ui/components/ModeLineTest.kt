@@ -2,7 +2,9 @@ package com.nostrvault.ui.components
 
 import com.nostrvault.setup.IdentityInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The line under the key field, the same on sign-in and in Add Account. */
@@ -27,5 +29,15 @@ class ModeLineTest {
         assertEquals("Paste an npub, name@domain, nsec, or a bunker:// link.", modeLine(IdentityInput.Unrecognised, true)?.detail)
         assertEquals(ModeTone.ERROR, tone("hello"))
         assertNull(tone("  "))
+    }
+
+    /** Sign-in and Add Account both protect the screen by this check. */
+    @Test fun `the screen is protected whenever the field shows an nsec`() {
+        for (raw in listOf("nsec1abc", "  NSEC1ABC", "nostr:nsec1abc", "NOSTR:nsec1abc", "my key: nsec1abc")) {
+            assertTrue(raw, identityFieldShowsSecret(raw))
+        }
+        for (raw in listOf("", "npub1abc", "nostr:npub1abc", "alice@example.com", "ncryptsec1abc", "bunker://${"a".repeat(64)}?relay=wss://r")) {
+            assertFalse(raw, identityFieldShowsSecret(raw))
+        }
     }
 }
