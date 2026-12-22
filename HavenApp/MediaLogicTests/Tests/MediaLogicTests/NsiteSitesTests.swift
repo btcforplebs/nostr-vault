@@ -244,6 +244,21 @@ final class NsiteRunnerTests: XCTestCase {
         await wait("back") { s.allSatisfy(up) }
     }
 
+    /// Off and on again at once: the new server waits for the old one's port.
+    func testQuickOffAndOnNeverGoesDown() async throws {
+        let s = try sites()
+        var wentDown = false
+        for _ in 0..<15 {
+            runner.serve(s, node: node)
+            await wait("up") {
+                if case .down = states[s[0].key] { wentDown = true }
+                return wentDown || s.allSatisfy(up)
+            }
+            runner.stop(s[0].key)
+        }
+        XCTAssertFalse(wentDown)
+    }
+
     func testADeclinedSignatureLeavesTheSiteUpUntouched() async throws {
         let s = try sites()
         runner.serve(s, node: node)

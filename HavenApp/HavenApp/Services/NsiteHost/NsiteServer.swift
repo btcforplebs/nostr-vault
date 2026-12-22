@@ -41,8 +41,9 @@ final class NsiteServer {
         let h: NWEndpoint.Host = host.map { NWEndpoint.Host($0) } ?? .ipv4(.loopback)
         params.requiredLocalEndpoint = .hostPort(host: h, port: host == nil ? .any : (NWEndpoint.Port(rawValue: port) ?? .any))
         listener = try NWListener(using: params)
-        listener.stateUpdateHandler = { [weak listener] state in
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
             switch state {
+            case .cancelled: self?.portFreed()
             case .ready: onEvent(.ready(listener?.port?.rawValue ?? port))
             case .failed(let e): onEvent(.failed("\(e)"))
             default: break
@@ -52,7 +53,27 @@ final class NsiteServer {
         listener.start(queue: queue)
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        // Never keeps the next start waiting for ever.
+        queue.asyncAfter(deadline: .now() + 2) { self.portFreed() }
+    }
+
+    /// After `stop`: returns once the port is free to bind again.
+    func closed() async {
+        await withCheckedContinuation { c in
+            queue.async { if self.freed { c.resume() } else { self.waiting.append(c) } }
+        }
+    }
+
+    private var freed = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    private func portFreed() {
+        freed = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
 
     /// A new version of the site in one step, with the port open all along.
     func swap(manifest next: [String: String]) { queue.async { self.manifest = next } }
@@ -167,7 +188,9 @@ final class NsiteRunner {
     private static let startWithin: TimeInterval = 10
 
     private struct Running {
-        let server: NsiteServer
+        /// Nil while the port's last server is still closing.
+        var server: NsiteServer?
+        var paths: [String: String]
         let port: UInt16
         let address: String
         let link: String
@@ -178,6 +201,8 @@ final class NsiteRunner {
 
     private(set) var states: [String: State] = [:] { didSet { if states != oldValue { onChange(states) } } }
     private var running: [String: Running] = [:]
+    /// The last server stopped on each port: the next one binds after it.
+    private var closing: [UInt16: NsiteServer] = [:]
     private var bridge: Task<Void, Never>?
 
     private let listen: (UInt16) async -> NsiteHostLogic.ListenReply
@@ -211,20 +236,29 @@ final class NsiteRunner {
     }
 
     /// The new version, if the site is up.
-    func swap(_ key: String, paths: [String: String]) { running[key]?.server.swap(manifest: paths) }
+    func swap(_ key: String, paths: [String: String]) {
+        running[key]?.paths = paths
+        running[key]?.server?.swap(manifest: paths)
+    }
 
     func stop(_ key: String) {
         states[key] = nil
         guard let r = running.removeValue(forKey: key) else { return }
-        r.server.stop()
+        shut(r)
         close(r.port)
+    }
+
+    private func shut(_ r: Running) {
+        guard let server = r.server else { return }
+        server.stop()
+        closing[r.port] = server
     }
 
     /// Everything down, with the reason to show on each site. The node is
     /// told too unless it is the one that went away.
     func stopAll(_ keys: [String], why: String, nodeGone: Bool) {
         for (_, r) in running {
-            r.server.stop()
+            shut(r)
             if !nodeGone { close(r.port) }
         }
         running = [:]
@@ -242,26 +276,37 @@ final class NsiteRunner {
 
     private func start(_ site: NsiteSite, node: (npub: String, address: String), now: Date) {
         let key = site.key
-        running.removeValue(forKey: key)?.server.stop()
+        if let old = running.removeValue(forKey: key) { shut(old) }
         guard let link = NsiteHostLogic.link(nodeNpub: node.npub, port: site.port) else {
             states[key] = .down("FIPS Node didn't give its address."); return
         }
         // A site that is down keeps its reason on screen until it is up.
         if case .down = states[key] {} else { states[key] = .starting }
         let run = UUID()
+        running[key] = Running(paths: site.version.paths, port: site.port, address: node.address, link: link, run: run, started: now)
+        guard let last = closing[site.port] else { bind(key, run: run); return }
+        Task {
+            await last.closed()
+            if closing[site.port] === last { closing[site.port] = nil }
+            bind(key, run: run)
+        }
+    }
+
+    private func bind(_ key: String, run: UUID) {
+        // Stopped or started over while it waited for the port.
+        guard let r = running[key], r.run == run else { return }
         do {
-            let server = try NsiteServer(manifest: site.version.paths, host: node.address, port: site.port, blob: blob,
-                                         onEvent: { [weak self] event in
+            running[key]?.server = try NsiteServer(manifest: r.paths, host: r.address, port: r.port, blob: blob,
+                                                   onEvent: { [weak self] event in
                 Task { @MainActor in
                     guard let self, self.running[key]?.run == run else { return }
                     switch event {
-                    case .ready: self.askListen(key, port: site.port, run: run)
+                    case .ready: self.askListen(key, port: r.port, run: run)
                     case .failed(let why): self.fail(key, "Couldn't serve on the mesh address: \(why)", close: true)
                     }
                 }
             })
-            running[key] = Running(server: server, port: site.port, address: node.address, link: link, run: run, started: now)
-        } catch { states[key] = .down("Couldn't serve on the mesh address.") }
+        } catch { fail(key, "Couldn't serve on the mesh address.", close: false) }
     }
 
     private func askListen(_ key: String, port: UInt16, run: UUID) {
@@ -281,10 +326,10 @@ final class NsiteRunner {
         }
     }
 
-    private func fail(_ key: String, _ why: String, close shut: Bool) {
+    private func fail(_ key: String, _ why: String, close tell: Bool) {
         if let r = running.removeValue(forKey: key) {
-            r.server.stop()
-            if shut { close(r.port) }
+            shut(r)
+            if tell { close(r.port) }
         }
         states[key] = .down(why)
     }
