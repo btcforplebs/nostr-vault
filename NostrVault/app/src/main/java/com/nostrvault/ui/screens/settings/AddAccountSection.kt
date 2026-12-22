@@ -1,140 +1,143 @@
 package com.nostrvault.ui.screens.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.setup.IdentityInput
+import com.nostrvault.setup.identityChecksumOK
+import com.nostrvault.ui.components.IdentityInputField
+import com.nostrvault.ui.components.ModeCard
+import com.nostrvault.ui.components.ModeTone
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.SecureWindowEffect
+import com.nostrvault.ui.components.modeLine
 import com.nostrvault.ui.theme.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/**
+ * Add Account: sign-in's one field ([IdentityInputField]) with its hints, and pairing with a signer app below it.
+ * The add runs in this section's scope, so Cancel or leaving the screen stops it before anything is saved
+ * ([AccountAdder]).
+ */
 @Composable
 internal fun AddAccountSection(viewModel: AccountSettingsViewModel) {
-    val colors = LocalNostrVaultColors.current
     var expanded by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var keyInput by remember { mutableStateOf("") }
-    var keyPassword by remember { mutableStateOf("") }
-    var bunkerInput by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val addInput = IdentityInput.parse(keyInput)
-    val needsPassword = addInput is IdentityInput.EncryptedSecretKey
-
-    if (!expanded) {
+    if (expanded) {
+        AddAccountForm(viewModel, onClose = { expanded = false })
+    } else {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Add Account")
         }
-        return
-    }
-
-    // A pasted nsec shows in full in the field below.
-    com.nostrvault.ui.components.SecureWindowEffect(com.nostrvault.ui.components.showsSecretKey(keyInput))
-    Text("Add Account", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
-    OutlinedTextField(
-        value = keyInput,
-        onValueChange = { keyInput = it; error = null },
-        placeholder = { Text("npub1…, nsec1… or ncryptsec1…") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
-            cursorColor = colors.primary, focusedBorderColor = colors.primary,
-        ),
-    )
-    if (needsPassword) {
-        // A NIP-49 key opens with the password it was made with.
-        OutlinedTextField(
-            value = keyPassword,
-            onValueChange = { keyPassword = it; error = null },
-            placeholder = { Text("Password for this key") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
-                cursorColor = colors.primary, focusedBorderColor = colors.primary,
-            ),
-        )
-    }
-    Row(modifier = Modifier.padding(top = 8.dp)) {
-        Button(
-            onClick = {
-                when (addInput) {
-                    is IdentityInput.SecretKey -> {
-                        if (viewModel.importKey(addInput.key) == null) error = "Invalid nsec"
-                        else { keyInput = ""; expanded = false }
-                    }
-                    is IdentityInput.EncryptedSecretKey -> scope.launch {
-                        if (viewModel.importEncryptedKey(addInput.key, keyPassword) == null) {
-                            error = "That password didn't unlock the key."
-                        } else { keyInput = ""; keyPassword = ""; expanded = false }
-                    }
-                    is IdentityInput.PublicKey -> {
-                        val problem = viewModel.addViewOnly(addInput.key)
-                        if (problem != null) error = problem else { keyInput = ""; expanded = false }
-                    }
-                    else -> error = addAccountProblem(addInput)
-                }
-            },
-            enabled = keyInput.isNotBlank() && (!needsPassword || keyPassword.isNotEmpty()),
-            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-        ) { Text("Add") }
-        Spacer(Modifier.width(8.dp))
-        TextButton(onClick = { expanded = false }) { Text("Cancel") }
-    }
-
-    Spacer(Modifier.height(12.dp))
-    Text("Connect Remote Signer (NIP-46)", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
-    NostrConnectPairing(
-        accent = colors.primary,
-        onPaired = { request, signerPubkey ->
-            if (viewModel.pairNostrConnect(request, signerPubkey) == null) {
-                "Could not connect signer"
-            } else {
-                expanded = false
-                null
-            }
-        },
-    )
-    Spacer(Modifier.height(12.dp))
-    Text("Or paste a bunker link from any signer app.", color = SecondaryText, fontSize = 12.sp)
-    Spacer(Modifier.height(8.dp))
-    BunkerLinkField(
-        value = bunkerInput,
-        onValueChange = { bunkerInput = it; error = null },
-        onScanProblem = { error = it },
-    )
-    Button(
-        onClick = {
-            viewModel.connectSigner(bunkerInput.trim()) { result ->
-                if (result == null) error = if (com.nostrvault.fips.FipsSignerLink.namesFips(bunkerInput)) com.nostrvault.fips.FipsSignerLink.NEEDS_NEWER_BUILD else "Could not connect signer"
-                else { bunkerInput = ""; expanded = false }
-            }
-        },
-        enabled = bunkerInput.startsWith("bunker://"),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-        modifier = Modifier.padding(top = 8.dp),
-    ) { Text("Connect") }
-
-    error?.let {
-        Spacer(Modifier.height(8.dp))
-        Text(it, color = ErrorRed, fontSize = 12.sp)
     }
 }
 
-/** Why Add Account can't take [input]: iOS AddAccountSheetView's "Must be an npub", widened to keys. */
-internal fun addAccountProblem(input: IdentityInput): String? = when (input) {
-    is IdentityInput.PublicKey, is IdentityInput.SecretKey, is IdentityInput.EncryptedSecretKey -> null
-    is IdentityInput.HexKey -> "Paste the npub or nsec version of this key."
-    else -> "Enter an npub, nsec or ncryptsec."
+/** Gone from the screen, its text is gone too: a pasted key doesn't wait here for the next time. */
+@Composable
+private fun AddAccountForm(viewModel: AccountSettingsViewModel, onClose: () -> Unit) {
+    val colors = LocalNostrVaultColors.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    // Not rememberSaveable: a key must not go into the saved screen state.
+    var raw by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf<Job?>(null) }
+
+    SecureWindowEffect(addFieldShowsSecret(raw))
+    val kind = remember(raw) { IdentityInput.parse(raw) }
+    val line = remember(kind) { modeLine(kind, identityChecksumOK(kind)) }
+    val needsPassword = kind is IdentityInput.EncryptedSecretKey
+    val working = adding != null
+    val canContinue = line != null && line.tone != ModeTone.ERROR && (!needsPassword || password.isNotEmpty())
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
+        cursorColor = colors.primary, focusedBorderColor = colors.primary,
+    )
+    val submit: () -> Unit = {
+        if (canContinue && !working) {
+            focusManager.clearFocus()
+            error = null
+            adding = scope.launch {
+                val problem = viewModel.addAccount(kind, password)
+                adding = null
+                if (problem == null) onClose() else error = problem
+            }
+        }
+    }
+
+    Text("Add Account", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    IdentityInputField(
+        value = raw,
+        onValueChange = { raw = it; password = ""; error = null },
+        accent = colors.primary,
+        colors = fieldColors,
+        imeAction = if (needsPassword) ImeAction.Next else ImeAction.Go,
+        onGo = submit,
+        enabled = !working,
+    )
+    line?.let {
+        Spacer(Modifier.height(12.dp))
+        ModeCard(it, background = Surface2)
+    }
+    if (needsPassword) {
+        // A NIP-49 key opens with the password it was made with.
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it; error = null },
+            enabled = !working,
+            label = { Text("Password for this key") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { submit() }),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            colors = fieldColors,
+        )
+    }
+    error?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(it, color = ErrorRed, fontSize = 13.sp)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        Button(
+            onClick = submit,
+            enabled = canContinue && !working,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+        ) { Text(if (working) "Checking…" else "Continue") }
+        Spacer(Modifier.width(8.dp))
+        // Leaving cancels the add with the scope.
+        TextButton(onClick = onClose) { Text("Cancel") }
+    }
+    if (working && kind is IdentityInput.RemoteSigner) {
+        Text("Approve the connection in your signer app", color = SecondaryText, fontSize = 12.sp)
+    }
+
+    if (!kind.canPost && !working) {
+        Spacer(Modifier.height(12.dp))
+        Text("Or connect a signer app", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        // Amber comes in here too: its direct link (NIP-55) only ever signs for the Vault's own account
+        // (AmberSignerService.signEvent), so an added account pairs with it as a remote signer.
+        NostrConnectPairing(
+            accent = colors.primary,
+            onPaired = { request, signerPubkey ->
+                val problem = viewModel.pairNostrConnect(request, signerPubkey)
+                if (problem == null) onClose()
+                problem
+            },
+        )
+    }
 }
