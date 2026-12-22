@@ -350,6 +350,8 @@ enum RelaysPageLogic {
             switch check {
             case .changed?: return "it changed in another app since this page opened"
             case .unknown?: return "your relays didn't answer, so the newest copy isn't known"
+            case .signing?: return "your last save is still waiting for your signer"
+            case .lagging?: return "your last save hasn't reached your relays yet"
             case .ok?, nil: return nil
             }
         }
@@ -358,7 +360,10 @@ enum RelaysPageLogic {
         guard !parts.isEmpty else { return nil }
         let other = relayList == .ok ? " Your relay list was held back too, so nothing was changed."
             : dmInbox == .ok ? " Your DM inbox was held back too, so nothing was changed." : " Nothing was changed."
-        return parts.joined(separator: " ") + other + " Close Relays and open it again, or try again in a moment."
+        // Only our own last Save in the way: opening the page again wouldn't help.
+        let own = [relayList, dmInbox].allSatisfy { $0 != .changed && $0 != .unknown }
+        return parts.joined(separator: " ") + other
+            + (own ? " Try again in a moment." : " Close Relays and open it again, or try again in a moment.")
     }
 
     // MARK: - Per account (#3939)

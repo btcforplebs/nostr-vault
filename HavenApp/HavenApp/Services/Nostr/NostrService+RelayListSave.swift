@@ -75,24 +75,26 @@ extension NostrService {
                                                 answeredBy: dl.answeredBy),
             kept: kept,
             vaultRelays: vaultRelays,
-            vaultInboxes: vaultInboxes)
+            vaultInboxes: vaultInboxes,
+            relayListAt: rl.event?.created_at,
+            dmListAt: dl.event?.created_at)
     }
 
     /// Publishes `tags` as kind 10002 for `npub` (the owner by default).
-    /// `onSigned` hears whether it was signed: a signer that refuses (another
+    /// `onSigned` hears the signed event's created_at, nil when it wasn't signed: a signer that refuses (another
     /// account's bunker, a closed signer app) used to fail silently (#3939).
     @MainActor
     func publishRelayListTags(_ tags: [[String]], signAsNpub npub: String? = nil, fromDeviceLists: Bool = false,
-                              onSigned: ((Bool) -> Void)? = nil) {
+                              onSigned: ((Int64?) -> Void)? = nil) {
         let signer = HavenConfig.relayAccountNpub(npub ?? ConfigService.shared.config.ownerNpub)
-        guard let hex = Bech32.decode(signer)?.hexString else { onSigned?(false); return }
+        guard let hex = Bech32.decode(signer)?.hexString else { onSigned?(nil); return }
         Task {
             guard let event = await signEventAsync(kind: 10002, content: "", tags: tags, signAsNpub: signer),
                   event.pubkey.lowercased() == hex.lowercased() else {
                 #if DEBUG
                 print("NostrService: Failed to sign Kind 10002 relay list")
                 #endif
-                onSigned?(false)
+                onSigned?(nil)
                 return
             }
             // A Save's list (`fromDeviceLists`) is stamped before it is noted:
@@ -102,7 +104,7 @@ extension NostrService {
             if fromDeviceLists { stampOwnRelayListPost(event) }
             noteOwnRelayList(event)
             postEvent(event)
-            onSigned?(true)
+            onSigned?(event.created_at)
         }
     }
 
@@ -207,19 +209,19 @@ extension NostrService {
     /// Publishes exactly `relays` as `account`'s (npub or hex) kind 10050 (#3939: it was
     /// always the owner's). Once signed, the event's created_at becomes that
     /// account's newest DM change; a refused sign leaves the stamp alone and
-    /// `onSigned` hears false. An emptied list goes out empty rather than as
+    /// `onSigned` hears nil. An emptied list goes out empty rather than as
     /// the app's defaults. Loopback entries never go out.
     @MainActor
-    func publishDMRelays(_ relays: [String], for account: String, onSigned: ((Bool) -> Void)? = nil) {
+    func publishDMRelays(_ relays: [String], for account: String, onSigned: ((Int64?) -> Void)? = nil) {
         let hex = HavenConfig.relayAccountKey(account)
-        guard hex.count == 64 else { onSigned?(false); return }
+        guard hex.count == 64 else { onSigned?(nil); return }
         // Signing takes an npub; a hex key never signs (Tron M1 #3942).
         let signer = HavenConfig.relayAccountNpub(account)
         let tags = relays.filter { !Self.isLoopbackRelay($0) }.map { ["relay", $0] }
         Task {
             guard let event = await signEventAsync(kind: 10050, content: "", tags: tags, signAsNpub: signer),
                   event.pubkey.lowercased() == hex else {
-                onSigned?(false)
+                onSigned?(nil)
                 return
             }
             let configService = ConfigService.shared
@@ -230,7 +232,7 @@ extension NostrService {
                 configService.save()
             }
             postEvent(event)
-            onSigned?(true)
+            onSigned?(event.created_at)
         }
     }
 
