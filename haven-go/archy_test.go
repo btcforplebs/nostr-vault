@@ -8,7 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,7 +44,9 @@ func startArchy(t *testing.T) *archyUnderTest {
 	t.Cleanup(func() { onMeshDeviceUnpaired = prev })
 	s := newArchyServer(func() {})
 	s.closeOnUnpair()
-	srv := httptest.NewServer(s)
+	srv := httptest.NewUnstartedServer(s)
+	srv.Config.ConnContext = s.connContext
+	srv.Start()
 	t.Cleanup(srv.Close)
 	return &archyUnderTest{h, srv.URL, vault, phone, stranger}
 }
@@ -354,6 +358,120 @@ func TestArchyTokenMustFit(t *testing.T) {
 	}
 	if code, _ := a.do(t, "GET", "/"+sha, a.token(t, a.phone, "get", sha), nil); code != 200 {
 		t.Fatalf("the file is gone: %d", code)
+	}
+}
+
+// Removing a device ends the upload and the downloads it has under way.
+func TestArchyRemoveEndsTransfers(t *testing.T) {
+	a := startArchy(t)
+	send := func(method, path, auth string, body io.Reader, size int64) (*http.Response, error) {
+		r, _ := http.NewRequest(method, a.url+path, body)
+		r.Header.Set("Authorization", auth)
+		if body != nil {
+			r.ContentLength = size
+		}
+		return (&http.Client{Transport: &http.Transport{}, Timeout: 20 * time.Second}).Do(r)
+	}
+	big := bytes.Repeat([]byte("0123456789abcdef"), 4<<20) // 64 MiB
+	sha := archySha(big)
+	if code, b := a.do(t, "PUT", "/upload", a.token(t, a.phone, "upload", sha), big); code != 200 {
+		t.Fatalf("upload: %d %s", code, b)
+	}
+
+	// A download, by device token.
+	get, err := send("GET", "/"+sha, a.token(t, a.phone, "get", sha), nil, 0)
+	if err != nil || get.StatusCode != 200 {
+		t.Fatalf("download: %v %v", get, err)
+	}
+	defer get.Body.Close()
+	if _, err := io.ReadFull(get.Body, make([]byte, 1<<20)); err != nil {
+		t.Fatal(err)
+	}
+
+	// An upload, half sent.
+	half := []byte(strings.Repeat("never kept ", 50000))
+	halfSha := archySha(half)
+	pr, pw := io.Pipe()
+	put := make(chan int, 1)
+	go func() {
+		resp, err := send("PUT", "/upload", a.token(t, a.phone, "upload", halfSha), pr, int64(len(half)))
+		if err != nil {
+			put <- 0
+			return
+		}
+		resp.Body.Close()
+		put <- resp.StatusCode
+	}()
+	if _, err := pw.Write(half[:len(half)/2]); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	if err := meshDevices.set(meshSetJSON(t, a.vault)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := io.Copy(io.Discard, get.Body); err == nil {
+		t.Errorf("a removed device read the remaining %d bytes", n)
+	}
+	go func() { pw.Write(half[len(half)/2:]); pw.Close() }()
+	if code := <-put; code >= 200 && code < 300 {
+		t.Errorf("a removed device's upload: %d", code)
+	}
+	if _, err := fs.Stat(config.BlossomPath + halfSha); err == nil {
+		t.Error("a removed device's upload was kept")
+	}
+}
+
+// The same for a request on a copy token: its body, and its connection.
+func TestArchyRemoveEndsACopyRequest(t *testing.T) {
+	a := startArchy(t)
+	prev := copyV2
+	copyV2 = newTestCopyServer(failingBuild)
+	t.Cleanup(func() { copyV2 = prev })
+	code, b := a.do(t, "POST", "/copy/v2/start", "Nostr "+deviceStartProof(t, a.phone, a.vault.pk, nostr.Now()), nil)
+	var got struct{ Token string }
+	if json.Unmarshal(b, &got); code != 200 || got.Token == "" {
+		t.Fatalf("start: %d %s", code, b)
+	}
+	c, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "PUT /copy/v2/sync/device HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: 4000\r\n\r\n{\"proof\":", got.Token)
+	timedOut := func(wait time.Duration) bool {
+		c.SetReadDeadline(time.Now().Add(wait))
+		_, err := c.Read(make([]byte, 1))
+		ne, ok := err.(net.Error)
+		return ok && ne.Timeout()
+	}
+	if !timedOut(300 * time.Millisecond) {
+		t.Fatal("the copy request ended before the device was removed")
+	}
+	if err := meshDevices.set(meshSetJSON(t, a.vault)); err != nil {
+		t.Fatal(err)
+	}
+	if timedOut(3 * time.Second) {
+		t.Error("a removed device's copy request is still open")
+	}
+}
+
+// All of an upload is here, and the device is removed before it is kept.
+func TestArchyBodyEndsWithTheDevice(t *testing.T) {
+	vault, phone := newTestKey(t), newTestKey(t)
+	pairMeshDevices(t, vault, phone)
+	read := func() error {
+		_, err := io.ReadAll(&archyBody{ReadCloser: io.NopCloser(strings.NewReader("all here")), device: phone.pk})
+		return err
+	}
+	if err := read(); err != nil {
+		t.Fatalf("paired: %v", err)
+	}
+	if err := meshDevices.set(meshSetJSON(t, vault)); err != nil {
+		t.Fatal(err)
+	}
+	if read() == nil {
+		t.Error("a removed device's body read to its end")
 	}
 }
 

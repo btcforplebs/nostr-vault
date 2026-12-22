@@ -409,23 +409,129 @@ func TestArchyConnectionFlood(t *testing.T) {
 		conns = append(conns, c)
 	}
 	time.Sleep(200 * time.Millisecond)
-	conns[0].SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, err := io.ReadAll(conns[0]); err != nil {
-		if ne, ok := err.(net.Error); ok && ne.Timeout() {
-			t.Error("the oldest stranger's connection is still held")
+	closed := 0
+	for _, c := range conns {
+		c.SetReadDeadline(time.Now().Add(time.Millisecond))
+		_, err := c.Read(make([]byte, 1))
+		if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+			closed++
 		}
 	}
-	fresh := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
-	if st, err := b.deviceGet(fresh, phone); st != 200 {
-		t.Errorf("paired device in the flood: %d %v", st, err)
+	if closed < 50 {
+		t.Errorf("%d strangers' connections closed, want 50 or more", closed)
 	}
-	if resp, err := fresh.Get(b.base + "/setup"); err != nil || resp.StatusCode != 200 {
+	fresh := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	if err := inAFlood(func() error {
+		if st, err := b.deviceGet(fresh, phone); st != 200 {
+			return fmt.Errorf("%d %v", st, err)
+		}
+		return nil
+	}); err != nil {
+		t.Errorf("paired device in the flood: %v", err)
+	}
+	if err := inAFlood(func() error {
+		resp, err := fresh.Get(b.base + "/setup")
+		if err != nil {
+			return err
+		}
+		return resp.Body.Close()
+	}); err != nil {
 		t.Errorf("setup page in the flood: %v", err)
 	}
 	pw.Write([]byte("rest"))
 	pw.Close()
 	if err := <-done; err != nil {
 		t.Errorf("the paired upload was cut: %v", err)
+	}
+}
+
+// inAFlood: at the cap one try can be the unlucky one, ten can't.
+func inAFlood(try func() error) (err error) {
+	for i := 0; i < 10; i++ {
+		if err = try(); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// The owner sends the form a little after its headers, and hundreds of
+// strangers connect in between.
+func TestArchySlowOwnerInAFlood(t *testing.T) {
+	b := newArchyBox(t)
+	b.claim()
+	addr := strings.TrimPrefix(b.base, "http://")
+	form := url.Values{"do": {"open"}, "code": {archyTestCode}}.Encode()
+	owner, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	fmt.Fprintf(owner, "POST /setup HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n", len(form))
+	for i := 0; i < 600; i++ {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+	}
+	time.Sleep(100 * time.Millisecond)
+	io.WriteString(owner, form)
+	owner.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got := make([]byte, 15)
+	if _, err := io.ReadFull(owner, got); err != nil || string(got) != "HTTP/1.1 200 OK" {
+		t.Fatalf("the owner got %q %v", got, err)
+	}
+}
+
+// Past the cap any connection may go, not always the oldest.
+func TestArchyGuardClosesAtRandom(t *testing.T) {
+	oldest := 0
+	for i := 0; i < 300; i++ {
+		g := newConnGuard(8)
+		conns := make([]net.Conn, 9)
+		for j := range conns {
+			c, other := net.Pipe()
+			defer other.Close()
+			conns[j] = c
+			g.add(c)
+		}
+		if len(g.open) != 8 || len(g.at) != 8 {
+			t.Fatalf("%d open, %d placed, want 8", len(g.open), len(g.at))
+		}
+		if _, held := g.at[conns[0]]; !held {
+			oldest++
+		}
+		for _, c := range conns {
+			g.drop(c)
+			c.Close()
+		}
+		if len(g.open) != 0 || len(g.at) != 0 {
+			t.Fatal("connections left behind")
+		}
+	}
+	if oldest == 0 || oldest > 100 { // 33 expected
+		t.Fatalf("the oldest was closed %d times in 300", oldest)
+	}
+}
+
+// The set was saved but the engine's copy wasn't (a full disk): the code is
+// used all the same.
+func TestArchyCodeIsUsedWhenPublishFails(t *testing.T) {
+	b := newArchyBox(t)
+	code := b.link(b.claim()).Get("code")
+	phone, other := newTestKey(t), newTestKey(t)
+	from := b.front.Devices.Engine.From
+	b.front.Devices.Engine.From = filepath.Join(b.cfg.BoxDir(), "missing", "x.json")
+	if st, _, _ := b.add(phone, addOpts{code: code}); st != 503 {
+		t.Fatalf("add with a failing publish: %d", st)
+	}
+	b.front.Devices.Engine.From = from
+	if st, _, _ := b.add(other, addOpts{code: code}); st != 403 {
+		t.Errorf("another device on the same code: %d", st)
+	}
+	if st, _, _ := b.add(phone, addOpts{code: code}); st != 200 {
+		t.Errorf("the same device again: %d", st)
 	}
 }
 

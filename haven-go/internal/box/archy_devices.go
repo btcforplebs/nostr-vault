@@ -268,6 +268,11 @@ func (d *ArchyDevices) Add(w http.ResponseWriter, r *http.Request, ownerHex, own
 		}
 	}
 	if err == nil {
+		// Used from here, even if publish fails: the device is in the set.
+		if code.usedBy == "" {
+			log.Printf("box: added device %s", npub)
+		}
+		code.usedBy = device
 		err = d.publish()
 	}
 	if err != nil {
@@ -275,10 +280,6 @@ func (d *ArchyDevices) Add(w http.ResponseWriter, r *http.Request, ownerHex, own
 		archyFail(w, http.StatusServiceUnavailable, "not_set_up")
 		return
 	}
-	if code.usedBy == "" {
-		log.Printf("box: added device %s", npub)
-	}
-	code.usedBy = device
 	archyJSON(w, http.StatusOK, map[string]any{
 		"vault": d.VaultNpub, "owner": ownerNpub,
 		"proof": archyProof(code.code, "nv-archy-ok-v1", d.VaultHex, device, ev.ID),

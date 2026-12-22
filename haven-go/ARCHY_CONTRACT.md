@@ -114,7 +114,7 @@ These are the existing rules in `docs/MESH_COPY_V2_CONTRACT.md`, with the vault 
 - **AUTH name for `/files`:** sign `["relay", "ws://<vault ID npub>/files"]` exactly, whatever address was dialled. AUTH on `/` always fails and isn't needed.
 - **Not served, 404:** `/private`, `/chat`, `/inbox`, `/feed`, `/lists`, `/list/…`, `/api/box/…` and the web app.
 - **Account key:** refused with 403.
-- **No valid device signature:** 401. For a removed device, that means "add this device again". Its open connections close within about a second.
+- **No valid device signature:** 401. For a removed device, that means "add this device again". Its open connections, uploads and downloads end within about a second.
 
 ## 5. Health check
 

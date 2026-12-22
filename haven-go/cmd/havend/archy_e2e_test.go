@@ -227,6 +227,40 @@ func TestArchyEndToEnd(t *testing.T) {
 	if r, err = dial(token(phone, "publish", "")); err != nil {
 		t.Fatal(err)
 	}
+	// A download under way when the device is removed, through havend.
+	big := bytes.Repeat([]byte("0123456789abcdef"), 4<<20) // 64 MiB
+	bigSum := sha256.Sum256(big)
+	bigX := hex.EncodeToString(bigSum[:])
+	if st, out := do("PUT", "/upload", token(phone, "upload", bigX), big); st != 200 && st != 201 {
+		t.Fatalf("big upload: %d %s", st, out)
+	}
+	req, _ := http.NewRequest("GET", base+"/"+bigX, nil)
+	req.Header.Set("Authorization", token(phone, "get", bigX))
+	slow, err := http.DefaultClient.Do(req)
+	if err != nil || slow.StatusCode != 200 {
+		t.Fatalf("big download: %v %v", slow, err)
+	}
+	defer slow.Body.Close()
+	io.ReadFull(slow.Body, make([]byte, 1<<20))
+	// And an upload, half sent.
+	half := bytes.Repeat([]byte("never kept "), 50000)
+	halfSum := sha256.Sum256(half)
+	halfX := hex.EncodeToString(halfSum[:])
+	pr, pw := io.Pipe()
+	put := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest("PUT", base+"/upload", pr)
+		req.ContentLength = int64(len(half))
+		req.Header.Set("Authorization", token(phone, "upload", halfX))
+		resp, err := (&http.Client{Transport: &http.Transport{}}).Do(req)
+		if err != nil {
+			put <- 0
+			return
+		}
+		resp.Body.Close()
+		put <- resp.StatusCode
+	}()
+	pw.Write(half[:len(half)/2])
 	_, html = page(url.Values{"do": {"open"}, "code": {setupCode}})
 	if m = regexp.MustCompile(`name="s" value="([0-9a-f]+)"`).FindStringSubmatch(html); m == nil {
 		t.Fatal(html)
@@ -236,6 +270,17 @@ func TestArchyEndToEnd(t *testing.T) {
 	}
 	if st, _ := do("GET", "/"+x, token(phone, "get", x), nil); st != 401 {
 		t.Errorf("removed device reads: %d", st)
+	}
+	time.Sleep(1500 * time.Millisecond) // the contract's "about a second"
+	if n, err := io.Copy(io.Discard, slow.Body); err == nil {
+		t.Errorf("the removed device read the remaining %d bytes", n)
+	}
+	go func() { pw.Write(half[len(half)/2:]); pw.Close() }()
+	if st := <-put; st >= 200 && st < 300 {
+		t.Errorf("the removed device's upload: %d", st)
+	}
+	if _, err := os.Stat(filepath.Join(vault, "blossom", halfX)); err == nil {
+		t.Error("the removed device's upload was kept")
 	}
 	select {
 	case <-r.Context().Done():

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -16,8 +17,8 @@ import (
 )
 
 // archyDevicesEvery: how often the paired set's file is looked at with no
-// request to prompt it. This is how long a removed device's open connection
-// can last.
+// request to prompt it. This is how long a removed device's open connection,
+// upload or download can last.
 const archyDevicesEvery = time.Second
 
 // archyServer is the engine's port in Archy mode.
@@ -27,11 +28,11 @@ type archyServer struct {
 	refresh func()
 
 	mu    sync.Mutex
-	conns map[string]map[net.Conn]struct{} // device -> its open websockets
+	conns map[string]map[*archyOpen]struct{} // device -> its requests and websockets
 }
 
 func newArchyServer(refresh func()) *archyServer {
-	return &archyServer{refresh: refresh, conns: map[string]map[net.Conn]struct{}{}}
+	return &archyServer{refresh: refresh, conns: map[string]map[*archyOpen]struct{}{}}
 }
 
 func archyRefuse(w http.ResponseWriter, code int, why string) {
@@ -47,7 +48,17 @@ func (s *archyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refresh()
 	if strings.HasPrefix(r.URL.Path, "/copy/v2/") {
-		copyV2.ServeHTTP(w, r) // its own signature and token checks decide
+		// Its own signature and token checks decide. A token's request also
+		// ends with its device.
+		if hash, ok := copyV2.bearer(r); ok {
+			done, ok := s.track(r, copyV2.tokenDevice(hash))
+			if !ok {
+				archyRefuse(w, http.StatusUnauthorized, "auth_refused")
+				return
+			}
+			defer done()
+		}
+		copyV2.ServeHTTP(w, r)
 		return
 	}
 
@@ -75,6 +86,12 @@ func (s *archyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.RemoteAddr = archyDeviceAddr(key)
+	done, ok := s.track(r, key)
+	if !ok {
+		archyRefuse(w, http.StatusUnauthorized, "only a paired device may use this vault")
+		return
+	}
+	defer done()
 
 	switch {
 	case strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
@@ -92,8 +109,56 @@ func (s *archyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// archyOpen is a connection a device is using now.
+type archyOpen struct{ net.Conn }
+
+type archyConnKey struct{}
+
+// connContext is the http.Server's ConnContext: track needs the connection.
+func (s *archyServer) connContext(ctx context.Context, c net.Conn) context.Context {
+	return context.WithValue(ctx, archyConnKey{}, c)
+}
+
+// track keeps r under its device until done is called, so removing the device
+// ends it, however long its upload or download would still take. false: the
+// device is not paired (any more).
+func (s *archyServer) track(r *http.Request, device string) (done func(), ok bool) {
+	c, _ := r.Context().Value(archyConnKey{}).(net.Conn)
+	if c == nil {
+		return nil, false // could not be ended, so not begun
+	}
+	o := &archyOpen{c}
+	s.keep(device, o)
+	// Removed since it was admitted: closeDevice may have run before keep.
+	if !meshDevices.paired(device) {
+		s.drop(device, o)
+		return nil, false
+	}
+	if r.Body != nil && r.Body != http.NoBody {
+		r.Body = &archyBody{ReadCloser: r.Body, device: device}
+	}
+	return func() { s.drop(device, o) }, true
+}
+
+// archyBody fails at its end when the device was removed meanwhile, so an
+// upload whose last bytes were already here is not kept either.
+type archyBody struct {
+	io.ReadCloser
+	device string
+}
+
+func (b *archyBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF && !meshDevices.paired(b.device) {
+		return 0, errArchyRemoved
+	}
+	return n, err
+}
+
+var errArchyRemoved = errors.New("the device was removed")
+
 // archyWS hands the relay the websocket's connection and keeps it under its
-// device, so removing the device closes it.
+// device: a websocket outlives its request.
 type archyWS struct {
 	http.ResponseWriter
 	s      *archyServer
@@ -105,12 +170,11 @@ func (a *archyWS) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	kept := &archyConn{Conn: c, s: a.s, device: a.device}
-	a.s.keep(kept)
-	// Removed since it was admitted: closeDevice may have run before keep.
-	if !meshDevices.paired(a.device) {
+	kept := &archyConn{Conn: c, s: a.s, device: a.device, open: &archyOpen{c}}
+	a.s.keep(a.device, kept.open)
+	if !meshDevices.paired(a.device) { // as in track
 		kept.Close()
-		return nil, nil, errors.New("the device was removed")
+		return nil, nil, errArchyRemoved
 	}
 	return kept, rw, nil
 }
@@ -119,41 +183,43 @@ type archyConn struct {
 	net.Conn
 	s      *archyServer
 	device string
+	open   *archyOpen
 }
 
 func (c *archyConn) Close() error {
-	c.s.mu.Lock()
-	delete(c.s.conns[c.device], c)
-	if len(c.s.conns[c.device]) == 0 {
-		delete(c.s.conns, c.device)
-	}
-	c.s.mu.Unlock()
+	c.s.drop(c.device, c.open)
 	return c.Conn.Close()
 }
 
-func (s *archyServer) keep(c *archyConn) {
+func (s *archyServer) keep(device string, o *archyOpen) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.conns[c.device] == nil {
-		s.conns[c.device] = map[net.Conn]struct{}{}
+	if s.conns[device] == nil {
+		s.conns[device] = map[*archyOpen]struct{}{}
 	}
-	s.conns[c.device][c] = struct{}{}
+	s.conns[device][o] = struct{}{}
 }
 
-// closeDevice ends every websocket device has open.
+func (s *archyServer) drop(device string, o *archyOpen) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.conns[device], o)
+	if len(s.conns[device]) == 0 {
+		delete(s.conns, device)
+	}
+}
+
+// closeDevice ends everything device has open. Under the lock, so a
+// connection whose request just ended is not closed on the next one's.
 func (s *archyServer) closeDevice(device string) {
 	s.mu.Lock()
-	var open []net.Conn
-	for c := range s.conns[device] {
-		open = append(open, c)
-	}
-	s.mu.Unlock()
-	for _, c := range open {
-		c.Close()
+	defer s.mu.Unlock()
+	for o := range s.conns[device] {
+		o.Conn.Close()
 	}
 }
 
-// closeOnUnpair closes a removed device's websockets, after its copy tokens
+// closeOnUnpair ends what a removed device has open, after its copy tokens
 // are revoked (copyv2_server.go).
 func (s *archyServer) closeOnUnpair() {
 	prev := onMeshDeviceUnpaired
@@ -169,7 +235,7 @@ func (s *archyServer) closeOnUnpair() {
 // havend, in the same container, talks to it.
 func listenArchy(ctx context.Context, s *archyServer, port int) error {
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	srv := &http.Server{Addr: addr, Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10}
+	srv := &http.Server{Addr: addr, Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 64 << 10, ConnContext: s.connContext}
 	go func() {
 		t := time.NewTicker(archyDevicesEvery)
 		defer t.Stop()

@@ -1,10 +1,10 @@
 package box
 
 import (
-	"container/list"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"strconv"
@@ -16,24 +16,26 @@ import (
 )
 
 // ArchyConnMax is how many connections may be open with no paired device
-// proven on them. One more closes the oldest, so a stranger who opens
-// connections and sends nothing only pushes out their own. Connections with a
-// paired device on them are not counted and never closed here.
-const ArchyConnMax = 256
+// proven on them. One more closes one of them, picked at random: in a flood
+// nobody can hold them all, and the owner at the setup page or a device about
+// to sign keeps a fair chance on every try (closing the oldest would cut
+// whoever is slowest, each time). Connections with a paired device on them
+// are not counted and never closed here.
+const ArchyConnMax = 2048
 
 // connGuard keeps that count.
 type connGuard struct {
 	max int
 
-	mu    sync.Mutex
-	order *list.List // net.Conn, oldest first
-	at    map[net.Conn]*list.Element
+	mu   sync.Mutex
+	open []net.Conn
+	at   map[net.Conn]int // its place in open
 }
 
 type guardConnKey struct{}
 
 func newConnGuard(max int) *connGuard {
-	return &connGuard{max: max, order: list.New(), at: map[net.Conn]*list.Element{}}
+	return &connGuard{max: max, at: map[net.Conn]int{}}
 }
 
 func (g *connGuard) protect(srv *http.Server) {
@@ -52,25 +54,37 @@ func (g *connGuard) protect(srv *http.Server) {
 
 func (g *connGuard) add(c net.Conn) {
 	g.mu.Lock()
-	g.at[c] = g.order.PushBack(c)
-	var oldest net.Conn
-	if g.order.Len() > g.max {
-		oldest = g.order.Remove(g.order.Front()).(net.Conn)
-		delete(g.at, oldest)
+	g.at[c] = len(g.open)
+	g.open = append(g.open, c)
+	var out net.Conn
+	if len(g.open) > g.max {
+		out = g.open[rand.IntN(len(g.open))]
+		g.remove(out)
 	}
 	g.mu.Unlock()
-	if oldest != nil {
-		oldest.Close()
+	if out != nil {
+		out.Close()
 	}
 }
 
 func (g *connGuard) drop(c net.Conn) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if e, ok := g.at[c]; ok {
-		g.order.Remove(e)
-		delete(g.at, c)
+	g.remove(c)
+}
+
+// remove takes c out, the last one into its place. Caller holds g.mu.
+func (g *connGuard) remove(c net.Conn) {
+	i, ok := g.at[c]
+	if !ok {
+		return
 	}
+	last := len(g.open) - 1
+	g.open[i] = g.open[last]
+	g.at[g.open[i]] = i
+	g.open[last] = nil
+	g.open = g.open[:last]
+	delete(g.at, c)
 }
 
 // admit takes r's connection out of the count: a paired device is on it.
