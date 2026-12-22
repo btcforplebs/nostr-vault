@@ -28,6 +28,10 @@ extension FeedService {
         AccountFeedSnapshot.notesToSave(notes, waiting: pendingNotes + noteBuffer)
     }
 
+    private var liveTimestampForSnapshot: Int64 {
+        AccountFeedSnapshot.liveTimestamp(of: feedMode, lastEvent: lastEventTimestamp)
+    }
+
     /// Capture the current published feed state into `accountSnapshots[key]`.
     /// Bounded (`AccountFeedSnapshot.maxNotes`) so re-switching is cheap; full
     /// backfill comes from the top-up subscription that runs immediately after.
@@ -50,7 +54,7 @@ extension FeedService {
             lastFetchedContactCount: lastFetchedContactCount,
             hasAttemptedContactLoad: hasAttemptedContactLoad,
             capturedAt: Date(),
-            liveEventTimestamp: lastEventTimestamp
+            liveEventTimestamp: liveTimestampForSnapshot
         )
         accountSnapshots[key] = snap
         saveDiskSnapshot(forKey: key)
@@ -170,7 +174,7 @@ extension FeedService {
             contactListPTags: contactListPTags,
             lastFetchedContactCount: lastFetchedContactCount,
             capturedAt: Date(),
-            lastEventTimestamp: AccountFeedSnapshot.resumeTimestamp(saved, live: lastEventTimestamp),
+            lastEventTimestamp: AccountFeedSnapshot.resumeTimestamp(saved, live: liveTimestampForSnapshot),
             ownContactListCreatedAt: ownContactListCreatedAt
         )
         DispatchQueue.global(qos: .utility).async {
