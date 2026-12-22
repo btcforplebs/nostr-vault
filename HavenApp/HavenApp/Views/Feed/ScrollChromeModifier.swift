@@ -181,9 +181,10 @@ final class ScrollMotion {
     /// Moving now: known on the touch's own frame, no waiting for quiet.
     var isMoving: Bool { !phaseIsIdle }
 
-    /// Still enough for a tap: `whileScripted` lets our own scroll count as
-    /// still, for the one post that scroll is about.
-    func isStill(whileScripted: Bool) -> Bool { phaseIsIdle || (whileScripted && isScripted) }
+    /// The feed tap's own spring is what moves the list (`OpeningTapRule`).
+    @MainActor var isOpeningPost: Bool {
+        OpeningTapRule.allows(scrollIsOurs: isScripted, tapMoveLeft: MotionStage.feed.remaining)
+    }
 
     /// Whether a tap ending now is the touch that caught a coast. Taken
     /// once, so the next tap on the stopped list opens.
@@ -236,12 +237,15 @@ final class CleanTapTouch {
     var start: CGPoint?
     var downAt: CFTimeInterval = 0
     var listStillAtDown = true
+    /// It came down on the spring that is opening this post (`OpeningTapRule`).
+    var openingPostAtDown = false
     var travel: CGFloat = 0
 
-    func down(at point: CGPoint, listStill: Bool) {
+    func down(at point: CGPoint, listStill: Bool, openingPost: Bool = false) {
         start = point
         downAt = CACurrentMediaTime()
         listStillAtDown = listStill
+        openingPostAtDown = openingPost
         travel = 0
         #if DEBUG
         CleanTapRule.log.notice("clean tap: down still=\(listStill)")
@@ -270,12 +274,14 @@ private struct CleanTapModifier: ViewModifier {
                 // keyboard, an OS without it), so only the list counts.
                 let fresh = touch.start != nil
                     && CACurrentMediaTime() - touch.downAt < CleanTapRule.recordLife
-                // The touch itself stops our own scroll, so by now the list
-                // can read as held: what it was at touch-down counts.
-                let stoppedOurs = whileScripted && fresh && touch.listStillAtDown
-                let listStill = !caught && (stoppedOurs || (motion?.isStill(whileScripted: whileScripted) ?? true))
-                let opens = listStill && (!fresh
-                    || CleanTapRule.opens(listStillAtDown: touch.listStillAtDown, travel: touch.travel))
+                // Came down on the spring that opens this very post. It stops
+                // that spring, so by now the list may read as held.
+                let onSpring = fresh && OpeningTapRule.opens(
+                    allowedAtDown: touch.openingPostAtDown, press: CACurrentMediaTime() - touch.downAt,
+                    travel: touch.travel, maxTravel: CleanTapRule.maxTravel)
+                let listStill = !caught && !(motion?.isMoving ?? false) && !(fresh && touch.openingPostAtDown)
+                let opens = onSpring || (listStill && (!fresh
+                    || CleanTapRule.opens(listStillAtDown: touch.listStillAtDown, travel: touch.travel)))
                 #if DEBUG
                 CleanTapRule.log.notice("clean tap: caught=\(caught) list=\(listStill) fresh=\(fresh) down=\(touch.listStillAtDown) travel=\(touch.travel) opens=\(opens)")
                 #endif
@@ -322,7 +328,8 @@ private final class TouchWatchRecognizer: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first else { return }
         touch?.down(at: t.location(in: nil),
-                    listStill: motion?.isStill(whileScripted: whileScripted) ?? true)
+                    listStill: !(motion?.isMoving ?? false),
+                    openingPost: whileScripted && (motion?.isOpeningPost ?? false))
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -381,7 +388,8 @@ private final class TouchWatchRecognizer: NSGestureRecognizer {
 
     override func mouseDown(with event: NSEvent) {
         touch?.down(at: event.locationInWindow,
-                    listStill: motion?.isStill(whileScripted: whileScripted) ?? true)
+                    listStill: !(motion?.isMoving ?? false),
+                    openingPost: whileScripted && (motion?.isOpeningPost ?? false))
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -428,8 +436,8 @@ private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
 extension View {
     /// `onTapGesture` for opening a post from a feed: ignored when the touch
     /// stopped a moving list or slid. See `CleanTapRule`.
-    /// `whileScripted` also takes a tap while the list moves on our own
-    /// animation: only for the post that animation is opening.
+    /// `whileScripted` also takes a tap while the feed tap's own spring moves
+    /// the list: only for the post that spring is opening (`OpeningTapRule`).
     func cleanTap(whileScripted: Bool = false, perform action: @escaping () -> Void) -> some View {
         modifier(CleanTapModifier(whileScripted: whileScripted, action: action))
     }
