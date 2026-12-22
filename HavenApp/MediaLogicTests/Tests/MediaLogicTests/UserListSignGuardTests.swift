@@ -148,7 +148,14 @@ final class UserListSignGuardTests: XCTestCase {
         // An account switch starts a new trail, and a Save or answer from before it never counts (Tron, #4021).
         let onSwitch = view.components(separatedBy: "$activeAccountHexPubkey").last?.components(separatedBy: "loadDraft()").first ?? ""
         XCTAssertTrue(onSwitch.contains("trail.switchedAccount()"), onSwitch)
-        XCTAssertTrue(save.contains("guard draft == state, trail.page == page else"))
+        XCTAssertTrue(save.contains("guard draft == state, trail.isStill(visit, account: self.account) else"))
+        // A lookup answers for the account and page it started on, or not at all, before it touches the draft.
+        let lookUp = view.components(separatedBy: "private func lookUp()").last?.components(separatedBy: "private func checkAgain()").first ?? ""
+        let steps = ["let visit = trail.visit(account)", "lookupRelayLists(for: account)",
+                     "guard trail.isStill(visit, account: self.account) else { return }",
+                     "guard trail.reloads(from: published) else", "draft = state"].map { lookUp.range(of: $0)?.lowerBound }
+        XCTAssertFalse(steps.contains(nil), lookUp)
+        XCTAssertEqual(steps.compactMap { $0 }, steps.compactMap { $0 }.sorted())
         XCTAssertEqual(view.components(separatedBy: "trail.settled(").count, view.components(separatedBy: "signedAt: signedAt, of: page)").count)
     }
 }
