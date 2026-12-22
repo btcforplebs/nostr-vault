@@ -41,17 +41,12 @@ extension GroupService {
                 kind: GroupKinds.simpleGroupsList, author: me, signAsNpub: npub, skipIfUnchanged: true
             ) { published in
                 let tags = published?.tags ?? [], content = published?.content ?? ""
-                let base: [[String]]? = published == nil ? [] : await Self.privateGroupTags(content, author: me)
-                let edit = GroupList10009.edit(tags: tags, privateTags: base ?? [], joins: joins, leaves: Set(leaves),
-                                               move: base != nil, hidden: hidden.contains)
-                written = base
-                // Unreadable here, or unchanged: the content goes back as it was.
-                guard let base, edit.privateTags != base else { return (edit.tags, content) }
-                guard let plain = Self.json(edit.privateTags),
-                      let sealed = try? await MuteListStore.encryptToSelf(plain, me: me, nip04: false), !sealed.isEmpty
-                else { return (tags, content) }
-                written = edit.privateTags
-                return (edit.tags, edit.privateTags.isEmpty ? "" : sealed)
+                let out = await GroupList10009.rewritten(
+                    tags: tags, content: content, joins: joins, leaves: Set(leaves), hidden: hidden.contains,
+                    decrypt: { try await MuteListStore.decryptToSelf($0, me: me, nip04: $1) },
+                    encrypt: { try await MuteListStore.encryptToSelf($0, me: me, nip04: false) })
+                written = out.privateTags
+                return (out.tags, out.content)
             }
             guard let self else { return }
             self.listWriting = false
@@ -73,10 +68,7 @@ extension GroupService {
     /// The list's private part as tags: [] when there is none, nil when it
     /// can't be opened on this device.
     static func privateGroupTags(_ content: String, author: String) async -> [[String]]? {
-        guard !content.isEmpty else { return [] }
-        let nip04 = content.contains("?iv=")
-        guard let plain = try? await MuteListStore.decryptToSelf(content, me: author, nip04: nip04) else { return nil }
-        return GroupList10009.privateTags(plaintext: plain)
+        await GroupList10009.openPrivate(content) { try await MuteListStore.decryptToSelf($0, me: author, nip04: $1) }
     }
 
     /// Every group `wire` names, public tags first, then its private part.
@@ -87,11 +79,6 @@ extension GroupService {
         guard privateTags == nil, !wire.content.isEmpty else { return shown }
         let have = Set(shown.map(\.ref))
         return shown + held.filter { !have.contains($0.ref) }
-    }
-
-    private static func json(_ tags: [[String]]) -> String? {
-        guard let data = try? JSONEncoder().encode(tags) else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 
     /// Takes the list just written (or found already up to date) as the

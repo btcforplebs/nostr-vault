@@ -146,6 +146,32 @@ enum GroupList10009 {
         return tags
     }
 
+    /// The private part of `content`: [] when there is none, nil when it can't
+    /// be opened. `decrypt` takes the text and whether it is NIP-04.
+    static func openPrivate(_ content: String, decrypt: (String, Bool) async throws -> String) async -> [[String]]? {
+        guard !content.isEmpty else { return [] }
+        guard let plain = try? await decrypt(content, content.contains("?iv=")) else { return nil }
+        return privateTags(plaintext: plain)
+    }
+
+    /// The joins and leaves made to the newest list's `tags` and encrypted
+    /// `content` (`edit`), with the private part as it then is (nil when it
+    /// couldn't be opened). The content goes back as it was when it couldn't
+    /// be opened or didn't change; when it can't be sealed, nothing changes.
+    static func rewritten(tags: [[String]], content: String, joins: [Entry], leaves: Set<GroupRef>,
+                          hidden: (GroupRef) -> Bool,
+                          decrypt: (String, Bool) async throws -> String,
+                          encrypt: (String) async throws -> String) async
+        -> (tags: [[String]], content: String, privateTags: [[String]]?) {
+        let base = await openPrivate(content, decrypt: decrypt)
+        let edit = edit(tags: tags, privateTags: base ?? [], joins: joins, leaves: leaves, move: base != nil, hidden: hidden)
+        guard let base, edit.privateTags != base else { return (edit.tags, content, base) }
+        guard let data = try? JSONEncoder().encode(edit.privateTags),
+              let sealed = try? await encrypt(String(decoding: data, as: UTF8.self)),
+              !sealed.isEmpty else { return (tags, content, base) }
+        return (edit.tags, edit.privateTags.isEmpty ? "" : sealed, edit.privateTags)
+    }
+
     /// The rows to show: the published list without the groups left here,
     /// then groups joined here that it doesn't have yet. Joins and leaves made
     /// on this device count until the published list catches up with them.
