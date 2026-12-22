@@ -20,16 +20,9 @@ extension DMService {
         // sent copies from other devices) are published. The feed's read
         // relays used to come first, and a long feed list pushed the DM
         // relays past the cap.
-        let ownDMRelays = (NostrService.shared.dmRelayLists[ownPubkey] ?? [])
-            .filter { !NostrService.isLoopbackRelay($0) }
-        // Your general (kind 10002) read relays: builds before the DM inbox
-        // list sent your own copies there when that list happened to be
-        // found first, so this is where those messages are.
-        let ownReadRelays = (NostrService.shared.relayLists[ownPubkey] ?? [])
-            .filter { !NostrService.isLoopbackRelay($0) }
+        let ownGroups = ownReadRelayGroups(ownPubkey)
         // Counterpart DM relays: messages to us are published there.
         let counterpartRelays = conversations.flatMap { NostrService.shared.dmRelayLists[$0.id] ?? [] }
-        let ownGroups = [ownDMInboxRelays(), ownDMRelays, ConfigService.shared.config.readRelays, ownReadRelays]
         let ownRelayKeys = Set(ownGroups.joined().map(DMReadAuth.relayKey))
         let relays = DMReadAuth.fetchRelays(ownGroups + [counterpartRelays], cap: 15)
 
@@ -39,113 +32,177 @@ extension DMService {
 
         for urlStr in relays {
             guard let url = URL(string: urlStr) else { continue }
+            let own = DMReadAuth.mayAuth(urlStr, own: ownRelayKeys)
+            if own, let kept = takeSignedInRead(url: urlStr, account: ownPubkey) {
+                readAgain(on: kept.client, auth: kept.auth, url: url, generation: generation)
+            } else {
+                dialExternalRead(url: url, urlStr: urlStr, own: own, account: ownPubkey, generation: generation)
+            }
+        }
+        // Signed-in reads of relays this fetch no longer reads.
+        closeSignedInReads()
+    }
 
-            let client = WebSocketClient()
-            client.isTemporary = true
-            externalClients.append(client)
-            let auth = readAuthLink(url: urlStr, account: ownPubkey,
-                                    own: DMReadAuth.mayAuth(urlStr, own: ownRelayKeys), client: client)
+    /// Your own relays the DM read uses, DM inbox relays first. Only these
+    /// may get a sign-in (`DMReadAuth.mayAuth`).
+    private func ownReadRelayGroups(_ ownPubkey: String) -> [[String]] {
+        let ownDMRelays = (NostrService.shared.dmRelayLists[ownPubkey] ?? [])
+            .filter { !NostrService.isLoopbackRelay($0) }
+        // Your general (kind 10002) read relays: builds before the DM inbox
+        // list sent your own copies there when that list happened to be
+        // found first, so this is where those messages are.
+        let ownReadRelays = (NostrService.shared.relayLists[ownPubkey] ?? [])
+            .filter { !NostrService.isLoopbackRelay($0) }
+        return [ownDMInboxRelays(), ownDMRelays, ConfigService.shared.config.readRelays, ownReadRelays]
+    }
 
-            client.messageSubject
-                .receive(on: processingQueue)
-                .sink { [weak self, weak client] message in
-                    guard let self = self, let client else { return }
-                    // Discard if account switched since this fetch started
-                    DispatchQueue.main.async {
-                        guard self.switchGeneration == generation else { return }
-                        let frame = self.routeExternalFrame(message, auth: auth, client: client, forAccount: ownPubkey)
-                        if frame?.0 == "EOSE", self.externalCatchUp?.account == ownPubkey {
-                            self.externalCatchUp?.relayFinished()
-                        }
-                    }
-                }
-                .store(in: &cancellables)
-
-            client.$connectionState
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self, weak client] state in
-                    guard let self = self, let client = client else { return }
-                    guard self.switchGeneration == generation else {
-                        client.disconnect()
-                        return
-                    }
-                    if state == .connected {
-                        auth.connected = true
-                        // Use 1-hour overlap for clock drift safety
-                        let since = max(0, self.lastExternalFetchTimestamp - 3600)
-
-                        // NIP-17 gift wraps. created_at is randomized up to 2
-                        // days into the past, so the 1-hour overlap above would
-                        // miss most new ones — floor the window at 2 days.
-                        var nip17Filter: [String: Any] = [
-                            "kinds": [1059],
-                            "#p": [ownPubkey],
-                            "limit": 500
-                        ]
-                        if since > 0 {
-                            let wrapFloor = Int64(Date().timeIntervalSince1970) - (2 * 24 * 3600 + 60)
-                            nip17Filter["since"] = min(since, wrapFloor)
-                        }
-                        self.sendReadREQ(prefix: "ext-nip17-", filter: nip17Filter, client: client, auth: auth)
-
-                        // NIP-04 legacy DMs (received)
-                        var nip04FilterReceived: [String: Any] = [
-                            "kinds": [4],
-                            "#p": [ownPubkey],
-                            "limit": 500
-                        ]
-                        if since > 0 { nip04FilterReceived["since"] = since }
-                        self.sendReadREQ(prefix: "ext-nip04-in-", filter: nip04FilterReceived, client: client, auth: auth)
-
-                        // NIP-04 legacy DMs (sent)
-                        var nip04FilterSent: [String: Any] = [
-                            "kinds": [4],
-                            "authors": [ownPubkey],
-                            "limit": 500
-                        ]
-                        if since > 0 { nip04FilterSent["since"] = since }
-                        self.sendReadREQ(prefix: "ext-nip04-out-", filter: nip04FilterSent, client: client, auth: auth)
-
-                        // Disconnect after timeout and update fetch timestamp.
-                        // A relay that asked for AUTH gets 10 s more, once: a
-                        // remote signer signs over its own relay, and the
-                        // re-sent REQ still has to be answered.
-                        func retire(after delay: TimeInterval) {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                                if auth.mayExtend() { retire(after: 10); return }
-                                client.disconnect()
-                                self?.externalClients.removeAll { $0 === client }
-                                // Update timestamp and tear down injection clients when the last external client disconnects
-                                if self?.externalClients.isEmpty == true {
-                                    self?.finishExternalCatchUp()
-                                    self?.disconnectInjectionClients()
-                                }
-                            }
-                        }
-                        retire(after: 8)
-                    }
-                }
-                .store(in: &cancellables)
-
-            // A relay that never connects (or errors) used to stay in
-            // externalClients forever: the cleanup above only runs after a
-            // connect, so the list never emptied and the fetch timestamp
-            // never advanced — every later fetch reused a days-old window.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-                guard let self, self.externalClients.contains(where: { $0 === client }) else { return }
-                // Connected late and reading (or AUTHing): its own timer above ends it.
-                guard !auth.connected else { return }
-                client.disconnect()
-                self.externalClients.removeAll { $0 === client }
-                if self.externalClients.isEmpty {
-                    self.finishExternalCatchUp()
-                    self.disconnectInjectionClients()
+    /// Reads on a connection an earlier fetch signed in, if it still answers.
+    private func readAgain(on client: WebSocketClient, auth: DMReadAuthLink, url: URL, generation: UInt64) {
+        externalClients.append(client)
+        client.probeAlive { [weak self] alive in
+            DispatchQueue.main.async {
+                guard let self, self.switchGeneration == generation else { return }
+                if alive {
+                    self.sendExternalReads(client: client, auth: auth)
+                    self.retireExternalRead(client, auth: auth, after: 8)
+                } else {
+                    // Dial first: an empty list would end the fetch.
+                    self.dialExternalRead(url: url, urlStr: auth.url, own: true, account: auth.account, generation: generation)
+                    client.disconnect()
+                    self.externalClients.removeAll { $0 === client }
                 }
             }
-
-            client.connect(url: url)
         }
     }
+
+    private func dialExternalRead(url: URL, urlStr: String, own: Bool, account: String, generation: UInt64) {
+        let client = WebSocketClient()
+        client.isTemporary = true
+        externalClients.append(client)
+        let auth = readAuthLink(url: urlStr, account: account, own: own, client: client, generation: generation)
+        observeExternalRead(client, auth: auth, generation: generation)
+
+        client.$connectionState
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak client] state in
+                guard let self = self, let client = client else { return }
+                guard self.switchGeneration == generation else {
+                    client.disconnect()
+                    return
+                }
+                if state == .connected {
+                    auth.connected = true
+                    self.sendExternalReads(client: client, auth: auth)
+                    self.retireExternalRead(client, auth: auth, after: 8)
+                }
+            }
+            .store(in: &cancellables)
+
+        // A relay that never connects (or errors) used to stay in
+        // externalClients forever: the cleanup above only runs after a
+        // connect, so the list never emptied and the fetch timestamp
+        // never advanced — every later fetch reused a days-old window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.externalClients.contains(where: { $0 === client }) else { return }
+            // Connected late and reading (or AUTHing): its own timer above ends it.
+            guard !auth.connected else { return }
+            client.disconnect()
+            self.externalReadEnded(client)
+        }
+
+        client.connect(url: url)
+    }
+
+    /// Hands the relay's frames to the DM path for as long as the connection
+    /// is open, over every fetch that reads on it.
+    private func observeExternalRead(_ client: WebSocketClient, auth: DMReadAuthLink, generation: UInt64) {
+        let account = auth.account
+        client.messageSubject
+            .receive(on: processingQueue)
+            .sink { [weak self, weak client] message in
+                guard let self = self, let client else { return }
+                // Discard if account switched since this fetch started
+                DispatchQueue.main.async {
+                    guard self.switchGeneration == generation else { return }
+                    let frame = self.routeExternalFrame(message, auth: auth, client: client, forAccount: account)
+                    if frame?.0 == "EOSE", self.externalCatchUp?.account == account {
+                        self.externalCatchUp?.relayFinished()
+                    }
+                }
+            }
+            .store(in: &cancellables)
+        client.$connectionState
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak client] state in
+                guard let self, let client, state == .error || state == .disconnected else { return }
+                self.signedInReadLost(client)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func sendExternalReads(client: WebSocketClient, auth: DMReadAuthLink) {
+        let ownPubkey = auth.account
+        // Use 1-hour overlap for clock drift safety
+        let since = max(0, lastExternalFetchTimestamp - 3600)
+
+        // NIP-17 gift wraps. created_at is randomized up to 2
+        // days into the past, so the 1-hour overlap above would
+        // miss most new ones — floor the window at 2 days.
+        var nip17Filter: [String: Any] = [
+            "kinds": [1059],
+            "#p": [ownPubkey],
+            "limit": 500
+        ]
+        if since > 0 {
+            let wrapFloor = Int64(Date().timeIntervalSince1970) - (2 * 24 * 3600 + 60)
+            nip17Filter["since"] = min(since, wrapFloor)
+        }
+        sendReadREQ(prefix: "ext-nip17-", filter: nip17Filter, client: client, auth: auth)
+
+        // NIP-04 legacy DMs (received)
+        var nip04FilterReceived: [String: Any] = [
+            "kinds": [4],
+            "#p": [ownPubkey],
+            "limit": 500
+        ]
+        if since > 0 { nip04FilterReceived["since"] = since }
+        sendReadREQ(prefix: "ext-nip04-in-", filter: nip04FilterReceived, client: client, auth: auth)
+
+        // NIP-04 legacy DMs (sent)
+        var nip04FilterSent: [String: Any] = [
+            "kinds": [4],
+            "authors": [ownPubkey],
+            "limit": 500
+        ]
+        if since > 0 { nip04FilterSent["since"] = since }
+        sendReadREQ(prefix: "ext-nip04-out-", filter: nip04FilterSent, client: client, auth: auth)
+    }
+
+    /// Ends the read after `delay` and updates the fetch timestamp. A relay
+    /// that asked for AUTH gets longer (`DMReadAuthLink.mayExtend`): a remote
+    /// signer signs over its own relay, and the re-sent REQ still has to be
+    /// answered.
+    private func retireExternalRead(_ client: WebSocketClient, auth: DMReadAuthLink, after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            if auth.mayExtend() {
+                self.retireExternalRead(client, auth: auth, after: 10)
+                return
+            }
+            self.endExternalRead(client, auth: auth)
+            self.externalReadEnded(client)
+        }
+    }
+
+    private func externalReadEnded(_ client: WebSocketClient) {
+        externalClients.removeAll { $0 === client }
+        // Update timestamp and tear down injection clients when the last external client is done
+        if externalClients.isEmpty {
+            finishExternalCatchUp()
+            disconnectInjectionClients()
+        }
+    }
+
     /// The last relay of a fetch is done: move that account's mark, if any
     /// relay finished answering (`DMCatchUp`).
     private func finishExternalCatchUp() {
@@ -211,12 +268,17 @@ extension DMService {
             var subs = Set<AnyCancellable>()
             var finished = false
             // Every relay here is your own (10002 + DM inbox).
-            let auth = readAuthLink(url: url.absoluteString, account: ownPubkey, own: true, client: client)
+            let auth = readAuthLink(url: url.absoluteString, account: ownPubkey, own: true, client: client, generation: generation)
             func finish() {
                 guard !finished else { return }
                 finished = true
-                client.disconnect()
                 subs.removeAll()
+                // Every caller is on the main queue.
+                MainActor.assumeIsolated {
+                    self.endExternalRead(client, auth: auth)
+                    // Kept for the next fetch, which reads its frames here.
+                    if auth.kept != nil { self.observeExternalRead(client, auth: auth, generation: generation) }
+                }
                 continuation.resume()
             }
             client.messageSubject
@@ -266,7 +328,7 @@ extension DMService {
     /// Open DM-read connections by "account|relay key", for "Sign in now".
     static let openReadAuthLinks = NSMapTable<NSString, DMReadAuthLink>.strongToWeakObjects()
 
-    func readAuthLink(url: String, account: String, own: Bool, client: WebSocketClient) -> DMReadAuthLink {
+    func readAuthLink(url: String, account: String, own: Bool, client: WebSocketClient, generation: UInt64) -> DMReadAuthLink {
         let mayAuth = own && !Self.readAuthGivenUp.contains("\(account)|\(url)")
         // Only a key in the app signs by itself. A bunker waits for the
         // relay page's "Sign in now" (Logen 11-30): its tap is used here once.
@@ -275,6 +337,7 @@ extension DMService {
             || (mayAuth && RelayAuthResponder.shared.takeDMReadAllowance(account: account, url: url))
         let link = DMReadAuthLink(url: url, account: account, mayAuth: mayAuth, auto: auto)
         link.client = client
+        link.generation = generation
         Self.openReadAuthLinks.setObject(link, forKey: Self.openKey(account: account, url: url))
         return link
     }
@@ -284,8 +347,9 @@ extension DMService {
     }
 
     /// The relay page's "Sign in now" for a relay the DM read was asked to
-    /// sign in to: sign the open read that waits, else read again now (the
-    /// tap's allowance signs that read).
+    /// sign in to: sign the open read that waits, else read that relay now
+    /// (the tap's allowance signs that read), even while a fetch waits on
+    /// another relay's signer.
     func signInDMReadNow(url: String, account: String) {
         guard account == loadedAccountPubkey, !account.isEmpty else { return }
         let key = RelayStatusBook.key(url)
@@ -293,12 +357,28 @@ extension DMService {
             !($0.hasPrefix("\(account)|") && RelayStatusBook.key(String($0.dropFirst(account.count + 1))) == key)
         }
         if let link = Self.openReadAuthLinks.object(forKey: Self.openKey(account: account, url: url)),
-           let client = link.client, client.connectionState == .connected, link.state.maySignManually,
-           RelayAuthResponder.shared.takeDMReadAllowance(account: account, url: url) {
-            apply(link.state.signManually(), auth: link, client: client)
-            return
+           let client = link.client, link.generation == switchGeneration,
+           client.connectionState == .connected || client.connectionState == .connecting {
+            if link.state.maySignManually {
+                if RelayAuthResponder.shared.takeDMReadAllowance(account: account, url: url) {
+                    apply(link.state.signManually(), auth: link, client: client)
+                }
+                return
+            }
+            // Still dialling, or the relay hasn't asked yet: `.ask` takes the tap.
+            if link.state.mayStillAsk { return }
+            // Signing or signed in already.
+            if link.state.isAuthenticating || link.state.isSignedIn {
+                _ = RelayAuthResponder.shared.takeDMReadAllowance(account: account, url: url)
+                return
+            }
         }
-        if externalClients.isEmpty { fetchFromExternalRelays() }
+        if externalClients.isEmpty {
+            fetchFromExternalRelays()
+        } else if let relay = ownReadRelayGroups(account).joined().first(where: { RelayStatusBook.key($0) == key }),
+                  let relayURL = URL(string: relay) {
+            dialExternalRead(url: relayURL, urlStr: relay, own: true, account: account, generation: switchGeneration)
+        }
     }
 
     /// Sends a REQ and remembers it, so it can be sent again after AUTH.
@@ -335,6 +415,12 @@ extension DMService {
         case .none:
             break
         case .ask:
+            // Tapped while this connection was still dialling.
+            if auth.state.maySignManually,
+               RelayAuthResponder.shared.takeDMReadAllowance(account: auth.account, url: auth.url) {
+                apply(auth.state.signManually(), auth: auth, client: client)
+                return
+            }
             // Bunker: no request by itself. The relay page's "Sign in now" comes back here.
             RelayAuthResponder.shared.dmReadAsked(account: auth.account, url: auth.url) { url, account in
                 Task { @MainActor in DMService.shared.signInDMReadNow(url: url, account: account) }
@@ -342,8 +428,12 @@ extension DMService {
         case .sign(let challenge):
             // A bunker is never asked from the background. Not a failure (a
             // failure gives the relay up for the session): this fetch just
-            // reads what needs no AUTH; the next one in front signs.
-            guard mayAskActiveSigner else { return }
+            // reads what needs no AUTH, and the relay page offers the tap again.
+            guard mayAskActiveSigner else {
+                auth.state.signNotAsked()
+                apply(.ask, auth: auth, client: client)
+                return
+            }
             let generation = switchGeneration
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -368,6 +458,8 @@ extension DMService {
             print("🔐 DM read AUTH given up for \(auth.url): \(why)")
             #endif
             Self.readAuthGivenUp.insert("\(auth.account)|\(auth.url)")
+        case .signInEnded:
+            client.disconnect()
         }
     }
 
@@ -418,9 +510,16 @@ final class DMReadAuthLink {
     let account: String
     var state: DMReadAuth
     weak var client: WebSocketClient?
+    /// The `switchGeneration` it was dialled in.
+    var generation: UInt64 = 0
     var connected = false
+    /// The connection, held while it is kept for the next fetch.
+    var kept: WebSocketClient?
     var resentAt: Date?
     private var extended = false
+    private var signerWaits = 0
+    /// A signer that hasn't answered by then has timed out (90 s).
+    private static let maxSignerWaits = 9
 
     init(url: String, account: String, mayAuth: Bool, auto: Bool = true) {
         self.url = url
@@ -430,9 +529,22 @@ final class DMReadAuthLink {
 
     var resentRecently: Bool { resentAt.map { Date().timeIntervalSince($0) < 8 } ?? false }
 
-    /// True once, when an AUTH is under way or its re-sent REQ was just
-    /// sent: the caller keeps the connection open a little longer.
+    /// Another fetch reads on this signed-in connection.
+    func beginReuse() {
+        state.beginReuse()
+        extended = false
+        resentAt = nil
+    }
+
+    /// The caller keeps the connection open 10 s longer: while the signer
+    /// hasn't answered (closing would waste its signature and the next
+    /// connection would need another), and once more when an AUTH or its
+    /// re-sent REQ is waiting on the relay.
     func mayExtend() -> Bool {
+        if state.isSigning, signerWaits < Self.maxSignerWaits {
+            signerWaits += 1
+            return true
+        }
         guard !extended, state.isAuthenticating || resentRecently else { return false }
         extended = true
         return true
