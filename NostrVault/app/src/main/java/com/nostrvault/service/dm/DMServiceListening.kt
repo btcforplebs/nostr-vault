@@ -10,6 +10,23 @@ import com.nostrvault.service.DMService.Companion.PERIODIC_SYNC_INTERVAL_MS
 import com.nostrvault.relay.vaultAuthRelayTag
 import com.nostrvault.service.DMService.Companion.TAG
 
+    /**
+     * The /chat relay's login while Amber won't sign it silently (#2901). Every /chat connection asks for one, so an
+     * automatic login never opens Amber: it waits here for the user's tap ([signInToChat]).
+     */
+    internal class ChatSignIn {
+        val waiting = MutableStateFlow(false)
+        /** The open /chat connection's challenge; null when there is none. A login signed for an older one is not sent. */
+        @Volatile var challenge: String? = null
+        /** A tap's Amber screen is open: one at a time. */
+        val asking = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun clear() {
+            challenge = null
+            waiting.value = false
+        }
+    }
+
     /** Saves the old account's inbox under its own key, then starts the new one's. */
     internal fun DMService.switchAccount() {
         saveJob?.cancel()
@@ -47,6 +64,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         queuedDecryptIds.clear()
         injectionQueue.clear()
         chatAuthEventId = null
+        chatSignIn.clear()
         _pendingDecryptCount.value = 0
         _decryptBlocked.value = false
         lastBlockedSize = -1
@@ -85,6 +103,9 @@ import com.nostrvault.service.DMService.Companion.TAG
                     // so the AUTH-OK that normally sends the subscription
                     // never comes; subscribe straight away there instead.
                     if (config.useExternalRelay) sendChatNip17Req()
+                } else if (inboxClient === client) {
+                    // No connection, nothing to log in to: the next one brings its own challenge.
+                    chatSignIn.clear()
                 }
             }
         }
@@ -150,6 +171,8 @@ import com.nostrvault.service.DMService.Companion.TAG
 
     /** (Re)send the kind-1059 subscription on the authed /chat socket. */
     internal fun DMService.sendChatNip17Req() {
+        // Logged in, or a relay that asks for no login.
+        if (chatAuthEventId != null || configStore.config.value.useExternalRelay) chatSignIn.waiting.value = false
         val ownerHex = nostrService.activeHexPubkey
         if (ownerHex.isBlank()) return
         inboxClient?.send("[\"REQ\",\"dm-nip17\",{\"kinds\":[1059],\"#p\":[\"$ownerHex\"]}]")
@@ -204,6 +227,27 @@ import com.nostrvault.service.DMService.Companion.TAG
     internal fun DMService.handleAuthChallenge(parsed: JsonArray, client: WebSocketClient?) {
         if (parsed.size < 2) return
         val challenge = parsed[1].jsonPrimitive.contentOrNull ?: return
+        // The relay repeats a connection's challenge with each refusal; the open Amber screen already answers it.
+        if (chatSignIn.asking.get() && chatSignIn.challenge == challenge) return
+        if (chatSignIn.challenge != challenge) chatAuthEventId = null
+        chatSignIn.challenge = challenge
+        scope.launch(Dispatchers.IO) { answerChatChallenge(challenge, client, silentOnly = true) }
+    }
+
+    /**
+     * Messages' "Sign in": answers the waiting /chat challenge, and Amber may ask. A no leaves the banner up, and
+     * nothing asks again until the next tap.
+     */
+    fun DMService.signInToChat() {
+        val challenge = chatSignIn.challenge ?: return
+        val client = inboxClient
+        if (!chatSignIn.asking.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) { answerChatChallenge(challenge, client, silentOnly = false) }
+            .invokeOnCompletion { chatSignIn.asking.set(false) }
+    }
+
+    /** Signs and sends the /chat login. [silentOnly]: Amber signs it only if it can without its screen. */
+    private suspend fun DMService.answerChatChallenge(challenge: String, client: WebSocketClient?, silentOnly: Boolean) {
         val config = configStore.config.value
         // The NIP-42 relay tag must match the chat relay's ServiceURL, not the
         // socket: the app always sets RELAY_URL, so haven-go's relayServiceURL
@@ -213,37 +257,46 @@ import com.nostrvault.service.DMService.Companion.TAG
         // vaultAuthRelayTag is the same rule List backups signs with.
         val relayUrl = config.vaultAuthRelayTag(config.localRelayURL("chat") ?: return)
 
-        scope.launch(Dispatchers.IO) {
-            // After a restart with another account active, only that account's
-            // bunker has a session; the owner-forced sign below opens the
-            // owner's first (NIP46Service.signEventWithWarmUp), so the AUTH
-            // goes out and releases the kind-1059 sub.
-            val tags = listOf(
-                listOf("relay", relayUrl),
-                listOf("challenge", challenge),
+        // After a restart with another account active, only that account's
+        // bunker has a session; the owner-forced sign below opens the
+        // owner's first (NIP46Service.signEventWithWarmUp), so the AUTH
+        // goes out and releases the kind-1059 sub.
+        val tags = listOf(
+            listOf("relay", relayUrl),
+            listOf("challenge", challenge),
+        )
+        // Use signEventAsync, NOT the sync signEvent: the sync variant resolves
+        // a LOCAL secret key (null under Amber/NIP-46), so /chat AUTH silently
+        // failed and no kind-1059 subscription was ever sent — locking all
+        // NIP-17 (gift-wrapped) DMs out of the local relay. signEventAsync
+        // routes kind-22242 through Amber/NIP-46.
+        val authEvent = try {
+            nostrService.signEventAsync(
+                kind = 22242,
+                content = "",
+                tags = tags,
+                forceOwner = true,
+                silentOnly = silentOnly,
             )
-            // Use signEventAsync, NOT the sync signEvent: the sync variant resolves
-            // a LOCAL secret key (null under Amber/NIP-46), so /chat AUTH silently
-            // failed and no kind-1059 subscription was ever sent — locking all
-            // NIP-17 (gift-wrapped) DMs out of the local relay. signEventAsync
-            // routes kind-22242 through Amber/NIP-46.
-            val authEvent = try {
-                nostrService.signEventAsync(
-                    kind = 22242,
-                    content = "",
-                    tags = tags,
-                    forceOwner = true,
-                )
-            } catch (e: Exception) {
-                if (BuildConfig.DEBUG) Log.w(TAG, "DBG: /chat AUTH sign failed: ${e.message}")
-                null
-            } ?: return@launch
-
-            val eventJson = serializeEvent(authEvent)
-            if (BuildConfig.DEBUG) Log.w(TAG, "DBG: /chat AUTH event=$eventJson")
-            // Remember it: the relay's OK for THIS id is what releases the
-            // kind-1059 subscription (see handleChatRelayMessage).
-            chatAuthEventId = authEvent.id
-            client?.send("[\"AUTH\",$eventJson]")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "DBG: /chat AUTH sign failed: ${e.message}")
+            null
         }
+        // The socket reconnected or the account switched while the signer answered.
+        if (chatSignIn.challenge != challenge) return
+        if (authEvent == null) {
+            // Only Amber has a screen to open; a bunker or a missing key is not helped by this tap.
+            // A login already sent on this connection (a repeated challenge) needs none either.
+            chatSignIn.waiting.value = chatAuthEventId == null && config.effectiveSigningMode(config.ownerNpub) == "amber"
+            return
+        }
+
+        val eventJson = serializeEvent(authEvent)
+        if (BuildConfig.DEBUG) Log.w(TAG, "DBG: /chat AUTH event=$eventJson")
+        // Remember it: the relay's OK for THIS id is what releases the
+        // kind-1059 subscription (see handleChatRelayMessage).
+        chatAuthEventId = authEvent.id
+        client?.send("[\"AUTH\",$eventJson]")
     }
