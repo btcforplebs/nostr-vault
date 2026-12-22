@@ -67,6 +67,7 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 	defer cancel()
 
 	signed := *evt
+	proved := meshSockets(sess)
 	done := make(chan error, 1)
 	go func() { done <- sess.client.SignEvent(ctx, &signed) }()
 
@@ -76,6 +77,9 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 	wait := signRecoveryInterval
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
+	// Each look runs off this loop: with the socket down it dials, for up to
+	// 15 s whatever ctx says, and must not hold the answer or the timeout back.
+	looked := make(chan *nostr.Event, 1)
 	for {
 		select {
 		case err := <-done:
@@ -84,15 +88,55 @@ func signWithRecovery(ctx context.Context, sess signerReplies, evt *nostr.Event)
 			}
 			return err
 		case <-timer.C:
-			if got := fetchSignReply(ctx, sess, req, since); got != nil {
+			go func() { looked <- fetchSignReply(ctx, sess, req, since) }()
+		case got := <-looked:
+			if got != nil {
 				log.Printf("NIP46SignEventC: reply recovered from relay (missed by the live subscription) kind=%d", got.Kind)
 				*evt = *got
 				return nil
 			}
+			proved = pingOnNewSocket(ctx, sess, proved)
 			wait = nextRecoveryWait(wait)
 			timer.Reset(wait)
 		}
 	}
+}
+
+// meshSockets is the open socket to each URL of a mesh signer. It never
+// dials. Empty for a signer on relays: they replay a reply to any REQ.
+func meshSockets(sess signerReplies) map[string]*nostr.Relay {
+	socks := map[string]*nostr.Relay{}
+	if sess.client == nil || !sess.client.NIP04Disabled() {
+		return socks
+	}
+	for _, url := range sess.relays {
+		if r, ok := sess.pool.Relays.Load(nostr.NormalizeURL(url)); ok && r != nil && r.IsConnected() {
+			socks[url] = r
+		}
+	}
+	return socks
+}
+
+// pingOnNewSocket sends a mesh signer one signed ping when a socket to it was
+// replaced since `proved`, and returns the sockets as they are now. The
+// signer's door holds a reply its client missed, and hands it only to a
+// connection that sent a signed request: a REQ alone never gets it. The reply
+// then reaches the waiting SignEvent. Once per new socket, not on every look:
+// Meshign lists each ping in its Activity.
+func pingOnNewSocket(ctx context.Context, sess signerReplies, proved map[string]*nostr.Relay) map[string]*nostr.Relay {
+	now := meshSockets(sess)
+	for url, r := range now {
+		if proved[url] == r {
+			continue
+		}
+		go func() {
+			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			_ = sess.client.Ping(pctx) // it proves the socket; the pong itself is not needed
+		}()
+		break // a ping goes to every URL
+	}
+	return now
 }
 
 // fetchSignReply queries the session's relays for the signer's replies to
