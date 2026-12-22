@@ -70,9 +70,9 @@ enum BookmarkList {
     }
 
     /// What a note's bookmark control offers. A note only in the private part
-    /// is shown as bookmarked privately and offers nothing: a tap would add
-    /// it to the public tags, making a private bookmark visible to everyone
-    /// (Logen 2026-11-02, cd729657). Public wins when it is in both.
+    /// is never offered a plain "Bookmark": that tap would make a private
+    /// bookmark visible to everyone (Logen 2026-11-02, cd729657). Making it
+    /// public is its own, named item. Public wins when it is in both.
     enum MenuState: Equatable { case add, remove, privately }
 
     static func menuState(publicTags: [[String]], privateEntries: Set<Entry>, _ entry: Entry) -> MenuState {
@@ -105,5 +105,102 @@ enum BookmarkList {
         guard let data = plaintext.data(using: .utf8),
               let array = (try? JSONSerialization.jsonObject(with: data)) as? [[Any]] else { return [] }
         return entries(array.map { $0.compactMap { $0 as? String } })
+    }
+}
+
+// MARK: - Changes
+
+extension BookmarkList {
+    /// One tap on a bookmark control, by where the entry ends up.
+    enum Change: Equatable {
+        /// In the public tags. An entry found in the private part stays there.
+        case add
+        /// Out of the public tags; the private part is not touched.
+        case remove
+        /// In the private part only: a new private bookmark, or a public one moved.
+        case makePrivate
+        /// In the public tags only.
+        case makePublic
+        /// Out of the private part; the public tags are not touched.
+        case removePrivate
+    }
+
+    enum Edited: Equatable {
+        case list(tags: [[String]], content: String)
+        /// The list already says so: nothing to sign.
+        case unchanged
+        /// `.add` on an entry that is a private bookmark: left private.
+        case alreadyPrivate
+        /// The private part couldn't be opened, or isn't a list of tags.
+        case cannotOpen
+        /// The new private part couldn't be encrypted and opened again.
+        case cannotSeal
+    }
+
+    /// `change` made to the newest list's `tags` and encrypted `content`.
+    /// Anything but `.list` means nothing may be published. Every other tag,
+    /// public or private, goes back as it was.
+    ///
+    /// The private part is encrypted again with the scheme it came in (NIP-04
+    /// when it has "?iv=", else NIP-44; a first one is NIP-44), and must open
+    /// again to exactly what was put in, as in `ListMerge.addingPrivate`: a
+    /// signer that echoes the text or uses another key never gets published.
+    /// An emptied part is sealed as "[]", not dropped, so the vault doesn't
+    /// take it for a wipe. `decrypt` and `encrypt` take the text and whether
+    /// it is NIP-04.
+    /// `checkedNotPrivate`: this very list was opened and the entry isn't in
+    /// its private part, so `.add` needn't ask the signer again.
+    static func edited(tags: [[String]], content: String, _ entry: Entry, _ change: Change, checkedNotPrivate: Bool = false,
+                       decrypt: (String, Bool) async throws -> String,
+                       encrypt: (String, Bool) async throws -> String) async -> Edited {
+        let ciphertext = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nip04 = MuteList.isNip04(ciphertext)
+
+        func openPrivate() async -> [[String]]? {
+            if ciphertext.isEmpty { return [] }
+            guard let plain = try? await decrypt(ciphertext, nip04) else { return nil }
+            return BookmarkShareTags.privateTags(plaintext: plain)
+        }
+        func result(_ newTags: [[String]], _ newContent: String) -> Edited {
+            newTags == tags && newContent == content ? .unchanged : .list(tags: newTags, content: newContent)
+        }
+
+        switch change {
+        case .remove:
+            return result(toggled(tags, entry, on: false), content)
+        case .add:
+            // A private part that can't be opened here doesn't stop a public
+            // bookmark: it goes back as it was.
+            if !checkedNotPrivate, !contains(tags, entry), let held = await openPrivate(), contains(held, entry) {
+                return .alreadyPrivate
+            }
+            return result(toggled(tags, entry, on: true), content)
+        case .makePrivate, .makePublic, .removePrivate:
+            guard let held = await openPrivate() else { return .cannotOpen }
+            var newTags = tags, newHeld = held
+            switch change {
+            case .makePrivate:
+                // The public tag moves as it is, relay hint included.
+                if !contains(held, entry) {
+                    newHeld.append(tags.first { Self.entry(tag: $0) == entry } ?? entry.tag)
+                }
+                newTags = toggled(tags, entry, on: false)
+            case .makePublic:
+                // Only the id or address goes public, never what else the private tag said.
+                newHeld = toggled(held, entry, on: false)
+                newTags = toggled(tags, entry, on: true)
+            default:
+                newHeld = toggled(held, entry, on: false)
+            }
+            if newHeld == held { return result(newTags, content) }
+            let plain = BookmarkShareTags.json(newHeld)
+            guard BookmarkShareTags.privateTags(plaintext: plain) == newHeld,
+                  let sealed = try? await encrypt(plain, nip04), !sealed.isEmpty,
+                  MuteList.isNip04(sealed) == nip04,
+                  // Readable as it is: not encrypted at all.
+                  BookmarkShareTags.privateTags(plaintext: sealed) == nil,
+                  let reopened = try? await decrypt(sealed, nip04), reopened == plain else { return .cannotSeal }
+            return result(newTags, sealed)
+        }
     }
 }
