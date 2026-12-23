@@ -93,4 +93,24 @@ final class ChatSendLockTests: XCTestCase {
         XCTAssertLessThan(check.lowerBound, sign.lowerBound)
         XCTAssertTrue(try AppSource.read("Views/Groups/GroupChatView.swift").contains("let lock = groups.sendLock()"))
     }
+
+    /// A group chat stays open across a switch when both accounts are in it:
+    /// the first one's words, photos and reply used to stay for the second to send.
+    func testAnOpenGroupChatKeepsNothingOfTheAccountYouLeft() throws {
+        let view = "Views/Groups/GroupChatView.swift"
+        XCTAssertTrue(try AppSource.read(view).contains(".onChange(of: groups.account) { old, _ in setAside(for: old) }"))
+        let aside = try AppSource.part(of: view, from: "private func setAside(for old: String)", to: "\n    }\n")
+        var from = aside.startIndex
+        for step in ["ChatHeldMessages.shared.hold(", "items: sending ? [] : tray.takeAll(reason: nil), account: old,",
+                     "draft = \"\"", "mentions.clear()", "replyingTo = nil", "takeHeld()"] {
+            from = try XCTUnwrap(aside.range(of: step, range: from..<aside.endIndex), "\(step), in this order").upperBound
+        }
+        for reads in ["private func attach(_ picked", "private func attachDropped("] {
+            let body = try AppSource.part(of: view, from: reads, to: "\n    }\n")
+            XCTAssertTrue(body.contains("let account = groups.account"))
+            XCTAssertTrue(body.contains("add(media, for: account)"), "a photo still being read goes to the account that picked it")
+        }
+        let kept = try AppSource.part(of: view, from: "private func keepForSender(", to: "\n    }\n")
+        XCTAssertFalse(kept.contains("draft"), "the box may be the other account's by now")
+    }
 }

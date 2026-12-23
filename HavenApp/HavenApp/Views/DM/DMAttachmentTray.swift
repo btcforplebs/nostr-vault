@@ -132,9 +132,11 @@ final class DMAttachmentTray {
         for index in items.indices { items[index].failure = nil }
     }
 
-    /// Hands the items over, files and all, marked with why they didn't go.
-    func takeAll(reason: String) -> [DMPickedMedia] {
+    /// Hands the items over, files and all, marked with why they didn't go
+    /// (`reason` nil: they weren't being sent).
+    func takeAll(reason: String?) -> [DMPickedMedia] {
         defer { items.removeAll() }
+        guard let reason else { return items }
         return items.map { var item = $0; item.failure = reason; return item }
     }
 

@@ -51,6 +51,14 @@ final class ChatFailedWordsTests: XCTestCase {
         XCTAssertNil(held.take(account: "aa", chat: "x"), "handed over once")
     }
 
+    func testAFailedMessageComesBackAheadOfWhatWasTypedAfterIt() {
+        var held = ChatHeldSends<Int>()
+        held.hold(words: words("typed since"), account: "aa", chat: "x")
+        held.hold(words: words("failed"), items: [7], account: "aa", chat: "x", ahead: true)
+        XCTAssertEqual(held.take(account: "aa", chat: "x")?.back(into: "now", mentions: ChatMentionTokens()).text,
+                       "failed\ntyped since\nnow")
+    }
+
     func testNothingToKeepHoldsNothing() {
         var held = ChatHeldSends<Int>()
         XCTAssertFalse(held.hold(words: words("  "), account: "aa", chat: "x"))

@@ -10,8 +10,8 @@ final class ChatHeldMessages: ObservableObject {
     @Published private(set) var revision = 0
     private var store = ChatHeldSends<DMPickedMedia>()
 
-    func hold(words: ChatFailedWords?, items: [DMPickedMedia] = [], account: String, chat: String) {
-        if store.hold(words: words, items: items, account: account, chat: chat) { revision += 1 }
+    func hold(words: ChatFailedWords?, items: [DMPickedMedia] = [], account: String, chat: String, ahead: Bool = false) {
+        if store.hold(words: words, items: items, account: account, chat: chat, ahead: ahead) { revision += 1 }
     }
 
     /// Items that didn't fit in the message stay held for the next one. No new

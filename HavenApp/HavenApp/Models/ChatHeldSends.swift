@@ -19,13 +19,14 @@ struct ChatHeldSends<Item> {
 
     private static func key(_ account: String, _ chat: String) -> String { "\(account.lowercased())|\(chat)" }
 
+    /// `ahead`: these words were sent before the ones already held were typed.
     /// False when there was nothing to keep.
     @discardableResult
-    mutating func hold(words: ChatFailedWords?, items: [Item] = [], account: String, chat: String) -> Bool {
+    mutating func hold(words: ChatFailedWords?, items: [Item] = [], account: String, chat: String, ahead: Bool = false) -> Bool {
         let words = words.flatMap { $0.isBlank ? nil : $0 }
         guard !account.isEmpty, words != nil || !items.isEmpty else { return false }
         var entry = held[Self.key(account, chat)] ?? Held()
-        if let words { entry.words.append(words) }
+        if let words { entry.words.insert(words, at: ahead ? 0 : entry.words.count) }
         entry.items += items
         held[Self.key(account, chat)] = entry
         return true
