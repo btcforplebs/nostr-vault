@@ -23,6 +23,7 @@ extension DMService {
             client.disconnect()
         }
         externalClients.removeAll()
+        closeSignedInReads()
 
         // Save current account's conversations
         saveConversations()

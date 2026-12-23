@@ -73,6 +73,8 @@ class DMService: ObservableObject {
     var inboxClient: WebSocketClient?       // /chat (NIP-17 gift wraps)
     var nip04Client: WebSocketClient?        // /inbox (NIP-04 legacy DMs)
     var externalClients: [WebSocketClient] = [] // temporary external relay clients
+    /// Signed-in DM reads kept for the next fetch (DMService+SignedInReads).
+    var signedInReads = DMSignedInReads<DMReadAuthLink>()
     var cancellables = Set<AnyCancellable>()
     /// Subscriptions tied to the current chat/NIP-04 clients.
     /// Cancelled on reconnect to prevent stale clients from firing events.
@@ -211,7 +213,10 @@ class DMService: ObservableObject {
         // Saves wait up to a second to coalesce; leaving the app writes them now.
         #if os(iOS)
         NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
-            .sink { [weak self] _ in self?.cacheWriter.flush() }
+            .sink { [weak self] _ in
+                self?.cacheWriter.flush()
+                self?.closeSignedInReads()
+            }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)
             .sink { [weak self] _ in self?.cacheWriter.flushAndWait() }
