@@ -25,3 +25,30 @@ export function landOn(el, line) {
   const top = landingScroll(scrollY, el.getBoundingClientRect().top, line)
   if (Math.abs(top - scrollY) >= 1) scrollTo({ top, behavior: "instant" })
 }
+
+/** The tap line's window y in the Feed: under its head, in the window or in the desktop `pane` its list scrolls in. */
+export const feedLine = pane => (pane ? pane.getBoundingClientRect().top : 0) + tapLine((pane ?? document).querySelector(".feed-head"))
+
+/** What to take off the window's height for the room under a list, so its open post can reach the line and no more:
+ *  `above` the line, `under` the view (the desktop's pane may end higher), and the `rest` of the list from the post's
+ *  top down. At the window's height or more there is no room. */
+export const tapRoomCut = (above, under, rest) => Math.floor(above + under + rest)
+
+/** Fits the room at the end of the Feed's `main` (TapRoom.jsx) to the post open in place there; none when no post of
+ *  this list is open. The window's height stays CSS's part (dvh): iPhone Safari's changes as its toolbar folds. A
+ *  hidden list keeps the room it has: Back puts its scroll back first. */
+export function fitTapRoom(main) {
+  const room = main?.querySelector?.(".tap-room"), pane = room?.closest(".desk-list") ?? null
+  if (!room || !main.offsetHeight || pane?.clientHeight === 0) return
+  const post = main.querySelector("[data-tap-open]")
+  let height = ""
+  if (post) {
+    const at = room.getBoundingClientRect(), end = main.getBoundingClientRect().bottom - at.bottom // the padding under it
+    const under = pane ? innerHeight - pane.getBoundingClientRect().bottom : 0
+    height = `calc(100dvh - ${tapRoomCut(feedLine(pane), under, at.top - post.getBoundingClientRect().top + end)}px)`
+  }
+  if (height !== room.style.height) room.style.height = height
+}
+
+/** The room's height now: it isn't list, so it doesn't count as something left to read. */
+export const tapRoomHeight = main => main?.querySelector?.(".tap-room")?.offsetHeight ?? 0
