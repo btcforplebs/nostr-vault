@@ -8,7 +8,7 @@ Your own private Nostr relay and media vault, running as an app on your Archy (A
 > - A normal Archy keeps the vault's port closed (see [step 3](#3-open-port-18185)).
 >
 > We have run the vault only on test copies of Archy 2.1.33, with no internet and with a test program instead of a
-> real phone or Mac. Steps marked **Not tested** haven't been tried on any node.
+> real phone or Mac. We followed this guide on one of them. Steps marked **Not tested** haven't been tried on any node.
 
 ## What it is and what you need
 
@@ -20,8 +20,8 @@ use the vault, and it never asks for your secret key (nsec).
 You need:
 
 - An Archy node, and its dashboard password.
-- A way to type commands on the node, such as SSH, with an account that can use `sudo`. In the dashboard, look for
-  **SSH login** in Settings.
+- A way to type commands on the node, with an account that can use `sudo`: SSH, or a keyboard and screen on the node.
+  Some versions of Archy have **SSH login** in the dashboard's Settings; ours didn't show it.
 - At least 10 GB of free space, plus room for your media.
 - Your Nostr public key (`npub1…`).
 - An iPhone, iPad or Mac with Nostr Vault and FIPS Node. Android can't use a vault on Archy yet.
@@ -31,6 +31,9 @@ In the commands and addresses below, replace `your-node.local` with your node's 
 ## Install it by hand
 
 Nostr Vault isn't in Archy's app store yet. Run these commands on the node.
+
+Before you paste a block of commands, run `sudo -v` by itself and enter your password. Otherwise the password question
+can swallow the lines that follow it. Do it again if you have been away for a few minutes.
 
 ### 1. Download the app image
 
@@ -58,7 +61,8 @@ sudo install -D -m 644 /tmp/nostr-vault.yml /opt/archipelago/apps/nostr-vault/ma
 sudo systemctl restart archipelago
 ```
 
-The dashboard is away for a moment while Archy restarts.
+The dashboard is away for a moment while Archy restarts. This also restarts Archy's mesh, so wait a couple of minutes
+before you try to reach the node from a device.
 
 Some nodes rebuild that folder every time Archy starts, which removes the file. If step 4 says the app is unknown, put
 a second copy where Archy's developer guide says to, then restart again (**Not tested**):
@@ -127,11 +131,21 @@ END
 python3 /tmp/install-nostr-vault.py
 ```
 
-The password goes only to your own node. We made the same two requests on our test nodes, but this script itself is
-**Not tested** on a node, nor is a dashboard with two-factor login.
+This line at the end means it worked:
 
-Nostr Vault should now show in **My Apps**. If the app's page has a **Require dashboard login** switch, leave it off:
-your phone can't sign in to the dashboard, so it would probably be locked out (**Not tested**).
+```
+{'package_id': 'nostr-vault', 'status': 'installing'}
+```
+
+The password goes only to your own node. A dashboard with two-factor login is **Not tested**.
+
+In the dashboard, open **Apps**, then the **Web** tab. The app takes a moment to show as running. Click its name to open
+its page; later steps use the buttons there.
+
+- The page shows `http://localhost:18185/setup` as an address. That won't work from another computer. Use the one under
+  [Open the setup page](#open-the-setup-page) instead.
+- If the page has a **Require dashboard login** switch, leave it off: your phone can't sign in to the dashboard, so it
+  would probably be locked out (**Not tested**).
 
 ## Get the setup code
 
@@ -185,7 +199,8 @@ encrypted. Continue only if you are on your home network and the address is your
 
 **Check your npub before you claim.** The vault then belongs to that account, and the owner can't be changed.
 
-We checked this page over HTTPS with a test program, not in a phone's or computer's browser.
+We tested this in Chrome on a computer, where you choose **Advanced**, then **Proceed**. Safari, Firefox and phone
+browsers are **Not tested**.
 
 ## Add a device
 
@@ -220,7 +235,7 @@ way still arrived. Files the device saved earlier stay on it too.
 
 ## If your setup code leaks
 
-**Not tested.** This follows Archy's code and ours. Change the code first, then check your devices, so nobody can add
+Change the code first, then check your devices, so nobody can add
 one again behind you. Your notes, media, owner and devices stay.
 
 1. On the node, delete the old code. This removes only the code, not your vault:
@@ -267,35 +282,61 @@ own copy:
 
    ```sh
    sudo tar --numeric-owner -C /var/lib/archipelago -czf /path/to/your/disk/nostr-vault-backup.tar.gz nostr-vault
+   sudo chmod 600 /path/to/your/disk/nostr-vault-backup.tar.gz
    ```
+
+   The second line stops other accounts on the node from reading it.
 
 3. Choose **Start** in the dashboard.
 
-The copy isn't encrypted and holds everything in your vault, so keep it somewhere safe. **Not tested:** neither making
-this copy nor restoring from one. Don't make it the only copy of anything you care about.
+The copy isn't encrypted and holds everything in your vault, so keep it somewhere safe.
+
+### Restore a backup
+
+**This deletes the vault that is on the node now** and puts the backup in its place. Anything added since the backup is
+lost.
+
+1. In the dashboard, open Nostr Vault and choose **Stop**.
+2. Check that the backup can be read. Go on only if this prints `Backup is readable`:
+
+   ```sh
+   sudo tar -tzf /path/to/your/disk/nostr-vault-backup.tar.gz > /dev/null && echo "Backup is readable"
+   ```
+
+3. Replace the vault. The first line is the one that deletes:
+
+   ```sh
+   sudo rm -rf /var/lib/archipelago/nostr-vault
+   sudo tar --numeric-owner -C /var/lib/archipelago -xzpf /path/to/your/disk/nostr-vault-backup.tar.gz
+   ```
+
+4. Choose **Start** in the dashboard.
+
+In our test this brought back the owner, the device, the note and the files on the same node. Moving a vault to another
+node this way is **Not tested**. A backup also brings back the device list from that day, so check it for devices you
+have removed since.
 
 ## Update
 
-**Not tested.** Until Nostr Vault is in Archy's app store, an update means installing the new version over your old
+Until Nostr Vault is in Archy's app store, an update means installing the new version over your old
 data:
 
 1. Make a backup, as above.
 2. Uninstall the app and **keep its data**: leave **Delete app data and reset it** off.
 3. Repeat install steps 1, 2 and 4 with the new version's image address.
 
-Your owner, devices and setup code should still be there. The setup code file stays on the node, so don't delete it.
+Your owner, devices and setup code should still be there. We tested this by installing the same version again; going to
+a newer version is **Not tested**, because there isn't one yet. The setup code file stays on the node, so don't delete it.
 
 After an update to Archy itself, check that port 18185 is still open ([step 3](#3-open-port-18185)).
 
 ## Uninstall
 
-**Not tested.** This is what Archy's code does.
-
 1. In the dashboard, open Nostr Vault and choose **Uninstall**.
 2. Choose what happens to your vault:
    - Leave **Delete app data and reset it** off to keep your notes and media on the node for later.
    - Turn it on to delete them for good. Make a backup first if you might want them.
-3. Close the port again and remove the app's description:
+3. **Don't skip this step: port 18185 stays open until you do it.** Close the port and remove the app's description:
 
    ```sh
    sudo rm -f /etc/fips/fips.d/86-nostr-vault.nft
@@ -305,7 +346,14 @@ After an update to Archy itself, check that port 18185 is still open ([step 3](#
    sudo systemctl restart archipelago
    ```
 
-   Skip the `sed` line if your Archy release opens port 18185 itself.
+   Skip the `sed` line if your Archy release opens port 18185 itself. The last line restarts Archy and its mesh, so your
+   node may be out of reach for a couple of minutes.
+
+The app image also stays on the node. To free that space (**Not tested**):
+
+```sh
+cd / && sudo -u archipelago XDG_RUNTIME_DIR=/run/user/$(id -u archipelago) podman rmi <IMAGE_ADDRESS>
+```
 
 The setup code stays on the node after an uninstall. If you deleted the vault's data and won't install it again, you
 can remove the code too: `sudo rm /var/lib/archipelago/secrets/nostr-vault-setup-code`
