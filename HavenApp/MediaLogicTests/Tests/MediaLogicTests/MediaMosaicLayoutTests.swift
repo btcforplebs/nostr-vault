@@ -247,7 +247,7 @@ final class MediaMosaicLayoutTests: XCTestCase {
         let sections = try appSource("Views/MediaGallery/MediaMosaicSections.swift")
         XCTAssertTrue(sections.contains(".environment(\\.mediaTileGrowsOnHover, false)"))
         let tile = try appSource("Views/Components/MediaGridItem.swift")
-        XCTAssertTrue(tile.contains(".scaleEffect(isHovered && growsOnHover ? 1.04 : 1.0)"))
+        XCTAssertTrue(tile.contains(".scaleEffect(isHovered && growsOnHover ? Motion.scale(1.04) : 1.0)"))
     }
 
     /// The pinned title is worked out again when the runs change without a scroll.
