@@ -12,8 +12,9 @@ import java.io.File
 class RelaysComposeTargetTest {
     @Test fun theRouteArgumentIsReadAsRelays() {
         assertNull(ComposeRelaysTarget.parse(null))
-        assertNull(ComposeRelaysTarget.parse(""))
-        assertNull(ComposeRelaysTarget.parse("http://nope"))
+        // Named, but nothing usable: an empty list, which is refused, not an ordinary post.
+        assertEquals(emptyList<String>(), ComposeRelaysTarget.parse(","))
+        assertEquals(emptyList<String>(), ComposeRelaysTarget.parse("http://nope"))
         assertEquals(
             listOf("wss://a.example", "wss://b.example"),
             ComposeRelaysTarget.parse("a.example,wss://b.example/,a.example,http://nope"),
@@ -23,6 +24,7 @@ class RelaysComposeTargetTest {
 
     @Test fun theComposerSaysWhereItGoes() {
         assertEquals("Posting only to a.example, b.example", ComposeRelaysTarget.line(listOf("wss://a.example", "wss://b.example/x")))
+        assertEquals("No relays picked: this post can't be sent", ComposeRelaysTarget.line(emptyList()))
     }
 
     @Test fun oneOkIsSentAndNoneKeepsEachReason() {
@@ -51,11 +53,24 @@ class RelaysComposeTargetTest {
     /** In the composer, a target skips the optimistic insert and returns before postEvent. */
     @Test fun theComposerBranchesBeforePostEvent() {
         val vm = src("ui/screens/compose/ComposeNoteViewModel.kt")
-        assertTrue(vm.contains("if (targetRelays == null) feedService.emitOptimisticNote(postedNote)"))
+        assertTrue(vm.contains("if (chosenRelays() == null) feedService.emitOptimisticNote(postedNote)"))
         val branch = vm.indexOf("ComposeRelaysTarget.send(")
         val ret = vm.indexOf("return@startPost", branch)
         val post = vm.indexOf("nostrService.postEvent(evt", branch)
         assertTrue(branch in 0 until ret && ret < post)
-        assertTrue(vm.contains("targetRelays != null && queuedMedia.any { it.url == null }"))
+        assertTrue(vm.contains("onlyTo != null && queuedMedia.any { it.url == null }"))
+    }
+
+    /** The line above the editor shows what the post will use, an opened draft's relays included. */
+    @Test fun theScreenShowsTheComposersOwnAnswer() {
+        val screen = src("ui/screens/compose/ComposeNoteScreen.kt")
+        assertTrue(screen.contains("val targetRelays by viewModel.targetRelays.collectAsState()"))
+        assertTrue(screen.contains("targetRelays?.let { ComposeRelaysLine(it"))
+    }
+
+    /** None picked stays in the route; a draft picked in a Relays-feed composer gets that composer's relays. */
+    @Test fun theRoutesNeverDropTheRelays() {
+        assertTrue(src("ui/navigation/Screen.kt").contains("""it.joinToString(",").ifEmpty { "," }"""))
+        assertTrue(src("ui/navigation/DetailRoutes.kt").contains("relays = com.nostrvault.ui.screens.ComposeRelaysTarget.parse(relays)"))
     }
 }
