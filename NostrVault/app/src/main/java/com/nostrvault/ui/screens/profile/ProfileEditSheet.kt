@@ -115,6 +115,13 @@ class ProfileEditViewModel @Inject constructor(
     private var isOpen = false
     /** Counts saves, so a late answer for an older one can't undo a newer one. */
     private var saveGeneration = 0
+    /**
+     * Fields changed by saves no relay has taken yet, and whose they are. A newer save sends them again, so none is
+     * lost if the older one fails: only the newest save tells the person and brings the form back.
+     */
+    private var unsettled: Pair<String, Set<String>>? = null
+    /** What the page goes back to when the newest save fails: the profile before the unsettled ones. */
+    private var settledProfile: FeedProfile? = null
 
     /** Fills the form from your profile as shown now, plus anything a failed save left. */
     fun open() {
@@ -230,10 +237,12 @@ class ProfileEditViewModel @Inject constructor(
         }
         _saveError.value = null
         isOpen = false
-        val initial = initialFields
         val existing = existing ?: return true
-        if (!ProfileMetadataMerge.hasChanges(initial, edited)) return true
+        if (!ProfileMetadataMerge.hasChanges(initialFields, edited)) return true
         val pubkey = existing.pubkey
+        val waiting = unsettled?.takeIf { it.first == pubkey }?.second
+        // A waiting field counts as changed whatever it holds now, cleared included.
+        val initial = initialFields + waiting.orEmpty().associateWith { STILL_WAITING }
         val formAccount = formAccount
         unsavedDraft = null
         // Taken now: the publish runs after the sheet is gone, behind a
@@ -247,14 +256,16 @@ class ProfileEditViewModel @Inject constructor(
             notificationManager.showError(PostingAccount.MESSAGE)
             return true
         }
-        val shownBefore = nostrService.profiles.value[pubkey]
+        if (waiting == null) settledProfile = nostrService.profiles.value[pubkey]
+        unsettled = pubkey to edited.keys.filterTo(mutableSetOf()) { edited[it]?.trim() != initial[it].orEmpty().trim() }
         val generation = ++saveGeneration
         nostrService.showLocalProfile(pubkey, ProfileMetadataMerge.preview(existing, initial, edited))
         // The page goes back to what it showed, and the next open brings back
         // what was typed. Not after a newer save: that one owns the page.
         fun rollBack(message: String) {
             if (generation != saveGeneration) return
-            nostrService.showLocalProfile(pubkey, shownBefore)
+            nostrService.showLocalProfile(pubkey, settledProfile)
+            unsettled = null
             // Kept for the next open only while it is still this
             // account's form; after a switch it would fill the other
             // account's profile with these fields.
@@ -265,9 +276,15 @@ class ProfileEditViewModel @Inject constructor(
             var keyInProfile = false
             val published = publisher.publish(existing, initial, edited, lock, onRefused = {
                 appScope.launch(Dispatchers.Main) { rollBack(SAVE_REFUSED) }
-            }, onSecretKey = { keyInProfile = true })
+            }, onSecretKey = { keyInProfile = true }, onAccepted = { profile ->
+                appScope.launch(Dispatchers.Main) {
+                    if (unsettled?.first == pubkey) settledProfile = profile
+                    if (generation == saveGeneration) unsettled = null
+                }
+            })
             if (published != null) {
-                nostrService.showLocalProfile(pubkey, published)
+                // Not over a newer save's changes, shown already.
+                if (generation == saveGeneration) nostrService.showLocalProfile(pubkey, published)
             } else {
                 // A field this form doesn't show (set by another app) holds a key.
                 rollBack(if (keyInProfile) SecretKeyLeak.MESSAGE else SAVE_FAILED)
@@ -277,6 +294,8 @@ class ProfileEditViewModel @Inject constructor(
     }
 
     companion object {
+        /** Stands for "not what the relays have" in a save's before-values; no field can hold it. */
+        private const val STILL_WAITING = "\u0000"
         /** iOS MyProfileView's words for a save that never went out. */
         const val SAVE_FAILED = "Profile not saved. Tap Edit Profile to try again."
         /** iOS's words for one that went out and no relay took. */
