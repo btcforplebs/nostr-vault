@@ -8,7 +8,8 @@ import { normalizeURL } from "nostr-tools/utils"
 import { newestList } from "./follows.js"
 import { nprofileEncode } from "nostr-tools/nip19"
 import { peopleStore } from "./people-store.js"
-import { PAGE_WAIT_MS, askPage, olderPages, openPages, pageRelays, relayCursors } from "./person-pages.js"
+import { PAGE_WAIT_MS, askPage, olderPages, openPages, pageRelays, relayCursors, wholeMark } from "./person-pages.js"
+import { loadSession } from "../session.js"
 import { storeAll } from "./sync.js"
 import { relayDirectory, directoryReadRelays, INDEXERS } from "./relay-directory.js"
 import { publicFallbackOn } from "./public-fallback.js"
@@ -46,6 +47,22 @@ function bookOf(kind, pubkey) {
 export const personBook = pubkey => bookOf("notes", pubkey)
 export const taggedBook = pubkey => bookOf("tagged", pubkey)
 export const ownBook = pubkey => bookOf("own", pubkey)
+// How far down each profile's list had no gap when it was last on screen, for the signed-in account:
+// { pubkey: wholeMark }, the profiles opened last at the end. After a reload that part shows at once again, also offline
+// or while a relay doesn't answer. Named "<name>:<pubkey>", so sign-out takes it (haven/vault.js accountKeys).
+const WHOLE_KEEP = 50 // as many profiles as the people store has
+const wholeKey = () => { const me = globalThis.localStorage && loadSession(localStorage)?.pubkey; return me ? `nv-profile-whole:${me}` : null }
+const readWhole = k => { try { return JSON.parse(localStorage.getItem(k)) ?? {} } catch { return {} } }
+/** The book goes on from the part kept for this profile, and keeps it from here on. `ids`: see wholeMark. */
+function keepWhole(book, pubkey, opts) {
+  const k = wholeKey()
+  if (k && !book.size && !book.trusted.size) book.kept = readWhole(k)[pubkey] ?? null
+  book.keep = list => {
+    if (!k || wholeKey() !== k) return // signed out, or another account, meanwhile
+    const { [pubkey]: _, ...rest } = readWhole(k)
+    try { localStorage.setItem(k, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(1 - WHOLE_KEEP), [pubkey, wholeMark(list, opts)]]))) } catch {}
+  }
+}
 /** Haven answers at most 1,000 to one ask (a higher limit gets 250), so more is read this many at a time. */
 const HAVEN_PAGE = 500
 /** The newest `limit` events of `filter` in a Haven route, all of them when there are fewer. */
@@ -179,6 +196,15 @@ export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true 
   return { ...l, fresh: withLate(l, mine) }
 }
 
+/** Offline: the lists held for them, from this page load or an earlier one; with none, the defaults stand in. */
+export const offlinePersonLists = async pubkey => keptLists.get(pubkey) ?? await keptBefore(pubkey) ?? { relays: { read: DEFAULT_RELAYS, write: DEFAULT_RELAYS }, contacts: undefined }
+
+/** Whether two lists name the same relays, in any order. */
+export const sameRelays = (a, b) => ["read", "write"].every(k => {
+  const [x, y] = [a, b].map(l => (l?.relays?.[k] ?? []).map(bare).sort().join())
+  return x === y
+})
+
 /** Lists kept by an earlier page load that found a 10002, held in memory from then on. -> lists or undefined */
 async function keptBefore(pubkey) {
   const lists = (await people().get(pubkey).catch(() => null))?.lists
@@ -250,6 +276,7 @@ export async function openPersonNotes(vault, pubkey, listsP, { show, limit = PER
   const held = relayDirectory.peek(pubkey)
   const first = uniq([...(held?.status === "list" ? held.write ?? [] : []), ...ownRead()]), asked = new Set(first.map(bare))
   let write = []
+  keepWhole(cursors, pubkey, { ids: true }) // the people store holds only the newest notes
   return openPages(cursors, {
     first, limit, show, drawMs,
     rest: listsP.then(l => (write = l.relays.write).filter(u => !asked.has(bare(u)))),
@@ -333,7 +360,8 @@ const ownPages = (vault, pubkey, book, query, limit) => ({
  *  only as far down as your relays have been read. -> [event], newest first */
 export async function openOwnNotes(vault, pubkey, relays, { show, book = ownBook(pubkey), limit = 300, query = askOne } = {}) {
   const o = ownPages(vault, pubkey, book, query, limit)
-  if (!(await o.read(1)).length) book.forget() // the outbox was emptied: what was read before is gone
+  if ((await o.read(1)).length) keepWhole(book, pubkey)
+  else { book.forget(); keepWhole(book, pubkey); book.kept = null } // the outbox was emptied: what was read before is gone
   return openPages(book, { ...o, first: uniq(relays), show })
 }
 /** Your own profile, one page further back. -> the whole list */

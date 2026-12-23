@@ -38,8 +38,10 @@ export class RelayBook extends Map {
   more = true
   shown = 0; last = null // what the screen has: how many, and the last of them
   trusted = new Set() // ids on the list when it had no gap
+  kept = null // how far down that was in an earlier page load (wholePart), until this one knows for itself
+  keep = null // (list) => void: gets the list each time it has no gap, to keep for the next page load
   old = new Map() // the relays as they were before it was opened again
-  forget() { this.clear(); this.old.clear(); this.trusted.clear(); this.shown = 0; this.last = null; this.silent = false; this.more = true; this.turn++ }
+  forget() { this.clear(); this.old.clear(); this.trusted.clear(); this.kept = null; this.shown = 0; this.last = null; this.silent = false; this.more = true; this.turn++ }
 }
 export const relayCursors = () => new RelayBook()
 
@@ -119,6 +121,28 @@ export function run(list, trusted = new Set(), now = nowS()) {
   return end < 0 ? list : list.slice(0, end)
 }
 
+/** Notes of a list without a gap named for the next page load: as many as the people store keeps. */
+export const WHOLE_IDS = 50
+const short = id => id.slice(0, 12)
+/** A list that has no gap, as kept for the next page load: from when to when. `ids`: also which notes, for a store that
+ *  may not have them all by then. */
+export function wholeMark(list, { ids = false } = {}) {
+  const top = ids ? list.slice(0, WHOLE_IDS) : list
+  return top.length ? { to: top[0].created_at, from: top.at(-1).created_at, ...(ids ? { ids: top.map(e => short(e.id)) } : {}) } : null
+}
+/** The notes of `held` in the part `mark` stands for; with `ids`, down to the first of them that isn't held. -> Set(id) */
+export function wholePart(held, mark) {
+  let { to, from, ids } = mark
+  if (ids) {
+    const has = new Map(held.map(e => [short(e.id), e])), top = ids.findIndex(i => has.has(i))
+    if (top < 0) return new Set()
+    let i = top
+    while (i + 1 < ids.length && has.has(ids[i + 1])) i++
+    to = has.get(ids[top]).created_at; from = has.get(ids[i]).created_at
+  }
+  return new Set(held.filter(e => e.created_at <= to && e.created_at >= from).map(e => e.id))
+}
+
 /** What may show of the notes held: down to the frontier, or, while a relay hasn't been heard, the unbroken run at the
  *  top. `read(n)` -> the newest n held, newest first; at least `want`, and always past `past`. */
 async function look(book, read, want, past) {
@@ -127,14 +151,19 @@ async function look(book, read, want, past) {
   const f = floorOf(book)
   const list = f == null ? all : all.filter(e => e.created_at >= f)
   book.more = all.length >= want || book.waiting || live(book).length > 0
-  return unsettled(book) ? run(list, book.trusted) : list
+  if (!unsettled(book)) return list
+  if (book.kept) book.trusted = wholePart(all, book.kept)
+  return run(list, book.trusted)
 }
 
 /** `list` is what the screen shows now. */
 function shows(book, list) {
   book.shown = list.length
   book.last = list.at(-1) ?? null
-  if (!unsettled(book)) book.trusted = new Set(list.map(e => e.id))
+  if (!unsettled(book)) {
+    book.trusted = new Set(list.map(e => e.id)); book.kept = null
+    if (list.length) book.keep?.(list)
+  }
   return list
 }
 
@@ -240,7 +269,11 @@ export async function olderPages(book, { page, read, limit }) {
   const turn = book.turn, last = book.last, want = book.shown + limit, past = last?.created_at
   const longer = l => l.length > 0 && (!last || (l.at(-1).id !== last.id && l.at(-1).created_at <= past))
   const list = await look(book, read, want, past)
-  if (longer(list)) return turn === book.turn ? shows(book, list) : list
+  if (longer(list)) {
+    if (turn !== book.turn) return list
+    book.silent = false // what is held goes on by itself; the relays are asked at its end
+    return shows(book, list)
+  }
   const due = live(book)
   // Only quiet relays are left: is it them, or us? A finished one tells.
   const witness = due.every(c => c.quiet) ? entries(book, c => c.state === "done")[0]?.url : undefined

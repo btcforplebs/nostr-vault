@@ -57,7 +57,8 @@ export function ProfileScreen({ ctx }) {
   // Following, Followers and whoever the page brings in count or show only inside your web (outside-web.js).
   const webKeys = useMemo(() => webKeysOf(web.gate), [web.gate])
   const outside = useMemo(() => profileOutside(web.inside, me), [web.gate, me])
-  const writeRelays = uniq([...account.relays.write, ...DEFAULT_RELAYS])
+  // Opened before your relay list is in, only the defaults are known: the lists load again when it changes.
+  const writeRelays = uniq([...account.relays.write, ...DEFAULT_RELAYS]), readRelays = uniq([...account.relays.read, ...DEFAULT_RELAYS])
 
   // How far each relay has been read (net/person-pages.js), kept while the page is loaded: opened or looked at again,
   // each is asked only for what is newer. The list ends where a day could be missing.
@@ -73,9 +74,9 @@ export function ProfileScreen({ ctx }) {
     const [list] = await Promise.all([openOwnNotes(vault, me, writeRelays, { show, book: mine, limit: OPENING }), getArticles().catch(() => {})])
     setArticles(await readOwn(vault, me, [30023], 50))
     return pageState(mine, list)
-  }, async () => pageState(mine, await ownOlder(vault, me, { book: mine })), [round])
-  const tagged = useNoteStream(async show => pageState(tags, await openTagged(me, uniq([...account.relays.read, ...DEFAULT_RELAYS]), { show, book: tags })),
-    async () => pageState(tags, await olderTagged(me, { book: tags })), [round])
+  }, async () => pageState(mine, await ownOlder(vault, me, { book: mine })), [round, writeRelays.join()])
+  const tagged = useNoteStream(async show => pageState(tags, await openTagged(me, readRelays, { show, book: tags })),
+    async () => pageState(tags, await olderTagged(me, { book: tags })), [round, readRelays.join()])
 
   useEffect(() => { readOwn(vault, me, [30023], 50).then(setArticles).catch(() => {}) }, [])
   // Your listings, from the marketplace relays and your own: the Shop tab is always there, empty until you sell.
