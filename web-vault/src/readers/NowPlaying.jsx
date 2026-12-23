@@ -30,7 +30,10 @@ export function pagesOf(t) {
 export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
   const t = current(s)
   const [queue, setQueue] = useState(false)
-  const [comments, setComments] = useState(false)
+  // Comments and a split zap stay with the song they were opened on, even when the next one starts (web bug hunt
+  // 2026-12-22, #10): the track they are for, or null when closed.
+  const [comments, setComments] = useState(null)
+  const [splitOf, setSplitOf] = useState(null)
   const box = useRef(null)
   useEffect(() => {
     box.current?.focus()
@@ -44,6 +47,8 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
   // Episodes and web pages skip by seconds (Audio plan B2); songs keep shuffle / previous / next / repeat.
   const talk = skipsBySeconds(t)
   const song = !t.live && !t.video && !talk
+  const about = x => playerTarget(x)?.value
+  const zapped = splitOf ?? t
   return (
     <div class="now-playing" role="dialog" aria-modal="true" aria-label="Now Playing" tabindex="-1" ref={box}>
       {t.art && <img class="now-playing-backdrop" src={t.art} alt="" aria-hidden="true" referrerpolicy="no-referrer" />}
@@ -93,15 +98,16 @@ export function NowPlaying({ state: s, onClose, onOpen, onOpenLive }) {
                 <button type="button" class={`small ${queue ? "on" : ""}`} onClick={() => setQueue(!queue)} aria-pressed={queue}><Glyph d={QUEUE} size={16} /> Up Next</button>
                 <ArtistZap track={t} />
                 {/* A Nostr song: pay its author and name the song's address (Audio plan B8). */}
-                {t.source?.kind === "nostrTrack" && playerTarget(t) && (t.splits?.length
-                  ? <SongZapSplit splits={t.splits} address={t.source.id} artist={t.artist} />
-                  : <AudioZap pubkey={playerTarget(t).author} target={playerTarget(t)} explain name={t.artist} />)}
+                {zapped.source?.kind === "nostrTrack" && playerTarget(zapped) && (zapped.splits?.length
+                  ? <SongZapSplit key={about(zapped)} splits={zapped.splits} address={zapped.source.id} artist={zapped.artist}
+                      title={about(zapped) !== about(t) ? zapped.title : ""} onOpen={on => setSplitOf(on ? zapped : null)} />
+                  : <AudioZap key={about(zapped)} pubkey={playerTarget(zapped).author} target={playerTarget(zapped)} explain name={zapped.artist} />)}
                 {t.source?.kind === "nostrTrack" && <SongShareMenu address={t.source.id} title={t.title} artist={t.artist} onPost={onClose} up label />}
-                {playerTarget(t) && <button type="button" class={`small ${comments ? "on" : ""}`} onClick={() => setComments(!comments)} aria-pressed={comments}>Comments</button>}</>}
+                {playerTarget(t) && <button type="button" class={`small ${comments ? "on" : ""}`} onClick={() => setComments(comments ? null : t)} aria-pressed={!!comments}>Comments</button>}</>}
         </div>
         {queue && song && <UpNext state={s} />}
         {/* Comments and likes on a Nostr song or an episode (Audio plan B7). */}
-        {comments && playerTarget(t) && <AudioComments target={playerTarget(t)} />}
+        {comments && <AudioComments target={playerTarget(comments)} title={about(comments) !== about(t) ? comments.title : ""} onClose={() => setComments(null)} />}
       </div>
     </div>
   )

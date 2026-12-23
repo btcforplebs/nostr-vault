@@ -5,6 +5,7 @@
 import test, { mock } from "node:test"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils" // Vite 8's own transformer
@@ -148,12 +149,13 @@ const { ComposeScreen, replySnippet, reachedRelay, threadPeople } = await import
 const flush = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 50)); await new Promise(r => setImmediate(r)) } }
 
 let relayAnswer = () => Promise.resolve("ok")
-async function composer(props = {}, { sk = generateSecretKey(), parent = null, refuse = false } = {}) {
+/** `gate`: a promise the signer waits for before it signs (a slow bunker). */
+async function composer(props = {}, { sk = generateSecretKey(), parent = null, refuse = false, gate = null } = {}) {
   const pubkey = getPublicKey(sk)
-  const signed = [], stored = [], published = []
+  const asked = [], signed = [], stored = [], published = []
   const ctx = {
     session: { pubkey },
-    signer: { method: "nip07", signEvent: async t => { if (refuse) throw new Error("User rejected"); const e = finalizeEvent(t, sk); signed.push(e); return e } },
+    signer: { method: "nip07", signEvent: async t => { asked.push(t); await gate; if (refuse) throw new Error("User rejected"); const e = finalizeEvent(t, sk); signed.push(e); return e } },
     vault: { outbox: { event: async e => { stored.push(e); return { ok: true } }, query: async () => [] },
       feed: { query: async f => (parent && f.ids?.includes(parent.id) ? [parent] : []) } },
     account: { relays: { write: ["wss://relay.example"], read: [] } },
@@ -167,7 +169,7 @@ async function composer(props = {}, { sk = generateSecretKey(), parent = null, r
   const box = root.all(n => n.localName === "textarea")[0]
   const type = async t => { box.value = t; box.fire("input"); await flush() }
   const button = label => root.all(n => n.localName === "button" && n.textContent === label)[0]
-  return { root, signed, stored, published, type, button, text: () => root.textContent, box, unmount: () => render(null, root) }
+  return { root, asked, signed, stored, published, type, button, text: () => root.textContent, box, unmount: () => render(null, root) }
 }
 
 test("Post waits 5 s with 'Posting in 5s' and Undo; nothing is signed or sent until it ends, then once", async t => {
@@ -525,4 +527,183 @@ test("mentions offer the thread's people first: the replied-to author and its p 
   assert.deepEqual(threadPeople({ pubkey: a, tags: [["p", b], ["p", a], ["p", "nothex"], ["e", b]] }), [a, b])
   assert.deepEqual(threadPeople(null), [])
   assert.match(readFileSync(new URL("../src/screens/ComposeScreen.jsx", import.meta.url), "utf8"), /thread=\{threadPeople\(parent\)\}/)
+})
+
+// ---- W1: what's posted is what the composer shows when the countdown ends (web bug hunt 2026-12-22, #1, #6, #7)
+
+const byClass = (c, name) => c.root.all(n => (n.attributes?.class ?? n.className ?? "").split(" ").includes(name))
+/** The composer with a saved draft of `words` and photos `ns`, and the countdown's clock mocked. */
+async function withPhotos(t, ns, words = "words stay", opts = {}) {
+  mock.timers.enable({ apis: ["setInterval", "Date"] })
+  t.after(() => { mock.timers.reset(); history.state = null })
+  local.clear(); backs = 0; history.state = { nvDepth: 2 }
+  const sk = generateSecretKey(), pk = getPublicKey(sk)
+  dbs.set(`haven:${pk}:drafts`, new Map([["new", { text: words, mentions: {}, photos: ns.map(photo) }]]))
+  const c = await composer({}, { sk, ...opts })
+  assert.equal(byClass(c, "compose-photo-remove").length, ns.length)
+  return { c, pk }
+}
+
+test("W1 #1: a photo taken off during the countdown isn't posted; the ones left are", async t => {
+  const { c } = await withPhotos(t, [1, 2])
+  c.button("Post").click(); await flush()
+  mock.timers.tick(2000); await flush()
+  byClass(c, "compose-photo-remove")[0].click(); await flush()
+  assert.equal(byClass(c, "compose-photo-remove").length, 1, "one tile left")
+  mock.timers.tick(4000); await flush()
+  assert.equal(c.published.length, 1)
+  const e = c.published[0].e
+  assert.ok(!e.content.includes(photo(1).url), "the one taken off isn't in the note")
+  assert.ok(e.content.includes(photo(2).url))
+  assert.deepEqual(e.tags.filter(x => x[0] === "imeta").map(x => x[1]), [`url ${photo(2).url}`])
+  c.unmount()
+})
+
+test("W1 #1: the only photo taken off during the countdown posts nothing", async t => {
+  const { c } = await withPhotos(t, [1], "")
+  c.button("Post").click(); await flush()
+  byClass(c, "compose-photo-remove")[0].click(); await flush()
+  mock.timers.tick(6000); await flush()
+  assert.equal(c.asked.length, 0)
+  assert.match(c.text(), /There's nothing to post yet/)
+  c.unmount()
+})
+
+test("W1 #1: once the signer has the note its photos can't be taken off, so the tray shows what's going out", async t => {
+  let sign
+  const { c } = await withPhotos(t, [1], "words stay", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  assert.equal(c.asked.length, 1, "the signer has it")
+  byClass(c, "compose-photo-remove")[0].click(); await flush()
+  assert.equal(byClass(c, "compose-photo-remove").length, 1, "the tile stays")
+  sign(); await flush()
+  assert.ok(c.published[0].e.content.includes(photo(1).url))
+  c.unmount()
+})
+
+test("W1 #1: opening another reply during the countdown stops it, and never posts that reply's text", async t => {
+  const { c, pk } = await withPhotos(t, [], "for the first page")
+  dbs.get(`haven:${pk}:drafts`).set(`reply:${"ab".repeat(32)}`, { text: "a reply being written", mentions: {}, photos: [] })
+  t.after(() => { location.hash = "#/compose" })
+  c.button("Post").click(); await flush()
+  location.hash = `#/compose?reply=${"ab".repeat(32)}`
+  mock.timers.tick(1000); await flush() // the pill's tick draws the composer again, now for the reply
+  mock.timers.tick(9000); await flush()
+  assert.equal(c.asked.length, 0)
+  assert.equal(dbs.get(`haven:${pk}:drafts`).get("new")?.text, "for the first page", "still a draft")
+  c.unmount()
+})
+
+test("W1 #6: Discard while the signer still has the note: approved later, it isn't stored or posted, and no page moves", async t => {
+  let sign
+  const { c, pk } = await withPhotos(t, [1], "throw me away", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  assert.equal(c.asked.length, 1, "waiting for the signer")
+  c.button("Cancel").click(); await flush()
+  c.button("Discard").click(); await flush()
+  assert.equal(backs, 1, "closed once")
+  c.unmount()
+  sign(); await flush()
+  assert.equal(c.stored.length, 0)
+  assert.equal(c.published.length, 0)
+  assert.equal(backs, 1, "and not thrown back another page")
+  assert.equal(draftsOf(pk).has("new"), false)
+})
+
+test("W1 #6: Save Draft while the signer still has the note keeps the draft and doesn't post it", async t => {
+  let sign
+  const { c, pk } = await withPhotos(t, [1], "keep me for later", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  c.button("Cancel").click(); await flush()
+  c.button("Save Draft").click(); await flush()
+  c.unmount()
+  sign(); await flush()
+  assert.equal(c.published.length, 0)
+  assert.equal(draftsOf(pk).get("new")?.text, "keep me for later")
+  assert.equal(backs, 1)
+})
+
+test("W1 #6: a composer left by the browser's Back while its note goes out doesn't move the page again", async t => {
+  let sign
+  const { c } = await withPhotos(t, [], "still going", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  c.unmount()
+  sign(); await flush()
+  assert.equal(c.published.length, 1, "nobody discarded it")
+  assert.equal(backs, 0)
+})
+
+/** Drops a picture on the composer; its upload ends when `answer(ok)` is called. */
+function dropPicture(t, c, byte = 7) {
+  const raf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = () => 0 // where the caret goes isn't looked at here
+  t.after(() => { globalThis.requestAnimationFrame = raf })
+  const saved = { x: globalThis.XMLHttpRequest, f: globalThis.fetch, o: URL.createObjectURL, v: URL.revokeObjectURL }
+  t.after(() => { globalThis.XMLHttpRequest = saved.x; globalThis.fetch = saved.f; URL.createObjectURL = saved.o; URL.revokeObjectURL = saved.v })
+  const bytes = new Uint8Array([byte]), hex = createHash("sha256").update(bytes).digest("hex"), url = `https://media.example/${hex}.png`
+  let answer
+  const answered = new Promise(r => { answer = r })
+  URL.createObjectURL = () => "blob:local"; URL.revokeObjectURL = () => {}
+  globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) }) // the pre-check
+  globalThis.XMLHttpRequest = class {
+    constructor() { this.upload = {} }
+    open() {}
+    setRequestHeader() {}
+    getResponseHeader() { return null }
+    abort() { this.onabort?.() }
+    send() { answered.then(ok => { this.status = ok ? 200 : 413; this.responseText = JSON.stringify({ url, sha256: hex, type: "image/png" }); this.onload() }) }
+  }
+  byClass(c, "compose-area")[0].fire("drop", { dataTransfer: { files: [new File([bytes], "a.png", { type: "image/png" })] } })
+  return { url, answer }
+}
+
+for (const early of [true, false]) {
+  test(`W1 #7: a photo added during the countdown is in the post, its upload ending ${early ? "before" : "after"} it`, async t => {
+    const { c } = await withPhotos(t, [1])
+    c.button("Post").click(); await flush()
+    mock.timers.tick(2000); await flush()
+    const { url, answer } = dropPicture(t, c); await flush()
+    assert.equal(byClass(c, "compose-photo-remove").length, 2, "it shows in the tray")
+    if (early) { answer(true); await flush() }
+    mock.timers.tick(4000); await flush()
+    if (!early) {
+      assert.equal(notesOf(c.asked), 0, "the post waits for the upload")
+      answer(true); await flush()
+    }
+    assert.equal(c.published.length, 1, "sent once, with no second countdown")
+    assert.ok(c.published[0].e.content.includes(url))
+    assert.ok(c.published[0].e.content.includes(photo(1).url))
+    c.unmount()
+  })
+}
+const notesOf = list => list.filter(x => x.kind === 1).length
+
+test("W1 #7: a photo added during the countdown that doesn't upload stops the post, with everything still there", async t => {
+  const { c } = await withPhotos(t, [1])
+  c.button("Post").click(); await flush()
+  const { answer } = dropPicture(t, c); await flush()
+  mock.timers.tick(6000); await flush()
+  answer(false); await flush()
+  assert.equal(c.published.length, 0)
+  assert.match(c.text(), /A photo didn't upload\. Retry it or remove it, then post\./)
+  assert.equal(c.box.value.startsWith("words stay"), true)
+  assert.equal(byClass(c, "compose-photo-remove").length, 2)
+  c.unmount()
+})
+
+test("W1 #7: a photo dropped once the signer has the note isn't taken, and it says so", async t => {
+  let sign
+  const { c } = await withPhotos(t, [], "already going", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  dropPicture(t, c); await flush()
+  assert.equal(byClass(c, "compose-photo-remove").length, 0)
+  assert.match(c.text(), /Not added: your note is already going out\./)
+  sign(); await flush()
+  assert.equal(c.published.length, 1)
+  c.unmount()
 })

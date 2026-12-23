@@ -8,6 +8,7 @@ import { checkSigned } from "./sync.js"
 import { MAX_SKEW } from "./follows.js"
 import { latestList, ListNotSaved, NO_RELAY_LIST } from "./list-edit.js"
 import { keepSnapshot, snapshotStore } from "./follow-backup.js"
+import { inTurn, timedCtx } from "./in-turn.js"
 import { mergeKind, hasPrivate } from "./list-version-merge.js"
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -44,9 +45,12 @@ export async function keepUndoCopy(ctx, version, { store } = {}) {
  * `baseOpened`: the base's private part was read, so `privateTags` can hold all of it; without it a base with a private
  * part is refused (the new event replaces that part, and entries never read would be wiped). `latest`, `publish` and
  * `store` are for tests.
+ * In turn with every other change to the same list (in-turn.js), so neither drops the other's.
  * -> { event, relays: [{ url, ok, message }], took } ; throws ListNotSaved or Error, and then nothing was signed.
  */
-export async function saveMerged(ctx, kind, { base, baseOpened = false, tags, privateTags = [], latest = latestList, publish = (urls, ev) => pool.publish(urls, ev), store } = {}) {
+export const saveMerged = (ctx, kind, opts) => inTurn(`${kind}:${ctx.session.pubkey}`, () => saveMerge(timedCtx(ctx), kind, opts))
+
+async function saveMerge(ctx, kind, { base, baseOpened = false, tags, privateTags = [], latest = latestList, publish = (urls, ev) => pool.publish(urls, ev), store } = {}) {
   const me = ctx.session.pubkey
   if (!mergeKind(kind)) throw new Error("Not saved: this list can't be merged here.")
   if (!tags.filter(t => !["d", "title", "name", "description", "image", "alt", "client"].includes(t[0])).length && !privateTags.length)

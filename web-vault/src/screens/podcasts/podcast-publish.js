@@ -38,21 +38,35 @@ export function showFormFrom(ev) {
 
 /**
  * The account's own show and its list of shows, from its relays: { show: newest 10154 or null, list: newest
- * 10064/10164 or null, slot }. `answered` counts relays that sent their EOSE (askRelay), so a relay that timed out is
- * never read as "no show". `ask` is for tests.
+ * 10064/10164 or null, slot, listKnown, silent }. `answered` counts relays that sent their EOSE (askRelay), so a relay
+ * that timed out is never read as "no show". `ask` is for tests.
+ *
+ * `listKnown`: whether `list` is safe to build on. Saving a show signs the whole list again, so one built on an old copy,
+ * or on none, drops every other show in it (web bug hunt 2026-12-22, #3). Your own write relays decide it, where the
+ * list lives: none of them may be silent (`silent`: asked, no answer in time, so it may hold a newer copy). One that's
+ * down (its socket failed) only passes when a list was found and more than half of the others answered, as for follows.
+ * This browser's vault copy counts as a copy, not as an answer.
  */
 export async function findOwnShow(ctx, { ask = askRelay } = {}) {
   const owner = String(ctx?.session?.pubkey ?? "").toLowerCase()
   const relays = uniq([...(ctx?.account?.relays?.write ?? []), ...(ctx?.account?.relays?.read ?? [])])
   const filter = { kinds: [KIND.nativeShow, ...OWNER_LIST_KINDS], authors: [owner] }
-  const replies = await Promise.all(relays.map(url => ask(url, filter).catch(() => ({ events: [], answered: false }))))
+  const [kept, ...replies] = await Promise.all([
+    Promise.resolve(ctx?.vault?.outbox?.query({ ...filter, kinds: OWNER_LIST_KINDS })).catch(() => []),
+    ...relays.map(url => ask(url, filter).catch(() => ({ events: [], answered: false }))),
+  ])
   let show = null, list = null
-  for (const ev of replies.flatMap(r => r.events ?? [])) {
+  for (const ev of [...(kept ?? []), ...replies.flatMap(r => r.events ?? [])]) {
     if (String(ev?.pubkey ?? "").toLowerCase() !== owner) continue
     if (ev.kind === KIND.nativeShow && isNewer(ev, show)) show = ev
     else if (OWNER_LIST_KINDS.includes(ev.kind) && isNewer(ev, list)) list = ev
   }
-  return { show, list, slot: asMeSlot(!!show, replies.filter(r => r.answered).length) }
+  const listed = ctx?.account?.relays?.listed ?? []
+  const own = relays.map((url, i) => ({ url, ...replies[i] })).filter(r => (listed.length ? listed : ctx?.account?.relays?.write ?? []).includes(r.url))
+  const answered = own.filter(r => r.answered).length
+  const silent = own.filter(r => !r.answered && r.connected !== false).map(r => r.url)
+  const listKnown = own.length > 0 && !silent.length && (answered === own.length || (!!list && answered * 2 > own.length))
+  return { show, list, slot: asMeSlot(!!show, replies.filter(r => r.answered).length), listKnown, silent }
 }
 
 /** Why the show's Publish is off, or null. */
@@ -106,18 +120,21 @@ export function episodeTemplate(form, audio, { guid = newGuid(), now = Math.floo
 /** Said when a new show would replace the account's own 10154 (PublishError.asMeTaken). */
 export const AS_ME_TAKEN = "Your account already is a show. Open it again to edit that one."
 
+/** Said when the list of shows can't be read: `silent`, the relays that didn't answer in time. */
+export const listUnknown = (silent = []) => `Your list of shows couldn't be checked${silent.length ? ` (no answer from ${silent.map(u => u.replace(/^wss?:\/\//, "")).join(", ")})` : ""}, so nothing was changed. Saving now could drop your other shows. Try again.`
+
 /**
- * Signs and sends the show. A new show (`found.show` null) checks the relays once more first and is refused unless the
- * slot is still free, as Apple's publishShow does; an edit keeps its guid. -> the 10154 sent. `publish` / `find` are
+ * Signs and sends the show. The relays are read once more first: a new show (`found.show` null) is refused unless the
+ * slot is still free, as Apple's publishShow does, and any save is refused, with nothing signed, while your list of
+ * shows isn't known (findOwnShow `listKnown`). An edit keeps its guid. -> the 10154 sent. `publish` / `find` are
  * for tests.
  */
 export async function publishShow(ctx, form, found, { publish = publishAction, find = findOwnShow } = {}) {
   let { show, list } = found ?? {}
-  if (!show) {
-    const now = await find(ctx)
-    if (now.slot !== "free") throw new Error(now.slot === "taken" ? AS_ME_TAKEN : asMeBlocked(now.slot))
-    list = now.list ?? list
-  }
+  const now = await find(ctx)
+  if (!show && now.slot !== "free") throw new Error(now.slot === "taken" ? AS_ME_TAKEN : asMeBlocked(now.slot))
+  if (!now.listKnown) throw new Error(listUnknown(now.silent))
+  if (now.list && isNewer(now.list, list)) list = now.list
   const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list, previous: show })
   const sent = await publish(ctx, showTemplate)
   // The owner's lists after the show: a reader finds the host claim once both are out. A list that no relay took

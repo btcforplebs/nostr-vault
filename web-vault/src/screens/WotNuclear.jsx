@@ -9,6 +9,7 @@ import { AuthorName } from "../components/NoteCard.jsx"
 import { Dialog } from "../components/Moderation.jsx"
 import { getProfile } from "../net/profiles.js"
 import { npubEncode } from "nostr-tools/nip19"
+import { inTurn, timedCtx } from "../net/in-turn.js"
 import { nuclearUnfollow, undoNuclear, warningsFor, pickedOf } from "../net/nuclear-unfollow.js"
 if (import.meta.env) { import("../styles/wot.css"); import("../styles/wot-nuclear.css") } // wot.css too: on the desktop the WoT napplet pane has no WotScreen to load it
 
@@ -43,7 +44,8 @@ export function NuclearPanel({ ctx, target, cut, missing = 0, unfollow = nuclear
   const run = async () => {
     setStep("working"); setErr(""); setBackedUp(false)
     try {
-      const r = await unfollow({ ctx, target, remove: new Set(picked), onBackup: () => setBackedUp(true) })
+      // In turn with follows and every other change to the list, so neither drops the other's (Undo's restoreList is too).
+      const r = await inTurn(`3:${ctx.session.pubkey}`, () => unfollow({ ctx: timedCtx(ctx), target, remove: new Set(picked), onBackup: () => setBackedUp(true) }))
       setResult(r); setStep("done")
       await ctx.reloadAccount?.()
     } catch (e) { setErr(String(e?.message ?? e)); setStep("list") }
