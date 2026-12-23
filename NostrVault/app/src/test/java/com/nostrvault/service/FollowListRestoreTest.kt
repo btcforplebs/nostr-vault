@@ -739,6 +739,22 @@ class FollowListRestoreTest {
         assertTrue(start.why, "This app still has it" in start.why)
     }
 
+    /** The last real list is ten minutes ahead, and the refused one a day, too far to date the next list after. */
+    @Test
+    fun `someone just unfollowed doesn't come back with the next follow after two wrong dates`() = runBlocking {
+        val (gone, more) = here
+        val real = follows("real", now + 600, y, gone)
+        save(real.createdAt, y, gone)
+        feed.listRefused(follows("refused", now + 86_400, y, gone, x).asListCopy(), real.asListCopy())
+        // The relays have an older list with everyone on the last real one, so the unfollow builds on theirs.
+        relaysHold("wss://own.example" to follows("older", now - 900, y, gone, more))
+        assertTrue(lists.unfollowMany(setOf(gone)) {} is ListVersionSave.Outcome.Saved)
+        assertEquals(listOf(y, more), people(posted.last()))
+        relaysHold("wss://own.example" to posted.last())
+        assertEquals(listOf(y, more, z), follow(z))
+        assertTrue("dated after the last real list", posted.first().createdAt > real.createdAt)
+    }
+
     @Test
     fun `a nuclear unfollow every relay refuses says so and changes nothing`() = runBlocking {
         onRelays = follows("relay", now - 1000, y, z)
