@@ -138,13 +138,12 @@ test("restore refuses when the newest list isn't the one the change was shown ag
   assert.equal(sent, false)
 })
 
-test("restore stops when the account changed while the relays were asked", async t => {
-  const cur = list([1], 100), ctx = ctxWith(), s = memStore()
+test("restore refuses a signature by another account: nothing is sent", async t => {
+  const cur = list([1], 100), ctx = ctxWith()
   t.mock.method(pool, "publish", () => assert.fail("published"))
-  ctx.signer = { signEvent: () => assert.fail("signed") }
-  const ask = async () => { ctx.session = { pubkey: getPublicKey(OTHER) }; return { events: [cur], answered: true } }
-  await assert.rejects(restoreList({ ctx, old: list([1, 2], 5), shown: cur, store: s, ask }), /account changed/)
-  assert.equal(s.m.size, 0)
+  ctx.signer = { signEvent: async tpl => finalizeEvent(tpl, OTHER) }
+  await assert.rejects(restoreList({ ctx, old: list([1, 2], 5), shown: cur, store: memStore(), ask: async () => ({ events: [cur], answered: true }) }))
+  assert.deepEqual(ctx.stored, [])
 })
 
 test("restore reports a vault that refuses the restored list", async t => {
