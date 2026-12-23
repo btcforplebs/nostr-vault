@@ -39,6 +39,12 @@ final class MessageLinkLoader {
 
         fileprivate init(ref: MessageLinks.Ref) { self.ref = ref }
 
+        /// The post, once it is here.
+        var post: MessageLinkPost? {
+            if case .filled(let post) = state { return post }
+            return nil
+        }
+
         /// The link's own word for it until the post itself says.
         var label: String {
             if case .filled(let post) = state { return MessageLinks.label(kind: post.kind) }
