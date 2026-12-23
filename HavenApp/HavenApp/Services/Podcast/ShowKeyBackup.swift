@@ -49,10 +49,14 @@ enum ShowKeyBackup {
             throw BackupError.encryptFailed
         }
         guard ZapPayer.activeAccountHex() == owner else { throw BackupError.accountChanged }
-        let sealed: String
-        do { sealed = try await MuteListStore.encryptToSelf(plain, me: owner, nip04: false) } catch { throw BackupError.encryptFailed }
-        // Never publish anything that isn't ciphertext.
-        guard !sealed.isEmpty, !sealed.lowercased().contains("nsec1") else { throw BackupError.encryptFailed }
+        // Nil unless it opens again to this very key: a bad signer answer must
+        // never replace a good backup or make the show count as safe. The
+        // check for the key itself catches a signer that hands every text back.
+        guard let sealed = await ListMerge.sealed(
+            plain, nip04: false,
+            decrypt: { try await MuteListStore.decryptToSelf($0, me: owner, nip04: $1) },
+            encrypt: { try await MuteListStore.encryptToSelf($0, me: owner, nip04: $1) }),
+              !sealed.lowercased().contains("nsec1") else { throw BackupError.encryptFailed }
         guard ZapPayer.activeAccountHex() == owner,
               let event = await NostrService.shared.signEventAsync(
                   kind: 30078, content: sealed, tags: [["d", ShowKeyRules.backupDTag(show: show)]], forceOwner: true),

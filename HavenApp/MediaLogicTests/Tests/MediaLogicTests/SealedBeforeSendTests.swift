@@ -43,4 +43,13 @@ final class SealedBeforeSendTests: XCTestCase {
         XCTAssertEqual(save.components(separatedBy: "encryptToSelf(").count - 1, 1, "encrypted only through the check")
         XCTAssertTrue(save.contains("return .refused(\"Your private entries couldn't be encrypted. Nothing was changed.\")"))
     }
+
+    /// A show key backup took any answer without "nsec1" in it, and a Vault
+    /// holding that made the show count as safe.
+    func testAShowKeyBackupChecksItOpensBeforeSigning() throws {
+        let backup = try AppSource.part(of: "Services/Podcast/ShowKeyBackup.swift", from: "static func backup(show: String", to: "signEventAsync(")
+        XCTAssertTrue(backup.contains("guard let sealed = await ListMerge.sealed("))
+        XCTAssertEqual(backup.components(separatedBy: "encryptToSelf(").count - 1, 1, "encrypted only through the check")
+        XCTAssertTrue(backup.contains("!sealed.lowercased().contains(\"nsec1\") else { throw BackupError.encryptFailed }"))
+    }
 }
