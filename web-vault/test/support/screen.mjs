@@ -44,6 +44,8 @@ export class Node {
   querySelector() { return null }
   querySelectorAll() { return [] }
   scrollIntoView() {}
+  showModal() {}
+  close() {}
   focus() {}
   setSelectionRange() {}
   get textContent() { return this.nodeType === 3 ? this.data : this.childNodes.map(c => c.textContent).join("") }
