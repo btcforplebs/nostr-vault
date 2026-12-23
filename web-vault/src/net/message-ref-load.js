@@ -21,9 +21,13 @@ export const ownRelays = () => uniq(actionContext()?.account?.relays?.read ?? []
 const filterOf = q => (q.type === "note" ? { ids: [q.id] } : { kinds: [q.kind], authors: [q.pubkey], "#d": [q.d] })
 const newest = evs => evs.reduce((best, ev) => (ev && (!best || ev.created_at > best.created_at) ? ev : best), null)
 
-/** The kind 5s that would delete `q` (or `ev`, the post found for it), or [] when nobody's name is on it. */
+// Whose deletion counts: the author of the post found, or of an address. A post not found has no author to go by: the
+// one a link names is only what its sender wrote.
+const deleterOf = (q, ev) => ev?.pubkey ?? (q.type === "addr" ? q.pubkey : null)
+
+/** The kind 5s that would delete `q` (or `ev`, the post found for it), or [] when nobody's would count. */
 function deletionFilters(q, ev) {
-  const author = ev?.pubkey ?? (q.type === "addr" ? q.pubkey : q.author)
+  const author = deleterOf(q, ev)
   if (!author) return []
   const id = ev?.id ?? q.id
   return [...(id ? [{ kinds: [5], authors: [author], "#e": [id] }] : []),
@@ -32,7 +36,7 @@ function deletionFilters(q, ev) {
 
 /** Whether one of `evs` is the author's own deletion of `q`: by id, or for an address by one no older than the post. */
 export function deletes(evs, q, ev) {
-  const author = ev?.pubkey ?? (q.type === "addr" ? q.pubkey : q.author), id = ev?.id ?? q.id
+  const author = deleterOf(q, ev), id = ev?.id ?? q.id
   return !!author && evs.some(d => d?.kind === 5 && d.pubkey === author && (d.tags ?? []).some(t =>
     (t[0] === "e" && !!id && t[1] === id) || (t[0] === "a" && q.type === "addr" && t[1] === quoteKey(q) && (!ev || d.created_at >= ev.created_at))))
 }
@@ -47,10 +51,15 @@ async function read(q, ask) {
 
 const keep = (q, got) => { if (got) found.set(quoteKey(q), got); return got }
 
+/** Whether the vault may be read for `q`. A naddr can carry any kind, and Haven answers a read of an author's relay
+ *  lists (10002, 10050) by asking other relays for them: only a real address kind is looked up there. */
+const vaultReads = q => q.type !== "addr" || (q.kind >= 30000 && q.kind < 40000)
+
 /** The post when this browser already has it: this page, or your vault. Asks no relay. */
 export async function localRef(q, { vault = quoteSource()?.vault } = {}) {
   const held = heldRef(q)
   if (held) return held.ev && isDeleted(held.ev.id) ? keep(q, { deleted: true }) : held
+  if (!vaultReads(q)) vault = null
   const ask = async f => (await Promise.all([vault?.feed, vault?.outbox].map(r => (r ? r.query(f).catch(() => []) : [])))).flat()
   const got = await read(q, ask)
   if (got) return keep(q, got)
@@ -71,7 +80,7 @@ export const refAuthor = q => (q.type === "addr" ? q.pubkey : q.author ?? null)
 
 /** "Look on the author's relays": the relays the author's own relay list names. -> as loadRef */
 export async function loadRefFromAuthor(q, { vault = quoteSource()?.vault, relays = ownRelays(), query = poolQuery, outboxes } = {}) {
-  const urls = await authorOutboxRelays(refAuthor(q), { vault, relays, query, ...(outboxes ? { outboxes } : {}) }, relays)
+  const urls = await authorOutboxRelays(refAuthor(q), { vault: vaultReads(q) ? vault : null, relays, query, ...(outboxes ? { outboxes } : {}) }, relays)
   if (!urls.length) return null
   const ev = await askInBatches(urls, filterOf(q), e => matches(q, e), { query, pick: newest })
   const gone = (await Promise.all(deletionFilters(q, ev).map(relayAsk(urls, query)))).flat()

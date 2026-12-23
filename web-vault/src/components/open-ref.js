@@ -4,7 +4,7 @@
 import { isPlayableLive, embeddedStream } from "../readers/live.js"
 import { parseSong, songItem } from "../readers/nostr-music.js"
 import { playList } from "../readers/player.js"
-import { quoteHash, quoteSource } from "../net/quotes.js"
+import { quoteHash } from "../net/quotes.js"
 import { rememberNoteRef } from "../net/note-lookup.js"
 import { getProfile } from "../net/profiles.js"
 import { OPEN_LIVE_EVENT } from "./useLiveRing.js"
@@ -23,15 +23,14 @@ export function openPlan(ev, now = Math.floor(Date.now() / 1000)) {
 }
 
 /** Opens it. -> what openPlan said, for the caller to show the sheet itself. */
-export async function openRef(ev) {
+export function openRef(ev) {
   const plan = openPlan(ev)
   if (plan === "live") dispatchEvent(new CustomEvent(OPEN_LIVE_EVENT, { detail: embeddedStream(ev) }))
   else if (plan === "song") { const s = parseSong(ev); playList([songItem(s, s.artist?.trim() || getProfile(s.pubkey)?.name || "Nostr")], 0) }
   else if (plan === "list") location.hash = `#/feed?list=${encodeURIComponent(`${ev.kind}:${ev.pubkey}:${ev.tags.find(t => t[0] === "d")?.[1] ?? ""}`)}`
   else if (plan === "thread") {
-    // The thread starts from this copy, as from a quote card's (QuotedNote.jsx).
+    // The thread starts from this copy, as from a quote card's (QuotedNote.jsx). Handed over in memory.
     rememberNoteRef(ev.id, { author: ev.pubkey, event: ev })
-    await quoteSource()?.vault?.feed.event(ev).catch(() => {})
     location.hash = quoteHash(ev)
   }
   return plan

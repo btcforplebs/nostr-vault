@@ -66,13 +66,15 @@ const store = evs => ({ query: async f => evs.filter(e => (!f.ids || f.ids.inclu
   (!f["#e"] || e.tags.some(t => t[0] === "e" && f["#e"].includes(t[1]))) && (!f["#a"] || e.tags.some(t => t[0] === "a" && f["#a"].includes(t[1]))) && (!f["#d"] || e.tags.some(t => t[0] === "d" && f["#d"].includes(t[1])))), event: async () => ({ ok: true }) })
 const vaultWith = (...evs) => setQuoteSource({ me: PK, relays: ["wss://default.example"], vault: { feed: store(evs), outbox: store([]) } })
 // Signed in, with a relay of its own to ask: a card that asked on its own would show up in `asked`.
-setActionContext({ me: PK, account: { relays: { read: ["wss://mine.example"], write: [] }, follows: [] } })
-const draw = async v => { const host = new Node(1, "div"); await act(() => render(v, host)); for (let i = 0; i < 5; i++) await act(() => new Promise(r => setTimeout(r, 2))); return host }
+const readFrom = url => setActionContext({ me: PK, account: { relays: { read: [url], write: [] }, follows: [] } })
+readFrom("wss://mine.example")
+const drawn = []
+const draw = async v => { const host = new Node(1, "div"); drawn.push(host); await act(() => render(v, host)); for (let i = 0; i < 5; i++) await act(() => new Promise(r => setTimeout(r, 2))); return host }
 const dm = (content, images = true) => h(NoteText, { content, depth: 1, dm: true, images })
 
-beforeEach(() => { asked = []; refLoad.forgetRefs(); vaultWith() })
+beforeEach(async () => { await act(() => drawn.splice(0).forEach(host => render(null, host))); asked = []; refLoad.forgetRefs(); vaultWith() })
 
-const LINKS = [30023, 30311, 36787, 30054, 39089, 30030, 30402, 31999].map(k => naddr(k))
+const LINKS = [30023, 30311, 36787, 30054, 39089, 30030, 34139, 30402, 31999, 10002, 10050].map(k => naddr(k))
   .concat(nevent(post), nip19.noteEncode(post.id), npub, nip19.nprofileEncode({ pubkey: PK, relays: [HINT] }), naddr(39000, "grp1"))
 const WEB = [`https://nostrvault.app/p/${npub}`, `https://nostrvault.app/thread/${nevent(post)}`, `https://njump.me/${nevent(post)}`, "https://news.example/story", "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
   "https://a.example/s.mp3", "https://v.example/v.mp4", "https://wavlake.com/track/abc"]
@@ -80,7 +82,9 @@ const locked = m => `https://files.example/${"f".repeat(64)}#nv-dm=${Buffer.from
 
 test("drawing a message with every kind of link makes no request at all, in a message, a group and a quoted reply", async () => {
   const all = [...LINKS.map(c => `nostr:${c}`), ...LINKS, ...WEB, locked("audio/mpeg"), locked("application/pdf"), "lnbc10u1pxyz", "cashuAabc", ":emoji:", "#nostr"].join("\n")
-  for (const v of [dm(all), dm(all, false), h(GroupMessageMedia, { text: all, open: true }), h(GroupMessageMedia, { text: all, open: false }), h(DmReplyQuote, { parent: { id: "x", from: PK, content: all }, me: PK })]) {
+  // A message has ten cards at most, so every link is also drawn in a message of its own.
+  const views = t => [dm(t), dm(t, false), h(GroupMessageMedia, { text: t, open: true }), h(GroupMessageMedia, { text: t, open: false }), h(DmReplyQuote, { parent: { id: "x", from: PK, content: t }, me: PK })]
+  for (const v of [all, ...LINKS, ...LINKS.map(c => `nostr:${c}`)].flatMap(views)) {
     const host = await draw(v)
     assert.deepEqual(asked, [])
     // A page on another site keeps its address, code and all.
@@ -106,10 +110,66 @@ test("a tap on a name nobody has loaded opens the profile", async () => {
   assert.equal(host.cls("mention-stub")[0].attributes.href, `#/profile/${PK}`)
 })
 
-test("two cards, the words between them, and no full stop left on its own line", async () => {
-  const host = await draw(dm(`read ${naddr(30023)}. and\nnostr:${nevent(post)}`))
+test("cards sit under the words, and the same post twice is one card", async () => {
+  const host = await draw(dm(`read ${naddr(30023)}. and\nnostr:${nevent(post)} then ${nip19.noteEncode(post.id)}`))
   assert.equal(host.cls("msg-card").length, 2)
-  assert.equal(host.text, "readArticleTap to loadandPostTap to load")
+  assert.equal(host.text, "read and\nthenArticleTap to loadPostTap to load")
+})
+
+test("an address of a kind that isn't one is never looked up in the vault: drawn, tapped or asked of its author", async () => {
+  // Haven answers a read of an author's 10002 or 10050 by asking other relays for it.
+  const reads = [], spy = { query: async f => { reads.push(f); return [] }, event: async e => { reads.push(e); return { ok: true } } }
+  setQuoteSource({ me: PK, relays: ["wss://default.example"], vault: { feed: spy, outbox: spy, inbox: spy, query: spy.query } })
+  readFrom("wss://other.example") // the pool leaves a relay that keeps failing alone, and the next test needs its own
+  for (const kind of [10002, 10050, 0, 29999, 40000]) {
+    const host = await draw(dm(`nostr:${naddr(kind, "")}`))
+    assert.equal(host.cls("msg-card-label")[0].text, "Nostr link")
+    await act(() => host.all(n => n.localName === "button")[0].on.click())
+    await act(() => new Promise(r => setTimeout(r, 20)))
+    const asks = []
+    await refLoad.loadRefFromAuthor(q(naddr(kind, "")), { relays: ["wss://mine.example"], query: async urls => { asks.push(...urls); return [] } })
+    assert.ok(asks.length, "the author's relays are still looked for, on relays")
+    assert.deepEqual(reads, [], `kind ${kind}`)
+  }
+  readFrom("wss://mine.example")
+  await draw(dm(naddr(30023)))
+  assert.ok(reads.length, "an article is looked up")
+  assert.ok(reads.every(f => !f.kinds?.some(k => k === 10002 || k === 10050)))
+})
+
+test("opening a filled card writes nothing: the thread gets the post in memory", async () => {
+  const wrote = [], keep = { ...store([post]), event: async e => { wrote.push(e); return { ok: true } } }
+  setQuoteSource({ me: PK, relays: [], vault: { feed: keep, outbox: keep } })
+  const host = await draw(dm(nevent(post)))
+  await act(() => host.all(n => n.localName === "button")[0].on.click())
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(location.hash, `#/thread/${post.id}`)
+  assert.deepEqual(wrote, [])
+  const { fetchNoteFromAuthor } = await load("/src/net/note-lookup.js")
+  assert.equal((await fetchNoteFromAuthor(post.id, { query: async () => assert.fail("no relay needed") })).id, post.id)
+})
+
+test("200 links in one message are ten cards, and the vault is read for those only", async () => {
+  let reads = 0
+  const count = { query: async () => { reads++; return [] }, event: async () => ({ ok: true }) }
+  setQuoteSource({ me: PK, relays: [], vault: { feed: count, outbox: count } })
+  const host = await draw(dm(Array.from({ length: 200 }, (_, i) => naddr(30023, `n${i}`)).join(" ")))
+  assert.equal(host.cls("msg-card").length, 10)
+  assert.ok(reads <= 40, `${reads} reads`)
+  assert.equal(host.text.split("Article").length - 1, 200, "the rest say what they are")
+})
+
+test("a blocked person's card says so, shows nothing of theirs and doesn't open", async () => {
+  const { getBlocks } = await load("/src/net/blocks.js")
+  const { hiddenText } = await load("/src/components/HiddenPost.jsx")
+  vaultWith(article)
+  const had = getBlocks().blocked
+  had.add(PK)
+  try {
+    const host = await draw(dm(naddr(30023)))
+    assert.equal(host.text, `Article${hiddenText("blocked", { quote: true })}`)
+    assert.equal(host.all(n => n.localName === "button").length, 0)
+  } finally { had.delete(PK) }
 })
 
 test("the counting works: a tap on a card does reach for a relay, your own", async () => {
@@ -149,6 +209,11 @@ test("a deleted post says so and is never asked for again; someone else's deleti
   const host = await draw(dm(nevent(post)))
   assert.equal(host.cls("msg-card-text")[0].text, CARD_TEXT.deleted)
   assert.equal(host.all(n => n.localName === "button").length, 0, "nothing left to tap")
+  // Not found: the author a link names is only its sender's word, so that person's deletion says nothing.
+  refLoad.forgetRefs()
+  assert.equal(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], query: net({ "wss://m": [del] }, []) }), null)
+  assert.equal(await refLoad.loadRefFromAuthor(q(nevent(post)), { vault: null, relays: [], query: net({ "wss://a.example": [del] }, []), outboxes: async () => new Map([[PK, ["wss://a.example"]]]) }), null)
+  assert.equal(refLoad.heldRef(q(nevent(post))), null, "and an honest link to it isn't marked")
   // An address posted again after its deletion is there.
   refLoad.forgetRefs()
   const again = ev(30023, "New", [["d", "a"], ["title", "Again"]], 3000), old = ev(5, "", [["a", `30023:${PK}:a`]], 2000)
