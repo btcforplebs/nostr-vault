@@ -73,8 +73,18 @@ struct FeedThreadCard: View {
 
     private var visibleReplies: [FeedThreadEntry<FeedNote>] {
         guard !isExpanded, replies.count > Self.collapsedReplyLimit else { return replies }
-        return thread.latestReplies(limit: Self.collapsedReplyLimit)
+        // A reply or a new root can fold the open post away under its reader.
+        // It stays, and once closed its line does: dropped at the tap that
+        // closes it, the posts under it jumped.
+        if let openNoteId, !foldedLineIds.contains(openNoteId) { kept.ids.insert(openNoteId) }
+        return thread.latestReplies(limit: Self.collapsedReplyLimit, keeping: kept.ids)
     }
+
+    /// Lines the fold leaves out that were open in it. Kept until the reader
+    /// folds the card or it is built anew. Noted while the card is drawn, so a
+    /// plain object: writing it redraws nothing.
+    private final class KeptLines { var ids: Set<String> = [] }
+    @State private var kept = KeptLines()
 
     private var hiddenReplyCount: Int { replies.count - visibleReplies.count }
 
@@ -332,6 +342,7 @@ struct FeedThreadCard: View {
             // back auto-load and the room under the last posts, and came back
             // open on the next Show (Tom 12-16 expand hunt).
             let hidesOpen = openNoteId.map { !foldedLineIds.contains($0) } ?? false
+            kept.ids = []
             setExpanded(false, hidesOpen)
         }
     }

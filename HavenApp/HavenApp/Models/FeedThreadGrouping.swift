@@ -51,7 +51,8 @@ struct FeedThread<Note: ThreadGroupable>: Identifiable {
     /// oldest few; and a reply shown without the one it answers reads as an
     /// answer to the root (Logen 12-14, "so jack is a cat?" under the wrong
     /// branch), so each one's parent chain up to the root stays visible.
-    func latestReplies(limit: Int) -> [FeedThreadEntry<Note>] {
+    /// `keptIds` stay too, whatever their age, with their own parents.
+    func latestReplies(limit: Int, keeping keptIds: Set<String> = []) -> [FeedThreadEntry<Note>] {
         let all = replies
         guard all.count > limit else { return all }
         let newest = all.enumerated()
@@ -65,7 +66,7 @@ struct FeedThread<Note: ThreadGroupable>: Identifiable {
         var byId: [String: Note] = [:]
         for entry in all { byId[entry.note.id] = entry.note }
         var shown = Set<String>()
-        for note in newest {
+        for note in newest + all.map(\.note).filter({ keptIds.contains($0.id) }) {
             var current: Note? = note
             // Stops at the root (not a reply), at a parent the card does not
             // hold, and at a note already kept (which covers a cycle).
