@@ -49,7 +49,7 @@ type taggedReport struct {
 
 // importTaggedNotes is the import cycle's tagged step.
 func importTaggedNotes(ctx context.Context) {
-	rep := importTaggedRun(ctx, importRelays(), nil)
+	rep := importTaggedRun(ctx, importTaggedRelays(ctx), nil)
 	// Honest result (Tron, background risks 1): a relay that never answered,
 	// stopped partway or was cut is missing replies, not "complete".
 	if o := currentImport.Load(); o != nil {
