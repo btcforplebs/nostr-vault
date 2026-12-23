@@ -47,6 +47,7 @@ object MessageLine {
         is MessageLinks.Token.Person -> MessageMentions.label(token, profiles)
         is MessageLinks.Token.Post -> token.ref.label
         is MessageLinks.Token.Group -> "Group"
+        is MessageLinks.Token.Invoice -> "Lightning invoice"
         is MessageLinks.Token.Unreadable -> "Nostr link"
         // A page whose address holds a code (njump.me/nevent1…) is named by its site.
         is MessageLinks.Token.Web ->

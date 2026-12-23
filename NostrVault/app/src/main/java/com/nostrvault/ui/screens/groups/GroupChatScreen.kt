@@ -480,7 +480,7 @@ private fun GroupBubble(
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
             if (parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())) MessageMentionText(
-                text = parts.text, profiles = profiles, onProfileClick = onProfileClick,
+                text = parts.text, profiles = profiles, onProfileClick = onProfileClick, canPay = true,
                 color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                 // Ours still on the way (or not sent) is dimmed, as on Apple.
                 modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape)

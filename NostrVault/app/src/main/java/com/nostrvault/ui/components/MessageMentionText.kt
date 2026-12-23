@@ -68,6 +68,7 @@ object MessageMentions {
             is MessageLinks.Token.Post -> Piece.Plain(token.ref.label)
             is MessageLinks.Token.Group -> Piece.Link(GroupPostLinks.label(token.invite), token.link)
             is MessageLinks.Token.Web -> Piece.Link(token.url, token.url)
+            is MessageLinks.Token.Invoice -> Piece.Plain("Lightning invoice")
             is MessageLinks.Token.Unreadable -> Piece.Plain("${token.code.take(12)}…")
         }
 
@@ -83,7 +84,7 @@ object MessageMentions {
 }
 
 /**
- * A message's words, and under them a card for each post it links ([MessageCard]). Drawing it fetches
+ * A message's words, and under them a card for each post and invoice it links ([MessageItem]). Drawing it fetches
  * nothing: a card fills from this device, or waits for a tap.
  */
 @Composable
@@ -95,6 +96,8 @@ fun MessageMentionText(
     lineHeight: TextUnit = TextUnit.Unspecified,
     onProfileClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Whether an invoice may be paid from here; not in a request that isn't accepted yet. */
+    canPay: Boolean = false,
 ) {
     val clean = CleanMode.enabled
     val currentClick by rememberUpdatedState(onProfileClick)
@@ -124,12 +127,22 @@ fun MessageMentionText(
         }
     }
     val style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight)
-    if (parsed.cards.isEmpty()) {
+    if (parsed.items.isEmpty()) {
         BasicText(text = annotated, style = style, modifier = modifier)
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (annotated.isNotEmpty()) BasicText(text = annotated, style = style)
-        for (card in parsed.cards) key(card.key) { MessageCard(card, profiles) }
+        for (item in parsed.items) key(MessageLinks.itemKey(item)) { MessageItem(item, profiles, canPay) }
+    }
+}
+
+/** One link of a message under its words. */
+@Composable
+private fun MessageItem(item: MessageLinks.Token, profiles: Map<String, FeedProfile>, canPay: Boolean) {
+    when (item) {
+        is MessageLinks.Token.Post -> MessageCard(item.ref, profiles)
+        is MessageLinks.Token.Invoice -> LightningInvoiceCard(item.match, inMessage = true, canPay = canPay)
+        else -> Unit
     }
 }
