@@ -6,9 +6,7 @@ import XCTest
 final class OtherVaultCopyTests: XCTestCase {
     /// The copy is reached from the import choice only: no new dot.
     func testNoNewStepInTheDots() {
-        for isIOS in [true, false] {
-            XCTAssertFalse(NewToVaultQuestion.steps(isIOS: isIOS).contains(OtherVaultCopy.step))
-        }
+        XCTAssertFalse(NewToVaultQuestion.steps.contains(OtherVaultCopy.step))
         XCTAssertEqual(OtherVaultCopy.dotStep(OtherVaultCopy.step), NewToVaultQuestion.step)
         XCTAssertEqual(OtherVaultCopy.dotStep(14), 14)
         XCTAssertEqual(OtherVaultCopy.backStep, NewToVaultQuestion.step)

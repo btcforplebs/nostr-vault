@@ -16,7 +16,7 @@ final class ShellSpeedsTests: XCTestCase {
                "HavenApp/Views/TrustWeb/TrustWebView+MyWeb.swift"]
     }
 
-    private let setupSteps = ["CompleteStep", "KeyBackupStep", "KeyCopyButton",
+    private let setupSteps = ["KeyBackupStep", "KeyCopyButton",
                               "KeyIsYouStep", "KeyPasswordStep", "PeopleTopicChips",
                               "ReferrerStep", "SetupWizardView",
                               "WelcomeStepView", "WizardDesignSystem"]

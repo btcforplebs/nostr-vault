@@ -7,19 +7,16 @@ import XCTest
 final class NewToVaultQuestionTests: XCTestCase {
     private let q = NewToVaultQuestion.step
 
-    /// The Mac asks what the iPhone asks; only its done screen is extra.
+    /// The Mac asks what the iPhone asks.
     func testAskedRightAfterTheKey() {
-        XCTAssertEqual(NewToVaultQuestion.steps(isIOS: true), [12, q, 14, 13])
-        XCTAssertEqual(NewToVaultQuestion.steps(isIOS: false), [12, q, 14, 13, 8])
+        XCTAssertEqual(NewToVaultQuestion.steps, [12, q, 14, 13])
         XCTAssertEqual(NewToVaultQuestion.previous, 12)
         XCTAssertEqual(NewToVaultQuestion.relayImportStep, 14)
     }
 
     /// "Who showed you this app?" is only for people new to Nostr.
     func testNoReferrerForPeopleWhoUseNostr() {
-        for isIOS in [true, false] {
-            XCTAssertFalse(NewToVaultQuestion.steps(isIOS: isIOS).contains(15))
-        }
+        XCTAssertFalse(NewToVaultQuestion.steps.contains(15))
     }
 
     /// Someone else's backup (code 2) is refused with its own message, not

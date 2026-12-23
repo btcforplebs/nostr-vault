@@ -19,12 +19,10 @@ enum NewToVaultQuestion {
     /// The step that leads to the question, for Back: your key.
     static let previous = 12
 
-    /// The steps after "Bring an account", for the step dots. The Mac ends on
-    /// the done screen. No "Who showed you this app?" (15): that is only for
-    /// people new to Nostr (Logen 2026-11-05).
-    static func steps(isIOS: Bool) -> [Int] {
-        [previous, step, relayImportStep, 13] + (isIOS ? [] : [8])
-    }
+    /// The steps after "Bring an account", for the step dots. No "Who
+    /// showed you this app?" (15): that is only for people new to Nostr
+    /// (Logen 2026-11-05).
+    static let steps = [previous, step, relayImportStep, 13]
 
     // MARK: Words
 
