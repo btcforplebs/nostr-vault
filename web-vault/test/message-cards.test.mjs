@@ -127,7 +127,7 @@ test("an address of a kind that isn't one is never looked up in the vault: drawn
     await act(() => host.all(n => n.localName === "button")[0].on.click())
     await act(() => new Promise(r => setTimeout(r, 20)))
     const asks = []
-    await refLoad.loadRefFromAuthor(q(naddr(kind, "")), { relays: ["wss://mine.example"], query: async urls => { asks.push(...urls); return [] } })
+    await refLoad.loadRefFromAuthor(q(naddr(kind, "")), { relays: ["wss://mine.example"], ask: async () => [], query: async urls => { asks.push(...urls); return [] } })
     assert.ok(asks.length, "the author's relays are still looked for, on relays")
     assert.deepEqual(reads, [], `kind ${kind}`)
   }
@@ -181,43 +181,82 @@ test("the counting works: a tap on a card does reach for a relay, your own", asy
 })
 
 const q = naddrOf => messageRef(naddrOf).q
-const net = (byRelay, log) => async (urls, f) => { log.push(...urls); const evs = urls.flatMap(u => byRelay[u] ?? []); return store(evs).query(f) }
+// One relay's answer: its events, or no answer at all for a relay not in `byRelay` (net/relay-ask.js askRelay).
+const net = (byRelay, log = []) => async (url, f) => { log.push(url); if (!byRelay[url]) throw Object.assign(new Error("no answer"), { events: [] }); return store(byRelay[url]).query(f) }
+const lists = (...urls) => async () => new Map([[PK, urls]])
 
 test("Tap to load asks your own relays only, never the one in the link; the author's are a second step", async () => {
-  const log = [], query = net({ [HINT]: [article], "wss://author.example": [article] }, log)
-  assert.equal(await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://mine.example"], query }), null, "not on your relays")
+  const log = [], ask = net({ "wss://mine.example": [], [HINT]: [article], "wss://author.example": [article] }, log)
+  assert.deepEqual(await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://mine.example"], ask }), { missing: true }, "not on your relays")
   assert.deepEqual([...new Set(log)], ["wss://mine.example"])
   log.length = 0
-  const got = await refLoad.loadRefFromAuthor(q(naddr(30023)), { vault: null, relays: ["wss://mine.example"], query, outboxes: async () => new Map([[PK, ["wss://author.example"]]]) })
+  const got = await refLoad.loadRefFromAuthor(q(naddr(30023)), { vault: null, relays: ["wss://mine.example"], ask, outboxes: lists("wss://author.example") })
   assert.equal(got.ev.id, article.id)
   assert.deepEqual([...new Set(log)], ["wss://author.example"])
-  assert.equal(await refLoad.loadRef(q(nevent(post)), { relays: [], query }), null, "no relays of your own: nobody is asked")
+})
+
+test("not found is said only when a relay answered: none asked, or none answering, is no answer", async () => {
+  const mine = ["wss://a.example", "wss://b.example"], from = (byRelay, relays = mine) => refLoad.loadRef(q(nevent(post)), { relays, ask: net(byRelay) })
+  assert.equal(await from({}), null); assert.equal(await from({}, []), null)
+  assert.deepEqual(await from({ "wss://b.example": [] }), { missing: true })
+  const author = (byRelay, ...urls) => refLoad.loadRefFromAuthor(q(nevent(post)), { vault: null, relays: mine, ask: net(byRelay), outboxes: lists(...urls) })
+  assert.equal(await author({}), null, "no list of the author's found")
+  assert.equal(await author({}, "wss://author.example"), null)
+  assert.deepEqual(await author({ "wss://author.example": [] }, "wss://author.example"), { missing: true })
+  // A relay that sent the post and then failed still counts for the post.
+  assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: mine, ask: async () => { throw Object.assign(new Error("slow"), { events: [post] }) } })).ev.id, post.id)
+})
+
+test("a card goes back to Tap to load when none of your relays answered", async () => {
+  readFrom("wss://silent.example")
+  const host = await draw(dm(nevent(post)))
+  await act(() => host.all(n => n.localName === "button")[0].on.click())
+  for (let i = 0; i < 40 && host.cls("msg-card-text")[0].text !== CARD_TEXT.tap; i++) await act(() => new Promise(r => setTimeout(r, 25)))
+  readFrom("wss://mine.example")
+  assert.ok(asked.includes("ws wss://silent.example/"), asked.join())
+  assert.equal(host.cls("msg-card-text")[0].text, CARD_TEXT.tap)
+  assert.equal(host.all(n => n.localName === "button").length, 1, "and can be tapped again")
+})
+
+test("a vault among your own relays is left out of a tap on an address of a kind that isn't one", async () => {
+  const vaults = ["ws://127.0.0.1:3355", "ws://localhost:3355/feed", "ws://192.168.1.20:3355/", "wss://npub1x.fips/feed", "wss://home.example/feed", "wss://home.example/inbox/", "wss://vault.example/"]
+  for (const kind of [10002, 10050]) {
+    const log = [], ask = net({ "wss://mine.example": [] }, log)
+    assert.deepEqual(await refLoad.loadRef(q(naddr(kind, "")), { relays: [...vaults, "wss://mine.example"], ask }), { missing: true })
+    assert.equal(await refLoad.loadRef(q(naddr(kind, "")), { relays: vaults, ask }), null, "only a vault: nothing to ask")
+    let forLists = null
+    await refLoad.loadRefFromAuthor(q(naddr(kind, "")), { relays: [...vaults, "wss://mine.example"], ask, outboxes: async o => { forLists = o; return new Map([[PK, ["wss://home.example/feed", "wss://mine.example"]]]) } })
+    assert.deepEqual([forLists.relays, forLists.vault], [["wss://mine.example"], null])
+    assert.deepEqual([...new Set(log)], ["wss://mine.example"])
+  }
+  const log = []
+  await refLoad.loadRef(q(naddr(30023)), { relays: vaults, ask: net({}, log) })
+  assert.equal(new Set(log).size, vaults.length, "an article may be asked for there")
 })
 
 test("a forged or different post never fills the card", async () => {
   const other = ev(1, "other"), forged = { ...post, content: "changed" }
-  const query = async () => [other, forged]
-  assert.equal(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://mine.example"], query }), null)
+  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://mine.example"], ask: async () => [other, forged] }), { missing: true })
 })
 
 test("a deleted post says so and is never asked for again; someone else's deletion doesn't count", async () => {
   const mallory = generateSecretKey(), del = ev(5, "", [["e", post.id]], 2000)
   const fake = finalizeEvent({ kind: 5, content: "", tags: [["e", post.id]], created_at: 2000 }, mallory)
-  assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], query: net({ "wss://m": [post, fake] }, []) })).ev.id, post.id)
+  assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], ask: net({ "wss://m": [post, fake] }) })).ev.id, post.id)
   refLoad.forgetRefs()
-  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], query: net({ "wss://m": [post, del] }, []) }), { deleted: true })
+  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], ask: net({ "wss://m": [post, del] }) }), { deleted: true })
   const host = await draw(dm(nevent(post)))
   assert.equal(host.cls("msg-card-text")[0].text, CARD_TEXT.deleted)
   assert.equal(host.all(n => n.localName === "button").length, 0, "nothing left to tap")
   // Not found: the author a link names is only its sender's word, so that person's deletion says nothing.
   refLoad.forgetRefs()
-  assert.equal(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], query: net({ "wss://m": [del] }, []) }), null)
-  assert.equal(await refLoad.loadRefFromAuthor(q(nevent(post)), { vault: null, relays: [], query: net({ "wss://a.example": [del] }, []), outboxes: async () => new Map([[PK, ["wss://a.example"]]]) }), null)
+  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], ask: net({ "wss://m": [del] }) }), { missing: true })
+  assert.deepEqual(await refLoad.loadRefFromAuthor(q(nevent(post)), { vault: null, relays: [], ask: net({ "wss://a.example": [del] }), outboxes: lists("wss://a.example") }), { missing: true })
   assert.equal(refLoad.heldRef(q(nevent(post))), null, "and an honest link to it isn't marked")
   // An address posted again after its deletion is there.
   refLoad.forgetRefs()
   const again = ev(30023, "New", [["d", "a"], ["title", "Again"]], 3000), old = ev(5, "", [["a", `30023:${PK}:a`]], 2000)
-  assert.equal((await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://m"], query: net({ "wss://m": [article, again, old] }, []) })).ev.id, again.id)
+  assert.equal((await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://m"], ask: net({ "wss://m": [article, again, old] }) })).ev.id, again.id)
 })
 
 test("the card is one height in every state, and its words fit two lines", () => {
@@ -235,4 +274,23 @@ test("each filled card opens its own screen", () => {
   assert.equal(openPlan(ev(30402, "A bike", [["d", "b"], ["title", "Bike"]])), "sheet")
   assert.equal(refText(ev(1, `see nostr:${naddr(30023)}`)), "see Article")
   assert.equal(refText(ev(31999, "")), "No text")
+})
+
+test("a very long message draws in time: in the chat, in a group, in a list row and as a quoted reply", async () => {
+  const n = 32_000, note = nip19.noteEncode(post.id)
+  const long = {
+    spaces: `${note} x${" ".repeat(n)}y`, linkDots: `https://x.example/a?${".".repeat(n)}`, dots: ".".repeat(n),
+    links: Array.from({ length: 300 }, (_, i) => `${naddr(30023, `n${i}`)} https://x.example/${i}`).join(" "),
+    brackets: `https://x.example/a${")".repeat(n)}`, square: `https://x.example/a${"]".repeat(n)}`,
+    marks: "**a ".repeat(n / 4), em: "_a ".repeat(n / 3), strike: "~~a ".repeat(n / 4), ticks: "` ".repeat(n / 2), mixed: "**a *b __c _d ~~e ".repeat(n / 18),
+  }
+  await draw(dm("warm up"))
+  for (const [name, text] of Object.entries(long)) {
+    for (const v of [dm(text), dm(text, false), h(GroupMessageMedia, { text, open: true }), h(DmReplyQuote, { parent: { id: "x", from: PK, content: text }, me: PK })]) {
+      const t = performance.now()
+      await draw(v)
+      assert.ok(performance.now() - t < 300, `${name}: ${Math.round(performance.now() - t)} ms`)
+    }
+  }
+  assert.deepEqual(asked, [])
 })

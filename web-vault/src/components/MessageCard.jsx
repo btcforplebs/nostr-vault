@@ -49,21 +49,22 @@ export function MessageCard({ r }) {
   const blocked = useBlocked()
   const why = ev ? hiddenWhy(ev, blocked) : null
   const author = useProfile(ev?.pubkey ?? refAuthor(q) ?? "")?.name // in memory only
-  const run = async (busy, ask, miss) => {
+  // `back`: the step this one started from, shown again when no relay answered.
+  const run = async (busy, ask, miss, back) => {
     if (step === "loading" || step === "author") return
     if (globalThis.navigator?.onLine === false) return // still "Tap to load"
     setStep(busy)
     const g = await ask(q).catch(() => null)
     if (!alive.current) return
-    if (g) setGot(g)
-    setStep(g ? "tap" : miss)
+    if (g && !g.missing) setGot(g)
+    setStep(g ? (g.missing ? miss : "tap") : back)
   }
   const plan = ev && !why ? openPlan(ev) : ""
   const label = refLabel(ev && !why && r.kind == null ? { kind: ev.kind } : r)
   const text = got?.deleted ? CARD_TEXT.deleted : why ? hiddenText(why, { quote: true }) : ev ? refText(ev)
     : step === "author" ? CARD_TEXT.loading : CARD_TEXT[step]
   const open = () => { if (openRef(ev) === "sheet") setSheet(true) }
-  const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? () => run("loading", loadRef, "missing") : null
+  const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? () => run("loading", loadRef, "missing", "tap") : null
   const tap = fn => e => { e.stopPropagation(); fn() }
   const body = <>
     <span class="msg-card-label">{label}{plan === "ended" ? " · Ended" : ""}{author && !why ? ` · ${clean(author)}` : ""}</span>
@@ -72,7 +73,7 @@ export function MessageCard({ r }) {
   return (
     <span class="msg-card">
       {act ? <button type="button" class="msg-card-main" onClick={tap(act)}>{body}</button> : <span class="msg-card-main">{body}</span>}
-      {!got && step === "missing" && refAuthor(q) && <button type="button" class="msg-card-more" onClick={tap(() => run("author", loadRefFromAuthor, "nowhere"))}>{CARD_TEXT.author}</button>}
+      {!got && step === "missing" && refAuthor(q) && <button type="button" class="msg-card-more" onClick={tap(() => run("author", loadRefFromAuthor, "nowhere", "missing"))}>{CARD_TEXT.author}</button>}
       {sheet && <Sheet event={ev} onClose={() => setSheet(false)} />}
     </span>
   )
