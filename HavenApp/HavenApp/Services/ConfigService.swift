@@ -264,7 +264,7 @@ class ConfigService: ObservableObject {
         let blacklistedURL = relayDataDir.appendingPathComponent(config.blacklistedNpubsFile)
         if let data = try? Data(contentsOf: blacklistedURL),
            let list = try? JSONDecoder().decode([String].self, from: data) {
-            config.blacklistedNpubs = list
+            config.blacklistedNpubs = config.ownerBlocks(inVaultFile: list)
         }
     }
     
@@ -908,7 +908,7 @@ class ConfigService: ObservableObject {
         guard config.block(npub, for: targetNpub) else { return }
         blocksChanged()
         // Add this one person to the published mute list
-        NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub], localBlocks: config.publicBlocks(of: targetNpub))
+        NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub], localBlocks: config.publishableBlocks(of: targetNpub))
     }
 
     func unblockProfile(_ npub: String) {
@@ -918,7 +918,7 @@ class ConfigService: ObservableObject {
         guard config.unblock(npub, for: targetNpub) || isBlockedPrivately(npub, for: targetNpub) else { return }
         blocksChanged()
         // Take this one person off the published mute list
-        NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: config.publicBlocks(of: targetNpub))
+        NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: config.publishableBlocks(of: targetNpub))
     }
 
     private var blockingNpub: String {

@@ -18,6 +18,21 @@ extension HavenConfig {
         blockedNpubsPerAccount[account] ?? (account == ownerNpub ? blacklistedNpubs : [])
     }
 
+    /// The owner's blocks out of the vault's block file. The vault has one
+    /// list, so the file holds every account's: read back as it is, another
+    /// account's blocks became the owner's, and went out with their list.
+    func ownerBlocks(inVaultFile listed: [String]) -> [String] {
+        if let own = blockedNpubsPerAccount[ownerNpub] { return own }
+        let others = Set(blockedNpubsPerAccount.values.flatMap { $0 })
+        return listed.filter { !others.contains($0) }
+    }
+
+    /// `publicBlocks` that may be published when the account has no list yet.
+    func publishableBlocks(of account: String) -> [String] {
+        let kept = unpublishedBlocksPerAccount[account]?.hereOnly ?? []
+        return publicBlocks(of: account).filter { Self.blockKey($0).map { !kept.contains($0) } ?? false }
+    }
+
     private mutating func setBlocks(_ npubs: [String], of account: String) {
         blockedNpubsPerAccount[account] = npubs
         // The Go backend's file reads the owner's from here.
@@ -32,10 +47,14 @@ extension HavenConfig {
 
     /// Blocks `npub` for `account`. False when it already was, or isn't one.
     mutating func block(_ npub: String, for account: String) -> Bool {
-        let current = blockedNpubsPerAccount[account] ?? []
+        let current = publicBlocks(of: account)
         guard let hex = Self.blockKey(npub), !current.contains(where: { Self.blockKey($0) == hex }) else { return false }
+        // The first change on an old install: these were never matched with
+        // the published list, so reading it back would drop them.
+        let old = blockedNpubsPerAccount[account] == nil ? current.compactMap(Self.blockKey) : []
         setBlocks(current + [npub], of: account)
         editUnpublished(account) { waiting in
+            old.forEach { waiting.keepHere($0) }
             waiting.block(hex)
         }
         return true
@@ -45,8 +64,10 @@ extension HavenConfig {
     mutating func unblock(_ npub: String, for account: String) -> Bool {
         let current = publicBlocks(of: account)
         guard let hex = Self.blockKey(npub), current.contains(where: { Self.blockKey($0) == hex }) else { return false }
+        let old = blockedNpubsPerAccount[account] == nil ? current.compactMap(Self.blockKey) : []
         setBlocks(current.filter { Self.blockKey($0) != hex }, of: account)
         editUnpublished(account) { waiting in
+            old.forEach { waiting.keepHere($0) }
             waiting.unblock(hex)
         }
         return true
