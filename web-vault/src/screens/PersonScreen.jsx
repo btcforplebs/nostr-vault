@@ -19,8 +19,8 @@ import { npubEncode } from "nostr-tools/nip19"
 import { fetchProfiles } from "../net/profiles.js"
 import { freshProfile } from "../net/profile-reach.js"
 import { followsOf, relation, setFollow } from "../net/follows.js"
-import { fetchPersonArticles, fetchPersonLists, fetchTagged, keepPersonNotes, olderPersonNotes, openPersonNotes, readPersonNotes, PERSON_PAGE } from "../net/person.js"
-import { relayCursors } from "../net/person-pages.js"
+import { fetchPersonArticles, fetchPersonLists, keepPersonNotes, offlinePersonLists, olderPersonNotes, olderTagged, openPersonNotes, openTagged, personBook, sameRelays, taggedBook } from "../net/person.js"
+import { pageState } from "../net/person-pages.js"
 import { watchProfile } from "../net/profile-live.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { fetchShop } from "../net/profile-tabs.js"
@@ -39,9 +39,38 @@ export const WotButton = ({ pubkey, hint }) => (
   </a>
 )
 
+const askLists = pubkey => (navigator.onLine
+  ? fetchPersonLists(pubkey, []).catch(() => offlinePersonLists(pubkey))
+  : offlinePersonLists(pubkey).then(l => ({ ...l, offline: true })))
+/** Their relay list and follow list. -> { lists: the newest, null until they are in; listsP: a promise of the ones the
+ *  tabs are loaded with }. `listsP` is a new one, and the tabs load again, when a newer list names other relays, and
+ *  once this device is back online after they were opened offline. */
+export function usePersonLists(pubkey) {
+  const [lists, setLists] = useState(null)
+  const [listsP, setListsP] = useState(() => askLists(pubkey))
+  useEffect(() => {
+    let live = true, online = null
+    listsP.then(l => {
+      if (!live) return
+      setLists(l)
+      // Lists kept from before, or a kind 3 slower than the 10002: the newer copy replaces them once it is in.
+      l.fresh?.then(f => {
+        if (!live) return
+        setLists(f)
+        if (!sameRelays(l, f)) setListsP(Promise.resolve(f))
+      })
+      if (!l.offline) return
+      online = () => { if (navigator.onLine) setListsP(askLists(pubkey)) }
+      addEventListener("online", online, { once: true })
+      online() // it may have come back since
+    })
+    return () => { live = false; if (online) removeEventListener("online", online) }
+  }, [listsP])
+  return { lists, listsP }
+}
+
 export function PersonScreen({ ctx, pubkey }) {
   const { vault, account, session } = ctx
-  const [lists, setLists] = useState(null) // { relays, contacts } once their lists came back
   const [articles, setArticles] = useState(null)
   const [shop, setShop] = useState(null)
   const [songs, setSongs] = useState(null)
@@ -64,10 +93,9 @@ export function PersonScreen({ ctx, pubkey }) {
   const zapOn = useZapButtonOn()
   const name = p?.display_name || p?.name || npubEncode(pubkey).slice(0, 12) + "…"
   const hints = uniq([...account.relays.read, ...DEFAULT_RELAYS])
-  // Their relay list and follow list, asked for once; the notes, Tagged and Articles all wait on it.
+  // Their relay list and follow list; the notes, Tagged and Articles all wait on it, and load again when it changes.
   // The defaults and the index relays (fetchPersonLists adds them), not your own read relays: inboxes rate-limited it.
-  const listsP = useMemo(() => (navigator.onLine ? fetchPersonLists(pubkey, []) : Promise.reject(new Error("offline")))
-    .catch(() => ({ relays: { read: DEFAULT_RELAYS, write: DEFAULT_RELAYS }, contacts: undefined })), [pubkey])
+  const { lists, listsP } = usePersonLists(pubkey)
   // The tabs that aren't showing ask once the notes are drawn (or EXTRAS_WAIT_MS), so on a slow line their ~30 asks
   // don't stand in front of the notes' own (net/person-extras.js). The component is keyed by pubkey.
   const [afterNotes] = useState(() => notesGate())
@@ -82,12 +110,6 @@ export function PersonScreen({ ctx, pubkey }) {
     // Then the relays their 10002 says they write to and the profile indexers: an author with few relays has the
     // newest copy there only (net/profile-reach.js). The newest copy anywhere wins.
     Promise.all([listsP, named]).then(([l]) => live && navigator.onLine && freshProfile(ctx, pubkey, { theirWrite: l.relays?.write ?? [] })).catch(() => {})
-    listsP.then(l => {
-      if (!live) return
-      setLists(l)
-      // Lists kept from before, or a kind 3 slower than the 10002: the newer copy replaces them once it is in.
-      l.fresh?.then(f => live && setLists(f))
-    })
     // As the iPhone's ProfileExtrasLoader, so the Articles, Shop and Music tabs show only if there are some; after the
     // first notes are drawn.
     Promise.all([listsP, afterNotes.p]).then(([l]) => {
@@ -100,28 +122,24 @@ export function PersonScreen({ ctx, pubkey }) {
       personMusic(pubkey, theirWriteRelays(l)).then(m => { if (live) { setSongs(m.songs); setPlaylists(m.lists) } })
     })
     return () => { live = false }
-  }, [pubkey])
+  }, [pubkey, listsP])
 
-  // Each relay's own point to page back from (net/person-pages.js), made again on every opening load.
-  const cursors = useMemo(() => relayCursors(), [pubkey])
+  // How far each relay has been read (net/person-pages.js): the list ends where a day could be missing.
+  const book = useMemo(() => personBook(pubkey), [pubkey])
   const notes = useNoteStream(async show => {
-    cursors.clear()
+    if (!navigator.onLine) setStatus("Offline")
     // Everything kept for them (this page load's pages and the people store's), not only the newest page: someone who
     // mostly replies has their own notes further back, and the Notes tab should show those at once.
-    const cached = await readPersonNotes(vault, pubkey, { limit: KEPT_READ })
-    show(cached)
-    if (!navigator.onLine) { setStatus(cached.length ? "Offline: showing saved notes" : "Offline"); return cached }
-    try {
-      const got = await openPersonNotes(vault, pubkey, listsP, { show, cursors, limit: Math.max(PERSON_PAGE, cached.length) })
-      setStatus("")
-      return got
-    } catch (e) { setStatus(`Couldn't load notes: ${e?.message ?? e}`); return cached }
-  }, until => olderPersonNotes(vault, pubkey, cursors, until, { online: navigator.onLine }), [pubkey])
+    const list = await openPersonNotes(vault, pubkey, listsP, { show, cursors: book, limit: KEPT_READ })
+    setStatus(navigator.onLine ? "" : list.length ? "Offline: showing saved notes" : "Offline")
+    return pageState(book, list)
+  }, async () => pageState(book, await olderPersonNotes(vault, pubkey, book)), [pubkey, listsP])
   useEffect(() => { if (notes.items.length || !notes.opening) afterNotes.go() }, [notes.items.length, notes.opening])
   // Their read relays (NIP-65 sends mentions there) and the defaults; not your own read relays.
   const tagRelays = async () => theirReadRelays(await listsP)
-  const tagged = useNoteStream(async () => (navigator.onLine ? (await afterNotes.p, fetchTagged(pubkey, await tagRelays(), { newerOnly: true })) : []),
-    async until => (navigator.onLine ? fetchTagged(pubkey, await tagRelays(), { until }) : []), [pubkey])
+  const tags = useMemo(() => taggedBook(pubkey), [pubkey])
+  const tagged = useNoteStream(async show => (await afterNotes.p, pageState(tags, await openTagged(pubkey, await tagRelays(), { show, book: tags }))),
+    async () => pageState(tags, await olderTagged(pubkey, { book: tags })), [pubkey, listsP])
 
   // Their new notes while you are on their profile, from their write relays and the defaults (net/profile-live.js):
   // kept with what this page fetched, not in Haven (person.js), and put on top of the list.
@@ -137,7 +155,7 @@ export function PersonScreen({ ctx, pubkey }) {
       })
     })
     return () => { live = false; close?.() }
-  }, [pubkey])
+  }, [pubkey, listsP])
 
   const iFollow = account.follows.includes(pubkey)
   const followsMe = followsOf(lists?.contacts).includes(session.pubkey)
