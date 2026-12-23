@@ -60,6 +60,81 @@ final class ValueStreamTests: XCTestCase {
         XCTAssertEqual(l.paidPerDay["d"], 62)
     }
 
+    // Hidden bug hunt, pages 9: a settle with no answer stayed in flight for ever.
+
+    private func sentLedger(quote: String?) -> L {
+        var l = L()
+        l.accrue(seconds: 6 * 60, settings: on, recipients: [alice], episode: "e", day: "d", now: 0)
+        l.markInFlight("alice@ln.example", msat: 60_000, sent: .init(episode: "e", day: "d", account: "acc"))
+        if let quote { l.melting("alice@ln.example", mint: "https://mint.example", quote: quote, feeSat: 2) }
+        return l
+    }
+
+    private func answered(_ l: L, open: Set<String> = [], meltsOpen: Bool = false, state: L.QuoteState?) -> L {
+        var l = l
+        let sent = l.sent?["alice@ln.example"]
+        l.apply(L.answer(for: sent, openQuotes: open, meltsOpen: meltsOpen, state: state), to: "alice@ln.example")
+        return l
+    }
+
+    func testAnUnansweredSettleClearsOnlyOnADefiniteAnswer() throws {
+        // The app stopped mid-payment: what is saved is enough to ask with.
+        let saved = try JSONDecoder().decode(L.self, from: JSONEncoder().encode(sentLedger(quote: "q1")))
+        XCTAssertEqual(saved.inFlight, ["alice@ln.example"])
+
+        let paid = answered(saved, state: .paid)
+        XCTAssertTrue(paid.owed.isEmpty)
+        XCTAssertEqual(paid.paidPerEpisode["e"], 62, "counted where it was sent, fee included")
+
+        let unpaid = answered(saved, state: .unpaid)
+        XCTAssertEqual(unpaid.due(flush: true, minSat: [:]).map(\.msat), [60_000], "owed again")
+
+        XCTAssertEqual(answered(saved, state: nil), saved, "the mint didn't answer: nothing changes")
+        XCTAssertEqual(answered(saved, open: ["q1"], meltsOpen: true, state: .unpaid), saved,
+                       "the wallet's own payment is still open: unpaid may change")
+        XCTAssertEqual(answered(saved, open: ["q1"], state: .paid).paidPerEpisode["e"], 62)
+    }
+
+    func testASettleThatNeverReachedTheWalletIsOwedAgain() {
+        let l = sentLedger(quote: nil)
+        XCTAssertEqual(answered(l, meltsOpen: true, state: nil), l)
+        XCTAssertEqual(answered(l, state: nil).due(flush: true, minSat: [:]).map(\.msat), [60_000])
+    }
+
+    /// Stuck by an older version, with no quote kept: over once the wallet has nothing open, and
+    /// never paid again, as nobody can say whether it was.
+    func testAnOldStuckSettleIsClearedAndNotPaidAgain() throws {
+        let old = #"{"owed":{"alice@ln.example":{"msat":0,"since":0,"inFlightMsat":60000}},"paidPerEpisode":{},"paidPerDay":{},"carryMsat":0.5}"#
+        let l = try JSONDecoder().decode(L.self, from: Data(old.utf8))
+        XCTAssertEqual(answered(l, meltsOpen: true, state: nil), l)
+        let cleared = answered(l, state: nil)
+        XCTAssertTrue(cleared.owed.isEmpty)
+        XCTAssertTrue(cleared.paidPerEpisode.isEmpty)
+    }
+
+    func testTheMintsAnswerMustBeAboutThisQuoteAndClear() {
+        func state(_ json: String) -> L.QuoteState? { L.quoteState(Data(json.utf8), quote: "q1") }
+        XCTAssertEqual(state(#"{"quote":"q1","state":"PAID"}"#), .paid)
+        XCTAssertEqual(state(#"{"quote":"q1","state":"UNPAID"}"#), .unpaid)
+        XCTAssertNil(state(#"{"quote":"q1","state":"PENDING"}"#))
+        XCTAssertNil(state(#"{"quote":"other","state":"UNPAID"}"#))
+        XCTAssertNil(state(#"{"detail":"quote not found"}"#))
+        XCTAssertNil(state("<html>"))
+        XCTAssertEqual(L.quoteURL(mint: "https://mint.example/Bitcoin/", quote: "a/b")?.absoluteString,
+                       "https://mint.example/Bitcoin/v1/melt/quote/bolt11/a%2Fb")
+    }
+
+    func testTheServiceAsksAboutUnansweredSettles() throws {
+        let service = try String(contentsOf: ZapPendingTests.appFile("Services/Audio/ValueStreamService.swift"), encoding: .utf8)
+        XCTAssertTrue(service.contains("await ValueStreamPayer.check(ledger.sent?[address]"))
+        XCTAssertTrue(service.contains("ledger.apply(answer, to: address)"))
+        XCTAssertTrue(service.contains("await self?.melting(d.address, quote)"))
+        let wallet = try String(contentsOf: ZapPendingTests.appFile("Services/Cashu/CashuWalletService.swift"), encoding: .utf8)
+        let told = try XCTUnwrap(wallet.range(of: "await willMelt?(quote)"))
+        let melt = try XCTUnwrap(wallet.range(of: "try await meltOrPending(quote)"))
+        XCTAssertLessThan(told.lowerBound, melt.lowerBound, "the quote is saved before any sats move")
+    }
+
     func testCapsStopStreaming() {
         var l = L()
         l.paidPerEpisode["e"] = 499
