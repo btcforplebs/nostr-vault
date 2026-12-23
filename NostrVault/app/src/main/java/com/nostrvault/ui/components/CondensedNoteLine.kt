@@ -227,7 +227,7 @@ fun CondensedNoteLine(
                         pubkey = authorPubkey,
                         size = avatarSize,
                         displayName = profile?.bestName,
-                        modifier = avatarModifier,
+                        modifier = avatarModifier.linePart(LinePart.AVATAR),
                     )
                 }
 
@@ -247,6 +247,7 @@ fun CondensedNoteLine(
                             // photo opens the quick menu (iOS CondensedNoteLine).
                             modifier = Modifier
                                 .weight(1f, fill = false)
+                                .linePart(LinePart.NAME, nameSize.value)
                                 .clickable { onProfileClick(authorPubkey) },
                         )
                         if (!profile?.nip05.isNullOrBlank()) {
@@ -337,6 +338,7 @@ fun CondensedNoteLine(
                                 maxLines = bodyLineLimit,
                                 overflow = TextOverflow.Ellipsis,
                                 lineHeight = (bodySize.value + 4).sp,
+                                modifier = Modifier.linePart(LinePart.TEXT, bodySize.value),
                             )
                         }
                         if (showsTranslate) {
@@ -386,7 +388,10 @@ fun CondensedNoteLine(
 
                 if (showsMediaThumbnail && mediaURLs.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
-                    CondensedMediaThumbnail(mediaURLs, size = if (isRoot) 80.dp else 56.dp, tags = note.tags)
+                    CondensedMediaThumbnail(
+                        mediaURLs, size = if (isRoot) 80.dp else 56.dp, tags = note.tags,
+                        slot = LocalLineSide.current?.slot, modifier = Modifier.linePart(LinePart.MEDIA),
+                    )
                 }
             }
             // Under the text, lined up with it; below the thumbnail rather than
@@ -475,7 +480,14 @@ private fun EngagementChip(
  * CondensedMediaThumbnail.
  */
 @Composable
-internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp, tags: List<List<String>> = emptyList()) {
+internal fun CondensedMediaThumbnail(
+    mediaURLs: List<String>,
+    size: Dp = 56.dp,
+    tags: List<List<String>> = emptyList(),
+    /** The feed line it is in, which can open into the full photo; null elsewhere. */
+    slot: LineSlot? = null,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val url = mediaURLs.first()
     // A thumbnail is a grid tile: the host's small copy when there is one; in Low data a big photo waits for a tap.
@@ -487,7 +499,7 @@ internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp, 
     val shape = RoundedCornerShape(6.dp)
     // The square keeps the text column the same width on every line; the
     // picture sits in its top right corner.
-    Box(Modifier.size(size), contentAlignment = Alignment.TopEnd) {
+    Box(modifier.size(size), contentAlignment = Alignment.TopEnd) {
         Box(Modifier.thumbnailShape(size, ratio)) {
             if (!video && (photo.isTap || overCap)) {
                 TapToLoadPhoto(url, photo.sizeLabel, Modifier.fillMaxSize().clip(shape), compact = true)
@@ -505,6 +517,10 @@ internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp, 
                     val d = state.result.drawable
                     if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
                         ratio = d.intrinsicWidth.toFloat() / d.intrinsicHeight
+                        if (slot != null) {
+                            state.result.memoryCacheKey?.let { slot.thumbnail = url to it }
+                            rememberThumbnailShape(url, shown = state.result.request.data, d.intrinsicWidth, d.intrinsicHeight)
+                        }
                     }
                 },
                 modifier = Modifier
@@ -527,6 +543,17 @@ internal fun CondensedMediaThumbnail(mediaURLs: List<String>, size: Dp = 56.dp, 
             }
         }
     }
+}
+
+/**
+ * Keeps a photo's shape from its thumbnail, so the post it opens into is laid
+ * out at its final height even when its author gave no size. Only from the
+ * photo itself ([shown] is [url]): a host's small copy or a video's poster may
+ * be cut to another shape.
+ */
+internal fun rememberThumbnailShape(url: String, shown: Any?, width: Int, height: Int) {
+    if (shown != url || isVideoUrl(url) || width <= 0 || height <= 0) return
+    MediaAspectCache.put(url, width.toFloat() / height)
 }
 
 /** The fitted box for a photo of [ratio] (width / height) in a [side] square. */
