@@ -156,6 +156,16 @@ class ValueStreamUnansweredTest {
         coVerify { nwc.listTransactions(any(), any()) }
     }
 
+    @Test fun `a payment the wallet lists as failed is not paid a second time`() {
+        save(owed(500_000))
+        coEvery { nwc.payInvoice(any(), any(), any()) } throws NWCWalletException("PAYMENT_FAILED", "no route")
+        coEvery { nwc.listTransactions(any(), any()) } returnsMany listOf(listOf(row(State.FAILED)), emptyList())
+        // The app starts again each time, so the wallet's history is asked each time.
+        repeat(3) { service().play() }
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any()) }
+        assertEquals("still out", 500_000L, saved().owed[address]?.inFlightMsat)
+    }
+
     @Test fun `it isn't paid when it couldn't be saved first`() = runBlocking {
         var paid = false
         val r = ValueStreamPayer.settle(address, 500_000, "S", "E", willPay = { false }) { paid = true }
@@ -168,12 +178,13 @@ class ValueStreamUnansweredTest {
         fun answer(vararg states: State, now: Long = 1_060) = ValueStreamLedger.answer(sent, states.map { row(it) }, now)
         assertEquals(Answer.PAID, answer(State.SETTLED))
         assertEquals("a retry paid it", Answer.PAID, answer(State.FAILED, State.SETTLED))
-        assertEquals(Answer.NOT_PAID, answer(State.FAILED))
+        assertEquals("a failed row can still turn into a paid one", Answer.UNCLEAR, answer(State.FAILED))
         assertEquals("one try is still open", Answer.UNCLEAR, answer(State.FAILED, State.PENDING))
         assertEquals(Answer.UNCLEAR, answer(State.PENDING))
         assertEquals(Answer.UNCLEAR, answer())
         val nextDay = 1_000 + ValueStreamLedger.UNANSWERED_SEC
         assertEquals(Answer.OVER_UNKNOWN, answer(now = nextDay))
+        assertEquals("let go, never owed again", Answer.OVER_UNKNOWN, answer(State.FAILED, now = nextDay))
         assertEquals(Answer.PAID, answer(State.SETTLED, now = nextDay))
     }
 

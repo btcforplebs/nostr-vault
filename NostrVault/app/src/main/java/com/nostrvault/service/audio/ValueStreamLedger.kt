@@ -80,7 +80,7 @@ data class ValueStreamLedger(
     enum class Answer {
         PAID,
 
-        /** Nothing was paid and nothing will be: owed again. */
+        /** The wallet was never asked, so nothing was paid and nothing will be: owed again. */
         NOT_PAID,
 
         /** Nobody can say how it ended. Cleared and not owed again, so it can't be paid twice. */
@@ -212,8 +212,7 @@ data class ValueStreamLedger(
             sent == null -> Answer.OVER_UNKNOWN
             sent.paymentHash == null -> Answer.NOT_PAID
             rows.any { it.state == WalletTransaction.State.SETTLED } -> Answer.PAID
-            // A wallet can list each try: one still open may yet pay.
-            rows.isNotEmpty() && rows.all { it.state == WalletTransaction.State.FAILED } -> Answer.NOT_PAID
+            // A "failed" row isn't final: the wallet can still turn it into a paid one, so it is never owed again.
             now - sent.at >= UNANSWERED_SEC -> Answer.OVER_UNKNOWN
             else -> Answer.UNCLEAR
         }
