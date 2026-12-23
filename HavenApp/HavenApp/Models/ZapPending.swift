@@ -149,6 +149,16 @@ final class PendingPayments {
         return state.begin(key)
     }
 
+    /// A payment made of several parts (a boost): pending until `work` comes back with nothing
+    /// unclear in it, whether or not the screen that started it is still open.
+    func run<Out>(_ key: String, unclear: (Out) -> Bool, work: () async -> Out) async -> Out {
+        let id = state.begin(key)
+        paying(key, id)
+        let out = await work()
+        if !unclear(out) { end(key, id) }
+        return out
+    }
+
     func paying(_ key: String, _ id: UUID) { state.paying(key, id); save() }
     func end(_ key: String, _ id: UUID) { state.end(key, id); save() }
 

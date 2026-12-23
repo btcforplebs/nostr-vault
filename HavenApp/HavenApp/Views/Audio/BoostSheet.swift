@@ -18,6 +18,10 @@ struct BoostSheet: View {
     @State private var message = ""
     @State private var sending = false
     @State private var results: [String: BoostSender.Result]?
+    /// "It can't be cancelled" (Cancel while the payment is out).
+    @State private var showsUnderway = false
+    /// "Boost again?": an earlier boost here may still be paying.
+    @State private var asksAgain = false
 
     private var payments: [BoostPlan.Payment] { BoostPlan.payments(sats: amount, recipients: recipients) }
 
@@ -76,18 +80,33 @@ struct BoostSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(results == nil ? "Cancel" : "Done") { dismiss() }
+                    Button(results == nil ? "Cancel" : "Done") {
+                        // Cancel can't take back a payment that has started.
+                        if sending { showsUnderway = true } else { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if sending {
                         ProgressView()
                     } else if results == nil {
-                        Button("Send \(BoostPlan.total(payments)) sats") { send() }
+                        Button("Send \(BoostPlan.total(payments)) sats") { tapSend() }
                             .disabled(payments.isEmpty)
                     }
                 }
             }
             .interactiveDismissDisabled(sending)
+            .alert("Your boost is already being sent", isPresented: $showsUnderway) {
+                Button("Keep open", role: .cancel) {}
+                Button("Close") { dismiss() }
+            } message: {
+                Text("It can't be cancelled now. If you close this, the payment carries on.")
+            }
+            .alert("Boost again?", isPresented: $asksAgain) {
+                Button("Don't boost", role: .cancel) {}
+                Button("Boost again") { send() }
+            } message: {
+                Text("Your last boost here may still be on its way. Boosting again pays a second time.")
+            }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)
@@ -133,12 +152,22 @@ struct BoostSheet: View {
         return NowPlayingView.nostrSongZap(track)?.item ?? AudioZapItem()
     }
 
+    /// One key per song or episode, so closing and opening Boost again still asks.
+    private var pendingKey: String { "boost:\(track.id)" }
+
+    private func tapSend() {
+        if PendingPayments.shared.isPending(pendingKey) { asksAgain = true } else { send() }
+    }
+
     private func send() {
+        guard !sending else { return }
         let toPay = payments
         let context = BoostSender.Context(episode: track.title, seconds: seconds, message: message, item: item())
         sending = true
         Task {
-            let out = await BoostSender.send(toPay, context: context)
+            let out = await PendingPayments.shared.run(pendingKey, unclear: { $0.values.contains(.mayStillSettle) }) {
+                await BoostSender.send(toPay, context: context)
+            }
             results = out
             sending = false
         }

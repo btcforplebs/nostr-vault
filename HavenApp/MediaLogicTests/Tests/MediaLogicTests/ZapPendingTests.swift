@@ -158,6 +158,29 @@ final class ZapPendingTests: XCTestCase {
         XCTAssertEqual(item.pendingItem(paying: "A"), item.pendingItem(paying: "a"))
     }
 
+    /// Hidden bug hunt, pages 12: Cancel closed the sheet while the boost carried on, and opening
+    /// it again paid twice. The boost stays pending while it runs, and after an unclear answer.
+    @MainActor
+    func testABoostIsPendingWhileItRunsAndAfterAnUnclearAnswer() async throws {
+        let pending = try payments()
+        let paid = await pending.run("boost:song", unclear: { $0 == "unclear" }) { () async -> String in
+            XCTAssertTrue(pending.isPending("boost:song"), "sent, not answered: a second boost asks")
+            return "paid"
+        }
+        XCTAssertEqual(paid, "paid")
+        XCTAssertFalse(pending.isPending("boost:song"), "a clear answer: no more asking")
+        _ = await pending.run("boost:song", unclear: { $0 == "unclear" }) { "unclear" }
+        XCTAssertTrue(pending.isPending("boost:song"))
+    }
+
+    func testCancelDuringABoostSaysItCantBeCancelledAndSendAsksFirst() throws {
+        let text = try String(contentsOf: Self.appFile("Views/Audio/BoostSheet.swift"), encoding: .utf8)
+        XCTAssertTrue(text.contains("if sending { showsUnderway = true } else { dismiss() }"))
+        XCTAssertTrue(text.contains("isPending(pendingKey) { asksAgain = true } else { send() }"))
+        XCTAssertTrue(text.contains("PendingPayments.shared.run(pendingKey"))
+        XCTAssertFalse(text.contains("sats\") { send() }"), "Send goes through tapSend")
+    }
+
     private let suite = "zap-pending-\(UUID().uuidString)"
     override func tearDown() { UserDefaults().removePersistentDomain(forName: suite) }
 
