@@ -14,6 +14,8 @@ struct MessageLinkCardFace: View {
     var names: [String: String] = [:]
     /// The cover, when this device already holds it.
     var cover: Image? = nil
+    /// A song or podcast has a play button in the cover's place; true draws it as pause.
+    var playing: Bool? = nil
     /// "Look on the author's relays", when the link says who wrote it.
     var onAskAuthor: (() -> Void)? = nil
     var clean: (String) -> String = { $0 }
@@ -61,7 +63,9 @@ struct MessageLinkCardFace: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let cover, hidden == nil {
+                if let playing, hidden == nil {
+                    MessagePlayGlyph(playing: playing, tint: tint).frame(width: 52, height: 52)
+                } else if let cover, hidden == nil {
                     cover.resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 52, height: 52)

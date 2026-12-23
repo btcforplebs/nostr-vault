@@ -85,7 +85,8 @@ final class MessageLinksTests: XCTestCase {
         texts.append(ids.map { "\(F.note($0)) http://a.co b.co/x \(F.npub($0))" }.joined(separator: " "))
         let bill = MessageInvoiceTests.coffee
         texts += [run("lnbc1 "), "lnbc1" + run("q"), "lnbc" + run("1"), run("lightning:"), run(bill + " "), run(bill + ","), "lnbc1" + run("q") + "b",
-                  run("cashu:"), "cashuB" + run("a"), run(MessageCashuTests.token + " "), run("cashuB")]
+                  run("cashu:"), "cashuB" + run("a"), run(MessageCashuTests.token + " "), run("cashuB"),
+                  run("https://a.example/a.mp3 "), run(".mp3"), "https://a.example/" + run("a") + ".mp3"]
         for text in texts {
             let start = Date()
             _ = DMAttachment.split(text, withVideos: true)

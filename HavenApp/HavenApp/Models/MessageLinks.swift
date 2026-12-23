@@ -28,6 +28,8 @@ enum MessageLinks {
         case invoice(NoteInvoices.Match)
         /// A Cashu token, as written, without `cashu:`.
         case cashu(String)
+        /// A link to an audio file, as written.
+        case audio(String)
     }
 
     /// What goes under a message's words, a row each.
@@ -35,12 +37,14 @@ enum MessageLinks {
         case card(Ref)
         case invoice(NoteInvoices.Match)
         case cashu(String)
+        case audio(String)
 
         init?(_ target: Target) {
             switch target {
             case .card(let ref): self = .card(ref)
             case .invoice(let match): self = .invoice(match)
             case .cashu(let token): self = .cashu(token)
+            case .audio(let url): self = .audio(url)
             case .person: return nil
             }
         }
@@ -51,6 +55,7 @@ enum MessageLinks {
             case .card(let ref): return ref.id
             case .invoice(let match): return match.invoice
             case .cashu(let token): return token
+            case .audio(let url): return url
             }
         }
 
@@ -60,6 +65,7 @@ enum MessageLinks {
             case .card(let ref): return ref.label
             case .invoice: return "Lightning invoice"
             case .cashu: return "Cashu token"
+            case .audio: return "Audio"
             }
         }
     }
@@ -134,7 +140,13 @@ enum MessageLinks {
             default: break
             }
         }
-        let pages = ProfileBioLinks.links(in: text).map(\.range)
+        let links = ProfileBioLinks.links(in: text)
+        let pages = links.map(\.range)
+        for link in links where isAudio(link.url) {
+            let url = String(text[link.range])
+            // A bare host has no scheme; a locked file is DMAttachment's to take out.
+            if url.lowercased().hasPrefix("http"), !DMFile.isLink(url) { add(link.range, .audio(url)) }
+        }
         for match in codeRegex.matches(in: text, range: whole) {
             guard let range = Range(match.range, in: text), let id = Range(match.range(at: 1), in: text),
                   !pages.contains(where: { $0.overlaps(range) }), !isHostOrAddress(after: id, in: text) else { continue }
@@ -151,9 +163,14 @@ enum MessageLinks {
         return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
+    /// Whether a web link is to an audio file, by the end of its path. Android and web twins: the same five.
+    static func isAudio(_ url: URL) -> Bool {
+        ["mp3", "m4a", "ogg", "wav", "flac"].contains(url.pathExtension.lowercased())
+    }
+
     /// Whether a code could be in `text`: one pass over its bytes for the end
     /// of `npub1`, `nprofile1`, `note1`, `nevent1` or `naddr1`, an invoice's
-    /// `lnbc` / `lntb`, or `cashu`. Most messages stop here, so search can read thousands of them.
+    /// `lnbc` / `lntb`, `cashu`, or an audio file's ending. Most messages stop here, so search can read thousands of them.
     static func mayHoldCode(_ text: String) -> Bool {
         // The last eight bytes, in lower case.
         var last: UInt64 = 0
@@ -165,6 +182,10 @@ enum MessageLinks {
                 if [0x6C6E_6263, 0x6C6E_7462].contains(last & 0xFFFF_FFFF) { return true }
             case 0x6875: // hu
                 if last & 0xFF_FFFF_FFFF == 0x63_6173_6875 { return true }
+            case 0x7033, 0x3461, 0x6767, 0x6176: // .mp3, .m4a, .ogg, .wav
+                if [0x2E6D_7033, 0x2E6D_3461, 0x2E6F_6767, 0x2E77_6176].contains(last & 0xFFFF_FFFF) { return true }
+            case 0x6163: // .flac
+                if last & 0xFF_FFFF_FFFF == 0x2E_666C_6163 { return true }
             default: break
             }
         }
@@ -225,7 +246,11 @@ enum MessageLinks {
             guard let item = Item(token.target) else { continue }
             out += text[cursor..<token.range.lowerBound]
             cursor = token.range.upperBound
-            guard items.contains(where: { $0.id == item.id }) else { out += item.label; continue }
+            guard items.contains(where: { $0.id == item.id }) else {
+                // An audio link past the last row stays a link.
+                if case .audio(let url) = item { out += url } else { out += item.label }
+                continue
+            }
             out += gone
             if cursor < text.endIndex, ".,".contains(text[cursor]) { cursor = text.index(after: cursor) }
         }
@@ -262,6 +287,7 @@ enum MessageLinks {
             switch piece.target {
             case nil: out += ProfileBioLinks.attributed(piece.words)
             case .card, .invoice, .cashu: out += AttributedString(piece.words)
+            case .audio(let url): out += ProfileBioLinks.attributed(url)
             case .person(let bech32, _):
                 var name = AttributedString(piece.words)
                 name.link = URL(string: "nostr:" + bech32)
@@ -281,7 +307,7 @@ enum MessageLinks {
             switch token.target {
             case .card(let ref): pubkey = ref.author
             case .person(_, let key): pubkey = key
-            case .invoice, .cashu: pubkey = nil
+            case .invoice, .cashu, .audio: pubkey = nil
             }
             if let pubkey, out[pubkey] == nil, let name = lookup(pubkey), !name.isEmpty { out[pubkey] = name }
         }
@@ -306,7 +332,7 @@ enum MessageLinks {
         for token in tokens(in: text) {
             out.append((String(text[cursor..<token.range.lowerBound]), nil))
             switch token.target {
-            case .card, .invoice, .cashu: out.append((Item(token.target)?.label ?? "", token.target))
+            case .card, .invoice, .cashu, .audio: out.append((Item(token.target)?.label ?? "", token.target))
             case .person(let bech32, let pubkey):
                 out.append((names[pubkey].map { "@" + $0 } ?? "@" + bech32.prefix(12) + "…", token.target))
             }

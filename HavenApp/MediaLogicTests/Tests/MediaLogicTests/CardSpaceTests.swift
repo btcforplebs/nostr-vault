@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class CardSpaceTests: XCTestCase {
     private static let shapes: [(String, CardShape)] = [
-        ("link", .link), ("song", .song), ("video", .videoCaption), ("stream", .streamCaption), ("message link", .messageLink), ("message invoice", .messageInvoice),
+        ("link", .link), ("song", .song), ("video", .videoCaption), ("stream", .streamCaption), ("message link", .messageLink), ("message invoice", .messageInvoice), ("message audio", .messageAudio),
     ]
     private let longText = String(repeating: "A long line that has to wrap ", count: 12)
 

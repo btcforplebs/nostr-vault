@@ -70,6 +70,10 @@ struct CardShape {
         Line(size: 11, weight: .semibold), Line(size: 20, weight: .bold), Line(size: 12, weight: .regular),
         Line(size: 13, weight: .regular, count: 2),
     ])
+    /// An audio file in a message: its play button, "Audio" and where it is.
+    static let messageAudio = CardShape(minHeight: 40, spacing: 2, lines: [
+        Line(size: 14, weight: .semibold), Line(size: 12, weight: .regular),
+    ])
     /// A post linked in a message: a 52 pt cover, what it is, a two-line title and one line under it.
     static let messageLink = CardShape(minHeight: 52, spacing: 3, lines: [
         Line(size: 11, weight: .semibold), Line(size: 14, weight: .semibold, count: 2), Line(size: 12, weight: .regular),
