@@ -98,12 +98,10 @@ final class SetupNewKeyTests: XCTestCase {
     }
 
     /// Stale spare (2026-11-22): the same key after a detour through Bring an
-    /// account, even one that saved an account and so removed it.
+    /// account.
     func testTheKeyOutlivesADetour() throws {
         var run = open()
         let shown = try XCTUnwrap(run.keep(orMake: mint))
-        try run.forget()
-        XCTAssertNil(kept)
         XCTAssertFalse(try run.hasEarlier())
         XCTAssertEqual(run.take(orMake: mint)?.nsec, shown.nsec)
         XCTAssertEqual(try run.keep(orMake: mint)?.nsec, shown.nsec)
@@ -161,6 +159,17 @@ final class SetupNewKeyTests: XCTestCase {
     }
 
     // MARK: Where it is called
+
+    /// Key shown, Back, Bring an account, one step on, quit (Tron on #4129):
+    /// a halfway save never removes it, only a finish read back from disk.
+    func testOnlyAFinishedSetupRemovesIt() throws {
+        let wizard = try app("Views/SetupWizard/SetupWizardView.swift")
+        let calls = wizard.components(separatedBy: .newlines).filter { $0.contains(".forget()") }
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertTrue(calls.allSatisfy { $0.contains("if SetupNewKey.isDone(") })
+        let finish = try XCTUnwrap(wizard.range(of: "private func saveAndComplete() {"))
+        XCTAssertGreaterThan(try XCTUnwrap(wizard.range(of: ".forget()")).lowerBound, finish.lowerBound)
+    }
 
     private func app(_ path: String) throws -> String {
         var root = URL(fileURLWithPath: #filePath)

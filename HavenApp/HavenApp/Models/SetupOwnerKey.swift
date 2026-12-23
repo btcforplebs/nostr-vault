@@ -137,8 +137,7 @@ struct SetupNewKey {
         return ours
     }
 
-    /// Removes it from the keychain: setup is done, or another account was
-    /// saved. This run still has it, should the person come back to it.
+    /// Removes it from the keychain: setup is done, or starts over.
     mutating func forget() throws {
         guard CredentialStore.delete(account: Self.account, in: keychain) else { throw Failure.notRemoved }
         kept = false

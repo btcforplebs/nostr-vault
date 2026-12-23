@@ -462,8 +462,6 @@ struct SetupWizardView: View {
         }
         configService.config.hasCompletedSetup = finishing
         configService.save()
-        // Another account was brought instead: the new key's setup is over.
-        if setupPath == .useNostr { try? newKey.forget() }
         return true
     }
 
@@ -471,6 +469,8 @@ struct SetupWizardView: View {
         // The push switch is set by the answer to the notification prompt,
         // asked once you're in (NotificationAsk), not switched on before it.
         guard saveIntermediateConfig(finishing: true) else { return }
+        // The only place the new key goes: any earlier, a quit or a save that
+        // failed would lose the one the person backed up.
         let configFile = configService.relayDataDir.deletingLastPathComponent().appendingPathComponent("config.json")
         if SetupNewKey.isDone(configService.config, onDisk: try? Data(contentsOf: configFile)) { try? newKey.forget() }
         configService.refreshActiveAccountHex()
