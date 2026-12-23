@@ -73,13 +73,104 @@ final class ZapPendingTests: XCTestCase {
         let start = Date(timeIntervalSince1970: 1_795_098_000)
         let note = ZapPendingGuard.key(noteId: "ABC", address: nil, pubkey: "pk")
         XCTAssertFalse(guardrail.isPending(note, now: start))
-        guardrail.begin(note, now: start)
+        let first = guardrail.begin(note, now: start)
         XCTAssertTrue(guardrail.isPending(note, now: start.addingTimeInterval(26)), "the 2x 1,000 sats, 26 s apart")
         XCTAssertTrue(guardrail.isPending(ZapPendingGuard.key(noteId: "abc", address: nil, pubkey: "other"), now: start), "same note")
         XCTAssertFalse(guardrail.isPending(ZapPendingGuard.key(noteId: "def", address: nil, pubkey: "pk"), now: start), "another note")
         XCTAssertFalse(guardrail.isPending(note, now: start.addingTimeInterval(ZapPendingGuard.window)))
-        guardrail.end(note)
+        guardrail.end(note, first)
         XCTAssertFalse(guardrail.isPending(note, now: start.addingTimeInterval(1)), "receipt seen: no more asking")
+    }
+
+    /// Hidden bug hunt, Settings 2: the zap used to count only once its invoice was ready, so a
+    /// second tap while the address or signature was on its way paid twice.
+    @MainActor
+    func testASecondTapWhileTheFirstIsStillPreparingAsks() async throws {
+        let pending = try payments()
+        var asked = 0
+        let first = await pending.claim("e:note") { asked += 1; return false }
+        let second = await pending.claim("e:note") { asked += 1; return false }
+        XCTAssertNotNil(first, "nothing on its way: no question")
+        XCTAssertNil(second, "said no: not zapped again")
+        XCTAssertEqual(asked, 1)
+    }
+
+    @MainActor
+    func testOneThatFailedBeforePayingCanBeTriedAgainWithoutAsking() async throws {
+        let pending = try payments()
+        let first = await pending.claim("e:note") { XCTFail("asked"); return false }
+        pending.end("e:note", try XCTUnwrap(first))
+        let retry = await pending.claim("e:note") { XCTFail("asked"); return false }
+        XCTAssertNotNil(retry)
+    }
+
+    /// "Zap again", and the second fails before paying: the first may still settle.
+    @MainActor
+    func testAFailedSecondZapDoesNotClearTheFirst() async throws {
+        let pending = try payments()
+        let firstClaim = await pending.claim("e:note") { false }
+        let first = try XCTUnwrap(firstClaim)
+        pending.paying("e:note", first)
+        let secondClaim = await pending.claim("e:note") { true }
+        let second = try XCTUnwrap(secondClaim)
+        pending.end("e:note", second)
+        XCTAssertTrue(pending.isPending("e:note"))
+        pending.end("e:note", first)
+        XCTAssertFalse(pending.isPending("e:note"))
+    }
+
+    /// The app is closed while the wallet pays: it still asks afterwards. One that never reached
+    /// the wallet is forgotten.
+    @MainActor
+    func testAnUnclearPaymentIsRememberedAfterARestart() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let before = PendingPayments(defaults: defaults)
+        let paidClaim = await before.claim("e:paying") { false }
+        let paid = try XCTUnwrap(paidClaim)
+        before.paying("e:paying", paid)
+        _ = await before.claim("e:preparing") { false }
+        let after = PendingPayments(defaults: defaults)
+        XCTAssertTrue(after.isPending("e:paying"))
+        XCTAssertFalse(after.isPending("e:preparing"))
+    }
+
+    func testAnUnclearPaymentAsksForADay() {
+        var guardrail = ZapPendingGuard()
+        let start = Date(timeIntervalSince1970: 1_795_098_000)
+        let id = guardrail.begin("e:note", now: start)
+        guardrail.paying("e:note", id, now: start)
+        XCTAssertTrue(guardrail.isPending("e:note", now: start.addingTimeInterval(3_600)))
+        XCTAssertFalse(guardrail.isPending("e:note", now: start.addingTimeInterval(ZapPendingGuard.unclearWindow)))
+    }
+
+    /// ZapService claims before its first wait, and gives up the claim on any failure.
+    func testZapServiceClaimsBeforeItLooksUpTheAddress() throws {
+        let text = try String(contentsOf: Self.appFile("Services/ZapService.swift"), encoding: .utf8)
+        let claim = try XCTUnwrap(text.range(of: "pending.claim(pendingKey)"))
+        let lookup = try XCTUnwrap(text.range(of: "await Self.freshAddress(passed: lud16"))
+        XCTAssertLessThan(claim.lowerBound, lookup.lowerBound)
+        XCTAssertNotNil(text.range(of: #"isQuiet != true \{\s*pending\.end\(pendingKey, zapId\)"#, options: .regularExpression))
+    }
+
+    func testPeopleASongIsSplitBetweenAreNotRepeats() {
+        let item = AudioZapItem(target: .track(address: "36787:pk:song"))
+        XCTAssertNotEqual(item.pendingItem(paying: "a"), item.pendingItem(paying: "b"))
+        XCTAssertEqual(item.pendingItem(paying: "A"), item.pendingItem(paying: "a"))
+    }
+
+    private let suite = "zap-pending-\(UUID().uuidString)"
+    override func tearDown() { UserDefaults().removePersistentDomain(forName: suite) }
+
+    @MainActor
+    private func payments() throws -> PendingPayments {
+        PendingPayments(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    }
+
+    static func appFile(_ path: String) -> URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HavenApp/\(path)")
     }
 
     func testKeysForStreamsAndPeople() {

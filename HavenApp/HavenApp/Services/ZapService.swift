@@ -7,8 +7,8 @@ class ZapService: ObservableObject {
     
     private init() {}
 
-    /// Zaps sent but not yet confirmed by the wallet or a receipt (ZapPendingGuard).
-    private var pending = ZapPendingGuard()
+    /// Zaps from their tap until the wallet or a receipt confirms them.
+    private let pending = PendingPayments.shared
     
     enum ZapError: Error, LocalizedError {
         case lnurlResolutionFailed
@@ -116,11 +116,14 @@ class ZapService: ObservableObject {
         let amountMsat = amountSats * 1000
         
         let recipientName = NostrService.shared.profiles[notePubkey]?.bestName ?? String(notePubkey.prefix(8))
-        let pendingKey = ZapPendingGuard.key(noteId: noteId, address: addressTag ?? item?.pendingItem, pubkey: notePubkey)
-        if pending.isPending(pendingKey) {
+        let pendingKey = ZapPendingGuard.key(noteId: noteId, address: addressTag ?? item?.pendingItem(paying: notePubkey), pubkey: notePubkey)
+        // Counted from here, before the first wait: a second tap while the address, signature or
+        // invoice is still on its way asks too.
+        let claimed = await pending.claim(pendingKey) {
             RelayProcessManager.shared.addLog("Zap: last zap to \(lud16) not confirmed yet; asking before zapping again", level: "INFO")
-            guard await ZapRepeatPrompt.confirm(recipientName: recipientName) else { throw ZapError.notRepeated }
+            return await ZapRepeatPrompt.confirm(recipientName: recipientName)
         }
+        guard let zapId = claimed else { throw ZapError.notRepeated }
         let notifId = ZapNotificationManager.shared.addZap(recipientName: recipientName, amountSats: amountSats)
         
         RelayProcessManager.shared.addLog("Zap: Starting zap for \(lud16) (\(amountSats) sats)", level: "INFO")
@@ -190,17 +193,17 @@ class ZapService: ObservableObject {
 
             // 5. Pay (NWC or the built-in wallet, ZapPayer), and look for our receipt at the same time: whichever says paid first
             // wins. A wallet that hasn't answered may still pay (Minibits review, 2026-11-19).
-            pending.begin(pendingKey)
+            pending.paying(pendingKey, zapId)
             let receipt = ZapReceiptWatcher.Zap(zapRequest: signedZapReq, invoice: invoice, recipient: notePubkey,
                                                 noteId: noteId, publisher: lnurlResponse.nostrPubkey, relays: relayList)
             switch await payAndWatch(invoice: invoice, account: signedZapReq.pubkey, receipt: receipt) {
             case .paid(let preimage):
                 RelayProcessManager.shared.addLog("Zap: Successfully paid! Preimage: \(preimage)", level: "INFO")
-                pending.end(pendingKey)
+                pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markSuccess(id: notifId)
             case .receipt:
                 RelayProcessManager.shared.addLog("Zap: paid (receipt seen before the wallet answered)", level: "INFO")
-                pending.end(pendingKey)
+                pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markSuccess(id: notifId)
             case .mayStillSettle(let error, let watch):
                 RelayProcessManager.shared.addLog("Zap: \(error.localizedDescription) Waiting for the receipt.", level: "WARN")
@@ -211,12 +214,11 @@ class ZapService: ObservableObject {
                 let app = WalletAppTag.app()
                 Task { @MainActor [weak self] in
                     let found = await watch.value
-                    self?.settlePending(found: found, key: pendingKey, notifId: notifId, noteId: noteId, amountSats: amountSats,
+                    self?.settlePending(found: found, key: pendingKey, zapId: zapId, notifId: notifId, noteId: noteId, amountSats: amountSats,
                                         end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, app: app))
                 }
                 throw ZapError.pending
             case .failed(let error):
-                pending.end(pendingKey)
                 RelayProcessManager.shared.addLog("Zap: NWC Payment failed: \(error.localizedDescription)", level: "ERROR")
                 // An expired or deleted Zeus connection says so (Z1), not just "restricted".
                 var code: String?
@@ -225,7 +227,9 @@ class ZapService: ObservableObject {
                                              ?? error.localizedDescription)
             }
         } catch {
+            // Every error but `pending` means nothing was or will be paid: it can be tried again.
             if (error as? ZapError)?.isQuiet != true {
+                pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markFailed(id: notifId, message: error.localizedDescription)
             }
             throw error
@@ -279,15 +283,15 @@ class ZapService: ObservableObject {
 
     /// A zap that was still on its way: the receipt makes it Zapped, bolt lit; no receipt in
     /// `ZapWait.receipt` leaves it "not confirmed", and a second zap keeps asking first until
-    /// `ZapPendingGuard.window` passes.
+    /// `ZapPendingGuard.unclearWindow` passes.
     /// A Zeus or Minibits zap with no reply and no receipt was never received (its request is lost
     /// once the wake push misses): say so, and let the next zap go without asking.
-    private func settlePending(found: Bool, key: String, notifId: UUID, noteId: String, amountSats: Int,
+    private func settlePending(found: Bool, key: String, zapId: UUID, notifId: UUID, noteId: String, amountSats: Int,
                                end: WalletAppRules.UnansweredZapEnd) {
         guard found else {
             if case .neverReceived(let app) = end {
                 RelayProcessManager.shared.addLog("Zap: no reply and no receipt in \(Int(ZapWait.receipt))s; \(app.rawValue) never got it", level: "WARN")
-                pending.end(key)
+                pending.end(key, zapId)
                 ZapNotificationManager.shared.markNeverReceived(id: notifId, app: app)
                 return
             }
@@ -295,7 +299,7 @@ class ZapService: ObservableObject {
             ZapNotificationManager.shared.markUnconfirmed(id: notifId)
             return
         }
-        pending.end(key)
+        pending.end(key, zapId)
         ZapNotificationManager.shared.markSuccess(id: notifId)
         guard !noteId.isEmpty else { return }
         FeedService.shared.zappedEventIds[noteId] = amountSats
