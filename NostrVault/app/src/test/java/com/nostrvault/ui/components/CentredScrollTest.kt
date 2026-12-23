@@ -67,6 +67,26 @@ class CentredScrollTest {
         assertOneMoveToTheMiddle(list, 45, run(list, 45))
     }
 
+    /** Rows land above it halfway: found by its own key it still ends in the middle. */
+    @Test fun rowsLandingAboveOnTheWayDoNotLoseIt() {
+        for (keyed in listOf(true, false)) {
+            var list = FakeList(rows, view, at = 0f)
+            var row = 14
+            var before = 0f
+            for (now in (1..30).map { it / 30f }) {
+                if (now == 0.5f) {
+                    // The list keeps what is on screen in place, as LazyColumn does with keys.
+                    list = FakeList(listOf(250, 250) + list.heights, view, list.at + 500f)
+                    if (keyed) row += 2
+                }
+                list.at += CentredScroll.step(before, now, list.way(row))
+                before = now
+            }
+            val truly = list.way(16)
+            if (keyed) assertEquals(0f, truly, 1f) else assertTrue(abs(truly) > 100f)
+        }
+    }
+
     @Test fun theSpringsOvershootIsNotFollowed() {
         val list = FakeList(rows, view, at = 0f)
         val spring = listOf(0.1f, 0.4f, 0.8f, 0.99f, 1.002f, 1.001f, 0.9995f, 1f)

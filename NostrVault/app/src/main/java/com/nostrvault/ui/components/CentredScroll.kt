@@ -13,13 +13,13 @@ import com.nostrvault.ui.theme.Motion
  * each frame and gets exact as the row comes into view. Scrolling to the row
  * and then to its middle was two moves: it ran up past the row and came back.
  *
- * [key] finds the row should the list change on the way. Under Reduce Motion
+ * [key], the row's own in its list, finds it when rows land above it on the way. Under Reduce Motion
  * the list is simply there.
  */
-internal suspend fun LazyListState.scrollToCentre(index: Int, key: Any? = null) {
+internal suspend fun LazyListState.scrollToCentre(index: Int, key: Any) {
     val start = CentredScroll.startRow(index, layoutInfo.visibleItemsInfo.map { it.index })
     if (Motion.isReduced) {
-        if (rowOnScreen(index, key) == null) scrollToItem(index)
+        if (rowOnScreen(key) == null) scrollToItem(index)
         scrollBy(wayToCentre(index, key))
         return
     }
@@ -35,14 +35,14 @@ internal suspend fun LazyListState.scrollToCentre(index: Int, key: Any? = null) 
     }
 }
 
-private fun LazyListState.rowOnScreen(index: Int, key: Any?): LazyListItemInfo? =
-    layoutInfo.visibleItemsInfo.firstOrNull { if (key != null) it.key == key else it.index == index }
+private fun LazyListState.rowOnScreen(key: Any): LazyListItemInfo? =
+    layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
 
 /** How far row [index]'s middle is from the list's, in px; a guess until it is laid out. */
-private fun LazyListState.wayToCentre(index: Int, key: Any?): Float {
+private fun LazyListState.wayToCentre(index: Int, key: Any): Float {
     val layout: LazyListLayoutInfo = layoutInfo
     val centre = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
-    rowOnScreen(index, key)?.let { return it.offset + it.size / 2f - centre }
+    rowOnScreen(key)?.let { return it.offset + it.size / 2f - centre }
     val rows = layout.visibleItemsInfo.map { CentredScroll.Row(it.index, it.offset, it.size) }
     return CentredScroll.guess(index, rows, centre)
 }

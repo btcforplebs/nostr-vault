@@ -33,6 +33,8 @@ internal fun VaultLineFocusEffect(
     outsideLines: () -> List<VaultActivity>,
     /** The line ids on screen, in list order. */
     shownIds: () -> List<String>,
+    /** Their keys in the list, in the same order. */
+    shownKeys: () -> List<Any>,
     /** Show the list that holds the line: All, or Outside your web. */
     showList: (outside: Boolean) -> Unit,
     onFocus: (String?) -> Unit,
@@ -41,6 +43,7 @@ internal fun VaultLineFocusEffect(
     val currentLines by rememberUpdatedState(lines)
     val currentOutside by rememberUpdatedState(outsideLines)
     val currentShown by rememberUpdatedState(shownIds)
+    val currentKeys by rememberUpdatedState(shownKeys)
     val currentShowList by rememberUpdatedState(showList)
     val currentFocus by rememberUpdatedState(onFocus)
     val currentSeen by rememberUpdatedState(onSeen)
@@ -58,7 +61,7 @@ internal fun VaultLineFocusEffect(
                     delay(150) // let the list lay the row out
                     val index = currentShown().indexOf(id)
                     if (index >= 0) {
-                        currentListState.scrollToCentre(index)
+                        currentListState.scrollToCentre(index, key = currentKeys()[index])
                         currentSeen(id)
                         currentFocus(id)
                         delay(3_000)
