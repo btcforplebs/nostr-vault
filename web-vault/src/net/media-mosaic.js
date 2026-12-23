@@ -4,6 +4,7 @@
 // Shapes come from, in order: what this browser learned from the picture before (read once when the grid goes up,
 // so a shape learned now never moves a tile on screen), the file note's `dim`, and the server's NIP-94 `dim`.
 // The media napplet (napplets/media/index.html) carries a copy of deal/columnsFor in its pure block.
+import { SESSION_KEY, loadSession } from "../session.js"
 
 /** Narrowest shape a tile may take (width / height): twice as tall as wide. Widest: twice as wide as tall. */
 export const MIN_ASPECT = 0.5, MAX_ASPECT = 2
@@ -40,8 +41,11 @@ export function deal(items, columns, aspectOf) {
 
 // Shapes learned from pictures that loaded, by file hash, written in batches. A grid reads them once when it is put on
 // screen (shapesNow), so one learned while it is up never moves a tile there; the next visit to the tab uses it.
-const KEY = "nv-media-shapes", CAP = 3000, FLUSH_MS = 1500
-let pending = null, timer = 0
+export const GRID_SHAPES_KEY = "nv-media-shapes" // a post's own are "nv-post-shapes" (media-shapes.js)
+const KEY = GRID_SHAPES_KEY, CAP = 3000, FLUSH_MS = 1500
+let pending = null, timer = 0, owner = null, stopped = false
+const who = store => { try { return loadSession(store)?.pubkey ?? null } catch { return null } }
+const drop = () => { pending = null; clearTimeout(timer); timer = 0 }
 const read = store => { try { const o = JSON.parse(store?.getItem(KEY) ?? "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {} } catch { return {} } }
 
 /** The shapes learned so far (saved and waiting): hash -> width / height. */
@@ -53,7 +57,9 @@ export function shapesNow(store = globalThis.localStorage) {
 
 /** Keep the shape of a picture that loaded (`w` x `h` px) for the next visit; this one's tiles don't change. */
 export function learnShape(sha256, w, h, store = globalThis.localStorage) {
-  if (!/^[0-9a-f]{64}$/.test(sha256 ?? "") || !(w > 0) || !(h > 0)) return
+  if (stopped || !/^[0-9a-f]{64}$/.test(sha256 ?? "") || !(w > 0) || !(h > 0)) return
+  const me = who(store)
+  if (me !== owner) { drop(); owner = me }
   ;(pending ??= new Map()).set(sha256, Math.round(w / h * 1000) / 1000)
   if (!timer) { timer = setTimeout(() => flush(store), FLUSH_MS); timer.unref?.() }
 }
@@ -62,6 +68,7 @@ export function learnShape(sha256, w, h, store = globalThis.localStorage) {
 export function flush(store = globalThis.localStorage) {
   clearTimeout(timer); timer = 0
   if (!pending?.size) return
+  if (who(store) !== owner) return drop() // signed out, or in as someone else, since: not written back
   const all = read(store)
   for (const [k, a] of pending) { delete all[k]; all[k] = a }
   pending = null
@@ -70,8 +77,21 @@ export function flush(store = globalThis.localStorage) {
   try { store?.setItem(KEY, JSON.stringify(all)) } catch {}
 }
 
+/** Forgets every shape, one waiting to be saved included. `stop`: and keeps none until the page is loaded again (sign-out). */
+export function clearGridShapes({ stop = false, from = globalThis.localStorage } = {}) {
+  drop()
+  stopped ||= stop
+  try { from?.removeItem(KEY) } catch {}
+}
+/** Another tab changed `key` (null: all of it): it forgot the shapes, or signed out or in as someone else. */
+export function gridShapesChanged({ key, newValue = null }, store = globalThis.localStorage) {
+  if (key === null || (key === KEY && newValue === null)) drop()
+  if ((key === null || key === SESSION_KEY) && owner && who(store) !== owner) { drop(); stopped = true }
+}
+if (globalThis.localStorage) globalThis.addEventListener?.("storage", e => gridShapesChanged(e))
+
 /** For tests: forget anything waiting. */
-export const _resetShapes = () => { pending = null; clearTimeout(timer); timer = 0 }
+export const _resetShapes = () => { drop(); owner = null; stopped = false }
 
 /** A file's shape before it loads: learned before this grid went up (`shapes`, from shapesNow), then its own `dim`. */
 export const shapeOf = (blob, shapes) => shapes?.get(blob?.sha256) ?? aspectFromDim(blob?.dim)
