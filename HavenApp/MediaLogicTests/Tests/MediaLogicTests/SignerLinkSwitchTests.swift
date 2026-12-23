@@ -1,0 +1,131 @@
+import XCTest
+@testable import MediaLogic
+
+/// Connect Remote Signer: Cancel didn't stop the try. Failing late it took
+/// away the account's link, even a good one made since; approved late it
+/// moved the account to that signer.
+@MainActor
+final class SignerLinkSwitchTests: XCTestCase {
+    private final class Store: SignerLinkStore {
+        var config = HavenConfig()
+        func save() {}
+        func setBunkerConfig(_ link: AccountBunkerConfig, forNpub npub: String) { config.accountBunkerConfigs[npub] = link }
+        func setSigningMode(_ mode: String, forNpub npub: String) { config.accountSigningModes[npub] = mode }
+        func restoreSigning(link: AccountBunkerConfig?, mode: String?, forNpub npub: String) {
+            config.accountBunkerConfigs[npub] = link
+            config.accountSigningModes[npub] = mode
+        }
+    }
+
+    /// A signer that answers when told to.
+    private final class Signer {
+        private var waiting: CheckedContinuation<Void, Error>?
+        func wait() async throws { try await withCheckedThrowingContinuation { waiting = $0 } }
+        func answer(_ error: Error? = nil) async {
+            while waiting == nil { await Task.yield() }
+            if let error { waiting?.resume(throwing: error) } else { waiting?.resume() }
+            waiting = nil
+        }
+        func asked() async { while waiting == nil { await Task.yield() } }
+    }
+
+    private func link(_ name: String) -> AccountBunkerConfig {
+        AccountBunkerConfig(bunkerURI: "bunker://\(name)", signerPubkey: name, relayURL: "", secret: "", clientSecretKey: name, clientPubkey: name)
+    }
+
+    private func store(_ old: String?) -> Store {
+        let s = Store()
+        s.config.ownerNpub = "me"
+        if let old {
+            s.config.accountBunkerConfigs["me"] = link(old)
+            s.config.accountSigningModes["me"] = "nip46"
+        } else {
+            s.config.accountSigningModes["me"] = "local"
+        }
+        return s
+    }
+
+    private func start(_ sheet: SignerLinkSwitch, _ name: String, _ store: Store, _ signer: Signer) -> Task<String, Never> {
+        Task {
+            do {
+                try await sheet.connect(link(name), npub: "me", store: store) { try await signer.wait() }
+                return "connected"
+            } catch is CancellationError { return "cancelled" } catch { return "failed" }
+        }
+    }
+
+    func testCancelPutsBackWhatWasThereAndALateAnswerChangesNothing() async {
+        for old in ["old", nil] {
+            for late in [URLError(.timedOut), nil] as [Error?] {
+                let store = store(old), sheet = SignerLinkSwitch(), signer = Signer()
+                let before = store.config.accountBunkerConfigs["me"], mode = store.config.accountSigningModes["me"]
+                let attempt = start(sheet, "dead", store, signer)
+                await signer.asked()
+                XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, "dead")
+                sheet.cancel()
+                XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, before?.signerPubkey)
+                await signer.answer(late)
+                let result = await attempt.value
+                XCTAssertEqual(result, "cancelled")
+                XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, before?.signerPubkey)
+                XCTAssertEqual(store.config.accountSigningModes["me"], mode)
+            }
+        }
+    }
+
+    func testAGoodLinkMadeSinceSurvivesTheOldTrysFailure() async {
+        let store = store(nil), first = SignerLinkSwitch(), second = SignerLinkSwitch(), dead = Signer(), good = Signer()
+        let old = start(first, "dead", store, dead)
+        await dead.asked()
+        first.cancel()
+        let new = start(second, "good", store, good)
+        await good.answer()
+        let connected = await new.value
+        XCTAssertEqual(connected, "connected")
+        await dead.answer(URLError(.timedOut))
+        _ = await old.value
+        first.cancel()
+        second.cancel() // the sheet closing after it worked
+        XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, "good")
+        XCTAssertEqual(store.config.accountSigningModes["me"], "nip46")
+    }
+
+    func testAFailureKeepsTheLinkThatWorked() async {
+        let store = store("old"), sheet = SignerLinkSwitch(), signer = Signer()
+        let attempt = start(sheet, "wrong", store, signer)
+        await signer.answer(URLError(.timedOut))
+        let result = await attempt.value
+        XCTAssertEqual(result, "failed")
+        XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, "old")
+    }
+
+    func testANewerTryInTheSameSheetEndsTheOneBefore() async {
+        let store = store("old"), sheet = SignerLinkSwitch(), a = Signer(), b = Signer()
+        let first = start(sheet, "a", store, a)
+        await a.asked()
+        let second = start(sheet, "b", store, b)
+        await b.asked()
+        await a.answer()
+        let ended = await first.value
+        XCTAssertEqual(ended, "cancelled")
+        XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, "b")
+        await b.answer(URLError(.timedOut))
+        _ = await second.value
+        XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, "old", "back to the one before both")
+    }
+
+    func testTheSheetAndTheConnectStopOnCancel() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
+        let sheet = try String(contentsOf: app.appendingPathComponent("Views/Settings/ConnectSignerSheetView.swift"), encoding: .utf8)
+        XCTAssertFalse(sheet.contains("removeBunkerConfig"))
+        XCTAssertFalse(sheet.contains(".setBunkerConfig("))
+        XCTAssertTrue(sheet.contains(".onDisappear { stop() }"))
+        let service = try String(contentsOf: app.appendingPathComponent("Services/NIP46Service.swift"), encoding: .utf8)
+        let answered = try XCTUnwrap(service.range(of: "NIP46ConnectC(p[0], p[1])"))
+        let checked = try XCTUnwrap(service.range(of: "if Task.isCancelled {"))
+        let used = try XCTUnwrap(service.range(of: "connectionState = .connected\n        connectedSignerPubkey = pubkey"))
+        XCTAssertLessThan(answered.lowerBound, checked.lowerBound)
+        XCTAssertLessThan(checked.lowerBound, used.lowerBound)
+    }
+}
