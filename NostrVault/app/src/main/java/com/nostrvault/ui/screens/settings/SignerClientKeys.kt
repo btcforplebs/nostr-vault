@@ -34,7 +34,7 @@ internal object SignerClientKeys {
     }
 
     private fun newKey(): Key? {
-        val parts = HavenBridge.generateKeyPair()?.split(":") ?: return null
+        val parts = HavenBridge.generateKeypair()?.split(":") ?: return null
         return if (parts.size == 2) Key(parts[0], parts[1]) else null
     }
 }

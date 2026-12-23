@@ -11,6 +11,7 @@ import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.NIP49Service
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.setup.IdentityInputText
+import com.nostrvault.setup.IdentityKeys
 import com.nostrvault.setup.Nip05Lookup
 import io.mockk.every
 import io.mockk.mockk
@@ -125,9 +126,10 @@ class AccountAdderTest {
 
     @Before fun setUp() {
         mockkObject(HavenBridge)
-        every { HavenBridge.getPublicKey(newKeyHex) } returns newHex
+        mockkObject(IdentityKeys)
+        every { IdentityKeys.publicKey(newKeyHex) } returns newHex
         // A new key each time, as Go makes them.
-        every { HavenBridge.generateKeyPair() } answers {
+        every { HavenBridge.generateKeypair() } answers {
             "%02x".format(0xf6 - keysMade).repeat(32) + ":" + "%02x".format(0x07 + keysMade++).repeat(32)
         }
         mockkObject(NIP49Service)
@@ -141,7 +143,7 @@ class AccountAdderTest {
 
     @After fun tearDown() {
         NIP46Service.disconnectForTest()
-        unmockkObject(HavenBridge, NIP49Service)
+        unmockkObject(HavenBridge, IdentityKeys, NIP49Service)
         filesDir.deleteRecursively()
     }
 
