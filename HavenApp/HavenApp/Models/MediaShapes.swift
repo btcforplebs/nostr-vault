@@ -1,35 +1,87 @@
 import SwiftUI
 
-/// The shape (width / height) of every picture and clip drawn this session.
-/// A row that scrolls off and back, or a line that opens into its post, takes
-/// its final height on the first frame instead of when the file has loaded.
+/// The shape (width / height) of every picture and clip drawn, this session
+/// and before (`MediaShapeStore`). A row that scrolls off and back, or a line
+/// that opens into its post, takes its final height on the first frame
+/// instead of when the file has loaded.
 @MainActor
 final class MediaShapes {
-    static let shared = MediaShapes()
+    /// The app delegates touch this at launch, so the saved shapes are read
+    /// before the feed draws.
+    static let shared = MediaShapes(store: MediaShapeStore.defaultFile.map(MediaShapeStore.init))
     private var ratios: [URL: CGFloat] = [:]
+    private var saved = SavedMediaShapes()
+    private let store: MediaShapeStore?
+    private let saveDelay: Duration
+    /// Reads what earlier sessions saved. A save waits for it, so a new shape
+    /// never replaces the whole file.
+    private(set) var loading: Task<Void, Never>?
+    private(set) var saving: Task<Void, Never>?
+
+    init(store: MediaShapeStore? = nil, saveDelay: Duration = .seconds(2)) {
+        self.store = store
+        self.saveDelay = saveDelay
+        guard let store else { return }
+        loading = Task { [weak self] in
+            let before = await store.load()
+            guard let self else { return }
+            self.saved = self.saved.merging(before)
+        }
+    }
 
     subscript(url: URL) -> CGFloat? {
-        get { ratios[url] }
+        get { ratios[url] ?? saved.ratio(for: url).map { CGFloat($0) } }
         set {
-            guard let newValue, newValue > 0, newValue.isFinite else { return }
+            guard let newValue, newValue > 0, newValue.isFinite, ratios[url] != newValue else { return }
             ratios[url] = newValue
+            guard store != nil else { return }
+            saved.store(Double(newValue), for: url)
+            scheduleSave()
+        }
+    }
+
+    /// One write a moment after the first new shape, so a screenful is one
+    /// write and a long scroll still saves as it goes.
+    private func scheduleSave() {
+        guard let store, saving == nil else { return }
+        saving = Task { [weak self, saveDelay] in
+            try? await Task.sleep(for: saveDelay)
+            await self?.loading?.value
+            guard let self else { return }
+            self.saving = nil
+            await store.save(self.saved)
         }
     }
 }
 
-/// One opened post's promise that its pictures don't change shape while it is
-/// open: the first answer for each is kept. A picture nothing is known about
-/// yet gets a 4:3 box and is fitted inside it when it lands (Logen 12-22: no
-/// late resize); it has its own shape the next time.
+/// The promise that a picture doesn't change shape while it is on screen: the
+/// first answer for each is kept. A picture nothing is known about yet gets a
+/// 4:3 box and is fitted inside it when it lands (Logen 12-22: no late
+/// resize); it has its own shape the next time it is drawn fresh. A picture in
+/// a post holds its own (`FeedMediaView`); an opened post holds all of its.
 final class HeldMediaShapes {
     static let unknown: CGFloat = 4 / 3
     private var held: [URL: CGFloat] = [:]
 
-    func ratio(for url: URL, known: CGFloat?) -> CGFloat {
+    /// `known` is only worked out the first time.
+    func ratio(for url: URL, known: @autoclosure () -> CGFloat?) -> CGFloat {
         if let ratio = held[url] { return ratio }
-        let ratio = known.flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? Self.unknown
+        let ratio = known().flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? Self.unknown
         held[url] = ratio
         return ratio
+    }
+}
+
+/// Where a picture of `ratio` sits when fitted whole in a box: a tap on the
+/// empty space beside it is the post's, not the picture's (Logen 12-08).
+/// Without a ratio, the whole box.
+struct FittedPictureShape: Shape {
+    var ratio: CGFloat?
+
+    func path(in box: CGRect) -> Path {
+        guard let ratio, ratio > 0, ratio.isFinite, box.width > 0, box.height > 0 else { return Path(box) }
+        let width = min(box.width, box.height * ratio), height = min(box.height, box.width / ratio)
+        return Path(CGRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height))
     }
 }
 
