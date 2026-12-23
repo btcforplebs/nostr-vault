@@ -25,12 +25,4 @@ class LaneISettingsMessagesTest {
             FACTORY_RESET_MESSAGE,
         )
     }
-
-    @Test
-    fun `restore message gives both counts and the source`() {
-        assertEquals(
-            "This will replace your current 1018 follows with 990 follows from this snapshot and publish the updated list to your relays.",
-            restoreMessage(1018, 990, "snapshot"),
-        )
-    }
 }

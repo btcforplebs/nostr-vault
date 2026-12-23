@@ -759,8 +759,6 @@ class FeedService @Inject constructor(
         contactManager.mayPublishFollowList(attempted, loading, confirmed)
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
-    suspend fun scanRelaysForKind3(ownerHex: String = nostrService.activeHexPubkey): List<Kind3Event> = scanRelaysForKind3Impl(ownerHex)
-
     // ══════════════════════════════════════════════════════════════════
     // Extended network (discovery mode)
     // ══════════════════════════════════════════════════════════════════
@@ -841,8 +839,6 @@ class FeedService @Inject constructor(
 
     /** Alias for unfollowUser(), used by ProfileViewModel. */
     fun unfollowPubkey(pubkey: String) { unfollowUser(pubkey) }
-
-    fun restoreContactList(pTags: List<List<String>>, content: String) { restoreContactListImpl(pTags, content) }
 
     // ══════════════════════════════════════════════════════════════════
     // User moderation

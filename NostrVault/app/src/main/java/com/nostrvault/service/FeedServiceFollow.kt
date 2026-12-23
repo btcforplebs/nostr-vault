@@ -20,14 +20,12 @@ import com.nostrvault.ui.notification.FollowKind
      * before it. If the relays don't answer, signing fails, or every relay
      * refuses the event, and nothing has changed the list since, [rollback]
      * is put back so the screen never shows a follow that was not published;
-     * then [onFailed] runs, on the main thread. [onAccountChanged] runs instead
-     * when the account was switched before it was signed, so nothing went out.
+     * then [onFailed] runs, on the main thread.
      */
     internal fun FeedService.publishContactList(
         shown: List<String>,
         edit: ContactManager.FollowEdit,
         rollback: List<String>? = null,
-        onAccountChanged: (() -> Unit)? = null,
         onFailed: ((why: FollowPublishFailure?) -> Unit)? = null,
     ) {
         // Discovery's follows-of-follows tally is an hour-long cache of the
@@ -102,9 +100,9 @@ import com.nostrvault.ui.notification.FollowKind
                         else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)
                     // "No list" while the screen shows follows (restored at launch, no copy held yet) is unproven, however
                     // many relays answered: building on nothing would publish just this edit and wipe the list. Same as
-                    // web guardRefusal's appCount (Tron, #2612). A fresh key and a backup restore carry their own list.
+                    // web guardRefusal's appCount (Tron, #2612). A fresh key has none.
                     val noneUnproven = fetched == null && knownContactList?.owner != owner && !freshKey &&
-                        edit.replaceWith == null && (shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty()
+                        (shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty()
                     val confirmedNone = lookup != null && !noneUnproven && FollowListKnown.confirmsNone(own, lookup, held = knownContactList?.owner == owner)
                     val base = ContactManager.saveBase(owner, fetched, confirmedNone, freshKey, knownContactList, why)
                     if (base == null) {
@@ -139,10 +137,7 @@ import com.nostrvault.ui.notification.FollowKind
                     ) }.onFailure { Log.e(TAG, "contact list not signed: ${it.message}") }
                         .getOrElse { e ->
                             // The list is the previous account's: nothing to roll back here.
-                            if (e is PostingAccount.AccountChangedException) {
-                                onAccountChanged?.invoke()
-                                return@launch
-                            }
+                            if (e is PostingAccount.AccountChangedException) return@launch
                             saidNo = NIP46SignError.personSaidNo(e)
                             null
                         } ?: run {
@@ -331,33 +326,6 @@ import com.nostrvault.ui.notification.FollowKind
                 Result.failure(it)
             },
         )
-    }
-
-    internal const val RESTORE_ACCOUNT_CHANGED =
-        "Follow list not restored: the account changed before it was published. Switch back and restore it again."
-
-    internal fun FeedService.restoreContactListImpl(pTags: List<List<String>>, content: String) {
-        val restored = contactManager.parseContactList(pTags).pubkeys
-        val previous = _followedPubkeys.value
-        val (previousTags, previousContent) = contactListTags to contactListContent
-        // The backup's own tags, plus the current list's non-follow tags it
-        // lacks (a relay-history backup holds only its p tags).
-        val restoredTags = pTags + contactListTags.filter { it.isNotEmpty() && it[0] != "p" && it !in pTags }
-        _followedPubkeys.value = restored
-        contactListContent = content
-        contactListTags = restoredTags
-        // Not published: the list before it comes back, and the person is told. Kept on screen it looked restored
-        // until the relays' old copy replaced it.
-        publishContactList(
-            restored, ContactManager.FollowEdit(replaceWith = restored), rollback = previous,
-            onAccountChanged = { notificationManager.showError(RESTORE_ACCOUNT_CHANGED) },
-        ) { why ->
-            if (contactListTags === restoredTags) {
-                contactListTags = previousTags
-                contactListContent = previousContent
-            }
-            notificationManager.showError(restoreFailedMessage(why))
-        }
     }
 
     /**

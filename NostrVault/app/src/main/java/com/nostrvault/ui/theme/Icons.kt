@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.ManageHistory
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SdStorage
@@ -192,7 +191,6 @@ object NostrVaultIcons {
 
     // Settings rows: the nearest Material glyph to each iOS SettingsTab.icon,
     // kept apart so the shared icons above don't move under other screens.
-    val SettingsFollowingBackup: ImageVector = Icons.Filled.ManageHistory    // person.crop.circle.badge.clock
     val SettingsFeed: ImageVector = Icons.Filled.Newspaper                   // newspaper
     val SettingsMedia: ImageVector = Icons.Filled.PhotoLibrary               // photo.on.rectangle
     val SettingsRelays: ImageVector = Icons.Filled.Hub                       // point.3.connected.trianglepath.dotted
