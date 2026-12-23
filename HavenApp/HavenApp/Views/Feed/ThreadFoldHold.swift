@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Keeps a thread card's end where it is on screen while "Show fewer" folds
-/// the lines above it, and while a second tap takes that back.
+/// Moves the feed's list along with what opens and closes in it, frame by
+/// frame: a tapped post goes straight to its place (`TapGlide`), and a thread
+/// card's end stays where it is on screen while "Show fewer" folds the lines
+/// above it, and while a second tap takes that back (`ThreadFold`).
 ///
 /// SwiftUI lays the folded card out at once and only draws the lines on their
 /// way there. A scroll animated beside that ran a frame or two ahead of them,
@@ -21,31 +23,82 @@ final class ThreadFoldHold: ObservableObject {
     private var track = 0
     private var start: CGFloat = 0
     private var startsOpen = false
+    /// Counts the moves, so an old one's end doesn't release a new one.
+    private var moves = 0
 
     private var heights: [String: CGFloat] = [:]
     private var fold: ThreadFold?
+    private var glide: TapGlide?
     private var scroll: Scroll = { _ in }
+    /// Runs once a move has come to its own end, not when something stops it.
+    private var arrived: () -> Void = {}
 
     /// Before the card folds or unfolds. `contentTop`: the content's top on
     /// screen. `turnsAround`: a fold of ours may still run.
-    func begin(_ rootId: String, isOpen: Bool, contentTop: CGFloat, turnsAround: Bool, scroll: @escaping Scroll) {
+    func begin(_ rootId: String, isOpen: Bool, contentTop: CGFloat, turnsAround: Bool,
+               scroll: @escaping Scroll, arrived: @escaping () -> Void) {
         self.scroll = scroll
+        self.arrived = arrived
+        glide = nil
         if turnsAround, fold?.rootId == rootId {
             fold?.turn(isOpen: isOpen, contentTop: contentTop)
         } else {
             fold = heights[rootId].map { ThreadFold(rootId: rootId, isOpen: isOpen, height: $0, contentTop: contentTop) }
-            track = 1 - track
-            start = tracks[track]
+            takeTrack()
             startsOpen = !isOpen
         }
     }
 
-    /// In the transaction that folds or unfolds the card.
-    func run(isOpen: Bool) { tracks[track] = isOpen == startsOpen ? start : start + 1 }
+    private func takeTrack() {
+        track = 1 - track
+        start = tracks[track]
+    }
 
-    /// The fold is over, a finger has the list, or it is on its way
+    /// In the tap's transaction: the line `glide` names goes to its place.
+    func run(_ glide: TapGlide, scroll: @escaping Scroll, arrived: @escaping () -> Void) {
+        self.scroll = scroll
+        self.arrived = arrived
+        fold = nil
+        self.glide = glide
+        takeTrack()
+        tracks[track] = start + 1
+        releaseLater()
+    }
+
+    func lineMoved(_ lineId: String, top: CGFloat) {
+        guard glide?.lineId == lineId else { return }
+        glide?.lineTop = top
+        glide.map { scroll($0.contentTop) }
+    }
+
+    /// In the transaction that folds or unfolds the card.
+    func run(isOpen: Bool) {
+        tracks[track] = isOpen == startsOpen ? start : start + 1
+        releaseLater()
+    }
+
+    /// Its last frame may never be reported, with the list gone or no
+    /// animation at all: nothing is held for longer than a spring runs.
+    private func releaseLater() {
+        moves += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + MotionLedger.settle + 2 * MotionStage.springTail) { [weak self, moves] in
+            guard let self, self.moves == moves else { return }
+            finish()
+        }
+    }
+
+    private func finish() {
+        guard glide != nil || fold != nil else { return }
+        release()
+        arrived()
+    }
+
+    /// The move is over, a finger has the list, or it is on its way
     /// somewhere else.
-    func release() { fold = nil }
+    func release() {
+        fold = nil
+        glide = nil
+    }
 
     func laidOut(_ rootId: String, height: CGFloat) {
         heights[rootId] = height
@@ -55,13 +108,22 @@ final class ThreadFoldHold: ObservableObject {
     }
 
     fileprivate func stepped(_ track: Int, to value: CGFloat) {
-        guard track == self.track, fold != nil else { return }
-        fold?.folded = startsOpen ? value - start : 1 - (value - start)
-        fold?.contentTop.map(scroll)
+        guard track == self.track else { return }
+        if glide != nil {
+            glide?.progress = value - start
+            glide.map { scroll($0.contentTop) }
+        }
+        if fold != nil {
+            fold?.folded = startsOpen ? value - start : 1 - (value - start)
+            fold?.contentTop.map(scroll)
+        }
+        // The spring's own end, not a clock's: started a few frames late, it
+        // still brings the post all the way.
+        if abs(value - tracks[track]) < 0.0001 { finish() }
     }
 }
 
-/// Reports each frame of the transaction that folds a card. On the list, not
+/// Reports each frame of the transaction that opens a post or folds a card. On the list, not
 /// in the card: a lazy list stops updating a card that ends up above the screen.
 struct FoldSteps: View {
     @ObservedObject var hold: ThreadFoldHold
@@ -87,9 +149,9 @@ struct FoldSteps: View {
     }
 }
 
-/// A card that is as tall for the list as it is drawn, on every frame of its
-/// fold. SwiftUI gives the list the folded height at once, and a card that is
-/// above the screen by that height is dropped in the middle of its fold.
+/// A card, or a line in it, that is as tall for the list as it is drawn on
+/// every frame of its fold. SwiftUI gives the list the new height at once: a
+/// card above the screen by that height was dropped in the middle of its fold.
 struct FoldingHeight: Layout {
     /// 0 is open, 1 is folded, in between it is on its way.
     private var folded: CGFloat

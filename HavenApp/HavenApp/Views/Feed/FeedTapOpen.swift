@@ -36,12 +36,18 @@ extension FeedView {
     func openInPlace(_ noteId: String, proxy: ScrollViewProxy) {
         let height = threadLineTops.viewportHeight
         let lineGap = TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0)
-        threadLineTops.foldHold.release()
+        let hold = threadLineTops.foldHold
+        hold.release()
         MotionStage.feed.tap {
             // Folded bars come back on the same spring: the post lands under them.
             ChromeCollapse.shared.showInCallersAnimation()
             expandedNoteId = noteId
             guard height > 0 else { return }
+            if let lineTop = threadLineTops.contentTops[noteId] {
+                hold.run(TapGlide(lineId: noteId, from: threadLineTops.contentTop + lineTop, to: lineGap, lineTop: lineTop),
+                         scroll: placeList(proxy), arrived: restList(proxy, on: noteId))
+                return
+            }
             proxy.scrollTo(ThreadLineTops.anchorId(for: noteId),
                            anchor: UnitPoint(x: 0.5, y: TapLandingLine.anchorY(viewportHeight: height, lineGap: lineGap)))
         }
@@ -54,7 +60,7 @@ extension FeedView {
 /// height, and swap in one frame (`OpenSwap`): the header is the same in
 /// both, the words are at their final place at once, and the card opens
 /// downwards over the rest of the post, buttons last. Closing: the line is
-/// back at once, and what is left of the post under it, its picture, stays
+/// back at once, and the rest of the post under it, words and picture, stays
 /// until the height has shrunk over it.
 enum OpenLineSwap {
     /// Clips to the stack's own height but not its width, so a reveal never

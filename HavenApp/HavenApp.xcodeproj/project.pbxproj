@@ -2320,6 +2320,7 @@
 		9AFCEF1CB47308FB09796D1B /* DMReadProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F623D51B2C67C3F0A1CF87E /* DMReadProgress.swift */; };
 		9B1CE1207B5F72076408993B /* TrustWhy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95642AC6A5B84209DEFCA79 /* TrustWhy.swift */; };
 		9B36C7E8BC56AB1A40F0473B /* DMService+Listening.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B4F101243738073676072E /* DMService+Listening.swift */; };
+		9B3C46BA999E0D3A50BB2A58 /* TapGlide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164EC09E1AC8A4075FEB3872 /* TapGlide.swift */; };
 		9B53732A8A5D0E7BBABB9980 /* DMService+MutedWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6563749AFA0C20D092EEB8 /* DMService+MutedWords.swift */; };
 		9B68AC8D69813A0AC6418E45 /* DMFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D67D86F1E9429A57FEB224 /* DMFile.swift */; };
 		9B692850B1F877C9E5E76246 /* RelayProcessManager+Readiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30FB368C842D044344C828BA /* RelayProcessManager+Readiness.swift */; };
@@ -2400,6 +2401,7 @@
 		A0D1BF5F3738B001F6A30CB9 /* EngineRelayListsFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02D960AE4808FF2E7199E1AB /* EngineRelayListsFill.swift */; };
 		A0D8D9ED7C42C9933AB4888F /* ZapInvoiceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D2CE6DFCDE4E46DC7C6BB3 /* ZapInvoiceCheck.swift */; };
 		A0ED649AA7C113CB2CE654EC /* ByPersonViewRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2852C9604079E2170318EBC /* ByPersonViewRules.swift */; };
+		A1002EC1E96269516EC0A45C /* TapGlide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164EC09E1AC8A4075FEB3872 /* TapGlide.swift */; };
 		A11FFAE163FC98117CAE1B80 /* MutedWordRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBADE552B9C1E62F09510EAA /* MutedWordRows.swift */; };
 		A13EDF97EAEF59D737DC94F1 /* NostrMusicSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7080530FCE96E8652A8CEEC9 /* NostrMusicSource.swift */; };
 		A15F9BE6FEE5B5EDD566D346 /* CashuRestoreRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 088D27D2892DC8D43CE8011D /* CashuRestoreRetry.swift */; };
@@ -4040,6 +4042,7 @@
 		15F574998943FBDB5B63F2FC /* NotificationAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAsk.swift; sourceTree = "<group>"; };
 		160DAD117DA05D7B6AF3460D /* ActionToastBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionToastBanner.swift; sourceTree = "<group>"; };
 		164722856D65C2DF9F42D76F /* ToolbarContent+SharedBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ToolbarContent+SharedBackground.swift"; sourceTree = "<group>"; };
+		164EC09E1AC8A4075FEB3872 /* TapGlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapGlide.swift; sourceTree = "<group>"; };
 		1682A24F97C40C3570CB32C1 /* DMTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMTrust.swift; sourceTree = "<group>"; };
 		16D3572447C348FFE5B9A499 /* CStringArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CStringArguments.swift; sourceTree = "<group>"; };
 		17163EA755D614A59098581B /* ShareLinkedData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLinkedData.swift; sourceTree = "<group>"; };
@@ -7715,6 +7718,7 @@
 				A2FAE9D93A33F91E3E22BEDA /* SuggestedMediaServers.swift */,
 				B18859E95D1E981CB5491E8F /* SupportedMediaFormats.swift */,
 				DB3DB4EA7F999077F84735E5 /* TabTapCounter.swift */,
+				164EC09E1AC8A4075FEB3872 /* TapGlide.swift */,
 				DC4C2DFE093087D6AA0047DC /* TapLandingLine.swift */,
 				2885A4458E0FDBD822A8E86E /* TappedRowFrames.swift */,
 				FA6A1275650D31DAE280CEBB /* TempFileSweep.swift */,
@@ -10507,6 +10511,7 @@
 				5FD02A9E59A159252E3D0D1B /* TabButton.swift in Sources */,
 				ECDAC8B650B1AA3168A45830 /* TabTapCounter.swift in Sources */,
 				BC26384F1250C09A13F97C75 /* TabTripleTap.swift in Sources */,
+				9B3C46BA999E0D3A50BB2A58 /* TapGlide.swift in Sources */,
 				44E2BD75001F0D52E431364C /* TapLandingLine.swift in Sources */,
 				E9F76CF85D393E579DC3FBBE /* TappedRowFrames.swift in Sources */,
 				E60144808919F95676B2B89C /* TappedRowRise.swift in Sources */,
@@ -12388,6 +12393,7 @@
 				E60825666A42C780980AE692 /* SwipeToReply.swift in Sources */,
 				A8DBC53F2A3635DFA615C75D /* TabButton.swift in Sources */,
 				DB53F06B78CB03B598D71997 /* TabTapCounter.swift in Sources */,
+				A1002EC1E96269516EC0A45C /* TapGlide.swift in Sources */,
 				B7622AE4CFF8F61AEBB4CA98 /* TapLandingLine.swift in Sources */,
 				9A076FAF532D3797115BC06A /* TappedRowFrames.swift in Sources */,
 				812EF30486C243C75B67B00E /* TappedRowRise.swift in Sources */,

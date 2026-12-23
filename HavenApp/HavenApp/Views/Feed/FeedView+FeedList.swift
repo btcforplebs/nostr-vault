@@ -121,7 +121,7 @@ extension FeedView {
                         } else if feedService.feedMode == .marketplace {
                             marketplaceGridView
                         } else if feedService.feedMode == .hashtags {
-                            hashtagsFeedView
+                            hashtagsFeedView(proxy)
                         } else if feedService.feedMode == .relays {
                             relaysFeedView
                         } else if feedService.feedMode == .music {
