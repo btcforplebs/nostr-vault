@@ -1,87 +1,99 @@
-// Bookmarks (NIP-51 kind 10003; parity N1), as the iPhone keeps them (Models/BookmarkList.swift): notes by `e`,
-// articles and other addressable events by `a`, public in the tags and private in the encrypted content. A tap
-// changes one public entry and keeps every other tag, and the private part, as it is. A note bookmarked only privately
-// offers nothing: adding it to the public tags would show it to everyone. Saving reads the list again first and never
-// signs over a newer copy (list-edit.js publishList).
-import { latestList, publishList } from "./list-edit.js"
+// Bookmarks (NIP-51 kind 10003; parity N1), as the iPhone keeps them (Services/BookmarkService.swift): public in the
+// tags, private in the encrypted content. A tap adds, moves or removes one entry (bookmark-edit.js) and keeps every
+// other one. Saving reads the list again first and never signs over a newer copy (list-edit.js publishList).
+import { latestList, publishList, refuseUnread } from "./list-edit.js"
 import { decrypterFor } from "./blocks.js"
 import { inTurn, timedCtx } from "./in-turn.js"
+import { entries } from "./bookmark-entries.js"
+import { editedBookmarks } from "./bookmark-edit.js"
+import { partTags } from "./private-list-part.js"
 
 export const BOOKMARKS_KIND = 10003
 
-/** The entry for an event: "a:<kind>:<pubkey>:<d>" for addressable kinds (an edited article stays bookmarked), else
- *  "e:<id>". */
-export function entryFor(ev) {
-  if (ev.kind >= 30000 && ev.kind < 40000) {
-    const d = (ev.tags ?? []).find(t => t.length >= 2 && t[0] === "d")?.[1] ?? ""
-    return `a:${ev.kind}:${String(ev.pubkey).toLowerCase()}:${d}`
-  }
-  return `e:${String(ev.id).toLowerCase()}`
-}
-/** A tag as an entry, or null for any other tag. */
-export const entryOfTag = t => (Array.isArray(t) && t.length >= 2 && t[1] ? (t[0] === "e" ? `e:${t[1].toLowerCase()}` : t[0] === "a" ? `a:${t[1]}` : null) : null)
-const tagOf = entry => (entry.startsWith("e:") ? ["e", entry.slice(2)] : ["a", entry.slice(2)])
-/** The bookmarks in `tags`, newest first (NIP-51 appends at the end), each once. */
-export function entries(tags = []) {
-  const seen = new Set()
-  return [...tags].reverse().map(entryOfTag).filter(e => e && !seen.has(e) && seen.add(e))
-}
-export const contains = (tags = [], entry) => tags.some(t => entryOfTag(t) === entry)
-/** `tags` with `entry` added at the end (`on`) or every copy taken out; every other tag stays where it was. */
-export function toggled(tags = [], entry, on) {
-  if (on) return contains(tags, entry) ? tags : [...tags, tagOf(entry)]
-  return tags.filter(t => entryOfTag(t) !== entry)
-}
-/** What a note's menu offers: "add", "remove", or "privately" (bookmarked only in the private part: nothing). */
-export function menuState(publicTags, privateSet, entry) {
-  if (contains(publicTags, entry)) return "remove"
-  return privateSet.has(entry) ? "privately" : "add"
-}
-/** The private bookmarks: the decrypted content, a JSON array of tags. Empty for anything else. */
-export function privateEntries(plaintext) {
-  try { const a = JSON.parse(plaintext); return Array.isArray(a) ? entries(a.filter(Array.isArray)) : [] } catch { return [] }
-}
-
-// This session's copy: { pubkey, event, privateSet, privateNote }, read once and after each save. Listeners redraw.
-let state = { pubkey: null, event: undefined, privateSet: new Set(), privateNote: "" }
+// This session's copy: { pubkey, event, privateSet, privateNote }, read once and after each change. `privateNote` says
+// why the private part wasn't read, "" when it was. Listeners redraw.
+const blank = pubkey => ({ pubkey, event: undefined, privateSet: new Set(), privateNote: "" })
+let state = blank(null)
 let loading = null
+const saving = new Set() // "<pubkey> <entry>" of each change going out
+const saved = new Map() // the last list saved here, per account: a relay may not have it yet at the next tap
 const listeners = new Set()
 export const onBookmarks = cb => { listeners.add(cb); return () => listeners.delete(cb) }
 export const bookmarksState = () => state
 const changed = () => { for (const cb of listeners) cb() }
+/** A change to this entry is going out. */
+export const bookmarkSaving = (ctx, entry) => saving.has(`${ctx.session.pubkey} ${entry}`)
 
 async function opened(ctx, event) {
-  if (!event?.content) return { privateSet: new Set(), privateNote: "" }
+  if (!event?.content?.trim()) return { privateSet: new Set(), privateNote: "" }
+  const unread = privateNote => ({ privateSet: new Set(), privateNote })
   const opener = await decrypterFor(ctx.session, { signer: ctx.signer }).catch(() => null)
-  if (!opener?.decrypt) return { privateSet: new Set(), privateNote: opener?.reason ?? "no way to decrypt" }
-  try { return { privateSet: new Set(privateEntries(await opener.decrypt(event.content))), privateNote: "" } }
-  catch (e) { return { privateSet: new Set(), privateNote: String(e?.message ?? e) } }
+  if (!opener?.decrypt) return unread(opener?.reason ?? "no way to decrypt")
+  try {
+    const tags = partTags(await opener.decrypt(event.content.trim()))
+    return tags ? { privateSet: new Set(entries(tags)), privateNote: "" } : unread("your signer's answer wasn't a list")
+  } catch (e) { return unread(String(e?.message ?? e)) }
 }
 
-/** Reads the newest list (Haven at once, then the relays) and opens its private part. -> state */
-export function loadBookmarks(ctx, { latest = latestList } = {}) {
-  const me = ctx.session.pubkey
-  if (state.pubkey === me && state.event !== undefined && !loading) return Promise.resolve(state)
-  if (loading && state.pubkey === me) return loading
-  if (state.pubkey !== me) state = { pubkey: me, event: undefined, privateSet: new Set(), privateNote: "" }
-  loading = latest(ctx, BOOKMARKS_KIND).then(async r => {
-    const priv = await opened(ctx, r.event)
-    if (state.pubkey === me) { state = { pubkey: me, event: r.event ?? null, checked: r.checked, ...priv }; changed() }
-    return state
-  }).finally(() => { loading = null })
-  return loading
-}
-
-/** Adds or removes one public bookmark and saves the list, one change at a time (in-turn.js). Throws list-edit.js ListNotSaved (and the like) on failure. */
-export const setBookmark = (ctx, ev, on, opts) => inTurn(`${BOOKMARKS_KIND}:${ctx.session.pubkey}`, () => changeBookmark(timedCtx(ctx), ev, on, opts))
-
-async function changeBookmark(ctx, ev, on, { latest = latestList, publish = publishList } = {}) {
-  const fresh = await latest(ctx, BOOKMARKS_KIND)
-  const entry = entryFor(ev)
-  const tags = toggled(fresh.event?.tags ?? [], entry, on)
-  const { event } = await publish(ctx, BOOKMARKS_KIND, tags, { previous: fresh.event ?? undefined, latest: async () => fresh })
-  const priv = event.id === state.event?.id ? state : await opened(ctx, event)
-  state = { pubkey: ctx.session.pubkey, event, checked: true, privateSet: priv.privateSet, privateNote: priv.privateNote }
+/** Makes `event` the list shown, with its private part: `held` when a change just opened it, the one shown when it is
+ *  the same, else opened now. Nothing when the account shown is another one by then, or a newer list is. */
+async function show(ctx, me, event, held = null, checked = true) {
+  const priv = held ? { privateSet: new Set(entries(held)), privateNote: "" }
+    : state.pubkey === me && state.event && state.event.content === event?.content ? { privateSet: state.privateSet, privateNote: state.privateNote }
+    : await opened(ctx, event)
+  if (state.pubkey !== me || (event?.created_at ?? 0) < (state.event?.created_at ?? 0)) return
+  state = { pubkey: me, event: event ?? null, checked, ...priv }
   changed()
+}
+
+/** Reads the newest list (Haven at once, then the relays) and opens its private part. `retry`: tries again to open one
+ *  that couldn't be (the signer was away). -> state */
+export async function loadBookmarks(ctx, { latest = latestList, retry = false } = {}) {
+  const me = ctx.session.pubkey
+  if (state.pubkey !== me) { state = blank(me); loading = null }
+  if (state.event === undefined) {
+    const run = loading ??= latest(ctx, BOOKMARKS_KIND).then(r => show(ctx, me, r.event, null, r.checked)).finally(() => { if (loading === run) loading = null })
+    await run
+  } else if (retry && state.privateNote) {
+    const { event } = state, priv = await opened(ctx, event)
+    if (!priv.privateNote && state.pubkey === me && state.event?.id === event?.id) { state = { ...state, ...priv }; changed() }
+  }
   return state
+}
+
+/**
+ * Makes `change` (bookmark-edit.js) to one entry and saves the list, one change at a time (in-turn.js). -> true once
+ * the list says so, false for "add" on a private bookmark, which stays private. Throws, with words for the person and
+ * nothing published, when the list, its private part or the signer didn't answer as they should.
+ */
+export async function changeBookmark(ctx, entry, change, opts) {
+  const me = ctx.session.pubkey, key = `${me} ${entry}`
+  saving.add(key); changed()
+  try { return await inTurn(`${BOOKMARKS_KIND}:${me}`, () => save(timedCtx(ctx), me, entry, change, opts)) }
+  finally { saving.delete(key); changed() }
+}
+
+async function save(ctx, me, entry, change, { latest = latestList, publish = publishList } = {}) {
+  let fresh = await latest(ctx, BOOKMARKS_KIND)
+  refuseUnread(fresh)
+  const mine = saved.get(me)
+  if (mine && mine.created_at > (fresh.event?.created_at ?? 0)) fresh = { ...fresh, event: mine }
+  const base = fresh.event ?? null
+  const opener = await decrypterFor(ctx.session, { signer: ctx.signer }).catch(() => null)
+  const edit = await editedBookmarks({ tags: base?.tags ?? [], content: base?.content ?? "" }, entry, change, {
+    checkedNotPrivate: state.pubkey === me && !!base && state.event?.id === base.id && !state.privateNote && !state.privateSet.has(entry),
+    decrypt: text => opener.decrypt(text),
+    encrypt: (text, nip04) => ctx.signer.crypto[nip04 ? "encrypt04" : "encrypt"](me, text),
+  })
+  if (edit.error) throw new Error(edit.error)
+  if (ctx.session.pubkey !== me) throw new Error("the account changed")
+  if (!edit.tags) {
+    await show(ctx, me, base, edit.held)
+    return !edit.alreadyPrivate
+  }
+  const { event } = await publish(ctx, BOOKMARKS_KIND, edit.tags, { previous: base ?? undefined, latest: async () => fresh, content: edit.content })
+  saved.set(me, event)
+  if (state.pubkey === null) state = blank(me)
+  await show(ctx, me, event, edit.held)
+  return true
 }

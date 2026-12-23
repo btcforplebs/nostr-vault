@@ -139,6 +139,13 @@ export class ListNotSaved extends Error {
   constructor(message, latest, checked) { super(message); this.name = "ListNotSaved"; this.latest = latest; this.checked = checked }
 }
 
+/** Throws when `fresh` (latestList's answer) may not be the newest list, so nothing may be built on it. */
+export function refuseUnread(fresh) {
+  if (fresh.checked) return
+  if (fresh.noRelayList) throw new ListNotSaved(`Not saved. ${NO_RELAY_LIST} Nothing was changed.`, fresh.event, false)
+  throw new ListNotSaved("Not saved: your relays didn't answer, so your newest list couldn't be read. Nothing was changed. Try again when you're online.", fresh.event, false)
+}
+
 /** How long Save waits for the other relays once one took the list (Trix's perf review 1: a relay that never sends
  *  its OK held Save 4.4 s more). The sends carry on after; the page says how many are still going. */
 export const PUBLISH_GRACE_MS = 1500
@@ -192,8 +199,7 @@ export async function publishList(ctx, kind, tags, { previous, also = [], latest
     throw new ListNotSaved(`Not saved: that would leave your ${kind === 10002 ? "relay list" : "DM inbox"} with no relay, so nobody could find you. Keep at least one. Nothing was changed.`, previous ?? null, true)
   const fresh = latest ? await latest(ctx, kind) : await latestList(ctx, kind)
   const firstConfirmed = confirmedNoList && !fresh.checked && fresh.noneFound && !fresh.event && !previous
-  if (!fresh.checked && !firstConfirmed && fresh.noRelayList) throw new ListNotSaved(`Not saved. ${NO_RELAY_LIST} Nothing was changed.`, fresh.event, false)
-  if (!fresh.checked && !firstConfirmed) throw new ListNotSaved("Not saved: your relays didn't answer, so your newest list couldn't be read. Nothing was changed. Try again when you're online.", fresh.event, false)
+  if (!firstConfirmed) refuseUnread(fresh)
   if ((fresh.event?.id ?? null) !== (previous?.id ?? null))
     throw new ListNotSaved("Not saved: this list changed in another app since the page opened. It's reloaded below; make your change again.", fresh.event, true)
   // Vault-first lists: the version being replaced goes into the vault's list history first (nothing is signed when it

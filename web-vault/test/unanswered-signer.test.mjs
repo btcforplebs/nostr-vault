@@ -8,7 +8,8 @@ const real = globalThis.setTimeout, minute = () => { globalThis.setTimeout = (f,
 minute()
 const { setFollow } = await import("../src/net/follows.js")
 const { setBlock, resetBlocks } = await import("../src/net/blocks.js")
-const { setBookmark } = await import("../src/net/bookmarks.js")
+const { changeBookmark } = await import("../src/net/bookmarks.js")
+const { entryFor } = await import("../src/net/bookmark-entries.js")
 const { extensionSigner } = await import("../src/signer/nip07.js")
 
 const wait = ms => new Promise(r => real(r, ms)), pk = () => getPublicKey(generateSecretKey()), now = () => Math.floor(Date.now() / 1000)
@@ -61,7 +62,7 @@ test("a bookmark: the next goes out", async () => {
   const opts = { latest: async () => ({ event: acc.newest(), checked: true }), publish: async (ctx, kind, tags, { previous }) => {
     const event = await ctx.signer.signEvent({ kind, tags, content: "", created_at: previous.created_at + 1 }); acc.held.push(event); return { event } } }
   const note = () => ({ kind: 1, id: pk(), tags: [] }), a = note(), b = note()
-  const [first, second] = await Promise.all([said(setBookmark(acc.ctx, a, true, opts)), said(setBookmark(acc.ctx, b, true, opts))])
+  const [first, second] = await Promise.all([said(changeBookmark(acc.ctx, entryFor(a), "add", opts)), said(changeBookmark(acc.ctx, entryFor(b), "add", opts))])
   assert.match(first, /nothing was changed/); assert.equal(second, "ok")
   assert.ok(acc.newest().tags.some(t => t[1] === b.id)); assert.ok(!acc.newest().tags.some(t => t[1] === a.id))
 })
