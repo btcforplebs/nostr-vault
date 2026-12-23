@@ -4,7 +4,7 @@
 //     either goes with it);
 //   - this app's own share links: https://nostrvault.app/p/<npub> and /thread/<nevent | note | naddr>.
 import { decode } from "nostr-tools/nip19"
-import { parseRef } from "./quotes.js"
+import { parseRef, quoteKey } from "./quotes.js"
 
 // A BUD-10 blossom:<sha256>.<ext>?… link is one token too, so its query never reads as text (BlossomMedia).
 // An htree://nhash1…/<name> link (Iris hashtree) is one token as well (HtreeMedia).
@@ -44,22 +44,22 @@ export function messageRef(token) {
 }
 const neventKind = ref => (ref.startsWith("nevent1") ? decode(ref).data.kind ?? null : null)
 
-// The kind a label needs, from the link itself. A note, or a nevent that names no kind, is a Post.
+// The kind a label needs, from the link itself. A note, or a nevent that names no kind, is a Post. The same kinds in
+// every app.
 const LABELS = [
   ["Article", [30023, 30024]],
   ["Live stream", [30311]],
   ["Song", [36787, 31337]],
-  ["Podcast", [54, 10154, 30054, 30055]],
-  ["Listing", [30017, 30018, 30020, 30402, 30403]],
+  ["Podcast", [30054]],
+  ["List", [30000, 30001, 30002, 30003, 30004, 30005, 30006, 30007, 30015, 30030, 34139, 39089, 39092]],
+  ["Listing", [30018, 30020, 30402, 30403]],
   ["Group", [39000]],
-  ["Post", [1, 6, 11, 16, 20, 21, 22, 1063, 1068, 1111, 1222, 1244, 9802, 34235, 34236]],
+  ["Post", [1, 6, 16, 20, 21, 22, 1068, 1111, 1222, 9802, 34235, 34236]],
 ]
-const LISTS = new Set([10001, 10003, 10004, 10005, 10015, 10030, 30000, 30001, 30002, 30003, 30004, 30005, 30006, 30007, 30015, 30030, 30063, 30267, 39089, 39092])
 
 /** What a link is called: Article, Live stream, Song, Podcast, List, Listing, Group, Post, else "Nostr link". */
 export function kindLabel(kind) {
   if (kind == null) return "Post"
-  if (LISTS.has(kind)) return "List"
   return LABELS.find(([, kinds]) => kinds.includes(kind))?.[0] ?? "Nostr link"
 }
 export const refLabel = r => kindLabel(r.kind)
@@ -75,13 +75,26 @@ export function withoutReplyCode(text, parentId) {
   return s.slice(m[0].length) || s
 }
 
-/** [text, token, text, …] with the space around each card out, and a full stop or comma left alone after one. */
-export function trimAroundCards(parts, isCard) {
-  const out = parts.slice()
-  for (let i = 1; i < out.length; i += 2) {
-    if (!isCard(out[i])) continue
-    out[i - 1] = out[i - 1].trimEnd()
-    out[i + 1] = out[i + 1].replace(/^[.,;:!?]+(?=\s|$)/, "").trimStart()
+/** Cards drawn under one message at most. A link past them shows as its label in the text. */
+export const MAX_CARDS = 10
+
+/** [text, token, text, …] with each link that gets a card taken out, and a full stop or comma right after it. `cardOf`:
+ *  a token's messageRef when it is one a card is for, else null. The same post twice is one card.
+ *  -> { parts, cards: [messageRef] } */
+export function takeCards(parts, cardOf) {
+  const cards = new Map(), out = [parts[0]]
+  for (let i = 1; i < parts.length; i += 2) {
+    const r = cardOf(parts[i]), key = r && quoteKey(r.q), after = parts[i + 1]
+    if (r && !cards.has(key) && cards.size < MAX_CARDS) cards.set(key, r)
+    if (!r) out.push(parts[i], after)
+    else if (!cards.has(key)) out[out.length - 1] += refLabel(r) + after
+    else out[out.length - 1] = closeGap(out.at(-1), after.replace(/^[.,]+(?=\s|$)/, ""))
   }
-  return out
+  if (cards.size) { out[0] = out[0].trimStart(); out[out.length - 1] = out.at(-1).trimEnd() }
+  return { parts: out, cards: [...cards.values()] }
+}
+/** The words either side of a link that left: one space between them, or a line break where there was one. */
+function closeGap(a, b) {
+  const l = a.trimEnd(), r = b.trimStart(), gap = a.slice(l.length) + b.slice(0, b.length - r.length)
+  return l + (gap.includes("\n") ? "\n" : gap && " ") + r
 }

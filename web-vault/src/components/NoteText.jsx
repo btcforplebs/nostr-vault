@@ -6,7 +6,7 @@ import { wantProfile } from "../net/profile-batch.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { useEffect, useState } from "preact/hooks"
 import { useProfile } from "./useProfile.js"
-import { getQuote, onQuotes, parseRef, quoteSource } from "../net/quotes.js"
+import { getQuote, onQuotes, parseRef, quoteKey, quoteSource } from "../net/quotes.js"
 import { QuotedNote } from "./QuotedNote.jsx"
 import { GROUP_KINDS, canonicalId, parseGroupRef } from "../net/group-ref.js"
 import { groupPageHash, postGroupLink } from "../net/group-link.js"
@@ -31,7 +31,7 @@ import { liveDrops, liveRefs, trimAroundLive } from "../net/live-note.js"
 import { emojiMap } from "../net/custom-emoji.js"
 import { emojiNodes } from "./CustomEmoji.jsx"
 import { clean } from "../net/clean-mode.js"
-import { MESSAGE_TOKEN, NOTE_TOKEN, messageRef, trimAroundCards } from "../net/message-refs.js"
+import { MESSAGE_TOKEN, NOTE_TOKEN, messageRef, takeCards } from "../net/message-refs.js"
 import { MessageCard } from "./MessageCard.jsx"
 
 const MAX_QUOTE_DEPTH = 1
@@ -75,7 +75,9 @@ export function NoteText(props) {
     const keys = new Set(lives.map(r => r.ref.toLowerCase()))
     parts = trimAroundLive(parts, s => /^nostr:/i.test(s) && keys.has(s.slice(6).toLowerCase()))
   }
-  if (dm) parts = trimAroundCards(parts, isCard)
+  // A linked post in a message leaves the text for a card under it.
+  const refs = dm ? takeCards(parts, cardRef) : null
+  if (refs) parts = refs.parts
   // NIP-30: a :shortcode: the note's emoji tags give a picture for is drawn as it, unless pictures wait (images off).
   const emoji = images ? emojiMap(tags) : null
   return (
@@ -107,7 +109,7 @@ export function NoteText(props) {
         return <a key={i} href={s} target="_blank" rel="noopener noreferrer">{label.slice(0, 48)}{label.length > 48 ? "…" : ""}</a>
       })}
       {media.length > 0 && <NoteMedia items={media} author={author} tags={tags} />}
-      {cards.map(url => <LinkCard key={url} url={url} load={images} />)}
+      {refs ? refs.cards.map(r => <MessageCard key={quoteKey(r.q)} r={r} />) : cards.map(url => <LinkCard key={url} url={url} load={images} />)}
     </div>
   )
 }
@@ -185,15 +187,13 @@ function nostrRef(ref, key, depth, memoryOnly, trusted) {
   return <span key={key} class="mention">{shortRef(ref)}</span>
 }
 
-/** A Nostr link in a message (net/message-refs.js): a name, a group's page, or a card that fetches nothing until it is
- *  tapped (MessageCard.jsx). */
+/** A Nostr link left in a message's text (net/message-refs.js): a name, or a group's page. */
 function messageNode(r, key) {
-  if (r.q.type === "profile") return <KnownMention key={key} pubkey={r.q.pubkey} />
-  const g = groupOf(r)
-  return g ? groupLinkNode({ ref: g, code: "" }, key) : <MessageCard key={`${key}:${r.ref}`} r={r} />
+  return r.q.type === "profile" ? <KnownMention key={key} pubkey={r.q.pubkey} /> : groupLinkNode({ ref: groupOf(r), code: "" }, key)
 }
 const groupOf = r => (r.kind === GROUP_KINDS.metadata && r.q.type === "addr" ? parseGroupRef(r.ref, groupRefOptions()).ref ?? null : null)
-const isCard = s => { const r = messageRef(s); return !!r && r.q.type !== "profile" && !groupOf(r) }
+/** The link a card is for (MessageCard.jsx: it fetches nothing until it is tapped): a post, not a person or a group. */
+const cardRef = s => { const r = messageRef(s); return r && r.q.type !== "profile" && !groupOf(r) ? r : null }
 
 /** A group link in a post: the group's page here (its preview with Join, or the chat once you're in), code kept. */
 function groupLinkNode({ ref, code }, key) {

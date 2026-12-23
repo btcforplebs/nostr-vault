@@ -59,14 +59,14 @@ export function MessageCard({ r }) {
     setStep(g ? "tap" : miss)
   }
   const plan = ev && !why ? openPlan(ev) : ""
-  const label = refLabel(ev && r.kind == null ? { kind: ev.kind } : r)
+  const label = refLabel(ev && !why && r.kind == null ? { kind: ev.kind } : r)
   const text = got?.deleted ? CARD_TEXT.deleted : why ? hiddenText(why, { quote: true }) : ev ? refText(ev)
     : step === "author" ? CARD_TEXT.loading : CARD_TEXT[step]
-  const open = async () => { if ((await openRef(ev)) === "sheet") setSheet(true) }
+  const open = () => { if (openRef(ev) === "sheet") setSheet(true) }
   const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? () => run("loading", loadRef, "missing") : null
   const tap = fn => e => { e.stopPropagation(); fn() }
   const body = <>
-    <span class="msg-card-label">{label}{plan === "ended" ? " · Ended" : ""}{author ? ` · ${clean(author)}` : ""}</span>
+    <span class="msg-card-label">{label}{plan === "ended" ? " · Ended" : ""}{author && !why ? ` · ${clean(author)}` : ""}</span>
     <span class={`msg-card-text${ev && !why ? "" : " quiet"}`} role={act && !ev ? undefined : "status"}>{text}</span>
   </>
   return (

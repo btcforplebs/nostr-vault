@@ -3,8 +3,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import * as nip19 from "nostr-tools/nip19"
-import { MESSAGE_TOKEN, kindLabel, messageRef, refLabel, withoutReplyCode } from "../src/net/message-refs.js"
-import { fileLabel, messageLine } from "../src/net/message-line.js"
+import { MAX_CARDS, MESSAGE_TOKEN, kindLabel, messageRef, refLabel, takeCards, withoutReplyCode } from "../src/net/message-refs.js"
+import { fileLabel, messageLine, splitTrailingMedia } from "../src/net/message-line.js"
 import { lastPreview } from "../src/net/dms.js"
 import { dmNotices, dmPreview } from "../src/net/dm-notify.js"
 import { fileLink } from "../src/net/dm-file.js"
@@ -37,9 +37,15 @@ test("our own share links are the code in them", () => {
   assert.deepEqual(refs("https://nostrvault.app/download"), [])
 })
 
-test("labels come from the link itself", () => {
-  const want = { 30023: "Article", 30311: "Live stream", 36787: "Song", 30054: "Podcast", 39089: "List", 30030: "List", 30402: "Listing", 39000: "Group", 1: "Post", 20: "Post", 31999: "Nostr link" }
-  for (const [k, v] of Object.entries(want)) assert.equal(kindLabel(Number(k)), v)
+test("labels come from the link itself: the same kinds in every app, anything else is a Nostr link", () => {
+  const want = {
+    Article: [30023, 30024], "Live stream": [30311], Song: [36787, 31337], Podcast: [30054],
+    List: [30000, 30001, 30002, 30003, 30004, 30005, 30006, 30007, 30015, 30030, 34139, 39089, 39092],
+    Listing: [30018, 30020, 30402, 30403], Group: [39000], Post: [1, 6, 16, 20, 21, 22, 1068, 1111, 1222, 9802, 34235, 34236],
+  }
+  const known = new Map(Object.entries(want).flatMap(([label, kinds]) => kinds.map(k => [k, label])))
+  for (let k = 0; k <= 65535; k++) assert.equal(kindLabel(k), known.get(k) ?? "Nostr link", `kind ${k}`)
+  assert.equal(kindLabel(null), "Post")
   assert.equal(refLabel(messageRef(naddr(30023))), "Article")
   assert.equal(refLabel(messageRef(nevent())), "Post"); assert.equal(refLabel(messageRef(note)), "Post")
   assert.equal(refLabel(messageRef(nevent(31999))), "Nostr link")
@@ -51,7 +57,7 @@ test("one line of words: never a raw code, and never empty for a message with on
   assert.equal(messageLine(`read ${naddr(30023)}, ok`, named), "read Article, ok")
   assert.equal(messageLine(`hi nostr:${nprofile}!`, named), "hi @Alice!")
   assert.equal(messageLine(`hi @${npub}`, named), "hi @Alice")
-  assert.equal(messageLine(`hi ${npub}`, { nameOf: () => "" }), "hi @someone")
+  assert.equal(messageLine(`hi ${npub}`, { nameOf: () => " \n " }), `hi ${npub.slice(0, 12)}…`, "the short npub, as in the message")
   assert.equal(messageLine(`hi ${npub}`, { nameOf: () => "A\n\n  B" + "x".repeat(90) }).length, "hi @".length + 40, "a name is one short line")
   assert.equal(messageLine(`https://nostrvault.app/thread/${note}`, named), "Post")
   assert.equal(messageLine("nostr:naddr1broken", named), "Nostr link")
@@ -83,4 +89,37 @@ test("a reply's own parent code comes off its text; another post's stays", () =>
   assert.equal(withoutReplyCode(`nostr:${nevent(9)}\nyes`, "ee".repeat(32)), `nostr:${nevent(9)}\nyes`)
   assert.equal(withoutReplyCode(`nostr:${nevent(9)}\nyes`, null), `nostr:${nevent(9)}\nyes`)
   assert.equal(withoutReplyCode(`nostr:${nevent(9)}`, ID), `nostr:${nevent(9)}`, "never an empty bubble")
+})
+
+test("a linked post leaves the words, with a full stop or comma after it; twice is one card; past ten it is its label", () => {
+  const take = t => { const { parts, cards } = takeCards(t.split(MESSAGE_TOKEN), messageRef); return [parts.join(""), cards.length] }
+  const a = naddr(30023), n = nevent(1)
+  assert.deepEqual(take(`read ${a}, tonight`), ["read tonight", 1])
+  assert.deepEqual(take(`see nostr:${a}.`), ["see", 1])
+  assert.deepEqual(take(`look\nnostr:${a}\nbye`), ["look\nbye", 1])
+  assert.deepEqual(take(a), ["", 1])
+  assert.deepEqual(take(`${n} and nostr:${note} and ${n}`), ["and and", 1], "one post, whichever code names it")
+  const { parts } = takeCards(`hi ${npub} ${a} ok`.split(MESSAGE_TOKEN), s => { const r = messageRef(s); return r?.q.type === "profile" ? null : r })
+  assert.deepEqual(parts, ["hi ", npub, " ok"], "the space after a name stays")
+  assert.deepEqual(take("  no links, here.  "), ["  no links, here.  ", 0])
+  const many = Array.from({ length: 12 }, (_, i) => nip19.naddrEncode({ kind: 30023, pubkey: PK, identifier: `n${i}`, relays: [] }))
+  assert.equal(MAX_CARDS, 10)
+  assert.deepEqual(take(`all: ${many.join(" ")}!`), ["all: Article Article!", 10])
+  assert.deepEqual(take(`${many.slice(0, 10).join(" ")} ${many[0]}`), ["", 10], "a repeat of a card isn't an eleventh")
+})
+
+test("a very long message costs a list row nothing to read, and its media lines still count", () => {
+  const n = 200_000, worst = [`https://a${".".repeat(n)}x`, `https://a${".jpg?".repeat(n / 5)}\\ x`, `https://a${".jpg".repeat(n / 4)}x`, "!".repeat(n), `nostr:${"a".repeat(n)}`,
+    `${note} `.repeat(3000), "npub1".repeat(n / 5), " \n".repeat(n / 2) + "x", `x${" ".repeat(n)}y`, `nostr:${note}${" ".repeat(n)}`, `${"(".repeat(n)}`, "https://a.b/".repeat(n / 12)]
+  for (const s of worst) {
+    const t = performance.now()
+    messageLine(s)
+    splitTrailingMedia(s)
+    assert.ok(performance.now() - t < 300, `${s.slice(0, 16)}: ${Math.round(performance.now() - t)} ms`)
+  }
+  const old = /^\s*https?:\/\/\S+\.(?:jpe?g|png|gif|webp|avif|heic|mp4|mov|webm|m4v)(?:\?\S*)?\s*$/i
+  for (const l of ["https://x.example/a.jpg", " https://x/a.JPG?w=1 ", "https://x/a.jpg#f", "https://x/a.jpgx", "https://.jpg", "https://x/a.png?b.c", "see https://x/a.jpg", "https://x/a b.jpg", "http://x.mp4", "https://x?y.gif", ""]) {
+    assert.equal(splitTrailingMedia(l).media.length > 0, old.test(l), l)
+  }
+  assert.equal(messageLine(`look ${"w ".repeat(3990)}${note}`).includes("note1"), false, "a code at the cut goes whole")
 })
