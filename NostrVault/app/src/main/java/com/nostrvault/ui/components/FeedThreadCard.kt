@@ -395,6 +395,8 @@ private fun ThreadFoldButton(
 class ThreadLineAnchor(
     private val scope: CoroutineScope,
     private val listState: LazyListState,
+    /** Moves the list now, inside the frame; a test puts its own list here. */
+    private val scrollNow: (Float) -> Unit = { listState.dispatchRawDelta(it) },
 ) {
     /** The lines on screen, by note id. */
     private val slots = HashMap<String, LineSlot>()
@@ -441,13 +443,15 @@ class ThreadLineAnchor(
             val startBars = ScrollChrome.progress
             val step = { p: Float ->
                 if (listState.isScrollInProgress) scrolls = false
-                val above = lines.filter { it !== tapped && it.top < tapped.top }
+                // Only lines still laid out: one that closed its way off the
+                // top gives up nothing more below it, and its height is stale.
+                val above = lines.filter { it !== tapped && isLaidOut(it) && it.top < tapped.top }
                 val shift = above.sumOf { s -> s.heightAt(s.move?.opennessAt(p) ?: 0f) - s.height }
                 lines.forEach { it.move?.step(p) }
                 if (bars.isActive) ScrollChrome.carry(startBars * (1f - p))
                 if (scrolls && !startTop.isNaN()) {
                     val by = scrollFor(tapped.top + shift, startTop, viewportTop, p)
-                    if (abs(by) >= 0.5f) listState.dispatchRawDelta(by)
+                    if (abs(by) >= 0.5f) scrollNow(by)
                 }
             }
             if (!Motion.isReduced) animate(0f, 1f, animationSpec = Motion.tapOpen()) { p, _ -> step(p) }
@@ -458,6 +462,8 @@ class ThreadLineAnchor(
             bars.cancel()
         }
     }
+
+    private fun isLaidOut(slot: LineSlot): Boolean = slots.values.any { it === slot }
 
     /** Ends a scroll of the app's own that is still running. False if a finger has the list. */
     private suspend fun stopList(): Boolean {
@@ -480,19 +486,27 @@ class ThreadLineAnchor(
     var room by mutableIntStateOf(0)
         private set
 
+    /** What [room] comes down to once nothing moves. */
+    private var roomAtRest = 0
+
     /**
      * Sizes [room] for the open line. [rowsEnd] is where the last row ends, or
      * null while it is below the screen; [listEnd] is where the list ends,
-     * above its bottom padding. Both in root coordinates. During a move it
-     * counts the heights the lines are on their way to, so it is right from
-     * the start and nothing is left over when the move ends.
+     * above its bottom padding. Both in root coordinates. It counts the
+     * heights the lines are on their way to, and during a move it only grows:
+     * less room before the post has grown into it would pull the list back
+     * down. Call it again when the move ends, to trim what is left over.
      */
     internal fun fitRoom(openId: String, rowsEnd: Float?, listEnd: Float) {
-        // Off screen: nothing about it changes, so neither does the room.
-        val line = slots[openId]?.takeIf { !it.top.isNaN() } ?: return
+        // Off screen, what it needs stays as it was.
+        slots[openId]?.takeIf { !it.top.isNaN() }?.let { roomAtRest = roomNeeded(it, rowsEnd, listEnd) }
+        room = if (isMoving) maxOf(room, roomAtRest) else roomAtRest
+    }
+
+    private fun roomNeeded(line: LineSlot, rowsEnd: Float?, listEnd: Float): Int {
         val growth = slots.values.filter { it.top >= line.top }
             .sumOf { s -> s.move?.let { s.heightAt(if (it.opens) 1f else 0f) - s.height } ?: 0 }
-        room = roomFor(viewportTop, line.top, (rowsEnd ?: listEnd) + growth, listEnd)
+        return roomFor(viewportTop, line.top, (rowsEnd ?: listEnd) + growth, listEnd)
     }
 
     internal companion object {

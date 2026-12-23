@@ -93,7 +93,11 @@ internal fun FeedNoteList(
     // reach the tap line, so no blank stretch is left to scroll into.
     val hasRoom by rememberUpdatedState(keepsTapRoom)
     LaunchedEffect(listState, threadLineAnchor) {
-        snapshotFlow { Triple(expandedNote.value, listState.layoutInfo, hasRoom()) }.collect { (open, info, room) ->
+        snapshotFlow {
+            // The end of a move is a change too: only then is the room trimmed.
+            Triple(expandedNote.value, listState.layoutInfo, hasRoom()) to threadLineAnchor.isMoving
+        }.collect { (now, _) ->
+            val (open, info, room) = now
             if (open == null) return@collect
             // Item offsets count from the end of the top padding.
             val start = listTopInRoot + info.beforeContentPadding
