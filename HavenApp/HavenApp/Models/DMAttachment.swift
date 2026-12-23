@@ -25,16 +25,17 @@ enum DMAttachment {
         url.pathExtension.isEmpty && !ext.isEmpty ? url.appendingPathExtension(ext) : url
     }
 
-    typealias Parts = (text: String, images: [URL], videos: [URL])
+    /// `audio` holds only locked files; a plain audio link stays in the text (`MessageLinks`).
+    typealias Parts = (text: String, images: [URL], videos: [URL], audio: [URL])
 
-    /// `parts` for a chat with no file tiles (a relay group): a locked file is named under the words.
+    /// `parts` for a chat with no file tiles (a relay group): a locked file is named under the words. Locked audio keeps its row.
     static func namingFiles(_ parts: Parts) -> Parts {
         func isFile(_ url: URL) -> Bool { DMFile.isLink(url.absoluteString) }
         let files = (parts.images + parts.videos).filter(isFile)
         guard !files.isEmpty else { return parts }
         let names = files.map { DMFile.displayText($0.absoluteString) }
         return (([parts.text] + names).filter { !$0.isEmpty }.joined(separator: "\n"),
-                parts.images.filter { !isFile($0) }, parts.videos.filter { !isFile($0) })
+                parts.images.filter { !isFile($0) }, parts.videos.filter { !isFile($0) }, parts.audio)
     }
 
     /// A received message split for display: the photos it links, in order and
@@ -53,13 +54,19 @@ enum DMAttachment {
         let content = DMFile.separated(content)
         var images: [URL] = []
         var videos: [URL] = []
+        var audio: [URL] = []
         let lines = content.components(separatedBy: "\n").compactMap { line -> String? in
             var kept: [Substring] = []
             var removedAny = false
             for word in line.split(separator: " ", omittingEmptySubsequences: false) {
                 if DMFile.isLink(String(word)), let sealed = DMFile.parseLink(String(word)), let url = URL(string: String(word)) {
                     // A locked (kind 15) file: a video or photo the bubble decrypts, never text with its key.
-                    if sealed.isVideo {
+                    if sealed.isAudio {
+                        // A row that opens it when played; past the last row, its name.
+                        if audio.count < MessageLinks.maxCards {
+                            if !audio.contains(url) { audio.append(url) }
+                        } else if !audio.contains(url) { kept.append(Substring(String(localized: "Audio"))) }
+                    } else if sealed.isVideo {
                         if !videos.contains(url) { videos.append(url) }
                     } else if !images.contains(url) { images.append(url) }
                     removedAny = true
@@ -82,8 +89,8 @@ enum DMAttachment {
             let rest = kept.joined(separator: " ").trimmingCharacters(in: .whitespaces)
             return rest.isEmpty ? nil : rest
         }
-        guard !images.isEmpty || !videos.isEmpty else { return (content, [], []) }
-        return (lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), images, videos)
+        guard !images.isEmpty || !videos.isEmpty || !audio.isEmpty else { return (content, [], [], []) }
+        return (lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), images, videos, audio)
     }
 
     /// A word without the brackets or sentence punctuation around a link.

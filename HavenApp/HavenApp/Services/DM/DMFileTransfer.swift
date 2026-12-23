@@ -117,6 +117,21 @@ enum DMFileTransfer {
         return try await fetchAndOpen(s, progress: progress)
     }
 
+    /// A locked audio file's sound, opened in memory and never written here. A copy an earlier version of the app
+    /// left on this device is used once and removed.
+    static func openInMemory(_ s: DMFile.Sealed) async throws -> Data {
+        if let old = cached(s) {
+            let plain = try? Data(contentsOf: old)
+            try? FileManager.default.removeItem(at: old)
+            if let plain, !plain.isEmpty { return plain }
+        }
+        if MediaCacheService.isMeshOnly(s.url) { throw TransferError.meshOnly }
+        await videoGate.enter()
+        defer { Task { await videoGate.leave() } }
+        try Task.checkCancellation()
+        return try await fetchPlain(s, progress: nil)
+    }
+
     private static let videoGate = OneAtATime()
 
     /// Lets one caller through at a time; the rest wait in order.
@@ -133,6 +148,13 @@ enum DMFileTransfer {
     }
 
     private static func fetchAndOpen(_ s: DMFile.Sealed, progress: (@MainActor (Int, Int?) -> Void)?) async throws -> URL {
+        let plain = try await fetchPlain(s, progress: progress)
+        guard let url = keep(plain, for: s) else { throw TransferError.notSaved }
+        return url
+    }
+
+    /// Downloads the ciphertext, checks it and opens it; writes nothing.
+    private static func fetchPlain(_ s: DMFile.Sealed, progress: (@MainActor (Int, Int?) -> Void)?) async throws -> Data {
         let cap = DMFile.maxDownloadBytes(s)
         var request = URLRequest(url: s.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.httpShouldHandleCookies = false
@@ -159,8 +181,6 @@ enum DMFileTransfer {
         }
         cipher.append(contentsOf: chunk)
         if cipher.count > cap { throw TransferError.tooLarge }
-        let plain = try await Task.detached(priority: .userInitiated) { try DMFile.decrypt(cipher, s) }.value
-        guard let url = keep(plain, for: s) else { throw TransferError.notSaved }
-        return url
+        return try await Task.detached(priority: .userInitiated) { try DMFile.decrypt(cipher, s) }.value
     }
 }

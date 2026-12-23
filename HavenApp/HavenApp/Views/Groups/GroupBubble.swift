@@ -124,7 +124,7 @@ struct GroupBubble: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
-            if !linked.text.isEmpty || (all.isEmpty && linked.items.isEmpty) {
+            if !linked.text.isEmpty || (all.isEmpty && split.audio.isEmpty && linked.items.isEmpty) {
                 Text(CleanMode.shown(MessageBubbleView.linked(linked.text, fromMe: fromMe, names: mentionNames)))
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
@@ -151,6 +151,7 @@ struct GroupBubble: View {
                     )
                     .clipShape(shape)
             }
+            LockedAudioRows(links: split.audio).frame(width: wide)
             ForEach(linked.items) { MessageLinkItem(item: $0, names: mentionNames, canPay: true).frame(width: wide) }
         }
         .opacity(state == nil ? 1 : 0.6)

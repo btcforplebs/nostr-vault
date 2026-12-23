@@ -51,6 +51,7 @@ enum DMFile {
 
         var isImage: Bool { mime.lowercased().hasPrefix("image/") }
         var isVideo: Bool { mime.lowercased().hasPrefix("video/") }
+        var isAudio: Bool { mime.lowercased().hasPrefix("audio/") }
     }
 
     /// A file encrypted for sending. Hex strings, lowercase.
@@ -179,13 +180,14 @@ enum DMFile {
         sha256Hex(Data(((s.x ?? s.url.absoluteString) + "|" + s.key + "|" + s.nonce).utf8))
     }
 
-    /// The message as a preview or a notification shows it: a file link becomes "Photo", "Video" or "File", so the key in
+    /// The message as a preview or a notification shows it: a file link becomes "Photo", "Video", "Audio" or "File", so the key in
     /// its fragment is never drawn on a lock screen.
     static func displayText(_ content: String) -> String {
         guard content.contains(marker) else { return content }
         return separated(content).components(separatedBy: "\n").map { line in
             line.split(separator: " ", omittingEmptySubsequences: false).map { word in
                 guard let s = parseLink(String(word)) else { return String(word) }
+                if s.isAudio { return String(localized: "Audio") }
                 return s.isImage ? String(localized: "Photo") : s.isVideo ? String(localized: "Video") : String(localized: "File")
             }.joined(separator: " ")
         }.joined(separator: "\n")

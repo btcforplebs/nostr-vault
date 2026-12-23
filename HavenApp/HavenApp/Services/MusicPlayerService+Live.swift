@@ -26,6 +26,7 @@ extension MusicPlayerService {
     /// The master keeps every variant, so the same item can show video again
     /// at any time; `LiveQuality` caps it for where it shows.
     func makeItem(url: URL, isLive: Bool) -> AVPlayerItem {
+        if url.scheme == LockedAudio.scheme, let item = LockedAudio.shared.item(for: url) { return item }
         let item: AVPlayerItem
         if isLive, url.pathExtension.lowercased() == "m3u8", let wrapped = HLSLowLatencyStripper.wrap(url) {
             let asset = AVURLAsset(url: wrapped)
