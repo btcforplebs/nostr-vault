@@ -47,7 +47,7 @@ struct MemeTimeline: View {
                 .foregroundColor(.white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.havenPurple))
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(Motion.isReduced ? .identity : .symbolEffect(.replace))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
@@ -117,7 +117,7 @@ struct MemeTimeline: View {
                 .fill(Color.havenPurple)
                 .overlay(Capsule().fill(Color.white).frame(width: 2.5, height: 14))
                 .frame(width: Self.handleWidth, height: Self.trackHeight)
-                .scaleEffect(y: active ? 1.08 : 1)
+                .scaleEffect(y: active ? Motion.scale(1.08) : 1)
         }
         return ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 6)
@@ -130,7 +130,7 @@ struct MemeTimeline: View {
         .offset(x: from - Self.handleWidth)
         .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.12), value: grab)
+        .animation(Motion.control, value: grab)
     }
 
     private var playhead: some View {

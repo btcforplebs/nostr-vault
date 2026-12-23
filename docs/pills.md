@@ -105,7 +105,8 @@ sound. They are gathered into **one** pill with **one** sound:
 - iPhone and iPad with the tab bar: at the bottom, over the tab bar and the
   mini player, its arrow pointing down at the Vault tab. The floating
   button (Post) moves up clear of it and settles back when it goes. The tab
-  bar unfolds so the Vault tab is there to point at.
+  bar unfolds so the Vault tab is there to point at. On iPhone, iPad and Mac
+  all of it starts on one frame and runs on one spring (`Motion.tapOpen`).
 - iPad sidebar and Mac window: beside the sidebar, level with the Vault row
   (the Mac's Notes row), arrow pointing left.
 - Accent tone, regular size. Tap opens the Vault on its "Vault" list, at the top.

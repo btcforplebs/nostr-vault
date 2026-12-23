@@ -70,18 +70,53 @@ struct FeedMediaView: View {
     /// and threaded feed lines, Logen 11-01).
     var thumbnailFits: Bool = false
 
+    var body: some View {
+        // A row that switches link on screen starts over, and the old picture goes at
+        // once, even mid-animation. The stack keeps the callers' own fades working.
+        ZStack {
+            FeedMediaContent(
+                url: url, onTap: onTap, maxHeight: maxHeight, portraitMaxHeight: portraitMaxHeight, isThumbnail: isThumbnail,
+                animatesThumbnail: animatesThumbnail, fillsFrame: fillsFrame, thumbnailFits: thumbnailFits
+            )
+            .id(url).transition(.identity)
+        }
+    }
+}
+
+/// One link's media, for as long as its row shows that link.
+private struct FeedMediaContent: View {
+    let url: URL
+    let onTap: (() -> Void)?
+    let maxHeight: CGFloat
+    let portraitMaxHeight: CGFloat
+    let isThumbnail: Bool
+    let animatesThumbnail: Bool
+    let fillsFrame: Bool
+    let thumbnailFits: Bool
+
     @ObservedObject private var lightMedia = LightMediaMode.shared
     @Environment(\.mediaZoomNamespace) private var zoomNamespace
     @Environment(\.meshMediaNote) private var meshNote
+    @Environment(\.heldMediaShapes) private var heldShapes
     @State private var mediaType: FeedMediaType?
     @State private var isDetecting: Bool = false
     @State private var videoAspectRatio: CGFloat?
     /// The still was tapped: the clip loads and plays.
     @State private var videoPlayRequested = false
+    /// This picture's own promise not to change shape while it is on screen.
+    @State private var ownShapes = HeldMediaShapes()
+    /// A carousel has a fixed height, so its pages keep finding their shape.
+    @Environment(\.videoCanPage) private var isCarouselPage
+    /// The drawn picture's shape when it isn't the box's: only it takes taps.
+    @State private var pictureRatio: CGFloat?
+    /// The placeholder came first; what follows keeps the placeholder's box.
+    @State private var waitedForType = false
 
     var body: some View {
         Group {
-            if let type = mediaType {
+            // Known already (its extension, or its line's thumbnail found
+            // out): the real view on the first frame, not a grey box.
+            if let type = mediaType ?? MediaKindResolver.cachedKind(for: url).map(FeedMediaType.init) {
                 resolvedMediaView(type)
             } else {
                 // Still detecting — show shimmer placeholder
@@ -104,7 +139,16 @@ struct FeedMediaView: View {
             videoView
         case .audio:
             // Plays in place; there is nothing for the media viewer to show.
-            FeedAudioCard(url: url, isThumbnail: isThumbnail)
+            if waitedForType, let ratio = boxRatio {
+                // It waited in a picture's box, and keeps that height until
+                // the row is drawn again.
+                Color.clear
+                    .fitUnderCap(ratio: ratio, cap: pictureCap(ratio))
+                    .frame(maxWidth: .infinity)
+                    .overlay(FeedAudioCard(url: url))
+            } else {
+                FeedAudioCard(url: url, isThumbnail: isThumbnail)
+            }
         case .photo, .unknown:
             photoView
         }
@@ -118,7 +162,10 @@ struct FeedMediaView: View {
             fits: fitsThumbnail,
             light: lightMedia.isOn,
             landscapeMaxHeight: maxHeight,
-            portraitMaxHeight: portraitMaxHeight
+            portraitMaxHeight: portraitMaxHeight,
+            boxRatio: boxRatio,
+            onShape: pictureDrawn,
+            keepsGrey: !holdsBox
         )
         .pictureFrame(self)
     }
@@ -137,7 +184,7 @@ struct FeedMediaView: View {
                     still: LightMediaRule.videoStill(light: videoPlan == .stillOnly, hasPoster: poster != nil),
                     poster: poster,
                     fills: isThumbnail && !fitsThumbnail,
-                    onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
+                    onAspectRatio: videoShapeFound
                 )
                 .aspectRatio(thumbnailRatio, contentMode: isThumbnail && !fitsThumbnail ? .fill : .fit)
                 .onTapGestureIfSome(isThumbnail ? openViewer : { videoPlayRequested = true })
@@ -155,7 +202,7 @@ struct FeedMediaView: View {
                     startsPlaying: videoPlayRequested,
                     playsOnTap: true,
                     onTap: openViewer,
-                    onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
+                    onAspectRatio: videoShapeFound
                 )
                 .aspectRatio(thumbnailRatio, contentMode: isThumbnail && !fitsThumbnail ? .fill : .fit)
             }
@@ -180,10 +227,19 @@ struct FeedMediaView: View {
         MediaPolicy.videoPlan(bytes: MediaHints.shared.hint(for: url)?.bytes, lowData: lightMedia.isOn)
     }
 
-    /// The video's own shape once a frame or the player says so; the note's
-    /// `imeta` `dim` only until then, since some clients publish a portrait
-    /// phone video's stored (landscape) size there.
-    private var videoShapeRatio: CGFloat? { videoAspectRatio ?? hintAspectRatio }
+    /// In a post, the box's shape. For a thumbnail, the video's own once a
+    /// frame or the player says so; the note's `imeta` `dim` only until then,
+    /// since some clients publish a portrait phone video's stored (landscape)
+    /// size there.
+    private var videoShapeRatio: CGFloat? {
+        boxRatio ?? videoAspectRatio ?? MediaShapes.shared[url] ?? hintAspectRatio
+    }
+
+    private func videoShapeFound(_ ratio: CGFloat) {
+        guard ratio > 0 else { return }
+        videoAspectRatio = ratio
+        MediaShapes.shared[url] = ratio
+    }
 
     /// Fitting the whole picture only means anything for a thumbnail.
     private var fitsThumbnail: Bool { isThumbnail && thumbnailFits }
@@ -198,7 +254,9 @@ struct FeedMediaView: View {
     /// Height cap for inline video: portraits get the taller cap (see
     /// `FeedVideoShape`); the landscape cap until the shape is known.
     private var videoHeightCap: CGFloat {
-        FeedVideoShape.heightCap(ratio: videoShapeRatio, landscapeCap: maxHeight, portraitCap: portraitMaxHeight)
+        // The placeholder's cap, which is taller than a video's.
+        if waitedForType, let boxRatio { return pictureCap(boxRatio) }
+        return FeedVideoShape.heightCap(ratio: videoShapeRatio, landscapeCap: maxHeight, portraitCap: portraitMaxHeight)
     }
 
     private var photoView: some View {
@@ -209,7 +267,9 @@ struct FeedMediaView: View {
             fits: fitsThumbnail,
             light: lightMedia.isOn,
             landscapeMaxHeight: maxHeight,
-            portraitMaxHeight: portraitMaxHeight
+            portraitMaxHeight: portraitMaxHeight,
+            boxRatio: boxRatio,
+            onShape: pictureDrawn
         )
         .pictureFrame(self)
     }
@@ -228,7 +288,7 @@ struct FeedMediaView: View {
                 .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
         } else {
             picture
-                .mediaFrame(isThumbnail: false)
+                .mediaFrame(isThumbnail: false, pictureRatio: pictureRatio)
                 .onTapGestureIfSome(openViewer)
                 .mediaZoomSource(url, namespace: onTap == nil ? nil : zoomNamespace)
                 .frame(maxWidth: .infinity)
@@ -245,15 +305,39 @@ struct FeedMediaView: View {
         MediaHints.shared.hint(for: url)?.aspectRatio
     }
 
+    /// The box a post's picture keeps while on screen, whatever its state: the shape
+    /// known when the row was drawn, or 4:3. nil for a thumbnail or carousel page.
+    private var boxRatio: CGFloat? {
+        if isThumbnail { return nil }
+        if !holdsBox { return heldShapes?.ratio(for: url, known: knownRatio) }
+        return ownShapes.ratio(for: url, known: heldShapes?.ratio(for: url, known: knownRatio) ?? knownRatio)
+    }
+
+    /// One picture in a post, as opposed to a thumbnail or carousel page.
+    private var holdsBox: Bool { !isThumbnail && !fillsFrame && !isCarouselPage }
+
+    /// What is known before anything loads: a copy already in memory, the
+    /// shape it had last time, or what the note published.
+    private var knownRatio: CGFloat? {
+        FeedPhotoView.decodedRatio(url: url, light: lightMedia.isOn)
+            ?? MediaCacheService.shared.memoryThumbnail(for: url).flatMap { FeedVideoShape.ratio(of: $0.size) }
+            ?? MediaShapes.shared[url] ?? hintAspectRatio
+    }
+
+    private func pictureCap(_ ratio: CGFloat) -> CGFloat { ratio < 1 ? portraitMaxHeight : maxHeight }
+
+    private func pictureDrawn(_ ratio: CGFloat) {
+        guard holdsBox, let boxRatio, abs(ratio / boxRatio - 1) > 0.01 else { return }
+        pictureRatio = ratio
+    }
+
     @ViewBuilder
     private var placeholderView: some View {
-        if !isThumbnail, let ratio = hintAspectRatio {
-            // Reserve the media's real shape so the row doesn't resize when
-            // the type resolves and the image lands.
+        if !isThumbnail, let ratio = (holdsBox ? boxRatio : nil) ?? MediaShapes.shared[url] ?? hintAspectRatio {
+            // The box the media itself will be drawn in.
             placeholderShape
-                .aspectRatio(ratio, contentMode: .fit)
+                .fitUnderCap(ratio: ratio, cap: pictureCap(ratio))
                 .frame(maxWidth: .infinity)
-                .frame(maxHeight: ratio < 1 ? portraitMaxHeight : maxHeight)
         } else {
             placeholderShape
                 .frame(maxWidth: .infinity)
@@ -275,6 +359,7 @@ struct FeedMediaView: View {
     // MARK: - Type Detection
 
     private func detectMediaType() {
+        waitedForType = holdsBox
         // Fast path: extension / MIME hint / detector cache — no network.
         if let kind = MediaKindResolver.cachedKind(for: url) {
             self.mediaType = FeedMediaType(kind)
@@ -306,6 +391,12 @@ private struct FeedGIFView: View {
     var light: Bool = false
     var landscapeMaxHeight: CGFloat = 400
     var portraitMaxHeight: CGFloat = 600
+    /// The shape of the box in a post; nil for a thumbnail or carousel page.
+    var boxRatio: CGFloat?
+    /// Says the GIF's own shape once it is drawn.
+    var onShape: ((CGFloat) -> Void)?
+    /// A thumbnail or carousel page, which the GIF may not fill.
+    var keepsGrey = false
 
     @State private var aspectRatio: CGFloat?
     @State private var isLoading = true
@@ -313,8 +404,12 @@ private struct FeedGIFView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.platformTertiaryGroupedBackground)
+            // A picture in a post has it only while loading.
+            if keepsGrey || isLoading {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.platformTertiaryGroupedBackground)
+                    .transition(MediaLoadingPlaceholder.removal)
+            }
 
             AnimatedImage(
                 url: url,
@@ -322,10 +417,12 @@ private struct FeedGIFView: View {
                 shouldAnimate: LightMediaRule.animatesGIF(isThumbnail: isThumbnail, animatesThumbnail: animatesThumbnail, light: light),
                 targetSize: isThumbnail && animatesThumbnail ? CGSize(width: 80, height: 80) : nil,
                 onLoad: { size in
-                    // Unanimated, as in FeedPhotoView: resize the row at
-                    // once and animate only the opacity below.
+                    // As in FeedPhotoView: the box stays, only the opacity
+                    // below is animated.
                     if size.width > 0 && size.height > 0 {
                         self.aspectRatio = size.width / size.height
+                        MediaShapes.shared[url] = size.width / size.height
+                        onShape?(size.width / size.height)
                     }
                     self.isLoading = false
                     self.phase = .loading
@@ -335,8 +432,13 @@ private struct FeedGIFView: View {
             .animation(Motion.media) { $0.opacity(isLoading ? 0 : 1) }
 
             if isLoading {
-                MediaLoadingPlaceholder(url: url, isLoading: phase == .loading)
-                    .transition(MediaLoadingPlaceholder.removal)
+                // A frame already here, so a GIF opening from its line has no grey box.
+                if !isThumbnail, let still = MediaCacheService.shared.cachedImage(for: url) {
+                    Image(platformImage: still).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    MediaLoadingPlaceholder(url: url, isLoading: phase == .loading)
+                        .transition(MediaLoadingPlaceholder.removal)
+                }
                 MeshMediaStatusView(phase: phase)
             }
         }
@@ -349,7 +451,7 @@ private struct FeedGIFView: View {
     }
 
     private var displayAspectRatio: CGFloat? {
-        aspectRatio ?? MediaHints.shared.hint(for: url)?.aspectRatio
+        boxRatio ?? aspectRatio ?? MediaShapes.shared[url] ?? MediaHints.shared.hint(for: url)?.aspectRatio
     }
 
     private var heightCap: CGFloat {
@@ -368,44 +470,6 @@ extension View {
             self.highPriorityGesture(TapGesture().onEnded { action() })
         } else {
             self
-        }
-    }
-}
-
-// MARK: - Capped fit
-
-extension View {
-    /// Sizes a picture to `ratio`, as wide as offered but no taller than
-    /// `cap`. `.frame(maxHeight:)` alone keeps the offered width, so a tall
-    /// photo drew narrow inside a full-width box that took every tap beside
-    /// it (measured on a sim, Logen 12-08).
-    @ViewBuilder
-    func fitUnderCap(ratio: CGFloat?, cap: CGFloat) -> some View {
-        if let ratio, ratio > 0, cap.isFinite {
-            CappedFitLayout(ratio: ratio, cap: cap) { self }
-        } else {
-            self
-        }
-    }
-}
-
-private struct CappedFitLayout: Layout {
-    let ratio: CGFloat
-    let cap: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        // A height offered below the cap caps it too, as the frame did.
-        let limit = min(cap, proposal.height.map { $0.isFinite ? $0 : cap } ?? cap)
-        var width = proposal.width ?? limit * ratio
-        if !width.isFinite { width = limit * ratio }
-        var height = width / ratio
-        if height > limit { height = limit; width = limit * ratio }
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for view in subviews {
-            view.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(bounds.size))
         }
     }
 }
@@ -666,7 +730,7 @@ struct FeedAudioCard: View {
 }
 
 private extension View {
-    func pictureFrame(_ media: FeedMediaView) -> some View {
+    func pictureFrame(_ media: FeedMediaContent) -> some View {
         media.framePicture(self)
     }
 
@@ -674,13 +738,13 @@ private extension View {
     /// frame, border or grey box (Logen: screen room). Grid and one-line
     /// thumbnails keep their rounded tile.
     @ViewBuilder
-    func mediaFrame(isThumbnail: Bool) -> some View {
+    func mediaFrame(isThumbnail: Bool, pictureRatio: CGFloat? = nil) -> some View {
         if isThumbnail {
             self.clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.platformSeparator, lineWidth: 0.5))
                 .contentShape(RoundedRectangle(cornerRadius: 8))
         } else {
-            self.clipped().contentShape(Rectangle())
+            self.clipped().contentShape(FittedPictureShape(ratio: pictureRatio))
         }
     }
 }

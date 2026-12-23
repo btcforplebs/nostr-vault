@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The Feed never moves the reader on its own (Logen 2026-11-04): a load
@@ -18,6 +19,15 @@ enum FeedStayPut {
 
     /// Below the top, the post being read is kept on screen when posts go in above it.
     static func keepsReading(isAtTop: Bool) -> Bool { !isAtTop }
+
+    /// A post opened in place keeps its place when the cards around it are
+    /// regrouped, if the reader is with it: below the top, where the feed
+    /// grows downward instead, and with at least half of what fits on screen
+    /// of the post showing. With less, the page is left alone.
+    static func holdsOpenPost(top: CGFloat, height: CGFloat, viewportHeight: CGFloat, isAtTop: Bool) -> Bool {
+        let shows = min(top + height, viewportHeight) - max(top, 0)
+        return keepsReading(isAtTop: isAtTop) && height > 0 && shows >= min(height, viewportHeight) / 2
+    }
 
     /// At the top, posts going in drop in from behind the top bar and push the
     /// feed down (Logen 2026-11-05). Below the top they go in without moving,

@@ -8,7 +8,7 @@ extension TrustWebView {
             VStack(alignment: .leading, spacing: 4) {
                 ProgressView(value: min(refreshValue, 3), total: 3)
                     .tint(.havenPurple)
-                    .animation(.easeOut(duration: 0.3), value: refreshValue)
+                    .animation(Motion.fade, value: refreshValue)
                 Text(refreshCaption)
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)
@@ -25,7 +25,7 @@ extension TrustWebView {
     /// by the relay (the same one it runs daily), then the faces' pictures.
     func refresh() {
         guard refreshStep == nil else { return }
-        withAnimation {
+        withAnimation(Motion.fade) {
             refreshStep = 0
             refreshValue = 0.05
             refreshCaption = "Updating your follows…"
@@ -49,7 +49,7 @@ extension TrustWebView {
             refreshFailed = !saved
             refreshCaption = saved ? "Up to date" : outcome
             try? await Task.sleep(for: .milliseconds(saved ? 700 : 3500))
-            withAnimation { refreshStep = nil }
+            withAnimation(Motion.fade) { refreshStep = nil }
         }
     }
 

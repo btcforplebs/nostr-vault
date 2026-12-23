@@ -119,7 +119,7 @@ struct PollCardView: View {
                         .stroke(selected ? Color.havenPurple.opacity(0.7) : .clear, lineWidth: 1)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .animation(.easeOut(duration: 0.25), value: share)
+                .animation(ShellMotion.travel, value: share)
             }
             .buttonStyle(.plain)
             .disabled(!canVote || model.isSending)

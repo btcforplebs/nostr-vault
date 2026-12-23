@@ -73,7 +73,7 @@ struct KeyBackupStep: View {
             .accessibilityHidden(true)
             HStack(spacing: 14) {
                 tile(icon: "pencil.line", label: "On paper", done: false) {
-                    withAnimation(WizardAnimations.springGentle) { shown = true }
+                    withAnimation(WizardAnimations.move) { shown = true }
                 }
                 .accessibilityLabel("On paper: show the key to write it down")
                 tile(icon: "doc.on.doc.fill", label: copied ? "Copied" : "Copy my key", done: copied) {
@@ -96,7 +96,7 @@ struct KeyBackupStep: View {
                 .keySnapshotCover()
                 .accessibilityLabel(shown ? "Secret key shown" : "Secret key hidden")
             Button(shown ? "Hide" : "Show") {
-                withAnimation(WizardAnimations.springGentle) { shown.toggle() }
+                withAnimation(WizardAnimations.move) { shown.toggle() }
             }
             .buttonStyle(.plain)
             .font(.appSystem(size: 14, weight: .semibold))
@@ -162,10 +162,10 @@ struct KeyBackupStep: View {
         PlatformClipboard.copySecret(nsec)
         let token = UUID()
         copyToken = token
-        withAnimation(WizardAnimations.springGentle) { copied = true }
+        withAnimation(WizardAnimations.move) { copied = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + PlatformClipboard.secretLifetime) {
             guard copyToken == token else { return }  // a later tap restarted the 60 s
-            withAnimation(WizardAnimations.springGentle) { copied = false }
+            withAnimation(WizardAnimations.move) { copied = false }
         }
     }
 }

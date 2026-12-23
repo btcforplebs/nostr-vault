@@ -19,7 +19,7 @@ private struct ScrollChromeModifier: ViewModifier {
         var lastOffset: CGFloat?
         /// Direction of the finger's most recent movement, +1 = down the list.
         var lastDirection: CGFloat = 0
-        /// Set when a fling has already chosen where the bars go; the rest
+        /// Set when a fling or a tap has already chosen where the bars go; the rest
         /// of that deceleration no longer moves them.
         var committed = false
     }
@@ -44,9 +44,12 @@ private struct ScrollChromeModifier: ViewModifier {
                 handle(offset: offset)
             }
             .onScrollPhaseChange { _, newPhase, context in
-                motion.phaseChanged(idle: newPhase == .idle, coasting: newPhase == .decelerating)
+                motion.phaseChanged(idle: newPhase == .idle, coasting: newPhase == .decelerating,
+                                    scripted: newPhase == .animating)
                 handle(phase: newPhase, velocity: context.velocity?.dy)
             }
+            // Gone mid-drag: no phase change will say the finger let go.
+            .onDisappear { if tracker.phase == .interacting { chrome.release() } }
     }
 
     private var chrome: ChromeCollapse { .shared }
@@ -72,9 +75,13 @@ private struct ScrollChromeModifier: ViewModifier {
         }
 
         if isPinnedOpen {
-            if chrome.progress != 0 { chrome.track(0) }
+            if chrome.destination != 0 { chrome.track(0) }
             return
         }
+
+        // Asked for in the middle of a coast (the folded avatar, the return
+        // pill), they get there: the rest of that coast leaves them alone.
+        if tracker.phase == .decelerating, chrome.isSettling { tracker.committed = true }
 
         switch tracker.phase {
         case .interacting, .decelerating:
@@ -91,9 +98,10 @@ private struct ScrollChromeModifier: ViewModifier {
             break
         }
 
-        // Whatever moved the list, arriving at the top shows the bars.
+        // Whatever moved the list, arriving at the top shows the bars. Bars
+        // already on their way there are left to get there.
         let cap = ceiling(at: offset)
-        if chrome.progress > cap {
+        if chrome.destination > cap {
             if tracker.phase == .animating { chrome.track(cap) } else { chrome.settle(to: cap) }
         }
     }
@@ -101,6 +109,8 @@ private struct ScrollChromeModifier: ViewModifier {
     private func handle(phase newPhase: ScrollPhase, velocity: CGFloat?) {
         let oldPhase = tracker.phase
         tracker.phase = newPhase
+        // Caught in the middle of a move, the bars stay under the finger.
+        if newPhase == .interacting { chrome.grab() } else if oldPhase == .interacting { chrome.release() }
         guard !isPinnedOpen else { return }
         let offset = tracker.lastOffset ?? 0
         let canFold = ceiling(at: offset) >= 1
@@ -121,7 +131,7 @@ private struct ScrollChromeModifier: ViewModifier {
         case .idle:
             tracker.committed = false
             // Never leave the bars half-folded.
-            let p = chrome.progress
+            let p = chrome.destination
             guard p > 0, p < 1 else { return }
             chrome.settle(to: p >= 0.5 && canFold ? 1 : 0)
         default:
@@ -147,6 +157,8 @@ extension View {
 /// class, written every frame of a scroll without redrawing anything.
 final class ScrollMotion {
     private(set) var phaseIsIdle = true
+    /// Moving on our own animation, not a finger's.
+    private(set) var isScripted = false
     private var coasting = false
     /// The last offset change and when it came.
     private var lastStep: CGFloat = 0
@@ -160,7 +172,7 @@ final class ScrollMotion {
         lastStepAt = CACurrentMediaTime()
     }
 
-    func phaseChanged(idle: Bool, coasting nowCoasting: Bool) {
+    func phaseChanged(idle: Bool, coasting nowCoasting: Bool, scripted: Bool = false) {
         let now = CACurrentMediaTime()
         #if DEBUG
         CleanTapRule.log.notice("clean tap: idle=\(idle) coasting=\(self.coasting) step=\(self.lastStep) ago=\(now - self.lastStepAt)")
@@ -171,11 +183,17 @@ final class ScrollMotion {
         }
         if !idle { caughtAt = nil }
         phaseIsIdle = idle
+        isScripted = scripted
         coasting = nowCoasting
     }
 
     /// Moving now: known on the touch's own frame, no waiting for quiet.
     var isMoving: Bool { !phaseIsIdle }
+
+    /// The feed tap's own spring is what moves the list (`OpeningTapRule`).
+    @MainActor var isOpeningPost: Bool {
+        OpeningTapRule.allows(scrollIsOurs: isScripted, tapMoveLeft: MotionStage.feed.remaining)
+    }
 
     /// Whether a tap ending now is the touch that caught a coast. Taken
     /// once, so the next tap on the stopped list opens.
@@ -228,12 +246,15 @@ final class CleanTapTouch {
     var start: CGPoint?
     var downAt: CFTimeInterval = 0
     var listStillAtDown = true
+    /// It came down on the spring that is opening this post (`OpeningTapRule`).
+    var openingPostAtDown = false
     var travel: CGFloat = 0
 
-    func down(at point: CGPoint, listStill: Bool) {
+    func down(at point: CGPoint, listStill: Bool, openingPost: Bool = false) {
         start = point
         downAt = CACurrentMediaTime()
         listStillAtDown = listStill
+        openingPostAtDown = openingPost
         travel = 0
         #if DEBUG
         CleanTapRule.log.notice("clean tap: down still=\(listStill)")
@@ -247,6 +268,7 @@ final class CleanTapTouch {
 }
 
 private struct CleanTapModifier: ViewModifier {
+    var whileScripted = false
     let action: () -> Void
     @Environment(\.scrollMotion) private var motion
     @State private var touch = CleanTapTouch()
@@ -257,20 +279,25 @@ private struct CleanTapModifier: ViewModifier {
                 // A touch that catches a coast can end its tap before the
                 // watcher below sees it go down; the scroll saw it stop.
                 let caught = motion?.takeCaught(touchLife: CleanTapRule.recordLife) ?? false
-                let listStill = !caught && !(motion?.isMoving ?? false)
                 // No fresh record: the watcher hasn't seen this touch (VoiceOver,
                 // keyboard, an OS without it), so only the list counts.
                 let fresh = touch.start != nil
                     && CACurrentMediaTime() - touch.downAt < CleanTapRule.recordLife
-                let opens = listStill && (!fresh
-                    || CleanTapRule.opens(listStillAtDown: touch.listStillAtDown, travel: touch.travel))
+                // Came down on the spring that opens this very post. It stops
+                // that spring, so by now the list may read as held.
+                let onSpring = fresh && OpeningTapRule.opens(
+                    allowedAtDown: touch.openingPostAtDown, press: CACurrentMediaTime() - touch.downAt,
+                    travel: touch.travel, maxTravel: CleanTapRule.maxTravel)
+                let listStill = !caught && !(motion?.isMoving ?? false) && !(fresh && touch.openingPostAtDown)
+                let opens = onSpring || (listStill && (!fresh
+                    || CleanTapRule.opens(listStillAtDown: touch.listStillAtDown, travel: touch.travel)))
                 #if DEBUG
                 CleanTapRule.log.notice("clean tap: caught=\(caught) list=\(listStill) fresh=\(fresh) down=\(touch.listStillAtDown) travel=\(touch.travel) opens=\(opens)")
                 #endif
                 touch.start = nil
                 if opens { action() }
             }
-            .modifier(CleanTapWatch(touch: touch, motion: motion))
+            .modifier(CleanTapWatch(touch: touch, motion: motion, whileScripted: whileScripted))
     }
 }
 
@@ -280,17 +307,18 @@ private struct CleanTapModifier: ViewModifier {
 private struct CleanTapWatch: ViewModifier {
     let touch: CleanTapTouch
     let motion: ScrollMotion?
+    let whileScripted: Bool
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 18.0, *) {
-            content.gesture(TouchWatchGesture(touch: touch, motion: motion))
+            content.gesture(TouchWatchGesture(touch: touch, motion: motion, whileScripted: whileScripted))
         } else {
             content
         }
         #else
         if #available(macOS 26.0, *) {
-            content.gesture(TouchWatchGesture(touch: touch, motion: motion))
+            content.gesture(TouchWatchGesture(touch: touch, motion: motion, whileScripted: whileScripted))
         } else {
             content
         }
@@ -304,11 +332,13 @@ private struct CleanTapWatch: ViewModifier {
 private final class TouchWatchRecognizer: UIGestureRecognizer {
     var touch: CleanTapTouch?
     var motion: ScrollMotion?
+    var whileScripted = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first else { return }
         touch?.down(at: t.location(in: nil),
-                    listStill: !(motion?.isMoving ?? false))
+                    listStill: !(motion?.isMoving ?? false),
+                    openingPost: whileScripted && (motion?.isOpeningPost ?? false))
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -330,6 +360,7 @@ private final class TouchWatchRecognizer: UIGestureRecognizer {
 private struct TouchWatchGesture: UIGestureRecognizerRepresentable {
     let touch: CleanTapTouch
     let motion: ScrollMotion?
+    let whileScripted: Bool
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ g: UIGestureRecognizer,
@@ -346,12 +377,14 @@ private struct TouchWatchGesture: UIGestureRecognizerRepresentable {
         r.delegate = context.coordinator
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
         return r
     }
 
     func updateUIGestureRecognizer(_ r: TouchWatchRecognizer, context: Context) {
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
     }
 }
 #else
@@ -360,10 +393,12 @@ private struct TouchWatchGesture: UIGestureRecognizerRepresentable {
 private final class TouchWatchRecognizer: NSGestureRecognizer {
     var touch: CleanTapTouch?
     var motion: ScrollMotion?
+    var whileScripted = false
 
     override func mouseDown(with event: NSEvent) {
         touch?.down(at: event.locationInWindow,
-                    listStill: !(motion?.isMoving ?? false))
+                    listStill: !(motion?.isMoving ?? false),
+                    openingPost: whileScripted && (motion?.isOpeningPost ?? false))
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -380,6 +415,7 @@ private final class TouchWatchRecognizer: NSGestureRecognizer {
 private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
     let touch: CleanTapTouch
     let motion: ScrollMotion?
+    let whileScripted: Bool
 
     final class Coordinator: NSObject, NSGestureRecognizerDelegate {
         func gestureRecognizer(_ g: NSGestureRecognizer,
@@ -394,12 +430,14 @@ private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
         r.delegate = context.coordinator
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
         return r
     }
 
     func updateNSGestureRecognizer(_ r: TouchWatchRecognizer, context: Context) {
         r.touch = touch
         r.motion = motion
+        r.whileScripted = whileScripted
     }
 }
 #endif
@@ -407,7 +445,9 @@ private struct TouchWatchGesture: NSGestureRecognizerRepresentable {
 extension View {
     /// `onTapGesture` for opening a post from a feed: ignored when the touch
     /// stopped a moving list or slid. See `CleanTapRule`.
-    func cleanTap(perform action: @escaping () -> Void) -> some View {
-        modifier(CleanTapModifier(action: action))
+    /// `whileScripted` also takes a tap while the feed tap's own spring moves
+    /// the list: only for the post that spring is opening (`OpeningTapRule`).
+    func cleanTap(whileScripted: Bool = false, perform action: @escaping () -> Void) -> some View {
+        modifier(CleanTapModifier(whileScripted: whileScripted, action: action))
     }
 }

@@ -84,6 +84,32 @@ enum Motion {
             : .spring(response: response, dampingFraction: damping)
     }
 
+    // MARK: - What moves
+
+    /// For something that changes place, width or height. Nil under Reduce
+    /// Motion: it is there at once, instead of easing over the same distance.
+    static func moving(_ animation: Animation, reduced: Bool = isReduced) -> Animation? {
+        reduced ? nil : animation
+    }
+
+    /// One piece of a screen that comes in piece by piece. Under Reduce
+    /// Motion they all fade in together.
+    static func entrance(_ animation: Animation, after delay: Double, reduced: Bool = isReduced) -> Animation {
+        reduced ? fade : animation.delay(delay)
+    }
+
+    /// How far off its place a piece starts; on it under Reduce Motion.
+    static func away(_ distance: CGFloat, reduced: Bool = isReduced) -> CGFloat { reduced ? 0 : distance }
+
+    /// The size a piece starts from or grows to; its own under Reduce Motion.
+    static func scale(_ size: CGFloat, reduced: Bool = isReduced) -> CGFloat { reduced ? 1 : size }
+
+    /// A slide or zoom in and out. Under Reduce Motion it fades in place, on
+    /// its own animation: a `moving` around it has none.
+    static func travel(_ transition: AnyTransition) -> AnyTransition {
+        isReduced ? .opacity.animation(fade) : transition
+    }
+
     // MARK: - Discrete state
 
     /// Hover, press, and selected state on a control.
@@ -182,14 +208,10 @@ enum Motion {
     /// open closing, the rows around them moving and the list scrolling the
     /// post to the landing line, all on this one spring from one frame
     /// (`FeedTapOpen`). Critically damped like `scrollJump`, a little
-    /// quicker because it starts under the finger.
+    /// quicker because it starts under the finger. The feed's other moves run
+    /// on it too: folds, new posts dropping in, the jump to the top
+    /// (`MotionStage`).
     static var tapOpen: Animation { spring(0.36, 0.92) }
-
-    /// New posts dropping in at the top of the feed from behind the top bar,
-    /// pushing the posts below them down. Quick and snappy: a touch less
-    /// damped than `chrome`, so the arrival has a little give, but not the
-    /// bounce of `pop`.
-    static var dropIn: Animation { spring(0.32, 0.8) }
 
     /// A dragged element returning to rest after a gesture that did not commit.
     static var snapBack: Animation { spring(0.32, 0.72) }

@@ -44,8 +44,8 @@ struct DockHoldMenuRow: View, Equatable {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(hovered ? Color.havenPurple : Color.clear)
             )
-            .scaleEffect(hovered ? 1.04 : 1, anchor: .center)
-            .animation(.spring(response: 0.16, dampingFraction: 0.7), value: hovered)
+            .scaleEffect(hovered ? Motion.scale(1.04) : 1, anchor: .center)
+            .animation(Motion.control, value: hovered)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

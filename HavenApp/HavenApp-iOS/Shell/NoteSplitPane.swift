@@ -103,7 +103,7 @@ struct NoteSplitPane<Content: View>: View {
 
                     detailColumn(showsBack: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(.move(edge: .trailing))
+                        .transition(Motion.travel(.move(edge: .trailing)))
                 }
             }
             // GeometryReader hands its child the full space but does not force
@@ -119,10 +119,10 @@ struct NoteSplitPane<Content: View>: View {
                 if singleColumn && !selection.isEmpty {
                     detailColumn(showsBack: true)
                         .background(Color.platformWindowBackground)
-                        .transition(.move(edge: .trailing))
+                        .transition(ShellMotion.slide(from: .trailing))
                 }
             }
-            .animation(singleColumn ? .easeInOut(duration: 0.25) : nil, value: selection.isEmpty)
+            .animation(singleColumn ? ShellMotion.open : nil, value: selection.isEmpty)
             // Clip the sides (the detail column slides in from the edge) but
             // let the lists run under the status bar and the dock, as on
             // iPhone. `.clipped()` stopped them at the safe area and left grey
@@ -155,7 +155,7 @@ struct NoteSplitPane<Content: View>: View {
 
     private func setDetailHidden(_ hidden: Bool) {
         guard hidden != detailHidden else { return }
-        withAnimation(.easeInOut(duration: 0.25)) { detailHidden = hidden }
+        withAnimation(ShellMotion.travel) { detailHidden = hidden }
     }
 
     /// The tab that folds the note column away, or brings it back. It sits on
@@ -189,7 +189,7 @@ struct NoteSplitPane<Content: View>: View {
             Rectangle()
                 .fill(isHandleActive ? Color.havenPurple : Color(uiColor: .separator))
                 .frame(width: isHandleActive ? 3 : 1)
-                .animation(.easeOut(duration: 0.12), value: isHandleActive)
+                .animation(Motion.control, value: isHandleActive)
             // The fold tab doubles as the drag grip's centre mark.
             detailToggle
         }

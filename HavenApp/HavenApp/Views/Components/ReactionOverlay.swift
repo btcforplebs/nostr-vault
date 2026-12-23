@@ -43,16 +43,15 @@ final class ReactionBurstModel: ObservableObject {
 struct ReactionOverlay: View {
     @ObservedObject var model: ReactionBurstModel
     let faceOk: (String) -> Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             ForEach(model.bubbles) { bubble in
                 bubbleView(bubble)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(Motion.travel(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .animation(.easeOut(duration: 0.25), value: model.bubbles)
+        .animation(ShellMotion.travel, value: model.bubbles)
         .padding(10)
         .allowsHitTesting(false)
     }
@@ -64,7 +63,7 @@ struct ReactionOverlay: View {
                 Text("×\(x.count)")
                     .font(.appSystem(size: 12, weight: .bold))
                     .foregroundColor(.white)
-                    .contentTransition(.numericText())
+                    .contentTransition(Motion.isReduced ? .identity : .numericText())
             }
             HStack(spacing: -5) {
                 ForEach(x.faces, id: \.self) { pk in

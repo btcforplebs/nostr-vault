@@ -150,4 +150,37 @@ final class FeedThreadRegroupTests: XCTestCase {
         XCTAssertTrue(FeedThreadRegroup.shouldApply(generation: 5, current: 6, floor: 4,
                                                     lastApplied: 4, showingNothing: true))
     }
+
+    // MARK: Older posts while the list moves
+
+    /// Only what goes on under the last card shown: nothing in between, and
+    /// no note twice when it now belongs to another card.
+    func testOlderThreadsGoOnUnderTheLastOneOnly() {
+        func thread(_ root: String, _ notes: [String]) -> FeedThread<TestNote> {
+            FeedThread(rootId: root, root: nil, entries: notes.map { FeedThreadEntry(note: TestNote($0, at: 1), depth: 0) },
+                       latestActivity: Date(timeIntervalSince1970: 1))
+        }
+        let shown = [thread("a", ["a", "a1"]), thread("b", ["b"])]
+        let placed = [thread("new", ["new"]), thread("a", ["a"]), thread("between", ["between"]),
+                      thread("b", ["b"]), thread("c", ["c"]), thread("moved", ["moved", "a1"]), thread("d", ["d"])]
+        XCTAssertEqual(FeedThreadRegroup.older(in: placed, than: shown, keepsFeedOrder: false).map(\.rootId), ["c", "d"])
+        XCTAssertTrue(FeedThreadRegroup.older(in: [thread("c", ["c"])], than: shown, keepsFeedOrder: false).isEmpty, "another feed's grouping")
+        XCTAssertTrue(FeedThreadRegroup.older(in: placed, than: [], keepsFeedOrder: false).isEmpty)
+    }
+
+    /// The last card shown got a new reply, so it moved up: what is newer
+    /// than it was never goes under it, only what is older.
+    func testNoNewerThreadGoesOnUnderALastCardWithANewReply() {
+        func thread(_ root: String, _ time: Double) -> FeedThread<TestNote> {
+            FeedThread(rootId: root, root: nil, entries: [FeedThreadEntry(note: TestNote(root, at: time), depth: 0)],
+                       latestActivity: Date(timeIntervalSince1970: time))
+        }
+        let shown = [thread("a", 9), thread("b", 8), thread("c", 7)]
+        let onlyTheLast = [thread("c", 12), thread("new", 10), thread("a", 9), thread("b", 8), thread("old", 1)]
+        XCTAssertEqual(FeedThreadRegroup.older(in: onlyTheLast, than: shown, keepsFeedOrder: false).map(\.rootId), ["old"])
+        let everyCard = [thread("c", 13), thread("b", 12), thread("a", 11), thread("new", 10), thread("old", 1)]
+        XCTAssertEqual(FeedThreadRegroup.older(in: everyCard, than: shown, keepsFeedOrder: false).map(\.rootId), ["old"])
+        // Global and the DVM feeds go by their own order, whatever the times.
+        XCTAssertEqual(FeedThreadRegroup.older(in: everyCard, than: shown, keepsFeedOrder: true).map(\.rootId), ["new", "old"])
+    }
 }

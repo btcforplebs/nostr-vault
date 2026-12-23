@@ -75,17 +75,9 @@ extension FeedView {
     }
     #endif
 
-    func scrollToTopAfterLoad(_ proxy: ScrollViewProxy) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            withAnimation(Motion.scrollJump) {
-                proxy.scrollTo("top", anchor: .top)
-            }
-        }
-    }
-
     /// The "New Posts" button, full size or as the small folded pill.
-    /// Loads the waiting posts, then `scrollToTop`.
-    func newPostsButton(compact: Bool, scrollToTop: @escaping () -> Void) -> some View {
+    /// Loads the waiting posts, then `jump`s to the top (`jumpToTop`).
+    func newPostsButton(compact: Bool, jump: @escaping () -> Void) -> some View {
         Button(action: {
             // At the top there is nowhere to jump: the posts drop in.
             if FeedStayPut.dropsIn(isAtTop: isAtTop) {
@@ -94,8 +86,8 @@ extension FeedView {
                 return
             }
             feedService.applyPendingNotes()
-            resortThreads()
-            scrollToTop()
+            resortForJump()
+            jump()
         }) {
             HStack(spacing: compact ? 4 : 8) {
                 Image(systemName: "arrow.up")

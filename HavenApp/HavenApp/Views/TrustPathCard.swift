@@ -128,7 +128,7 @@ private struct TrustPathLine: View {
             if !animated || Motion.isReduced {
                 progress = 1
             } else {
-                withAnimation(.easeOut(duration: 0.6)) { progress = 1 }
+                withAnimation(Motion.tapOpen) { progress = 1 }
             }
         }
     }

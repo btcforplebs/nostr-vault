@@ -47,7 +47,7 @@ extension LiveStreamPlayerView {
                 LiveVideoOverlayButton(systemImage: "bubble.left.and.bubble.right.fill",
                                        label: showsChatOverlay ? "Hide chat" : "Show chat",
                                        isOn: showsChatOverlay) {
-                    withAnimation(Motion.fade) { showsChatOverlay.toggle() }
+                    withAnimation(Motion.moving(Motion.fade)) { showsChatOverlay.toggle() }
                 }
                 // The chat sits on the right; its button moves to its left
                 // edge so the two never overlap.
@@ -63,7 +63,7 @@ extension LiveStreamPlayerView {
     func setFullScreen(_ on: Bool) {
         composerFocused = false
         if on { LiveFullScreen.enter() } else { LiveFullScreen.exit() }
-        withAnimation(Motion.fade) {
+        withAnimation(Motion.moving(Motion.fade)) {
             isFullScreen = on
             if !on { showsChatOverlay = false }
         }
@@ -86,7 +86,7 @@ extension LiveStreamPlayerView {
         .background(.ultraThinMaterial)
         .background(Color.black.opacity(0.35))
         .environment(\.colorScheme, .dark)
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .transition(Motion.travel(.move(edge: .trailing).combined(with: .opacity)))
     }
 
     // MARK: - Chat rows

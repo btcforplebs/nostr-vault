@@ -95,7 +95,7 @@ struct VaultSearchBar: View {
     }
 
     private func open() {
-        withAnimation(Motion.expand) { progress = 1 }
+        withAnimation(Motion.moving(Motion.expand)) { progress = 1 }
         // Focus once the field is mostly in: focusing at once raises the
         // keyboard over a bar that is still a circle.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { focused = true }
@@ -103,7 +103,7 @@ struct VaultSearchBar: View {
 
     private func close() {
         focused = false
-        withAnimation(Motion.expand) {
+        withAnimation(Motion.moving(Motion.expand)) {
             progress = 0
         } completion: {
             onClose()

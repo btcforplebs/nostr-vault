@@ -39,8 +39,8 @@ struct TutorialStage: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: center.stepIndex)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: center.active)
+        .animation(reduceMotion ? nil : Motion.toggle, value: center.stepIndex)
+        .animation(reduceMotion ? nil : Motion.toggle, value: center.active)
         .onChange(of: isShowingCard) { _, showing in
             if !showing { onCardFrame(nil) }
         }

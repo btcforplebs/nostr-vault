@@ -9,6 +9,10 @@ struct ChromeFold<Content: View>: View {
     /// button), rather than disappears.
     var inverted = false
     var isEnabled = true
+    /// A button floating over the page's corner keeps its place when a
+    /// keyboard opens for something else (`OffOtherKeyboards`). False where
+    /// its owner sees to that.
+    var holdsItsPlace = true
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -19,5 +23,6 @@ struct ChromeFold<Content: View>: View {
             .scaleEffect(0.85 + 0.15 * visible, anchor: anchor)
             .allowsHitTesting(visible > 0.5)
             .accessibilityHidden(visible <= 0.5)
+            .modifier(OffOtherKeyboards(isOn: holdsItsPlace && anchor == .bottomTrailing))
     }
 }

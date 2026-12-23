@@ -28,7 +28,7 @@ struct KeyPasswordStep: View {
                 if !isTyping {
                     KeyStepsStrip(current: .lock)
                     vaultMark
-                        .transition(.opacity)
+                        .transition(Motion.travel(.opacity))
                 }
                 Text("Lock it in")
                     .font(.appSystem(size: 28, weight: .bold))
@@ -39,7 +39,7 @@ struct KeyPasswordStep: View {
                         .font(.appSystem(size: 15))
                         .foregroundColor(WizardColors.textSecondary)
                         .multilineTextAlignment(.center)
-                        .transition(.opacity)
+                        .transition(Motion.travel(.opacity))
                 }
             }
 
@@ -117,7 +117,7 @@ struct KeyPasswordStep: View {
 
             Spacer()
         }
-        .animation(WizardAnimations.springGentle, value: isTyping)
+        .animation(WizardAnimations.move, value: isTyping)
     }
 
     /// iPhone and iPad keep the key's password in the keychain, this device

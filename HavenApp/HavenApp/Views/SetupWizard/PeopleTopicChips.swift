@@ -22,7 +22,7 @@ struct PeopleTopicChips: View {
     private func chip(_ topic: String?, _ label: String) -> some View {
         let on = selected == topic
         return Button {
-            withAnimation(WizardAnimations.springGentle) { selected = (on && topic != nil) ? nil : topic }
+            withAnimation(WizardAnimations.move) { selected = (on && topic != nil) ? nil : topic }
         } label: {
             Text(label)
                 .font(.appSystem(size: 14, weight: .semibold))
