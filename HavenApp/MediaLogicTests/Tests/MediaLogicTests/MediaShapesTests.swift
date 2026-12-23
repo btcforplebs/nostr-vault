@@ -21,7 +21,12 @@ final class MediaShapesTests: XCTestCase {
 
     func testNonsenseShapesAreNotKept() {
         XCTAssertEqual(HeldMediaShapes().ratio(for: url, known: 0), HeldMediaShapes.unknown)
-        XCTAssertEqual(HeldMediaShapes().ratio(for: url, known: .infinity), HeldMediaShapes.unknown)
+        for nonsense: CGFloat in [.infinity, .nan, -1, 100_000, 40, 1e-300, 0.001] {
+            XCTAssertEqual(HeldMediaShapes().ratio(for: url, known: nonsense), HeldMediaShapes.unknown, "\(nonsense)")
+        }
+        for real: CGFloat in [0.05, 9.0 / 16, 4, 10] {
+            XCTAssertEqual(HeldMediaShapes().ratio(for: url, known: real), real)
+        }
     }
 
     @MainActor func testSeenShapesIgnoreNonsense() {

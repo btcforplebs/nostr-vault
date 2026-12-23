@@ -14,9 +14,11 @@ final class MediaShapes {
     private let store: MediaShapeStore?
     private let saveDelay: Duration
     /// Reads what earlier sessions saved. A save waits for it, so a new shape
-    /// never replaces the whole file.
+    /// never replaces the whole file. After `forget()`, the file's removal.
     private(set) var loading: Task<Void, Never>?
+    /// The save waiting for its moment, then the one being written.
     private(set) var saving: Task<Void, Never>?
+    private var writing: Task<Void, Never>?
 
     init(store: MediaShapeStore? = nil, saveDelay: Duration = .seconds(2)) {
         self.store = store
@@ -24,7 +26,7 @@ final class MediaShapes {
         guard let store else { return }
         loading = Task { [weak self] in
             let before = await store.load()
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             self.saved = self.saved.merging(before)
         }
     }
@@ -46,10 +48,32 @@ final class MediaShapes {
         guard let store, saving == nil else { return }
         saving = Task { [weak self, saveDelay] in
             try? await Task.sleep(for: saveDelay)
-            await self?.loading?.value
-            guard let self else { return }
+            // Checked before each wait: `forget()` waits for this task, so
+            // once cancelled it must not wait for `forget()`.
+            guard let self, !Task.isCancelled else { return }
+            await self.loading?.value
+            await self.writing?.value
+            guard !Task.isCancelled else { return }
+            self.writing = self.saving
             self.saving = nil
             await store.save(self.saved)
+        }
+    }
+
+    /// Delete Account: forgets every shape and removes the file. A load or
+    /// save under way is waited out first, so neither brings anything back,
+    /// and a picture drawn later saves only itself.
+    func forget() {
+        ratios = [:]
+        saved = SavedMediaShapes()
+        guard let store else { return }
+        let running = [loading, saving, writing]
+        running.forEach { $0?.cancel() }
+        saving = nil
+        writing = nil
+        loading = Task {
+            for task in running { await task?.value }
+            await store.remove()
         }
     }
 }
@@ -66,7 +90,7 @@ final class HeldMediaShapes {
     /// `known` is only worked out the first time.
     func ratio(for url: URL, known: @autoclosure () -> CGFloat?) -> CGFloat {
         if let ratio = held[url] { return ratio }
-        let ratio = known().flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? Self.unknown
+        let ratio = known().flatMap { SavedMediaShapes.isShape(Double($0)) ? $0 : nil } ?? Self.unknown
         held[url] = ratio
         return ratio
     }
