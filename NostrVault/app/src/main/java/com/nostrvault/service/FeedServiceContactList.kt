@@ -57,6 +57,8 @@ import java.util.concurrent.ConcurrentHashMap
 
     internal suspend fun FeedService.loadContactList() {
         val myGeneration = ++contactLoadGeneration
+        // Whose list this load is for. Changed by the time there is an answer: nothing of it is kept.
+        val owner = nostrService.activeHexPubkey
         _isLoadingContacts.value = true
         if (BuildConfig.DEBUG) Log.d(TAG, "loadContactList: starting, current followedPubkeys=${_followedPubkeys.value.size}")
 
@@ -73,12 +75,25 @@ import java.util.concurrent.ConcurrentHashMap
         // A copy is saved, and the guard set, as a list is signed: one refused since must not hold back the real list,
         // which is older.
         ownContactListCreatedAt = listOf(ownContactListCreatedAt, followingBackupService.latestContactListCreatedAt(accountKey))
-            .maxOf { refusedLists.settledDate(nostrService.activeHexPubkey, it) }
+            .maxOf { refusedLists.settledDate(owner, it) }
+
+        fun stillOwner() = nostrService.activeHexPubkey == owner &&
+            accountKey == configStore.config.value.let { it.activeAccountNpub ?: it.ownerNpub }
+
+        // Asked right before [set] stores anything: the relay list lookup and the relays take a while. The new account's
+        // own load may not have started yet (or not come, with a snapshot to show), so this one is over either way.
+        suspend fun ifStillOwner(set: () -> Unit) = withContext(Dispatchers.Main.immediate) {
+            if (myGeneration != contactLoadGeneration) return@withContext
+            if (stillOwner()) set() else {
+                Log.w(TAG, "loadContactList: account switched during the load, result dropped")
+                _isLoadingContacts.value = false
+            }
+        }
 
         withContext(Dispatchers.IO) {
             try {
                 val fetched = withTimeoutOrNull(CONTACT_LOAD_TIMEOUT_MS) {
-                    fetchContactListFromRelays()
+                    fetchContactListFromRelays(owner)
                 }?.let { countTaken(it) }
                 val result = fetched?.best
                 if (myGeneration != contactLoadGeneration) {
@@ -88,16 +103,16 @@ import java.util.concurrent.ConcurrentHashMap
                     return@withContext
                 }
                 if (result != null && result.createdAt >= ownContactListCreatedAt &&
-                    result.createdAt != refusedContactListCreatedAt && !refusedLists.isRefused(result.asListCopy(nostrService.activeHexPubkey))
+                    result.createdAt != refusedContactListCreatedAt && !refusedLists.isRefused(result.asListCopy(owner))
                 ) {
                     val (pubkeys, content, createdAt, tags) = result
                     if (BuildConfig.DEBUG) Log.d(TAG, "loadContactList: committing ${pubkeys.size} followed pubkeys (created_at=$createdAt)")
-                    withContext(Dispatchers.Main.immediate) {
+                    ifStillOwner {
                         contactListConfirmed = true
                         _followedPubkeys.value = pubkeys
                         contactListContent = content
                         contactListTags = tags
-                        knownContactList = ContactManager.ListCopy(nostrService.activeHexPubkey, tags, content, createdAt)
+                        knownContactList = ContactManager.ListCopy(owner, tags, content, createdAt)
                         ownContactListCreatedAt = maxOf(ownContactListCreatedAt, createdAt)
                         lastContactListCreatedAt.updateAndGet { maxOf(it, createdAt) }
                         _hasAttemptedContactLoad.value = true
@@ -125,19 +140,19 @@ import java.util.concurrent.ConcurrentHashMap
                     // signed only by a Save). The next follow tap fetches the newest
                     // copy again and edits that.
                     Log.w(TAG, "loadContactList: relay kind-3 stale (relay created_at=${result.createdAt} < local $ownContactListCreatedAt) — keeping ${_followedPubkeys.value.size} local follows, not re-publishing")
-                    withContext(Dispatchers.Main.immediate) {
+                    ifStillOwner {
                         contactListConfirmed = true
                         lastContactListCreatedAt.updateAndGet { maxOf(it, result.createdAt) }
                         // After a relaunch the local list's other tags are not in
                         // memory; the relay copy's are the newest known.
                         // Never one every relay refused, which the vault's own relay can still hold.
-                        val copy = result.asListCopy(nostrService.activeHexPubkey)
+                        val copy = result.asListCopy(owner)
                             .let { refusedLists.settled(it) ?: it }
                         if (contactListTags.isEmpty()) contactListTags = copy.tags
                         val known = knownContactList
                         // Nor one a restore is still waiting on the relays for.
                         if (result.createdAt != refusedContactListCreatedAt &&
-                            (known == null || known.owner != nostrService.activeHexPubkey || known.createdAt < copy.createdAt)
+                            (known == null || known.owner != owner || known.createdAt < copy.createdAt)
                         ) {
                             knownContactList = copy
                         }
@@ -151,26 +166,26 @@ import java.util.concurrent.ConcurrentHashMap
                     }
                 } else {
                     Log.w(TAG, "loadContactList: no contact list found (confirmed new account=${fetched?.confirmed == true})")
-                    withContext(Dispatchers.Main.immediate) {
+                    ifStillOwner {
                         // Only a genuinely new account (every relay answered,
                         // none had a list, or a key setup just made) may follow
                         // from empty; a timeout may not.
                         contactListConfirmed = fetched?.confirmed == true ||
-                            FreshAccountKeys.isFresh(appContext, nostrService.activeHexPubkey, 3)
+                            FreshAccountKeys.isFresh(appContext, owner, 3)
                         _hasAttemptedContactLoad.value = true
                         _isLoadingContacts.value = false
                     }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Contact list load failed: ${e.message}")
-                withContext(Dispatchers.Main.immediate) {
+                ifStillOwner {
                     _hasAttemptedContactLoad.value = true
                     _isLoadingContacts.value = false
                 }
             }
         }
         if (myGeneration == contactLoadGeneration) {
-            withContext(Dispatchers.Main.immediate) { applyPendingFollowActions() }
+            withContext(Dispatchers.Main.immediate) { if (stillOwner()) applyPendingFollowActions() }
         }
     }
 
@@ -196,7 +211,7 @@ import java.util.concurrent.ConcurrentHashMap
         fun asListCopy(owner: String) = ContactManager.ListCopy(owner, tags, content, createdAt)
     }
 
-    private suspend fun FeedService.fetchContactListFromRelays(): ContactFetch? {
+    private suspend fun FeedService.fetchContactListFromRelays(owner: String): ContactFetch? {
         val config = configStore.config.value
         val relayUrls = buildList {
             config.nostrURL?.let { add(it) }
@@ -205,7 +220,7 @@ import java.util.concurrent.ConcurrentHashMap
         }.distinct().take(5)
 
         if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: trying ${relayUrls.size} relays: $relayUrls")
-        if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: activeHexPubkey=${nostrService.activeHexPubkey.take(16)}...")
+        if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: owner=${owner.take(16)}...")
 
         if (relayUrls.isEmpty()) {
             Log.w(TAG, "fetchContactList: no relay URLs configured!")
@@ -262,7 +277,7 @@ import java.util.concurrent.ConcurrentHashMap
                                     // A relay can send anything: only the user's own,
                                     // validly signed list counts.
                                     val author = eventObj["pubkey"]?.jsonPrimitive?.contentOrNull
-                                    if (kind == 3 && author != null && author == nostrService.activeHexPubkey &&
+                                    if (kind == 3 && author != null && author == owner &&
                                         HavenBridge.verifyEvent(eventObj.toString())) {
                                         val createdAt = eventObj["created_at"]?.jsonPrimitive?.longOrNull ?: 0L
                                         val tags = eventObj["tags"]?.jsonArray?.map { tagArr ->
@@ -298,8 +313,7 @@ import java.util.concurrent.ConcurrentHashMap
                     }
 
                     client.connect()
-                    val ownerHex = nostrService.activeHexPubkey
-                    val filter = """{"kinds":[3],"authors":["$ownerHex"],"limit":1}"""
+                    val filter = """{"kinds":[3],"authors":["$owner"],"limit":1}"""
                     if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: sending REQ to $relayUrl")
                     client.send("[\"REQ\",\"$subId\",$filter]")
 
