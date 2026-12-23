@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * | `pick`         | choosing an item in a grid or viewer                     |
  * | `pop`          | tap feedback on like / repost / zap                      |
  * | `panel`        | expanding or collapsing a region                         |
+ * | `tapOpen`      | a feed line opening in place, and all that moves with it |
  * | `chrome`       | scroll-driven toolbars and bars showing/hiding           |
  * | `bannerIn/Out` | a notification banner arriving and leaving               |
  * | `ambientPulse` | a decorative loop that runs while a state holds          |
@@ -251,6 +252,12 @@ object Motion {
      * internal steps. iOS: response 0.42, damping 0.82.
      */
     fun <T> panel(): FiniteAnimationSpec<T> = springOrTween(420, 0.82f, 224f) // (2π/0.42)²
+
+    /**
+     * A feed line opening in place: its height, the scroll to the tap line
+     * and the bars, all on this one spring. iOS: response 0.36, damping 0.92.
+     */
+    fun <T> tapOpen(): FiniteAnimationSpec<T> = springOrTween(360, 0.92f, 305f) // (2π/0.36)²
 
     /**
      * Scroll-driven chrome: bars that hide as the feed scrolls.
