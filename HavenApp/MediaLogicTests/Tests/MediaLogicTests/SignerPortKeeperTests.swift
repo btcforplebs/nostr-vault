@@ -91,6 +91,40 @@ final class SignerPortKeeperTests: XCTestCase {
         XCTAssertEqual(log.all, ["NIP-46: signer port OK"])
     }
 
+    // MARK: - A slow phone
+
+    /// The app is slow to see the call, but the port is fine: nothing closes,
+    /// and the request already waiting on it gets its answer.
+    func testASlowPortIsKeptWithTheRequestWaitingOnIt() throws {
+        let ws = try url().ws
+        let before = try XCTUnwrap(keeper.peekForTests(signer)?.listenerForTests)
+        try stall(3)
+        let waiting = Waiting(ws)
+        XCTAssertEqual(keeper.reviveAll(), [])
+        XCTAssertNil(waiting.failure())
+        XCTAssertTrue(keeper.peekForTests(signer)?.listenerForTests === before)
+        XCTAssertEqual(log.all, ["NIP-46: signer port slow, kept"])
+        XCTAssertFalse(try url().changed)
+        XCTAssertEqual(moved.all, [])
+    }
+
+    func testAPortSilentPastTheLimitMovesWithOneLogin() throws {
+        let first = try url()
+        try stall(7)
+        XCTAssertEqual(keeper.reviveAll(), [signer])
+        XCTAssertEqual(log.all, ["NIP-46: signer port silent for 4 s; moved to a new one, logging in again"])
+        let again = try url()
+        XCTAssertNotEqual(again.ws, first.ws)
+        XCTAssertTrue(again.changed)
+        XCTAssertFalse(try url().changed)
+        XCTAssertEqual(moved.all, [signer])
+        try ask(again.ws)
+    }
+
+    func testTheAppWaitsTenSeconds() {
+        XCTAssertEqual(FipsNodeStreamProxy { nil }.patience, 10)
+    }
+
     // MARK: - The number was taken
 
     func testATakenPortMovesToANewOneAndForcesALogin() throws {
@@ -100,6 +134,7 @@ final class SignerPortKeeperTests: XCTestCase {
 
         XCTAssertEqual(keeper.reviveAll(), [signer])
         XCTAssertEqual(moved.all, [signer], "the old Go session is closed")
+        XCTAssertEqual(log.all, ["NIP-46: signer port silent for 4 s; moved to a new one, logging in again"], "not \"dead\": it wasn't refused")
         let again = try url()
         XCTAssertNotEqual(try port(of: again.ws), try port(of: first.ws))
         XCTAssertNotEqual(URL(string: again.ws)?.path, URL(string: first.ws)?.path, "a new token too")
@@ -166,7 +201,7 @@ final class SignerPortKeeperTests: XCTestCase {
     // MARK: - Helpers
 
     private func url() throws -> (ws: String, changed: Bool) {
-        try XCTUnwrap(keeper.url(for: signer) { [node] in FipsNodeStreamProxy { node?.grant() } })
+        try XCTUnwrap(keeper.url(for: signer) { [node] in FipsNodeStreamProxy(patience: 4) { node?.grant() } })
     }
 
     private func port(of ws: String) throws -> UInt16 { UInt16(try XCTUnwrap(URL(string: ws)?.port)) }
@@ -179,6 +214,13 @@ final class SignerPortKeeperTests: XCTestCase {
         let end = Date().addingTimeInterval(5)
         while TakenPort.accepts(proxy.port), Date() < end { usleep(10_000) }
         XCTAssertFalse(TakenPort.accepts(proxy.port))
+    }
+
+    /// The proxy sees nothing for `seconds`, as on a phone with no time for it.
+    private func stall(_ seconds: TimeInterval) throws {
+        let began = DispatchSemaphore(value: 0)
+        try XCTUnwrap(keeper.peekForTests(signer)).queue.async { began.signal(); Thread.sleep(forTimeInterval: seconds) }
+        began.wait()
     }
 
     private func ask(_ ws: String) throws {
@@ -212,6 +254,27 @@ private final class Socket {
         _ = done.wait(timeout: .now() + 10)
         guard case .string(let s) = try result.get(), s.contains("EOSE") else { throw URLError(.badServerResponse) }
     }
+}
+
+/// A request already on its way.
+private final class Waiting: @unchecked Sendable {
+    private let done = DispatchSemaphore(value: 0)
+    private var error: Error?
+    init(_ ws: String) {
+        let sent = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { [self] in
+            do {
+                let s = try Socket(ws)
+                sent.signal()
+                defer { s.close() }
+                try s.ask()
+            } catch { self.error = error }
+            done.signal()
+        }
+        sent.wait()
+        usleep(300_000) // its call reaches the port
+    }
+    func failure() -> Error? { done.wait(timeout: .now() + 12) == .success ? error : URLError(.timedOut) }
 }
 
 /// Another app's plain listener on a port number.

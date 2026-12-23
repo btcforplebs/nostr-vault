@@ -12,7 +12,9 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
 
     let token = FipsNodeBridge.hex(FipsNodeBridge.randomBytes(16))
     private let grant: Grant
-    private let queue = DispatchQueue(label: "FipsNodeStreamProxy")
+    let queue = DispatchQueue(label: "FipsNodeStreamProxy")
+    /// How long a port that takes the call may be silent before it is given up.
+    let patience: TimeInterval
     /// Guards everything below.
     private let lock = NSLock()
     private var open: (listener: NWListener, closed: DispatchSemaphore)?
@@ -21,7 +23,10 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
     private var check: (from: UInt16, seen: DispatchSemaphore)?
     private(set) var port: UInt16 = 0
 
-    init(grant: @escaping Grant) { self.grant = grant }
+    init(patience: TimeInterval = 10, grant: @escaping Grant) {
+        self.patience = patience
+        self.grant = grant
+    }
 
     /// Starts listening on 127.0.0.1; the ws URL for Go, or nil.
     func start() -> String? {
@@ -66,27 +71,46 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
 
     // MARK: - After the app was suspended
 
-    enum Revival { case healthy, reopened, lost }
+    /// `healthy`, `slow`, `untested`: left alone. `reopened`: it was dead.
+    /// `silent`: takes calls that never arrive here (another app has the
+    /// number, or we are stuck); nothing was closed. `lost`: dead, and its
+    /// number could not be had back.
+    enum Revival { case healthy, slow, untested, reopened, silent, lost }
 
     /// iOS can close the port while the app is suspended, without a word to
     /// the listener. Tests it, and if it is dead opens it again on the same
-    /// port and token, so the URL Go has still works. `.lost`: the port could
-    /// not be had back. A healthy port and its open connections are left
-    /// alone. Blocks for up to a few seconds, and one call at a time
-    /// (`SignerPortKeeper`).
+    /// port, so the URL Go has still works. Only a refused call means dead: a
+    /// busy phone can be slow to see one, and closing the port then would lose
+    /// the requests waiting on it.
+    ///
+    /// The token stays the same too, or every reopening would cost a login.
+    /// An app that held the number meanwhile may have seen it in Go's URL. It
+    /// could then reach the signer's door, but without our client key it can't
+    /// sign as us or read a reply.
+    ///
+    /// One call at a time (`SignerPortKeeper`). Blocks: usually for
+    /// milliseconds, `patience` for a silent port, about 13 s at worst for a
+    /// dead one that won't open.
     func revive() -> Revival {
-        if answers() { return .healthy }
+        switch dial(for: patience) {
+        case .seen(let after): return after > 2 ? .slow : .healthy
+        case .untested: return .untested
+        case .unseen: return .silent
+        case .refused: break
+        }
         for wait in [0, 0.1, 0.3] {
             Thread.sleep(forTimeInterval: wait)
             closeListener()
-            if listen(on: NWEndpoint.Port(rawValue: port) ?? .any), answers() { return .reopened }
+            guard listen(on: NWEndpoint.Port(rawValue: port) ?? .any) else { continue }
+            if case .refused = dial(for: 1) { continue }
+            return .reopened
         }
         closeListener()
         return .lost
     }
 
     /// A new proxy to the same signer, with its own port and token.
-    func replacement() -> FipsNodeStreamProxy { FipsNodeStreamProxy(grant: grant) }
+    func replacement() -> FipsNodeStreamProxy { FipsNodeStreamProxy(patience: patience, grant: grant) }
 
     /// Closes the listener and waits until its port is free.
     private func closeListener() {
@@ -98,16 +122,18 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
         _ = old?.closed.wait(timeout: .now() + 1)
     }
 
+    private enum Dialed { case seen(after: TimeInterval), unseen, refused, untested }
+
     /// Dials the port the way Go does, and says whether the call came in
     /// here. Another app may have taken the number, so an open port alone
     /// proves nothing; and nothing is sent, so it never sees the token.
-    private func answers(within limit: TimeInterval = 2) -> Bool {
+    private func dial(for limit: TimeInterval) -> Dialed {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return true } // can't test it, and couldn't reopen it either
+        guard fd >= 0 else { return .untested }
         defer { close(fd) }
         var from = Self.loopback(0), size = socklen_t(MemoryLayout<sockaddr_in>.size)
         guard Self.withAddress(&from, { bind(fd, $0, size) }) == 0,
-              Self.withAddress(&from, { getsockname(fd, $0, &size) }) == 0 else { return true }
+              Self.withAddress(&from, { getsockname(fd, $0, &size) }) == 0 else { return .untested }
         let seen = DispatchSemaphore(value: 0)
         lock.lock()
         check = (UInt16(bigEndian: from.sin_port), seen)
@@ -115,12 +141,18 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
         defer { lock.lock(); check = nil; lock.unlock() }
         var to = Self.loopback(port)
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
-        guard Self.withAddress(&to, { connect(fd, $0, size) }) == 0 || errno == EINPROGRESS else { return false }
+        let start = DispatchTime.now()
+        if Self.withAddress(&to, { connect(fd, $0, size) }) != 0 {
+            if errno == ECONNREFUSED { return .refused }
+            guard errno == EINPROGRESS else { return .untested }
+        }
         var p = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        while poll(&p, 1, Int32(limit * 1000)) < 0, errno == EINTR {}
         var err: Int32 = 0, len = socklen_t(MemoryLayout<Int32>.size)
-        guard poll(&p, 1, Int32(limit * 1000)) == 1,
-              getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0, err == 0 else { return false }
-        return seen.wait(timeout: .now() + limit) == .success
+        // Refused only: `isCheck` hanging up on us can show here as a reset.
+        if getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0, err == ECONNREFUSED { return .refused }
+        guard seen.wait(timeout: start + limit) == .success else { return .unseen }
+        return .seen(after: Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9)
     }
 
     private static func loopback(_ port: UInt16) -> sockaddr_in {
