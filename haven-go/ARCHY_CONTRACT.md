@@ -1,5 +1,7 @@
 # Nostr Vault on Archy: contract v1
 
+**Changed 2026-12-22 (still v1):** the setup page works over HTTPS only (§6). The apps' own requests stay plain HTTP inside FIPS and are never redirected.
+
 An Archipelago node runs the vault as an app. The vault side is in `haven-go/` (`archy*.go`, `internal/box/archy_*.go`, `cmd/havend/archy.go`).
 
 **Rule for everything below:** the vault trusts signatures, never where a request comes from. Every caller is a stranger until a paired device's key proves otherwise. The account key signs nothing here.
@@ -130,7 +132,14 @@ These are the existing rules in `docs/MESH_COPY_V2_CONTRACT.md`, with the vault 
 
 `/` redirects to `/setup`. Open it in a new tab: it refuses to be framed.
 
-1. **First visit:** npub, setup code, the Archy node's npub.
+**HTTPS only.** The setup code lasts as long as the app and can add devices. Archy's gate serves HTTP and HTTPS on the same port, and the page reads only its `X-Forwarded-Proto`:
+
+- `http`: a visit to `/` or `/setup` is sent to `https://<same host and port>/setup`.
+- Any POST to `/setup` not marked `https`, or with no such header, gets 403 and is not read. A visit with no such header gets 403 and no form.
+- `/health`, `/archy/v1/…`, files, copy and WebSockets are never redirected.
+- The certificate is the node's own, so the browser warns about it.
+
+1. **First visit:** npub, setup code, the Archy node's npub (Network, "F*ck IPs Mesh" card; the one in Settings is a different key).
 2. **Later:** the setup code opens the device page, which adds devices (QR), removes them and changes the node npub.
 
 The setup code is therefore needed for the life of the app, so keep showing it on the app's card. The owner cannot be changed.

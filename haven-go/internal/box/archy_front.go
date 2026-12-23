@@ -42,6 +42,10 @@ func (f *ArchyFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.Setup.ServeHTTP(w, r)
 		return
 	case r.URL.Path == "/" && read && r.Header.Get("Upgrade") == "" && r.Header.Get("Authorization") == "":
+		if archyProto(r) != "https" {
+			f.Setup.ServeHTTP(w, r) // sends the visit to /setup over HTTPS
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return

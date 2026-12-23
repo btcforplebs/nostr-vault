@@ -2,6 +2,9 @@ package box
 
 import "html/template"
 
+// archyNodeHelp says where Archy shows the npub its FIPS node answers to.
+const archyNodeHelp = `It's in your node's dashboard, under Network, on the "F*ck IPs Mesh" card. The "Node npub" in Settings is a different key and won't work.`
+
 // archyTmpl is the setup page. No script: the page's CSP allows none.
 var archyTmpl = template.Must(template.New("archy").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,6 +27,7 @@ code{word-break:break-all;font-size:.8rem}a{color:#c4b5fd}
 {{if eq .View "claim"}}
 <h1>Set up Nostr Vault</h1>
 <p>Claim this vault with your Nostr account. This happens once, and the owner can't be changed later.</p>
+<p class="muted">Your browser may warn about this page's certificate. Your node made it itself, so the warning is expected on your home network.</p>
 {{template "say" .}}
 <form method="post" action="/setup">
 <input type="hidden" name="do" value="claim">
@@ -31,12 +35,16 @@ code{word-break:break-all;font-size:.8rem}a{color:#c4b5fd}
 <input id="npub" name="npub" value="{{.Npub}}" placeholder="npub1…" autocomplete="off" autocapitalize="off" spellcheck="false" required>
 <label for="node">Your node's npub</label>
 <input id="node" name="node" value="{{.Node}}" placeholder="npub1…" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-<p class="muted">It's on your node's FIPS page. Your devices use it to reach this vault.</p>
+<p class="muted">` + archyNodeHelp + `</p>
 <label for="code">Setup code</label>
 <input id="code" name="code" type="password" autocomplete="off" required>
 <p class="muted">It's on this app's page on your node. Never paste your nsec here.</p>
 <button type="submit">Claim this vault</button>
 </form>
+{{else if eq .View "https"}}
+<h1>Open this page over HTTPS</h1>
+<p>The setup code is only accepted over HTTPS, so nobody on your network can read it. Nothing was changed.</p>
+<p>Open this app from your node again, with <code>https://</code> at the start of the address. Your browser may warn about the certificate. Your node made it itself, so the warning is expected on your home network.</p>
 {{else if eq .View "code"}}
 <h1>Nostr Vault</h1>
 <p>Enter the setup code to add or remove devices.</p>
@@ -59,8 +67,10 @@ code{word-break:break-all;font-size:.8rem}a{color:#c4b5fd}
 <h2>Your node's npub</h2>
 <form method="post" action="/setup"><input type="hidden" name="do" value="node">{{template "s" .Session}}
 <input name="node" aria-label="Your node's npub" value="{{.Node}}" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-<p class="muted">Change this only if your node got a new one.</p>
+<p class="muted">Change this only if your node got a new one. ` + archyNodeHelp + `</p>
 <button class="quiet" type="submit">Save</button></form>
+<h2>Tor</h2>
+<p class="muted">Your node gives every app a Tor address. This vault doesn't need one: your devices reach it over the mesh. To turn it off, open Server in your node's dashboard and switch off this app's Tor address.</p>
 {{else if eq .View "add"}}
 <h1>Add a device</h1>
 <p>Scan this in Nostr Vault on your phone or Mac. It works for one device, until {{.Until}} UTC.</p>
