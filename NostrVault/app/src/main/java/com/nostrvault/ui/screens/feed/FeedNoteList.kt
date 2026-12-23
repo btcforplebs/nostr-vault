@@ -26,7 +26,6 @@ import com.nostrvault.ui.components.COLLAPSED_REPLY_LIMIT
 import com.nostrvault.ui.components.CondensedQuoteActions
 import com.nostrvault.ui.components.FeedThreadCard
 import com.nostrvault.ui.components.RepostPlaceholder
-import com.nostrvault.ui.components.ScrollChrome
 import com.nostrvault.ui.components.TapAnchor
 import com.nostrvault.ui.components.ThreadLineAnchor
 import com.nostrvault.ui.components.rememberCondensedQuotes
@@ -82,7 +81,6 @@ internal fun FeedNoteList(
     var trustWebAuthor by sheets::trustWebAuthor
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    var viewportHeight by remember { mutableStateOf(0.dp) }
     // The tap line (TapAnchor) is where a row's card starts: the content's
     // top plus the row's own top padding. The first post sits on it at rest,
     // and a tapped post glides to it.
@@ -90,8 +88,26 @@ internal fun FeedNoteList(
     val rowTop = if (com.nostrvault.ui.components.isUncarded) 0.dp else FeedRowGap
     val listTop = padding.calculateTopPadding() + TapAnchor.BELOW_TOOLBAR - rowTop
     val listBottom = padding.calculateBottomPadding() + 88.dp + meterLift
-    // A tap always lands under the buttons, so folded bars come back with it.
-    val onTapOpen = { ScrollChrome.expand(scope) }
+    var listTopInRoot by remember { mutableFloatStateOf(0f) }
+    // The room under the last rows is only as tall as the open post needs to
+    // reach the tap line, so no blank stretch is left to scroll into.
+    val hasRoom by rememberUpdatedState(keepsTapRoom)
+    LaunchedEffect(listState, threadLineAnchor) {
+        snapshotFlow { Triple(expandedNote.value, listState.layoutInfo, hasRoom()) }.collect { (open, info, room) ->
+            if (open == null) return@collect
+            // Item offsets count from the end of the top padding.
+            val start = listTopInRoot + info.beforeContentPadding
+            val lastRow = info.totalItemsCount - if (room) 2 else 1
+            val last = info.visibleItemsInfo.lastOrNull { it.index == lastRow }
+            threadLineAnchor.fitRoom(
+                open,
+                rowsEnd = last?.let { start + it.offset + it.size },
+                listEnd = listTopInRoot + info.viewportSize.height - info.afterContentPadding,
+            )
+        }
+    }
+    // Rows regrouped during a tap's move go in when it has settled.
+    val threadsHold = remember { MotionHold<List<FeedThread>>() }
     // A condensed line's quote opens the quoted note, as the expanded row's does.
     val quoteActions = remember(viewModel, onNoteClick, onArticleClick) {
         CondensedQuoteActions(
@@ -107,13 +123,14 @@ internal fun FeedNoteList(
             .fillMaxSize()
             .onGloballyPositioned {
                 threadLineAnchor.viewportTop = it.positionInRoot().y + with(density) { (listTop + rowTop).toPx() }
-                viewportHeight = with(density) { it.size.height.toDp() }
+                listTopInRoot = it.positionInRoot().y
             },
     ) {
         if (isThreaded) {
             // A card with replies under it is a different shape from a lone post,
             // so a recycled slot is only reused for its own shape.
-            items(feedThreads, key = { it.rootId }, contentType = { if (it.entries.size > 1) "thread" else "single" }) { thread ->
+            val threads = threadsHold.show(feedThreads) { threadLineAnchor.isMoving }
+            items(threads, key = { it.rootId }, contentType = { if (it.entries.size > 1) "thread" else "single" }) { thread ->
                 // A lone bare repost of a post your mute list hides: no card
                 // (it was judged on empty text; only the original can tell).
                 val loneRepost = thread.root?.takeIf { thread.entries.size == 1 && it.isBareRepost }
@@ -125,10 +142,7 @@ internal fun FeedNoteList(
                     profileFor = { pubkey -> allProfiles[pubkey] },
                     profiles = allProfiles,
                     openNoteId = expandedNoteId,
-                    onOpenNoteChange = { id ->
-                        if (id != null) onTapOpen()
-                        expandedNoteId = id
-                    },
+                    onOpenNoteChange = { id -> expandedNoteId = id },
                     isExpanded = threadFolds[thread.rootId] ?: false,
                     onExpandedChange = { expanded ->
                         threadFolds[thread.rootId] = expanded
@@ -246,8 +260,8 @@ internal fun FeedNoteList(
         // the tap line too, until the reader scrolls back up past it. After the loading row, so the end of
         // the feed never shows a screen of blank before "Loading...".
         if (keepsTapRoom()) {
-            item(key = "tap_line_room", contentType = "tap_line_room") {
-                Spacer(Modifier.height(TapAnchor.roomBelow(viewportHeight, listTop, listBottom)))
+            item(key = TAP_ROOM_KEY, contentType = TAP_ROOM_KEY) {
+                Spacer(Modifier.height(with(density) { threadLineAnchor.room.toDp() }))
             }
         }
     }
@@ -255,6 +269,8 @@ internal fun FeedNoteList(
 
 /** Space above and below each feed row (iOS: 12 pt between rows). */
 private val FeedRowGap = 6.dp
+
+private const val TAP_ROOM_KEY = "tap_line_room"
 
 /** Row shape for LazyColumn slot reuse: reposts, posts with media and plain posts lay out differently. */
 internal fun feedRowContentType(note: com.nostrvault.data.model.FeedNote): String = when {
