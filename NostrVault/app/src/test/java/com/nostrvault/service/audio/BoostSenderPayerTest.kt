@@ -11,17 +11,33 @@ import com.nostrvault.service.NWCService
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.WalletState
+import com.nostrvault.service.NWCTimeoutException
+import com.nostrvault.service.PendingZaps
+import com.nostrvault.service.WalletPayments
 import com.nostrvault.service.WalletStatus
+import com.nostrvault.service.groups.FakePrefs
+import com.nostrvault.ui.notification.NotificationManager
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -35,7 +51,16 @@ class BoostSenderPayerTest {
     private val nwc = mockk<NWCService>(relaxed = true)
     private val configStore = mockk<ConfigStore>()
     private val status = mockk<WalletStatus>()
-    private val sender = BoostSender(nostr, configStore, nwc, status)
+    private val pills = mockk<NotificationManager>(relaxed = true)
+    private val prefs = FakePrefs()
+    private var clock = 1_000L
+    private val sender = sender()
+
+    /** The app started afresh, on what is saved. */
+    private fun sender() = BoostSender(
+        nostr, configStore, nwc, status, pills, prefs,
+        CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+    ) { clock }
 
     private val payment = BoostPlan.Payment(ValueStreamLedger.Recipient(address = "host@example.com", split = 100), sats = 21)
     private val context = BoostSender.Context(episode = "Ep 1", seconds = 61.0, message = "", item = AudioZapItem(), account = PostingAccount.Lock("npub-a", me))
@@ -67,6 +92,46 @@ class BoostSenderPayerTest {
         val r = sender.send(listOf(payment), context)
         assertEquals(BoostSender.Result.Paid, r["host@example.com"])
         coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1p4fakabc") }
+    }
+
+    /** Now Playing closes when playback ends, and took a boost being sent with it. */
+    @Test fun `closing the sheet neither stops a boost nor hides that it is on its way`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        val wallet = CompletableDeferred<String>()
+        coEvery { nwc.payInvoice(any()) } coAnswers { wallet.await() }
+        val two = payment.copy(recipient = payment.recipient.copy(address = "two@example.com"))
+        val sheet = launch(Dispatchers.Unconfined) { sender.start("boost:s", listOf(payment, two), context)!!.await() }
+        sheet.cancelAndJoin()
+        assertNull("opened again: asks first", sender.start("boost:s", listOf(payment), context))
+        assertNotNull("another song doesn't", sender.start("boost:other", emptyList(), context))
+        wallet.complete("preimage")
+        coVerify(exactly = 2) { nwc.payInvoice(any()) }
+        verify { pills.showToast("Boost sent: 42 sats", any()) }
+        assertNotNull("clearly paid: no question", sender.start("boost:s", emptyList(), context))
+    }
+
+    @Test fun `after an unclear answer another boost asks first, also when the app was closed`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        coEvery { nwc.payInvoice(any()) } throws NWCTimeoutException()
+        val r = sender.start("boost:s", listOf(payment), context)!!.await()
+        assertEquals(BoostSender.Result.MayStillSettle, r["host@example.com"])
+        verify { pills.showError(BoostSender.MAY_STILL_PAY, any(), any()) }
+        clock += PendingZaps.PENDING_MS + 1
+        assertNull("still asks after the zap window", sender.start("boost:s", listOf(payment), context))
+        val restarted = sender()
+        assertNull(restarted.start("boost:s", listOf(payment), context))
+        coVerify(exactly = 1) { nwc.payInvoice(any()) }
+        coEvery { nwc.payInvoice(any()) } returns "preimage"
+        assertNotNull("asked and tapped again: it goes", restarted.start("boost:s", listOf(payment), context))
+        assertNull("the first is still unclear", sender().start("boost:s", listOf(payment), context))
+        clock += WalletPayments.KEEP_MS + 1
+        assertNotNull("not for ever", sender().start("boost:s", emptyList(), context))
+    }
+
+    @Test fun `the sheet leaves the sending to the sender`() {
+        val sheet = java.io.File("src/main/java/com/nostrvault/ui/screens/audio/BoostSheet.kt").readText()
+        assertTrue("model.sender.start(" in sheet)
+        assertFalse("sender.send(" in sheet)
     }
 
     /** The rest of a boost was signed by the account switched to while the first part was paid. */
