@@ -178,4 +178,66 @@ class RestoreFollowListFailTest {
         assertEquals("Couldn't follow, try again", followFailedMessage(true))
         assertEquals("Couldn't unfollow, try again", followFailedMessage(false))
     }
+
+    private val z = throwaway()
+    private val everyone = setOf("wss://own.example", "wss://own2.example", "wss://purplepag.es")
+    private val real by lazy { NostrEvent("a".repeat(64), accountA, 1000, 3, listOf(listOf("p", y)), "", "") }
+
+    private fun relaysHold(list: NostrEvent) = coEvery { nostr.lookupNewestReplaceable(3, accountA, any(), any(), any()) } returns
+        NostrService.ReplaceableLookup(list, asked = 3, answered = 3, answeredBy = everyone, from = setOf("wss://own.example"))
+
+    /** Restores, gets [first] back [afterMs] later, then follows [z]; the list that follow published. */
+    private fun followAfterRestore(first: BroadcastTally.Outcome, afterMs: Long, meanwhile: () -> Unit = {}): List<String> {
+        relaysHold(real)
+        val outcomes = java.util.concurrent.ConcurrentLinkedQueue(listOf(first))
+        every { nostr.postEvent(any(), any()) } answers {
+            val answer = secondArg<((BroadcastTally.Outcome) -> Unit)?>()
+            val outcome = outcomes.poll() ?: BroadcastTally.Outcome.ACCEPTED
+            if (afterMs == 0L) answer?.invoke(outcome) else Thread { Thread.sleep(afterMs); answer?.invoke(outcome) }.start()
+        }
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        restoreOver()
+        Thread.sleep(afterMs + 500)
+        if (first == BroadcastTally.Outcome.REFUSED) assertNotRestored(restoreFailedMessage(FollowPublishFailure.AllRefused))
+        meanwhile()
+        feed.followUser(z)
+        val until = System.currentTimeMillis() + 5_000
+        while (signed.size < 2) { check(System.currentTimeMillis() < until) { "no follow signed" }; Thread.sleep(10) }
+        return signed.last().tags.filter { it[0] == "p" }.map { it[1] }
+    }
+
+    @Test
+    fun `a follow after a refused restore keeps the real list`() {
+        assertEquals(listOf(y, z), followAfterRestore(BroadcastTally.Outcome.REFUSED, afterMs = 300))
+    }
+
+    @Test
+    fun `also when the refusal comes at once`() {
+        assertEquals(listOf(y, z), followAfterRestore(BroadcastTally.Outcome.REFUSED, afterMs = 0))
+    }
+
+    @Test
+    fun `also when the vault's own relay still holds the refused list`() {
+        assertEquals(listOf(y, z), followAfterRestore(BroadcastTally.Outcome.REFUSED, afterMs = 300) { relaysHold(signed.last()) })
+        // Dated after it, or that relay would keep it.
+        coVerify { nostr.signEventAsync(3, any(), any(), any(), any(), any(), any(), signed.first().createdAt + 1) }
+    }
+
+    @Test
+    fun `a follow after a restore that went out builds on it`() {
+        assertEquals(listOf(x, z), followAfterRestore(BroadcastTally.Outcome.ACCEPTED, afterMs = 300))
+    }
+
+    @Test
+    fun `two refused edits in a row go back to the list before both`() {
+        fun copy(at: Long) = ContactManager.ListCopy("me", listOf(listOf("p", "$at")), "", at)
+        val lists = RefusedLists()
+        lists.refused(copy(3), copy(2))
+        assertEquals(copy(2), lists.settled(copy(3)))
+        lists.refused(copy(2), copy(1))
+        assertEquals(copy(1), lists.settled(copy(3)))
+        assertEquals(copy(4), lists.settled(copy(4)))
+        assertEquals(null, lists.settled(null))
+    }
 }

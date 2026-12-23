@@ -130,10 +130,13 @@ import java.util.concurrent.ConcurrentHashMap
                         lastContactListCreatedAt.updateAndGet { maxOf(it, result.createdAt) }
                         // After a relaunch the local list's other tags are not in
                         // memory; the relay copy's are the newest known.
-                        if (contactListTags.isEmpty()) contactListTags = result.tags
+                        // Never one every relay refused, which the vault's own relay can still hold.
+                        val copy = ContactManager.ListCopy(nostrService.activeHexPubkey, result.tags, result.content, result.createdAt)
+                            .let { refusedLists.settled(it) ?: it }
+                        if (contactListTags.isEmpty()) contactListTags = copy.tags
                         val known = knownContactList
-                        if (known == null || known.owner != nostrService.activeHexPubkey || known.createdAt < result.createdAt) {
-                            knownContactList = ContactManager.ListCopy(nostrService.activeHexPubkey, result.tags, result.content, result.createdAt)
+                        if (known == null || known.owner != nostrService.activeHexPubkey || known.createdAt < copy.createdAt) {
+                            knownContactList = copy
                         }
                         _hasAttemptedContactLoad.value = true
                         _isLoadingContacts.value = false

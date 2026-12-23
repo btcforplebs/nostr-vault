@@ -42,8 +42,17 @@ import com.nostrvault.ui.notification.FollowKind
         // prompt is open must not put A's follows under B's key.
         val lock = nostrService.lockPostingAccount()
         var refusal: FollowPublishFailure? = null
+        // Both on the main thread: whether every relay refused it, and the tags and content it took the place of.
+        var refusedEverywhere = false
+        var replaced: Pair<List<List<String>>, String>? = null
         val fail: (refusedAt: Long?) -> Unit = { refusedAt ->
             scope.launch(Dispatchers.Main.immediate) {
+                refusedEverywhere = refusedAt != null
+                replaced?.let { (tags, content) ->
+                    contactListTags = tags
+                    contactListContent = content
+                    replaced = null
+                }
                 val restore = followRollback(_followedPubkeys.value, shown, rollback)
                 if (restore != null) {
                     if (refusedAt != null) refusedContactListCreatedAt = refusedAt
@@ -85,7 +94,9 @@ import com.nostrvault.ui.notification.FollowKind
                     val lookup = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
-                    val fetched = lookup?.event?.let { ContactManager.ListCopy(owner, it.tags, it.content, it.createdAt) }
+                    val found = lookup?.event?.let { ContactManager.ListCopy(owner, it.tags, it.content, it.createdAt) }
+                    // The vault's own relay can still hold a list every other relay refused.
+                    val fetched = refusedLists.settled(found)
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
                     val why = if (lookup == null) ListMerge.NOT_ANSWERED
                         else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)
@@ -123,7 +134,8 @@ import com.nostrvault.ui.notification.FollowKind
                         content = base.content,
                         tags = tags,
                         lockedTo = lock,
-                        notBefore = base.createdAt + 1,
+                        // After a refused copy found just now too, or a relay holding it would keep it.
+                        notBefore = maxOf(base.createdAt, found?.takeIf { it != fetched }?.createdAt ?: 0L) + 1,
                     ) }.onFailure { Log.e(TAG, "contact list not signed: ${it.message}") }
                         .getOrElse { e ->
                             // The list is the previous account's: nothing to roll back here.
@@ -159,6 +171,9 @@ import com.nostrvault.ui.notification.FollowKind
                                 KeptFollow.published(keptFollowsPending, pubkeys, owner)
                             } else {
                                 refusal = FollowPublishFailure.AllRefused
+                                // The next edit builds on the list before it, not on one nobody has.
+                                refusedLists.refused(it, base)
+                                knownContactList = refusedLists.settled(knownContactList)
                                 fail(event.createdAt)
                             }
                         }
@@ -174,6 +189,9 @@ import com.nostrvault.ui.notification.FollowKind
             // The list as saved: the newest copy with this edit. Shown once no other edit is still on its way.
             val pubkeys = contactManager.parseContactList(saved.tags).pubkeys
             withContext(Dispatchers.Main.immediate) {
+                // Refused already: what it replaced is back on the screen.
+                if (refusedEverywhere) return@withContext
+                replaced = contactListTags to contactListContent
                 contactListTags = saved.tags
                 contactListContent = saved.content
                 if (last && _followedPubkeys.value != pubkeys && nostrService.activeHexPubkey == owner) {
