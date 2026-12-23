@@ -64,11 +64,14 @@ globalThis.indexedDB = {
 }
 
 // Every relay: answers a REQ from `net.events`, takes any EVENT into it.
-const net = { events: [], published: [] }
+const net = { events: [], published: [], down: new Set() }
 class FakeSocket {
   static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3
   readyState = 0
-  constructor(url) { this.url = url; setTimeout(() => { this.readyState = 1; this.onopen?.() }) }
+  constructor(url) { this.url = url; setTimeout(() => {
+    if (net.down.has(new URL(url).hostname)) { this.readyState = 3; this.onerror?.({}); this.onclose?.({}); return }
+    this.readyState = 1; this.onopen?.()
+  }) }
   reply(m) { setTimeout(() => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(m) })) }
   send(raw) {
     const [type, a, ...filters] = JSON.parse(raw)
@@ -94,12 +97,12 @@ const listBy = sk => (pks, created_at) => finalizeEvent({ kind: 3, created_at, c
 const until = async (what, ok) => { for (let i = 0; i < 200; i++) { if (ok()) return; await new Promise(r => setTimeout(r, 25)) } assert.fail(`waited for ${what}`) }
 
 /** The page open for `sk`'s account, with `saved` already in this browser and `current` on every relay. */
-async function open({ sk = generateSecretKey(), saved = [], current, readOnly = false, Page = RecoverListPage, props = {} }) {
+async function open({ sk = generateSecretKey(), saved = [], current, readOnly = false, dead = [], Page = RecoverListPage, props = {} }) {
   const me = getPublicKey(sk), signed = [], stored = [current].filter(Boolean)
   let reloads = 0
-  net.events = [current].filter(Boolean); net.published = []
+  net.events = [current].filter(Boolean); net.published = []; net.down = new Set(dead)
   dbs.set(backupDbName(me), new Map(saved.map(s => [s.id, { ...s, savedAt: 1 }])))
-  const own = ["wss://one.example", "wss://two.example"]
+  const own = ["wss://one.example", "wss://two.example", ...dead.map(h => `wss://${h}`)]
   const ctx = {
     session: { pubkey: me, method: "nip07" }, signer: { readOnly, signEvent: async t => { const e = finalizeEvent(t, sk); signed.push(e); return e } },
     account: { relays: { read: own, write: own, listed: own }, contacts: current },
@@ -187,6 +190,35 @@ test("Re-follow: one person is followed, the row stays with a tick, and the app 
   assert.match(p.text(), /Will follow again \(2\)/)
   await p.press("Restore This List") // against the list the re-follow made
   await until("the restore", () => /Restored: 3 follows/.test(p.text()))
+  p.unmount()
+})
+
+test("with 2 live and 2 dead relays Restore stays blocked, Re-follow works, and Back shows the new list", async () => {
+  const sk = generateSecretKey(), list = listBy(sk)
+  const old = list([1, 2, 3], now() - 9 * 86400), current = list([1, 9], now() - 3600)
+  const p = await open({ sk, saved: [old], current, dead: ["three.example", "four.example"] })
+  await p.press("Restore")
+  await until("the refusal", () => /Not enough of your relays answered/.test(p.text()))
+  await p.press("Re-follow")
+  await until("the tick", () => p.root.all(n => n.localName === "span" && n.textContent === "✓").length === 1)
+  assert.deepEqual(p.signed[0].tags, [["p", P(1)], ["p", P(9)], ["p", P(2)]])
+  assert.equal(p.buttons("Restore This List").length, 0, "the follow didn't open Restore")
+  await p.press("Check again") // clears the ticks; Back must still look again
+  await until("the refusal again", () => /Not enough of your relays answered/.test(p.text()) && p.buttons("Check again").length)
+  await p.press("‹ Follows versions")
+  await until("the new list as Now", () => /Now[^R]*3 follows/.test(p.text()))
+  p.unmount()
+})
+
+test("the list now is empty: Restore doesn't say it was saved", async () => {
+  const sk = generateSecretKey(), list = listBy(sk)
+  const p = await open({ sk, saved: [list([1, 2], now() - 9 * 86400)], current: list([], now() - 3600) })
+  await p.press("Restore")
+  await until("the check", () => /follow list from .*: 0 follows\./.test(p.text()))
+  assert.doesNotMatch(p.text(), /saved in this browser first/)
+  await p.press("Restore This List")
+  await until("the restore", () => /Restored: 2 follows/.test(p.text()))
+  assert.doesNotMatch(p.text(), /The list you had is saved here/)
   p.unmount()
 })
 

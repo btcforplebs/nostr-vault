@@ -99,7 +99,6 @@ export async function restoreList({ ctx, old, shown, store, ask }) {
   if (!ownList(old, me)) throw new Error("That list isn't one you signed, so it can't be restored.")
   if (!followsOf(old).length) throw new Error("That list follows nobody, so it wasn't restored.")
   const base = await restoreBase({ ctx, ask })
-  if (ctx.session.pubkey !== me) throw new Error("The account changed, so nothing was changed.")
   if (shown && base.id !== shown.id) throw new Error("Your follow list changed since you looked, so nothing was changed. Check the changes again.")
   try {
     await keepSnapshot(store, base, me)
