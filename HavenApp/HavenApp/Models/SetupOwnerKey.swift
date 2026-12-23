@@ -145,9 +145,15 @@ struct SetupNewKey {
 
     /// At launch: one a crash left behind just after setup was done. Goes by
     /// the config as config.json has it, before a halfway setup is finished
-    /// in memory: until that is saved, this may be the only copy.
+    /// in memory: until that is saved, this may be the only copy. It is also
+    /// when setup counts as done (from .env) with this account but no key.
     mutating func forgetAtLaunch(_ loaded: HavenConfig, loadFailed: Bool) {
-        if loaded.hasCompletedSetup, !loadFailed { try? forget() }
+        guard loaded.hasCompletedSetup, !loadFailed else { return }
+        if loaded.ownerNcryptsec.isEmpty, loaded.ownerNsec.isEmpty {
+            // One that can't be read now is looked at again next launch.
+            guard let kept = try? stored(), kept.npub != loaded.ownerNpub else { return }
+        }
+        try? forget()
     }
 
     /// Whether config.json, as read back, holds the finished account. A save

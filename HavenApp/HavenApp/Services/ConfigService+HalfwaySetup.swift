@@ -5,7 +5,7 @@ extension ConfigService {
     /// finished here, so nobody goes through it again (SetupResume). Publishes
     /// nothing; the caller saves.
     func finishHalfwaySetup() {
-        var newKey = SetupNewKey(publicKey: { _ in nil })
+        var newKey = SetupNewKey(publicKey: SetupKeyTools.app.publicKey)
         newKey.forgetAtLaunch(config, loadFailed: loadFailed)
         guard let way = SetupResume.way(config, storedKey: {
             SetupStoredOwnerKey.stored(in: config, for: config.ownerNpub,

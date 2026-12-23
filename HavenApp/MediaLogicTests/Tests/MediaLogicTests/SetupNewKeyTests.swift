@@ -158,6 +158,28 @@ final class SetupNewKeyTests: XCTestCase {
         XCTAssertNil(kept)
     }
 
+    /// The finishing save failed, and a launch took setup as done from .env:
+    /// the account without its key. The kept key is the only copy.
+    func testALaunchKeepsTheOnlyCopyOfTheAccountsKey() throws {
+        let shown = try shownThenDied()
+        var config = finished()
+        config.ownerNcryptsec = ""
+        config.ownerNpub = shown.npub
+        config.accountCredentials = ["npub1other": "ncryptsec1other"]
+        var launch = open()
+        launch.forgetAtLaunch(config, loadFailed: false)
+        XCTAssertEqual(kept, shown.nsec)
+        // Nor one it can't read now.
+        var unreadable = SetupNewKey(publicKey: { _ in nil }, keychain: keychain, privateGroup: "mine")
+        config.ownerNpub = "npub1other"
+        unreadable.forgetAtLaunch(config, loadFailed: false)
+        XCTAssertEqual(kept, shown.nsec)
+        // A read-only or signer account that isn't its own.
+        config.ownerNpub = try XCTUnwrap(mint()).npub
+        launch.forgetAtLaunch(config, loadFailed: false)
+        XCTAssertNil(kept)
+    }
+
     // MARK: Where it is called
 
     /// Key shown, Back, Bring an account, one step on, quit (Tron on #4129):
