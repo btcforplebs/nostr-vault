@@ -92,6 +92,11 @@ pub struct StartOptions {
     /// offers still go unanswered: the engine is never open. For a phone that
     /// reads its follows' photos (client engine).
     pub read_anyone: bool,
+    /// Post no public ad (kind 37195). For a phone with no paired device:
+    /// paired ones find it by the ad, and nobody else needs it. The ad
+    /// relays are still read, so the node can dial peers by theirs. False
+    /// (the default) posts it, as before.
+    pub no_advert: bool,
 }
 
 /// What sharing gives the mesh before it stops, unless the app sets its own.
@@ -410,7 +415,7 @@ fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
 {native_api}  rendezvous:
     nostr:
       enabled: true
-      advertise: true
+      advertise: {advertise}
       policy: configured_only
       share_local_candidates: {lan}
 {lan_ips}{relays}dns:
@@ -418,10 +423,11 @@ fn config_yaml(opts: &StartOptions) -> Result<Zeroizing<String>> {
 transports:
   udp:
     bind_addr: "0.0.0.0:{port}"
-    advertise_on_nostr: true
+    advertise_on_nostr: {advertise}
     public: false
     mtu: {UDP_MTU}
 {ble}{peers}"#,
+        advertise = !opts.no_advert,
         lan = opts.lan, ble = nearby::ble_radio::yaml(),
         lan_ips = lan_ips,
         port = opts.udp_port,
@@ -1054,6 +1060,35 @@ mod tests {
             let yaml = config_yaml(&opts).unwrap();
             mesh_config(&yaml).unwrap_or_else(|e| panic!("{e:#}\n{}", yaml.as_str()));
         }
+    }
+
+    /// `no_advert` stops the ad and nothing else: peers are still found by
+    /// their ads, and the node still signals over the same relays.
+    #[test]
+    fn no_advert_posts_no_ad_and_still_finds_peers() {
+        let phone = Identity::generate().npub();
+        let shape = |no_advert| StartOptions {
+            peers: vec![phone.clone()],
+            relays: vec!["wss://relay.primal.net".into()],
+            read_anyone: true,
+            public_seeds: true,
+            no_advert,
+            ..Default::default()
+        };
+        let quiet = mesh_config(&config_yaml(&shape(true)).unwrap()).unwrap();
+        let loud = mesh_config(&config_yaml(&shape(false)).unwrap()).unwrap();
+        assert!(!quiet.node.rendezvous.nostr.advertise, "no ad");
+        assert!(quiet.transports.udp.iter().all(|(_, u)| !u.advertise_on_nostr()));
+        assert!(loud.node.rendezvous.nostr.advertise, "the default posts it, as before");
+        assert!(loud.transports.udp.iter().all(|(_, u)| u.advertise_on_nostr()));
+        assert!(quiet.node.rendezvous.nostr.enabled);
+        assert_eq!(quiet.node.rendezvous.nostr.advert_relays, loud.node.rendezvous.nostr.advert_relays);
+        assert_eq!(quiet.node.rendezvous.nostr.dm_relays, loud.node.rendezvous.nostr.dm_relays);
+        assert_eq!(quiet.peers.len(), loud.peers.len());
+        assert!(quiet.peers.iter().any(|p| p.npub == phone && p.via_nostr));
+        // The app's options JSON, and one without the key (Android, Mac, box).
+        assert!(serde_json::from_str::<StartOptions>(r#"{"no_advert":true}"#).unwrap().no_advert);
+        assert!(!serde_json::from_str::<StartOptions>("{}").unwrap().no_advert);
     }
 
     /// Every app config pins the UDP MTU: 1357 on iOS and the Mac (FIPS

@@ -1,26 +1,30 @@
 #if os(macOS)
 import AppKit
+#endif
 import Foundation
 import os.log
 
 private let logger = Logger(subsystem: "com.havenapp", category: "fips-node-link")
 
-/// Nostr Vault's one checked link to FIPS Node on this Mac. A signed v2
+/// Nostr Vault's one checked link to FIPS Node on this device. On the Mac: a signed v2
 /// `hello` on launch, on coming to the front, and every 30 s while the app
 /// runs, under the name "Nostr Vault" (FIPS Node's Apps list shows it
 /// "Active now"). The node npub is pinned on first sight, its address is
 /// worked out from the npub here, and the link is up only while a utun
 /// holds that address. "Connected to FIPS Node", site hosting and the mesh
 /// browser's other ports read it; nothing reads an unsigned `status`.
-/// iOS keeps its own paths.
+/// iPhone and iPad: the same hello, asked only when the mesh browser opens a
+/// page (`presence`); the rest of the app keeps its own paths there.
 @MainActor
 final class FipsNodeLink: ObservableObject {
     static let shared = FipsNodeLink()
 
     @Published private(set) var state: FipsNodeLinkLogic.State = .unknown
 
+    #if os(macOS)
     private var timer: Timer?
-    private var asking = false
+    #endif
+    private var asking: Task<FipsNodeLinkLogic.State, Never>?
 
     /// The node and its address while connected, else nil.
     var node: (npub: String, address: String)? {
@@ -35,6 +39,7 @@ final class FipsNodeLink: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: FipsNodeLinkLogic.pinKey) }
     }
 
+    #if os(macOS)
     /// Idempotent: say hello now, then every 30 s and on each return to the front.
     func start() {
         guard timer == nil else { return }
@@ -47,13 +52,33 @@ final class FipsNodeLink: ObservableObject {
         }
         Task { await refresh() }
     }
+    #else
+    /// Where FIPS Node stands now, for the mesh browser.
+    func presence() async -> FipsNodePresence {
+        guard FipsNodeBridgeClient.fipsNodeInstalled else { return .notInstalled }
+        var link = await refresh()
+        var asked = 1
+        while asked < FipsNodePresence.tries, FipsNodePresence.worthAskingAgain(link) {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            link = await refresh()
+            asked += 1
+        }
+        return .of(installed: true, link: link)
+    }
+    #endif
 
-    /// One hello, unless one is in flight. Returns the state it left.
+    /// One hello; a second ask while one is in flight gets its answer.
     @discardableResult
     func refresh() async -> FipsNodeLinkLogic.State {
-        guard !asking else { return state }
-        asking = true
-        defer { asking = false }
+        if let asking { return await asking.value }
+        let ask = Task { await askNow() }
+        asking = ask
+        let next = await ask.value
+        asking = nil
+        return next
+    }
+
+    private func askNow() async -> FipsNodeLinkLogic.State {
         let pinned = Self.pinned
         let hello = await Task.detached { Self.hello(pinned: pinned) }.value
         if case let .node(npub) = hello, pinned == nil {
@@ -70,6 +95,8 @@ final class FipsNodeLink: ObservableObject {
     /// reinstall). The view asks first.
     func forgetPinnedNode() async {
         logger.notice("[link] pinned FIPS Node forgotten")
+        // A hello in flight still checks against the old key.
+        _ = await asking?.value
         Self.pinned = nil
         await refresh()
     }
@@ -102,4 +129,3 @@ final class FipsNodeLink: ObservableObject {
         return Data(b)
     }
 }
-#endif
