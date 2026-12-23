@@ -97,11 +97,7 @@ fun SetupWizardScreen(
 
             AnimatedContent(
                 targetState = step,
-                transitionSpec = {
-                    (slideInHorizontally(Motion.panel()) { it } + fadeIn(Motion.panel())).togetherWith(
-                        slideOutHorizontally(Motion.panel()) { -it } + fadeOut(Motion.panel())
-                    )
-                },
+                transitionSpec = { ShellMotion.step() },
                 label = "wizard_step",
             ) { currentStep ->
                 when (currentStep) {
