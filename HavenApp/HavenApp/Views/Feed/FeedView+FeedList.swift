@@ -354,6 +354,7 @@ extension FeedView {
                     }
                 }
                 .onChange(of: expandedNoteId) { _, openId in
+                    threadLineTops.openShapes.opened(openId)
                     // What a regroup held back above the open post lands now.
                     if rowStore.aboveOpenWaits {
                         rowStore.aboveOpenWaits = false
