@@ -1,8 +1,8 @@
 // Settings › Recover a List (RESEARCH/NV_LIST_MERGE_PLAN.md): the user's lists, then every version of one of them
-// this browser's vault, Following Backup and the relays still hold, newest first, one summary line each. Tick
+// this browser's vault, the follow list copies saved beside it and the relays hold, newest first, one line each. Tick
 // versions, tap Merge + save: every entry of them and of the list now, each once, signed as a new version
 // (list-merge-save.js) after one confirm. Per-entry ticks only behind Review. Nothing merges or saves by itself.
-// Empty versions are shown, never offered.
+// Empty versions are shown, never offered. A follow list can also be put back whole (FollowRestore.jsx).
 import { useEffect, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { AuthorName } from "../components/NoteCard.jsx"
@@ -13,6 +13,8 @@ import { latestList, ListNotSaved } from "../net/list-edit.js"
 import { decrypterFor, showBlockList } from "../net/blocks.js"
 import { findVersions, listOverview } from "../net/list-versions.js"
 import { saveMerged } from "../net/list-merge-save.js"
+import { snapshotStore, keepSnapshot, otherCopies, MAX_SNAPSHOTS } from "../net/follow-backup.js"
+import { FollowRestore } from "./FollowRestore.jsx"
 import { clientName, countLine, changeLine, changeTitles, mergeExplainer, saveLine, remuteLine, leftOutLines, NIP44_NOTE, needsNip44Note, entryNote } from "../net/list-version-labels.js"
 import {
   MERGE_KINDS, mergeKind, openVersion, openForMerge, unread, pickProblem, deltaOf, wasWipe, buildMerge, mergedTags, mergeSummary,
@@ -23,8 +25,10 @@ const short = at => new Date(at * 1000).toLocaleDateString(undefined, { month: "
 const entries = n => `${n} entr${n === 1 ? "y" : "ies"}`
 const SHOW = 200
 
-/** The list the address names (`#/settings/recover-list?kind=3`, the wipe alarm's Recover), if it can be merged. */
+/** The list the address names (`#/settings/recover-list?kind=3`, the wipe alarm's Recover), if it can be merged.
+ *  Following Backup's old address (`#/settings/following-backup`) names the follow list. */
 export function kindFromHash(hash = globalThis.location?.hash ?? "") {
+  if (hash.startsWith("#/settings/following-backup")) return 3
   const i = hash.indexOf("?")
   const k = Number(new URLSearchParams(i < 0 ? "" : hash.slice(i + 1)).get("kind"))
   return Number.isInteger(k) && mergeKind(k) ? k : null
@@ -34,7 +38,7 @@ export function RecoverListPage({ ctx }) {
   const [kind, setKind] = useState(kindFromHash)
   const [overview, setOverview] = useState(null)
   useEffect(() => { listOverview(ctx).then(setOverview, () => setOverview([])) }, [ctx.session.pubkey])
-  if (kind) return <ListVersions ctx={ctx} kind={kind} onBack={() => setKind(null)} />
+  if (kind) return <ListVersions key={`${ctx.session.pubkey}:${kind}`} ctx={ctx} kind={kind} onBack={() => setKind(null)} />
   return (
     <>
       <p class="settings-note muted small">Your vault keeps old versions of your lists. Open a list, tick the versions to
@@ -46,7 +50,7 @@ export function RecoverListPage({ ctx }) {
             <div key={k} class="settings-row static relay-edit-row">
               <button class="follow-backup-open" onClick={() => setKind(k)}>
                 <span class="settings-title">{name}</span>
-                <span class="muted small">{!overview ? "…" : o?.versions ? `${o.versions} kept by your vault · newest ${short(o.newest)}` : "None kept by your vault yet"}</span>
+                <span class="muted small">{!overview ? "…" : o?.versions ? `${o.versions} kept · newest ${short(o.newest)}` : "None kept yet"}</span>
               </button>
             </div>
           )
@@ -64,7 +68,8 @@ function ListVersions({ ctx, kind, onBack }) {
   const { name } = mergeKind(kind)
   const readOnly = !!ctx.signer?.readOnly
   const [load, setLoad] = useState(0)
-  const [state, setState] = useState(null) // { current, checked, versions: [opened] }
+  const [state, setState] = useState(null) // { current, checked, versions: [opened], copies, copiesErr }
+  const [restoring, setRestoring] = useState(null) // the follow list being put back whole
   const [picked, setPicked] = useState(() => new Set())
   const [rows, setRows] = useState(null) // the merge being confirmed
   const [review, setReview] = useState(false)
@@ -78,6 +83,15 @@ function ListVersions({ ctx, kind, onBack }) {
       findVersions(ctx, kind),
       decrypterFor(ctx.session, { signer: ctx.signer }).catch(() => ({})),
     ])
+    // The follow list's own copies in this browser: the newest list is saved each time this page finds one, and every
+    // copy is offered, also one findVersions leaves out.
+    let copies = [], copiesErr = ""
+    if (kind === 3) {
+      const store = snapshotStore(me)
+      if (latest.event) await keepSnapshot(store, latest.event, me).catch(() => {})
+      try { copies = await otherCopies(store, me, new Set([latest.event?.id, ...found.map(e => e.id)])) } catch (e) { copiesErr = String(e?.message ?? e) }
+      copies = await Promise.all(copies.map(ev => openVersion({ ...ev, from: ["browser"] })))
+    }
     const evs = latest.event && !found.some(e => e.id === latest.event.id) ? [{ ...latest.event, from: ["relays"] }, ...found] : found
     const open = opener?.decrypt ? c => opener.decrypt(c) : null
     // Only the list now is decrypted here; an older version's private part is opened when it is ticked, so a NIP-07 or
@@ -86,19 +100,21 @@ function ListVersions({ ctx, kind, onBack }) {
     for (const ev of evs) versions.push(await openVersion(ev, ev.id === latest.event?.id ? open : undefined))
     if (ctx.session.pubkey !== me) return
     const current = latest.event ? versions.find(v => v.ev.id === latest.event.id) : null
-    setState({ current, checked: !!latest.checked, versions, open })
+    setState({ current, checked: !!latest.checked, versions, open, copies, copiesErr })
     setPicked(new Set()); setRows(null); setReview(false)
   })() }, [kind, load])
 
   if (!state) return <><Back name={name} onBack={onBack} /><p class="settings-note muted small">Looking for versions in your vault and on your relays…</p></>
-  const { current, checked, versions } = state
+  const { current, checked, versions, copies, copiesErr } = state
   const others = versions.filter(v => v.ev.id !== current?.ev.id)
   // Every version, newest first, so each row can say what it changed against the one before it.
   const timeline = [...versions].sort((a, b) => b.ev.created_at - a.ev.created_at || (a.ev.id < b.ev.id ? -1 : 1))
   const olderOf = v => timeline[timeline.indexOf(v) + 1]
   const chosen = others.filter(v => picked.has(v.ev.id))
   const enough = chosen.length >= (current ? 1 : 2)
-  const done = text => { setMsg(text); setLoad(n => n + 1) }
+  const done = text => { setRestoring(null); setMsg(text); setLoad(n => n + 1) }
+  if (restoring) return <FollowRestore ctx={ctx} list={restoring} current={current?.ev ?? null} onDone={done}
+    onBack={changed => { setRestoring(null); if (changed) done("") }} />
   const confirm = rows && <SaveConfirm ctx={ctx} kind={kind} name={name} current={current} rows={rows} review={review}
     onReview={() => setReview(true)} onCancel={() => { setRows(null); setReview(false) }} onSaved={done} onStale={done} />
   if (rows && review) return <MergeView ctx={ctx} kind={kind} name={name} rows={rows} setRows={setRows} onBack={() => setReview(false)}>{confirm}</MergeView>
@@ -130,15 +146,19 @@ function ListVersions({ ctx, kind, onBack }) {
       <div class="card">
         <p class="settings-title">Merge old versions</p>
         <p class="muted small">{mergeExplainer(kind)} Tick the versions below, then tap Merge + save. Nothing changes until you tap Save.</p>
+        {kind === 3 && <p class="muted small">Or tap {readOnly ? "View" : "Restore"} on one version to see who it would follow again and who it would unfollow{readOnly ? "" : ", and put that whole list back"}.</p>}
         {!current && <p class="muted small">No current {name.toLowerCase()} list of yours was found.</p>}
         {current?.reason && <p class="small">Your list now has a private part that can't be opened ({current.reason}), so it can't be merged.</p>}
         {!checked && <p class="small">Not enough of your relays answered to be sure this is your newest list. Save waits until they answer.</p>}
-        {msg && <p class="small">{msg}</p>}
+        {copiesErr && <p class="small">The copies saved in this browser couldn't be read ({copiesErr}).</p>}
+        {msg && <p class="small" role="status">{msg}</p>}
       </div>
       <section class="settings-group">
-        {!others.length && <p class="settings-note muted small">No older version of this list was found yet. Your vault keeps one each time the list changes.</p>}
+        {!others.length && !copies.length && <p class="settings-note muted small">No older version of this list was found yet. Your vault keeps one each time the list changes.</p>}
         {current && <VersionRow kind={kind} v={current} older={olderOf(current)} wipe={wasWipe(timeline, timeline.indexOf(current))} now />}
-        {others.map(v => <VersionRow key={v.ev.id} kind={kind} v={v} older={olderOf(v)} wipe={wasWipe(timeline, timeline.indexOf(v))} picked={picked.has(v.ev.id)} onToggle={() => toggle(v.ev.id)} />)}
+        {others.map(v => <VersionRow key={v.ev.id} kind={kind} v={v} older={olderOf(v)} wipe={wasWipe(timeline, timeline.indexOf(v))} picked={picked.has(v.ev.id)} onToggle={() => toggle(v.ev.id)} onRestore={kind === 3 ? () => setRestoring(v.ev) : null} readOnly={readOnly} />)}
+        {copies.map(v => <VersionRow key={v.ev.id} kind={kind} v={v} problem="Dated ahead of now, so it can only be restored whole." onRestore={() => setRestoring(v.ev)} readOnly={readOnly} />)}
+        {kind === 3 && <p class="settings-note muted small">Your follow list is saved in this browser when you follow or unfollow here, and when this page finds a newer one. The newest {MAX_SNAPSHOTS} are kept.</p>}
       </section>
       {readOnly ? <p class="settings-note muted small">{READ_ONLY}</p> : others.length > 0 && (rows ? confirm : (
         <div class="settings-note">
@@ -154,8 +174,7 @@ const Back = ({ name, onBack }) => <div class="settings-note"><button class="sma
 
 /** One version: the app that saved it and when, how many entries, what it changed against the one before it, and a
  *  flag when that change was a wipe. `now`: the list as it is, shown first and not tickable. */
-function VersionRow({ kind, v, older, wipe, now, picked, onToggle }) {
-  const problem = now ? "" : pickProblem(v)
+function VersionRow({ kind, v, older, wipe, now, picked, onToggle, onRestore, readOnly, problem = now ? "" : pickProblem(v) }) {
   const count = countLine(kind, v.entries.size) + (unread(v) ? " + private" : "")
   return (
     <label class="settings-row static relay-edit-row">
@@ -167,6 +186,7 @@ function VersionRow({ kind, v, older, wipe, now, picked, onToggle }) {
         {wipe && <span class="small list-wipe-flag">This one wiped your list</span>}
         {(problem || v.locked) && <span class="muted small">{problem || "Private part opens when you tick it"}</span>}
       </span>
+      {onRestore && v.entries.size > 0 && <button type="button" class="small" onClick={onRestore} aria-label={`${readOnly ? "View" : "Restore"} the version from ${day(v.ev.created_at)}`}>{readOnly ? "View" : "Restore"}</button>}
     </label>
   )
 }

@@ -30,7 +30,7 @@ import { KEEP_IT } from "../components/StorageNote.jsx"
 export const DASHBOARD_TOPIC = "nv.dashboard.changed"
 /** The pages a row may open, by name. */
 export const GO = {
-  accounts: "#/accounts", "following-backup": "#/settings/following-backup", wot: "#/wot", blocked: "#/settings/blocked",
+  accounts: "#/accounts", follows: "#/settings/recover-list?kind=3", wot: "#/wot", blocked: "#/settings/blocked",
   relays: "#/settings/relays", "relay-access": "#/settings/relay-access", "media-servers": "#/settings/media-servers", restore: "#/settings/backup", logs: "#/settings/logs",
 }
 export const JOBS = ["import", "skip", "media", "export", "retry", "restart"]
@@ -57,7 +57,7 @@ export function dashboardAnswer(x, h) {
     detail: `${[key.done, follow, backup].filter(Boolean).length} of 3`,
     rows: [
       { icon: "key", title: key.title, detail: key.detail, state: key.done ? "done" : "todo", go: "accounts" },
-      { icon: "people", title: "Follow list saved", state: follow ? "done" : "todo", go: "following-backup",
+      { icon: "people", title: "Follow list saved", state: follow ? "done" : "todo", go: "follows",
         detail: follow ? `Last saved ${rel(d.followSavedAt)}.` : "Not saved yet. If a client wipes it, you can't get it back." },
       { icon: "zip", title: "Backup file", state: backup ? "done" : "todo", detail: backup ? `Last made ${rel(d.history.notesBackup)}.` : "Never made. Keep one somewhere off this device.",
         button: { title: backup ? "Make new" : "Make one", job: "export", busy: !!d.jobs.export } },
