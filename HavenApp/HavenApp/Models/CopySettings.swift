@@ -374,7 +374,9 @@ extension CopySettings {
     /// kept unless the Vaults were reordered here.
     static func vaultRecords(_ config: HavenConfig, previous: [VaultEntry], ownNpub: String?,
                              now: Int64) -> [Any] {
-        let local = DesktopVaultsLogic.ordered(config.desktopVaultsInEffect(ownNpub: ownNpub))
+        // A vault on Archy stays out: it knows devices one by one, so each adds
+        // it itself, and the file's rules have no place for how it's reached.
+        let local = DesktopVaultsLogic.ordered(config.desktopVaultsInEffect(ownNpub: ownNpub)).filter { $0.archy == nil }
         // The addresses followingDevices keeps; any other was dropped here
         // because this device can't hold it, not deleted (Tron on #2521).
         let holdable = DesktopVaultsLogic.holdableMeshNpubs(devices: config.meshDevices, slot: config.macRelayURL,
