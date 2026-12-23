@@ -33,6 +33,8 @@ enum MessageLinks {
 
     /// Cards drawn under one message; further links show as their label.
     static let maxCards = 10
+    /// Links and names in one message that open something; the rest are the same words.
+    static let maxTappable = 200
 
     /// What a link is called. A `note1…` or an `nevent1…` that names no kind is a post.
     static func label(kind: Int?) -> String {
@@ -199,6 +201,7 @@ enum MessageLinks {
                 out += name
             }
         }
+        for run in out.runs.filter({ $0.link != nil }).dropFirst(maxTappable) { out[run.range].link = nil }
         return out
     }
 

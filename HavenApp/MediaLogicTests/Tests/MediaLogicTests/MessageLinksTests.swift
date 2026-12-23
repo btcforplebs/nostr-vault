@@ -120,6 +120,17 @@ final class MessageLinksTests: XCTestCase {
         }
     }
 
+    func testOnlyTheFirstLinksOfAMessageOpen() {
+        func opens(_ text: String) -> Int { MessageLinks.attributed(text, names: [:]).runs.filter { $0.link != nil }.count }
+        let page = (0..<300).map { "https://a.example/\($0) and" }.joined(separator: " ")
+        let people = (0..<300).map { F.npub(String(format: "%064x", $0)) + " and" }.joined(separator: " ")
+        XCTAssertEqual(opens(page), 200)
+        XCTAssertEqual(opens(people), 200)
+        XCTAssertEqual(opens(page + " " + people), 200)
+        XCTAssertEqual(opens("https://a.example/1 and " + F.npub(F.alice)), 2)
+        XCTAssertTrue(String(MessageLinks.attributed(page, names: [:]).characters) == page, "the words stay")
+    }
+
     /// Search reads every message on each letter typed.
     func testMessagesWithoutACodeAreSkippedQuickly() {
         let messages = (0..<20_000).map { "hello there, this is message number \($0), a normal line of chat" }
