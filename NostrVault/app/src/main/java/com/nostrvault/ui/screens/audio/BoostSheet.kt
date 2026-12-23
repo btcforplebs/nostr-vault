@@ -68,7 +68,7 @@ fun BoostSheet(
     var sending by remember { mutableStateOf(false) }
     var asksAgain by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<Map<String, BoostSender.Result>?>(null) }
-    val amount = custom.trim().toLongOrNull()?.takeIf { it > 0 }?.coerceAtMost(BoostPlan.MAX_SATS) ?: sats
+    val amount = BoostPlan.amount(custom, sats)
     val payments = BoostPlan.payments(amount, recipients)
     val locked = sending || results != null
 
@@ -93,16 +93,17 @@ fun BoostSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BoostPlan.presets.forEach { p ->
                     FilterChip(
-                        selected = custom.isEmpty() && sats == p, enabled = !locked && custom.isEmpty(),
+                        selected = custom.isBlank() && sats == p, enabled = !locked && custom.isBlank(),
                         onClick = { sats = p }, label = { Text("$p") },
                     )
                 }
             }
             OutlinedTextField(
-                value = custom, onValueChange = { t -> custom = t.filter(Char::isDigit).take(7) }, enabled = !locked,
+                value = custom, onValueChange = { custom = it }, enabled = !locked,
                 label = { Text("Other amount (sats)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
+            if (amount == 0L) Text("Type a whole number of sats, up to ${"%,d".format(BoostPlan.MAX_SATS)}.", color = SecondaryText, fontSize = 12.sp)
             OutlinedTextField(
                 value = message, onValueChange = { message = it }, enabled = !locked, label = { Text("Message") },
                 minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth(),
