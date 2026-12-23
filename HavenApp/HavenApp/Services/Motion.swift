@@ -110,6 +110,15 @@ enum Motion {
         isReduced ? .opacity.animation(fade) : transition
     }
 
+    /// A line that comes and goes between others fades in and out on the move
+    /// that makes room for it (`makesRoom`). Under Reduce Motion the others
+    /// are in place at once, so it leaves at once too, not under them.
+    static var line: AnyTransition { line(reduced: isReduced) }
+
+    static func line(reduced: Bool) -> AnyTransition {
+        reduced ? .asymmetric(insertion: .opacity.animation(fade), removal: .identity) : .opacity
+    }
+
     // MARK: - Discrete state
 
     /// Hover, press, and selected state on a control.
@@ -285,6 +294,14 @@ enum Motion {
     static func staggered(_ animation: Animation, index: Int, step: Double = 0.05, cap: Int = 6) -> Animation {
         guard !isReduced else { return animation }
         return animation.delay(Double(min(index, cap)) * step)
+    }
+}
+
+extension View {
+    /// Everything in here makes room when a line (`Motion.line`) comes or
+    /// goes, in one move. Put it round all that stands below the line.
+    func makesRoom(for showsLine: Bool) -> some View {
+        animation(Motion.moving(Motion.tapOpen), value: showsLine)
     }
 }
 

@@ -69,6 +69,7 @@ struct ConnectSignerSheetView: View {
             }
             .padding()
         }
+        .movesWithSignerWakingNote(waiting: isConnecting)
         .frame(width: 420)
         #else
         NavigationStack {
@@ -129,6 +130,7 @@ struct ConnectSignerSheetView: View {
                     }
                 }
             }
+            .movesWithSignerWakingNote(waiting: isConnecting)
             .warmFormBackground()
             .navigationTitle("Connect Signer")
             .navigationBarTitleDisplayMode(.inline)
