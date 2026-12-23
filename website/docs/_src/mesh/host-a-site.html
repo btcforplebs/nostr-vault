@@ -5,11 +5,12 @@
   "section": "mesh",
   "order": 6.6,
   "needs": "3.5",
-  "description": "Host an nsite (a folder of web pages) from Nostr Vault on your Mac or iPhone over the FIPS mesh, at your FIPS Node's own address.",
+  "description": "Host an nsite (a folder of web pages) from Nostr Vault on your Mac, iPhone, iPad or Android phone over the FIPS mesh, at your FIPS Node's own address.",
   "checked": "3.5.3",
   "labels": {
     "mac": ["Host your sites", "Add a site…", "Preview", "Host", "Cancel", "Copy link", "Update…", "More", "Remove from hosting…", "Start my sites when Nostr Vault opens", "Hosting on the mesh", "To host a site, sign in with a remote signer."],
-    "ios": ["Host your sites", "Copy link", "Hosting on the mesh", "Start my sites when Nostr Vault opens"]
+    "ios": ["Host your sites", "Copy link", "Hosting on the mesh", "Start my sites when Nostr Vault opens"],
+    "android": ["Host your sites", "Copy link", "Hosting on the mesh", "Vault Mesh", "Your Vault"]
   }
 }
 -->
@@ -17,7 +18,8 @@
     FIPS mesh. No domain name and no web host: the site lives at your FIPS Node's own address,
     <code>http://npub1&hellip;.fips:8080/</code>.</p>
 
-<p>You add a site on the Mac. An <a class="inline" href="#iphone">iPhone or iPad</a> can then host it too.</p>
+<p>You add a site on the Mac. An <a class="inline" href="#iphone">iPhone or iPad</a>, or an
+    <a class="inline" href="#android">Android phone</a>, can then host it too.</p>
 
 <h2 id="before">Before you start</h2>
 <ul>
@@ -56,6 +58,19 @@
     while Nostr Vault is open and the screen stays on, so keep the phone on a charger. The phone's link is its own, not
     your Mac's.</p>
 
+<h2 id="android">On Android</h2>
+<ol class="steps">
+    <li>Install and start <a class="inline" href="/docs/mesh/fips-node/">FIPS Node</a> on the phone.</li>
+    <li>In Nostr Vault, open <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span> and find
+        <span class="ui">Host your sites</span>. Sites you added on the Mac show there once they've come over with the
+        rest of your vault.</li>
+    <li>Turn a site on. The first time, Android asks whether Nostr Vault may use FIPS Node; allow it.</li>
+    <li>When it says <span class="ui">Hosting on the mesh</span>, tap <span class="ui">Copy link</span>.</li>
+</ol>
+<p>On Android a site stays up in the background too, while your vault runs. If you use another relay app in place of
+    the vault, it's up only while Nostr Vault is open on screen. Hosting keeps the phone awake, so keep it on a charger.
+    The link is the phone's own, not your Mac's.</p>
+
 <h2 id="address">Which npub is in the link</h2>
 <p>The address is the <strong>FIPS Node npub</strong> of the device that hosts the site: the node's own key. It is never your account npub.
     You can see it as <span class="ui">Using FIPS Node · npub1…</span> in
@@ -63,7 +78,7 @@
     content is signed by your account; the node only carries it.</p>
 
 <h2 id="open">Opening a mesh site</h2>
-<p>Anyone with FIPS Node running can open the link. In Nostr Vault on iPhone, iPad and Mac, a link to any
+<p>Anyone with FIPS Node running can open the link. In Nostr Vault on iPhone, iPad, Mac and Android (3.5.3), a link to any
     <code>npub1&hellip;.fips</code> address on any port, such as <code>:8080</code>, opens in the app's own browser
     over the mesh. See <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites on any port</a>.</p>
 

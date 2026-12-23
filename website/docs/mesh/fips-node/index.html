@@ -190,14 +190,14 @@
                 </ul>
 
                 <h2 id="browser">Mesh sites on any port <span class="tag tag-test">3.5</span></h2>
-                <p>On iPhone, iPad and Mac, a link to a site on someone's node (<code>npub1&hellip;.fips</code>) opens in Nostr Vault's
-                    own browser over the mesh. In 3.5:</p>
+                <p>On iPhone, iPad, Mac and Android, a link to a site on someone's node (<code>npub1&hellip;.fips</code>) opens in Nostr
+                    Vault's own browser over the mesh. In 3.5 (Android 3.5.3):</p>
                 <ul>
                     <li><strong>Any port works</strong>, for example <code>npub1&hellip;.fips:4881</code>. Ports other than 80 go
                         through FIPS Node, so without it running the page says <span class="ui">This port needs FIPS Node</span>.
                         Port 80 still works on a device that doesn't have FIPS Node. On iPhone and iPad, if it's installed but off, the
                         page says <span class="ui">Turn on FIPS Node</span>. Other <code>.fips</code> names and ordinary web addresses are unchanged.</li>
-                    <li><strong>Sites hosted from a Mac or iPhone</strong> are at that device's FIPS Node npub, for example
+                    <li><strong>Sites hosted from a Mac, iPhone, iPad or Android phone</strong> are at that device's FIPS Node npub, for example
                         <code>npub1&hellip;.fips:8080</code>. See <a href="/docs/mesh/host-a-site/">Host a site over the mesh</a>.</li>
                     <li><span class="tag tag-test">3.5.3</span> A link from a web page or another mesh site asks <strong>Open this mesh site?</strong> first.</li>
                     <li><strong>Mesh browser</strong> opens the browser empty, ready for an address: swipe up on your profile picture

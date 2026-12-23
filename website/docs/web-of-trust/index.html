@@ -200,10 +200,13 @@
                 </ul>
 
                 <h3 id="live">Who's live <span class="tag tag-test">3.5.3</span></h3>
-                <p>On iPhone, iPad and Mac, people in your web who are live get a pulsing ring: red for a live stream, purple for a
-                    HiveTalk voice room. Tap one to open their card, with <span class="ui">Watch</span> for a stream or
+                <p>On iPhone, iPad, Mac and Android, people in your web who are live get a ring around their picture: red for a live
+                    stream, purple for a HiveTalk voice room. Tap one to open their card, with <span class="ui">Watch</span> for a stream or
                     <span class="ui">Join on HiveTalk</span>, which opens the room in your browser. A HiveTalk room can't always tell
                     exactly who someone is; the card then says <strong>Maybe in this room</strong>.</p>
+                <p>The <span class="ui">Live</span> button at the bottom left of the globe counts them: a red dot for streams, a purple
+                    dot for rooms. Tap it for the list, and tap a line to open the stream or room. When nobody is live, the button is
+                    grey and says so.</p>
                 <p>While the globe is on screen, the app asks your feed relays and HiveTalk who is live, about every 90 seconds. It
                     posts nothing.</p>
 
@@ -215,12 +218,33 @@
                         in the layer menu. The inner globe shrinks to the middle and the hop becomes its own sphere around it; drag
                         to turn both. The top-ranked people, up to 300, show their faces, labelled <strong>Found by your desktop Vault</strong>. Tap one to open their card and see the path from them to you. With more than one desktop
                         paired, My Web names the one that ranked them.</li>
-                    <li><strong>Greyed hops.</strong> Until a desktop Vault's scores arrive, hops show a lock and <strong>Needs a desktop Vault</strong>; tapping one says <strong>A desktop Vault unlocks the far rings</strong>. With no
+                    <li><strong>Greyed hops.</strong> Until a desktop Vault's scores arrive, Hop 3 and Hop 4 show a lock and
+                        <strong>Needs a desktop Vault</strong>; tapping one says <strong>A desktop Vault unlocks the far
+                        rings</strong>. Hop 5 joins the list once the scores have people in it. With no
                         desktop Vault, a card offers <strong>Pair a desktop Vault</strong> to see distant connections;
                         <strong>Not now</strong> hides it, and <span class="path">Settings &rarr; Feed &rarr; Discovery Reach</span>
                         brings it back. A paired Vault that hasn't sent scores yet shows empty rings.</li>
                     <li><strong>The haze.</strong> People ranked below the top 300 show as faint dots under the sphere. They can't
                         be tapped.</li>
+                </ul>
+                <h3 id="web-ranking">Hops 3 to 5 in the web app <span class="tag tag-test">3.5.3</span></h3>
+                <p>The web app isn't on the mesh, so you bring it the ranking as a file:</p>
+                <ol>
+                    <li>On a device that has your ranking, find <span class="ui">Save ranking for the web</span> and tap
+                        <span class="ui">Save</span>. On iPhone, iPad and Android it's in the WoT tab under <span class="path">My Web
+                        &rarr; Desktop Vault</span>. On the Mac it's beside your feed, under <span class="path">Your space &rarr; Trust
+                        ranking</span>.</li>
+                    <li>In the web app, open the layer menu on the WoT tab and pick <span class="ui">Your ranking</span>. It's also
+                        under <span class="path">Settings &rarr; Who Can Reach You</span>.</li>
+                    <li>Choose <span class="ui">Add file</span> and pick the file. The hops it has people for open on the globe.</li>
+                </ol>
+                <ul>
+                    <li><strong>Keep the file private.</strong> It shows how people in your network score. The web app keeps it in your
+                        browser and doesn't upload it.</li>
+                    <li>Only add a file from your own Vault, for the account you're signed in to.</li>
+                    <li>It doesn't update by itself. Add a newer file with <span class="ui">Replace</span>, or take it out with
+                        <span class="ui">Remove</span>. Signing out removes it too.</li>
+                    <li>A Linux box has no save button. Save the file from a phone or tablet paired with it.</li>
                 </ul>
                 <p>The globe always uses a dark sky, even in Light mode. On iPhone, iPad, Mac and Android it rests 20 seconds after
                     your last touch to save battery, and wakes when you touch it or someone new arrives (Android since 3.3.1). The
@@ -315,8 +339,9 @@
                 <p class="eyebrow">Settings</p>
                 <h2 id="who-can-reach-you">Who Can Reach You</h2>
                 <p>On iPhone, iPad, Mac and Android: <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>.
-                    The web app's Who Can Reach You has Minimum Followers and Refresh Trust List, kept in the browser, but no
-                    Follow Distance.</p>
+                    The web app's Who Can Reach You has Minimum Followers, Refresh Trust List and
+                    <a class="inline" href="#web-ranking">Your ranking</a>, kept in the browser. Its Follow Distance is only for
+                    messages.</p>
                 <ul>
                     <li><strong>Follow Distance</strong>: how far your web reaches. Only you (you and your other accounts), 1 hop
                         (plus your follows) or 2 hops (default; plus people they follow). Never further.</li>
@@ -336,7 +361,8 @@
                     <li><strong>The web app</strong> has a WoT tab with the <strong>Globe</strong>, the Everyone, Following,
                         Hop 2 and Hop 3 to 5 layers, search, <strong>Follow you back</strong>, trust
                         cards with <strong>See their web</strong>, and <strong>My Web</strong> with <strong>Rebuild your web</strong>.
-                        It builds your web in the browser, so it has no Talk with you filter and no Follow Distance. Notifications
+                        Hop 3 to 5 need <a class="inline" href="#web-ranking">your ranking</a>. It builds your web in the browser, so it
+                        has no Talk with you filter. Notifications
                         fold outside likes and reposts under one "Show N from outside your web" line, and search folds outside
                         results the same way.</li>
                 </ul>
