@@ -45,8 +45,11 @@ test("their lists: first 10002 wins; a slow kind 3 arrives through fresh; a reop
   forgetLists()
   const orig = pool.subscribeEose
   const me = getPublicKey(generateSecretKey())
-  let asks = 0
-  pool.subscribeEose = (r, f, p) => { asks++; return fakeSub([[30, rl(5, "wss://theirs.example")], [700, k3(6, me)]], 1500)(r, f, p) }
+  let asks = 0, heard = 0
+  pool.subscribeEose = (r, f, p) => {
+    asks++
+    return fakeSub([[30, rl(5, "wss://theirs.example")], [700, k3(6, me)]], 1500)(r, f, { ...p, onevent: ev => { heard++; p.onevent(ev) } })
+  }
   try {
     const t0 = Date.now()
     const l = await fetchPersonLists(pk, [])
@@ -56,9 +59,10 @@ test("their lists: first 10002 wins; a slow kind 3 arrives through fresh; a reop
     const f = await l.fresh
     assert.ok(followsOf(f.contacts).includes(me), "the kind 3 came through fresh")
     // Reopen: the kept lists (with the kind 3) at once, asked again behind them.
-    const t1 = Date.now()
+    // Judged by what the relay had sent, not by a clock: a busy machine took over 20 ms with nothing wrong.
+    heard = 0
     const again = await fetchPersonLists(pk, [])
-    assert.ok(Date.now() - t1 < 20, "kept lists answer at once")
+    assert.equal(heard, 0, "kept lists answer before the relay does")
     assert.deepEqual(again.relays.write, ["wss://theirs.example"])
     assert.ok(followsOf(again.contacts).includes(me))
     assert.equal(asks, 2, "asked again behind the kept copy")
