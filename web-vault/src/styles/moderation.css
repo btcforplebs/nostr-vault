@@ -2,7 +2,7 @@
 .more-wrap { position: relative; display: inline-flex; }
 /* On a note the ⋯ sits at the far end of the action row, apart from the actions that do something to the note. */
 .note-actions-end { margin-left: auto; }
-.more-menu { position: absolute; z-index: 8; bottom: calc(100% + 8px); right: 0; min-width: 210px; padding: 6px; display: grid; gap: 2px;
+.more-menu { position: absolute; z-index: 8; bottom: calc(100% + 8px); right: 0; min-width: 210px; width: max-content; max-width: 260px; padding: 6px; display: grid; gap: 2px;
   border-radius: 14px; background: var(--s1); border: 1px solid var(--strong); box-shadow: 0 8px 24px rgb(0 0 0 / .6); cursor: default; }
 .more-menu button { justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none;
   font: var(--t-sub); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -57,3 +57,9 @@ button.danger-fill:disabled { background: var(--s3); color: var(--text-3); }
   border-radius: 10px; background: var(--s2); font: var(--t-sub); }
 .person-relay-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-relays .muted { flex: none; }
+/* A bookmark whose post is on no relay (BookmarkMenuItem.jsx MissingBookmark). */
+.bookmark-missing { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px calc(var(--gutter) + 14px); }
+.bookmark-missing > div { min-width: 0; }
+.bookmark-missing p { margin: 0; }
+.bookmark-missing .bookmark-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-missing .more-menu { bottom: auto; top: calc(100% + 6px); }

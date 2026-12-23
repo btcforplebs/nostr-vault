@@ -53,14 +53,17 @@ export const ownBook = pubkey => bookOf("own", pubkey)
 const WHOLE_KEEP = 50 // as many profiles as the people store has
 const wholeKey = () => { const me = globalThis.localStorage && loadSession(localStorage)?.pubkey; return me ? `nv-profile-whole:${me}` : null }
 const readWhole = k => { try { return JSON.parse(localStorage.getItem(k)) ?? {} } catch { return {} } }
-/** The book goes on from the part kept for this profile, and keeps it from here on. `ids`: see wholeMark. */
-function keepWhole(book, pubkey, opts) {
+/** The book goes on from the part kept for this profile, and keeps it from here on. `ids`: see wholeMark. `sure()`:
+ *  whether these are the relays of the person's own list: a list from stand-ins never replaces one from those. */
+function keepWhole(book, pubkey, { ids, sure = () => true } = {}) {
   const k = wholeKey()
   if (k && !book.size && !book.trusted.size) book.kept = readWhole(k)[pubkey] ?? null
+  book.recall = () => { const mark = k && readWhole(k)[pubkey]; return mark?.sure ? mark : null }
   book.keep = list => {
     if (!k || wholeKey() !== k) return // signed out, or another account, meanwhile
-    const { [pubkey]: _, ...rest } = readWhole(k)
-    try { localStorage.setItem(k, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(1 - WHOLE_KEEP), [pubkey, wholeMark(list, opts)]]))) } catch {}
+    const { [pubkey]: had, ...rest } = readWhole(k), mark = { ...wholeMark(list, { ids }), ...(sure() ? { sure: true } : {}) }
+    if (had?.sure && !mark.sure) return
+    try { localStorage.setItem(k, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(1 - WHOLE_KEEP), [pubkey, mark]]))) } catch {}
   }
 }
 /** Haven answers at most 1,000 to one ask (a higher limit gets 250), so more is read this many at a time. */
@@ -275,11 +278,11 @@ const bare = u => String(u).replace(/\/+$/, "").toLowerCase()
 export async function openPersonNotes(vault, pubkey, listsP, { show, limit = PERSON_PAGE, cursors = relayCursors(), sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
   const held = relayDirectory.peek(pubkey)
   const first = uniq([...(held?.status === "list" ? held.write ?? [] : []), ...ownRead()]), asked = new Set(first.map(bare))
-  let write = []
-  keepWhole(cursors, pubkey, { ids: true }) // the people store holds only the newest notes
+  let write = [], found = false
+  keepWhole(cursors, pubkey, { ids: true, sure: () => found }) // the people store holds only the newest notes
   return openPages(cursors, {
     first, limit, show, drawMs,
-    rest: listsP.then(l => (write = l.relays.write).filter(u => !asked.has(bare(u)))),
+    rest: listsP.then(l => (found = !!l.found, write = l.relays.write).filter(u => !asked.has(bare(u)))),
     page: (relays, o) => sync(vault, pubkey, relays, { defaults: false, cursors, ...o }),
     read: (n, until) => read(vault, pubkey, { limit: n, until }),
     retry: () => sync(vault, pubkey, write, { maxWait: 12000, cursors }),
@@ -356,12 +359,13 @@ const ownPages = (vault, pubkey, book, query, limit) => ({
     return { events: mine, ended }
   }, o),
 })
-/** Your own profile's opening list. The outbox may hold notes from long ago (an import, a post made here), so it shows
+/** Your own profile's opening list. `sure`: `relays` has your own relay list, not only the stand-ins. The outbox may hold notes from long ago (an import, a post made here), so it shows
  *  only as far down as your relays have been read. -> [event], newest first */
-export async function openOwnNotes(vault, pubkey, relays, { show, book = ownBook(pubkey), limit = 300, query = askOne } = {}) {
+export async function openOwnNotes(vault, pubkey, relays, { show, book = ownBook(pubkey), limit = 300, sure = true, query = askOne } = {}) {
   const o = ownPages(vault, pubkey, book, query, limit)
-  if ((await o.read(1)).length) keepWhole(book, pubkey)
-  else { book.forget(); keepWhole(book, pubkey); book.kept = null } // the outbox was emptied: what was read before is gone
+  const known = { sure: () => sure }
+  if ((await o.read(1)).length) keepWhole(book, pubkey, known)
+  else { book.forget(); keepWhole(book, pubkey, known); book.kept = null } // the outbox was emptied: what was read before is gone
   return openPages(book, { ...o, first: uniq(relays), show })
 }
 /** Your own profile, one page further back. -> the whole list */

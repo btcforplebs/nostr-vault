@@ -22,7 +22,7 @@ const mine = [{ ...ev(1, ME, [], "my first note https://x.io/a.jpg"), id: N1 }, 
 
 test("modes and filters are the phone's, in its order, each with a default", () => {
   assert.deepEqual(MODES.map(m => m.id), ["activity", "notes", "articles", "highlights", "media", "likes", "zaps", "followers"])
-  assert.equal(MODES[0].title, "Vault")
+  assert.equal(MODES[0].title, "Recent")
   for (const m of MODES) assert.equal(typeof defaultFilter(m.id), "string")
   assert.equal(defaultFilter("media"), "", "no filter on is All media")
   assert.deepEqual(FILTERS.media.map(f => f.id), ["photos", "videos", "gifs", "audio", "notes"])

@@ -105,3 +105,15 @@ export function MenuSheet({ ctx, note, onClose, onDeleted }) {
     </Dialog>
   )
 }
+
+/** The menu of a bookmark whose note no relay had: move it or remove it. */
+export function BookmarkSheet({ ctx, entry, onClose }) {
+  return (
+    <Dialog label="Bookmark" onClose={onClose}>
+      <div class="note-menu-sheet" role="menu">
+        <BookmarkMenuItem ctx={ctx} entry={entry} onDone={onClose} />
+        <button type="button" role="menuitem" onClick={onClose}>Cancel</button>
+      </div>
+    </Dialog>
+  )
+}
