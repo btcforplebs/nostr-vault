@@ -272,13 +272,14 @@ extension NostrService {
         ownMesh = FipsMeshService.shared.ownMeshNpub
         #endif
         let managedKey = "serverListManaged.\(owner)"
-        let previouslyManaged = Set(Self.serverListManaged(owner: owner).filter(notVault))
         let ownMeshNpub = ownMesh, current = servers
         let removed = Set(meshRemove)
         // What this phone manages: its https servers only (mergeServerList).
         let managed = servers.filter { !$0.hasPrefix("fipsmesh://") }
 
         DesktopVaultListEdit.inTurn { [self] in
+            // Read in turn: a Save before this one may have just added to it.
+            let previouslyManaged = Set(Self.serverListManaged(owner: owner).filter(notVault))
             // Start from the newest list on the relays, never this phone's
             // cache: when the relays can't say (none answered, or only one said
             // "none"), nothing is published (Logen 2026-10-31).

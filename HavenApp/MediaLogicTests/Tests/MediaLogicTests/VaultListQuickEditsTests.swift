@@ -35,6 +35,28 @@ final class VaultListQuickEditsTests: XCTestCase {
         XCTAssertEqual(Set(sent.last?.tags.map { $0[1] } ?? []), ["https://mine.example", "https://a.example", "https://b.example"])
     }
 
+    /// Media Servers: add a server, Save, remove it, Save before the first is signed.
+    func testAServerRemovedBeforeItsSaveWasSignedGoes() async {
+        let queue = ListEditQueue()
+        var published = ["https://mine.example"], managed = ["https://mine.example"]
+        var started = false
+        func save(_ servers: [String]) async {
+            await queue.run {
+                started = true
+                let before = Set(managed)
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                published = HomeVaultLogic.mergeServerList(existing: published, current: servers, previouslyManaged: before,
+                                                           ownMeshNpub: nil, removed: []) ?? published
+                managed = servers
+            }
+        }
+        let add = Task { await save(["https://mine.example", "https://a.example"]) }
+        while !started { await Task.yield() }
+        await save(["https://mine.example"])
+        await add.value
+        XCTAssertEqual(published, ["https://mine.example"])
+    }
+
     func testANewerListFromTheRelaysWins() {
         var signed = OwnSignedLists()
         signed.note(Self.event([["server", "https://a.example"]], at: 20))
@@ -57,7 +79,9 @@ final class VaultListQuickEditsTests: XCTestCase {
         XCTAssertTrue(edit.contains("held: signed.held(kind: 10063, author: owner)"))
         XCTAssertTrue(edit.contains("signed.note(event)"))
         let servers = try String(contentsOf: app.appendingPathComponent("NostrService+ListPublishing.swift"), encoding: .utf8)
-        XCTAssertTrue(servers.contains("DesktopVaultListEdit.inTurn { [self] in"))
+        let turn = try XCTUnwrap(servers.range(of: "DesktopVaultListEdit.inTurn { [self] in"))
+        let managed = try XCTUnwrap(servers.range(of: "let previouslyManaged = "))
+        XCTAssertLessThan(turn.lowerBound, managed.lowerBound, "what the Save before it added counts")
         XCTAssertTrue(servers.contains("DesktopVaultListEdit.noteSigned(event)"))
     }
 }
