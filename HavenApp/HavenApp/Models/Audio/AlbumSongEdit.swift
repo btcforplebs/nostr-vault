@@ -8,25 +8,31 @@ enum AlbumSongEdit {
     private static let titleTags: Set<String> = ["title", "subject"]
     private static let coverTags: Set<String> = ["image", "cover", "thumb"]
 
-    /// `opened`: the album fields when the form opened. `number`: the song's
-    /// new place, or nil when the track order wasn't touched.
+    /// `original`: the song's newest event, which may be newer than the one
+    /// the form opened with. `opened`: the form as it opened, so a change made
+    /// elsewhere since then isn't undone. `number`: the song's new place, or
+    /// nil when the track order wasn't touched.
     static func template(_ track: AlbumTrackDraft, tags original: [[String]], details: AlbumPlan.Details,
-                         opened: AlbumPlan.Details, number: Int?) -> AudioEventTemplate {
+                         opened: AlbumPlan.Opened, number: Int?) -> AudioEventTemplate {
         var tags = original
         let oldTitle = value(tags, ["title"]) ?? value(tags, ["subject"]) ?? ""
         let oldArtist = value(tags, ["artist"])
 
-        let title = trim(track.title)
+        let shownTitle = opened.tracks.first { $0.id == track.id }.map { trim($0.title) } ?? oldTitle
+        let title = trim(track.title) == shownTitle ? oldTitle : trim(track.title)
         if title != oldTitle {
             let name = value(tags, ["title"]) == nil && !oldTitle.isEmpty ? "subject" : "title"
             set(&tags, names: titleTags, old: oldTitle, new: title, adding: name)
         }
-        if trim(details.title) != trim(opened.title) {
-            set(&tags, names: ["album"], old: value(tags, ["album"]) ?? "", new: trim(details.title), adding: "album")
+        // A song moved to another album meanwhile stays there.
+        let album = value(tags, ["album"]) ?? "", was = opened.details
+        if trim(details.title) != trim(was.title),
+           was.title.isEmpty || OwnAudioGrouping.Album.key(album) == OwnAudioGrouping.Album.key(was.title) {
+            set(&tags, names: ["album"], old: album, new: trim(details.title), adding: "album")
         }
-        shared(&tags, names: ["artist"], old: opened.artist, new: details.artist, adding: "artist")
-        shared(&tags, names: coverTags, old: opened.image, new: details.image, adding: "image")
-        shared(&tags, names: ["t"], old: opened.genre, new: details.genre.lowercased(), adding: "t", ignoringCase: true)
+        shared(&tags, names: ["artist"], old: was.artist, new: details.artist, adding: "artist")
+        shared(&tags, names: coverTags, old: was.image, new: details.image, adding: "image")
+        shared(&tags, names: ["t"], old: was.genre, new: details.genre.lowercased(), adding: "t", ignoringCase: true)
         if let number, value(tags, ["track_number"]).flatMap(NostrTrack.position) != number {
             tags.removeAll { $0.first == "track_number" }
             tags.append(["track_number", String(number)])

@@ -76,6 +76,54 @@ final class AlbumSongEditTests: XCTestCase {
         XCTAssertEqual(out.map(\.tags), [swap(two, ["title", "Two"], ["title", "Two (Live)"])])
     }
 
+    // MARK: - A song changed elsewhere while the form was open
+
+    /// Another device renamed song one, set its artist, wrote new lyrics and added a tag.
+    private var newerOne: [[String]] {
+        var t = swap(one, ["title", "One"], ["title", "One (Remaster)"])
+        t = swap(t, ["artist", "Loge"], ["artist", "Loge & Bo"])
+        return t + [["mood", "calm"]]
+    }
+
+    private func saveAfterReread(_ d: AlbumPlan.Details, _ tracks: [AlbumTrackDraft],
+                                 _ latest: [String: AlbumSong]) throws -> [AudioEventTemplate] {
+        try save(d, AlbumPlan.rereading(tracks, latest: latest))
+    }
+
+    func testAnEditGoesOnTheNewestCopy() throws {
+        var d = details
+        d.title = "LP2"
+        d.artist = "Logen"
+        let out = try saveAfterReread(d, opened.tracks, ["a": .init(tags: newerOne, content: "newer lyrics")])
+        XCTAssertEqual(out[0].tags, swap(newerOne, ["album", "LP"], ["album", "LP2"]))
+        XCTAssertEqual(out[0].content, "newer lyrics")
+        XCTAssertEqual(out[1].tags, swap(two, ["album", "LP"], ["album", "LP2"]), "not read again: the copy the form had")
+        XCTAssertEqual(out[1].content, "lyrics two")
+    }
+
+    func testYourOwnTitleEditStillWins() throws {
+        var tracks = opened.tracks
+        tracks[0].title = "Uno"
+        let out = try saveAfterReread(details, tracks, ["a": .init(tags: newerOne, content: "newer lyrics")])
+        XCTAssertEqual(out.map(\.tags), [swap(newerOne, ["title", "One (Remaster)"], ["title", "Uno"])])
+    }
+
+    func testASongMovedToAnotherAlbumStaysThere() throws {
+        var d = details
+        d.title = "LP2"
+        let moved = swap(two, ["album", "LP"], ["album", "Singles"])
+        let out = try saveAfterReread(d, opened.tracks, ["b": .init(tags: moved, content: "lyrics two")])
+        XCTAssertEqual(out.map { $0.tags[0] }, [["d", "a"]])
+    }
+
+    func testTryingAgainAfterItLandedSendsNothingTwice() throws {
+        var d = details
+        d.artist = "Logen"
+        let sent = try save(d)
+        let out = try saveAfterReread(d, opened.tracks, ["a": .init(tags: sent[0].tags, content: sent[0].content)])
+        XCTAssertEqual(out, [])
+    }
+
     func testReorderChangesOnlyTrackNumbers() throws {
         let out = try save(details, opened.tracks.reversed())
         XCTAssertEqual(out[0].tags, two.filter { $0.first != "track_number" } + [["track_number", "1"]])

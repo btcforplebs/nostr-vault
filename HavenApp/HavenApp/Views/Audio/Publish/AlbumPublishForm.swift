@@ -162,14 +162,30 @@ struct AlbumPublishForm: View {
     }
 
     private func publish() {
-        guard let templates = AlbumPlan.templates(details, tracks: tracks, opened: opened) else { return }
+        guard AlbumPlan.problem(details, tracks: tracks) == nil else { return }
         let gone = AlbumPlan.removed(before: opened.tracks, after: tracks)
         let library = OwnAudioLibrary.shared
+        let account = library.owner
+        guard editing.map({ $0.tracks.allSatisfy { $0.pubkey == account } }) ?? true else {
+            error = ModePostPublisher.PublishError.accountChanged.localizedDescription
+            return
+        }
         let goneTracks = (editing?.tracks ?? []).filter { gone.contains($0.d) }
         busy = true
         error = nil
         Task {
             defer { busy = false }
+            if let editing {
+                // The newest copies, in case a song changed elsewhere since the
+                // form opened. Offline this keeps the copies already here.
+                await library.load()
+                tracks = AlbumPlan.rereading(tracks, latest: library.songs(editing.tracks))
+            }
+            guard library.owner == account else {
+                error = ModePostPublisher.PublishError.accountChanged.localizedDescription
+                return
+            }
+            guard let templates = AlbumPlan.templates(details, tracks: tracks, opened: opened) else { return }
             let result = await library.publish(templates)
             guard !result.failed else {
                 error = "\(result.sent.count) of \(templates.count) songs went out. Tap again to send the rest."

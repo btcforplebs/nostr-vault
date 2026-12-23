@@ -28,6 +28,12 @@ struct AlbumTrackDraft: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A song's event as published: its tags and its text.
+struct AlbumSong: Equatable, Sendable {
+    var tags: [[String]]
+    var content: String
+}
+
 /// The album form's rules (UX plan item 4). There is no album event (Logen,
 /// 2026-12-06): an album is the songs that share its `album` tag, each with
 /// its `track_number`. Nothing goes out until every track is ready, so a
@@ -74,7 +80,7 @@ enum AlbumPlan {
         let reordered = tracks.map(\.id) != opened.tracks.map(\.id)
         return tracks.enumerated().compactMap { i, t in
             if let original = t.original {
-                let edit = AlbumSongEdit.template(t, tags: original, details: details, opened: opened.details,
+                let edit = AlbumSongEdit.template(t, tags: original, details: details, opened: opened,
                                                   number: reordered ? i + 1 : nil)
                 return edit.tags == original ? nil : edit
             }
@@ -87,6 +93,18 @@ enum AlbumPlan {
                                               image: fields.image, audio: audio, genres: fields.genres)
             song.trackNumber = i + 1
             return MusicTrackBuilder.song(song)
+        }
+    }
+
+    /// The tracks with each song's newest event (`latest`, by `d`) under the
+    /// person's edits. A song that wasn't read keeps the copy it has.
+    static func rereading(_ tracks: [AlbumTrackDraft], latest: [String: AlbumSong]) -> [AlbumTrackDraft] {
+        tracks.map { t in
+            guard t.original != nil, let song = latest[t.id] else { return t }
+            var out = t
+            out.original = song.tags
+            out.content = song.content
+            return out
         }
     }
 
