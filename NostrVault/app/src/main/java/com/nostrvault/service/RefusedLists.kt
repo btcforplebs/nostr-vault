@@ -8,6 +8,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Follow lists signed here that every relay the account names refused, each with the real list it was built on. One
@@ -164,6 +167,8 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
         val found = LinkedHashMap<String, Refusal>()
         if (owner.isEmpty()) return found
         runCatching {
+            // What another one of these saved just before counts.
+            CompletableFuture.runAsync({}, writer).join()
             val file = file(owner)?.takeIf { it.exists() } ?: return found
             val saved = json.decodeFromString(Saved.serializer(), file.readText())
             val lists = saved.lists.map { ListCopy(owner, it.tags, it.content, it.createdAt) }.map { it to idOf(it) }
@@ -175,7 +180,13 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
         return found
     }
 
-    private fun save(owner: String, refusals: Map<String, Refusal>) {
+    /** Known here at once, on disk a moment later: written on [writer], so the caller (often the main thread) never waits. */
+    private fun save(owner: String, now: Map<String, Refusal>) {
+        val refusals = LinkedHashMap(now)
+        writer.execute { write(owner, refusals) }
+    }
+
+    private fun write(owner: String, refusals: Map<String, Refusal>) {
         runCatching {
             val file = file(owner) ?: return
             val lists = LinkedHashMap<String, ListCopy>()
@@ -189,15 +200,18 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
         }.onFailure { Log.e(TAG, "refused follow lists not saved: ${it.message}") }
     }
 
-    private companion object {
-        const val TAG = "RefusedLists"
+    internal companion object {
+        private const val TAG = "RefusedLists"
+
+        /** One thread for every save, so they land in the order they were made. */
+        val writer: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "refused-follow-lists").apply { isDaemon = true } }
 
         /** Refusals kept with the lists they go back to, per account; the older ones by id. */
-        const val KEPT = 20
-        val json = Json { ignoreUnknownKeys = true }
+        private const val KEPT = 20
+        private val json = Json { ignoreUnknownKeys = true }
 
         /** What tells one list from another here. Not the event's own id: a list built here has none yet. */
-        fun idOf(list: ListCopy): String = hash { put ->
+        private fun idOf(list: ListCopy): String = hash { put ->
             put("${list.createdAt}")
             put(list.content)
             for (tag in list.tags) {
@@ -206,7 +220,7 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
             }
         }
 
-        fun peopleOf(people: Collection<String>): String = hash { put -> people.toSortedSet().forEach(put) }
+        private fun peopleOf(people: Collection<String>): String = hash { put -> people.toSortedSet().forEach(put) }
 
         private fun hash(parts: (put: (String) -> Unit) -> Unit): String {
             val sha = MessageDigest.getInstance("SHA-256")

@@ -7,6 +7,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Follow lists every relay refused, and the real list under them (Tron, #4130 and #4135). */
 class RefusedListsTest {
@@ -99,5 +101,24 @@ class RefusedListsTest {
         assertEquals(copy(125), opened().settled(copy(125)))
         opened().apply { refused(copy(3), copy(2)); refused(copy(2), copy(3)) }
         assertEquals(null, opened().settled(copy(3)))
+    }
+
+    @Test
+    fun `saving never holds up the caller, and the last save is the one on disk`() {
+        val file = File(tmp.root, "refused_follow_lists_me.json")
+        val lists = opened()
+        assertFalse(lists.isRefused(copy(1)))
+        val busy = CountDownLatch(1)
+        RefusedLists.writer.execute { busy.await(10, TimeUnit.SECONDS) }
+        try {
+            for (at in 1L..15L) lists.refused(copy(100 + at), copy(at))
+            lists.taken(copy(115))
+            assertTrue("known at once", lists.isRefused(copy(114)))
+            assertFalse("written while the caller waited", file.exists())
+        } finally {
+            busy.countDown()
+        }
+        val again = opened()
+        assertEquals((101L..114L).toList(), (101L..115L).filter { again.isRefused(copy(it)) })
     }
 }
