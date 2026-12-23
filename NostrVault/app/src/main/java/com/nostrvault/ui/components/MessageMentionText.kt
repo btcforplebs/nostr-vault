@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.MessageLinks
 import com.nostrvault.data.model.groups.GroupPostLinks
+import com.nostrvault.service.DMFile
 import com.nostrvault.util.CleanMode
 
 /**
@@ -68,7 +69,8 @@ object MessageMentions {
             is MessageLinks.Token.Post -> Piece.Plain(token.ref.label)
             is MessageLinks.Token.Group -> Piece.Link(GroupPostLinks.label(token.invite), token.link)
             is MessageLinks.Token.Web -> Piece.Link(token.url, token.url)
-            is MessageLinks.Token.Audio -> Piece.Link(token.url, token.url)
+            // A locked file's link opens nothing in a browser, and holds its key.
+            is MessageLinks.Token.Audio -> if (DMFile.isFileLink(token.url)) Piece.Plain("Audio") else Piece.Link(token.url, token.url)
             is MessageLinks.Token.Invoice -> Piece.Plain("Lightning invoice")
             is MessageLinks.Token.Cashu -> Piece.Plain("Cashu token")
             is MessageLinks.Token.Unreadable -> Piece.Plain("${token.code.take(12)}…")

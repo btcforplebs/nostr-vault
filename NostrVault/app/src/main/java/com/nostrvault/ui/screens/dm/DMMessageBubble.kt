@@ -217,8 +217,12 @@ internal fun MessageBubble(
                             DMVideoTile(size = photoSize, onClick = open)
                         }
                     }
-                    // A locked audio or other file: what it is. It has no player here yet.
+                    // A locked audio file plays; another file says what it is.
                     parts.files.forEach { link ->
+                        if (com.nostrvault.service.DMFile.label(link) == "Audio") {
+                            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { com.nostrvault.ui.components.MessageAudioRow(link) }
+                            return@forEach
+                        }
                         Text(
                             text = remember(link) { DMAttachment.fileLine(link) },
                             color = if (isFromMe) OnAccent else PrimaryText,

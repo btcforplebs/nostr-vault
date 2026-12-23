@@ -5,6 +5,7 @@ import com.nostrvault.data.model.groups.GroupKinds
 import com.nostrvault.data.model.groups.GroupLink
 import com.nostrvault.data.model.groups.GroupPostLinks
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.DMFile
 import com.nostrvault.ui.navigation.ProfileWebLink
 import com.nostrvault.util.NoteInvoices
 import com.nostrvault.util.findAllOnce
@@ -43,7 +44,7 @@ object MessageLinks {
         data class Post(val ref: MessageRef) : Token()
         data class Group(val link: String, val invite: GroupLink.Invite) : Token()
         data class Web(val url: String) : Token()
-        /** An audio file ([isAudio]). */
+        /** An audio file ([isAudio]); a locked one keeps its whole [DMFile] link. */
         data class Audio(val url: String) : Token()
         /** A Lightning invoice, as the feed reads one ([NoteInvoices]). */
         data class Invoice(val match: NoteInvoices.Match) : Token()
@@ -189,6 +190,7 @@ object MessageLinks {
 
     /** Whether a web link is to an audio file, by the end of its path. */
     private fun isAudio(url: String): Boolean {
+        if (DMFile.isFileLink(url)) return DMFile.label(url) == "Audio"
         val path = url.substringAfter("://").substringBefore('?').substringBefore('#').substringAfter('/', "")
         return path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in AUDIO
     }

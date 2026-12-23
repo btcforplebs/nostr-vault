@@ -2,6 +2,7 @@ package com.nostrvault.ui.screens.groups
 
 import com.nostrvault.data.model.groups.GroupImeta
 import com.nostrvault.data.model.groups.GroupMessage
+import com.nostrvault.service.DMFile
 import com.nostrvault.ui.components.NostrMentions
 import com.nostrvault.ui.screens.dm.DMAttachment
 
@@ -15,9 +16,9 @@ internal object GroupChatMedia {
     /** The message split into words, photos and videos, `imeta` links counting by their type. */
     fun parts(text: String, media: List<GroupImeta>): DMAttachment.Parts {
         val parts = DMAttachment.split(text, withVideos = true, typed = typed(media))
-        // A locked file pasted into a group is named among the words: a group has no file row of its own.
+        // A locked file pasted into a group is named among the words; a locked audio file keeps its link, which draws as its row.
         if (parts.files.isEmpty()) return parts
-        return parts.copy(text = (listOf(parts.text) + parts.files.map(DMAttachment::fileLine)).filter { it.isNotEmpty() }.joinToString("\n"))
+        return parts.copy(text = (listOf(parts.text) + parts.files.map { if (DMFile.label(it) == "Audio") it else DMAttachment.fileLine(it) }).filter { it.isNotEmpty() }.joinToString("\n"))
     }
 
     /** The `imeta` links by type: a video (true) or a photo (false). */

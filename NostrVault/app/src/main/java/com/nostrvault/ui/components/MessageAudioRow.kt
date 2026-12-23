@@ -17,13 +17,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.service.DMFile
+import com.nostrvault.service.music.LockedAudio
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.service.music.PlayerTrack
+import com.nostrvault.ui.screens.dm.dmVideoSize
 import com.nostrvault.ui.theme.BorderStrong
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
@@ -37,6 +42,7 @@ import com.nostrvault.ui.theme.TertiaryGroupedBg
  */
 @Composable
 internal fun MessageAudioRow(url: String) {
+    if (DMFile.isFileLink(url)) return LockedAudioRow(url)
     val current by MusicPlayer.current.collectAsState()
     val playing by MusicPlayer.isPlaying.collectAsState()
     MessageAudioRowView(
@@ -49,7 +55,29 @@ internal fun MessageAudioRow(url: String) {
     )
 }
 
+/** An encrypted one: play also fetches and opens it ([LockedAudio]). */
+@Composable
+private fun LockedAudioRow(link: String) {
+    val context = LocalContext.current
+    val id = remember(link) { LockedAudio.id(link) }
+    val current by MusicPlayer.current.collectAsState()
+    val playing by MusicPlayer.isPlaying.collectAsState()
+    val opening by LockedAudio.app.opening.collectAsState()
+    MessageAudioRowView(
+        detail = remember(link, id, opening) { MessageAudio.lockedDetail(link, opening?.takeIf { it.id == id }) },
+        playing = playing && current?.id == id,
+        onTap = { LockedAudio.app.tap(context, link) },
+    )
+}
+
 internal object MessageAudio {
+    /** Its size when the sender gave one, or how opening it is going. */
+    fun lockedDetail(link: String, opening: LockedAudio.Opening?): String = when {
+        opening == null -> DMFile.parseFileLink(link)?.size?.let(::dmVideoSize) ?: "Encrypted"
+        opening.failed -> "Couldn't load. Tap to try again"
+        else -> MessageCardText.LOADING
+    }
+
     fun host(url: String): String = url.substringAfter("://").substringBefore('/').substringAfterLast('@')
 
     /** The same id as the feed's card, so the two show the same song playing. Its file name stays off the lock screen. */
