@@ -22,6 +22,7 @@ import { followLists, missingLists, buildWeb, buildWebSoon, builtWeb, filterWeb,
 import { layout, layerFaceCandidates, pictured, LAYER_FACES, RING_FACES } from "../net/wot-globe.js"
 import { WotGlobe } from "./WotGlobe.jsx"
 import { TrustCard } from "./WotCard.jsx"
+import { RankFileSheet, spendRanking } from "../components/RankFileRow.jsx"
 import { LayerMenu, WotToolbar } from "./WotTopBar.jsx"
 import { WotSearch } from "./WotSearch.jsx"
 import { spendFind, spendLayer, noteWotLayer } from "./wot-find.js"
@@ -34,7 +35,7 @@ import { NuclearPanel } from "./WotNuclear.jsx"
 import { useWotOuter } from "./useWotOuter.js"
 import { chainLinks } from "../net/globe-chain.js"
 import { rankCopyFor } from "../net/rank-copy-store.js"
-import { hopOf, globeLayerOf, isLocked, hopCounts, LOCKED_LINE, HOP_LAYERS } from "../net/wot-hop-layers.js"
+import { hopOf, globeLayerOf, isLocked, hopCounts, HOP_LAYERS } from "../net/wot-hop-layers.js"
 
 if (import.meta.env) import("../styles/wot.css")
 
@@ -68,6 +69,7 @@ export function WotScreen({ ctx, pubkey }) {
   if (findAsked.current === null) findAsked.current = spendFind()
   const [searchOpen, setSearchOpen] = useState(findAsked.current)
   const [myWebOpen, setMyWebOpen] = useState(false)
+  const [rankOpen, setRankOpen] = useState(false) // Your ranking: the file that opens Hop 3, 4 and 5
   const [listOpen, setListOpen] = useState(false) // the web as a list (WotList.jsx), over the globe
   const [crumbs, setCrumbs] = useState([me]) // the trail: you, then each person whose web you went on to
   const [frames, setFrames] = useState(() => new Map()) // someone on the trail -> { ring, listFound, lists }
@@ -132,6 +134,7 @@ export function WotScreen({ ctx, pubkey }) {
   useEffect(() => { if (spendFind()) { setSearchOpen(true); setPicked(null) } }) // the app redraws this screen on every address change
   // Already open: a layer picked from the dock's hold menu.
   useEffect(() => { const l = layerAsked(); if (l) { setLayer(l); setSearchOpen(false); setPicked(null) } })
+  useEffect(() => { if (spendRanking()) setRankOpen(true) }) // #/wot?ranking=1, from Settings
   const goTo = pk => { location.hash = pk === me ? "#/wot" : theirWebHash(pk) }
   const seeTheirWeb = pk => { setPicked(null); stepping.current = pk; goTo(pk) }
 
@@ -232,7 +235,7 @@ export function WotScreen({ ctx, pubkey }) {
       <div class="wot-top">
         <div class="wot-bar">
           <LayerMenu layer={layer} counts={counts} onPick={pickLayer} onRebuild={() => setRound(r => r + 1)} rebuilding={rebuilding} missing={missing}
-            locked={id => isLocked(outer, id)} onLocked={() => setNote(LOCKED_LINE)} />
+            locked={id => isLocked(outer, id)} onLocked={() => setRankOpen(true)} onRanking={() => setRankOpen(true)} />
           <WotToolbar searchOpen={searchOpen} onSearch={() => { setSearchOpen(!searchOpen); setPicked(null) }} followsBack={followsBackOn} onFollowsBack={flipFollowsBack}
             listOpen={listOpen} onList={() => { setListOpen(!listOpen); setPicked(null); setSearchOpen(false) }} />
         </div>
@@ -264,6 +267,7 @@ export function WotScreen({ ctx, pubkey }) {
           <WotGlobeIcon />My Web
         </button>
       )}
+      {rankOpen && <RankFileSheet ctx={ctx} outer={outer} onClose={() => setRankOpen(false)} />}
       {myWebOpen && <WotMyWeb counts={counts} layer={layer} follows={follows.length} followsBack={lists ? web?.followsMe.size ?? 0 : null} followsBackOn={followsBackOn}
         missing={missing} rebuilding={rebuilding} onClose={() => setMyWebOpen(false)} onRebuild={() => setRound(r => r + 1)}
         onLayer={id => { setMyWebOpen(false); setLayer(id); if (root !== me) goTo(me) }}
