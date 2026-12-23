@@ -151,6 +151,22 @@ enum ListMerge {
         return .content(encrypted)
     }
 
+    /// `plaintext` (a private part's tags as JSON) encrypted, nil when the
+    /// answer can't be published: it isn't in the scheme asked for, it can be
+    /// read as it is, or it doesn't open again to exactly what went in. So a
+    /// signer that answers with nothing, an error text, the plaintext or
+    /// another key's ciphertext never replaces the part.
+    static func sealed(_ plaintext: String, nip04: Bool,
+                       decrypt: (String, Bool) async throws -> String,
+                       encrypt: (String, Bool) async throws -> String) async -> String? {
+        guard let encrypted = try? await encrypt(plaintext, nip04),
+              !encrypted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              MuteList.isNip04(encrypted) == nip04,
+              (try? MuteList.privateTags(fromJSON: encrypted)) == nil,
+              let reopened = try? await decrypt(encrypted, nip04), reopened == plaintext else { return nil }
+        return encrypted
+    }
+
     /// What an edit builds on.
     enum EditBase<Event> {
         /// The newest list, published or already held here.

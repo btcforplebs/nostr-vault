@@ -105,6 +105,8 @@ final class GroupService: ObservableObject {
     /// A 10009 write is running; another was asked for meanwhile.
     var listWriting = false
     var listWriteAgain = false
+    /// Groups created closed here (GroupService+List.swift): never listed publicly.
+    var createdClosed = Set<GroupRef>()
     var generation = 0
     /// The second of each group's last admin event (GroupService+Admin):
     /// the next one waits until a later second.
@@ -453,7 +455,7 @@ final class GroupService: ObservableObject {
             if let info = GroupInfo(event: event, ref: ref) {
                 states[ref]?.info = info
                 states[ref]?.metadataAt = event.createdAt
-                if info.isPrivate || info.isClosed { hiddenGroupSeen(ref) }
+                groupDetailsSeen(ref, hidden: info.isPrivate || info.isClosed)
             }
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
         case GroupKinds.livekitParticipants:
