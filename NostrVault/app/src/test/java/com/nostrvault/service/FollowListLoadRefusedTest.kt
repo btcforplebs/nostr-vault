@@ -145,6 +145,20 @@ class FollowListLoadRefusedTest {
     }
 
     @Test
+    fun `after a relaunch the refused list still isn't the one shown`() = runBlocking {
+        val refused = list(now - 10, x)
+        feed.refusedLists.refused(refused, list(now - 1000, y))
+        // Saved on this phone when it was signed, as every follow is.
+        FollowingBackupService(mockk(relaxed = true) { every { filesDir } returns tmp.root })
+            .maybeCreateSnapshot(listOf(x), refused.tags, "", refused.createdAt, npub)
+        held["vault"] = refused
+        feed.scope.coroutineContext.job.cancelAndJoin()
+        feed = open()
+        feed.loadContactList()
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
     fun `a list nobody refused is loaded as it is`() = runBlocking {
         held["vault"] = list(now - 10, x)
         held["other"] = list(now - 500, y, w)

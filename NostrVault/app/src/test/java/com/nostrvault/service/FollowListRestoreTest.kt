@@ -129,6 +129,14 @@ class FollowListRestoreTest {
         }
         RelayForegroundService._readyForConnections.value = true
 
+        open(store)
+        // The feed's own reload, without sockets: the newest list the vault or a relay has, by its rule for a refused one.
+        mockkStatic("com.nostrvault.service.FeedServiceContactListRefreshKt")
+        coEvery { any<FeedService>().refreshContactList() } answers { reload() }
+    }
+
+    /** The app's services as a launch makes them; again for a relaunch. */
+    private fun open(store: ConfigStore = nostr.configStore) {
         val context = mockk<android.content.Context>(relaxed = true) { every { filesDir } returns tmp.root }
         saved = FollowingBackupService(context)
         feed = FeedService(
@@ -146,9 +154,6 @@ class FollowListRestoreTest {
             discoveryReach = mockk(relaxed = true) { every { admitted } returns com.nostrvault.data.model.DiscoveryReach.Admitted.NONE },
         )
         feed._followedPubkeys.value = listOf(y)
-        // The feed's own reload, without sockets: the newest list the vault or a relay has, by its rule for a refused one.
-        mockkStatic("com.nostrvault.service.FeedServiceContactListRefreshKt")
-        coEvery { any<FeedService>().refreshContactList() } answers { reload() }
         lists = ListBackupService(context, store, nostr, feed, saved)
     }
 
@@ -483,6 +488,21 @@ class FollowListRestoreTest {
         }
         assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, preview))
         assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `after a relaunch the refused restore is still neither the newest list nor published`() = runBlocking {
+        val old = copy()
+        vault += onRelays!!
+        sideRelayTakes = true
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, shown(old)))
+        feed.scope.coroutineContext.job.cancelAndJoin()
+        open()
+        val again = shown(old)
+        assertEquals("relay", again.current?.id)
+        assertTrue(again.changesSomething)
+        assertEquals(listOf(y, z), follow(z))
     }
 
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */

@@ -72,7 +72,8 @@ import java.util.concurrent.ConcurrentHashMap
         }
         ownContactListCreatedAt = maxOf(
             ownContactListCreatedAt,
-            followingBackupService.latestContactListCreatedAt(accountKey),
+            // A copy is saved as it is signed: one refused since must not hold back the real list, which is older.
+            refusedLists.settledDate(nostrService.activeHexPubkey, followingBackupService.latestContactListCreatedAt(accountKey)),
         )
 
         withContext(Dispatchers.IO) {
