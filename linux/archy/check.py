@@ -67,9 +67,11 @@ def run_args(app, image, data, extra=()):
     return [*args, *extra, image]
 
 
-def get(url, data=None):
+def get(url, data=None, proto=None):
+    """proto: what Archy's gate would say in X-Forwarded-Proto. None sends no such header."""
+    headers = {"X-Forwarded-Proto": proto} if proto else {}
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=5) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=5) as r:
             return r.status, r.read().decode(errors="replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(errors="replace")
@@ -87,6 +89,26 @@ def wait_state(base, want, seconds=60):
         time.sleep(1)
     print(f"      /health last said {status}: {body}")
     return False
+
+
+def https_only(base, port, form, code):
+    """The setup code lasts as long as the app, so it must not cross the LAN over plain HTTP."""
+    for proto in ("http", None):
+        status, _ = get(base + "/setup", form(code), proto)
+        _, health = get(base + "/health", proto=proto)
+        check(status == 403 and '"setup"' in health, f"the right setup code over {proto or 'an unnamed scheme'} is refused ({status})")
+    secure = f"https://archy.local:{port}/setup"
+    for path, want in (("/", secure), ("/setup", secure), ("/health", None)):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", path, headers={"Host": f"archy.local:{port}", "X-Forwarded-Proto": "http"})
+            res = conn.getresponse()
+            to, status = res.getheader("Location"), res.status
+        except (OSError, http.client.HTTPException) as e:
+            to, status = repr(e), 0
+        finally:
+            conn.close()
+        check(to == want and status == (302 if want else 200), f"GET {path} over HTTP: {status}, sent to {to}")
 
 
 def strangers_refused(port):
@@ -147,8 +169,9 @@ def run_image(app, image):
             return
         confined(app)
         form = lambda c: urllib.parse.urlencode({"npub": OWNER, "code": c, "node": NODE}).encode()
-        check(get(base + "/setup", form("0" * 64))[0] == 403, "a wrong setup code is refused")
-        status, body = get(base + "/setup", form(code))
+        https_only(base, app["ports"][0]["host"], form, code)
+        check(get(base + "/setup", form("0" * 64), "https")[0] == 403, "a wrong setup code is refused")
+        status, body = get(base + "/setup", form(code), "https")
         check(status == 200, f"the setup code claims it ({status})")
         check(wait_state(base, "ready"), "the vault starts for its owner, and /health says ready")
         strangers_refused(app["ports"][0]["host"])
