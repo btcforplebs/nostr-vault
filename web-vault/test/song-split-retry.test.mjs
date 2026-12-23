@@ -7,6 +7,7 @@ import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { setActionContext } from "../src/net/actions.js"
 import { putProfile } from "../src/net/profiles.js"
+import { endPending, pendingKey } from "../src/net/zap-receipt-watch.js"
 import { connectWallet, ensureWallet, loadWallet } from "../src/net/wallet.js"
 const { SongZapSplit } = await import("../src/readers/SongZapSplit.jsx")
 
@@ -95,5 +96,38 @@ test("a payment whose result is unclear is paid again only after a yes, asked ea
   await c.zap()
   assert.equal(questions.length, 3)
   assert.match(c.text(), /Sent to all 3/)
+  c.unmount()
+})
+
+test("a new zap for everyone names who may have been paid and asks first; a no keeps the round (Tron, PR 4131)", async () => {
+  // Ten minutes on, the older "may still pay" question no longer asks.
+  const later = () => { for (const s of splits) endPending(pendingKey({ recipient: s.pubkey })) }
+  later()
+  outcome.set("bob", "unclear")
+  const c = await sheet(song(), 30)
+  await c.zap()
+  outcome.delete("bob")
+  later()
+  await c.press("Start a new zap for everyone")
+  assert.equal(questions.length, 1)
+  assert.match(questions[0], /^bob may already have been paid\. Check your wallet first\./)
+  assert.match(c.text(), /May have been paid: bob/)
+  await c.zap()
+  assert.equal(paid.length, 3, "a no to both: nobody is paid again")
+  answer = true
+  await c.press("Start a new zap for everyone")
+  await c.zap()
+  assert.deepEqual(paid.slice(3), [["ann", 10], ["bob", 10], ["cat", 10]])
+  assert.equal(questions.length, 3)
+  c.unmount()
+})
+
+test("a new zap for everyone asks nothing when it's clear who wasn't paid", async () => {
+  outcome.set("cat", "fails")
+  const c = await sheet(song(), 30)
+  await c.zap()
+  await c.press("Start a new zap for everyone")
+  assert.deepEqual(questions, [])
+  assert.match(c.text(), /Zap 30 sats/)
   c.unmount()
 })
