@@ -154,6 +154,13 @@ Once Nostr Vault is in that list, type `https://` yourself when you open the das
 also opens over plain `http://` and doesn't switch over, and then others on your network could read the code. Expect the
 same certificate warning as for the setup page, explained below.
 
+## Only install Archy apps you trust
+
+Some Archy apps are allowed to use the node's own network directly. Such an app can reach the vault without going
+through Archy's front door, and can pretend its connection is HTTPS. In our test the vault still refused it: a wrong
+setup code didn't work, and neither did asking for a file without a device's signature. Even so, install only apps you
+trust on the node that holds your vault, and never give another app your setup code.
+
 ## Copy your node's npub
 
 The setup page also asks for your node's npub, the address your devices dial.
