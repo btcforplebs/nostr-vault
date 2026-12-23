@@ -34,6 +34,34 @@ struct RelaySaveTrail: Equatable {
     /// The page now edits another account: nothing of the last one's Saves counts here.
     mutating func switchedAccount() { self = RelaySaveTrail() }
 
+    /// The page as it was when a lookup started: which run of it, on which account.
+    struct Visit: Equatable {
+        fileprivate let page: UUID
+        fileprivate let account: String
+    }
+
+    func visit(_ account: String) -> Visit { Visit(page: page, account: account) }
+
+    /// Whether the page is still on `visit`, now that `account` is the live
+    /// one. A lookup that comes back after a switch is another account's
+    /// answer: showing it, or saving on it, would mix the two accounts' lists.
+    func isStill(_ visit: Visit, account: String) -> Bool { visit == self.visit(account) }
+
+    /// The page wants to start again from `fresh` (Check again). False keeps
+    /// the page as it is: its last Save is still at the signer, or `fresh` is
+    /// older than the list it had signed, so the reload would drop that Save's
+    /// edits. When true, a refused Save is over: the page now shows the list
+    /// really out there, and the older one kept for it must not be compared again.
+    mutating func reloads(from fresh: RelayDraft.Published) -> Bool {
+        func behind(_ step: Step, _ freshAt: Int64?) -> Bool {
+            step.waiting || step.signedAt.map { (freshAt ?? 0) < $0 } ?? false
+        }
+        if behind(relayList, fresh.relayListAt) || behind(dmInbox, fresh.dmListAt) { return false }
+        relayList.before = nil
+        dmInbox.before = nil
+        return true
+    }
+
     /// A Save goes to the signer: `opened` is what the page took as published
     /// until now. The answer comes back to `settled` with the `page` returned here.
     mutating func began(_ plan: RelayDraft.Plan, opened: RelayDraft.Published) -> UUID {
