@@ -40,7 +40,7 @@ final class AvatarImageCache {
             completion(cached)
             return
         }
-        if MediaCacheService.shared.isKnown404(url: url) || backoff.isBackingOff(url) {
+        if hasFailed(url) {
             completion(nil)
             return
         }
@@ -124,8 +124,13 @@ final class AvatarImageCache {
     /// a known-dead link, not backing off after a recent failure.
     func wouldFetch(_ url: URL) -> Bool {
         !hasSmallCopy(of: url)
-            && !MediaCacheService.shared.isKnown404(url: url)
-            && !backoff.isBackingOff(url)
+            && !hasFailed(url)
+    }
+
+    /// A known-dead link, or one that failed a short while ago: `load(url:)`
+    /// would answer nil without asking.
+    func hasFailed(_ url: URL) -> Bool {
+        MediaCacheService.shared.isKnown404(url: url) || backoff.isBackingOff(url)
     }
 
     func hasSmallCopy(of url: URL) -> Bool {

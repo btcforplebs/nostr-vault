@@ -34,7 +34,9 @@ struct AvatarView: View {
     private var showsConstellation: Bool {
         guard shownImage == nil else { return false }
         if !load { return true }
-        if let pictureURL { return failedURL == pictureURL }
+        // The cache knows a dead link on the first frame; `failedURL` is only
+        // set in `onAppear`, and until then the lettered disc showed.
+        if let pictureURL { return failedURL == pictureURL || AvatarImageCache.shared.hasFailed(pictureURL) }
         return profileKnown
     }
 
