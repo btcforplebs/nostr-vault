@@ -79,7 +79,9 @@ a.condensed-link:hover { text-decoration: underline; }
 .condensed.reply .condensed-head { font-size: 12px; }
 .condensed-head .author-name { font: inherit; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .condensed-head time { flex: none; color: var(--text-3); font-size: 11px; }
-.condensed-repost { display: inline-flex; align-items: center; gap: 3px; color: var(--text-3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.condensed-repost { display: inline-flex; align-items: center; gap: 3px; height: 14px; color: var(--text-3); font-size: 11px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; } /* set height: the row stays put when the name lands */
+.condensed-repost:hover .author-name { text-decoration: underline; }
+.condensed-repost:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 1px; border-radius: 4px; }
 .condensed-repost .author-name { font-weight: 400; }
 .condensed-thumb img.failed { display: none; }
 .condensed-text { margin: 0; font-size: 14px; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

@@ -1,5 +1,6 @@
 // One note on one line, as on the iPhone (CondensedNoteLine): avatar, name, time, a few lines of plain text, a link
-// chip that opens its first link without opening the line, and a thumbnail of its first photo or video. A repost shows the note it carries, with who reposted it.
+// chip that opens its first link without opening the line, and a thumbnail of its first photo or video. A repost shows the note it carries, with who reposted it, which opens
+// their profile (#4007).
 // `depth` (0 for a root) indents a reply inside a thread card under a rail, and narrows it. With `onOpen` a click
 // opens the line in place, as the iPhone's first tap does; without it a click opens the thread.
 import { decode } from "nostr-tools/nip19"
@@ -119,7 +120,7 @@ function Row({ event, note, placeholder, depth = 0, lines, onOpen }) {
           <time datetime={new Date(note.created_at * 1000).toISOString()} title={new Date(note.created_at * 1000).toLocaleString()}>· {ago(note.created_at)}</time>
           <span class="condensed-marks">
             {root && note.kind === 1 && replyRefs(note).parent && <Mark kind="reply" />}
-            {reposter && <span class="condensed-repost"><Mark kind="repost" /><AuthorName pubkey={reposter} /></span>}
+            {reposter && <a class="condensed-repost" href={`#/profile/${reposter}`} title="Reposted by"><Mark kind="repost" /><AuthorName pubkey={reposter} /></a>}
             {!placeholder && quotes(note) && <Mark kind="quote" />}
             {KIND_MARK[note.kind] && <Mark kind={KIND_MARK[note.kind]} />}
           </span>
