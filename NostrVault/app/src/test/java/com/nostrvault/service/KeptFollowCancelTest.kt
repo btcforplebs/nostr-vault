@@ -212,6 +212,14 @@ class KeptFollowCancelTest {
         assertGone(k)
     }
 
+    /** A decline, or Amber closed without a reply: Back is how people cancel. */
+    @Test
+    fun `one declined in Amber is gone`() {
+        guideFollow(k)
+        nextAsk().fail(SignerRejectedException())
+        assertGone(k)
+    }
+
     @Test
     fun `cancelled on a retry it is gone too`() {
         guideFollow(k)
@@ -261,14 +269,6 @@ class KeptFollowCancelTest {
     fun `a signer that doesn't answer keeps it`() {
         guideFollow(k)
         nextAsk().fail(NIP46SignError.NoAnswer(600))
-        assertKeptThenOut()
-    }
-
-    /** What Amber closed or killed without a reply ends in (RESULT_CANCELED), so no clear no. */
-    @Test
-    fun `Amber closed without a reply keeps it`() {
-        guideFollow(k)
-        nextAsk().fail(SignerRejectedException())
         assertKeptThenOut()
     }
 
