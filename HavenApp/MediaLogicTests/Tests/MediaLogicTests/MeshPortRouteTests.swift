@@ -25,7 +25,8 @@ final class MeshPortRouteTests: XCTestCase {
                        "http://[\(own)]:4881/fips/a?b=1", "no name for iOS to route, no fragment")
         XCTAssertEqual(MeshPortRoute.requestURL(forViewer: url("nvfips://\(real):8080"), address: own)?.absoluteString,
                        "http://[\(own)]:8080/")
-        XCTAssertNil(MeshPortRoute.requestURL(forViewer: url("nvfips://\(real)/"), address: own), "port 80 is the app's door")
+        XCTAssertEqual(MeshPortRoute.requestURL(forViewer: url("nvfips://\(real)/a?b"), address: own)?.absoluteString,
+                       "http://[\(own)]/a?b", "port 80 through FIPS Node, when it runs")
         XCTAssertNil(MeshPortRoute.requestURL(forViewer: url("http://\(real).fips:4881/"), address: own), "viewer URLs only")
         XCTAssertNil(MeshPortRoute.requestURL(forViewer: viewer, address: "2001:db8::1"), "never off the mesh")
         XCTAssertNil(MeshPortRoute.requestURL(forViewer: viewer, address: "fd7a:115c:a1e0::1"), "not Tailscale")

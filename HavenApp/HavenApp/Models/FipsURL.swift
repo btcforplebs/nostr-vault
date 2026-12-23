@@ -8,16 +8,16 @@ import Foundation
 /// so root-relative links resolve against the site and never against the
 /// loopback door (whose path holds a secret token). A `.fips` URL must never
 /// reach DNS: there it would only leak the npub and load whatever a resolver
-/// answered (the `FipsHostBlocker` promise). The one exception is a port
-/// other than 80, loaded through the system network only while an
-/// interface holds a FIPS address (`systemURL`). Android: fips/FipsUrl.kt.
+/// answered (the `FipsHostBlocker` promise). The one exception is a page read
+/// through FIPS Node, whose name is looked up only after the node proved
+/// itself (`MeshPageRoute`, `MeshPortRoute`). Android: fips/FipsUrl.kt.
 enum FipsURL {
     /// The browser's scheme for mesh pages.
     static let scheme = "nvfips"
 
     /// A site's default port. The app's own mesh door (the engine's loopback
     /// ingress, fips-v2 `MESH_PORT`) reaches this port only; other ports go
-    /// through the system network (`systemURL`).
+    /// through FIPS Node (`MeshPortRoute`).
     static let meshPort = 80
 
     /// The site port a viewer URL reads from: its own, or `meshPort`.
@@ -105,24 +105,12 @@ enum FipsURL {
     }
 
     /// Whether `base` can carry the viewer URL's port: the engine's loopback
-    /// door dials port 80 and nothing else (other ports: `systemURL`).
+    /// door dials port 80 and nothing else (other ports: `MeshPortRoute`).
     static func reachesPort(base: URL, forViewer url: URL) -> Bool {
         port(inViewer: url) == meshPort
     }
 
-    // MARK: - Other ports: the system network
-
-    /// The URL a viewer URL on a port other than 80 loads from, through the
-    /// system network as Safari would: `http://<npub>.fips:<port>/a?b`, the
-    /// fragment left in the page. With FIPS Node on, the OS's DNS answers the
-    /// name and its tunnel carries it. Nil on port 80, which stays on the
-    /// app's own mesh door, and for anything not a viewer URL.
-    static func systemURL(forViewer url: URL) -> URL? {
-        guard port(inViewer: url) != meshPort, let site = siteURL(forViewer: url),
-              var parts = URLComponents(url: site, resolvingAgainstBaseURL: false) else { return nil }
-        parts.fragment = nil
-        return parts.url
-    }
+    // MARK: - The system's mesh route
 
     /// Whether the system has a mesh route: a tunnel (`utun…`) holds a FIPS
     /// address (fd00::/8, not Tailscale's). Read from the OS, never from the

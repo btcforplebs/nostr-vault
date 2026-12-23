@@ -68,23 +68,6 @@ final class FipsURLTests: XCTestCase {
         XCTAssertNil(FipsURL.ingressURL(base: url("http://example.com:4881/"), forViewer: viewer))
     }
 
-    /// A port other than 80 loads through the system network, as Safari
-    /// does (Logen 2026-12-20): FIPS Node's tunnel carries it when it is on.
-    func testOtherPortsLoadThroughTheSystemNetwork() {
-        let real = "npub1690jjwlmcpj0up5qtacx05sxl86ec5d6tflpyhjxr25hqenl7pls9keeq0"
-        let viewer = url("nvfips://\(real):8080/a/b?c=1#top")
-        XCTAssertEqual(FipsURL.systemURL(forViewer: viewer)?.absoluteString,
-                       "http://\(real).fips:8080/a/b?c=1", "the site's own name and port, no fragment")
-        XCTAssertEqual(FipsURL.systemURL(forViewer: url("nvfips://\(real):8080"))?.absoluteString,
-                       "http://\(real).fips:8080/")
-        XCTAssertNil(FipsURL.systemURL(forViewer: url("nvfips://\(real)/")), "port 80 stays on the app's own mesh")
-        XCTAssertNil(FipsURL.systemURL(forViewer: url("nvfips://\(real):80/")))
-        XCTAssertNil(FipsURL.systemURL(forViewer: url("nvfips://example.com:8080/")))
-        XCTAssertNil(FipsURL.systemURL(forViewer: url("http://\(real).fips:8080/")), "viewer URLs only")
-        // An fd00::/8 literal is an ordinary web load already: the system routes it.
-        XCTAssertEqual(FipsURL.route(url("http://[fd12:3456::1]:8080/"), inApp: true), .web(url("http://[fd12:3456::1]:8080/")))
-    }
-
     func testAMeshRouteIsAFipsAddressOnATunnel() {
         XCTAssertTrue(FipsURL.hasMeshRoute(interfaces: [("lo0", "::1"), ("utun7", "fd9b:1c2d:3e4f::1")]))
         XCTAssertFalse(FipsURL.hasMeshRoute(interfaces: [("en0", "fd2d:b864:a993::43a")]), "a router's LAN prefix is not the mesh")
