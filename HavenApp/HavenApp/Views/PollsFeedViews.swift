@@ -11,7 +11,7 @@ enum PollsFeed {
     static func setScope(_ mode: MediaFeedMode, feedService: FeedService = .shared) {
         guard feedService.pollsFeedMode != mode else { return }
         feedService.pollsFeedMode = mode
-        feedService.refresh()
+        feedService.refreshAfterContactLoad()
     }
 
     /// Open / Closed / All only re-filters: every poll is already loaded.

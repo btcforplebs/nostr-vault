@@ -259,15 +259,20 @@ extension FeedService {
                 self.loadWotPubkeys()
                 self.recomputeFilteredNotes()
                 self.pollForCuratedGraph()
+                self.lastEventTimestamp = 0
                 self.subscribeToAllRelays()
                 return
             }
 
             if self.feedMode == .discovery {
                 self.loadExtendedNetwork { [weak self] in
+                    self?.lastEventTimestamp = 0
                     self?.subscribeToAllRelays()
                 }
             } else {
+                // Again: a batch already on its way when the refresh began can
+                // have moved the time while contacts loaded.
+                self.lastEventTimestamp = 0
                 self.subscribeToAllRelays()
             }
         }
@@ -508,6 +513,8 @@ extension FeedService {
     func pauseFeed() {
         guard !isPaused else { return }
         isPaused = true
+        // Cut off mid-load: the return asks from where that load began.
+        if let since = unfinishedSince { lastEventTimestamp = since }
         disconnectFeedClients()
         disconnectInjectionClients()
         cancellables.removeAll()
@@ -545,6 +552,11 @@ extension FeedService {
             eoseCount = 0
             primaryEoseRelays.removeAll()
             subscriptionRoundSince = lastEventTimestamp
+            // Only marks the load as running (`unfinishedSince`). One that
+            // began while paused keeps its own timer: that one ends the load.
+            if feedLoadingTimeout?.isValid != true {
+                feedLoadingTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in }
+            }
             // Route through the idempotent reconciler so resume reconnects the
             // right relay set and (re)subscribes with the current follow set —
             // and self-heals contacts if the follow set is somehow empty.
