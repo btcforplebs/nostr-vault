@@ -206,3 +206,15 @@ async function bunkerLegs(big) {
   for (const l of legs) assert.ok(l.plain <= LIMIT && l.event <= EVENT, JSON.stringify(legs))
   signer.close?.()
 }
+
+test("a message keeps the custom emoji its words use, through a reload too; one kept before that opens as it did", async () => {
+  const env = { signer: { signEvent: async t => finalizeEvent(t, B) }, crypto: cryptoOf(B), me: pk(B) }, cat = ["emoji", "cat", "https://emoji.example/cat.png"], parent = "e".repeat(64)
+  const wrap = (text, tags, at) => wrapFor(rumorFor(pk(B), ME, text, at, { tags }), env, ME)
+  const wraps = [await wrap("hi :cat:", [cat, ["emoji", "dog", "https://emoji.example/dog.png"]], 1000), await wrap("plain", [cat], 1001), await wrap(":cat: yes", [["e", parent], cat], 1002)]
+  const storage = fakeStorage(), shown = () => [...getMessages().messages.values()].sort((a, b) => a.at - b.at).map(m => [m.content, m.emoji ?? null, m.replyTo ?? null])
+  const want = [["hi :cat:", [cat], null], ["plain", null, null], [":cat: yes", [cat], parent]]
+  reload(); await load(wraps, cryptoOf(A), storage); assert.deepEqual(shown(), want)
+  await settle()
+  reload(); const again = cryptoOf(A); await load(wraps, again, storage)
+  assert.equal(again.asked.dec, 1, "from the kept chunk"); assert.deepEqual(shown(), want)
+})

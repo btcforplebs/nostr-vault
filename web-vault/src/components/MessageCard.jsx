@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { useProfile } from "./useProfile.js"
 import { useBlocked } from "./QuotedNote.jsx"
 import { hiddenText } from "./HiddenPost.jsx"
-import { openPlan, openRef } from "./open-ref.js"
+import { openPlan, openRef, playItem } from "./open-ref.js"
+import { PlayGlyph, usePlaying } from "./MessageAudio.jsx"
 import { hiddenWhy } from "../net/blocks.js"
 import { clean } from "../net/clean-mode.js"
 import { messageLine } from "../net/message-line.js"
@@ -60,6 +61,7 @@ export function MessageCard({ r }) {
     setStep(g ? (g.missing ? miss : "tap") : back)
   }
   const plan = ev && !why ? openPlan(ev) : ""
+  const playing = usePlaying(plan === "song" ? playItem(ev).id : "")
   const label = refLabel(ev && !why && r.kind == null ? { kind: ev.kind } : r)
   const text = got?.deleted ? CARD_TEXT.deleted : why ? hiddenText(why, { quote: true }) : ev ? refText(ev)
     : step === "author" ? CARD_TEXT.loading : CARD_TEXT[step]
@@ -67,12 +69,13 @@ export function MessageCard({ r }) {
   const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? () => run("loading", loadRef, "missing", "tap") : null
   const tap = fn => e => { e.stopPropagation(); fn() }
   const body = <>
+    {plan === "song" && <PlayGlyph playing={playing.playing} />}
     <span class="msg-card-label">{label}{plan === "ended" ? " · Ended" : ""}{author && !why ? ` · ${clean(author)}` : ""}</span>
-    <span class={`msg-card-text${ev && !why ? "" : " quiet"}`} role={act && !ev ? undefined : "status"}>{text}</span>
+    <span class={`msg-card-text${ev && !why ? "" : " quiet"}`} role={act && !ev ? undefined : "status"}>{playing.error || text}</span>
   </>
   return (
     <span class="msg-card">
-      {act ? <button type="button" class="msg-card-main" onClick={tap(act)}>{body}</button> : <span class="msg-card-main">{body}</span>}
+      {act ? <button type="button" class={`msg-card-main${plan === "song" ? " plays" : ""}`} onClick={tap(act)} aria-pressed={plan === "song" ? playing.playing : undefined}>{body}</button> : <span class="msg-card-main">{body}</span>}
       {!got && step === "missing" && refAuthor(q) && <button type="button" class="msg-card-more" onClick={tap(() => run("author", loadRefFromAuthor, "nowhere", "missing"))}>{CARD_TEXT.author}</button>}
       {sheet && <Sheet event={ev} onClose={() => setSheet(false)} />}
     </span>

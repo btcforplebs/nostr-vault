@@ -7,8 +7,9 @@ import { checkAmount, invoiceAmount, parsePayTarget, payBolt11, payLnurl, resolv
 
 const IRREVERSIBLE = "Lightning payments cannot be reversed."
 
-export function WalletSend({ wallet, resolve = resolvePayTarget, payInvoiceText = payBolt11, payAddress = payLnurl }) {
-  const [text, setText] = useState("")
+/** `initial`: what the box starts with (an invoice from a message). Nothing is sent for it until both taps. */
+export function WalletSend({ wallet, initial = "", resolve = resolvePayTarget, payInvoiceText = payBolt11, payAddress = payLnurl }) {
+  const [text, setText] = useState(initial)
   const [pay, setPay] = useState(null) // the resolved LNURL pay request
   const [looking, setLooking] = useState(false)
   const [lookErr, setLookErr] = useState("")

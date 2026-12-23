@@ -48,6 +48,18 @@ export function rememberEmoji(tags) {
   if (changed) for (const cb of listeners) cb()
 }
 
+// The pictures of your own emoji this page has drawn (the picker, a reaction): url -> its loaded <img>, so a message
+// can paint one again without asking its server (net/message-emoji.js).
+const pictures = new Map()
+const isOwn = url => { for (const u of own.values()) if (u === url) return true; return false }
+/** An emoji picture that finished loading. Kept in memory, the newest 300. */
+export function keepPicture(url, img) {
+  pictures.delete(url); pictures.set(url, img)
+  if (pictures.size > 300) pictures.delete(pictures.keys().next().value)
+}
+/** The loaded <img> of one of your own emoji, or null. */
+export const heldPicture = url => (pictures.has(url) && isOwn(url) ? pictures.get(url) : null)
+
 /** The tags a reaction with `content` carries: one emoji tag when it is a shortcode with a known picture. */
 export function reactionEmojiTags(content) {
   const code = reactionCode(content)

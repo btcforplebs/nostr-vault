@@ -19,12 +19,13 @@ export function groupMessageMedia(text, open) {
   return drawn.length === media.length && media.length ? { words, media } : null
 }
 
-export function GroupMessageMedia({ text, open }) {
+/** `tags`: the message's, for its custom emoji. */
+export function GroupMessageMedia({ text, open, tags }) {
   useGroupAttachStyles()
   const split = groupMessageMedia(text, open)
-  if (!split) return <NoteText content={text} depth={1} dm images={open} />
+  if (!split) return <NoteText content={text} tags={tags} depth={1} dm images={open} pay={open} />
   return <>
-    {split.words && <NoteText content={split.words} depth={1} dm images={open} />}
+    {split.words && <NoteText content={split.words} tags={tags} depth={1} dm images={open} pay={open} />}
     <div class={`group-media${split.media.length > 1 ? " many" : ""}`}>
       {split.media.map((u, i) => mediaType(u) === "video"
         ? <EngineVideo key={u + i} url={u} />
