@@ -77,6 +77,11 @@ enum ShowPublishFlow {
         return OwnerList(shows: (claims.shows(host: owner) ?? []).sorted(), newestAt: newestAt)
     }
 
+    /// The account has no relay list of its own, so its lists can't be checked anywhere.
+    static func lacksRelayList<Event>(_ bases: [ListMerge.EditBase<Event>]) -> Bool {
+        bases.contains { if case .noRelayList = $0 { return true } else { return false } }
+    }
+
     /// The choice a new show starts on: "as me" unless that slot is used.
     static func defaultSigner(_ slot: AsMeSlot) -> Signer { slot == .free ? .asMe : .ownKey }
 

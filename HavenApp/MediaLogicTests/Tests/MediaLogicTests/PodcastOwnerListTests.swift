@@ -64,6 +64,26 @@ final class PodcastOwnerListTests: XCTestCase {
         XCTAssertNil(ShowPublishFlow.ownerList([base(list(10064, at: 50), answeredBy: most), base(nil, answeredBy: most)], owner: owner))
     }
 
+    /// user.kindpag.es takes about 7.4 s to say "none", and "none" needs every
+    /// relay: at the default 6 s a first show could never go out.
+    func testItWaitsLongEnoughForTheSlowestNone() throws {
+        let read = try AppSource.part(of: publisher, from: "private static func editBase(", to: "\n    }\n")
+        XCTAssertTrue(read.contains("timeout: RelayIndexers.ownListTimeout"))
+        XCTAssertGreaterThan(RelayIndexers.ownListTimeout, 7.4)
+    }
+
+    func testNoRelayListSaysSoInsteadOfTryAgain() throws {
+        let lookup = ReplaceableLookup<PodcastDiscoveryEvent>(event: nil, asked: 2, answered: 2, answeredBy: ["wss://index", "wss://index2"])
+        let none = ListMerge.editBase(lookup, held: nil, own: [], now: 1_000, createdAt: { $0.createdAt })
+        XCTAssertTrue(ShowPublishFlow.lacksRelayList([none]))
+        XCTAssertFalse(ShowPublishFlow.lacksRelayList([base(nil, answeredBy: ["wss://one"])]))
+        let current = try AppSource.part(of: publisher, from: "static func currentOwnerList(", to: "\n    }\n")
+        let first = try XCTUnwrap(current.range(of: "throw PublishError.noRelayList")), then = try XCTUnwrap(current.range(of: "throw PublishError.listUnread"))
+        XCTAssertLessThan(first.lowerBound, then.lowerBound)
+        XCTAssertTrue(try AppSource.read("Views/Podcasts/Publish/PodcastShowEditorView.swift")
+            .contains("case .noRelayList?: return ListMerge.noRelayListMessage"))
+    }
+
     func testThePublisherAsksTheSameWayAsOtherLists() throws {
         let read = try AppSource.part(of: publisher, from: "private static func editBase(", to: "\n    }\n")
         XCTAssertTrue(read.contains("ListMerge.editBase(lookup, held: nil, own: NostrService.ownListRelays(for: owner)"))

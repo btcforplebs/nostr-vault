@@ -15,6 +15,9 @@ enum PodcastPublisher {
         /// Too few relays answered to know the owner's current list (or
         /// whether the account already is a show), so nothing was written.
         case listUnread
+        /// The account has no relay list of its own, so there is nowhere to
+        /// check: trying again can't help.
+        case noRelayList
         /// "As me" asked for, but the account already has a 10154.
         case asMeTaken
         /// No relay took one of the show's events, so the show isn't out
@@ -86,10 +89,13 @@ enum PodcastPublisher {
     /// writing a list we couldn't read would drop the shows already on it
     /// (they are replaceable).
     static func currentOwnerList(_ owner: String, nostr: NostrService = .shared) async throws -> ShowPublishFlow.OwnerList {
-        var bases: [ListMerge.EditBase<PodcastDiscoveryEvent>] = []
-        for kind in PodcastDiscoveryKind.authoredPodcasts {
-            bases.append(await editBase(kind, owner: owner.lowercased(), nostr: nostr).base)
+        // Both at once: each can take the whole timeout.
+        let reads = PodcastDiscoveryKind.authoredPodcasts.map { kind in
+            Task { await editBase(kind, owner: owner.lowercased(), nostr: nostr).base }
         }
+        var bases: [ListMerge.EditBase<PodcastDiscoveryEvent>] = []
+        for read in reads { bases.append(await read.value) }
+        if ShowPublishFlow.lacksRelayList(bases) { throw PublishError.noRelayList }
         guard let list = ShowPublishFlow.ownerList(bases, owner: owner) else { throw PublishError.listUnread }
         return list
     }
@@ -100,7 +106,8 @@ enum PodcastPublisher {
     private static func editBase(_ kind: Int, owner: String,
                                  nostr: NostrService) async -> (base: ListMerge.EditBase<PodcastDiscoveryEvent>, found: Bool) {
         let ask = ListMerge.editLookupAsk(readRelays: ConfigService.shared.config.readRelays)
-        let lookup = await nostr.lookupNewestReplaceable(kind: kind, for: owner, alsoAsk: ask, skipAhead: true)
+        let lookup = await nostr.lookupNewestReplaceable(kind: kind, for: owner, alsoAsk: ask,
+                                                          timeout: RelayIndexers.ownListTimeout, skipAhead: true)
         let found = lookup.event != nil || lookup.ahead
         switch ListMerge.editBase(lookup, held: nil, own: NostrService.ownListRelays(for: owner), createdAt: { $0.created_at }) {
         case .list(let e):

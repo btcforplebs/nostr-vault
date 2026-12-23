@@ -183,6 +183,7 @@ struct PodcastShowEditorView: View {
     static func message(_ error: Error) -> String {
         switch error as? PodcastPublisher.PublishError {
         case .listUnread?: return "Couldn't read your list of shows from your relays, so nothing was sent. Try again."
+        case .noRelayList?: return ListMerge.noRelayListMessage
         case .notTaken?: return "No relay took your show, so it isn't out yet. Your details are kept. Try again."
         case .asMeTaken?: return "Your account already is a show, so nothing was sent. Give this one its own key."
         case .show(.accountChanged)?: return "The account changed. Nothing was sent."
