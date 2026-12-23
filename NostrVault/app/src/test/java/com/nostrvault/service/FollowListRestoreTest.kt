@@ -489,6 +489,41 @@ class FollowListRestoreTest {
         waitFor("not back to the real list") { feed.followedPubkeys.value == listOf(y) }
     }
 
+    /** Follows [x], then [z] on top of it, both on their way; the relays' answers to each. */
+    private suspend fun twoFollows(): List<(BroadcastTally.Outcome) -> Unit> {
+        val answers = LinkedBlockingQueue<(BroadcastTally.Outcome) -> Unit>()
+        every { nostr.postEvent(any(), any()) } answers { posted += firstArg<NostrEvent>(); answers.put(secondArg()) }
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        feed.followUser(x)
+        val first = withContext(Dispatchers.IO) { answers.take() }
+        waitFor("the first isn't saved") { feed.contactListTags.any { x in it } }
+        feed.followUser(z)
+        val both = listOf(first, withContext(Dispatchers.IO) { answers.take() })
+        waitFor("the second isn't saved") { feed.contactListTags.any { z in it } }
+        assertEquals("the second is built on the first", listOf(y, x, z), people(posted.last()))
+        assertEquals(listOf(y, x, z), feed.followedPubkeys.value)
+        return both
+    }
+
+    @Test
+    fun `two quick follows, both refused, end on the last real list`() = runBlocking {
+        val (first, second) = twoFollows()
+        first(BroadcastTally.Outcome.REFUSED)
+        second(BroadcastTally.Outcome.REFUSED)
+        waitFor("still ${feed.followedPubkeys.value.size} on screen") { feed.followedPubkeys.value == listOf(y) }
+        assertEquals(listOf(y), ContactManager.parseContactList(feed.knownContactList!!.tags).pubkeys)
+    }
+
+    @Test
+    fun `also when the second is refused first`() = runBlocking {
+        val (first, second) = twoFollows()
+        second(BroadcastTally.Outcome.REFUSED)
+        waitFor("the second still shows") { feed.followedPubkeys.value == listOf(y, x) }
+        first(BroadcastTally.Outcome.REFUSED)
+        waitFor("the first still shows") { feed.followedPubkeys.value == listOf(y) }
+    }
+
     @Test
     fun `a refused restore a reload already showed goes back to the list before`() = runBlocking {
         val old = copy()
