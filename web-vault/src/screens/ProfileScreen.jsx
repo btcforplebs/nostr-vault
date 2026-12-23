@@ -71,7 +71,7 @@ export function ProfileScreen({ ctx }) {
       if (anyConnected(writeRelays)) markOwnAsked(me, startedAt) // no relay connected: keep the old mark, ask the gap again
     }
     // Each relay's notes draw as they land: the list never waits on the slowest write relay.
-    const [list] = await Promise.all([openOwnNotes(vault, me, writeRelays, { show, book: mine, limit: OPENING }), getArticles().catch(() => {})])
+    const [list] = await Promise.all([openOwnNotes(vault, me, writeRelays, { show, book: mine, limit: OPENING, sure: account.relays.listed?.length > 0 }), getArticles().catch(() => {})])
     setArticles(await readOwn(vault, me, [30023], 50))
     return pageState(mine, list)
   }, async () => pageState(mine, await ownOlder(vault, me, { book: mine })), [round, writeRelays.join()])
