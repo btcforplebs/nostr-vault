@@ -61,7 +61,7 @@ internal fun KeyPasswordStep(viewModel: SetupWizardViewModel, onComplete: () -> 
     val isPasswordValid = passphrase.length >= 8 && passphrase == confirmPassphrase
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        AnimatedVisibility(visible = !isTyping) {
+        AnimatedVisibility(visible = !isTyping, enter = ShellMotion.unfold(), exit = ShellMotion.fold()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(8.dp))
                 KeyStepsStrip(KeyStepPart.LOCK)
@@ -71,7 +71,7 @@ internal fun KeyPasswordStep(viewModel: SetupWizardViewModel, onComplete: () -> 
             }
         }
         Text("Lock it in", color = PrimaryText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        AnimatedVisibility(visible = !isTyping) {
+        AnimatedVisibility(visible = !isTyping, enter = ShellMotion.unfold(), exit = ShellMotion.fold()) {
             Text(
                 text = "Your key is stored encrypted on this device, sealed by Android Keystore. This password encrypts a copy of it (NIP-49). It never leaves this device, and we can't reset the password.",
                 color = SecondaryText,

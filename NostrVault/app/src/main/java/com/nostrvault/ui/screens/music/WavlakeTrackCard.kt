@@ -23,6 +23,9 @@ import com.nostrvault.data.music.WavlakeApi
 import com.nostrvault.data.music.WavlakeTrack
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.service.music.PlayerTrack
+import com.nostrvault.ui.components.CardShape
+import com.nostrvault.ui.components.CardSpace
+import com.nostrvault.ui.components.CardText
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
@@ -61,17 +64,22 @@ fun WavlakeTrackCard(
     val t = track
     if (t == null) {
         if (!failed) {
-            Box(modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha = 0.06f)))
+            // As tall as the song, or the link that stands in for it.
+            CardSpace(
+                CardShape.SONG,
+                modifier.clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha = 0.06f)).padding(10.dp),
+            ) {}
         } else if (fallbackUrl != null) {
-            com.nostrvault.ui.components.LinkFallbackCard(fallbackUrl, modifier)
+            com.nostrvault.ui.components.LinkFallbackCard(fallbackUrl, modifier, holds = CardShape.SONG)
         }
         return
     }
     val isCurrent = current?.id == t.id
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha = 0.06f)).padding(10.dp),
-    ) {
+    CardSpace(
+        CardShape.SONG,
+        modifier.clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha = 0.06f)).padding(10.dp),
+        Alignment.CenterStart,
+    ) { Row(verticalAlignment = Alignment.CenterVertically) {
         // The song itself opens its artist's page in Music, scrolled to this
         // song; the play button plays it right here.
         val opensArtist = t.artistId != null
@@ -85,9 +93,10 @@ fun WavlakeTrackCard(
             Artwork(t.albumArtUrl, 52.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = SecondaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("♪ Wavlake", color = SecondaryText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                val (title, artist, source) = CardShape.SONG.lines
+                CardText(t.title, title, color = PrimaryText)
+                CardText(t.artist, artist, color = SecondaryText)
+                CardText("♪ Wavlake", source, color = SecondaryText)
             }
         }
         IconButton(onClick = { if (isCurrent) MusicPlayer.togglePlayPause() else MusicPlayer.play(listOf(t)) }, modifier = Modifier.size(48.dp)) {
@@ -97,7 +106,7 @@ fun WavlakeTrackCard(
                 tint = LocalNostrVaultColors.current.primary, modifier = Modifier.size(40.dp),
             )
         }
-    }
+    } }
 }
 
 /**

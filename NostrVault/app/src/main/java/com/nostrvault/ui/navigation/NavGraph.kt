@@ -21,6 +21,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nostrvault.ui.theme.AppPalette
 import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.theme.ShellMotion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.nostrvault.data.local.ConfigStore
@@ -329,20 +330,20 @@ fun NostrVaultNavHost(
                 // Material "fade-through" (fade + subtle scale), hierarchical pushes use
                 // "shared-axis Z" (zoom into/out of depth). See navMotion() below.
                 enterTransition = {
-                    if (isTabSwitch()) fadeIn(tabMotion()) + scaleIn(initialScale = 0.92f, animationSpec = tabMotion())
-                    else fadeIn(pushMotion()) + scaleIn(initialScale = 0.80f, animationSpec = pushMotion())
+                    if (isTabSwitch()) ShellMotion.growIn(tabMotion(), from = ShellMotion.TAB_FROM)
+                    else ShellMotion.growIn(pushMotion(), from = 0.80f)
                 },
                 exitTransition = {
                     if (isTabSwitch()) fadeOut(tabMotion())
-                    else fadeOut(pushMotion()) + scaleOut(targetScale = 1.10f, animationSpec = pushMotion())
+                    else ShellMotion.growOut(pushMotion(), to = 1.10f)
                 },
                 popEnterTransition = {
-                    if (isTabSwitch()) fadeIn(tabMotion()) + scaleIn(initialScale = 0.92f, animationSpec = tabMotion())
-                    else fadeIn(pushMotion()) + scaleIn(initialScale = 1.10f, animationSpec = pushMotion())
+                    if (isTabSwitch()) ShellMotion.growIn(tabMotion(), from = ShellMotion.TAB_FROM)
+                    else ShellMotion.growIn(pushMotion(), from = 1.10f)
                 },
                 popExitTransition = {
                     if (isTabSwitch()) fadeOut(tabMotion())
-                    else fadeOut(pushMotion()) + scaleOut(targetScale = 0.80f, animationSpec = pushMotion())
+                    else ShellMotion.growOut(pushMotion(), to = 0.80f)
                 },
             ) {
                 tabRoutes(navController, activeHexState)

@@ -1,10 +1,10 @@
 package com.nostrvault.ui.navigation
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +16,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nostrvault.ui.theme.Motion
 
 /**
  * The row above the tab bar that the music mini player shares with a
@@ -64,10 +63,11 @@ object FloatingButtonRow {
     private val widths = mutableStateMapOf<Any, Dp>()
 
     /**
-     * How far the floating buttons rise to clear the return pill while it
-     * shows; zero otherwise. Animated where it is applied. iOS `setLift`.
+     * How far the floating buttons are raised right now to clear the return
+     * pill; null while no pill is on screen. The pill moves it, on the same
+     * clock as itself, so the two are one move. iOS `setLift`.
      */
-    var lift: Dp by mutableStateOf(0.dp)
+    internal var lift: State<Dp>? by mutableStateOf(null)
 
     /**
      * How far the mini player's end stays clear of the screen's edge: the
@@ -93,14 +93,14 @@ object FloatingButtonRow {
         DisposableEffect(key) { onDispose { report(key, null) } }
         val density = LocalDensity.current
         val bottomInset = WindowInsets.systemBars.getBottom(density)
-        val raised = animateDpAsState(lift, Motion.bannerIn(), label = "floatingRowLift")
         return this
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                // Read here, in layout, so a re-measured bar re-places the button.
+                // Read here, in layout, so a re-measured bar or a moving pill
+                // re-places the button without recomposing it.
                 val centre = (rowBottom + miniPlayerHeight / 2).roundToPx()
                 val lift = (centre - placeable.height / 2 - scaffoldFabSpacing.roundToPx() - bottomInset)
-                    .coerceAtLeast(0) + raised.value.roundToPx()
+                    .coerceAtLeast(0) + (FloatingButtonRow.lift?.value ?: 0.dp).roundToPx()
                 val extraEnd = (endInset - scaffoldFabEndInset).roundToPx()
                 layout(placeable.width + extraEnd, placeable.height + lift) { placeable.place(0, 0) }
             }

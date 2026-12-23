@@ -2,7 +2,6 @@ package com.nostrvault.ui.screens.feed
 
 import android.view.View
 import androidx.compose.animation.core.EaseIn
-import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,6 +47,7 @@ import com.nostrvault.ui.screens.ModeComposerKind
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
+import com.nostrvault.ui.theme.ShellMotion
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -118,8 +118,6 @@ object PostFan {
     const val BELOW_LEVEL_DEG = 12.0
 
     // Motion, matching Apple's PostFanLayout.
-    /** The shade's fade in and out, ms, ease in-out. */
-    const val DIM_FADE_MS = 220
     /** Gap between one item blooming out and the next, ms. */
     const val OPEN_STAGGER_MS = 30
     /** Gap between one item folding back and the next, ms. */
@@ -301,7 +299,7 @@ internal fun PostFanArc(state: PostFanState, types: List<PostFanType>, current: 
         val reduced = Motion.isReduced
         val shade by animateFloatAsState(
             if (open) 1f else 0f,
-            animationSpec = tween(PostFan.DIM_FADE_MS, easing = EaseInOut),
+            animationSpec = Motion.fade(),
             label = "postFanShade",
         )
         Box(Modifier.fillMaxSize()) {
@@ -326,7 +324,7 @@ internal fun PostFanArc(state: PostFanState, types: List<PostFanType>, current: 
                 val bloom by animateFloatAsState(
                     if (open) 1f else 0f,
                     animationSpec = when {
-                        reduced -> tween(PostFan.DIM_FADE_MS, easing = EaseInOut)
+                        reduced -> Motion.fade()
                         open -> tween(260, delayMillis = PostFan.openDelayMs(i), easing = EaseOutCubic)
                         else -> tween(160, delayMillis = PostFan.closeDelayMs(i, types.size), easing = EaseIn)
                     },
@@ -362,13 +360,13 @@ private fun BoxScope.PostFanItem(
     accentLight: Color,
 ) {
     val scale by animateFloatAsState(
-        if (hovered) 1.12f else 1f,
-        animationSpec = DockHold.swiftSpring(0.18f, 0.75f),
+        if (hovered) ShellMotion.scale(1.12f, reduced) else 1f,
+        animationSpec = Motion.custom(180, 0.75f),
         label = "postFanItemScale",
     )
     val lift by animateDpAsState(
-        if (hovered) PostFan.HOVER_LIFT else 0.dp,
-        animationSpec = DockHold.swiftSpring(0.18f, 0.75f),
+        if (hovered && !reduced) PostFan.HOVER_LIFT else 0.dp,
+        animationSpec = Motion.custom(180, 0.75f),
         label = "postFanItemLift",
     )
     // Folded, an item sits small and clear, pulled in toward the button.
