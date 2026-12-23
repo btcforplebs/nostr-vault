@@ -37,12 +37,12 @@ final class AccountRemovalSwitchTests: XCTestCase {
         XCTAssertEqual(offsets(of: "activeAccountNpub = \"\"", in: try removeSource()), [])
     }
 
-    /// Swipe-delete (the list) and Delete Account (the account's page) both
-    /// go through the one removal, so neither can leave the account's
-    /// blocks, settings or cache files behind.
+    /// A swipe in the list opens the Delete Account page, and that page goes
+    /// through the one removal, so neither can leave the account's blocks,
+    /// settings or cache files behind.
     func testBothRemovePathsUseTheOneRemoval() throws {
-        for file in [try settingsSource(), try source("Views/Settings/DeleteAccountView.swift")] {
-            XCTAssertEqual(offsets(of: "configService.removeAccount(npub:", in: file).count, 1)
+        for (file, removals) in [(try settingsSource(), 0), (try source("Views/Settings/DeleteAccountView.swift"), 1)] {
+            XCTAssertEqual(offsets(of: "configService.removeAccount(npub:", in: file).count, removals)
             XCTAssertEqual(offsets(of: "removeBunkerConfig(forNpub:", in: file), [])
             XCTAssertEqual(offsets(of: "removeCredential(forNpub:", in: file), [])
         }
