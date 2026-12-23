@@ -336,7 +336,7 @@ extension ComposeView {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .animation(.easeInOut(duration: 0.2), value: ordered.map(\.id))
+            .animation(Motion.moving(Motion.toggle), value: ordered.map(\.id))
         }
         .frame(height: side + 16)
         .overlay(alignment: .top) { Divider() }

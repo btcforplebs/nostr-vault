@@ -38,7 +38,7 @@ struct VaultContentsSection: View {
             DashboardDivider()
             cacheRow
         }
-        .animation(Motion.toggle, value: expanded)
+        .animation(Motion.moving(Motion.toggle), value: expanded)
         .alert("Clear the cache?", isPresented: $confirmingClearCache) {
             Button("Cancel", role: .cancel) {}
             Button("Clear", role: .destructive, action: clearCache)
@@ -252,7 +252,7 @@ private struct ExpandingRow<Content: View>: View {
                     .padding(.leading, 56)
                     .padding(.trailing, 14)
                     .padding(.bottom, 12)
-                    .transition(.opacity)
+                    .transition(Motion.travel(.opacity))
             }
         }
     }

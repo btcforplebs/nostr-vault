@@ -111,7 +111,7 @@ extension VaultView {
                         .frame(width: 8, height: 8)
                         .offset(x: -5, y: 6)
                         .allowsHitTesting(false)
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(Motion.travel(.scale.combined(with: .opacity)))
                 }
             }
             .accessibilityValue(hasNewFollowers ? "New followers" : "")

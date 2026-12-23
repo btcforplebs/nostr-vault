@@ -284,12 +284,12 @@ struct MemeEditorView: View {
 
     private func select(_ id: MemeTextBox.ID) {
         guard selectedID != id else { return }
-        withAnimation(.easeOut(duration: 0.15)) { selectedID = id }
+        withAnimation(Motion.control) { selectedID = id }
     }
 
     private func deselect() {
         textFocused = false
-        withAnimation(.easeOut(duration: 0.15)) { selectedID = nil }
+        withAnimation(Motion.control) { selectedID = nil }
     }
 
     private func addBox() {

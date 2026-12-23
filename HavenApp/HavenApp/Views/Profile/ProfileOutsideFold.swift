@@ -14,7 +14,7 @@ struct ProfileOutsideFold: View {
         if folds && count > 0 {
             let open = loader.showsOutsideTagged
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { loader.showsOutsideTagged.toggle() }
+                withAnimation(Motion.moving(Motion.toggle)) { loader.showsOutsideTagged.toggle() }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: open ? "eye" : "eye.slash")
