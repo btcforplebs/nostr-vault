@@ -298,6 +298,14 @@ fun NostrVaultNavHost(
         }
     }
 
+    // A boost note's Play row off the Feed tab: back to the Feed tab, which shows Audio › Podcasts.
+    val podcastReveal by com.nostrvault.ui.screens.podcasts.PodcastsTabState.revealRequested.collectAsState()
+    LaunchedEffect(podcastReveal) {
+        if (podcastReveal && currentRoute != Screen.Feed.route) {
+            navController.popBackStack(Screen.Feed.route, inclusive = false)
+        }
+    }
+
     // A tapped #hashtag anywhere under the nav host opens that hashtag's feed
     // (iOS `.hashtagLinks()`). The same tag already on top is left alone.
     val openHashtag: (String) -> Unit = remember(navController) {

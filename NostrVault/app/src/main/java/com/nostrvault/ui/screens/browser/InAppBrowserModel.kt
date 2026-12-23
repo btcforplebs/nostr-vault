@@ -21,8 +21,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.nostrvault.fips.FipsUrl
 import com.nostrvault.fips.MeshPage
+import com.nostrvault.fips.MeshPortRoute
 import com.nostrvault.fips.MeshSiteFetcher
 import com.nostrvault.fips.MeshSiteIngress
+import com.nostrvault.fips.MeshTunnel
 
 /**
  * One in-app browser: its WebView and what the chrome shows (iOS/Mac: InAppBrowserModel.swift).
@@ -62,7 +64,8 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     var onExternal: (String) -> Unit = {}
 
     private val main = Handler(Looper.getMainLooper())
-    private val fetcher = MeshSiteFetcher(door).apply { onStatus = { s -> main.post { meshStatus = s } } }
+    private val portRoute = context.applicationContext.let { app -> MeshPortRoute.Live { MeshTunnel.find(app) } }
+    private val fetcher = MeshSiteFetcher(door, portRoute = portRoute).apply { onStatus = { s -> main.post { meshStatus = s } } }
     private val guardInstalled = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && MeshProxy.isSupported
     private val client = FipsWebViewClient(fetcher, guardInstalled)
 

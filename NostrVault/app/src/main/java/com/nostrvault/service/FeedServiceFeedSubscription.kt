@@ -426,7 +426,7 @@ import com.nostrvault.service.relayloading.refreshFollowingFromEngine
         val resumeSince = if (resume && relayUrl in roundResumeRelays) roundSinceSec else null
 
         // Where this REQ starts: the resume point, else the oldest note on
-        // screen, else a week back. The note list outlives a mode switch, so
+        // screen, else a week back (FeedResumeSince.start). The note list outlives a mode switch, so
         // Polls counts only polls: another mode's notes would cut older polls off.
         // Polls are rare next to notes: a week of them from the people you
         // follow is often none, so Polls with no polls asks for the newest however old.
@@ -437,9 +437,8 @@ import com.nostrvault.service.relayloading.refreshFollowingFromEngine
                 _notes.value.lastOrNull()?.createdAt
             }
             when {
-                oldest != null -> oldest.time / 1000
-                _feedMode.value == FeedMode.POLLS -> null
-                else -> System.currentTimeMillis() / 1000 - (7 * 24 * 60 * 60)
+                _feedMode.value == FeedMode.POLLS -> oldest?.time?.div(1000)
+                else -> FeedResumeSince.start(oldest?.time?.div(1000), notesAreComputed, System.currentTimeMillis() / 1000)
             }
         }
         val filter = buildString {

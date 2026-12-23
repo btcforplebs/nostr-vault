@@ -72,7 +72,7 @@ private fun onTap(t: PodcastBoostTile): () -> Unit {
 @Composable
 private fun LoadFeedOf(t: PodcastBoostTile, model: PodcastsViewModel) {
     val url = (t.show as? PodcastShowRef.Feed)?.url
-    if (url != null && t.episode == null) LaunchedEffect(url) { model.loadFeed(url) }
+    if (url != null && t.episode == null) LaunchedEffect(url) { model.loadFeed(url, publicOnly = true) }
 }
 
 @Composable

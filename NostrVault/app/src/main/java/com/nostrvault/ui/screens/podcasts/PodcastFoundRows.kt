@@ -38,7 +38,7 @@ fun PodcastFoundRow(row: PodcastsFound, model: PodcastsViewModel, profiles: Map<
         is PodcastsFound.Feed -> {
             val feed = row.feed
             // Fetched as the row scrolls into view; the page's list is lazy, so rows below the fold wait.
-            LaunchedEffect(feed.url) { model.loadFeed(feed.url) }
+            LaunchedEffect(feed.url) { model.loadFeed(feed.url, publicOnly = true) }
             val parsed = row.parsed
             val verb = if (DiscoveredPodcastFeed.Source.FAVORITES in feed.sources) "Listed" else "Linked"
             PodcastShowRow(

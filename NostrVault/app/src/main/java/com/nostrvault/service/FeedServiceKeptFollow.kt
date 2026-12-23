@@ -32,6 +32,9 @@ internal object KeptFollow {
         for (pk in published) pending.remove(pk, owner)
     }
 
+    /** Whether a failed publish is tried again: not once the person cancelled it or their signer declined. */
+    fun retryAfter(why: FollowPublishFailure?): Boolean = why != FollowPublishFailure.SignerSaidNo
+
     /** Worth another try: still waiting, for the account that is still active. */
     fun stillWanted(pubkey: String, pending: Map<String, String>, owner: String, activeNow: String): Boolean =
         pending[pubkey] == owner && owner == activeNow
@@ -47,8 +50,8 @@ internal fun FeedService.retryKeptFollow(pubkey: String, owner: String, attempt:
         delay(KeptFollow.delayMs(attempt))
         if (!KeptFollow.stillWanted(pubkey, keptFollowsPending, owner, nostrService.activeHexPubkey)) return@launch
         val shown = KeptFollow.withPending(_followedPubkeys.value, keptFollowsPending, owner)
-        publishContactList(shown, ContactManager.FollowEdit(add = listOf(pubkey))) {
-            retryKeptFollow(pubkey, owner, attempt + 1)
+        publishContactList(shown, ContactManager.FollowEdit(add = listOf(pubkey))) { why ->
+            if (KeptFollow.retryAfter(why)) retryKeptFollow(pubkey, owner, attempt + 1)
         }
     }
 }

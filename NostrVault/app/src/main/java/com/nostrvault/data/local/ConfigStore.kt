@@ -348,7 +348,7 @@ class ConfigStore @Inject constructor(
         // can't be decoded clears the value, so nothing signs as the account
         // before it.
         if (npub.isBlank()) return
-        if (hex != _activeAccountHexPubkey.value) _activeAccountHexPubkey.value = hex
+        if (hex != _activeAccountHexPubkey.value) setActiveAccount(hex)
     }
 
     /**
@@ -538,7 +538,10 @@ class ConfigStore @Inject constructor(
 
     /** Set active account pubkey. */
     fun setActiveAccount(hexPubkey: String) {
+        val before = _activeAccountHexPubkey.value
         _activeAccountHexPubkey.value = hexPubkey
+        // A sign the account before is still waiting for stops here, not once its signer answers.
+        if (isAccountSwitch(before, hexPubkey)) com.nostrvault.service.NIP46SignRetries.accountSwitched()
     }
 
     fun setSwitchingAccount(switching: Boolean) {
