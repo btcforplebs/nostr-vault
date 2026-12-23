@@ -5,8 +5,8 @@
 // plus a NIP-92 imeta tag per item (url, m, x, dim, size) for the ones that read it. If any upload fails, nothing is sent.
 import { imetaTag, mediaServers, serverUrl, uploadPhoto } from "./upload.js"
 import { groupSendRefusal, sendGroupMessage } from "./groups.js"
-import { mediaType } from "./media.js"
 import { mediaSize } from "./media-dim.js"
+export { groupPreviewText, splitTrailingMedia } from "./message-line.js"
 
 /** At most this many photos and videos in one message (Apple ChatAttachMenu: up to 10). */
 export const MAX_GROUP_MEDIA = 10
@@ -78,29 +78,6 @@ const itemName = item => (/^video\//.test(item.file?.type ?? item.hosted?.mime ?
 
 /** One photo (the single-photo path before #3171; kept for its callers and tests). */
 export const sendGroupPhoto = (ctx, ref, text, file, opts = {}) => sendGroupMedia(ctx, ref, text, [{ file }], opts)
-
-const MEDIA_LINE = /^\s*https?:\/\/\S+\.(?:jpe?g|png|gif|webp|avif|heic|mp4|mov|webm|m4v)(?:\?\S*)?\s*$/i
-/** A message's media links at its end, one per line (as sendGroupMedia writes them), and the words before them. */
-export function splitTrailingMedia(text) {
-  const lines = String(text ?? "").split("\n")
-  const media = []
-  while (lines.length && MEDIA_LINE.test(lines.at(-1))) media.unshift(lines.pop().trim())
-  return { words: lines.join("\n").trim(), media }
-}
-
-/** A group row's preview of a message: its words without the trailing photo and video links, or what they are
- *  ("Photo", "Video", "3 photos", "2 photos, 1 video") when that's all it is. */
-export function groupPreviewText(text) {
-  const t = String(text ?? "")
-  const { words, media } = splitTrailingMedia(t)
-  if (!media.length) return t
-  if (words) return words
-  const videos = media.filter(u => mediaType(u) === "video").length, photos = media.length - videos
-  const part = (n, one) => (n === 1 ? `1 ${one}` : `${n} ${one}s`)
-  if (!videos) return photos === 1 ? "Photo" : part(photos, "photo")
-  if (!photos) return videos === 1 ? "Video" : part(videos, "video")
-  return `${part(photos, "photo")}, ${part(videos, "video")}`
-}
 
 /** The message box once a message with media went: empty when it still holds what was sent (`sent`, trimmed), else
  *  what was typed while the upload ran, kept. */

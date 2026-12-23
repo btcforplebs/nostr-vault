@@ -32,6 +32,7 @@ import { useChatMentions } from "../components/ChatMentions.jsx"
 import { dmReactionsFor } from "../net/msg-reactions.js"
 import { DmReplyBar, DmReplyQuote } from "../components/DmReply.jsx"
 import { parentIn } from "../net/dm-reply.js"
+import { withoutReplyCode } from "../net/message-refs.js"
 import { ChatFace } from "../components/ChatFace.jsx"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
@@ -171,7 +172,7 @@ export function ConversationScreen({ ctx, peer }) {
                 images wait for a tap. */}
             {room && m.from !== me && <span class="dm-sender"><AuthorName pubkey={m.from} /></span>}
             {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} />}
-            <NoteText content={m.content} depth={1} dm images={m.from === me || followsPk(m.from)} />
+            <NoteText content={withoutReplyCode(m.content, m.replyTo)} depth={1} dm images={m.from === me || followsPk(m.from)} />
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
               : <span class="dm-meta">{m.pending ? "Sending…" : ago(m.at)}{m.legacy ? " · NIP-04" : ""}</span>}

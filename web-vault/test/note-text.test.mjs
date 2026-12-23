@@ -45,13 +45,14 @@ test("in a DM, video links stay links, nostr:npub stays short text, and images w
   assert.deepEqual(note[1].props.items, [{ url, type: "video" }])
 })
 
-test("in a DM a mention is a tappable @name only for a profile already in memory; a stranger is a short stub", () => {
+test("in a DM a mention is an @name only for a profile already in memory; a stranger is a short npub, tappable too", () => {
   const pk = "cd".repeat(32)
   const stub = knownMention(pk, undefined)
-  assert.equal(stub.type, "span", "no link for a stranger")
+  assert.equal(stub.type, "a", "a stranger's opens their profile on a tap")
+  assert.equal(stub.props.href, `#/profile/${pk}`)
   assert.equal(stub.props.class, "mention mention-stub")
   assert.match([stub.props.children].flat().join(""), /^npub1.{7}…$/)
-  assert.equal(knownMention(pk, { name: "" }).type, "span", "a kind 0 with no name is still a stub")
+  assert.equal(knownMention(pk, { name: "" }).props.class, "mention mention-stub", "a kind 0 with no name is still a stub")
   const named = knownMention(pk, { name: "Alice" })
   assert.equal(named.type, "a")
   assert.equal(named.props.href, `#/profile/${pk}`)

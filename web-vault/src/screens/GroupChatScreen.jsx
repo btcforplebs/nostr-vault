@@ -23,6 +23,7 @@ import { takeRoomOpen } from "../net/voice-minimise.js"
 import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
 import { discardGroupMessage, previewGroup, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
+import { withoutReplyCode } from "../net/message-refs.js"
 import { backToMessages } from "./ConversationScreen.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
@@ -215,7 +216,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
                 {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
-                <GroupMessageMedia text={m.text} open={open} />
+                <GroupMessageMedia text={withoutReplyCode(m.text, parentId)} open={open} />
                 {m.state === "failed"
                   ? <span class="dm-meta dm-failed" role="alert">Not sent: {m.reason} · <button type="button" class="link" onClick={() => retryGroupMessage(m.id)}>Try again</button> · <button type="button" class="link" onClick={() => discardGroupMessage(m.id)}>Remove</button></span>
                   : <span class="dm-meta">{m.state === "sending" ? "Sending…" : ago(m.at)}{admin && !m.state && <> · <DeleteMessageButton groupRef={ref} id={m.id} /></>}</span>}
