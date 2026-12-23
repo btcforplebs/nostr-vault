@@ -48,7 +48,8 @@ struct EmojiVaultView: View {
         #if os(iOS)
         if inVaultTab {
             ToolbarItem(placement: .cancellationAction) {
-                VaultModePill(mode: .emoji, zapsOnly: configService.config.zapsOnlyMode)
+                // This page has no Vault button.
+                VaultModePill(mode: .emoji, zapsOnly: configService.config.zapsOnlyMode, listsDashboard: true)
             }
         }
         #endif
