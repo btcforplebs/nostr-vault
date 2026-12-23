@@ -630,6 +630,22 @@ class FollowListRestoreTest {
         assertEquals(restored.asListCopy(), feed.refusedLists.settled(later.asListCopy()))
     }
 
+    @Test
+    fun `a list refused for its date doesn't date the next ones ahead`() = runBlocking {
+        val real = onRelays!!.asListCopy()
+        feed.listRefused(real.copy(tags = listOf(listOf("p", x)), createdAt = now + 86_400), real)
+        follow(z)
+        val old = copy()
+        assertNull(lists.restore(old, shown(old)))
+        assertEquals(2, posted.size)
+        assertTrue("${posted.map { it.createdAt - now }}", posted.all { it.createdAt < now + 900 })
+        // One dated within the relays' limit still counts.
+        feed.listRefused(real.copy(tags = listOf(listOf("p", x)), createdAt = now + 600), real)
+        assertTrue(posted.last().createdAt < now + 600)
+        follow(throwaway())
+        assertEquals(now + 601, posted.last().createdAt)
+    }
+
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
     @Test
     fun `the page has no other restore`() {
