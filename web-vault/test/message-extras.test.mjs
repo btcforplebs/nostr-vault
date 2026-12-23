@@ -23,13 +23,14 @@ class FakeAudio extends EventTarget {
   pause() { if (this.paused) return; this.paused = true; this.dispatchEvent(new Event("pause")) }
 }
 globalThis.Audio = FakeAudio
+globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {}
 
 const { NoteText } = await load("/src/components/NoteText.jsx")
 const { GroupMessageMedia } = await load("/src/components/GroupMessageMedia.jsx")
 const { DmReplyQuote } = await load("/src/components/DmReply.jsx")
 const { setQuoteSource } = await load("/src/net/quotes.js")
 const { setActionContext } = await load("/src/net/actions.js")
-const { messageLine } = await load("/src/net/message-line.js")
+const { copyText, messageLine } = await load("/src/net/message-line.js")
 const { invoiceDetails } = await load("/src/net/message-money.js")
 const { messageEmojiTags } = await load("/src/net/message-emoji.js")
 const { ownEmoji, keepPicture } = await load("/src/net/custom-emoji.js")
@@ -267,6 +268,34 @@ test("a list row, a quoted reply and a notification say what it is", async () =>
   }
 })
 
+test("a file reads as the file whatever is typed around it: in the chat, in one line and copied", async () => {
+  const { BubbleReactBar } = await load("/src/components/BubbleReact.jsx"), wrote = [], had = Object.getOwnPropertyDescriptor(globalThis, "navigator")
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async s => { wrote.push(s) } } } })
+  try {
+    for (const [mime, word, cls] of [["image/jpeg", "Photo", "tap-image"], ["video/mp4", "Video", "tap-image"], ["audio/mpeg", "Audio", "msg-audio"], ["application/pdf", "File", "dm-photo-loading"]]) {
+      const f = lockedAs(mime)
+      for (const [a, b] of [["", ""], ["(", ")"], ["[", "]"], ["{", "}"], ["'", "'"], ["**", "**"], ["*", "*"], ["_", "_"], ["__", "__"], ["~~", "~~"], ["`", "`"], ["“", "”"], ["see\t", "\tthere"], ["", "."], ["", "]."], ["", "…"], ["", "|"], ["<", ">"], ["x", ""]]) {
+        const t = `${a}${f}${b}`
+        // Every form drawn for one kind of file, and as a stranger's; the brackets for the others.
+        if (word === "Photo" || a === "[") for (const v of [dm(t, { images: false }), ...(a === "[" ? [dm(t), group(t), group(t, false)] : [])]) {
+          const host = await draw(v)
+          assert.equal(host.all(n => [cls, "dm-photo-loading", "dm-photo-failed"].some(c => String(n.attributes?.class ?? "").split(" ").includes(c))).length, 1, JSON.stringify([a, b, word]))
+          assert.doesNotMatch(host.text, /nv-dm|eyJ/); assert.equal(host.all(n => n.localName === "a").length, 0)
+        }
+        const line = s => s.replace(/\s+/g, " ").trim()
+        assert.equal(messageLine(t), line(`${a}${word}${b}`)); assert.equal(copyText(t), `${a}${word}${b}`)
+      }
+    }
+    const t = `[${lockedAs("image/png")}] and ${MP3}`, host = await draw(h(BubbleReactBar, { chips: [], copyText: t, onClose() {} }))
+    await click(buttons(host, "Copy")[0])
+    assert.deepEqual(wrote, [`[Photo] and ${MP3}`], "the Copy button's own")
+    // Never the file's own text, even in a form that can't be opened.
+    for (const odd of [`http://f.example/a#nv-dm=${"e".repeat(60)}`, lockedAs("image/png").replace("https", "HTTPS"), `https://f.example/a#b#nv-dm=${"e".repeat(60)}`]) for (const s of [odd, `[${odd}]`]) {
+      assert.doesNotMatch((await draw(dm(s))).text + messageLine(s) + copyText(s), /nv-dm|e{20}|eyJ/)
+    }
+  } finally { Object.defineProperty(globalThis, "navigator", had) }
+})
+
 test("the first 200 links in a message can be tapped; the rest are words, and no code or key shows", async () => {
   const tappable = host => host.all(n => n.localName === "a" || n.localName === "button").length
   for (const [one, word] of [[i => `https://x.example/${i}`, "x.example/399"], [i => `#tag${i}`, "#tag399"], [i => `${TOKEN}${i}`, "Cashu token"], [() => nip19.npubEncode(PK), "npub1"]]) {
@@ -306,7 +335,7 @@ test("a conversation offers Pay once it isn't a request: someone in your web, or
   // What the real screen measures and listens to.
   Object.assign(document, { documentElement: { clientHeight: 800 }, querySelector: () => null, querySelectorAll: () => [] })
   Object.assign(Node.prototype, { querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, height: 0 }), scrollIntoView() {}, focus() {} })
-  globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {}; globalThis.getComputedStyle ??= () => ({})
+  globalThis.getComputedStyle ??= () => ({})
   const mine = generateSecretKey(), me = getPublicKey(mine), them = "b".repeat(64), text = invoice()
   // Kind 4 messages, "encrypted" as plain text: no signer is needed to open one here.
   const msg = (from, to, content, at) => ({ id: at.toString(16).padStart(64, "0"), kind: 4, pubkey: from, content, created_at: at, tags: [["p", to]] })

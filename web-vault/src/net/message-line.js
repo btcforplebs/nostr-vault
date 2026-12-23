@@ -53,7 +53,7 @@ function atName(pk, nameOf) {
 
 /** What one link says in a line, or null to leave it as it is (a web page's address). */
 export function linkWords(s, nameOf = known) {
-  if (/#nv-dm=/.test(s)) return fileLabel(s)
+  if (/#nv-dm=/i.test(s)) return fileLabel(s)
   const r = messageRef(s)
   if (r) return r.q.type === "profile" ? atName(r.q.pubkey, nameOf) : refLabel(r)
   if (/^@?nostr:/i.test(s)) return "Nostr link"
@@ -77,6 +77,12 @@ function withoutEndMarks(s) {
   let n = s.length
   while (n && ".,;:!?".includes(s[n - 1])) n--
   return s.slice(0, n)
+}
+
+/** A message as Copy gives it: its own text, with each file in it by what it is ("Photo"). */
+export function copyText(content) {
+  const s = String(content ?? "")
+  return /#nv-dm=/i.test(s) ? s.split(MESSAGE_TOKEN).map((p, i) => (i % 2 && /#nv-dm=/i.test(p) ? fileLabel(p) : p)).join("") : s
 }
 
 /** A message as one line of words: runs of space are one space, trailing photo and video links go (or say what they
