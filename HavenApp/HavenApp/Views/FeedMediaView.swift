@@ -71,17 +71,19 @@ struct FeedMediaView: View {
     var thumbnailFits: Bool = false
 
     var body: some View {
-        // A row that switches to another link on screen starts over.
-        FeedMediaContent(url: url, onTap: onTap, maxHeight: maxHeight,
-                         portraitMaxHeight: portraitMaxHeight, isThumbnail: isThumbnail,
-                         animatesThumbnail: animatesThumbnail, fillsFrame: fillsFrame,
-                         thumbnailFits: thumbnailFits)
-            .id(url)
+        // A row that switches link on screen starts over, and the old picture goes at
+        // once, even mid-animation. The stack keeps the callers' own fades working.
+        ZStack {
+            FeedMediaContent(
+                url: url, onTap: onTap, maxHeight: maxHeight, portraitMaxHeight: portraitMaxHeight, isThumbnail: isThumbnail,
+                animatesThumbnail: animatesThumbnail, fillsFrame: fillsFrame, thumbnailFits: thumbnailFits
+            )
+            .id(url).transition(.identity)
+        }
     }
 }
 
-/// One link's media, from its first frame until it leaves the screen or its
-/// row switches to another link. The settings are `FeedMediaView`'s.
+/// One link's media, for as long as its row shows that link.
 private struct FeedMediaContent: View {
     let url: URL
     let onTap: (() -> Void)?
@@ -303,10 +305,8 @@ private struct FeedMediaContent: View {
         MediaHints.shared.hint(for: url)?.aspectRatio
     }
 
-    /// The box a post's picture is drawn in, from its first frame until it
-    /// leaves the screen: loading, failed, waiting for a tap or of unknown
-    /// type. The shape known when the row was drawn, or 4:3. nil for a
-    /// thumbnail or carousel page, whose caller gives it a fixed frame.
+    /// The box a post's picture keeps while on screen, whatever its state: the shape
+    /// known when the row was drawn, or 4:3. nil for a thumbnail or carousel page.
     private var boxRatio: CGFloat? {
         if isThumbnail { return nil }
         if !holdsBox { return heldShapes?.ratio(for: url, known: knownRatio) }
