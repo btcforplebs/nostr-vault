@@ -160,7 +160,6 @@ extension FeedNoteRow {
                 }
                 NoteTranslateButton(noteID: bodySource.id, content: bodySource.content, kind: bodySource.kind)
             }
-            .opensAsWords()
             .padding(.top, 4)
 
             // Media previews

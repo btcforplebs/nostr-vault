@@ -43,22 +43,40 @@ extension FeedView {
     ///   Without that the card left the screen and the next posts took its place.
     ///
     /// Tapped again while it runs, it goes back the way it came.
-    /// `proxy` is nil in the Hashtags feed, which keeps no track of its lines.
-    func fold(_ rootId: String, isOpen: Bool, closesOpen: Bool, proxy: ScrollViewProxy?) {
+    func fold(_ rootId: String, isOpen: Bool, closesOpen: Bool, proxy: ScrollViewProxy) {
         let lines = threadLineTops, hold = lines.foldHold, stage = MotionStage.feed
-        hold.begin(rootId, isOpen: isOpen, contentTop: lines.contentTop, turnsAround: stage.isMoving) { top in
-            guard let proxy, lines.viewportHeight > 1 else { return }
-            guard !stage.fingerIsDown else { return hold.release() }
-            // By the 1 pt mark at the list's top, the only one that is always
-            // there. The anchor is a point in that mark too, hence the 1.
-            proxy.scrollTo("top", anchor: UnitPoint(x: 0.5, y: top / (lines.viewportHeight - 1)))
-        }
+        hold.begin(rootId, isOpen: isOpen, contentTop: lines.contentTop, turnsAround: stage.isMoving,
+                   scroll: placeList(proxy), arrived: restList(proxy, on: rootId))
         stage.move {
             hold.run(isOpen: isOpen)
             if closesOpen { expandedNoteId = nil }
             if isOpen { expandedThreadIds.insert(rootId) } else { expandedThreadIds.remove(rootId) }
         }
-        stage.whenResting { hold.release() }
+    }
+
+    /// Ends a move on the line it was about. SwiftUI keeps a list where it was
+    /// last told to go when posts come in above: measured from the list's top
+    /// that is another post, measured from the line it is the same one.
+    func restList(_ proxy: ScrollViewProxy, on noteId: String) -> () -> Void {
+        let lines = threadLineTops
+        return {
+            guard let top = lines.contentTops[noteId], lines.viewportHeight > 0, !MotionStage.feed.fingerIsDown else { return }
+            proxy.scrollTo(ThreadLineTops.anchorId(for: noteId),
+                           anchor: UnitPoint(x: 0.5, y: (lines.contentTop + top) / lines.viewportHeight))
+        }
+    }
+
+    /// Puts the top of the list's content at a height on screen, for one
+    /// frame of a move. A finger on the list ends the move.
+    func placeList(_ proxy: ScrollViewProxy) -> ThreadFoldHold.Scroll {
+        let lines = threadLineTops
+        return { top in
+            guard lines.viewportHeight > 1 else { return }
+            guard !MotionStage.feed.fingerIsDown else { return lines.foldHold.release() }
+            // By the 1 pt mark at the list's top, the only one that is always
+            // there. The anchor is a point in that mark too, hence the 1.
+            proxy.scrollTo("top", anchor: UnitPoint(x: 0.5, y: top / (lines.viewportHeight - 1)))
+        }
     }
 }
 

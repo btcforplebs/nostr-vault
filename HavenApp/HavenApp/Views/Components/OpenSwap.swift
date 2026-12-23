@@ -4,7 +4,8 @@ import SwiftUI
 /// travelling between them (12-23, after build 122):
 ///
 /// - The words and the header are at their final place and size on the first
-///   frame, opening and closing.
+///   frame, opening and closing. Closing, the card closes over the rest of the
+///   post's words.
 /// - A picture fades in where it is laid out, under the words. Nothing grows
 ///   out of the line's small one or flies back to it.
 /// - What moves is the card: it opens downwards, and closes, on the tap's own
@@ -81,21 +82,11 @@ private struct Departure: ViewModifier, Animatable {
 }
 
 extension View {
-    /// A post's words, which its line's replace when it closes.
-    func opensAsWords() -> some View { modifier(Words()) }
     /// A post's pictures, and a line's small one.
     func opensAsPicture() -> some View { modifier(Picture()) }
     /// The whole post: closing, it is only seen under its line, which is
-    /// `lineHeight` tall, so its picture never lies behind the line's words.
+    /// `lineHeight` tall, so none of it lies behind the line's words.
     func leavesUnderLine(_ lineHeight: CGFloat) -> some View { modifier(UnderLine(lineHeight: lineHeight)) }
-}
-
-private struct Words: ViewModifier {
-    @Environment(\.openDeparture) private var departure
-    func body(content: Content) -> some View {
-        // Off in one frame, not on the tap's spring.
-        content.animation(nil) { $0.opacity(OpenSwapMath.wordsOpacity(departure: departure)) }
-    }
 }
 
 /// One half of a list giving way to another in the same place: what leaves is

@@ -161,12 +161,16 @@ struct FeedThreadCard: View {
             // The line and its open post share one top-aligned, clipped stack
             // (`OpenSwap`): opening reveals the post through the growing
             // height instead of swapping one layout for another.
-            ZStack(alignment: .topLeading) {
+            FoldingHeight(isExpanded: openNoteId == id) { ZStack(alignment: .topLeading) {
                 if openNoteId == id, let rowDataFor {
-                    HoldsMediaShapes {
-                        openRow(for: entry, rowData: rowDataFor(entry.note))
+                    // In a stack of its own: a modifier in the transition's
+                    // own chain is never told that the post leaves.
+                    ZStack {
+                        HoldsMediaShapes {
+                            openRow(for: entry, rowData: rowDataFor(entry.note))
+                        }
+                        .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
                     }
-                    .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
                     .transition(.openPost)
                 } else {
                     condensedLine(for: entry, replyCount: replyCount)
@@ -179,7 +183,7 @@ struct FeedThreadCard: View {
             // position, so without the group the just-inserted post had no
             // "from" and sat at its end point while the line it replaces
             // slid there (a ghost).
-            .geometryGroup()
+            .geometryGroup() }
             .modifier(OpenLineSwap.HeightClip())
         }
         // The line's top in the list's own space, which scrolling leaves
@@ -188,6 +192,7 @@ struct FeedThreadCard: View {
             $0.frame(in: .named(ThreadLineTops.contentSpace)).minY
         } action: { y in
             lineTops?.contentTops[id] = y
+            lineTops?.foldHold.lineMoved(id, top: y)
         }
     }
 

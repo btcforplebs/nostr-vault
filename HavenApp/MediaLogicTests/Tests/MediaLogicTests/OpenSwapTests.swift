@@ -19,13 +19,6 @@ final class OpenSwapTests: XCTestCase {
         XCTAssertEqual(OpenSwapMath.pictureOpacity(arrival: 1, departure: 0), 0)
     }
 
-    /// The two sets of words are never seen together, from the first frame,
-    /// when a leaving post says 0.999.
-    func testWordsAreGoneOnTheFirstFrame() {
-        XCTAssertEqual(OpenSwapMath.wordsOpacity(departure: 1), 1)
-        for step in [0.999, 0.5, 0] { XCTAssertEqual(OpenSwapMath.wordsOpacity(departure: step), 0) }
-    }
-
     /// Old rows are gone before new ones show in the same place.
     func testRowsTakeTurns() {
         for step in steps {

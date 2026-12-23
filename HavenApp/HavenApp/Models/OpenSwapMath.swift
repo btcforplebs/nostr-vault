@@ -11,10 +11,6 @@ enum OpenSwapMath {
         min(clamp(arrival * 4), clamp(departure * 4))
     }
 
-    /// The words and the header of a post that closes: gone at once, the
-    /// line's are back in the same frame.
-    static func wordsOpacity(departure: Double) -> Double { departure < 1 ? 0 : 1 }
-
     /// What gives way is gone in the first quarter; what takes its place
     /// shows from there on.
     static func goingOpacity(departure: Double) -> Double { clamp(1 - (1 - departure) * 4) }
