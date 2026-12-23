@@ -45,8 +45,9 @@ export function deletes(evs, q, ev) {
 
 /** The newest copy of `q` that `ask(filter)` brings, or null. */
 const find = async (q, ask) => newest((await ask(filterOf(q))).filter(e => e && matches(q, e)))
-/** Reads `q` with `ask(filter)`. A post its author deleted is { deleted: true }, one that isn't there null. */
-const read = async (q, ask) => checked(q, await find(q, ask), ask)
+/** Reads `q` with `ask(filter)`, and its deletion with `askGone`. A post its author deleted is { deleted: true }, one
+ *  that isn't there null. */
+const read = async (q, ask, askGone = ask) => checked(q, await find(q, ask), askGone)
 /** `ev`, the post found for `q` or null, once `ask` has been asked whether its author deleted it. -> as read */
 async function checked(q, ev, ask) {
   const gone = (await Promise.all(deletionFilters(q, ev).map(ask))).flat()
@@ -81,8 +82,9 @@ function isVault(url) {
 const askable = (q, urls) => (vaultReads(q) ? urls : urls.filter(u => !isVault(u)))
 
 /** Asks each of `urls` on its own, so one that answered "nothing here" is told from one that never did: `heard.any` is
- *  set once one of them has. A vault's answer isn't a relay's: it says nothing of what your relays hold. -> ask(filter) -> verified events */
-function relayAsk(urls, ask, heard) {
+ *  set once one of them has (left out for the deletion check: only the read of the post itself says whether it is there).
+ *  A vault's answer isn't a relay's: it says nothing of what your relays hold. -> ask(filter) -> verified events */
+function relayAsk(urls, ask, heard = {}) {
   const shared = oneAsk()
   return async f => (await Promise.all(urls.map(url => ask(url, f, { maxWait: MAX_WAIT_MS, ask: shared })
     .then(evs => { heard.any ||= !isVault(url); return evs }, err => err?.events ?? [])))).flat().map(verifiedCopy).filter(Boolean)
@@ -92,8 +94,8 @@ const result = (q, got, heard) => keep(q, got) ?? (heard.any ? { missing: true }
 /** "Tap to load": your own relays, and only those. -> { ev } | { deleted: true } | { missing: true } (one of them
  *  answered, and none has it) | null (none answered, or there is none to ask) */
 export async function loadRef(q, { relays = ownRelays(), ask = askRelay } = {}) {
-  const heard = { any: false }
-  return result(q, await read(q, relayAsk(askable(q, relays), ask, heard)), heard)
+  const urls = askable(q, relays), heard = { any: false }
+  return result(q, await read(q, relayAsk(urls, ask, heard), relayAsk(urls, ask)), heard)
 }
 
 /** Who the link says wrote it: what "Look on the author's relays" needs. */
@@ -107,5 +109,5 @@ export async function loadRefFromAuthor(q, { vault = quoteSource()?.vault, relay
   for (let i = 0; i < urls.length && !ev; i += OUTBOX_BATCH) {
     ev = await find(q, relayAsk(urls.slice(i, i + OUTBOX_BATCH), ask, heard))
   }
-  return result(q, await checked(q, ev, relayAsk(urls, ask, heard)), heard)
+  return result(q, await checked(q, ev, relayAsk(urls, ask)), heard)
 }
