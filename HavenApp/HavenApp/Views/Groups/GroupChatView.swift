@@ -138,9 +138,11 @@ struct GroupChatView: View {
             groups.start(); markSeen()
             offScreen = false
             GroupChatPresence.shared.appeared(ref)
+            takeHeld()
             nostrService.fetchMissingProfiles(for: mentionCandidates)
         }
         .onDisappear { GroupChatPresence.shared.disappeared(ref) }
+        .onReceive(ChatHeldMessages.shared.$revision.dropFirst().receive(on: DispatchQueue.main)) { _ in takeHeld() }
         // The @ strip offers the members by name, so their profiles are read as the list arrives.
         .onChange(of: state?.members?.count) { _, _ in nostrService.fetchMissingProfiles(for: mentionCandidates) }
         // Read while open: what arrives here never lights the Groups tab dot.
@@ -501,6 +503,8 @@ struct GroupChatView: View {
         let typed = draft, picked = mentions, parent = replyingTo
         // Each @Name picked from the strip goes out as nostr:nprofile1… (its p tag follows from that).
         let text = picked.resolve(typed, relay: ref.relayURL).content
+        let words = ChatFailedWords(typed: typed, mentions: picked, resolved: text)
+        let me = groups.account
         let replyTags = parent.map {
             GroupReply.tags(parentId: $0.id, parentPubkey: $0.senderPubkey, relay: ref.relayURL, me: groups.account)
         } ?? []
@@ -513,13 +517,17 @@ struct GroupChatView: View {
         tray.clearFailures()
         // Whatever didn't go comes back: the words, their @Names and the reply.
         func giveBack(_ why: String) {
-            // Left the chat: groups keep no draft, so say so where it shows.
+            // Left the chat: the words wait for it to open again, and a pill says so.
             if offScreen {
-                ErrorNotificationManager.shared.show("Your group message didn't send: \(why) Type it again in the chat.")
+                ChatHeldMessages.shared.hold(words: words, account: me, chat: ref.canonicalId)
+                let back = words.isBlank ? "" : " Your text is back in the chat."
+                let again = media.isEmpty ? "" : " Attach the photo or video again."
+                ErrorNotificationManager.shared.show("Your group message didn't send: \(why)\(back)\(again)")
                 return
             }
             sendError = why
-            if draft.isEmpty { draft = typed; mentions = picked }
+            // Ahead of anything typed since, not instead of it.
+            (draft, mentions) = words.back(into: draft, mentions: mentions)
             if replyingTo == nil { replyingTo = parent }
         }
         Task {
@@ -542,8 +550,15 @@ struct GroupChatView: View {
                 }
             }
             sending = false
-            if offScreen { tray.discardAll() }
+            if offScreen { tray.discardAll() } else { takeHeld() }
         }
+    }
+
+    /// Puts back what this group, as this account, couldn't send while its chat was closed.
+    private func takeHeld() {
+        guard !sending, !offScreen,
+              let held = ChatHeldMessages.shared.take(account: groups.account, chat: ref.canonicalId) else { return }
+        (draft, mentions) = held.back(into: draft, mentions: mentions)
     }
 }
 

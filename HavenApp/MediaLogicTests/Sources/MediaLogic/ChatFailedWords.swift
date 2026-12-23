@@ -1,0 +1,1 @@
+../../../HavenApp/Models/ChatFailedWords.swift
