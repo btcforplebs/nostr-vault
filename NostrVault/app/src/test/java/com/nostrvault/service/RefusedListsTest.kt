@@ -52,11 +52,38 @@ class RefusedListsTest {
     }
 
     @Test
-    fun `the last 20 are kept, and a file that can't be read is none`() {
+    fun `past 20 the older ones are still refused, and go back to a list still kept`() {
         val lists = opened()
-        for (at in 1L..25L) lists.refused(copy(100 + at), copy(at))
-        assertEquals((106L..125L).toList(), (101L..125L).filter { opened().isRefused(copy(it)) })
-        File(tmp.root, "refused_follow_lists_me.json").writeText("{\"lists\":[")
+        for (at in 1L..25L) lists.refused(copy(100 + at), copy(if (at <= 5) at else 50))
+        lists.refused(copy(200), copy(125))
+        val again = opened()
+        assertEquals((101L..125L).toList(), (101L..125L).filter { again.isRefused(copy(it)) })
+        assertEquals(copy(50), again.settled(copy(200)))
+        assertEquals(copy(50), again.settled(copy(110)))
+        assertEquals("the list under it isn't kept: none known, never the refused one", null, again.settled(copy(101)))
+        assertTrue(again.lost(copy(101)))
+        assertFalse(again.lost(copy(110)))
+        assertTrue(again.names("me", ContactManager.parseContactList(copy(101).tags).pubkeys, 101))
+        // One of the older ones on an own relay after all.
+        again.taken(copy(101))
+        assertFalse(opened().isRefused(copy(101)))
+    }
+
+    @Test
+    fun `one taken is what a later one, refused too, goes back to`() {
+        opened().apply { refused(copy(3), copy(1)); refused(copy(4), copy(3)); refused(copy(5), copy(4)) }
+        opened().taken(copy(3))
+        assertEquals(copy(3), opened().settled(copy(5)))
+        assertEquals("a refusal that came in late counts again", copy(1), opened().apply { refused(copy(3), copy(1)) }.settled(copy(5)))
+        assertEquals(3L, opened().apply { taken(copy(3)) }.settledDate("me", 5))
+    }
+
+    @Test
+    fun `a file that can't be read is none, and one that goes in circles ends`() {
+        val file = File(tmp.root, "refused_follow_lists_me.json")
+        file.writeText("{\"lists\":[")
         assertEquals(copy(125), opened().settled(copy(125)))
+        opened().apply { refused(copy(3), copy(2)); refused(copy(2), copy(3)) }
+        assertEquals(null, opened().settled(copy(3)))
     }
 }

@@ -646,6 +646,19 @@ class FollowListRestoreTest {
         assertEquals(now + 601, posted.last().createdAt)
     }
 
+    @Test
+    fun `none of 50 refused lists ever counts as real, and the vault's one does`() = runBlocking {
+        val real = onRelays!!
+        vault += real
+        val refused = (1..50).map { follows("r$it", now - 500 + it, x, throwaway()) }
+        refused.forEach { vault += it; feed.listRefused(it.asListCopy(), real.asListCopy()) }
+        assertEquals("relay", shown(copy()).current?.id)
+        relaunch()
+        assertEquals("relay", shown(copy()).current?.id)
+        assertEquals(emptyList<String>(), refused.filter { !feed.refusedLists.isRefused(it.asListCopy()) }.map { it.id })
+        assertEquals(real.asListCopy(), feed.refusedLists.settled(refused.first().asListCopy()))
+    }
+
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
     @Test
     fun `the page has no other restore`() {

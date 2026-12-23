@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * Follow lists signed here that every relay the account names refused, each with the real list it was built on. One
@@ -16,25 +17,52 @@ import java.io.File
  * vault sent the list again. Seen there, it is refused no more ([taken]). Kept in [folder], a file per account, for after a relaunch.
  */
 internal class RefusedLists(private val folder: () -> File? = { null }) {
-    /** To the list as it was built on, refused too or not: that one can turn out taken. Oldest first. */
-    private val accounts = HashMap<String, LinkedHashMap<ListCopy, ListCopy>>()
+    /**
+     * One refused list, by its [idOf]. [builtOn]: the list as it was built on, refused too or not, as that one can turn
+     * out taken; null when it is no longer kept ([trimmed]). [people]: who it named ([peopleOf]).
+     */
+    private class Refusal(val at: Long, val people: String, val builtOn: ListCopy?, val builtOnId: String?)
+
+    /** By [idOf], oldest first. */
+    private val accounts = HashMap<String, LinkedHashMap<String, Refusal>>()
 
     private fun of(owner: String) = accounts.getOrPut(owner) { read(owner) }
 
     @Synchronized
     fun refused(list: ListCopy, base: ListCopy) {
-        val builtOn = of(list.owner)
-        builtOn.remove(list)
-        builtOn[list] = base
-        while (builtOn.size > KEPT) builtOn.remove(builtOn.keys.first())
-        save(list.owner, builtOn)
+        val refusals = of(list.owner)
+        val id = idOf(list)
+        refusals.remove(id)
+        refusals[id] = Refusal(list.createdAt, peopleOf(ContactManager.parseContactList(list.tags).pubkeys), base, idOf(base))
+        trimmed(refusals)
+        save(list.owner, refusals)
+    }
+
+    /**
+     * Only the last [KEPT] keep every list they go back through. An older one keeps its place, so it never counts as
+     * real again, and goes back to a list those still have, or to none known ([lost]).
+     */
+    private fun trimmed(refusals: LinkedHashMap<String, Refusal>) {
+        val older = refusals.keys.take((refusals.size - KEPT).coerceAtLeast(0))
+        if (older.isEmpty()) return
+        val kept = HashMap<String, ListCopy>()
+        for (id in refusals.keys.drop(older.size)) {
+            var on = refusals[id]
+            while (on?.builtOn != null && kept.put(on.builtOnId!!, on.builtOn!!) == null) on = refusals[on.builtOnId]
+        }
+        for (id in older) {
+            val now = refusals.getValue(id)
+            if (now.builtOnId == null || now.builtOnId in kept || now.builtOn?.createdAt == 0L) continue
+            val real = under(refusals, id).takeIf { it.id in kept || it.list?.createdAt == 0L }
+            refusals[id] = Refusal(now.at, now.people, real?.list, real?.id)
+        }
     }
 
     /** One of the account's own relays has [list] after all: it counts again, and is what later ones go back to. */
     @Synchronized
     fun taken(list: ListCopy) {
-        val builtOn = of(list.owner)
-        if (builtOn.remove(list) != null) save(list.owner, builtOn)
+        val refusals = of(list.owner)
+        if (refusals.isNotEmpty() && refusals.remove(idOf(list)) != null) save(list.owner, refusals)
     }
 
     /** [taken] for each list [own], the relays the account names, sent. Another Write relay or a desktop Vault doesn't count. */
@@ -44,25 +72,42 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
     }
 
     @Synchronized
-    fun isRefused(list: ListCopy): Boolean = list in of(list.owner)
+    fun isRefused(list: ListCopy): Boolean = of(list.owner).let { it.isNotEmpty() && idOf(list) in it }
 
-    /** [known], or the real list under it when it was refused; null when there was none. */
+    /** [known], or the real list under it when it was refused; null when there was none, or none is known ([lost]). */
     @Synchronized
     fun settled(known: ListCopy?): ListCopy? {
-        val builtOn = of((known ?: return null).owner)
-        return under(builtOn, known).takeIf { it == known || it.createdAt > 0 }
+        val refusals = of((known ?: return null).owner)
+        if (refusals.isEmpty()) return known
+        val id = idOf(known)
+        return if (id in refusals) under(refusals, id).list?.takeIf { it.createdAt > 0 } else known
     }
 
-    /** The first list from [list] down that isn't refused. A list is always dated after the one it was built on. */
-    private fun under(builtOn: Map<ListCopy, ListCopy>, list: ListCopy): ListCopy {
-        var at = list
-        while (true) at = builtOn[at]?.takeIf { it.createdAt < at.createdAt } ?: return at
+    /** Whether [list] was refused and what it was built on isn't kept any more: a list was there, but not which. */
+    @Synchronized
+    fun lost(list: ListCopy): Boolean = isRefused(list) && under(of(list.owner), idOf(list)).list == null
+
+    private class Under(val list: ListCopy?, val id: String?)
+
+    /** The first list down from the refused [id] that isn't refused. */
+    private fun under(refusals: Map<String, Refusal>, id: String): Under {
+        var on = refusals.getValue(id)
+        val seen = hashSetOf(id)
+        while (true) {
+            val next = on.builtOnId ?: return Under(null, null)
+            // Never round in a circle: a list is built on an older one, but the file could say anything.
+            if (!seen.add(next)) return Under(null, null)
+            on = refusals[next] ?: return Under(on.builtOn, next)
+        }
     }
 
     /** Whether a refused list of [owner] names exactly [people]; dated [at], when given. */
     @Synchronized
-    fun names(owner: String, people: Collection<String>, at: Long? = null): Boolean = people.toSet().let { set ->
-        of(owner).keys.any { (at == null || it.createdAt == at) && ContactManager.parseContactList(it.tags).pubkeys.toSet() == set }
+    fun names(owner: String, people: Collection<String>, at: Long? = null): Boolean {
+        val refusals = of(owner)
+        if (refusals.isEmpty()) return false
+        val id = peopleOf(people)
+        return refusals.values.any { (at == null || it.at == at) && it.people == id }
     }
 
     /**
@@ -82,45 +127,52 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
      */
     @Synchronized
     fun notBefore(owner: String, base: Long): Long =
-        maxOf(base, of(owner).keys.map { it.createdAt }.filter { ListMerge.notAhead(it) }.maxOrNull() ?: 0L) + 1
+        maxOf(base, of(owner).values.map { it.at }.filter { ListMerge.notAhead(it) }.maxOrNull() ?: 0L) + 1
 
     /** The date of the newest list saved for [owner], [at], or of the real one under it when that was refused. */
     @Synchronized
-    fun settledDate(owner: String, at: Long): Long =
-        of(owner).let { builtOn -> builtOn.keys.firstOrNull { it.createdAt == at }?.let { under(builtOn, it).createdAt } ?: at }
+    fun settledDate(owner: String, at: Long): Long = of(owner).let { refusals ->
+        val id = refusals.entries.firstOrNull { it.value.at == at }?.key ?: return at
+        under(refusals, id).list?.createdAt ?: 0L
+    }
 
     /** On disk each list once: several refused in a row share the one under them. */
     @Serializable
-    private class Saved(val lists: List<SavedList> = emptyList(), val refused: List<Pair> = emptyList())
+    private class Saved(val lists: List<SavedList> = emptyList(), val refused: List<SavedRefusal> = emptyList())
 
     @Serializable
     private class SavedList(val createdAt: Long, val tags: List<List<String>>, val content: String)
 
-    /** Places in [Saved.lists]. */
+    /** [builtOn]: the place in [Saved.lists], null when that list isn't kept. */
     @Serializable
-    private class Pair(val list: Int, val builtOn: Int)
+    private class SavedRefusal(val id: String, val createdAt: Long, val people: String, val builtOn: Int? = null)
 
     private fun file(owner: String): File? = folder()?.let { File(it, "refused_follow_lists_$owner.json") }
 
-    private fun read(owner: String): LinkedHashMap<ListCopy, ListCopy> {
-        val found = LinkedHashMap<ListCopy, ListCopy>()
+    private fun read(owner: String): LinkedHashMap<String, Refusal> {
+        val found = LinkedHashMap<String, Refusal>()
         if (owner.isEmpty()) return found
         runCatching {
             val file = file(owner)?.takeIf { it.exists() } ?: return found
             val saved = json.decodeFromString(Saved.serializer(), file.readText())
-            val lists = saved.lists.map { ListCopy(owner, it.tags, it.content, it.createdAt) }
-            for (pair in saved.refused) found[lists[pair.list]] = lists[pair.builtOn]
+            val lists = saved.lists.map { ListCopy(owner, it.tags, it.content, it.createdAt) }.map { it to idOf(it) }
+            for (one in saved.refused) {
+                val (list, id) = one.builtOn?.let(lists::getOrNull) ?: (null to null)
+                found[one.id] = Refusal(one.createdAt, one.people, list, id)
+            }
         }.onFailure { Log.w(TAG, "refused follow lists not read: ${it.message}") }
         return found
     }
 
-    private fun save(owner: String, builtOn: Map<ListCopy, ListCopy>) {
+    private fun save(owner: String, refusals: Map<String, Refusal>) {
         runCatching {
             val file = file(owner) ?: return
-            val lists = (builtOn.keys + builtOn.values).distinct()
+            val lists = LinkedHashMap<String, ListCopy>()
+            for (one in refusals.values) if (one.builtOn != null) lists[one.builtOnId!!] = one.builtOn
+            val place = lists.keys.withIndex().associate { (i, id) -> id to i }
             val saved = Saved(
-                lists.map { SavedList(it.createdAt, it.tags, it.content) },
-                builtOn.map { (list, base) -> Pair(lists.indexOf(list), lists.indexOf(base)) },
+                lists.values.map { SavedList(it.createdAt, it.tags, it.content) },
+                refusals.map { (id, one) -> SavedRefusal(id, one.at, one.people, one.builtOnId?.let(place::get)) },
             )
             WholeFile.write(file, json.encodeToString(Saved.serializer(), saved))
         }.onFailure { Log.e(TAG, "refused follow lists not saved: ${it.message}") }
@@ -129,9 +181,31 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
     private companion object {
         const val TAG = "RefusedLists"
 
-        /** Refused lists kept per account; a relay holds only the newest it took. */
+        /** Refusals kept with the lists they go back to, per account; the older ones by id. */
         const val KEPT = 20
         val json = Json { ignoreUnknownKeys = true }
+
+        /** What tells one list from another here. Not the event's own id: a list built here has none yet. */
+        fun idOf(list: ListCopy): String = hash { put ->
+            put("${list.createdAt}")
+            put(list.content)
+            for (tag in list.tags) {
+                put("${tag.size}")
+                tag.forEach(put)
+            }
+        }
+
+        fun peopleOf(people: Collection<String>): String = hash { put -> people.toSortedSet().forEach(put) }
+
+        private fun hash(parts: (put: (String) -> Unit) -> Unit): String {
+            val sha = MessageDigest.getInstance("SHA-256")
+            parts { part ->
+                val bytes = part.toByteArray()
+                sha.update("${bytes.size}:".toByteArray())
+                sha.update(bytes)
+            }
+            return sha.digest().joinToString("") { "%02x".format(it) }
+        }
     }
 }
 
