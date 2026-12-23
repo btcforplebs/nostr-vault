@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext, addressOf } from "../net/actions.js"
 import { formatSats } from "../net/notifications.js"
-import { WalletTimeout, ensureWallet, onWallet, walletState, zapDefault } from "../net/wallet.js"
+import { ensureWallet, mayBePaid, onWallet, walletState, zapDefault } from "../net/wallet.js"
 import { beginPending, endPending, isZapPending, pendingKey, waitForReceipt } from "../net/zap-receipt-watch.js"
 import { canZap, onZapButton, zapButtonOn } from "../net/post-buttons.js"
 import { MAX_ZAP_SATS, PRESET_SATS, ZAP_COMMENT_MAX, onZapTotals, wantTotals, lightningOf, zap, zapComment, zapTotal } from "../net/zaps.js"
@@ -17,7 +17,7 @@ const BOLT = "M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"
 const HOLD_MS = 500
 
 /** A zap's pill (ZapNotificationBanner ZapPill): "Zapping Name" with the sats while it goes, "Zapped Name" for 3 s once
- *  paid, "Zap failed" for 5 s, and "Sent to Name, may still pay" when the wallet didn't answer in time. That last one
+ *  paid, "Zap failed" for 5 s, and "Sent to Name, may still pay" when the wallet didn't answer clearly. That last one
  *  ends: "Zapped" when the receipt turns up, or "missed" when the receipt window closes without it ("Zeus never got
  *  this zap", fit doc M4). `name` is the profile's name, else the first 8 of the pubkey (ZapService). `app`: the
  *  wallet app (net/wallet.js walletApp); `minibits`: the older flag, for a zap begun before the tag. */
@@ -42,9 +42,9 @@ export function missedText(app, short = false) {
   return short ? "No receipt for this zap" : "No receipt for this zap. Check your wallet before you zap again."
 }
 
-/** A zap the wallet didn't answer in time may still be paid: never "failed", which invites a second zap of the same
- *  amount (Tron S1 on #3550, kept when the built-in wallet went). */
-export const zapMayStillPay = e => e instanceof WalletTimeout
+/** A zap the wallet didn't answer in time, or answered with an error that doesn't rule it out, may still be paid: never
+ *  "failed", which invites a second zap of the same amount (Tron S1 on #3550, kept when the built-in wallet went). */
+export const zapMayStillPay = mayBePaid
 
 /** A second zap to something whose last zap may still pay, that the user chose not to send. Nothing was asked. */
 export class ZapHeld extends Error {}

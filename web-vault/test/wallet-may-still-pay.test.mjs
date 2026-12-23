@@ -7,17 +7,17 @@ import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import * as nip04 from "nostr-tools/nip04"
 import { bytesToHex } from "nostr-tools/utils"
-import { payInvoice, getBalance, WalletTimeout, WalletPending, publishRefused, preimageMatches } from "../src/net/wallet.js"
+import { payInvoice, getBalance, mayBePaid, onPaid, WalletError, WalletTimeout, WalletPending, publishRefused, preimageMatches } from "../src/net/wallet.js"
 import { paidInvoice, invoiceWithHash } from "./support/paid-invoice.mjs"
 
 const walletSk = generateSecretKey(), appSk = generateSecretKey()
 const conn = { walletPubkey: getPublicKey(walletSk), relay: "wss://relay.wallet.example", secret: bytesToHex(appSk) }
 const P = paidInvoice()
-// ZapButton.jsx zapMayStillPay (a .jsx file, which node can't load here): a WalletTimeout shows "may still pay".
-const zapMayStillPay = e => e instanceof WalletTimeout
+// ZapButton.jsx zapMayStillPay is this same function (action-toasts.test.mjs checks it).
+const zapMayStillPay = mayBePaid
 
 // A relay whose publish fails with `publishError`, or whose wallet answers `content` (raw) / `result`.
-function relayWith({ publishError, content, result } = {}) {
+function relayWith({ publishError, content, result, error } = {}) {
   let sub
   const relay = {
     subscribe(_f, s) { sub = s; queueMicrotask(() => s.oneose()); return { close() {} } },
@@ -25,7 +25,7 @@ function relayWith({ publishError, content, result } = {}) {
       if (publishError) throw publishError
       queueMicrotask(() => sub.onevent(finalizeEvent({
         kind: 23195, created_at: Math.floor(Date.now() / 1000), tags: [["p", ev.pubkey], ["e", ev.id]],
-        content: content ?? nip04.encrypt(walletSk, ev.pubkey, JSON.stringify({ result })),
+        content: content ?? nip04.encrypt(walletSk, ev.pubkey, JSON.stringify(error ? { error } : { result })),
       }, walletSk)))
       return ""
     },
@@ -88,4 +88,17 @@ test("payInvoice returns only a preimage whose sha256 is the invoice's payment h
   }
   assert.equal(await preimageMatches(P.preimage, invoiceWithHash("00".repeat(32))), false)
   assert.equal(await preimageMatches(P.preimage, "lnbc210n1fake"), false, "no readable hash: no proof")
+})
+
+test("an error from the wallet is a failure only when its code says nothing was paid; else History is read again", async () => {
+  let reads = 0
+  const off = onPaid(() => { reads++ }), pay = async error => { reads = 0; return payInvoice(conn, P.invoice, { connect: relayWith({ error }), recheckMs: 1 }).catch(e => e) }
+  for (const code of ["OTHER", "INTERNAL", "SOMETHING_NEW", undefined]) {
+    const e = await pay({ code, message: "said no" })
+    assert.ok(e instanceof WalletError); assert.equal(zapMayStillPay(e), true, String(code)); assert.equal(reads, 1)
+  }
+  for (const code of ["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED", "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION"]) {
+    assert.equal(zapMayStillPay(await pay({ code, message: "said no" })), false, code); assert.equal(reads, 0)
+  }
+  off()
 })

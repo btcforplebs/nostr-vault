@@ -131,3 +131,13 @@ test("a new zap for everyone asks nothing when it's clear who wasn't paid", asyn
   assert.match(c.text(), /Zap 30 sats/)
   c.unmount()
 })
+
+test("a wallet error that doesn't rule the payment out is unclear too, not a failure", async () => {
+  outcome.set("bob", "odd")
+  const c = await sheet(song(), 30)
+  await c.zap()
+  assert.match(c.text(), /May have been paid: bob/); assert.doesNotMatch(c.text(), /Didn't go through/)
+  await c.zap()
+  assert.equal(paid.length, 3, "a no: bob isn't paid again"); assert.match(questions[0], /^bob may already have been paid 10 sats/)
+  c.unmount()
+})
