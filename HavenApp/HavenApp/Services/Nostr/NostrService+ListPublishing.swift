@@ -14,6 +14,8 @@ extension NostrService {
     /// `privately`: `add` goes in the encrypted part only, and out of the
     /// public `p` tags. Nothing is kept on this device first, so when it
     /// can't be published the person is told it wasn't saved.
+    /// A public change also sends the ones before it that never went out
+    /// (`UnpublishedBlocks`).
     @MainActor
     func publishMuteListChange(for accountNpub: String, add: [String] = [], remove: [String] = [], localBlocks: [String],
                                privately: Bool = false) {
@@ -23,12 +25,26 @@ extension NostrService {
         guard let author = Bech32.decode(accountNpub.trimmingCharacters(in: .whitespacesAndNewlines))?.hexString else { return }
         let action = add.isEmpty ? "Unblock" : "Block"
         let notSaved = privately ? "Private block not saved" : "\(action) saved on this device only"
+        let adding = Set(hexKeys(add).map { $0.lowercased() }), removing = Set(hexKeys(remove).map { $0.lowercased() })
 
         // One kind 10000 edit at a time, each on the list the last one published.
         MuteListEdits.run { [self] in
             guard let start = await muteListEditBase(author: author, localBlocks: hexKeys(localBlocks),
                                                      notSaved: notSaved) else { return }
             let base = start.base, baseAt = start.baseAt
+            let config = ConfigService.shared
+            var edit = PublicBlockEdit(add: [], remove: adding, alreadyPrivate: [])
+            if !privately {
+                let waiting = config.config.unpublishedBlocksPerAccount[accountNpub] ?? UnpublishedBlocks()
+                guard let plan = PublicBlockEdit.plan(add: adding, remove: removing, waiting: waiting, sealed: []) else {
+                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                                   message: "\(notSaved): your private blocks couldn't be opened to check. Is your signer connected?",
+                                                   tone: .error)
+                    return
+                }
+                edit = plan
+                if !adding.isEmpty, edit.add.isEmpty, edit.remove.isEmpty { return }
+            }
             // A private block goes in the encrypted part. An unblock takes the
             // person out of it too, or reading the published list back blocks
             // them again.
@@ -54,9 +70,7 @@ extension NostrService {
                 return
             }
             // A private block also comes out of the public tags.
-            let tags = privately
-                ? ListMerge.edit(name: "p", base: base.tags, add: [], remove: hexKeys(add))
-                : ListMerge.edit(name: "p", base: base.tags, add: hexKeys(add), remove: hexKeys(remove))
+            let tags = ListMerge.edit(name: "p", base: base.tags, add: edit.add.sorted(), remove: edit.remove.sorted())
             guard let event = await signEventAsync(kind: 10000, content: content, tags: tags, signAsNpub: accountNpub,
                                                    notBefore: baseAt.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }) else {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
@@ -64,9 +78,13 @@ extension NostrService {
                                                tone: .error)
                 return
             }
-            postEvent(event)
-            ConfigService.shared.config.blockedNpubsLastSyncTimestamp[accountNpub] = event.created_at
-            ConfigService.shared.save()
+            postEvent(event, onBroadcastOutcome: { [edit] outcome in
+                guard outcome == .refused, !privately else { return }
+                config.config.blocksRefused(added: edit.add, removed: edit.remove, for: accountNpub)
+                config.save()
+            })
+            config.config.blockedNpubsLastSyncTimestamp[accountNpub] = event.created_at
+            config.save()
             // This device's blocks become the published list, so people
             // another app blocked show as blocked here too.
             applyOwnMuteList(event)

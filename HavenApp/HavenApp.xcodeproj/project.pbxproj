@@ -103,6 +103,7 @@
 		067B8021AC2BAF187223891B /* ZapBurstView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24FF7AFE3FFD1EBFFD119FA /* ZapBurstView.swift */; };
 		068C45AC274B8048A48B7403 /* GroupLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A349759AFA487909F50AC645 /* GroupLink.swift */; };
 		06B733F76ADDEAA682A456AD /* DraftSyncPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C02A451295D2B6C9573E95 /* DraftSyncPlan.swift */; };
+		06D0FBC6FBB0787A1DD1078D /* UnpublishedBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA52178817C9502575138212 /* UnpublishedBlocks.swift */; };
 		06F2063CF0C9109C87AC1656 /* HavenConfig+OwnerKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F3EF8E9C5B0D5EB2E673007 /* HavenConfig+OwnerKeys.swift */; };
 		06F4BCA76F0A5C6F24A6E2DF /* OwnerKeyNotSavedAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = E79BDF3B83E8FD6AEFBA73FA /* OwnerKeyNotSavedAlert.swift */; };
 		070BC2E922A305BD037D845B /* ReelsFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A98C1C315AD9DCB214071B65 /* ReelsFeedView.swift */; };
@@ -1211,6 +1212,7 @@
 		5125230E80443C156BFF1A3A /* MutedWordMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 341750D256A83192C0EE815F /* MutedWordMatch.swift */; };
 		512DA1C051D2D0A8A416C76C /* OwnDomainChange.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C51C1185B815359E1CCF7E /* OwnDomainChange.swift */; };
 		51333226CDDA541383187BBD /* DeviceWebAddressSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BC8CF6A93000FD2A010EFE8 /* DeviceWebAddressSection.swift */; };
+		5141FA11D6B02002C568008D /* HavenConfig+Blocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777E6B18735D7DDC21CF53FD /* HavenConfig+Blocks.swift */; };
 		515BF3C0F63E4E65E269AAE1 /* GroupMediaSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C0D42C6468F7C3527A25DD /* GroupMediaSender.swift */; };
 		515DE6D307A4933B47E7C799 /* UploadShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF6F98928C8180139589F245 /* UploadShareHandler.swift */; };
 		51695FC51DCA2DE164F3F296 /* MusicPlayerService+Interruptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 302BDCD55A79B0CC4094A826 /* MusicPlayerService+Interruptions.swift */; };
@@ -2603,6 +2605,7 @@
 		AC3D43EDF24751AE6452DE62 /* LinkPreviewCacheKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06A0BB929DA965323CDD105A /* LinkPreviewCacheKey.swift */; };
 		AC5578F5229AD8FA46A97D4A /* LiveStreamRelayTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C605E808B6C54076F54D63D /* LiveStreamRelayTurn.swift */; };
 		AC5A797E7AFF9D7EB2956027 /* GroupNotificationsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822FC467F325BC94A85C4BB8 /* GroupNotificationsRow.swift */; };
+		AC5CBEDAF2E946F06FC865BC /* UnpublishedBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA52178817C9502575138212 /* UnpublishedBlocks.swift */; };
 		AC626F568F3A7F196DAFDF51 /* MediaEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 842908F7CE58397444E51C5A /* MediaEngine.swift */; };
 		AC7E886EAA0973AFA8D85BBD /* FipsMeshSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83D9254A503D288F4DA7B70 /* FipsMeshSettings.swift */; };
 		AC8AE8FC95831747A43050AF /* ComposeView+Mentions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3864F7754BE936362DD6E14F /* ComposeView+Mentions.swift */; };
@@ -3786,6 +3789,7 @@
 		FB72B808164B21185B17D4F0 /* BookmarkMenuItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C9C0FA7AC543647A0CA8515 /* BookmarkMenuItem.swift */; };
 		FB89228E126B00DD97677142 /* ThreadedReplyNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683CAD74DC1CCF06AAE882CF /* ThreadedReplyNode.swift */; };
 		FB8C1C02D62249690AB8F049 /* VideoPlayerCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322961A17859BE8B8A7F46A3 /* VideoPlayerCache.swift */; };
+		FBB46BC78BBD265BDD1A1C3F /* HavenConfig+Blocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777E6B18735D7DDC21CF53FD /* HavenConfig+Blocks.swift */; };
 		FBBEA4E6404FEEBBE2420ED6 /* ProfileNotesSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6198234F9821661E5136DF5C /* ProfileNotesSnapshotStore.swift */; };
 		FBCD8949947175BF3D6FA050 /* UploadDeleteRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F609DCBDF0176790C50B1531 /* UploadDeleteRule.swift */; };
 		FBCF14F6C8AABAE90DDC2EA9 /* DMService+ExternalFetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288BA92372A8506F03AF9217 /* DMService+ExternalFetch.swift */; };
@@ -4814,6 +4818,7 @@
 		774676875E6A669DA3540628 /* GroupVoiceInRoomBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupVoiceInRoomBar.swift; sourceTree = "<group>"; };
 		7755C0D6D475EAD14D0D8754 /* PodcastDiscoveryIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastDiscoveryIndex.swift; sourceTree = "<group>"; };
 		775FD3A0FC8C2289FB4BBFE3 /* DMService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMService.swift; sourceTree = "<group>"; };
+		777E6B18735D7DDC21CF53FD /* HavenConfig+Blocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HavenConfig+Blocks.swift"; sourceTree = "<group>"; };
 		7797BEEECFB3B3FB30AB32E0 /* ComposePasteRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposePasteRule.swift; sourceTree = "<group>"; };
 		77B0047748F38EBE8344E522 /* ReferrerStep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferrerStep.swift; sourceTree = "<group>"; };
 		77F44E69909C5F4634FA9C1C /* MessageBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBubbleView.swift; sourceTree = "<group>"; };
@@ -5575,6 +5580,7 @@
 		D9246F5D41787687F53D8D1D /* RunInBackgroundToggle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunInBackgroundToggle.swift; sourceTree = "<group>"; };
 		D9BF8915977BBEB966F333A8 /* HashtagFeedModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HashtagFeedModel.swift; sourceTree = "<group>"; };
 		D9F2F2434C14EF6DE729DD7C /* GroupService+Display.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupService+Display.swift"; sourceTree = "<group>"; };
+		DA52178817C9502575138212 /* UnpublishedBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnpublishedBlocks.swift; sourceTree = "<group>"; };
 		DA6563749AFA0C20D092EEB8 /* DMService+MutedWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DMService+MutedWords.swift"; sourceTree = "<group>"; };
 		DA7634DBEF7C0811783DC804 /* ReactionTapback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionTapback.swift; sourceTree = "<group>"; };
 		DA7C28CF4FEF54D4C0FE1E90 /* FeedService+Follow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+Follow.swift"; sourceTree = "<group>"; };
@@ -6454,6 +6460,7 @@
 				CF8E202D004E4592BA82BC0F /* ConfigFileStore.swift */,
 				0D29FDC4ED728F58D2825E15 /* HavenConfig+AccountReach.swift */,
 				EFC519F29A70073D2E13FFEC /* HavenConfig+ActiveRelays.swift */,
+				777E6B18735D7DDC21CF53FD /* HavenConfig+Blocks.swift */,
 				10D60C3FAFA696898E224677 /* HavenConfig+CashuVault.swift */,
 				692CD6D93D1D798D71FE0AA4 /* HavenConfig+ConfigSecrets.swift */,
 				AE53F9C042DBF2E2673B8D9B /* HavenConfig+DesktopVaults.swift */,
@@ -7797,6 +7804,7 @@
 				C95642AC6A5B84209DEFCA79 /* TrustWhy.swift */,
 				451C1EC5891AAECA7401505F /* TutorialContent.swift */,
 				FD57608996E7CA8D632A0147 /* TutorialProgress.swift */,
+				DA52178817C9502575138212 /* UnpublishedBlocks.swift */,
 				75B140716881B1F32FFB50BD /* UnstoppableWork.swift */,
 				08B8C6912FB25B264EDAE511 /* VaultAccountChips.swift */,
 				B2C9495BF4A2CC74326F7221 /* VaultActivity.swift */,
@@ -9624,6 +9632,7 @@
 				317391DCBA9DF606C5BD6011 /* HavenApp_iOS.swift in Sources */,
 				7873C8145E7AA30AFB11D996 /* HavenConfig+AccountReach.swift in Sources */,
 				B506ECECE9F95658914E48EB /* HavenConfig+ActiveRelays.swift in Sources */,
+				FBB46BC78BBD265BDD1A1C3F /* HavenConfig+Blocks.swift in Sources */,
 				AF4E10A6DEECC1D474101B3F /* HavenConfig+CashuVault.swift in Sources */,
 				1AE379FFA133164DF9D9612A /* HavenConfig+ConfigSecrets.swift in Sources */,
 				AB35AA025EAB58C3A52C7D41 /* HavenConfig+DMInbox.swift in Sources */,
@@ -10648,6 +10657,7 @@
 				5B5BD0E20CD42D2982DFECB9 /* TutorialsSettingsView.swift in Sources */,
 				1F95FE3EAEC35F682BAF6EDD /* UGCReportingDialog.swift in Sources */,
 				AE7EE7795067BC53A690AAAB /* UnlikePill.swift in Sources */,
+				06D0FBC6FBB0787A1DD1078D /* UnpublishedBlocks.swift in Sources */,
 				3AC871A85FC1CBA939C6154F /* UnstoppableWork.swift in Sources */,
 				3C6E786965708E27B9C1EEE0 /* UploadAuthCache.swift in Sources */,
 				FBCD8949947175BF3D6FA050 /* UploadDeleteRule.swift in Sources */,
@@ -11556,6 +11566,7 @@
 				AF4BFB028BF32397C9E696EF /* HavenApp.swift in Sources */,
 				1F12E1A5616923EAB46B1F51 /* HavenConfig+AccountReach.swift in Sources */,
 				71F6E797CE55D8AB98FB386F /* HavenConfig+ActiveRelays.swift in Sources */,
+				5141FA11D6B02002C568008D /* HavenConfig+Blocks.swift in Sources */,
 				41E0BCCBCCBB043C59EFC3F5 /* HavenConfig+CashuVault.swift in Sources */,
 				8CF2E111E0B7452F13EAE721 /* HavenConfig+ConfigSecrets.swift in Sources */,
 				8F5A474B71C88E7CC52941EB /* HavenConfig+DMInbox.swift in Sources */,
@@ -12546,6 +12557,7 @@
 				E8CFC0AD2D8BACF142CFF12F /* TutorialsSettingsView.swift in Sources */,
 				D1FD56BEC02FCA184FCAECAA /* UGCReportingDialog.swift in Sources */,
 				104702FCB22CFBAFA35F7A96 /* UnlikePill.swift in Sources */,
+				AC5CBEDAF2E946F06FC865BC /* UnpublishedBlocks.swift in Sources */,
 				436CBADBF68A9AB1435305DF /* UnstoppableWork.swift in Sources */,
 				09CB11E9A2910514821C1006 /* UploadAuthCache.swift in Sources */,
 				83321A35F00B43B720F7C965 /* UploadDeleteRule.swift in Sources */,
