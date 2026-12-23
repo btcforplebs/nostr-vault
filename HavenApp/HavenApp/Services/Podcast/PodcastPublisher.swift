@@ -29,7 +29,8 @@ enum PodcastPublisher {
 
     /// A new or edited show, then the owner's 10064 and 10164 with the show
     /// added to what's already there. A show key signs its 10154, kind 0,
-    /// 10002 and 10063. "As me" (`showKey` is the owner) signs only the
+    /// 10002 and 10063; an edit of one that is out leaves the last two as
+    /// they are (`ShowPublishFlow.editTemplates`). "As me" (`showKey` is the owner) signs only the
     /// 10154 with the owner's own signer: the owner's 0, 10002 and 10063 are
     /// never touched, and a new one is refused when the account already has
     /// a 10154 (replaceable, so it would replace that show).
@@ -40,9 +41,12 @@ enum PodcastPublisher {
         // Read the owner's list first: nothing goes out if it can't be read.
         let current = try await currentOwnerList(owner, nostr: nostr)
         let signer: ShowPublishFlow.Signer = ShowPublishFlow.isAsMe(show: showKey, owner: owner) ? .asMe : .ownKey
-        let templates = ShowPublishFlow.showTemplates(show, signer: signer,
+        var templates = ShowPublishFlow.showTemplates(show, signer: signer,
                                                       writeRelays: ConfigService.shared.config.showRelayListWriteRelays,
                                                       servers: servers)
+        if show.original != nil, signer == .ownKey {
+            templates = ShowPublishFlow.editTemplates(templates, missing: await PodcastShowDetails.missingLists(show: showKey, nostr: nostr))
+        }
         var sent: [NostrEvent] = []
         // One relay OK per show event before the show counts as out and
         // the owner's list is written (Tao, F4 follow-up 3).

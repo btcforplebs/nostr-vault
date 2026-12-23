@@ -113,6 +113,12 @@ enum ShowPublishFlow {
         }
     }
 
+    /// What an edit of a show that is out sends: its relay list and server
+    /// list stay as they are, and only one it never had (`missing`) goes out.
+    static func editTemplates(_ all: [AudioEventTemplate], missing: Set<Int>) -> [AudioEventTemplate] {
+        all.filter { ![10002, 10063].contains($0.kind) || missing.contains($0.kind) }
+    }
+
     static func signerNote(_ signer: Signer) -> String {
         switch signer {
         case .asMe:

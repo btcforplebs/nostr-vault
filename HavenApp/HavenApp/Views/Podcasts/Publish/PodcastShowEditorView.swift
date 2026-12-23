@@ -190,7 +190,12 @@ struct PodcastShowEditorView: View {
         Task {
             if let opened = original {
                 // The edits go on the newest copy, not over a change made elsewhere.
-                d = await PodcastShowDetails.reread(opened, show: showKey, owner: d.owner).saving(d)
+                guard let newest = await PodcastShowDetails.reread(opened, show: showKey, owner: d.owner) else {
+                    self.error = "Couldn't read this show from your relays, so nothing was sent. Your changes are kept. Try again."
+                    step = .details
+                    return
+                }
+                d = newest.saving(d)
                 original = d.original
                 apply(PodcastShowOriginal.fields(d))
                 ShowDraftStore.save(d, show: showKey, owner: d.owner)

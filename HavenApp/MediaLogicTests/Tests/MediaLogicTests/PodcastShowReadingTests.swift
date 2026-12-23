@@ -57,4 +57,65 @@ final class PodcastShowReadingTests: XCTestCase {
         XCTAssertFalse(PodcastShowReading.hasNoProfile(showFrom: ["a"], profileAnsweredBy: ["a"], ahead: true))
         XCTAssertFalse(PodcastShowReading.hasNoProfile(showFrom: [], profileAnsweredBy: ["a"], ahead: false))
     }
+
+    // MARK: - The copy a save goes on
+
+    private typealias Profile = PodcastShowOriginal.Profile
+    private let own = ["wss://a", "wss://b", "wss://c"]
+
+    private func copy(_ at: Int64, _ title: String = "Streets") -> PodcastShowOriginal {
+        .init(tags: [["title", title], ["p", key, "cohost"]], content: "", createdAt: at, profile: profile(at))
+    }
+
+    private func profile(_ at: Int64) -> Profile { .init(content: "{}", tags: [], createdAt: at) }
+
+    private func answer<E>(_ event: E?, by: [String], from: [String] = [], ahead: Bool = false) -> ReplaceableLookup<E> {
+        .init(event: event, asked: 4, answered: by.count, answeredBy: Set(by), from: Set(from), ahead: ahead)
+    }
+
+    func testAnOldCopyFromOneRelayIsNeverSavedOver() {
+        XCTAssertNil(PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(5), by: ["wss://c", "wss://purplepag.es"]),
+                                               profile: answer(profile(5), by: own), now: 100))
+        XCTAssertNil(PodcastShowReading.toSave(copy(5), own: own, show: answer(nil, by: []), profile: answer(nil, by: []), now: 100))
+    }
+
+    func testASaveGoesOnTheNewestOfEachOnceMostRelaysAnswered() {
+        let two = ["wss://a", "wss://b"]
+        let newer = PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(9, "Sand"), by: two), profile: answer(profile(8), by: two), now: 100)
+        XCTAssertEqual(newer?.createdAt, 9)
+        XCTAssertEqual(newer?.opened.title, "Sand")
+        XCTAssertEqual(newer?.profile?.createdAt, 8)
+        let older = PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(3, "Then"), by: two), profile: answer(profile(2), by: two), now: 100)
+        XCTAssertEqual(older, copy(5), "the opened copy is the newer one")
+    }
+
+    func testTheProfileMustBeKnownToo() {
+        var none = copy(5)
+        none.profile = nil
+        func save(_ opened: PodcastShowOriginal, _ p: ReplaceableLookup<Profile>?) -> PodcastShowOriginal? {
+            PodcastShowReading.toSave(opened, own: own, show: answer(copy(5), by: own, from: ["wss://a"]), profile: p, now: 100)
+        }
+        XCTAssertNil(save(copy(5), answer(nil, by: ["wss://a"])), "it has one, and it may have changed")
+        XCTAssertNil(save(none, answer(nil, by: ["wss://b"])), "the relay with the show didn't say it has none")
+        XCTAssertEqual(save(none, answer(nil, by: ["wss://a"])), none)
+        XCTAssertEqual(save(none, nil), none, "as me: the owner's profile isn't read")
+    }
+
+    func testACopyDatedAheadStopsTheSave() {
+        XCTAssertNil(PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(5), by: own, ahead: true), profile: nil, now: 100))
+        XCTAssertNil(PodcastShowReading.toSave(copy(5_000), own: own, show: answer(copy(5), by: own), profile: nil, now: 100),
+                     "opened on it: the older copy isn't sent instead")
+    }
+
+    func testAShowsWriteRelays() {
+        XCTAssertEqual(PodcastShowReading.writeRelays([["r", "wss://a"], ["r", "wss://b", "read"], ["r", "wss://c", "write"], ["x", "y"], ["r"]]),
+                       ["wss://a", "wss://c"])
+    }
+
+    func testTheEditorSendsNothingWhenTheShowIsNotKnown() throws {
+        let publish = try AppSource.part(of: "Views/Podcasts/Publish/PodcastShowEditorView.swift", from: "private func publish()", to: "\n    }\n")
+        let read = try XCTUnwrap(publish.range(of: "guard let newest = await PodcastShowDetails.reread("))
+        let send = try XCTUnwrap(publish.range(of: "PodcastPublisher.publishShow("))
+        XCTAssertLessThan(read.lowerBound, send.lowerBound)
+    }
 }

@@ -21,6 +21,17 @@ final class ShowPublishAsMeTests: XCTestCase {
         XCTAssertEqual(kinds, [PodcastDiscoveryKind.nativeShow, 0, 10002, 10063])
     }
 
+    func testAnEditLeavesTheShowsRelayAndServerListsAlone() throws {
+        let show = PodcastEventBuilder.Show(title: "S", owner: key("a"), guid: "g")
+        let all = ShowPublishFlow.showTemplates(show, signer: .ownKey, writeRelays: ["wss://r"], servers: ["https://s"])
+        func kinds(_ missing: Set<Int>) -> [Int] { ShowPublishFlow.editTemplates(all, missing: missing).map(\.kind) }
+        XCTAssertEqual(kinds([]), [PodcastDiscoveryKind.nativeShow, 0])
+        XCTAssertEqual(kinds([10063]), [PodcastDiscoveryKind.nativeShow, 0, 10063], "one it never had")
+        // Only an edit of a show that is out: a new one sends all four.
+        let publish = try AppSource.part(of: "Services/Podcast/PodcastPublisher.swift", from: "static func publishShow(", to: "\n    }\n")
+        XCTAssertTrue(publish.contains("if show.original != nil, signer == .ownKey {\n            templates = ShowPublishFlow.editTemplates("))
+    }
+
     func testAsMeIsTheDefaultOnlyWhileTheSlotIsFree() {
         typealias Base = ListMerge.EditBase<Int>
         XCTAssertEqual(ShowPublishFlow.asMeSlot(Base.none, found: false), .free)

@@ -26,4 +26,41 @@ enum PodcastShowReading: Equatable {
     static func hasNoProfile(showFrom: Set<String>, profileAnsweredBy: Set<String>, ahead: Bool) -> Bool {
         !ahead && !showFrom.isEmpty && showFrom.isSubset(of: profileAnsweredBy)
     }
+
+    /// The copy a save goes on: the newest of the one the form opened and the
+    /// ones the relays sent, once most of the show's `own` relays answered
+    /// (`ListMerge.editBase`). nil: it can't be known, so nothing is sent.
+    /// `profile` nil: an "as me" show, whose profile is the owner's.
+    static func toSave(_ opened: PodcastShowOriginal, own: [String], show: ReplaceableLookup<PodcastShowOriginal>,
+                       profile: ReplaceableLookup<PodcastShowOriginal.Profile>?,
+                       now: Int64 = Int64(Date().timeIntervalSince1970)) -> PodcastShowOriginal? {
+        // Relays keep a copy dated ahead over an edit signed now.
+        let limit = now + ListMerge.maxSkew
+        guard !show.ahead, profile?.ahead != true, opened.createdAt < limit, (opened.profile?.createdAt ?? 0) < limit,
+              case .list(var newest) = ListMerge.editBase(show, held: opened, own: own, now: now, createdAt: { $0.createdAt })
+        else { return nil }
+        newest.profile = nil
+        guard let profile else { return newest }
+        switch ListMerge.editBase(profile, held: opened.profile, own: own, now: now, createdAt: { $0.createdAt }) {
+        case .list(let p): newest.profile = p
+        case .none: break
+        case .unknown, .noRelayList:
+            guard opened.profile == nil, profile.event == nil,
+                  hasNoProfile(showFrom: show.from, profileAnsweredBy: profile.answeredBy, ahead: false) else { return nil }
+        }
+        return newest
+    }
+
+    /// The write relays a relay list (10002) names.
+    static func writeRelays(_ tags: [[String]]) -> [String] {
+        tags.filter { $0.count >= 2 && $0[0] == "r" && ($0.count < 3 || $0[2] != "read") }.map { $0[1] }
+    }
+}
+
+extension ReplaceableLookup {
+    /// The same answer, with its event as another type.
+    func map<Other>(_ transform: (Event) -> Other) -> ReplaceableLookup<Other> {
+        .init(event: event.map(transform), asked: asked, answered: answered, answeredBy: answeredBy, from: from,
+              unreachable: unreachable, ahead: ahead)
+    }
 }
