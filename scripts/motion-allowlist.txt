@@ -21,7 +21,6 @@ android 2 NostrVault/app/src/main/java/com/nostrvault/ui/components/SwipeToReply
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/TrustPathCard.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/components/VideoControlRail.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/ZapFlight.kt
-android 8 NostrVault/app/src/main/java/com/nostrvault/ui/components/ZoomableImage.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/notecard/EngagementBar.kt
 android 4 NostrVault/app/src/main/java/com/nostrvault/ui/components/notecard/FullScreenMediaPager.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/notecard/MediaCarousel.kt
@@ -33,17 +32,15 @@ android 2 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/BottomNavBar
 android 3 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/DetailRoutes.kt
 android 3 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/DockHoldMenu.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/DockMenuPopup.kt
-android 1 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/FloatingButtonRow.kt
 android 4 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/NavGraph.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/navigation/VoiceBarInset.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/notification/PillLane.kt
-android 1 NostrVault/app/src/main/java/com/nostrvault/ui/notification/ReturnPill.kt
+android 3 NostrVault/app/src/main/java/com/nostrvault/ui/notification/ReturnPill.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/DraftsScreen.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/VaultActivityScreen.kt
-android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/VaultLineFocusEffect.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/compose/AttachmentGrid.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/BreakdownComponents.kt
-android 3 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/DashboardScreen.kt
+android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/DashboardScreen.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/IconFilterButton.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/LogViewerScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/MediaCopyBlock.kt
@@ -60,7 +57,8 @@ android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/NewPostsPi
 android 4 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/PostFan.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/ReelsFeed.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/CollapsedVoiceRoomButton.kt
-android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatScreen.kt
+android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatFollow.kt
+android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatScreen.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupVoiceRoomReactions.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/VoiceTalkingFaces.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/live/LiveChat.kt
