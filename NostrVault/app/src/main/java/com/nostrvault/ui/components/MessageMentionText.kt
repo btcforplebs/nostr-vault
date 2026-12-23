@@ -1,61 +1,77 @@
 package com.nostrvault.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import com.nostrvault.data.model.BareNostrRefs
+import androidx.compose.ui.unit.dp
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.MessageLinks
+import com.nostrvault.data.model.groups.GroupPostLinks
 import com.nostrvault.util.CleanMode
-import com.nostrvault.util.findAllOnce
 
 /**
- * The words of a chat message (DM or group) with its `nostr:npub` / `nostr:nprofile` mentions
- * drawn as names. A mention of someone whose profile this device already holds is a tappable
- * `@Name`; anyone else is a short stub that does nothing, because nothing in a message may make
- * the app fetch a profile (web NoteText's dm rule). The rest of the text is shown as written: no
- * markdown, links or hashtags, as the bubbles always were.
+ * The words of a chat message (DM or group) with its links ([MessageLinks]). A mention of someone
+ * whose profile this device already holds is a tappable `@Name`; anyone else is a short stub that
+ * does nothing, because nothing in a message may make the app fetch a profile (web NoteText's dm
+ * rule). Web and group links open on a tap. The rest of the text is shown as written: no markdown
+ * or hashtags, as the bubbles always were.
  */
 object MessageMentions {
     sealed class Piece {
         data class Plain(val text: String) : Piece()
         /** [pubkey] is set only when the profile is known, and then the name is tappable. */
         data class Mention(val label: String, val pubkey: String?) : Piece()
+        /** A web page or a group: a tap opens [url]. */
+        data class Link(val label: String, val url: String) : Piece()
     }
 
-    fun pieces(text: String, profiles: Map<String, FeedProfile>): List<Piece> {
-        val source = BareNostrRefs.prefixBare(text)
-        val out = mutableListOf<Piece>()
-        var at = 0
-        for (match in NostrMentions.MENTION_REGEX.findAllOnce(source)) {
-            if (match.range.first > at) out += Piece.Plain(source.substring(at, match.range.first))
-            val identifier = match.groupValues[1]
-            val pubkey = NostrMentions.resolvePubkey(identifier)
-            val name = pubkey?.let { profiles[it]?.bestName }?.takeIf { it.isNotBlank() }
-            out += if (pubkey != null && name != null) Piece.Mention("@$name", pubkey)
-                else Piece.Mention(stub(identifier), null)
-            at = match.range.last + 1
+    fun pieces(text: String, profiles: Map<String, FeedProfile>): List<Piece> = pieces(MessageLinks.tokens(text), profiles)
+
+    fun pieces(tokens: List<MessageLinks.Token>, profiles: Map<String, FeedProfile>): List<Piece> = tokens.map { token ->
+        when (token) {
+            is MessageLinks.Token.Text -> Piece.Plain(token.text)
+            // Our own share link of a profile opens it whoever it is; the tap is what fetches.
+            is MessageLinks.Token.Person ->
+                Piece.Mention(label(token, profiles), token.pubkey?.takeIf { token.shared || name(it, profiles) != null })
+            is MessageLinks.Token.Post -> Piece.Plain(token.ref.label)
+            is MessageLinks.Token.Group -> Piece.Link(GroupPostLinks.label(token.invite), token.link)
+            is MessageLinks.Token.Web -> Piece.Link(token.url, token.url)
+            is MessageLinks.Token.Unreadable -> Piece.Plain("${token.code.take(12)}…")
         }
-        if (at < source.length) out += Piece.Plain(source.substring(at))
-        return out
     }
+
+    private fun name(pubkey: String, profiles: Map<String, FeedProfile>): String? =
+        profiles[pubkey]?.bestName?.takeIf { it.isNotBlank() }
+
+    /** "@Name" for someone this device knows, else their short stub. */
+    fun label(person: MessageLinks.Token.Person, profiles: Map<String, FeedProfile>): String =
+        person.pubkey?.let { name(it, profiles) }?.let { "@$it" } ?: stub(person.identifier)
 
     /** "@npub1qy3…": enough to tell two strangers apart, never the whole key. */
     fun stub(identifier: String): String = "@${identifier.take(10)}…"
 }
 
-/** [MessageMentions] drawn in a bubble. The caller wraps it in its own SelectionContainer. */
+/**
+ * A message's words, and under them a card for each post it links ([MessageCard]). Drawing it fetches
+ * nothing: a card fills from this device, or waits for a tap.
+ */
 @Composable
 fun MessageMentionText(
     text: String,
@@ -68,11 +84,17 @@ fun MessageMentionText(
 ) {
     val clean = CleanMode.enabled
     val currentClick by rememberUpdatedState(onProfileClick)
-    val annotated = remember(text, profiles, clean) {
+    val uriHandler by rememberUpdatedState(LocalUriHandler.current)
+    val parsed = remember(text) { MessageLinks.parse(text) }
+    val annotated = remember(parsed, profiles, clean) {
         buildAnnotatedString {
-            for (piece in MessageMentions.pieces(text, profiles)) {
+            for (piece in MessageMentions.pieces(parsed.words, profiles)) {
                 when (piece) {
                     is MessageMentions.Piece.Plain -> append(CleanMode.shown(piece.text))
+                    is MessageMentions.Piece.Link ->
+                        withLink(LinkAnnotation.Clickable("link") { runCatching { uriHandler.openUri(piece.url) } }) {
+                            withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(piece.label) }
+                        }
                     is MessageMentions.Piece.Mention -> {
                         val pubkey = piece.pubkey
                         if (pubkey == null) {
@@ -87,9 +109,13 @@ fun MessageMentionText(
             }
         }
     }
-    BasicText(
-        text = annotated,
-        style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight),
-        modifier = modifier,
-    )
+    val style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight)
+    if (parsed.cards.isEmpty()) {
+        BasicText(text = annotated, style = style, modifier = modifier)
+        return
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (annotated.isNotEmpty()) BasicText(text = annotated, style = style)
+        for (card in parsed.cards) key(card.key) { MessageCard(card, profiles) }
+    }
 }

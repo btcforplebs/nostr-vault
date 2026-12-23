@@ -64,4 +64,10 @@ class GroupMessageAlertsTest {
         assertEquals("Stranger: Photo and message from outside your web", pill)
         assertFalse(pill.contains("secret"))
     }
+
+    @Test fun aLinkIsNamedInThePill() {
+        val note = com.nostrvault.relay.HavenBridge.hexToNote1("ab".repeat(32))!!
+        assertEquals("Ann: Post", GroupMessageAlerts.pillText("Ann", "nostr:$note"))
+        assertEquals("Ann: Photo", GroupMessageAlerts.pillText("Ann", "https://x.example/a.jpg"))
+    }
 }
