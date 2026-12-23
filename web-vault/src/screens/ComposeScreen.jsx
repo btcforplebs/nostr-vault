@@ -181,7 +181,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // Emptied after a send: the attachments' local previews go with them.
   const clearSent = () => setDraft(d => { for (const p of d.photos) if (p.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview); return EMPTY_DRAFT })
   const [view, setView] = useState("write") // phone: "write" | "preview"; wide screens show both
-  const [waitPost, setWaitPost] = useState(false) // Post tapped while photos are still going up
+  const [waitPost, setWaitPost] = useState(false) // Post tapped while photos are still going up; "send": its countdown is over too
   const [mention, setMention] = useState(null) // the "@query" at the caret
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -309,9 +309,11 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       return { ...d, text: before + ins + after, emojis: tag ? { ...(d.emojis ?? {}), [tag[1]]: tag[2] } : d.emojis }
     })
   }
+  // Added once the note is with the signer it couldn't be in it, and would be cleared with it: said, not taken.
+  const goingOut = () => { if (sending.current) setErr("Not added: your note is already going out."); return sending.current }
   const addFiles = files => {
     const media = [...files].filter(isMedia)
-    if (!media.length) return
+    if (!media.length || goingOut()) return
     setErr("")
     const el = box.current
     setDraft(d => {
@@ -330,6 +332,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const addFromVault = blobs => { setVaultOpen(false); addReady(next => blobs.map(b => attachmentOf(b, next()))) }
   // Attachments already up (a Vault pick, a nostr.build GIF): `make(next)` builds them with ids from `next()`.
   const addReady = make => {
+    if (goingOut()) return
     setErr("")
     const el = box.current
     setDraft(d => {
@@ -384,7 +387,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     setWaitPost(false)
     // ✕ on the only photo while Post waited backs out of the post: with nothing left, nothing is sent (Tron, #1510).
     if (!hasSomethingToPost(text, photos)) return
-    post()
+    if (waitPost === "send") finish()
+    else post()
   }, [waitPost, uploading])
 
   // The note as the composer shows it now, ready to sign, or null with why not under the box.
@@ -416,7 +420,9 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       onDone: () => { countdown.current = null; setPending(null); finish() },
     })
   }
+  // A photo added during the countdown is still going up when it ends: the note waits for it, then goes at once.
   const finish = () => {
+    if (shown.current.photos.some(p => p.status !== "done" && p.status !== "failed")) return setWaitPost("send")
     const built = buildShown()
     if (built) send(built)
   }

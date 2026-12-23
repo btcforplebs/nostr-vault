@@ -5,6 +5,7 @@
 import test, { mock } from "node:test"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils" // Vite 8's own transformer
@@ -634,4 +635,75 @@ test("W1 #6: a composer left by the browser's Back while its note goes out doesn
   sign(); await flush()
   assert.equal(c.published.length, 1, "nobody discarded it")
   assert.equal(backs, 0)
+})
+
+/** Drops a picture on the composer; its upload ends when `answer(ok)` is called. */
+function dropPicture(t, c, byte = 7) {
+  const raf = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = () => 0 // where the caret goes isn't looked at here
+  t.after(() => { globalThis.requestAnimationFrame = raf })
+  const saved = { x: globalThis.XMLHttpRequest, f: globalThis.fetch, o: URL.createObjectURL, v: URL.revokeObjectURL }
+  t.after(() => { globalThis.XMLHttpRequest = saved.x; globalThis.fetch = saved.f; URL.createObjectURL = saved.o; URL.revokeObjectURL = saved.v })
+  const bytes = new Uint8Array([byte]), hex = createHash("sha256").update(bytes).digest("hex"), url = `https://media.example/${hex}.png`
+  let answer
+  const answered = new Promise(r => { answer = r })
+  URL.createObjectURL = () => "blob:local"; URL.revokeObjectURL = () => {}
+  globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) }) // the pre-check
+  globalThis.XMLHttpRequest = class {
+    constructor() { this.upload = {} }
+    open() {}
+    setRequestHeader() {}
+    getResponseHeader() { return null }
+    abort() { this.onabort?.() }
+    send() { answered.then(ok => { this.status = ok ? 200 : 413; this.responseText = JSON.stringify({ url, sha256: hex, type: "image/png" }); this.onload() }) }
+  }
+  byClass(c, "compose-area")[0].fire("drop", { dataTransfer: { files: [new File([bytes], "a.png", { type: "image/png" })] } })
+  return { url, answer }
+}
+
+for (const early of [true, false]) {
+  test(`W1 #7: a photo added during the countdown is in the post, its upload ending ${early ? "before" : "after"} it`, async t => {
+    const { c } = await withPhotos(t, [1])
+    c.button("Post").click(); await flush()
+    mock.timers.tick(2000); await flush()
+    const { url, answer } = dropPicture(t, c); await flush()
+    assert.equal(byClass(c, "compose-photo-remove").length, 2, "it shows in the tray")
+    if (early) { answer(true); await flush() }
+    mock.timers.tick(4000); await flush()
+    if (!early) {
+      assert.equal(notesOf(c.asked), 0, "the post waits for the upload")
+      answer(true); await flush()
+    }
+    assert.equal(c.published.length, 1, "sent once, with no second countdown")
+    assert.ok(c.published[0].e.content.includes(url))
+    assert.ok(c.published[0].e.content.includes(photo(1).url))
+    c.unmount()
+  })
+}
+const notesOf = list => list.filter(x => x.kind === 1).length
+
+test("W1 #7: a photo added during the countdown that doesn't upload stops the post, with everything still there", async t => {
+  const { c } = await withPhotos(t, [1])
+  c.button("Post").click(); await flush()
+  const { answer } = dropPicture(t, c); await flush()
+  mock.timers.tick(6000); await flush()
+  answer(false); await flush()
+  assert.equal(c.published.length, 0)
+  assert.match(c.text(), /A photo didn't upload\. Retry it or remove it, then post\./)
+  assert.equal(c.box.value.startsWith("words stay"), true)
+  assert.equal(byClass(c, "compose-photo-remove").length, 2)
+  c.unmount()
+})
+
+test("W1 #7: a photo dropped once the signer has the note isn't taken, and it says so", async t => {
+  let sign
+  const { c } = await withPhotos(t, [], "already going", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  dropPicture(t, c); await flush()
+  assert.equal(byClass(c, "compose-photo-remove").length, 0)
+  assert.match(c.text(), /Not added: your note is already going out\./)
+  sign(); await flush()
+  assert.equal(c.published.length, 1)
+  c.unmount()
 })
