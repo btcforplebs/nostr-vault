@@ -74,7 +74,7 @@ final class MessageLinksTests: XCTestCase {
         let code = F.nevent(), page = "https://a.example/"
         let ids = (0..<400).map { String(format: "%064x", $0) }
         var texts: [String] = ["nevent1" + run("q")]
-        let shapes: [String] = [" ", "\t", "\n", ".", ")", "]", "(", "@", "nostr:", "note1 ", "https://", page + " ", "e\u{301}"]
+        let shapes: [String] = [" ", "\t", "\n", ".", ")", "]", "(", "@", "nostr:", "note1 ", "https://", page + " ", "e\u{301}", "#nv-dm=", page + "#nv-dm=e30 "]
         for shape in shapes {
             let long = run(shape)
             texts += [long, "\(code)\(long)x", "\(long)\(code)", "\(page)\(long) \(code)", "\(page)?\(long)"]
@@ -99,6 +99,25 @@ final class MessageLinksTests: XCTestCase {
         XCTAssertEqual(MessagePreview.text(String(repeating: "a", count: 9_000)).count, MessagePreview.maxLength)
         XCTAssertEqual(MessagePreview.text(String(repeating: " ", count: 9_000) + F.note()), "Post", "leading space doesn't count")
         XCTAssertEqual(MessagePreview.text("https://a.example/p.jpg" + String(repeating: "\n", count: 9_000)), "Photo")
+    }
+
+    /// However long its address, a locked file reads as what it is.
+    func testALongFileLinkInOneLine() {
+        let key = String(repeating: "ab", count: 32)
+        let start = "word ".padding(toLength: 1_000, withPad: "word ", startingAt: 0)
+        for (mime, word) in [("image/jpeg", "Photo"), ("video/mp4", "Video"), ("application/pdf", "File"), ("", "File")] {
+            for length in [100, 3_600, 3_700, 3_800, 3_900, 3_970, 4_000, 9_000] {
+                let page = URL(string: "https://a.example/" + String(repeating: "a", count: length))!
+                let link = DMFile.link(DMFile.Sealed(url: page, key: key, nonce: String(repeating: "cd", count: 12), x: nil, ox: nil, mime: mime))
+                XCTAssertNotNil(DMFile.parseLink(link))
+                XCTAssertEqual(MessagePreview.text(link), word, "\(mime) \(length)")
+                for text in [link + " " + link, "hello " + link, "hello\n" + link + "\nbye", start + link] where text.utf8.count > MessagePreview.maxLength {
+                    let line = MessagePreview.text(text)
+                    XCTAssertTrue(line.contains(word), "\(mime) \(length)")
+                    XCTAssertFalse(line.contains("https") || line.contains("nv-dm"), "\(mime) \(length)")
+                }
+            }
+        }
     }
 
     /// Search reads every message on each letter typed.

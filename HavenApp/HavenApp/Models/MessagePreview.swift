@@ -12,7 +12,8 @@ enum MessagePreview {
     /// The start of a long message, cut between words so no code or key is left in half.
     private static func start(of content: String) -> String {
         guard content.utf8.count > maxLength else { return content }
-        let words = content.drop(while: \.isWhitespace)
+        // A locked file reads as "Photo", "Video" or "File" first, however long its link.
+        let words = DMFile.displayText(content).drop(while: \.isWhitespace)
         guard let cut = words.index(words.startIndex, offsetBy: maxLength, limitedBy: words.endIndex),
               cut < words.endIndex else { return String(words) }
         let kept = words[..<cut]
