@@ -35,8 +35,8 @@ struct MyProfileView: View {
     #endif
 
     @State private var showingEditProfile = false
-    /// Fields from a save no relay accepted; the next edit opens with them.
-    @State private var unsavedDraft: [String: String]?
+    /// What a save no relay accepted held; the next edit opens with it.
+    @State private var draft = ProfileDraft()
     @State private var showingCompose = false
     @State private var showingSettings = false
     /// Vault Mesh, beside Settings on the Profile tab (Logen's quick way in;
@@ -47,9 +47,6 @@ struct MyProfileView: View {
     @State private var showingShare = false
     @State private var showingSell = false
     @State private var scrollToTopToken = 0
-    /// Bumped by every save. A refusal only undoes the save it belongs to:
-    /// one that arrives after a newer save would put back an older profile.
-    @State private var saveGeneration = 0
 
     init(pubkey: String) {
         self.pubkey = pubkey
@@ -254,11 +251,11 @@ struct MyProfileView: View {
     @ViewBuilder
     private var editSheet: some View {
         let existing = profile ?? FeedProfile(pubkey: pubkey)
-        let generation = saveGeneration + 1
-        ProfileEditView(onDismiss: { showingEditProfile = false }, existing: existing, draft: unsavedDraft,
-                        onSave: { saveGeneration = generation; applyProfileUpdate($0) },
+        let save = draft.saves + 1
+        ProfileEditView(onDismiss: { showingEditProfile = false }, existing: existing, draft: draft.unsaved,
+                        onSave: { draft.saved(); applyProfileUpdate($0) },
                         onRefused: { shownBefore, edited in
-                            profileRefused(generation: generation, shownBefore: shownBefore, edited: edited)
+                            profileRefused(save: save, shownBefore: shownBefore, edited: edited)
                         })
         .environmentObject(nostrService)
         .environmentObject(configService)
@@ -276,10 +273,10 @@ struct MyProfileView: View {
 
     /// No relay took the new profile: the page goes back to what it showed
     /// and the next edit opens with what was typed.
-    private func profileRefused(generation: Int, shownBefore: FeedProfile?, edited: [String: String]) {
-        guard generation == saveGeneration else { return }
+    private func profileRefused(save: Int, shownBefore: FeedProfile?, edited: [String: String]) {
+        let shown = ProfileEditView.fields(of: shownBefore ?? FeedProfile(pubkey: pubkey))
+        guard draft.refused(save: save, shown: shown, edited: edited) else { return }
         nostrService.profiles[pubkey] = shownBefore
-        unsavedDraft = edited
         ErrorNotificationManager.shared.show("Profile not saved: no relay accepted it. Edit Profile still has your changes.")
     }
 }
