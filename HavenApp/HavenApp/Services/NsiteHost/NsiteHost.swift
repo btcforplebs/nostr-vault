@@ -38,7 +38,12 @@ final class NsiteHost: ObservableObject {
 
         struct Update: Equatable {
             let name: String
+            /// Against the version this update replaces.
             let changes: NsiteHostLogic.Changes
+            /// Set when that isn't the version on this Mac: the owner
+            /// confirms before anything is signed.
+            let replaceLine: String?
+            let tooFarAheadLine: String?
         }
     }
 
@@ -56,6 +61,8 @@ final class NsiteHost: ObservableObject {
 
     private var files: [(file: NsiteHostLogic.SiteFile, url: URL)] = []
     private var updating: String?
+    /// The version named in the preview, the only one an update may replace.
+    private var base: NsiteVersion?
     /// The publish under way got its signature.
     private var signed = false
     private var preview: NsiteServer?
@@ -259,7 +266,7 @@ final class NsiteHost: ObservableObject {
             let result = Self.copyIn(picked)
             await MainActor.run {
                 guard run == self.pickRun else { return }
-                self.prepared(result, name: picked.deletingPathExtension().lastPathComponent)
+                Task { await self.prepared(result, name: picked.deletingPathExtension().lastPathComponent) }
             }
         }
     }
@@ -293,35 +300,72 @@ final class NsiteHost: ObservableObject {
         return .success((root, files))
     }
 
-    private func prepared(_ result: Result<(URL, [(file: NsiteHostLogic.SiteFile, url: URL)]), NsiteError>, name: String) {
+    private func prepared(_ result: Result<(URL, [(file: NsiteHostLogic.SiteFile, url: URL)]), NsiteError>, name: String) async {
+        let run = pickRun
         switch result {
         case .failure(.message(let m)): draft = .failed(m)
         case .success(let (_, files)):
+            if let site = updating.flatMap(book.site) {
+                do {
+                    let seen = try await newest(site.d, account: site.account, over: site.version)
+                    guard run == pickRun else { return }
+                    base = seen ?? site.version
+                } catch {
+                    guard run == pickRun else { return }
+                    draft = .failed(error.localizedDescription + Self.unchangedLine)
+                    return
+                }
+            }
             self.files = files
+            showPreview(name: name, again: false)
+        }
+    }
+
+    /// Serves the picked files on loopback and opens the sheet. `again`: the
+    /// owner agreed to replace a version, and then a newer one turned up.
+    private func showPreview(name: String, again: Bool) {
+        do {
             // The preview runs the same manifest routing, from the picked files.
             let local = Dictionary(files.map { ($0.file.sha256, $0.url) }, uniquingKeysWith: { a, _ in a })
             let map = Self.paths(files)
-            let run = pickRun
-            let update = updating.flatMap(book.site).map {
-                Preview.Update(name: $0.name, changes: .init(from: $0.version.paths, to: map))
+            let run = pickRun, count = files.count
+            let update = updating.flatMap(book.site).map { site in
+                let base = base ?? site.version
+                return Preview.Update(
+                    name: site.name, changes: .init(from: base.paths, to: map),
+                    replaceLine: base == site.version ? nil : NsiteHostLogic.replaceLine(date: Self.date(of: base), again: again),
+                    tooFarAheadLine: Self.tooFarAheadLine(base))
             }
-            do {
-                preview = try NsiteServer(manifest: map, host: nil, port: 0,
-                                          blob: { sha in local[sha] },
-                                          onEvent: { [weak self] ev in
-                    Task { @MainActor in
-                        guard let self, run == self.pickRun, self.draft == .preparing else { return }
-                        switch ev {
-                        case .ready(let port):
-                            if let url = URL(string: "http://127.0.0.1:\(port)/") {
-                                self.draft = .previewing(Preview(url: url, fileCount: files.count, suggestedName: name, update: update))
-                            }
-                        case .failed(let m): self.draft = .failed("Preview couldn't start: \(m)")
+            preview = try NsiteServer(manifest: map, host: nil, port: 0,
+                                      blob: { sha in local[sha] },
+                                      onEvent: { [weak self] ev in
+                Task { @MainActor in
+                    guard let self, run == self.pickRun, self.draft == .preparing else { return }
+                    switch ev {
+                    case .ready(let port):
+                        if let url = URL(string: "http://127.0.0.1:\(port)/") {
+                            self.draft = .previewing(Preview(url: url, fileCount: count, suggestedName: name, update: update))
                         }
+                    case .failed(let m): self.draft = .failed("Preview couldn't start: \(m)")
                     }
-                })
-            } catch { draft = .failed("Preview couldn't start.") }
-        }
+                }
+            })
+        } catch { draft = .failed("Preview couldn't start.") }
+    }
+
+    private static func date(of version: NsiteVersion) -> String {
+        Date(timeIntervalSince1970: TimeInterval(version.createdAt)).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private static func tooFarAheadLine(_ old: NsiteVersion) -> String? {
+        NsiteHostLogic.tooFarAhead(old, now: Int64(Date().timeIntervalSince1970))
+            ? NsiteHostLogic.tooFarAheadLine(date: date(of: old)) : nil
+    }
+
+    /// The same for a site made on this Mac before, about to be added again.
+    func tooFarAheadLine(name: String) -> String? {
+        NsiteHostLogic.siteID(fromName: name).flatMap { book.removed[NsiteBook.key(account: account, d: $0)] }
+            .flatMap(Self.tooFarAheadLine)
     }
 
     private static func paths(_ files: [(file: NsiteHostLogic.SiteFile, url: URL)]) -> [String: String] {
@@ -333,6 +377,7 @@ final class NsiteHost: ObservableObject {
         preview?.stop(); preview = nil
         files = []
         updating = nil
+        base = nil
         pickRun += 1
         draft = .none
     }
@@ -347,8 +392,18 @@ final class NsiteHost: ObservableObject {
 
     private enum PublishError: LocalizedError {
         case message(String)
-        var errorDescription: String? { if case .message(let m) = self { return m }; return nil }
+        /// Published since the owner agreed to replace an earlier version.
+        case newer(NsiteVersion)
+
+        var errorDescription: String? {
+            switch self {
+            case .message(let m): return m
+            case .newer: return "A newer version of this site turned up."
+            }
+        }
     }
+
+    private static let unchangedLine = " Your site is unchanged."
 
     /// The owner's tap in the preview: saves the files that aren't in the
     /// Vault yet, asks for the one signature, then swaps the new version in.
@@ -356,26 +411,33 @@ final class NsiteHost: ObservableObject {
     func publish(name: String) {
         guard case .previewing = draft, !files.isEmpty else { return }
         guard mayHost else { draft = .failed(NsiteHostLogic.needsRemoteSignerLine); return }
-        let files = files, key = updating
+        let files = files, key = updating, base = base
         let lock = ModePostPublisher.lockAccount(configService: ConfigService.shared)
         preview?.stop(); preview = nil
         draft = .working("Getting ready…")
         signed = false
         Task {
             do {
-                let done = try await publish(files, updating: key, name: name, lock: lock)
+                let done = try await publish(files, updating: key, over: base, name: name, lock: lock)
                 draft = .none
                 if key == nil { setOn(done, true) } else if let site = book.site(done), wanted.contains(done) { countFiles(site) }
+            } catch PublishError.newer(let version) {
+                // Not the version the owner agreed to replace: ask again, with the same files.
+                self.base = version
+                draft = .preparing
+                showPreview(name: name, again: true)
+                return
             } catch {
-                draft = .failed(error.localizedDescription + (key == nil || signed ? "" : " Your site is unchanged."))
+                draft = .failed(error.localizedDescription + (key == nil || signed ? "" : Self.unchangedLine))
             }
             self.files = []
             updating = nil
+            self.base = nil
         }
     }
 
     /// Returns the site's key.
-    private func publish(_ files: [(file: NsiteHostLogic.SiteFile, url: URL)], updating key: String?,
+    private func publish(_ files: [(file: NsiteHostLogic.SiteFile, url: URL)], updating key: String?, over base: NsiteVersion?,
                          name: String, lock: PostingAccount.Lock) async throws -> String {
         let account = lock.hex.lowercased()
         guard !account.isEmpty else { throw NsiteManifestPublisher.Failure.accountChanged }
@@ -386,7 +448,7 @@ final class NsiteHost: ObservableObject {
                 throw PublishError.message("This site belongs to another account. Switch to it, then update.")
             }
             (d, title) = (site.d, site.name)
-            replaced = try await checkRelays(d, account: account, base: site.version)
+            replaced = base ?? site.version
         } else {
             if let problem = nameProblem(name) { throw PublishError.message(problem) }
             d = NsiteHostLogic.siteID(fromName: name) ?? ""
@@ -404,6 +466,15 @@ final class NsiteHost: ObservableObject {
             let saved = await blossom.uploadToLocalWithRecovery(source: .file(f.url), sha256: f.file.sha256,
                                                                 contentType: NsiteHostLogic.mimeType(forPath: f.file.path))
             guard saved != nil else { throw PublishError.message("Your Vault didn't take \(f.file.path).") }
+        }
+
+        // Last thing before the signature: a new site's name is still free, an
+        // update still replaces the version named in the preview.
+        if key == nil {
+            replaced = try await checkName(d, account: account)
+        } else if let agreed = replaced {
+            draft = .working("Checking your relays…")
+            if let newer = try await newest(d, account: account, over: agreed) { throw PublishError.newer(newer) }
         }
 
         let bytes = files.reduce(0) { $0 + $1.file.size }
@@ -434,23 +505,35 @@ final class NsiteHost: ObservableObject {
         return site
     }
 
-    /// Before a new site is signed: FIPS Node is there to serve it, and the
-    /// name isn't one the account already uses somewhere else. A site made on
-    /// this Mac before may come back over its last version, which is returned.
+    /// Before a new site's files are saved: FIPS Node is there to serve it,
+    /// and `checkName`.
     private func checkNew(_ d: String, account: String) async throws -> NsiteVersion? {
         draft = .working("Checking FIPS Node…")
         guard await Self.node() != nil else {
             throw PublishError.message("FIPS Node isn't running or needs an update. Check it, then host again.")
         }
-        return try await checkRelays(d, account: account, base: book.removed[NsiteBook.key(account: account, d: d)])
+        return try await checkName(d, account: account)
     }
 
-    /// Before any signature: it would replace nothing but `base`, the last
-    /// version signed here. Returns `base`. Asks this Mac's Vault and the
-    /// account's relays, and refuses when none of the relays the list goes to
-    /// answered: replacing a site can't be undone.
-    private func checkRelays(_ d: String, account: String, base: NsiteVersion?) async throws -> NsiteVersion? {
+    /// A new site's name isn't one the account already uses somewhere else. A
+    /// site made on this Mac before may come back over its last version, which
+    /// is returned.
+    private func checkName(_ d: String, account: String) async throws -> NsiteVersion? {
         draft = .working("Checking your relays…")
+        let last = book.removed[NsiteBook.key(account: account, d: d)]
+        if try await newest(d, account: account, over: last) != nil {
+            throw PublishError.message(last == nil
+                ? "Your account already has a site called \(d), made somewhere else. Pick another name."
+                : "Your account has a newer version of \(d), published from another Mac or app. Pick another name.")
+        }
+        return last
+    }
+
+    /// The version signing now would replace besides `base`, nil when there is
+    /// none. Asks this Mac's Vault and the account's relays, and throws when
+    /// none of the relays the list goes to answered: replacing a site can't
+    /// be undone, so nobody can confirm past that.
+    private func newest(_ d: String, account: String, over base: NsiteVersion?) async throws -> NsiteVersion? {
         let config = config
         let kind = NsiteHostLogic.kind(forSite: d)
         let own = config.writeRelays(forAuthor: account)
@@ -473,13 +556,10 @@ final class NsiteHost: ObservableObject {
             ownVaults: Set(vaults.map(RelayMatrix.key)),
             answeredBy: Set(lookup.answeredBy.map(RelayMatrix.key)))
         switch NsiteHostLogic.replaces(base: base, found: found, settled: settled) {
-        case .nothingUnseen: return base
-        case .another where base != nil:
-            throw PublishError.message("This site has a newer version, published from another Mac or app. Nothing was replaced.")
-        case .another:
-            throw PublishError.message("Your account already has a site called \(d), made somewhere else. Pick another name.")
+        case .nothingUnseen: return nil
+        case .another(let version): return version
         case .unknown:
-            throw PublishError.message(listLoaded ? "Couldn't reach your relays to check this name. Try again."
+            throw PublishError.message(listLoaded ? "Couldn't reach your relays to check for other versions of this site. Try again."
                                                   : "Your relay list hasn't loaded yet. Check your relays in Settings, then try again.")
         }
     }

@@ -32,6 +32,7 @@ struct NsiteHostSection: View {
                                     set: { if !$0, case .previewing = host.draft { host.cancel() } })) {
             if case let .previewing(preview) = host.draft {
                 NsitePreviewSheet(preview: preview, mayHost: host.mayHost, nameProblem: host.nameProblem,
+                                  tooFarAheadLine: host.tooFarAheadLine(name:),
                                   onHost: { host.publish(name: $0) }, onCancel: { host.cancel() })
             }
         }
