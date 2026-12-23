@@ -30,7 +30,7 @@ test("their relays plus the defaults; nothing of the user's own", () => {
 test("PersonScreen: extras, Tagged and the live watch wait on the gate; no account read relays in their asks", () => {
   const src = readFileSync(new URL("../src/screens/PersonScreen.jsx", import.meta.url), "utf8")
   assert.equal((src.match(/Promise\.all\(\[listsP, afterNotes\.p\]\)/g) ?? []).length, 2, "extras and the live watch")
-  assert.match(src, /await afterNotes\.p, fetchTagged/)
+  assert.match(src, /await afterNotes\.p, pageState\(tags, await openTagged/)
   assert.match(src, /notes\.items\.length \|\| !notes\.opening\) afterNotes\.go\(\)/)
   assert.match(src, /fetchPersonLists\(pubkey, \[\]\)/)
   assert.doesNotMatch(src, /personMusic\([^)]*account\.relays/)

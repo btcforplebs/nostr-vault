@@ -16,9 +16,10 @@ import { useWebTrust } from "../components/useWebTrust.js"
 import { ProfileTabs, useNoteStream } from "./ProfileTabs.jsx"
 import { WotButton } from "./PersonScreen.jsx"
 import { EditProfile } from "./EditProfile.jsx"
-import { readOwn, storeAll, syncOwn } from "../net/sync.js"
+import { readOwn, storeAll } from "../net/sync.js"
 import { markOwnAsked, ownSince, watchProfile } from "../net/profile-live.js"
-import { NOTE_KINDS, anyConnected, fetchTagged, ownOlder, syncOwnPage } from "../net/person.js"
+import { anyConnected, olderTagged, openOwnNotes, openTagged, ownBook, ownOlder, syncOwnPage, taggedBook } from "../net/person.js"
+import { pageState } from "../net/person-pages.js"
 import { fetchShop } from "../net/profile-tabs.js"
 import { personMusic } from "../readers/nostr-playlists.js"
 import { parseHash } from "../desktop/routes.js"
@@ -39,7 +40,7 @@ const MeshIcon = () => (
 )
 const PERSON = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"
 const Icon = ({ d, fill }) => <svg viewBox="0 0 24 24" width="18" height="18" fill={fill ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
-// The opening load, as deep as syncOwn's notes; older pages go PERSON_PAGE at a time.
+// The opening load; older pages go PERSON_PAGE at a time.
 const OPENING = 300
 
 export function ProfileScreen({ ctx }) {
@@ -58,24 +59,23 @@ export function ProfileScreen({ ctx }) {
   const outside = useMemo(() => profileOutside(web.inside, me), [web.gate, me])
   const writeRelays = uniq([...account.relays.write, ...DEFAULT_RELAYS])
 
+  // How far each relay has been read (net/person-pages.js), kept while the page is loaded: opened or looked at again,
+  // each is asked only for what is newer. The list ends where a day could be missing.
+  const mine = useMemo(() => ownBook(me), [me]), tags = useMemo(() => taggedBook(me), [me])
   const notes = useNoteStream(async show => {
-    const held = await readOwn(vault, me, NOTE_KINDS, OPENING)
-    show(held)
-    if (navigator.onLine) {
-      // syncOwn brings no reposts: they come as deep as its notes, so the newest OPENING read below has no gap.
-      // Each relay's notes draw as they land (syncOwn `on`): the list never waits on the slowest write relay.
-      // Opened again in this page load, or looked at again: only what is newer than the newest held (profile-live.js).
-      const since = ownSince(me, held), startedAt = Math.floor(Date.now() / 1000)
-      const draw = async () => show(await readOwn(vault, me, NOTE_KINDS, OPENING))
-      await Promise.all([syncOwn(vault, me, writeRelays, { on: draw, since }), syncOwnPage(vault, me, writeRelays, { kinds: [6], limit: OPENING, since })]).catch(() => {})
+    const getArticles = async () => {
+      if (!navigator.onLine) return
+      const since = ownSince(me, await readOwn(vault, me, [30023], 50)), startedAt = Math.floor(Date.now() / 1000)
+      await syncOwnPage(vault, me, writeRelays, { kinds: [30023], limit: 50, since })
       if (anyConnected(writeRelays)) markOwnAsked(me, startedAt) // no relay connected: keep the old mark, ask the gap again
     }
-    const all = await readOwn(vault, me, NOTE_KINDS, OPENING)
+    // Each relay's notes draw as they land: the list never waits on the slowest write relay.
+    const [list] = await Promise.all([openOwnNotes(vault, me, writeRelays, { show, book: mine, limit: OPENING }), getArticles().catch(() => {})])
     setArticles(await readOwn(vault, me, [30023], 50))
-    return all
-  }, until => ownOlder(vault, me, writeRelays, until, { online: navigator.onLine }), [round])
-  const tagged = useNoteStream(async () => (navigator.onLine ? fetchTagged(me, uniq([...account.relays.read, ...DEFAULT_RELAYS]), { newerOnly: true }) : []),
-    async until => (navigator.onLine ? fetchTagged(me, uniq([...account.relays.read, ...DEFAULT_RELAYS]), { until }) : []), [round])
+    return pageState(mine, list)
+  }, async () => pageState(mine, await ownOlder(vault, me, { book: mine })), [round])
+  const tagged = useNoteStream(async show => pageState(tags, await openTagged(me, uniq([...account.relays.read, ...DEFAULT_RELAYS]), { show, book: tags })),
+    async () => pageState(tags, await olderTagged(me, { book: tags })), [round])
 
   useEffect(() => { readOwn(vault, me, [30023], 50).then(setArticles).catch(() => {}) }, [])
   // Your listings, from the marketplace relays and your own: the Shop tab is always there, empty until you sell.

@@ -5,7 +5,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { splitTabRow, ROW_TABS, splitProfileNotes, latestArticles, isReply, PROFILE_TABS, visibleTabs, taggedNotes, mergeOlder, emptyText } from "../src/net/profile-tabs.js"
-import { fetchPersonArticles, fetchTagged, ownOlder, syncOwnPage, syncPersonNotes, readPersonNotes } from "../src/net/person.js"
+import { fetchPersonArticles, olderTagged, openTagged, openOwnNotes, ownOlder, syncOwnPage, syncPersonNotes, readPersonNotes } from "../src/net/person.js"
 
 const sk = generateSecretKey(), pk = getPublicKey(sk)
 const ID = "a".repeat(64), ID2 = "b".repeat(64)
@@ -88,37 +88,36 @@ test("their notes and reposts are fetched together; a stranger's kind 6 or a lik
   assert.deepEqual((await readPersonNotes(vault, them_pk)).map(e => e.kind), [6, 1])
 })
 
-test("Tagged asks for kind 1s that p-tag them, keeps only others' notes that do, and pages by until", async () => {
+test("Tagged asks each relay for kind 1s that p-tag them, keeps only others' notes that do, and pages from where it was", async () => {
   const them = generateSecretKey(), them_pk = getPublicKey(them), a = generateSecretKey()
   const t1 = finalizeEvent({ kind: 1, created_at: 50, tags: [["p", them_pk]], content: "1" }, a)
   const t2 = finalizeEvent({ kind: 1, created_at: 40, tags: [["p", them_pk]], content: "2" }, a)
   const untagged = finalizeEvent({ kind: 1, created_at: 45, tags: [], content: "no tag" }, a)
   const theirOwn = finalizeEvent({ kind: 1, created_at: 44, tags: [["p", them_pk]], content: "self" }, them)
   const asks = []
-  const query = async (relays, f) => { asks.push({ relays, f }); return f.until ? [t2] : [t1, untagged, theirOwn] }
-  assert.deepEqual((await fetchTagged(them_pk, ["wss://their.read"], { query })).map(e => e.id), [t1.id])
+  const query = async (relays, f) => { if (!relays[0].includes("their.read")) return []; asks.push({ relays, f }); return f.until ? [t2] : [t1, untagged, theirOwn] }
+  assert.deepEqual((await openTagged(them_pk, ["wss://their.read"], { query })).map(e => e.id), [t1.id])
   assert.deepEqual(asks[0].f, { kinds: [1], "#p": [them_pk], limit: 50 })
-  assert.ok(asks[0].relays.includes("wss://their.read"))
-  assert.deepEqual((await fetchTagged(them_pk, [], { until: 50, query })).map(e => e.id), [t1.id, t2.id])
-  assert.equal(asks[1].f.until, 50)
+  assert.deepEqual((await olderTagged(them_pk, { query })).map(e => e.id), [t1.id, t2.id])
+  assert.equal(asks[1].f.until, 44, "from the oldest it sent, their own note too")
 })
 
-test("your own older page: the network's page goes into the outbox, then the outbox is read before until", async () => {
+test("your own profile: the network's pages go into the outbox and the list is read from there", async () => {
   const kept = []
   const vault = { outbox: {
     event: async ev => { if (kept.some(e => e.id === ev.id)) return { ok: false }; kept.push(ev); return { ok: true } },
-    query: async f => kept.filter(e => f.kinds.includes(e.kind) && f.authors.includes(e.pubkey) && (!f.until || e.created_at <= f.until)).slice(0, f.limit),
+    query: async f => kept.filter(e => f.kinds.includes(e.kind) && f.authors.includes(e.pubkey) && (!f.until || e.created_at <= f.until)).sort((a, b) => b.created_at - a.created_at).slice(0, f.limit),
   } }
   const old = note("old", 5), repost = finalizeEvent({ kind: 6, created_at: 6, tags: [["e", ID]], content: "" }, sk), newer = note("new", 100)
   const stranger = finalizeEvent({ kind: 1, created_at: 7, tags: [], content: "x" }, generateSecretKey())
+  const asks = [], query = async (r, f) => { asks.push(f); return f.until ? [old, repost, stranger].filter(e => e.created_at <= f.until) : [newer] }
+  assert.deepEqual((await openOwnNotes(vault, pk, ["wss://w.example"], { query })).map(e => e.id), [newer.id])
+  assert.deepEqual(asks[0], { kinds: [1, 6], authors: [pk], limit: 300 })
+  const page = await ownOlder(vault, pk, { query })
+  assert.deepEqual(asks[1], { kinds: [1, 6], authors: [pk], limit: 50, until: 100 })
+  assert.deepEqual(page.map(e => e.id), [newer.id, repost.id, old.id])
+  assert.equal(kept.length, 3, "only your own events are stored")
   let asked
-  const page = await ownOlder(vault, pk, ["wss://w.example"], 50, { query: async (r, f) => { asked = f; return [old, repost, stranger] } })
-  assert.deepEqual(asked, { kinds: [1, 6], authors: [pk], limit: 50, until: 50 })
-  assert.deepEqual(page.map(e => e.id), [repost.id, old.id])
-  assert.equal(kept.length, 2, "only your own events are stored")
-  await vault.outbox.event(newer)
-  const offline = await ownOlder(vault, pk, [], 50, { online: false, query: async () => assert.fail("offline asks no relay") })
-  assert.deepEqual(offline.map(e => e.id), [repost.id, old.id])
   assert.equal(await syncOwnPage(vault, pk, [], { kinds: [6], query: async (r, f) => { asked = f; return [repost, old] } }), 0, "already stored; and a kind 1 isn't asked for")
   assert.deepEqual(asked.kinds, [6])
 })
