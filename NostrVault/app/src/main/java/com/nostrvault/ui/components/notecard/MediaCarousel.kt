@@ -51,29 +51,28 @@ internal fun MediaCarousel(
 
     // A pager has one height for every page, so the ratio comes from the first
     // image — the one you see before you swipe — and the first page fits it
-    // exactly. Every page fills the frame edge to edge, cropping a page whose
-    // shape differs, rather than sitting letterboxed in a grey box (iOS #286,
-    // Logen 2026-10-05).
+    // exactly. It is settled when the row is made and kept (HeldMediaBox).
+    // Every page fills the frame edge to edge, cropping a page whose shape
+    // differs, rather than sitting letterboxed in a grey box (iOS #286, Logen
+    // 2026-10-05).
     //
     // This used to be a hard `aspectRatio(4f / 3f)`, which cropped even the
     // first photo: a portrait one displayed whole when posted alone lost its
     // top and bottom the moment a second image joined it.
-    val firstRatio = remember(urls, tags) { knownAspectRatio(tags, urls.first()) }
-    // A first-page video takes the shape of its decoded frame when the hint has it the wrong way
-    // round or is missing: with the 4:3 default a portrait video was cut down to a landscape strip.
-    var firstDecoded by remember(urls) { mutableStateOf<Float?>(null) }
+    val box = rememberHeldMediaBox(urls.first(), tags)
     val firstIsVideo = isVideoUrl(urls.first())
-    val shapeRatio = if (firstIsVideo) videoBoxRatio(firstRatio, firstDecoded) else firstRatio
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     // A portrait video page is no taller than one alone in the feed (feedVideoMaxHeightDp).
     val minRatio = if (firstIsVideo) {
         maxOf(2f / 3f, config.screenWidthDp / feedVideoMaxHeightDp(config.screenHeightDp))
     } else 2f / 3f
-    val pagerRatio = (shapeRatio ?: (4f / 3f)).coerceIn(minRatio, maxOf(minRatio, 16f / 9f))
+    val pagerRatio = box.ratio.coerceIn(minRatio, maxOf(minRatio, 16f / 9f))
 
     Column(modifier = modifier) {
         HorizontalPager(
             state = pagerState,
+            // A page that switches link starts over: the old picture goes at once.
+            key = { "$it ${urls[it]}" },
             // Build the next photo ahead so a swipe never lands on a blank.
             beyondViewportPageCount = 1,
             modifier = Modifier
@@ -108,8 +107,9 @@ internal fun MediaCarousel(
                         .build(),
                     contentDescription = null,
                     // Photos fill the frame edge to edge (iOS #286). A video is shown whole: its
-                    // player fits, and a cropped poster would show a different picture.
-                    contentScale = if (isVideoUrl(url)) ContentScale.Fit else ContentScale.Crop,
+                    // player fits, and a cropped poster would show a different picture. So is a first
+                    // photo of unknown shape: its box is a guess.
+                    contentScale = if (isVideoUrl(url) || (page == 0 && box.guessed)) ContentScale.Fit else ContentScale.Crop,
                     onError = { if (!(lite && isVideoUrl(url)) && (!isVideoUrl(url) || com.nostrvault.data.model.BlossomUri.isUri(url))) failed = true },
                     onSuccess = { result ->
                         loaded = true
@@ -117,8 +117,7 @@ internal fun MediaCarousel(
                         val d = result.result.drawable
                         if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
                             val ratio = d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
-                            MediaAspectCache.put(url, ratio)
-                            if (page == 0) firstDecoded = ratio
+                            learnMediaShape(imetaAspectRatio(tags, url), url, shown = result.result.request.data, ratio)
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -137,6 +136,7 @@ internal fun MediaCarousel(
                         url = url,
                         modifier = Modifier.matchParentSize(),
                         onPiP = { onMediaClick(page) },
+                        onShape = { MediaAspectCache.put(url, it) },
                     )
                 } else if (isVideoUrl(url)) {
                     Icon(
