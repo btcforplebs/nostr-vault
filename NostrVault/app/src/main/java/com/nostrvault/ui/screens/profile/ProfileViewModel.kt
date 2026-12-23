@@ -804,7 +804,8 @@ class ProfileViewModel @Inject constructor(
         // Nothing is kept locally, so leaving the profile mid-publish must not cancel it.
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                nostrService.blockPrivately(configStore, npub)?.let { notificationManager.showError(it) }
+                nostrService.blockPrivately(configStore, npub, onRefused = { notificationManager.showError(it) })
+                    ?.let { notificationManager.showError(it) }
             }
         }
     }

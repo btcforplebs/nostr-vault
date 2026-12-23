@@ -3,6 +3,7 @@ package com.nostrvault.data.local
 import android.content.Context
 import android.util.Log
 import com.nostrvault.data.model.BlockedPeople
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.data.remote.LocalTls
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.DamusDefaults
@@ -561,6 +562,7 @@ class ConfigStore @Inject constructor(
             if (npub in cfg.blockedFor(key)) cfg
             else cfg.copy(
                 blockedNpubsPerAccount = cfg.blockedNpubsPerAccount + (key to (current + npub)),
+                unpublishedBlocksPerAccount = UnpublishedBlocks.adding(cfg, key, npub),
             )
         }
     }

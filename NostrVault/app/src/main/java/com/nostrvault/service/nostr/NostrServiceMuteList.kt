@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import android.util.Log
 import com.nostrvault.data.model.MuteList
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -131,11 +132,14 @@ import com.nostrvault.service.NostrService.Companion.TAG
 
     /** [entries] into [npub]'s config; a null private part keeps the private entries already known. */
     private fun NostrService.storeMuteEntries(npub: String, entries: MuteList.Entries, stillNewest: () -> Boolean) {
-        val public = entries.public.mapNotNull { hexToNpub(it) }
+        val published = entries.public.mapNotNull { hexToNpub(it) }
         val private = entries.private?.mapNotNull { hexToNpub(it) }
         configStore.update { config ->
             if (!stillNewest()) return@update config
             val isOwner = npub == config.ownerNpub
+            // A block that never went out isn't on this list; it stays blocked.
+            val public = UnpublishedBlocks.keptOver(
+                config, npub, published, private ?: config.privateBlockedNpubsPerAccount[npub].orEmpty())
             config.copy(
                 blockedNpubs = if (isOwner) public else config.blockedNpubs,
                 blockedNpubsPerAccount = config.blockedNpubsPerAccount + (npub to public),
