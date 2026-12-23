@@ -19,6 +19,8 @@ struct GroupChatView: View {
     /// and a pick still being read discards what it reads.
     @State private var offScreen = false
     @State private var attachTask: Task<Void, Never>?
+    /// What was typed while a send was running when the account changed under it.
+    @State private var typedAtSwitch = ""
     @State private var sendError: String?
     @State private var showingInfo = false
     @State private var showingVoiceRoom = false
@@ -142,6 +144,17 @@ struct GroupChatView: View {
             nostrService.fetchMissingProfiles(for: mentionCandidates)
         }
         .onDisappear { GroupChatPresence.shared.disappeared(ref) }
+        // Both accounts may be in this group, so the chat can stay open across
+        // a switch: a send under way keeps its words, and they don't stay in the
+        // other account's box.
+        .onChange(of: groups.account) { _, _ in
+            if sending {
+                typedAtSwitch = ChatFailedWords.joined(typedAtSwitch, draft)
+                draft = ""
+            } else {
+                takeHeld()
+            }
+        }
         .onReceive(ChatHeldMessages.shared.$revision.dropFirst().receive(on: DispatchQueue.main)) { _ in takeHeld() }
         // The @ strip offers the members by name, so their profiles are read as the list arrives.
         .onChange(of: state?.members?.count) { _, _ in nostrService.fetchMissingProfiles(for: mentionCandidates) }
@@ -504,7 +517,7 @@ struct GroupChatView: View {
         // Each @Name picked from the strip goes out as nostr:nprofile1… (its p tag follows from that).
         let text = picked.resolve(typed, relay: ref.relayURL).content
         let words = ChatFailedWords(typed: typed, mentions: picked, resolved: text)
-        let me = groups.account
+        let lock = groups.sendLock()
         let replyTags = parent.map {
             GroupReply.tags(parentId: $0.id, parentPubkey: $0.senderPubkey, relay: ref.relayURL, me: groups.account)
         } ?? []
@@ -514,12 +527,13 @@ struct GroupChatView: View {
         replyingTo = nil
         sendError = nil
         sending = true
+        typedAtSwitch = ""
         tray.clearFailures()
         // Whatever didn't go comes back: the words, their @Names and the reply.
         func giveBack(_ why: String) {
             // Left the chat: the words wait for it to open again, and a pill says so.
             if offScreen {
-                ChatHeldMessages.shared.hold(words: words, account: me, chat: ref.canonicalId)
+                ChatHeldMessages.shared.hold(words: words, account: lock.account, chat: ref.canonicalId)
                 let back = words.isBlank ? "" : " Your text is back in the chat."
                 let again = media.isEmpty ? "" : " Attach the photo or video again."
                 ErrorNotificationManager.shared.show("Your group message didn't send: \(why)\(back)\(again)")
@@ -534,10 +548,14 @@ struct GroupChatView: View {
             if media.isEmpty {
                 // A failure before anything went out (not signed, read-only) gives
                 // the words back; after that the bubble carries the outcome.
-                if let why = await groups.send(text, to: ref, extraTags: replyTags) { giveBack(why) }
+                if let why = await groups.send(text, to: ref, extraTags: replyTags, lock: lock) {
+                    if groups.mayGo(lock) { giveBack(why) } else { keepForSender(words, account: lock.account) }
+                }
             } else {
-                let outcome = await GroupMediaSender(ref: ref).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
-                if !outcome.failed.isEmpty {
+                let outcome = await GroupMediaSender(ref: ref, lock: lock).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
+                if outcome.sendError != nil || !outcome.failed.isEmpty, !groups.mayGo(lock) {
+                    keepForSender(words, account: lock.account)
+                } else if !outcome.failed.isEmpty {
                     for (id, why) in outcome.failed { tray.markFailed(id, reason: why) }
                     giveBack("Not sent: \(outcome.failed.count == 1 ? "one item" : "\(outcome.failed.count) items") couldn't be uploaded.")
                 } else if let why = outcome.sendError {
@@ -554,11 +572,27 @@ struct GroupChatView: View {
         }
     }
 
+    /// The account changed while it was sending: nothing goes out, and the
+    /// message waits for this chat to be open as the sender again.
+    private func keepForSender(_ words: ChatFailedWords, account: String) {
+        let items = tray.takeAll(reason: ChatAccountChanged.message)
+        // The box still holds the sender's own words only until the switch reaches it.
+        let since = ChatFailedWords.joined(typedAtSwitch, groups.account == account ? draft : "")
+        if groups.account == account { draft = "" }
+        typedAtSwitch = ""
+        ChatHeldMessages.shared.hold(words: words, items: items, account: account, chat: ref.canonicalId)
+        ChatHeldMessages.shared.hold(words: ChatFailedWords(typed: since, mentions: mentions,
+                                                            resolved: mentions.resolve(since, relay: ref.relayURL).content),
+                                     account: account, chat: ref.canonicalId)
+        ErrorNotificationManager.shared.show(ChatAccountChanged.notice(words: !words.isBlank, items: items.count))
+    }
+
     /// Puts back what this group, as this account, couldn't send while its chat was closed.
     private func takeHeld() {
         guard !sending, !offScreen,
               let held = ChatHeldMessages.shared.take(account: groups.account, chat: ref.canonicalId) else { return }
         (draft, mentions) = held.back(into: draft, mentions: mentions)
+        ChatHeldMessages.shared.keepRest(tray.putBack(held.items), account: groups.account, chat: ref.canonicalId)
     }
 }
 

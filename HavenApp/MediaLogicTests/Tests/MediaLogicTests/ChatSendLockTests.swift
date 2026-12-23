@@ -79,4 +79,18 @@ final class ChatSendLockTests: XCTestCase {
             XCTAssertEqual(send.components(separatedBy: "try check(lock)").count, 3, "\(start) asks before and after signing")
         }
     }
+
+    // MARK: - Groups
+
+    func testAGroupSendChecksTheSendersAccountNotOnlyMembership() throws {
+        let media = try AppSource.read("Views/Groups/GroupMediaSender.swift")
+        XCTAssertTrue(media.contains("ChatSendRun.each(items, mayGo: { groups.mayGo(lock) })"))
+        XCTAssertTrue(media.contains("extraTags: imetas + extraTags, lock: lock)"))
+        XCTAssertEqual(media.components(separatedBy: "try GroupService.shared.check(lock)").count, 3,
+                       "a photo and a video each ask again before the upload")
+        let send = try AppSource.part(of: "Services/Groups/GroupService+Sending.swift", from: "func send(_ text", to: "transmit(event.id)")
+        let check = try XCTUnwrap(send.range(of: "guard mayGo(lock)")), sign = try XCTUnwrap(send.range(of: "await sign("))
+        XCTAssertLessThan(check.lowerBound, sign.lowerBound)
+        XCTAssertTrue(try AppSource.read("Views/Groups/GroupChatView.swift").contains("let lock = groups.sendLock()"))
+    }
 }
