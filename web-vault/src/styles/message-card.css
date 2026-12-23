@@ -10,3 +10,23 @@
 .msg-card-text.quiet { font-weight: 400; opacity: .85; }
 button.msg-card-more { position: absolute; right: 6px; bottom: 0; left: 6px; height: 30px; min-height: 0; margin: 0; padding: 0 6px; border: 0; border-radius: 8px;
   background: none; color: inherit; font: var(--t-sub); font-weight: 600; text-align: left; text-decoration: underline; }
+/* A song, podcast or audio: the play button at the card's right. */
+.msg-play { position: absolute; top: 50%; right: 10px; display: grid; place-items: center; width: 36px; height: 36px; margin-top: -18px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.dm-bubble.mine .msg-play { background: rgb(255 255 255 / .22); }
+.msg-card-main.plays { padding-right: 56px; }
+/* Audio (components/MessageAudio.jsx): one line of words under its label, the same height playing, loading or failed. */
+.msg-audio { height: 56px; }
+.msg-audio .msg-card-main { justify-content: center; padding: 0 56px 0 12px; }
+.msg-audio-text { display: block; overflow: hidden; font: var(--t-cap); opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
+/* An invoice (components/MessageInvoice.jsx): label, amount, note, time left and its buttons, each a line of its own
+   whether it has words or not. In a request: label, amount and Copy. */
+.msg-invoice { height: 148px; padding: 10px 12px; }
+.msg-invoice.asked { height: 104px; }
+.msg-invoice-amount { display: block; height: 26px; overflow: hidden; font: var(--t-headline); line-height: 26px; text-overflow: ellipsis; white-space: nowrap; }
+.msg-invoice-note, .msg-invoice-time { display: block; height: 20px; overflow: hidden; font: var(--t-cap); line-height: 20px; opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
+.msg-invoice-acts { position: absolute; right: 12px; bottom: 10px; left: 12px; display: flex; gap: 8px; }
+.msg-invoice-acts button { flex: 1; height: 32px; min-height: 0; margin: 0; padding: 0 10px; }
+/* A Cashu token: a chip in the words that copies it. */
+button.msg-token { display: inline-flex; align-items: center; gap: 6px; height: 28px; min-height: 0; margin: 2px 0; padding: 0 10px; border: 1px solid currentColor; border-radius: 14px; background: none; color: inherit;
+  font: var(--t-cap); font-weight: 600; vertical-align: middle; white-space: nowrap; }
+.msg-token .copy-word { min-width: 4.6em; font-weight: 400; text-align: right; opacity: .85; }

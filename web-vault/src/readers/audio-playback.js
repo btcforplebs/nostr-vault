@@ -8,15 +8,15 @@ export const SPEEDS = [1, 1.25, 1.5, 1.75, 2]
 export const SKIP_BACK = 15
 export const SKIP_FORWARD = 30
 
-/** Talk and web pages skip by seconds instead of song to song. */
-export const skipsBySeconds = t => t?.source?.kind === "episode" || t?.source?.kind === "web"
+/** Talk, web pages and audio from a message skip by seconds instead of song to song. */
+export const skipsBySeconds = t => ["episode", "web", "message"].includes(t?.source?.kind)
 /** Speed is for episodes (a web page keeps its own controls). */
 export const allowsSpeed = t => t?.source?.kind === "episode"
 /** An episode picks up where it was left; songs start over. */
 export const remembersPosition = t => t?.source?.kind === "episode"
 
-/** What the player calls the item: "episode" for a podcast episode, "song" for the rest it plays as music. */
-export const itemNoun = t => (t?.source?.kind === "episode" ? "episode" : "song")
+/** What the player calls the item: "episode" for a podcast episode, "audio" for a message's, "song" for the rest it plays as music. */
+export const itemNoun = t => ({ episode: "episode", message: "audio" })[t?.source?.kind] ?? "song"
 /** The player's message when the item fails to load. */
 export const loadErrorText = t => (t?.live ? "The stream didn't load." : t?.video ? "The video didn't load." : `This ${itemNoun(t)} didn't load.`)
 

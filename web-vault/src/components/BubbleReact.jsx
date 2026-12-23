@@ -8,6 +8,7 @@ import { pickAction } from "../net/msg-reactions.js"
 import { ReactionChips } from "./ReactionChips.jsx"
 import { AXIS_LOCK, SWIPE_AT, useSwipeReply } from "./swipe-reply.js"
 import { copyMessage } from "./copy-message.js"
+import { copyText as messageCopy } from "../net/message-line.js"
 
 const HOLD_MS = 350
 
@@ -49,7 +50,7 @@ export function BubbleReactBar({ ctx, chips, mine = false, onPick, onReply = nul
       {onPick && TAPBACK.map(e => <button key={e} type="button" role="menuitem" class={yours.has(e) ? "on" : ""} aria-label={yours.has(e) ? `${e}, your reaction. Take it back` : `React ${e}`} onClick={() => pick(e)}>{e}</button>)}
       {onPick && <button type="button" role="menuitem" class="tapback-more" aria-label="More emoji" title="More emoji" onClick={() => setPicker(true)}>+</button>}
       {onReply && <button type="button" role="menuitem" class="tapback-reply" aria-label="Reply" title="Reply" onClick={() => { onClose(); onReply() }}><ReplyArrow /></button>}
-      {copyText && <button type="button" role="menuitem" class="tapback-reply tapback-copy" aria-label="Copy" title="Copy" onClick={() => { onClose(); copyMessage(copyText) }}><CopyIcon /></button>}
+      {copyText && <button type="button" role="menuitem" class="tapback-reply tapback-copy" aria-label="Copy" title="Copy" onClick={() => { onClose(); copyMessage(messageCopy(copyText)) }}><CopyIcon /></button>}
     </div>
   )
 }

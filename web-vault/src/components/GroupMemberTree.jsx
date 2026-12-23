@@ -6,7 +6,7 @@
 //   for "Show who invited whom".
 import { useEffect, useState } from "preact/hooks"
 import { Avatar } from "./Avatar.jsx"
-import { AuthorName } from "./NoteCard.jsx"
+import { MessageName } from "./MessageName.jsx"
 import { RemoveMemberButton } from "./GroupAdminTools.jsx"
 import { getProfile } from "../net/profiles.js"
 import { npubEncode } from "nostr-tools/nip19"
@@ -55,7 +55,7 @@ export function GroupMemberTree({ ctx, groupRef: ref, rows, admin, canSign }) {
               {r.depth > 0 && <span class="tree-arrow muted" aria-hidden="true">↳</span>}
               <a href={`#/profile/${r.pubkey}`} aria-label={r.parent ? `${nameOf(r.pubkey)}, invited by ${nameOf(r.parent)}` : undefined}>
                 <Avatar pubkey={r.pubkey} size={28} load={follows.has(r.pubkey)} />
-                <span class="tree-name"><AuthorName pubkey={r.pubkey} />{line && <span class="muted small tree-also">{line}</span>}</span>
+                <span class="tree-name"><MessageName pubkey={r.pubkey} />{line && <span class="muted small tree-also">{line}</span>}</span>
               </a>
               {rr.length > 0 && <span class="group-role small">{rr.join(", ")}</span>}
               {admin && r.pubkey !== me && <RemoveMemberButton groupRef={ref} pubkey={r.pubkey} />}

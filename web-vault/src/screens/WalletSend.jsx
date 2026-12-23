@@ -1,14 +1,16 @@
 // Send, as on the iPhone (WalletLightningTab+Send, +LNURL): one box for an invoice, a lightning address or an LNURL.
 // THIS SPENDS MONEY. The amount is shown before anything happens, and a second "Pay" in a confirm step is the only
-// thing that pays; a timeout clears the box, since paying again could pay twice.
+// thing that pays; no clear answer clears the box, since paying again could pay twice.
 import { useEffect, useState } from "preact/hooks"
 import { MAX_SEND_SATS, WalletTimeout, sendCapRefusal } from "../net/wallet.js"
-import { checkAmount, invoiceAmount, parsePayTarget, payBolt11, payLnurl, resolvePayTarget } from "../net/wallet-send.js"
+import { checkAmount, invoiceAmount, parsePayTarget, payLnurl, resolvePayTarget } from "../net/wallet-send.js"
+import { mayBePaid, payInvoiceOnce } from "../net/message-paid.js"
 
 const IRREVERSIBLE = "Lightning payments cannot be reversed."
 
-export function WalletSend({ wallet, resolve = resolvePayTarget, payInvoiceText = payBolt11, payAddress = payLnurl }) {
-  const [text, setText] = useState("")
+/** `initial`: what the box starts with (an invoice from a message). Nothing is sent for it until both taps. */
+export function WalletSend({ wallet, initial = "", resolve = resolvePayTarget, payInvoiceText = payInvoiceOnce, payAddress = payLnurl }) {
+  const [text, setText] = useState(initial)
   const [pay, setPay] = useState(null) // the resolved LNURL pay request
   const [looking, setLooking] = useState(false)
   const [lookErr, setLookErr] = useState("")
@@ -66,6 +68,7 @@ export function WalletSend({ wallet, resolve = resolvePayTarget, payInvoiceText 
     } catch (e) {
       // No answer is not a failure: the wallet may still pay. Clear the box so Pay isn't one click from paying twice.
       if (e instanceof WalletTimeout) { setErr("Your wallet didn't confirm in time. The payment may still go through, so check History before sending again."); setText("") }
+      else if (mayBePaid(e)) { setErr(`Your wallet said: ${e.message}. The payment may still go through, so check History before sending again.`); setText("") }
       else setErr(String(e?.message ?? e))
     } finally { setBusy(false) }
   }
