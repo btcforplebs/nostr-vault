@@ -24,11 +24,12 @@ export function FollowRestore({ ctx, list, current, onDone, onBack }) {
   const [shown, setShown] = useState(null) // the newest list: what Restore replaces, and refuses when it changes
   const [latest, setLatest] = useState(current) // the newest list known here, also when Restore's check was refused
   const [changed, setChanged] = useState(false) // something was followed: the versions page looks again on Back
-  const [against, setAgainst] = useState(current) // the list the rows compare with: a Re-follow keeps its row in place
+  const [against, setAgainst] = useState(current) // what "follow again" compares with: a Re-follow keeps its row in place
   const [refollowed, setRefollowed] = useState(() => new Set())
   const [busy, setBusy] = useState("check")
   const [msg, setMsg] = useState("")
-  const { removed, added } = diffLists(against, list)
+  // Who goes is against the newest list, which a Re-follow may just have found: Restore replaces that one.
+  const { removed } = diffLists(against, list), { added } = diffLists(latest, list)
   const titles = changeTitles(3)
   const kept = !!list.from?.includes("browser")
 
@@ -41,7 +42,7 @@ export function FollowRestore({ ctx, list, current, onDone, onBack }) {
   useEffect(() => {
     const pks = [...removed, ...added].slice(0, 200)
     if (pks.length) fetchProfiles(ctx.vault, pks, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])).catch(() => {})
-  }, [list.id, against?.id])
+  }, [list.id, against?.id, latest?.id])
 
   // The rest of the app follows from ctx.account: left on the old list, it wouldn't show the change, and its next
   // follow would be refused.
