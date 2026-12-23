@@ -158,6 +158,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             FipsMeshService.shared.resumeWhenActive()
             // Nearby (AWDL), if its switch is on: follows the mesh engine.
             NearbyLink.shared.startIfWanted()
+            NsitePhoneHost.appOpened()
         }
 
         // The notification prompt never shows here, before any UI: an
