@@ -99,6 +99,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         FipsHostBlocker.install()
         // Low data is known before the relay starts (NV 3.5 media engine E7).
         _ = LightMediaMode.shared
+        // Saved picture shapes are read before the feed draws.
+        _ = MediaShapes.shared
         secureKeysAtRest(application)
         RelayProcessManager.shared.startupMark("app launch")
         // Leftovers in tmp/ older than a day that no job holds (TempFileSweep).

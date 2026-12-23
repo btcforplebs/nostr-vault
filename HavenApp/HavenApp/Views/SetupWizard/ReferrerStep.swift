@@ -46,19 +46,22 @@ struct ReferrerStep: View {
         VStack(spacing: 22) {
             Spacer().frame(height: 12)
             header
-            switch phase {
-            case .input: inputSection
-            case .loading:
-                ProgressView().controlSize(.large).padding(.vertical, 40)
-                    .accessibilityLabel("Looking them up")
-            case .found(let pubkey): foundSection(pubkey)
-            case .suggest(let pubkey): suggestSection(pubkey)
+            Group {
+                switch phase {
+                case .input: inputSection
+                case .loading:
+                    ProgressView().controlSize(.large).padding(.vertical, 40)
+                        .accessibilityLabel("Looking them up")
+                case .found(let pubkey): foundSection(pubkey)
+                case .suggest(let pubkey): suggestSection(pubkey)
+                }
             }
+            .transition(Motion.travel(.opacity))
             Spacer(minLength: 8)
         }
         .opacity(appeared ? 1 : 0)
         .animation(WizardAnimations.fadeIn, value: appeared)
-        .animation(WizardAnimations.springGentle, value: phase)
+        .animation(WizardAnimations.move, value: phase)
         .onAppear {
             appeared = true
             // Opened from someone's profile link before setup: start on them.

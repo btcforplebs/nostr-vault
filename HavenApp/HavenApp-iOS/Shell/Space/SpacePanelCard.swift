@@ -20,8 +20,11 @@ struct SpacePanelCard<Content: View>: View {
         VStack(spacing: 0) {
             header
             if open && !editing {
-                Divider().opacity(0.6)
-                content()
+                Group {
+                    Divider().opacity(0.6)
+                    content()
+                }
+                .transition(Motion.travel(.opacity))
             }
         }
         .background(

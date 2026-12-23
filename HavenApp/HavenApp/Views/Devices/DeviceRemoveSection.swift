@@ -19,7 +19,7 @@ struct DeviceRemoveSection: View {
     var body: some View {
         Section {
             Button(role: .destructive) {
-                if entry.vault != nil { askLists = true } else { askRemove = true }
+                if entry.vault != nil, entry.vault?.archy == nil { askLists = true } else { askRemove = true }
             } label: {
                 if removing {
                     HStack { ProgressView(); Text("Taking it out of your lists…") }
@@ -31,6 +31,8 @@ struct DeviceRemoveSection: View {
         } footer: {
             if let failLine {
                 Text(failLine).foregroundColor(.orange)
+            } else if entry.vault?.archy != nil {
+                Text("This device stops copying with it. To shut this device out as well, remove it on the vault's setup page.")
             } else {
                 Text(DevicesPageLogic.removeFooter(entry.kind))
             }
@@ -50,6 +52,13 @@ struct DeviceRemoveSection: View {
     }
 
     private func removeDevice() {
+        if let vault = entry.vault, let archy = vault.archy {
+            configService.editDesktopVaults { $0.deleteDesktopVault(id: vault.id) }
+            MeshCopyV2Service.shared.forget(peer: archy.peer)
+            ArchyVaultRoute.shared.release(vaultID: archy.vaultID)
+            onRemoved()
+            return
+        }
         guard let device = entry.device else {
             onRemoved()
             return

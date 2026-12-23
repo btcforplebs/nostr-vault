@@ -422,6 +422,8 @@ final class MeshCopyV2Service: ObservableObject {
         var dialled = false
         while Self.now - startedAt < MeshCopyV2.relayWaitWindow {
             if let base = await Self.base(peer) {
+                // Removed while this dialled.
+                if let id = ArchyPeer.vaultID(peer), ConfigService.shared.config.archyLink(vaultID: id) == nil { return .failed(-1) }
                 dialled = true
                 // Signed right before the call: A wants it within 60 s.
                 let signed = fresh ? Self.signedStart(base: base, peer: peer) : .signed("")

@@ -103,7 +103,7 @@ enum LeaveNostrService {
 
     /// Empties the caches that running services write back to disk on a
     /// timer or when the app goes to the background (profiles and relay
-    /// lists, the feed snapshot), so the sweep after the reset stays swept.
+    /// lists, the feed snapshot, picture shapes), so the sweep after the reset stays swept.
     private static func forgetCachesInMemory() {
         let nostr = NostrService.shared
         nostr.profiles = [:]
@@ -114,6 +114,7 @@ enum LeaveNostrService {
         nostr.dmRelayListCreatedAt = [:]
         nostr.serverLists = [:]
         FeedService.shared.notes = []
+        MediaShapes.shared.forget()
     }
 
     /// Sends `event` to `relays` and waits until each answered (or timed out)

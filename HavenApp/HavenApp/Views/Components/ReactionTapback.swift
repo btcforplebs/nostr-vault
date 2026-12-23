@@ -144,9 +144,10 @@ struct ReactionTapbackBar: View {
                             if emoji == current {
                                 Circle().fill(Color.accentColor.opacity(0.3))
                             }
+                            if highlighted == index { Self.stillHighlight }
                         }
-                        .scaleEffect(highlighted == index ? 1.45 : 1)
-                        .offset(y: highlighted == index ? -10 : 0)
+                        .scaleEffect(highlighted == index ? Motion.scale(1.45) : 1)
+                        .offset(y: highlighted == index ? Motion.away(-10) : 0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(emoji == current ? "\(emoji), your reaction" : emoji)
@@ -157,8 +158,9 @@ struct ReactionTapbackBar: View {
                     .foregroundStyle(Color.ink.opacity(0.8))
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.ink.opacity(0.12)))
+                    .background { if highlighted == options.count { Self.stillHighlight } }
                     .frame(width: ReactionTapback.slot, height: ReactionTapback.slot)
-                    .scaleEffect(highlighted == options.count ? 1.3 : 1)
+                    .scaleEffect(highlighted == options.count ? Motion.scale(1.3) : 1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("More reactions")
@@ -171,6 +173,12 @@ struct ReactionTapbackBar: View {
                 .overlay(Capsule().strokeBorder(Color.ink.opacity(0.1), lineWidth: 0.5))
                 .shadow(color: Color.shade.opacity(0.45), radius: 14, y: 6)
         )
+    }
+
+    /// Under Reduce Motion the one under the finger doesn't rise and grow; a
+    /// disc behind it says which it is.
+    @ViewBuilder private static var stillHighlight: some View {
+        if Motion.isReduced { Circle().fill(Color.ink.opacity(0.22)) }
     }
 }
 
@@ -196,7 +204,7 @@ struct ReactionTapbackLayer: View {
                     ReactionTapbackBar(options: session.options, current: session.current,
                                        highlighted: tapback.highlighted) { tapback.choose($0) }
                         .frame(width: size.width, height: size.height)
-                        .scaleEffect(shown ? 1 : 0.5, anchor: frame.minY < session.anchor.minY ? .bottom : .top)
+                        .scaleEffect(shown ? 1 : Motion.scale(0.5), anchor: frame.minY < session.anchor.minY ? .bottom : .top)
                         .opacity(shown ? 1 : 0)
                         .position(x: frame.midX, y: frame.midY)
                         .onAppear {

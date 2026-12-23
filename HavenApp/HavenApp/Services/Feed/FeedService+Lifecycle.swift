@@ -100,30 +100,30 @@ extension FeedService {
         contactRetryScheduled = false
 
         // 4. Either restore an in-memory snapshot OR cold-load.
-        //    Wrapped in withAnimation so SwiftUI cross-fades the content
-        //    transition instead of hard-cutting between accounts.
+        //    No animation here: the feed's list is keyed by account and
+        //    cross-fades once by itself. A second one faded every row too,
+        //    and `withAnimation` first drew what was already waiting: the
+        //    new account's list with the previous account's posts.
         var restored = false
         didStartInitialLoad = true
         didRestoreCachedFeed = false
-        withAnimation(Motion.fade) {
-            loadedSnapshotNpub = newKey
-            restored = restoreSnapshot(forKey: newKey)
-            if !restored {
-                // No in-memory snapshot — fall back to the on-disk snapshot
-                // (faster than a full cold load).
-                restored = applyDiskSnapshot(forKey: newKey)
-            }
-            if !restored {
-                // No cached feed — load persisted interaction state for this
-                // account from disk so likes/zaps appear correctly even on first
-                // visit after launch.
-                clearInMemoryFeedState()
-                loadInteractionState(forKey: newKey)
-            }
-            newNoteCount = 0
-            newSinceLastView = Date()
-            didRestoreCachedFeed = restored
+        loadedSnapshotNpub = newKey
+        restored = restoreSnapshot(forKey: newKey)
+        if !restored {
+            // No in-memory snapshot — fall back to the on-disk snapshot
+            // (faster than a full cold load).
+            restored = applyDiskSnapshot(forKey: newKey)
         }
+        if !restored {
+            // No cached feed — load persisted interaction state for this
+            // account from disk so likes/zaps appear correctly even on first
+            // visit after launch.
+            clearInMemoryFeedState()
+            loadInteractionState(forKey: newKey)
+        }
+        newNoteCount = 0
+        newSinceLastView = Date()
+        didRestoreCachedFeed = restored
 
         // The web in memory is the previous account's own file
         // (wot_cache_<hex>.json); snapshots don't carry it, and only a
@@ -259,15 +259,20 @@ extension FeedService {
                 self.loadWotPubkeys()
                 self.recomputeFilteredNotes()
                 self.pollForCuratedGraph()
+                self.lastEventTimestamp = 0
                 self.subscribeToAllRelays()
                 return
             }
 
             if self.feedMode == .discovery {
                 self.loadExtendedNetwork { [weak self] in
+                    self?.lastEventTimestamp = 0
                     self?.subscribeToAllRelays()
                 }
             } else {
+                // Again: a batch already on its way when the refresh began can
+                // have moved the time while contacts loaded.
+                self.lastEventTimestamp = 0
                 self.subscribeToAllRelays()
             }
         }
@@ -508,6 +513,8 @@ extension FeedService {
     func pauseFeed() {
         guard !isPaused else { return }
         isPaused = true
+        // Cut off mid-load: the return asks from where that load began.
+        if let since = unfinishedSince { lastEventTimestamp = since }
         disconnectFeedClients()
         disconnectInjectionClients()
         cancellables.removeAll()
@@ -545,6 +552,11 @@ extension FeedService {
             eoseCount = 0
             primaryEoseRelays.removeAll()
             subscriptionRoundSince = lastEventTimestamp
+            // Only marks the load as running (`unfinishedSince`). One that
+            // began while paused keeps its own timer: that one ends the load.
+            if feedLoadingTimeout?.isValid != true {
+                feedLoadingTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in }
+            }
             // Route through the idempotent reconciler so resume reconnects the
             // right relay set and (re)subscribes with the current follow set —
             // and self-heals contacts if the follow set is somehow empty.

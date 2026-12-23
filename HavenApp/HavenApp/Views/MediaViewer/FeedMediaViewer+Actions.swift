@@ -378,10 +378,10 @@ extension FeedMediaViewer {
             }
         }
         .shadow(color: Color.black.opacity(0.4), radius: 8, x: 0, y: 4)
-        .transition(.asymmetric(
+        .transition(Motion.travel(.asymmetric(
             insertion: .move(edge: .bottom).combined(with: .opacity),
             removal: .opacity
-        ))
+        )))
     }
 
     @ViewBuilder
@@ -440,9 +440,9 @@ extension FeedMediaViewer {
             }
         }
         .shadow(color: Color.black.opacity(0.4), radius: 8, x: 0, y: 4)
-        .transition(.asymmetric(
+        .transition(Motion.travel(.asymmetric(
             insertion: .move(edge: .bottom).combined(with: .opacity),
             removal: .opacity
-        ))
+        )))
     }
 }

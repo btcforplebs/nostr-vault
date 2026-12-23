@@ -17,7 +17,7 @@ struct LiveTabBadge: View {
                 .background(Capsule().fill(Color.liveGreen))
                 .fixedSize()
                 .accessibilityLabel(Text("Voice room live"))
-                .transition(.scale.combined(with: .opacity))
+                .transition(ShellMotion.grow(from: 0, anchor: .center))
         }
     }
 }

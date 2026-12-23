@@ -73,7 +73,8 @@ struct CopySavingProgress: View {
     }
 }
 
-/// An indeterminate bar that keeps moving.
+/// An indeterminate bar that keeps moving. Under Reduce Motion it rests in
+/// the middle.
 private struct SlidingBar: View {
     @State private var at: CGFloat = -0.35
 
@@ -90,7 +91,11 @@ private struct SlidingBar: View {
         }
         .frame(height: 6)
         .onAppear {
-            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: false)) { at = 1 }
+            guard let loop = Motion.moving(.easeInOut(duration: 1.2).repeatForever(autoreverses: false)) else {
+                at = 0.325
+                return
+            }
+            withAnimation(loop) { at = 1 }
         }
         .accessibilityLabel("Saving")
     }

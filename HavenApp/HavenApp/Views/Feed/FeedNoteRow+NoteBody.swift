@@ -113,6 +113,7 @@ extension FeedNoteRow {
                 }
                 if !bodySource.mediaURLs.isEmpty {
                     feedMediaCarousel(urls: bodySource.mediaURLs)
+                        .opensAsPicture()
                 }
                 ForEach(LinkCards.shown(bodySource.linkURLs), id: \.self) { url in
                     LinkPreviewCard(url: url)
@@ -164,6 +165,7 @@ extension FeedNoteRow {
             // Media previews
             if !body.mediaURLs.isEmpty {
                 feedMediaCarousel(urls: body.mediaURLs)
+                    .opensAsPicture()
                     .padding(.top, 4)
             }
 

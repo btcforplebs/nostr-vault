@@ -1,5 +1,6 @@
 import Foundation
 
+/// Proof of work (NIP-13) for posts. Reactions and private messages are never mined.
 @MainActor
 class PowPreferences: ObservableObject {
     static let shared = PowPreferences()
@@ -10,10 +11,14 @@ class PowPreferences: ObservableObject {
     private struct Keys {
         static let noteEnabled = "pow_note_enabled"
         static let noteDifficulty = "pow_note_difficulty"
-        static let reactionEnabled = "pow_reaction_enabled"
-        static let reactionDifficulty = "pow_reaction_difficulty"
-        static let dmEnabled = "pow_dm_enabled"
-        static let dmDifficulty = "pow_dm_difficulty"
+        /// Saved by versions that also mined reactions and private messages.
+        static let retired = ["pow_reaction_enabled", "pow_reaction_difficulty", "pow_dm_enabled", "pow_dm_difficulty"]
+    }
+
+    nonisolated private static let clearRetiredOnce: Void = removeRetiredValues(from: .standard)
+
+    nonisolated static func removeRetiredValues(from defaults: UserDefaults) {
+        Keys.retired.forEach(defaults.removeObject(forKey:))
     }
 
     @Published var notePowEnabled: Bool {
@@ -26,35 +31,12 @@ class PowPreferences: ObservableObject {
             UserDefaults.standard.set(noteDifficulty, forKey: Keys.noteDifficulty)
         }
     }
-    @Published var reactionPowEnabled: Bool {
-        didSet { UserDefaults.standard.set(reactionPowEnabled, forKey: Keys.reactionEnabled) }
-    }
-    @Published var reactionDifficulty: Int {
-        didSet {
-            let clamped = Self.clamp(reactionDifficulty)
-            if clamped != reactionDifficulty { reactionDifficulty = clamped; return }
-            UserDefaults.standard.set(reactionDifficulty, forKey: Keys.reactionDifficulty)
-        }
-    }
-    @Published var dmPowEnabled: Bool {
-        didSet { UserDefaults.standard.set(dmPowEnabled, forKey: Keys.dmEnabled) }
-    }
-    @Published var dmDifficulty: Int {
-        didSet {
-            let clamped = Self.clamp(dmDifficulty)
-            if clamped != dmDifficulty { dmDifficulty = clamped; return }
-            UserDefaults.standard.set(dmDifficulty, forKey: Keys.dmDifficulty)
-        }
-    }
 
     private init() {
+        Self.clearRetiredOnce
         let d = UserDefaults.standard
         self.notePowEnabled = d.object(forKey: Keys.noteEnabled) as? Bool ?? true
         self.noteDifficulty = Self.clamp(d.object(forKey: Keys.noteDifficulty) as? Int ?? 16)
-        self.reactionPowEnabled = d.object(forKey: Keys.reactionEnabled) as? Bool ?? true
-        self.reactionDifficulty = Self.clamp(d.object(forKey: Keys.reactionDifficulty) as? Int ?? 12)
-        self.dmPowEnabled = d.object(forKey: Keys.dmEnabled) as? Bool ?? true
-        self.dmDifficulty = Self.clamp(d.object(forKey: Keys.dmDifficulty) as? Int ?? 12)
     }
 
     nonisolated private static func clamp(_ n: Int) -> Int {
@@ -63,23 +45,16 @@ class PowPreferences: ObservableObject {
 
     /// Thread-safe snapshot for background use (reads UserDefaults directly).
     nonisolated static func snapshot() -> Snapshot {
+        clearRetiredOnce
         let d = UserDefaults.standard
         return Snapshot(
             noteEnabled: d.object(forKey: Keys.noteEnabled) as? Bool ?? true,
-            noteDifficulty: clamp(d.object(forKey: Keys.noteDifficulty) as? Int ?? 16),
-            reactionEnabled: d.object(forKey: Keys.reactionEnabled) as? Bool ?? true,
-            reactionDifficulty: clamp(d.object(forKey: Keys.reactionDifficulty) as? Int ?? 12),
-            dmEnabled: d.object(forKey: Keys.dmEnabled) as? Bool ?? true,
-            dmDifficulty: clamp(d.object(forKey: Keys.dmDifficulty) as? Int ?? 12)
+            noteDifficulty: clamp(d.object(forKey: Keys.noteDifficulty) as? Int ?? 16)
         )
     }
 
     struct Snapshot: Sendable {
         let noteEnabled: Bool
         let noteDifficulty: Int
-        let reactionEnabled: Bool
-        let reactionDifficulty: Int
-        let dmEnabled: Bool
-        let dmDifficulty: Int
     }
 }

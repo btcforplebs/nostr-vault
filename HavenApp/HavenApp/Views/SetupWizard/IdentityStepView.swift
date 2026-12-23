@@ -76,8 +76,8 @@ struct IdentityStepView: View {
                 .font(.appSystem(size: isIOSDevice ? 24 : 28, weight: .semibold))
                 .foregroundColor(WizardColors.textPrimary)
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.1), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.1), value: appeared)
 
             if isBrowseMode {
                 Text(isIOSDevice ? "Enter your npub, NIP-05 (user@domain), or scan a QR code." : "Enter your npub or NIP-05 (user@domain).")
@@ -85,7 +85,7 @@ struct IdentityStepView: View {
                     .foregroundColor(WizardColors.textSecondary)
                     .multilineTextAlignment(.center)
                     .opacity(appeared ? 1 : 0)
-                    .animation(WizardAnimations.fadeIn.delay(0.2), value: appeared)
+                    .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.2), value: appeared)
             }
 
             if isBrowseMode {
@@ -152,8 +152,8 @@ struct IdentityStepView: View {
                     )
                 }
                 .opacity(appeared ? 1 : 0)
-                .offset(x: appeared ? 0 : 20)
-                .animation(WizardAnimations.springEnter.delay(0.2), value: appeared)
+                .offset(x: appeared ? 0 : Motion.away(20))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.2), value: appeared)
 
                 // Status indicators for browse mode
                 if isResolvingNIP05 {
@@ -202,8 +202,8 @@ struct IdentityStepView: View {
                 // Full mode: standard npub field
                 WizardInputField(label: String(localized: "setup.identity.label.npub"), text: $npub, placeholder: "npub1...", isDisabled: (selectedMethod == .nip46 && bunkerConnected) || (selectedMethod == .local && derivedNpub != nil))
                     .opacity(appeared ? 1 : 0)
-                    .offset(x: appeared ? 0 : 20)
-                    .animation(WizardAnimations.springEnter.delay(0.2), value: appeared)
+                    .offset(x: appeared ? 0 : Motion.away(20))
+                    .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.2), value: appeared)
 
                 if !npub.isEmpty && !isNpubValid {
                     HStack(spacing: 6) {
@@ -233,8 +233,8 @@ struct IdentityStepView: View {
                     )
                 }
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.28), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.28), value: appeared)
 
                 // Fields for the selected method
                 if selectedMethod == .local {
@@ -256,7 +256,7 @@ struct IdentityStepView: View {
 
                         if !nsec.isEmpty {
                             WizardInputField(label: String(localized: "setup.identity.label.password"), text: $nsecPassword, placeholder: "Enter password...", isSecure: true)
-                                .transition(.move(edge: .top).combined(with: .opacity))
+                                .transition(Motion.travel(.move(edge: .top).combined(with: .opacity)))
 
                             Text(String(localized: "setup.identity.passwordHint"))
                                 .font(.appSystem(size: 12))
@@ -295,10 +295,10 @@ struct IdentityStepView: View {
                             .padding(12)
                             .background(WizardColors.accentPrimary.opacity(0.1))
                             .cornerRadius(10)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .transition(Motion.travel(.move(edge: .top).combined(with: .opacity)))
                         }
                     }
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .transition(Motion.travel(.move(edge: .leading).combined(with: .opacity)))
                 } else {
                     VStack(spacing: 12) {
                         if !bunkerConnected {
@@ -372,7 +372,7 @@ struct IdentityStepView: View {
                             SignerWakingNote(color: WizardColors.textSecondary, font: .appSystem(size: 12, weight: .regular))
                         }
                     }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(Motion.travel(.move(edge: .trailing).combined(with: .opacity)))
                 }
             }
 
@@ -557,7 +557,7 @@ struct IdentityStepView: View {
             nsec = generatedNsec
         }
 
-        withAnimation(WizardAnimations.springBounce) {
+        withAnimation(Motion.moving(WizardAnimations.springBounce)) {
             generatedKeys = true
         }
     }
@@ -565,7 +565,7 @@ struct IdentityStepView: View {
     private func signingMethodCard(method: SigningMethod, icon: String, title: String, subtitle: String) -> some View {
         let isSelected = selectedMethod == method
         return Button {
-            withAnimation(WizardAnimations.springEnter) {
+            withAnimation(Motion.moving(WizardAnimations.springEnter)) {
                 selectedMethod = method
                 signingMode = method == .nip46 ? "nip46" : "local"
             }

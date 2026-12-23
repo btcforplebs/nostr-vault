@@ -90,7 +90,6 @@ struct PostFanGlyph: View {
                 .rotationEffect(.degrees(open || reduceMotion ? 45 : 0))
                 .opacity(open ? 1 : 0)
         }
-        .animation(reduceMotion ? .easeInOut(duration: PostFanLayout.dimFade)
-                                : .spring(response: 0.26, dampingFraction: 0.82), value: open)
+        .animation(ShellMotion.open(reduced: reduceMotion), value: open)
     }
 }

@@ -43,8 +43,8 @@ struct FillYourFeedOverlay: View {
                     .frame(maxHeight: .infinity, alignment: .bottom)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: guide.phase)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: guide.meterCollapsed)
+        .animation(reduceMotion ? nil : Motion.fade, value: guide.phase)
+        .animation(reduceMotion ? nil : Motion.fade, value: guide.meterCollapsed)
         .sheet(item: profileCardBinding) { item in
             FeedProfileCard(pubkey: item.id)
                 .presentationDetents([.medium, .large])
@@ -177,7 +177,7 @@ struct FillYourFeedOverlay: View {
                 }
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.6), value: guide.meter.recent)
+        .animation(reduceMotion ? nil : Motion.pop, value: guide.meter.recent)
         .accessibilityHidden(true)
     }
 
