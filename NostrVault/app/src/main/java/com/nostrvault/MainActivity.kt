@@ -144,6 +144,7 @@ class MainActivity : FragmentActivity() {
         fipsMeshManager.restoreIfEnabled(lifecycleScope)
         com.nostrvault.fips.nearby.NearbyLinkService.startIfWanted(this)
 
+        mediaUploadManager.reportUnfinished()
         // Handle media shared into the app via the system share sheet (ACTION_SEND), once
         if (com.nostrvault.service.isFirstDelivery(restored = savedInstanceState != null, intent?.flags ?: 0)) handleShareIntent(intent)
 
