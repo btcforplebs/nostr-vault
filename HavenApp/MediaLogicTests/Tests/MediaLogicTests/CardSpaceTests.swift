@@ -29,7 +29,7 @@ final class CardSpaceTests: XCTestCase {
                 let empty = height(card(shape, scale: scale) { EmptyView() })
                 XCTAssertGreaterThan(empty, 20, name)
                 XCTAssertEqual(height(card(shape, scale: scale) { Text("One line") }), empty, "\(name) x\(scale): short")
-                XCTAssertEqual(height(card(shape, scale: scale) { Text(longText) }), empty, "\(name) x\(scale): long")
+                XCTAssertEqual(height(card(shape, scale: scale) { Text(self.longText) }), empty, "\(name) x\(scale): long")
                 XCTAssertEqual(height(card(shape, scale: scale) { Color.red.frame(height: 400) }), empty, "\(name) x\(scale): tall")
             }
         }
@@ -38,13 +38,13 @@ final class CardSpaceTests: XCTestCase {
     /// The control for the test above: without `CardSpace` the same content is
     /// a different height, which is the jump.
     func testTheSameTextJumpsWithoutIt() {
-        XCTAssertGreaterThan(height(Text(longText).lineLimit(2)), height(Text("One line").lineLimit(2)))
+        XCTAssertGreaterThan(height(Text(self.longText).lineLimit(2)), height(Text("One line").lineLimit(2)))
     }
 
     func testHeightIsNotTiedToTheWidth() {
         for (name, shape) in Self.shapes {
-            XCTAssertEqual(height(card(shape) { Text(longText) }, width: 220),
-                           height(card(shape) { Text(longText) }, width: 560), name)
+            XCTAssertEqual(height(card(shape) { Text(self.longText) }, width: 220),
+                           height(card(shape) { Text(self.longText) }, width: 560), name)
         }
     }
 
@@ -55,7 +55,7 @@ final class CardSpaceTests: XCTestCase {
                 let f = font(scale)
                 let full = VStack(alignment: .leading, spacing: shape.spacing) {
                     ForEach(shape.lines.indices, id: \.self) { i in
-                        Text(longText).font(f(shape.lines[i].size, shape.lines[i].weight)).lineLimit(shape.lines[i].count)
+                        Text(self.longText).font(f(shape.lines[i].size, shape.lines[i].weight)).lineLimit(shape.lines[i].count)
                     }
                 }
                 XCTAssertLessThanOrEqual(height(full), height(card(shape, scale: scale) { EmptyView() }) + 0.5, "\(name) x\(scale)")
