@@ -42,11 +42,13 @@ function usePayees(splits) {
   return { asked, has: pk => !!getProfile(pk), takes: pk => !!lightningOf(getProfile(pk)) }
 }
 
-export function SongZapSplit({ splits, address, artist }) {
+/** `onOpen(bool)`: the sheet opened or closed. `title`: said in the sheet when its song isn't the one playing now. */
+export function SongZapSplit({ splits, address, artist, title = "", onOpen }) {
   const wallet = useWallet()
   const payees = usePayees(splits)
   const [open, setOpen] = useState(false)
   const [amount, setAmount] = useState("")
+  useEffect(() => { if (!open) return; onOpen?.(true); return () => onOpen?.(false) }, [open])
   const [, redraw] = useState(0)
   useEffect(() => onRounds(() => redraw(x => x + 1)), [])
   const box = useRef(null)
@@ -88,6 +90,7 @@ export function SongZapSplit({ splits, address, artist }) {
       {open && (
         <div class="song-split-sheet" role="dialog" aria-label={`Split between ${splits.length}`}>
           <strong>Split between {splits.length}</strong>
+          {title && <p class="muted small">For “{title}”, which isn't playing now.</p>}
           <ul class="song-split-list">
             {left.length > 0 ? parts.map(p => <li key={p.pubkey}><span>{nameOf(p.pubkey)}</span><span class="muted">{formatSats(p.sats)} {p.sats === 1 ? "sat" : "sats"} · {PART_SAYS[p.state]}</span></li>)
               : shares.map(s => <li key={s.pubkey}><span>{nameOf(s.pubkey)}</span><span class="muted">{formatSats(s.sats)} {s.sats === 1 ? "sat" : "sats"} ({percentLabel(s.percent)})</span></li>)}
