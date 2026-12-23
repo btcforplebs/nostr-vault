@@ -10,8 +10,8 @@
   "description": "How to send encrypted messages, photos and videos in Nostr Vault, set your message relays and who can reach you, and choose which notifications you get.",
   "labels": {
     "ios": ["Messages", "Add photos or videos", "Photos & videos", "From your Vault", "No relay for messages", "Only one relay for messages", "Direct", "Groups", "Join a group", "Create a group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Group info", "Active recently", "Message Requests", "Trust out to", "New Message", "Mark all as read", "Paste Photo", "Message", "Message seller", "NIP-17 (encrypted)", "NIP-04 (legacy)", "Switch", "Retry", "DMs", "Follow Distance", "Mentions", "All", "Notifications", "New Notes in Your Feed", "Sound", "Replies", "Direct Messages", "Zaps", "Reactions", "Reposts", "New Followers", "Requests", "Show message text", "Sending…", "Not sent", "Try again", "Live · ", "Invites", "Invite a friend", "You've used all your invites", "It works once and expires", "Remove", "Loading messages…", "Your message relays aren't answering yet.", "PDF document", "Photo not found"],
-    "android": ["Messages", "No relay for messages", "Only one relay for messages", "Direct", "Groups", "Join a group", "Create a group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Group info", "Active recently", "Message requests", "New Message", "Mark all read", "Photos & videos", "From your Vault", "Paste Photo", "Paste Photo", "NIP-17 (encrypted)", "NIP-04 (legacy)", "DMs", "Mentions", "Notifications", "New Notes in Your Feed", "Direct Messages", "New Followers", "Missed while open", "Show message text", "Sending…", "Not sent", "Try again", "Live · "],
-    "web": ["Show who invited whom", "Messages", "Direct", "Groups", "Join a group", "New group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Active recently", "Follow Distance", "Notifications", "Photo", "Open", "Mark all read", "No relay for messages", "Only one relay for messages", "Mentions", "Turn on", "Message seller", "Requests", "You blocked this person, so their messages are hidden here and you can't message them.", "Not sent", "Try again", "Live · "]
+    "android": ["Tap to load", "Look on the author's relays", "Messages", "No relay for messages", "Only one relay for messages", "Direct", "Groups", "Join a group", "Create a group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Group info", "Active recently", "Message requests", "New Message", "Mark all read", "Photos & videos", "From your Vault", "Paste Photo", "Paste Photo", "NIP-17 (encrypted)", "NIP-04 (legacy)", "DMs", "Mentions", "Notifications", "New Notes in Your Feed", "Direct Messages", "New Followers", "Missed while open", "Show message text", "Sending…", "Not sent", "Try again", "Live · "],
+    "web": ["Tap to load", "Look on the author's relays", "Show image", "Show who invited whom", "Messages", "Direct", "Groups", "Join a group", "New group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Active recently", "Follow Distance", "Notifications", "Photo", "Open", "Mark all read", "No relay for messages", "Only one relay for messages", "Mentions", "Turn on", "Message seller", "Requests", "You blocked this person, so their messages are hidden here and you can't message them.", "Not sent", "Try again", "Live · "]
   }
 }
 -->
@@ -81,6 +81,21 @@
     (<a class="inline" href="/docs/feeds/#links">more</a>). Messages can't be deleted.</p>
 </section>
 
+<section id="links">
+<p class="eyebrow">Links</p>
+<h2>Links in messages</h2>
+<p>On Android (3.5.3) and the web, a Nostr link in a message shows as a small card under the words: a post, article,
+    live stream, song, podcast, list or listing. iPhone, iPad and Mac get cards in the next update.</p>
+<ul>
+    <li>If the post is already on your device, the card shows it. Otherwise it says <strong>Tap to load</strong>, and
+        nothing is fetched until you tap.</li>
+    <li>A tap asks your own relays. If they don't have it, <strong>Look on the author's relays</strong> asks
+        there.</li>
+    <li>Tap a loaded card to open it.</li>
+    <li>In your list of messages, a link reads as a word such as Article or Post.</li>
+</ul>
+</section>
+
 <section id="sending">
 <p class="eyebrow">Did it go?</p>
 <h2>Sending, Not sent, Try again</h2>
@@ -91,9 +106,13 @@
     <li>While your relays haven't answered, the inbox says <strong>Loading messages…</strong>, and after about 10
         seconds <strong>Your message relays aren't answering yet.</strong></li>
     <li>On iPhone, iPad and Mac, what you typed stays as a draft when you leave the conversation. Drafts are in
-        memory only and don't survive a restart. A send that fails after you left comes back as the draft.</li>
-    <li>Switching account closes the open conversation and drops its draft, so you never write as the wrong account
-        (iPhone, iPad, Mac and Android).</li>
+        memory only and don't survive a restart.</li>
+    <li>Words that couldn't be sent come back in the message box, in front of anything you typed since. If you had left
+        the chat, they wait for you there until the app closes (iPhone, iPad and Mac).</li>
+    <li>Switching account closes the open conversation and drops what you hadn't sent (iPhone, iPad, Mac and
+        Android).</li>
+    <li>If you switch account while a message is being sent, the rest isn't sent from the other account (iPhone, iPad,
+        Mac and Android).</li>
     <li>The inbox and conversation header show names, not short keys.</li>
     <li>A new message doesn't pull you to the bottom while you read older ones.</li>
 </ul>
@@ -138,13 +157,15 @@
 <p>To deliver straight to your vault's own inbox, a sender must be in your
     <a class="inline" href="/docs/web-of-trust/">web of trust</a>. Set how far out with <strong>Follow Distance</strong> under <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>
     (<a class="inline" href="/docs/vault/who-can-reach-you/">more</a>).</p>
-<p>Messages from people further out than your Message Requests distance, whom you've never written to, wait under
+<p id="requests">Messages from people further out than your Message Requests distance, whom you've never written to, wait under
     <strong>Requests</strong> (the tray button at the top of Messages). They don't notify you or count as unread.
     Reply to move one to your inbox. Set the distance under
     <span class="path">Settings &rarr; Who Can Reach You</span>: <strong>Message Requests</strong>, <strong>Trust out
     to</strong> 1 to 5 hops (Android: <strong>Message requests</strong>; web: <strong>Follow Distance</strong>). The
     default is 2: people you follow and the people they follow. 3 to 5 use your desktop Vault's rankings. Messages from
     blocked people are hidden.</p>
+<p>On Android (3.5.3), photos and videos in a request show <strong>Tap to load</strong>, and nothing is fetched until
+    you tap. On the web, tap <strong>Show image</strong>.</p>
 </section>
 
 <section id="groups">
@@ -190,8 +211,7 @@
     <li>Opening an invite link and tapping Join uses its code first, then joins the group. If the code fails, the
         reason shows and you can still ask to join.</li>
 </ul>
-<p>Android and the web can't make invite links yet. The web's group info shows who invited whom too, and Android's
-    will in its next update. If you sign with a signer app or extension, tap <strong>Show who invited whom</strong>
+<p>Android and the web can't make invite links yet. Their group info shows who invited whom too. If you sign with a signer app or extension, tap <strong>Show who invited whom</strong>
     first.</p>
 <p>Groups you join are saved in your group list (kind 10009), so your other devices and other apps see them.
     Every app has groups since 3.3.2.</p>
