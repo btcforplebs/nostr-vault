@@ -61,8 +61,9 @@ function Sheet({ ctx, outer, onClose }) {
     const follows = account.follows.filter(pk => pk !== me)
     const got = await checkRankFile(file, async () => ({ account: me, follows, loaded: !!account.loaded, lists: follows.length ? await followLists(me, follows) : new Map() }))
     if (got.error) return copy ? `${got.error} The ranking you had is still here.` : got.error
-    const { kept } = await keepRankCopy(me, got.data)
-    if (!kept) return "Added, but this browser wouldn't save it. It goes when you close or reload this page."
+    const { shown, kept, older } = await keepRankCopy(me, got.data)
+    if (!shown) return "This account was signed out in another tab, so the ranking wasn't added."
+    if (!kept) return `Added, but this browser wouldn't save it. When you close or reload this page, ${older ? "the ranking you had before comes back" : "it goes"}.`
   })
   const remove = () => run(async () => {
     try { await removeRankCopy(me) } catch { return "The ranking couldn't be removed from this browser. Try again." }
@@ -89,7 +90,7 @@ function Sheet({ ctx, outer, onClose }) {
           {error && <p class="dash-note error" role="alert">{error}</p>}
           {busy && <p class="dash-note" role="status">Checking…</p>}
           <p class="dash-note">A desktop Vault, on a Mac or a box, works out this ranking from public follow lists. The apps can't save it as a file yet.</p>
-          <p class="dash-note">Only add a file from your own Vault: this page can check Hops 1 and 2 against your follows, but not the people further out. The file stays in this browser and isn't uploaded. It doesn't update by itself.</p>
+          <p class="dash-note">Only add a file from your own Vault: this page leaves out anyone at Hops 1 and 2 it can't match to your follows and their lists, but it can't check the people further out. The file stays in this browser and isn't uploaded. It doesn't update by itself.</p>
         </div>
       </div>
     </div>

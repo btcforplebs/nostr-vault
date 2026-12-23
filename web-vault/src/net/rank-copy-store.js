@@ -7,7 +7,7 @@
 // A test build (NV_RANK_FIXTURES=1, vite.config.js) adds `globalThis.__nvSetRankCopy(account, json)`, so a headless
 // check can hand the globe a copy. A real build leaves that code out (__NV_RANK_FIXTURES__ is false).
 import { parse } from "./trust-rank-copy.js"
-import { loadSession } from "../session.js"
+import { loadSession, ownPubkeys } from "../session.js"
 
 const copies = new Map() // account hex -> copy
 const listeners = new Set()
@@ -18,13 +18,20 @@ const tell = key => { for (const f of listeners) f(key) }
 export const rankDbName = pubkey => `haven:${pubkey}:rankcopy`
 
 const signedInNow = () => globalThis.localStorage ? loadSession(globalThis.localStorage)?.pubkey : undefined
+const isHere = account => !!globalThis.localStorage && ownPubkeys(globalThis.localStorage).has(account)
 
 /**
  * Where the copies are kept: { read(account) -> text or null, write(account, text or null) }. Each call opens and
  * closes its own connection, so sign-out's delete never waits on one, and none opens for an account that isn't signed
- * in: opening would create the database again after sign-out deleted it.
+ * in: opening would create the database again after sign-out deleted it. Another tab can still sign out while a call
+ * runs, so it looks again once open and once done; if this browser no longer has the account (`here`), it deletes the
+ * database and rejects with { gone: true }. Switching to another account isn't that: the ranking stays for the first.
  */
-export function rankDisk(idb = globalThis.indexedDB, signedIn = signedInNow) {
+export function rankDisk(idb = globalThis.indexedDB, signedIn = signedInNow, here = isHere) {
+  const wipe = (account, reject) => {
+    const req = idb.deleteDatabase(rankDbName(account))
+    req.onsuccess = req.onerror = () => reject(Object.assign(new Error("signed out"), { gone: true }))
+  }
   const run = (account, mode, f) => new Promise((resolve, reject) => {
     if (!idb || signedIn() !== account) return reject(new Error("no store"))
     const req = idb.open(rankDbName(account), 1)
@@ -33,10 +40,11 @@ export function rankDisk(idb = globalThis.indexedDB, signedIn = signedInNow) {
     req.onsuccess = () => {
       const db = req.result
       db.onversionchange = () => db.close()
+      if (!here(account)) { db.close(); return wipe(account, reject) }
       try {
         const t = db.transaction("copy", mode), out = f(t.objectStore("copy"))
-        t.oncomplete = () => { db.close(); resolve(out.result) }
-        t.onerror = t.onabort = () => { db.close(); reject(t.error) }
+        t.oncomplete = () => { db.close(); here(account) ? resolve(out.result) : wipe(account, reject) }
+        t.onerror = t.onabort = () => { db.close(); here(account) ? reject(t.error) : wipe(account, reject) }
       } catch (e) { db.close(); reject(e) }
     }
   })
@@ -87,13 +95,17 @@ export function setRankCopy(account, input) {
   return true
 }
 
-/** Shows and keeps a checked copy (rank-copy-import.js `data`). -> { shown, kept }: kept false when the browser
- *  wouldn't store it, and it lasts until the page reloads. */
+/** Shows and keeps a checked copy (rank-copy-import.js `data`). -> { shown, kept, older }: kept false when the
+ *  browser wouldn't store it, and it lasts until the page reloads; `older` when an earlier one is still stored and comes
+ *  back then. Not shown when another tab signed the account out meanwhile. */
 export async function keepRankCopy(account, data) {
   const key = keyOf(account)
   asked.add(key)
   if (!setRankCopy(key, data)) return { shown: false, kept: false }
-  try { await disk.write(key, JSON.stringify(data)) } catch { return { shown: true, kept: false } }
+  try { await disk.write(key, JSON.stringify(data)) } catch (e) {
+    if (e?.gone) { setRankCopy(key, null); return { shown: false, kept: false } }
+    return { shown: true, kept: false, older: await disk.read(key).then(t => t !== null, () => false) }
+  }
   channel?.postMessage(key)
   return { shown: true, kept: true }
 }
