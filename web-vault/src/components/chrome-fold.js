@@ -12,6 +12,7 @@ import { move, moving, stopMove } from "./motion.js"
 
 export const DISTANCE = 60 // px of scroll that folds the bars completely (ChromeCollapse.distance)
 export const FLING = 400 // px/s: a release faster than this commits to its direction (ChromeCollapse.flingVelocity)
+const BARS = ".tabbar, a.post-button, .feed-head, .group-voice-mini" // what chrome-fold.css folds
 const IDLE_MS = 140 // no scroll for this long after the finger lifts = the scroll has stopped
 
 /** The fold's state machine, without the DOM: `onScroll(offset)`, `onTouch(down)`, `tick()` when idle. `set(p,
@@ -88,10 +89,15 @@ export function unfold() { fold?.reset() }
 /** Starts the fold on this page (the phone layout); returns stop, which shows the bars and removes the markers. */
 export function startChromeFold(win = window) {
   const root = win.document.documentElement
-  let folded = false, idleTimer = 0
-  const drawn = () => parseFloat(root.style.getPropertyValue("--fold")) || 0
-  const paint = p => {
-    root.style.setProperty("--fold", String(Math.round(p * 1000) / 1000))
+  let folded = false, idleTimer = 0, at = 0
+  const drawn = () => at
+  // While the bars spring, only they are told: a value on <html> restyles every post in the list, on every frame of a
+  // tap. It goes on <html> when they stop, for bars drawn later.
+  const bars = () => root.querySelectorAll?.(BARS) ?? []
+  const paint = (p, springing = false) => {
+    at = Math.round(p * 1000) / 1000
+    if (springing) for (const b of bars()) b.style.setProperty("--fold", String(at))
+    else { root.style.setProperty("--fold", String(at)); for (const b of bars()) b.style.removeProperty("--fold") }
     const now = p >= 0.5
     if (now !== folded) { folded = now; root.dataset.fold = now ? "folded" : "open"; listeners.forEach(f => f(now)) }
   }
@@ -99,7 +105,7 @@ export function startChromeFold(win = window) {
     stopMove(root)
     if (!animated) return paint(p)
     const from = drawn()
-    move(root, left => paint(p + (from - p) * left))
+    move(root, left => paint(p + (from - p) * left, true), { onEnd: () => paint(at) })
   })
   fold = tracker
   const offset = () => {
@@ -139,6 +145,7 @@ export function startChromeFold(win = window) {
     if (fold === tracker) fold = null
     if (folded) { folded = false; listeners.forEach(f => f(false)) }
     root.style.removeProperty("--fold")
+    for (const b of bars()) b.style.removeProperty("--fold")
     delete root.dataset.fold
   }
 }

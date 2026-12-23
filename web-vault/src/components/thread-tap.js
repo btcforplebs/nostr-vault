@@ -77,7 +77,7 @@ export function useReplyTap(id, ids) {
     }
     const halt = scrollMove(pane, gap, {
       from: from == null ? undefined : from - line(card.getBoundingClientRect()), // a link: from where it is
-      onEnd: finished => { const at = finished && cardOf(main, to)?.getBoundingClientRect().top; if (finished && at != null) hold = holdSpot(main, pane, { id: to, top: at }) },
+      onEnd: finished => { const r = finished && cardOf(main, to)?.getBoundingClientRect(); if (r) hold = holdSpot(main, pane, { id: to, top: line(r) }) },
     })
     stop.current = () => { halt(); hold() }
   }

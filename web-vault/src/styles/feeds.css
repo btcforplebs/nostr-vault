@@ -108,6 +108,12 @@ a.condensed-link:hover { text-decoration: underline; }
 .thread-open.reply > .note { margin-left: 8px; }
 /* The rail already says what an opened reply answers, and the line's own avatar size keeps it from jumping. */
 .thread-open .reply-to { display: none; }
+/* A tap's leftovers while the list moves (components/feed-morph.js): the closed post's picture and buttons over its
+   line, and the back of a card getting shorter. */
+.condensed > [data-tap-ghost] { position: absolute; left: 0; top: 0; margin: 0; visibility: hidden; pointer-events: none; }
+[data-tap-ghost] :is(.media-box, .note-actions) { visibility: visible; }
+[data-tap-ghost="back"] { position: absolute; z-index: -1; left: -1px; right: -1px; top: -1px; box-sizing: border-box; pointer-events: none;
+  background: inherit; border: inherit; border-radius: inherit; }
 .thread-open .note-head .avatar { width: 32px !important; height: 32px !important; }
 .thread-open.reply .note-head .avatar { width: 26px !important; height: 26px !important; }
 
