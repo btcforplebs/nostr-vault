@@ -324,8 +324,8 @@ export function makeWayForLive(address) {
   releaseSession()
 }
 
-/** Lets go of the blob: URLs a queue held (playVideo), once it is no longer the player's. */
-function release(queue) { for (const t of queue) if (t.video && !state.queue.includes(t)) releaseBlob(t.mediaUrl) }
+/** Lets go of the blob: URLs a queue held (playVideo, a message's locked audio), once it is no longer the player's. */
+function release(queue) { for (const t of queue) if ((t.video || t.source?.kind === "message") && !state.queue.includes(t)) releaseBlob(t.mediaUrl) }
 
 function ended() {
   if (current()?.live || current()?.video) return stop() // the stream ended; a video plays once

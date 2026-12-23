@@ -34,6 +34,8 @@ import { DmReplyBar, DmReplyQuote } from "../components/DmReply.jsx"
 import { parentIn } from "../net/dm-reply.js"
 import { withoutReplyCode } from "../net/message-refs.js"
 import { ChatFace } from "../components/ChatFace.jsx"
+import { useDmTrust } from "../components/useDmTrust.js"
+import { convInbox } from "../net/dm-trust.js"
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -87,6 +89,8 @@ export function ConversationScreen({ ctx, peer }) {
   const members = membersOf(peer)
   const isBlocked = members.length > 0 && members.every(pk => blocked.has(pk))
   const rows = threadShown(messages, peer, { blocked, me })
+  // Not a request (net/dm-trust.js): an invoice here can offer Pay.
+  const accepted = convInbox(peer, rows.some(m => m.from === me), useDmTrust(ctx), new Set([me]))
   const followsPk = pk => ctx.account.follows.includes(pk)
   // @ suggests the people in this conversation; a pick goes out as nostr:nprofile, never as a p tag (ChatMentions.jsx).
   const mentions = useChatMentions({ field, text, setText, members, me, follows: ctx.account.follows, blocked })
@@ -172,7 +176,7 @@ export function ConversationScreen({ ctx, peer }) {
                 images wait for a tap. */}
             {room && m.from !== me && <span class="dm-sender"><AuthorName pubkey={m.from} /></span>}
             {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} />}
-            <NoteText content={withoutReplyCode(m.content, m.replyTo)} depth={1} dm images={m.from === me || followsPk(m.from)} />
+            <NoteText content={withoutReplyCode(m.content, m.replyTo)} tags={m.emoji} depth={1} dm images={m.from === me || followsPk(m.from)} pay={accepted} />
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
               : <span class="dm-meta">{m.pending ? "Sending…" : ago(m.at)}{m.legacy ? " · NIP-04" : ""}</span>}

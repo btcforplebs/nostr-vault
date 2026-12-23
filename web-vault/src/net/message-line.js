@@ -7,6 +7,8 @@ import { parseFileLink } from "./dm-file.js"
 import { getProfile } from "./profiles.js"
 import { MESSAGE_TOKEN, messageRef, refLabel } from "./message-refs.js"
 import { postGroupLink } from "./group-link.js"
+import { cashuToken, invoiceOf } from "./message-money.js"
+import { audioLink } from "./message-audio.js"
 
 // In two steps, each a single pass over the line: as one pattern, a long line of "….jpg?.jpg?…" took far longer.
 const MEDIA_EXT = /.\.(?:jpe?g|png|gif|webp|avif|heic|mp4|mov|webm|m4v)(?=\?|$)/i
@@ -50,11 +52,14 @@ function atName(pk, nameOf) {
 }
 
 /** What one link says in a line, or null to leave it as it is (a web page's address). */
-function linkWords(s, nameOf) {
+export function linkWords(s, nameOf = known) {
   if (/#nv-dm=/.test(s)) return fileLabel(s)
   const r = messageRef(s)
   if (r) return r.q.type === "profile" ? atName(r.q.pubkey, nameOf) : refLabel(r)
   if (/^@?nostr:/i.test(s)) return "Nostr link"
+  if (cashuToken(s)) return "Cashu token"
+  if (/^l/i.test(s)) return invoiceOf(s) ? "Lightning invoice" : null
+  if (audioLink(s)) return "Audio"
   if (/^blossom:/i.test(s)) return { image: "Photo", video: "Video" }[mediaType(s.replace(/\?.*$/, ""))] ?? "File"
   if (/^htree:/i.test(s)) return "File"
   return postGroupLink(s) ? "Group" : null
