@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { unfold } from "./chrome-fold.js"
 import { morphPosts, postLook } from "./feed-morph.js"
 import { onReaderScroll, scrollMove } from "./motion.js"
-import { tapLine } from "./tap-line.js"
+import { feedLine, fitTapRoom, tapLine } from "./tap-line.js"
 
 const PIN_MS = 5000 // the spot is held this long at most as the list draws again
 let kept = { openId: null }
@@ -20,9 +20,7 @@ export const savedFeedSpot = key => spots.get(key) ?? null
 /** Is a post open in place in the Feed on screen now? New notes don't go in above it while one is (the iPhone holds auto-load). */
 export const feedPostOpen = () => !!kept.openId && !!globalThis.document?.querySelector("[data-tap-open]")
 
-const head = (within = document) => within.querySelector(".feed-head")
-/** The tap line's window y: under the Feed's head, in the window or in the desktop `pane` the list scrolls in. */
-export const feedLine = pane => (pane ? pane.getBoundingClientRect().top + tapLine(head(pane)) : tapLine(head()))
+const head = () => document.querySelector(".feed-head")
 const lineOf = id => document.querySelector(`.condensed[data-note-id="${CSS.escape(id)}"]`)
 const openOf = id => document.querySelector(`[data-tap-open="${CSS.escape(id)}"]`)
 
@@ -47,12 +45,13 @@ export function useFeedTap() {
     tap.current = null
     const el = t && openOf(t.id)
     if (!el) return
-    const pane = el.closest(".desk-list")
+    const pane = el.closest(".desk-list"), main = el.closest("main")
     // Sizes first: the scroll reads where the post is after them, in the same frame.
     morphPosts([[el, t.line], [t.open && lineOf(t.was), t.open]])
     const line = feedLine(pane)
     unfold()
-    scrollMove(pane, () => (el.isConnected ? el.getBoundingClientRect().top - line : null), { from: t.line ? t.line.top - line : undefined })
+    // The room under the list follows the sizes on the way, so a post near the end can always get there.
+    scrollMove(pane, () => { fitTapRoom(main); return el.isConnected ? el.getBoundingClientRect().top - line : null }, { from: t.line ? t.line.top - line : undefined })
   }, [openId])
   return [openId, open]
 }
@@ -79,7 +78,7 @@ export function useFeedSpot(key, ready) {
     w.spot = null
     w.pinning = true
     // Put back each time the list above it grows (thread roots and images landing), until the reader scrolls.
-    const pin = () => { const d = el.getBoundingClientRect().top - p.top; if (el.isConnected && Math.abs(d) >= 1) scrollTo({ top: scrollY + d, behavior: "instant" }) }
+    const pin = () => { fitTapRoom(el.closest("main")); const d = el.getBoundingClientRect().top - p.top; if (el.isConnected && Math.abs(d) >= 1) scrollTo({ top: scrollY + d, behavior: "instant" }) }
     pin()
     const grows = globalThis.ResizeObserver ? new ResizeObserver(pin) : null
     grows?.observe(el.closest("main") ?? document.body)
