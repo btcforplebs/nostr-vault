@@ -52,12 +52,14 @@ enum NsiteHostLogic {
         return o["port"] as? Int == Int(port) && o["ok"] != nil ? .ok : .none
     }
 
-    /// The node's `npub` and mesh `address` from a bridge `status` reply.
+    /// The node's `npub` and mesh `address` from a bridge `status` reply. Nil
+    /// unless the address is the one that npub gives: a site would be served
+    /// on one and linked by the other.
     static func node(fromStatusReply data: Data?) -> (npub: String, address: String, run: String?)? {
         guard let data, let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               o["op"] as? String == "status", o["ok"] != nil,
               let npub = o["npub"] as? String, let address = o["address"] as? String,
-              address.lowercased().hasPrefix("fd") else { return nil }
+              FipsNodeRouteLogic.fipsAddress(npub: npub) == address.lowercased() else { return nil }
         return (npub, address, o["run_id"] as? String)
     }
 
@@ -277,17 +279,44 @@ enum NsiteHostLogic {
     /// Whether signing now would replace a version its owner hasn't seen.
     enum Replaces: Equatable {
         case nothingUnseen
-        /// The account published this site, or a newer version, somewhere else.
-        case another
+        /// This version, published somewhere else, or signed here and not
+        /// saved. An update may replace it once its owner has seen it.
+        case another(NsiteVersion)
         /// None of the relays that would replace it answered, so nobody can say.
         case unknown
     }
 
-    /// `base` is the last version signed here, nil for a site never made
-    /// here; `found` the newest one seen; `settled` from `relaysSettled`.
+    /// `base` is the version its owner agreed to replace: the last one signed
+    /// here, or the one named in the preview; nil for a site never made here.
+    /// `found` is the newest one seen; `settled` from `relaysSettled`. Unless
+    /// settled an update is `.unknown` even with a newer version found, so
+    /// there is nothing to confirm: a still newer one may be out of reach.
     static func replaces(base: NsiteVersion?, found: NsiteVersion?, settled: Bool) -> Replaces {
-        if let found, base.map(found.isNewer(than:)) ?? true { return .another }
-        return settled ? .nothingUnseen : .unknown
+        guard let base else { return found.map(Replaces.another) ?? (settled ? .nothingUnseen : .unknown) }
+        guard settled else { return .unknown }
+        return found.flatMap { $0.isNewer(than: base) ? .another($0) : nil } ?? .nothingUnseen
+    }
+
+    /// The preview's line when an update replaces a version not signed or not
+    /// saved here. `again`: it turned up after the owner had already agreed
+    /// to replace an earlier one.
+    static func replaceLine(date: String, again: Bool) -> String {
+        (again ? "Another version turned up just now. " : "")
+            + "This replaces the version from \(date), which isn't the one on this Mac."
+    }
+
+    /// The Vault refuses events dated further ahead than this
+    /// (haven-go/future_events.go, `maxFutureSkew`).
+    static let vaultSkew: Int64 = 10 * 60
+
+    /// Whether the Vault, and probably other relays, would refuse a version
+    /// dated after `old`.
+    static func tooFarAhead(_ old: NsiteVersion, now: Int64) -> Bool {
+        old.createdAt >= now + vaultSkew
+    }
+
+    static func tooFarAheadLine(date: String) -> String {
+        "The old version is dated \(date). Relays will probably refuse a new one until then and keep the old one. This Mac will serve the new one."
     }
 
     /// Whether an account's write list (as `RelayMatrix.key`) is its own. The

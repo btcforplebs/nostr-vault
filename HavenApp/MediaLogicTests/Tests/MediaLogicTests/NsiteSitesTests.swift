@@ -168,11 +168,28 @@ final class NsiteManifestTests: XCTestCase {
         }
         XCTAssertEqual(check(nil, nil, false), .unknown, "silence is not \"no such site\"")
         XCTAssertEqual(check(nil, nil, true), .nothingUnseen)
-        XCTAssertEqual(check(nil, old, false), .another, "found in the Vault is found")
-        XCTAssertEqual(check(old, newer, true), .another)
+        XCTAssertEqual(check(nil, old, false), .another(old), "found in the Vault is found")
+        XCTAssertEqual(check(old, newer, true), .another(newer))
+        XCTAssertEqual(check(old, newer, false), .unknown, "no confirming past relays that didn't answer")
         XCTAssertEqual(check(old, old, true), .nothingUnseen)
         XCTAssertEqual(check(newer, old, true), .nothingUnseen, "a relay that is behind")
         XCTAssertEqual(check(old, old, false), .unknown)
+    }
+
+    /// Agreeing to replace one version covers that one only.
+    func testAStillNewerVersionIsAskedAboutAgain() {
+        let agreed = ver("agreed", 5), later = ver("later", 6)
+        XCTAssertEqual(NsiteHostLogic.replaces(base: agreed, found: agreed, settled: true), .nothingUnseen)
+        XCTAssertEqual(NsiteHostLogic.replaces(base: agreed, found: later, settled: true), .another(later))
+        XCTAssertEqual(NsiteHostLogic.replaceLine(date: "Dec 22", again: false),
+                       "This replaces the version from Dec 22, which isn't the one on this Mac.")
+        XCTAssertTrue(NsiteHostLogic.replaceLine(date: "Dec 22", again: true).hasPrefix("Another version turned up just now. "))
+    }
+
+    func testTooFarAheadForRelays() {
+        XCTAssertFalse(NsiteHostLogic.tooFarAhead(ver("a", 1_000), now: 1_000))
+        XCTAssertFalse(NsiteHostLogic.tooFarAhead(ver("a", 1_599), now: 1_000), "the new one is dated 1,600")
+        XCTAssertTrue(NsiteHostLogic.tooFarAhead(ver("a", 1_600), now: 1_000))
     }
 
     /// Tron on #4057, M1b: the owner's list starts out as the starter relays.
@@ -472,18 +489,56 @@ final class NsiteHostWiringTests: XCTestCase {
         XCTAssertTrue(try source("HavenApp-iOS/AppDelegate.swift").contains("        NsitePhoneHost.appOpened()\n"))
     }
 
+    /// An update names what it replaces, the owner confirms, and the check
+    /// runs once more, after the files are saved and before the signature.
+    func testAnUpdateIsConfirmedAndCheckedAgainBeforeTheSignature() throws {
+        let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
+        let prepared = try body(mac, from: "private func prepared(")
+        XCTAssertTrue(prepared.contains("try await newest(site.d, account: site.account, over: site.version)"))
+        let saved = try XCTUnwrap(mac.range(of: "uploadToLocalWithRecovery(")).lowerBound
+        let check = try XCTUnwrap(mac.range(of: "if let newer = try await newest(d, account: account, over: agreed) { throw PublishError.newer(newer) }")).lowerBound
+        let sign = try XCTUnwrap(mac.range(of: "NsiteManifestPublisher.publish(")).lowerBound
+        XCTAssertLessThan(saved, check)
+        XCTAssertLessThan(check, sign)
+        let sheet = try source("HavenApp/Views/NsiteHost/NsitePreviewSheet.swift")
+        XCTAssertTrue(sheet.contains("if preview.update?.replaceLine == nil { onHost(name) } else { confirming = true }"))
+        XCTAssertEqual(sheet.components(separatedBy: "onHost(name)").count, 3, "the button and the confirm, nothing else")
+    }
+
+    /// A new site's name is checked before its files are saved, and again
+    /// after that, before the signature. Another site there stops it.
+    func testANewSitesNameIsCheckedAgainBeforeTheSignature() throws {
+        let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
+        let first = try XCTUnwrap(mac.range(of: "replaced = try await checkNew(d, account: account)")).lowerBound
+        let saved = try XCTUnwrap(mac.range(of: "uploadToLocalWithRecovery(")).lowerBound
+        let again = try XCTUnwrap(mac.range(of: "if key == nil {\n            replaced = try await checkName(d, account: account)\n        }")).lowerBound
+        let sign = try XCTUnwrap(mac.range(of: "NsiteManifestPublisher.publish(")).lowerBound
+        XCTAssertLessThan(first, saved)
+        XCTAssertLessThan(saved, again)
+        XCTAssertLessThan(again, sign)
+        XCTAssertTrue(try body(mac, from: "private func checkNew(").contains("return try await checkName(d, account: account)"))
+        XCTAssertTrue(try body(mac, from: "private func checkName(")
+            .contains("if try await newest(d, account: account, over: last) != nil {\n            throw "))
+    }
+
     /// Both checks run before the signature, which is dated after the version it replaces.
     func testPublishChecksTheRelaysAndDatesAfterWhatItReplaces() throws {
         let mac = try source("HavenApp/Services/NsiteHost/NsiteHost.swift")
         let sign = try XCTUnwrap(mac.range(of: "NsiteManifestPublisher.publish("))
         XCTAssertEqual(mac.components(separatedBy: "RelayMatrix.key)").count, 6, "relays compared as the app does")
         XCTAssertTrue(mac.contains("updatedAt: lists.relayListUpdatedAt"))
-        for check in ["replaced = try await checkRelays(", "replaced = try await checkNew("] {
+        for check in ["if let newer = try await newest(", "replaced = try await checkNew("] {
             XCTAssertLessThan(try XCTUnwrap(mac.range(of: check), check).lowerBound, sign.lowerBound)
         }
         XCTAssertTrue(mac.contains("notBefore: replaced.map { $0.createdAt + 1 }"))
         let publisher = try source("HavenApp/Services/NsiteHost/NsiteManifestPublisher.swift")
         XCTAssertTrue(publisher.contains("tags: tags, notBefore: notBefore)"))
+    }
+
+    /// The warning starts where our own Vault starts refusing.
+    func testTheWarningUsesTheVaultsLimit() throws {
+        XCTAssertEqual(NsiteHostLogic.vaultSkew, 600)
+        XCTAssertTrue(try source("../haven-go/future_events.go").contains("const maxFutureSkew = 10 * time.Minute"))
     }
 
     /// Nothing in hosting deletes a file from the Vault.
