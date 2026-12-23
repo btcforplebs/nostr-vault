@@ -24,7 +24,8 @@ function textOf(words) {
 }
 const numberOf = words => words.reduce((n, w) => n * 32 + w, 0)
 
-/** What an invoice says -> { amount: { sats } | { unspecified }, memo, expires (unix seconds) }, or null when it can't
+/** What an invoice says -> { amount: { sats } | { unspecified }, memo, expires (unix seconds), test (it is for a test
+ *  network, whose sats are worth nothing) }, or null when it can't
  *  be read. Its signature isn't checked: the wallet checks the invoice it is asked to pay. */
 export function invoiceDetails(invoice) {
   const s = String(invoice ?? "").toLowerCase()
@@ -42,7 +43,7 @@ export function invoiceDetails(invoice) {
     else if (type === "x" && to - from <= 10) lasts = numberOf(words.slice(from, to))
     i = to
   }
-  return { amount, memo, expires: numberOf(words.slice(0, 7)) + lasts }
+  return { amount, memo, expires: numberOf(words.slice(0, 7)) + lasts, test: /^ln(?:tb|bcrt)/.test(s) }
 }
 
 /** The invoice in a link of a message, small letters and no "lightning:", or null when it isn't one that reads. */

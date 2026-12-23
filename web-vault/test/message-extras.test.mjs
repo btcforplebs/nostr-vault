@@ -38,7 +38,7 @@ const { encryptFile, fileLink } = await load("/src/net/dm-file.js")
 const wallet = await load("/src/net/wallet.js")
 const player = await load("/src/readers/player.js")
 const refLoad = await load("/src/net/message-ref-load.js")
-const { payOnce, paidState } = await load("/src/net/message-paid.js")
+const { onPaidState, payOnce, paidState } = await load("/src/net/message-paid.js")
 const { blobHolds } = await load("/src/readers/blob-hold.js")
 await load("/src/components/MessagePaySheet.jsx")
 
@@ -70,6 +70,11 @@ const buttons = (host, name) => host.all(n => n.localName === "button" && (!name
 const click = async b => { await act(() => { b.on.click() }); await wait(10) }
 
 const clear = () => act(() => drawn.splice(0).forEach(host => render(null, host)))
+// A wallet or relay wait left running must not keep this process open for its whole minute and a half.
+for (const name of ["setTimeout", "setInterval"]) {
+  const start = globalThis[name]
+  globalThis[name] = (fn, ms, ...rest) => { const t = start(fn, ms, ...rest); if (ms > 10000) t.unref(); return t }
+}
 after(clear)
 beforeEach(async () => { await clear(); player.stop(); refLoad.forgetRefs(); stored.clear(); vaultWith(); setActionContext({ me: PK, session: { pubkey: PK }, vault, account: { relays: { read: ["wss://mine.example"], write: [] }, follows: [] } }); asked.length = 0 })
 
@@ -83,11 +88,11 @@ test("drawing an invoice, a token, audio, a locked audio file, a song, a podcast
 
 test("an invoice's amount, note and expiry are read from it", () => {
   const at = 1_700_000_000
-  assert.deepEqual(invoiceDetails(invoice({ at })), { amount: { sats: 1000 }, memo: "Coffee", expires: at + 3600 })
-  assert.deepEqual(invoiceDetails(invoice({ at, memo: "Café ☕", expiry: 600 })), { amount: { sats: 1000 }, memo: "Café ☕", expires: at + 600 })
-  assert.deepEqual(invoiceDetails(invoice({ at, memo: null, expiry: null, amount: "" })), { amount: { unspecified: true }, memo: "", expires: at + 3600 }, "an hour when it names none")
+  assert.deepEqual(invoiceDetails(invoice({ at })), { amount: { sats: 1000 }, memo: "Coffee", expires: at + 3600, test: false })
+  assert.deepEqual(invoiceDetails(invoice({ at, memo: "Café ☕", expiry: 600 })), { amount: { sats: 1000 }, memo: "Café ☕", expires: at + 600, test: false })
+  assert.deepEqual(invoiceDetails(invoice({ at, memo: null, expiry: null, amount: "" })), { amount: { unspecified: true }, memo: "", expires: at + 3600, test: false }, "an hour when it names none")
   assert.equal(invoiceDetails(invoice({ at }).toUpperCase()).amount.sats, 1000)
-  for (const hrp of ["lntb", "lntbs", "lnbcrt"]) assert.equal(invoiceDetails(invoice({ hrp })).amount.sats, 1000)
+  for (const hrp of ["lntb", "lntbs", "lnbcrt"]) { const d = invoiceDetails(invoice({ hrp })); assert.equal(d.amount.sats, 1000); assert.equal(d.test, true) }
   // Not readable: it stays text.
   for (const bad of ["", "lnbc10u1pxyz", invoice({ amount: "1p" }), invoice({ extra: [1, 31, 31] }), invoice().replace(/^lnbc10u1/, "lnbc10z1")]) assert.equal(invoiceDetails(bad), null, bad.slice(0, 20))
   assert.equal(invoiceDetails(invoice({ extra: Array.from({ length: 90 }, () => field("r", Array(90).fill(1))).flat() })), null, "far longer than any real one")
@@ -108,6 +113,13 @@ test("an expired invoice says so and has no Pay", async () => {
   const host = await draw(dm(invoice({ at: now() - 7200 })))
   assert.match(host.text, /Expired/)
   assert.deepEqual(buttons(host).map(b => b.text), ["Copy"])
+})
+
+test("a test network's invoice says so and has no Pay", async () => {
+  for (const hrp of ["lntb", "lntbs", "lnbcrt"]) {
+    const host = await draw(dm(invoice({ hrp })))
+    assert.match(host.text, /Test invoice, not real sats/); assert.deepEqual(buttons(host).map(b => b.text), ["Copy"])
+  }
 })
 
 test("in a request the invoice shows its amount and Copy only", async () => {
@@ -135,10 +147,12 @@ test("Pay never pays: the wallet's own Send opens with the invoice in it, and on
   assert.deepEqual(asked, [], "nor does asking to pay")
   await click(buttons(page(), "Cancel")[0])
   assert.deepEqual(asked, [])
+  const saw = [], off = onPaidState(() => saw.push(paidState(inv)))
   await click(buttons(page(), "Pay invoice")[0])
   await click(buttons(page(), "Pay")[0])
+  off()
   assert.ok(asked.length && asked.every(a => a.startsWith("ws wss://wallet.example")), asked.join())
-  assert.equal(paidState(inv), "", "this one failed at once, and through the same guard")
+  assert.deepEqual(saw, ["paying", ""], "this one failed at once, and through the same guard")
 })
 
 test("while an invoice is being paid, or may have been, its card offers no Pay, in every message and after the sheet closes", async () => {
@@ -181,7 +195,8 @@ test("a Cashu token is a chip that copies the token", async t => {
   await click(buttons(await draw(dm(`lightning:${invoice({ at: 5 })}`)), "Copy")[0])
   assert.equal(wrote[1], invoice({ at: 5 }), "an invoice copies without its prefix")
   assert.deepEqual(asked, [])
-  // Words that only start like one stay words.
+  // Words that only start like one stay words, and never a link.
+  for (const s of [TOKEN.toUpperCase(), `cashub${"asketball".repeat(9)}`]) { const h = await draw(dm(s)); assert.equal(h.text, s); assert.equal(h.all(n => n.localName === "a" || n.localName === "button").length, 0) }
   assert.equal((await draw(dm("cashubasketballtournamentresultsandschedules cashuA"))).cls("msg-token").length, 0)
 })
 
@@ -308,6 +323,15 @@ test("a custom emoji is a picture only when it is one of your own and this page 
   assert.equal(pics(await draw(dm(text, { tags: [["emoji", "cat", "https://other.example/cat.png"]] }))), 0, "someone else's picture under your emoji's name")
   assert.equal(pics(await draw(dm(text))), 0, "a message kept without its tags")
   assert.deepEqual(asked, [])
+})
+
+test("a name with a custom emoji in it asks for no picture when a message names that person", async () => {
+  const { putProfile } = await load("/src/net/profiles.js"), url = "https://emoji.example/star.png", sk2 = generateSecretKey(), mention = nip19.npubEncode(getPublicKey(sk2))
+  putProfile(finalizeEvent({ kind: 0, content: JSON.stringify({ name: "Ann :star:" }), tags: [["emoji", "star", url]], created_at: 1000 }, sk2))
+  for (const v of views(`hi ${mention}`)) { await draw(v); assert.deepEqual(asked, []) }
+  assert.match((await draw(dm(mention, { images: false }))).text, /@Ann :star:/)
+  ownEmoji([{ title: "Mine", emoji: [{ code: "star", url }] }]); keepPicture(url, { naturalWidth: 9, naturalHeight: 9 })
+  assert.equal((await draw(dm(mention))).cls("custom-emoji")[0].localName, "canvas"); assert.deepEqual(asked, [])
 })
 
 test("the emoji tags a message is kept with: those its text uses, https only, and not without end", () => {
