@@ -13,6 +13,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.ui.theme.*
+import com.nostrvault.util.TypedAmount
 import com.nostrvault.util.ZapComment
 
 /**
@@ -32,8 +33,9 @@ fun CustomZapSheet(
     val colors = LocalNostrVaultColors.current
     var selectedAmount by remember { mutableIntStateOf(defaultAmount.coerceAtLeast(1)) }
     var customAmount by remember { mutableStateOf("") }
-    var useCustom by remember { mutableStateOf(false) }
     var comment by remember { mutableStateOf("") }
+
+    val effectiveAmount = zapSheetAmount(customAmount, selectedAmount)
 
     val presetAmounts = listOf(21, 100, 500, 1_000, 5_000, 10_000, 50_000)
 
@@ -77,11 +79,10 @@ fun CustomZapSheet(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         for (amount in row) {
-                            val isSelected = !useCustom && selectedAmount == amount
+                            val isSelected = customAmount.isBlank() && selectedAmount == amount
                             OutlinedButton(
                                 onClick = {
                                     selectedAmount = amount
-                                    useCustom = false
                                     customAmount = ""
                                 },
                                 shape = RoundedCornerShape(10.dp),
@@ -123,14 +124,7 @@ fun CustomZapSheet(
             // Custom amount input
             OutlinedTextField(
                 value = customAmount,
-                onValueChange = { value ->
-                    customAmount = value.filter { it.isDigit() }
-                    val parsed = customAmount.toIntOrNull()
-                    if (parsed != null && parsed > 0) {
-                        selectedAmount = parsed
-                        useCustom = true
-                    }
-                },
+                onValueChange = { customAmount = it },
                 placeholder = { Text("Custom amount", color = PlaceholderText) },
                 suffix = { Text("sats", color = SecondaryText, fontSize = 14.sp) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -145,6 +139,15 @@ fun CustomZapSheet(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            if (effectiveAmount == 0) {
+                Text(
+                    text = "Type a whole number of sats, up to ${"%,d".format(MAX_TYPED_SATS)}.",
+                    color = SecondaryText,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
 
             Spacer(Modifier.height(10.dp))
 
@@ -168,7 +171,6 @@ fun CustomZapSheet(
             Spacer(Modifier.height(20.dp))
 
             // Zap button
-            val effectiveAmount = if (useCustom) customAmount.toIntOrNull() ?: 0 else selectedAmount
             Button(
                 onClick = {
                     if (effectiveAmount > 0) {
@@ -204,6 +206,13 @@ fun CustomZapSheet(
 }
 
 private const val PRESET_COLUMNS = 4
+
+/** ZapSendService refuses more than this. */
+private const val MAX_TYPED_SATS = 10_000_000L
+
+/** What Zap sends: exactly what was [typed], or 0 (Zap is off) when it isn't an amount. An empty box means [selected]. */
+internal fun zapSheetAmount(typed: String, selected: Int): Int =
+    if (typed.isBlank()) selected else TypedAmount.sats(typed, MAX_TYPED_SATS)?.toInt() ?: 0
 
 /** Preset labels only: every preset is a round number of thousands. */
 private fun formatZapAmount(amount: Int): String {
