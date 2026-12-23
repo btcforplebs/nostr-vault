@@ -50,6 +50,28 @@ enum AlbumPlan {
     struct Opened: Equatable, Sendable {
         var details = Details()
         var tracks: [AlbumTrackDraft] = []
+        /// Songs an earlier Save tried, by `d`, when not all of them went out.
+        fileprivate(set) var tried: [String: Tried] = [:]
+    }
+
+    /// What a song's tags are compared with to find the edits.
+    fileprivate struct Shown: Equatable, Sendable {
+        var details: Details
+        var title: String?
+        /// Its place was already changed, so it is numbered again.
+        var numbered = false
+    }
+
+    /// One song in a Save that stopped halfway. While its newest copy is one
+    /// that Save sent, the next edit starts over from `base`, so a field can
+    /// be changed again or put back.
+    struct Tried: Equatable, Sendable {
+        fileprivate var base: [[String]]
+        fileprivate var shown: Shown
+        fileprivate var sent: [[[String]]]
+        /// The last values that surely went out, for a song changed
+        /// elsewhere after that.
+        fileprivate var landed: Shown?
     }
 
     /// Why Publish is greyed out, or nil when it can go.
@@ -80,8 +102,9 @@ enum AlbumPlan {
         let reordered = tracks.map(\.id) != opened.tracks.map(\.id)
         return tracks.enumerated().compactMap { i, t in
             if let original = t.original {
-                let edit = AlbumSongEdit.template(t, tags: original, details: details, opened: opened,
-                                                  number: reordered ? i + 1 : nil)
+                let (base, shown) = opened.start(t, original)
+                let edit = AlbumSongEdit.template(t, tags: base, details: details, was: shown.details, shownTitle: shown.title,
+                                                  number: reordered || shown.numbered ? i + 1 : nil)
                 return edit.tags == original ? nil : edit
             }
             let fields = MusicTrackBuilder.Fields(
@@ -122,5 +145,35 @@ enum AlbumPlan {
     static func removed(before: [AlbumTrackDraft], after: [AlbumTrackDraft]) -> [String] {
         let kept = Set(after.map(\.id))
         return before.filter { $0.original != nil && !kept.contains($0.id) }.map(\.id)
+    }
+}
+
+extension AlbumPlan.Opened {
+    /// The tags an edit of `track` starts from, and what they are compared with.
+    fileprivate func start(_ track: AlbumTrackDraft, _ original: [[String]]) -> (tags: [[String]], shown: AlbumPlan.Shown) {
+        guard let t = tried[track.id] else {
+            return (original, .init(details: details, title: tracks.first { $0.id == track.id }?.title))
+        }
+        if original == t.base || t.sent.contains(original) { return (t.base, t.shown) }
+        return (original, t.landed ?? t.shown)
+    }
+
+    /// Remembers a Save that stopped halfway: `templates` were made from
+    /// `details` and `tracks`, and the songs in `landed` (by `d`) went out.
+    /// The others may have too, with nothing confirming it.
+    mutating func stopped(_ templates: [AudioEventTemplate], landed: Set<String>, details: AlbumPlan.Details,
+                          tracks: [AlbumTrackDraft]) {
+        let reordered = tracks.map(\.id) != self.tracks.map(\.id)
+        for template in templates {
+            guard let d = template.tags.first(where: { $0.count >= 2 && $0[0] == "d" })?[1],
+                  let track = tracks.first(where: { $0.id == d }), let original = track.original else { continue }
+            let (base, shown) = start(track, original)
+            let before = tried[d]
+            var now = AlbumPlan.Tried(base: base, shown: shown, sent: base == before?.base ? before?.sent ?? [] : [],
+                                      landed: before?.landed)
+            now.sent.append(template.tags)
+            if landed.contains(d) { now.landed = .init(details: details, title: track.title, numbered: reordered) }
+            tried[d] = now
+        }
     }
 }

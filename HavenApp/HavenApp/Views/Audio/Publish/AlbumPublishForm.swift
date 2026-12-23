@@ -185,9 +185,13 @@ struct AlbumPublishForm: View {
                 error = ModePostPublisher.PublishError.accountChanged.localizedDescription
                 return
             }
+            // As sent: the form can be typed in while the songs go out.
+            let (details, tracks) = (details, tracks)
             guard let templates = AlbumPlan.templates(details, tracks: tracks, opened: opened) else { return }
             let result = await library.publish(templates)
             guard !result.failed else {
+                let landed = Set(result.sent.compactMap { e in e.tags.first { $0.count >= 2 && $0[0] == "d" }?[1] })
+                opened.stopped(templates, landed: landed, details: details, tracks: tracks)
                 error = "\(result.sent.count) of \(templates.count) songs went out. Tap again to send the rest."
                 return
             }

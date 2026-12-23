@@ -130,4 +130,78 @@ final class AlbumSongEditTests: XCTestCase {
         XCTAssertEqual(out[1].tags, one.filter { $0.first != "track_number" } + [["track_number", "2"]])
         XCTAssertEqual(out.map(\.content), ["lyrics two", "lyrics one\n"])
     }
+
+    // MARK: - Tapping Save again after only some songs went out
+
+    private func tags(_ album: String, _ artist: String, _ song: [[String]]) -> [[String]] {
+        var t = swap(swap(song, ["album", "LP"], ["album", album]), ["artist", "Loge"], ["artist", artist])
+        t = swap(t, ["alt", "Song: One by Loge"], ["alt", "Song: One by \(artist)"])
+        return t
+    }
+
+    /// Saves `d`, of which only song one goes out, then saves `next` with the newest copies read again.
+    private func again(_ d: AlbumPlan.Details, _ tracks: [AlbumTrackDraft]? = nil, landed: Set<String> = ["a"],
+                       then next: AlbumPlan.Details, _ nextTracks: [AlbumTrackDraft]? = nil,
+                       latest: ([[String]]) -> [[String]] = { $0 }) throws -> [AudioEventTemplate] {
+        var o = opened
+        let tracks = tracks ?? o.tracks
+        let first = try XCTUnwrap(AlbumPlan.templates(d, tracks: tracks, opened: o))
+        o.stopped(first, landed: landed, details: d, tracks: tracks)
+        let one = try XCTUnwrap(first.first { $0.tags[0] == ["d", "a"] })
+        let read = AlbumPlan.rereading(nextTracks ?? tracks, latest: ["a": .init(tags: latest(one.tags), content: one.content)])
+        return try XCTUnwrap(AlbumPlan.templates(next, tracks: read, opened: o))
+    }
+
+    private let second = AlbumPlan.Details(title: "LP2", artist: "Logen", image: "https://i/lp.jpg", genre: "house")
+
+    func testAThirdValueReachesTheSongThatWentOut() throws {
+        var next = second
+        next.title = "LP3"
+        next.artist = "Logan"
+        next.genre = ""
+        let want = tags("LP3", "Logan", one).filter { $0 != ["t", "techno"] }
+        for landed in [["a"], []] as [Set<String>] {
+            let out = try again(second, landed: landed, then: next)
+            XCTAssertEqual(out.map(\.tags), [want, tags("LP3", "Logan", two)])
+            XCTAssertEqual(out.map(\.content), ["lyrics one\n", "lyrics two"])
+        }
+    }
+
+    func testPuttingAFieldBackReachesTheSongThatWentOut() throws {
+        XCTAssertEqual(try again(second, then: details).map(\.tags), [one])
+        var cleared = details
+        cleared.genre = ""
+        XCTAssertEqual(try again(cleared, then: details).map(\.tags), [one])
+    }
+
+    func testTheSameSaveAgainSendsOnlyTheRest() throws {
+        XCTAssertEqual(try again(second, then: second).map(\.tags), [tags("LP2", "Logen", two)])
+    }
+
+    func testASongTitleAndTheOrderCanBePutBack() throws {
+        var tracks = Array(opened.tracks.reversed())
+        tracks[1].title = "Uno"
+        XCTAssertEqual(try again(details, tracks, then: details, opened.tracks).map(\.tags), [one])
+    }
+
+    func testAThirdValueGoesOnASongChangedElsewhereAfterItWentOut() throws {
+        var next = second
+        next.title = "LP3"
+        next.artist = "Logan"
+        let out = try again(second, then: next) { $0 + [["mood", "calm"]] }
+        XCTAssertEqual(out[0].tags, swap(tags("LP3", "Logan", one), ["t", "techno"], ["t", "house"]) + [["mood", "calm"]])
+    }
+
+    func testAThirdTryStillStartsFromTheFirstCopy() throws {
+        var o = opened, tracks = opened.tracks
+        for title in ["LP2", "LP3", "LP4"] {
+            var d = details
+            d.title = title
+            let out = try XCTUnwrap(AlbumPlan.templates(d, tracks: tracks, opened: o))
+            XCTAssertEqual(out.map(\.tags), [tags(title, "Loge", one), tags(title, "Loge", two)])
+            o.stopped(out, landed: ["a"], details: d, tracks: tracks)
+            tracks = AlbumPlan.rereading(tracks, latest: ["a": .init(tags: out[0].tags, content: out[0].content)])
+        }
+        XCTAssertEqual(AlbumPlan.templates(details, tracks: tracks, opened: o)?.map(\.tags), [one])
+    }
 }

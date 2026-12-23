@@ -9,23 +9,23 @@ enum AlbumSongEdit {
     private static let coverTags: Set<String> = ["image", "cover", "thumb"]
 
     /// `original`: the song's newest event, which may be newer than the one
-    /// the form opened with. `opened`: the form as it opened, so a change made
-    /// elsewhere since then isn't undone. `number`: the song's new place, or
+    /// the form opened with. `was`, `shownTitle`: what the form showed before
+    /// the edit, so a change made elsewhere since then isn't undone. `number`: the song's new place, or
     /// nil when the track order wasn't touched.
     static func template(_ track: AlbumTrackDraft, tags original: [[String]], details: AlbumPlan.Details,
-                         opened: AlbumPlan.Opened, number: Int?) -> AudioEventTemplate {
+                         was: AlbumPlan.Details, shownTitle: String?, number: Int?) -> AudioEventTemplate {
         var tags = original
         let oldTitle = value(tags, ["title"]) ?? value(tags, ["subject"]) ?? ""
         let oldArtist = value(tags, ["artist"])
 
-        let shownTitle = opened.tracks.first { $0.id == track.id }.map { trim($0.title) } ?? oldTitle
+        let shownTitle = shownTitle.map(trim) ?? oldTitle
         let title = trim(track.title) == shownTitle ? oldTitle : trim(track.title)
         if title != oldTitle {
             let name = value(tags, ["title"]) == nil && !oldTitle.isEmpty ? "subject" : "title"
             set(&tags, names: titleTags, old: oldTitle, new: title, adding: name)
         }
         // A song moved to another album meanwhile stays there.
-        let album = value(tags, ["album"]) ?? "", was = opened.details
+        let album = value(tags, ["album"]) ?? ""
         if trim(details.title) != trim(was.title),
            was.title.isEmpty || OwnAudioGrouping.Album.key(album) == OwnAudioGrouping.Album.key(was.title) {
             set(&tags, names: ["album"], old: album, new: trim(details.title), adding: "album")
