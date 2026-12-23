@@ -290,22 +290,6 @@ extension FeedService {
             contactListConfirmed = true
         }
     }
-
-    /// Restores the contact list from a backup, bypassing the shrinkage safety check.
-    /// Used when the user explicitly chooses to restore from a historical Kind 3 event.
-    func restoreContactList(pTags: [[String]], content: String) {
-        guard !pTags.isEmpty else { return }
-        self.contactListPTags = pTags
-        self.followedPubkeys = pTags.compactMap { $0.count >= 2 ? $0[1] : nil }
-        self.contactListContent = content
-        self.lastFetchedContactCount = pTags.count
-        Task { [weak self] in
-            guard let self = self else { return }
-            guard let event = await NostrService.shared.signEventAsync(kind: 3, content: self.contactListContent, tags: self.contactListPTags) else { return }
-            self.recordOwnContactList(event: event)
-            NostrService.shared.postEvent(event)
-        }
-    }
 }
 
 extension ConfigService {
