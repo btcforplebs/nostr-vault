@@ -4,14 +4,10 @@ import XCTest
 /// Setup's "Copy from my other vault", the No answer to "New to Nostr
 /// Vault?": copied or not, the relay import runs after it.
 final class OtherVaultCopyTests: XCTestCase {
-    private let paths: [OtherVaultCopy.Path] = [.useNostr, .browse, .full]
-
     /// The copy is reached from the import choice only: no new dot.
     func testNoNewStepInTheDots() {
-        for path in paths {
-            for isIOS in [true, false] {
-                XCTAssertFalse(NewToVaultQuestion.steps(path: path, isIOS: isIOS).contains(OtherVaultCopy.step))
-            }
+        for isIOS in [true, false] {
+            XCTAssertFalse(NewToVaultQuestion.steps(isIOS: isIOS).contains(OtherVaultCopy.step))
         }
         XCTAssertEqual(OtherVaultCopy.dotStep(OtherVaultCopy.step), NewToVaultQuestion.step)
         XCTAssertEqual(OtherVaultCopy.dotStep(14), 14)
@@ -24,12 +20,7 @@ final class OtherVaultCopyTests: XCTestCase {
 
     /// A failure lands where "No, import from my relays" goes.
     func testFallbackIsTheRelayImport() {
-        XCTAssertEqual(OtherVaultCopy.afterFallback(path: .useNostr), 14)
-        XCTAssertEqual(OtherVaultCopy.afterFallback(path: .full), 4)
-        XCTAssertEqual(OtherVaultCopy.afterFallback(path: .browse), 4)
-        for path in paths {
-            XCTAssertEqual(OtherVaultCopy.afterFallback(path: path), NewToVaultQuestion.relayImportStep(path: path))
-        }
+        XCTAssertEqual(OtherVaultCopy.afterFallback, 14)
     }
 
     func testTimeouts() {

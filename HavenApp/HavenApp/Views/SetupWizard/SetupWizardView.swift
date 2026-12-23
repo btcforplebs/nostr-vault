@@ -68,15 +68,11 @@ struct SetupWizardView: View {
     @State private var nsecPassword = ""
     @State private var signingMode = "local"
     @State private var bunkerURI = ""
-    @State private var bunkerConnected = false
     /// New to Nostr's key, kept for the whole run so going back and forth
     /// at the front door never swaps it (SetupOwnerKey.MadeKey).
     @State private var madeKey = SetupOwnerKey.MadeKey<(npub: String, nsec: String)>()
 
-    // Relay state
-    @State private var relayURL = ""
-    @State private var macRelayURL = ""
-
+    @State private var keySaver = SetupKeySaver()
 
     // New account state: published once setup completes and the key can sign
     @State private var profileName = ""
@@ -95,10 +91,9 @@ struct SetupWizardView: View {
     let onComplete: () -> Void
 
     enum SetupPath {
-        /// `useNostr` is iPhone/iPad's "I use Nostr": one key field decides
-        /// read-only vs can-post, so it replaces `full` and `browse` there.
-        /// The Mac keeps those two (Full Setup there is a public relay).
-        case none, full, browse, newToNostr, useNostr
+        /// `useNostr` is "Bring an account": one key field decides read-only
+        /// vs can-post.
+        case none, newToNostr, useNostr
     }
 
     enum TransitionDirection {
@@ -107,11 +102,8 @@ struct SetupWizardView: View {
 
     // Map of actual step numbers to dot positions, one array per path. Single
     // source of truth for both the dot count and the highlighted index — they
-    // used to be maintained separately (a literal count here, a duplicate
-    // array in currentDotIndex) and drifted apart, undercounting the real
-    // step total by one on three of the four paths (browse: 4 vs 5 steps;
-    // full iOS: 8 vs 9; full macOS: 7 vs 8) so the dots ran out before the
-    // wizard did.
+    // used to be maintained separately and drifted apart, so the dots ran out
+    // before the wizard did.
     //
     // Welcome (step 0) is the front door, not step 1 of N: it shows no dots,
     // and picking a way in there is what sets the path.
@@ -125,19 +117,7 @@ struct SetupWizardView: View {
         // Key steps: this key is you (9), back up your key (18), lock it in (10).
         case .newToNostr: return isIOSDevice ? [11, 15, 9, 18, 10] : [11, 15, 9, 18, 10, 8]
         // People who already use Nostr: "New to Nostr Vault?" comes before the relay import.
-        case .browse: return NewToVaultQuestion.steps(path: .browse, isIOS: isIOSDevice)
-        case .full: return NewToVaultQuestion.steps(path: .full, isIOS: isIOSDevice)
-        case .useNostr: return NewToVaultQuestion.steps(path: .useNostr, isIOS: isIOSDevice)
-        }
-    }
-
-    /// The path as "New to Nostr Vault?" knows it; nil for a new account.
-    private var vaultQuestionPath: NewToVaultQuestion.Path? {
-        switch setupPath {
-        case .useNostr: return .useNostr
-        case .full: return .full
-        case .browse: return .browse
-        case .none, .newToNostr: return nil
+        case .useNostr: return NewToVaultQuestion.steps(isIOS: isIOSDevice)
         }
     }
 
@@ -215,6 +195,9 @@ struct SetupWizardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            if configService.config.hasCompletedSetup { dismiss() }
+        }
         .alert(String(localized: "setup.alert.error.title"), isPresented: $showSetupError) {
             Button(String(localized: "setup.alert.ok"), role: .cancel) {}
         } message: {
@@ -225,37 +208,8 @@ struct SetupWizardView: View {
     @ViewBuilder
     private var stepContent: some View {
         switch currentStep {
-        case 2:
-            IdentityStepView(
-                isBrowseMode: setupPath == .browse,
-                npub: $npub,
-                nsec: $nsec,
-                nsecPassword: $nsecPassword,
-                signingMode: $signingMode,
-                bunkerURI: $bunkerURI,
-                bunkerConnected: $bunkerConnected,
-                onContinue: { goForward() }
-            )
-        case 3:
-            RelayConfigStep(
-                relayURL: $relayURL,
-                macRelayURL: $macRelayURL,
-                onContinue: { goForward() },
-                onSkip: { goForward() }
-            )
-        case 4:
-            ImportNotesStep(onContinue: { goForward() }, onSkip: { goForward() })
-        case 5:
-            MirrorMediaStep(onContinue: { goForward() }, onSkip: { goForward() })
-        case 7:
-            if isIOSDevice {
-                PushNotificationStep(onContinue: { currentStep = 8 }, onSkip: { currentStep = 8 })
-            } else {
-                // macOS browse mode lands here as "complete"
-                CompleteStep(isBrowseMode: setupPath == .browse, isNewUser: setupPath == .newToNostr, onLaunch: { saveAndComplete() })
-            }
         case 8:
-            CompleteStep(isBrowseMode: setupPath == .browse, isNewUser: setupPath == .newToNostr, onLaunch: { saveAndComplete() })
+            CompleteStep(isBrowseMode: setupPath == .useNostr && useNostrIsReadOnly, isNewUser: setupPath == .newToNostr, onLaunch: { saveAndComplete() })
         case 9:
             KeyIsYouStep(
                 npub: $npub,
@@ -263,20 +217,10 @@ struct SetupWizardView: View {
                 name: profileName,
                 photoJPEG: profilePhotoJPEG,
                 onMade: { madeKey.remember($0) },
-                onNext: {
-                    direction = .forward
-                    withAnimation(WizardAnimations.springEnter) {
-                        currentStep = 18
-                    }
-                }
+                onNext: { show(18) }
             )
         case 18:
-            KeyBackupStep(nsec: nsec) {
-                direction = .forward
-                withAnimation(WizardAnimations.springEnter) {
-                    currentStep = 10
-                }
-            }
+            KeyBackupStep(nsec: nsec) { show(10) }
         case 10:
             KeyPasswordStep(
                 nsecPassword: $nsecPassword,
@@ -286,7 +230,6 @@ struct SetupWizardView: View {
                     if isIOSDevice {
                         saveAndComplete()
                     } else {
-                        saveIntermediateConfig()
                         go(to: 8)
                     }
                 }
@@ -295,12 +238,7 @@ struct SetupWizardView: View {
             EditProfileStep(
                 name: $profileName,
                 photoJPEG: $profilePhotoJPEG,
-                onNext: {
-                    direction = .forward
-                    withAnimation(WizardAnimations.springEnter) {
-                        currentStep = 15
-                    }
-                }
+                onNext: { show(15) }
             )
         case 15:
             ReferrerStep(
@@ -337,17 +275,20 @@ struct SetupWizardView: View {
         case 13:
             ImportTourStep(isReadOnly: useNostrIsReadOnly, alsoFrom: importOwnRelays) { _ in
                 // Kept running or not, setup carries on in the running relay.
-                saveAndComplete()
+                // The Mac shows done first.
+                if isIOSDevice { saveAndComplete() } else { go(to: 8) }
             }
         default:
             EmptyView()
         }
     }
 
-    /// The front door's buttons. New to Nostr goes to the intro, I use Nostr
-    /// (iPhone/iPad) to its key step; full setup and browse (Mac) both start
-    /// at identity.
+    /// The front door's buttons: "Create an account" starts at the profile,
+    /// "Bring an account" at the key.
     private func choosePath(_ path: SetupPath) {
+        // Setup's window can be opened again after it is done (the Mac's
+        // Window menu): nothing here may touch the account then.
+        guard !configService.config.hasCompletedSetup else { dismiss(); return }
         // Another way in starts over: a key typed or generated for the
         // earlier way must not carry into this one (bug hunt 2026-11-05).
         if SetupOwnerKey.resetsTypedKeys(from: setupPath, to: path) {
@@ -360,14 +301,6 @@ struct SetupWizardView: View {
         setupPath = path
         // Follows picked on an earlier way through are not this run's.
         SetupReferral().pendingFollows = []
-        direction = .forward
-        withAnimation(WizardAnimations.springEnter) {
-            switch path {
-            case .newToNostr: currentStep = 11 // Edit Profile
-            case .useNostr: currentStep = 12
-            default: currentStep = 2
-            }
-        }
         // The new key is made now, silently: the people step leaves it out
         // and the key step only shows it. Coming back to this way, even via
         // I use Nostr, hands back the same key: it may already be written
@@ -376,127 +309,91 @@ struct SetupWizardView: View {
             npub = pair.npub
             nsec = pair.nsec
         }
-        if path == .newToNostr || path == .useNostr {
-            saveIntermediateConfig()
-        }
+        // "Bring an account" has nothing to save until its key step: saving
+        // here blanked the npub beside a key still saved.
+        if path == .newToNostr { go(to: 11) } else { show(12) }
     }
 
     private func goForward() {
-        direction = .forward
-        withAnimation(WizardAnimations.springEnter) {
-            if let path = vaultQuestionPath, NewToVaultQuestion.isAskedAfter(step: currentStep, path: path) {
-                currentStep = NewToVaultQuestion.step // → New to Nostr Vault?
-            } else if currentStep == 14 {
-                currentStep = 13 // relay check → import tour
-            } else if currentStep == 15 {
-                currentStep = 9 // people (new to Nostr) → your key
-            } else if currentStep == 4 && setupPath == .browse {
-                // Browse mode: after import, skip mirror/wallet/notifications — go to complete
-                currentStep = 8
-            } else if currentStep == 5 {
-                // Mirror media → notifications (iOS) or done (Mac). The wallet
-                // step is gone: the Wallet screen's empty state replaces it.
-                currentStep = isIOSDevice ? 7 : 8
-            } else {
-                currentStep += 1
-            }
-        }
-        // Save intermediate config at key points
-        // The import tour (13) imports with the saved config, so save first.
-        if currentStep >= 3 || (currentStep == 8 && setupPath == .browse) || currentStep == 9 || currentStep == 11 {
-            saveIntermediateConfig()
+        switch currentStep {
+        case NewToVaultQuestion.previous: go(to: NewToVaultQuestion.step) // your key → New to Nostr Vault?
+        case NewToVaultQuestion.relayImportStep: go(to: 13) // relay check → import tour
+        case 15: go(to: 9) // people (new to Nostr) → your key
+        default: break
         }
     }
 
     private func goBack() {
         direction = .backward
         withAnimation(WizardAnimations.springEnter) {
-            if currentStep == 12 || currentStep == 11 || currentStep == 2 {
-                currentStep = 0 // Back to the front door
-            } else if currentStep == OtherVaultCopy.step {
-                currentStep = OtherVaultCopy.backStep // the copy: back to the import choice
-            } else if currentStep == NewToVaultQuestion.step, let path = vaultQuestionPath {
-                currentStep = NewToVaultQuestion.previous(path: path)
-            } else if currentStep == 14 || (currentStep == 4 && vaultQuestionPath != nil) {
-                currentStep = NewToVaultQuestion.step // Relay import: back to New to Nostr Vault?
-            } else if currentStep == 13 {
-                currentStep = 14 // Import tour: back to the relay check
-            } else if currentStep == 15 {
-                currentStep = 11 // People (new to Nostr only): back to Edit Profile
-            } else if currentStep == 9 {
-                currentStep = 15 // Your key: back to people
-            } else if currentStep == 18 {
-                currentStep = 9 // Backup: back to your key
-            } else if currentStep == 10 {
-                currentStep = 18 // Lock: back to the backup
-            } else if currentStep == 8 {
-                if setupPath == .newToNostr {
-                    currentStep = 10 // New to Nostr (Mac): back to the lock
-                } else if setupPath == .browse {
-                    currentStep = 4 // Browse: back to import
-                } else if isIOSDevice {
-                    currentStep = 7 // iOS full: back to notifications
-                } else {
-                    currentStep = 5 // macOS full: back to mirror media
-                }
-            } else if currentStep == 7 && isIOSDevice {
-                currentStep = 5 // iOS full: back to mirror media
-            } else {
-                currentStep -= 1
+            switch currentStep {
+            case 11, 12: currentStep = 0 // back to the front door
+            case OtherVaultCopy.step: currentStep = OtherVaultCopy.backStep // the copy: back to the import choice
+            case NewToVaultQuestion.step: currentStep = NewToVaultQuestion.previous
+            case NewToVaultQuestion.relayImportStep: currentStep = NewToVaultQuestion.step
+            case 13: currentStep = NewToVaultQuestion.relayImportStep // import tour: back to the relay check
+            case 15: currentStep = 11 // people (new to Nostr only): back to Edit Profile
+            case 9: currentStep = 15 // your key: back to people
+            case 18: currentStep = 9 // backup: back to your key
+            case 10: currentStep = 18 // lock: back to the backup
+            case 8: currentStep = setupPath == .newToNostr ? 10 : 13 // done (Mac): back to the lock or the import tour
+            default: break
             }
         }
     }
 
-    private func go(to step: Int) {
+    private func show(_ step: Int) {
         direction = .forward
         withAnimation(WizardAnimations.springEnter) { currentStep = step }
-        saveIntermediateConfig()
     }
 
-    /// Linking may have set the Mac sync address (the other device is a
-    /// Mac): keep it, or the next save would put back the wizard's empty one.
-    private func keepLinkedMac() {
-        macRelayURL = configService.config.macRelayURL
+    /// Saves, then shows `step`. A save that failed says why and stays here:
+    /// the next step (an import, say) would run for the account saved before.
+    private func go(to step: Int) {
+        guard saveIntermediateConfig() else { return }
+        show(step)
     }
 
     /// Linked and copied: straight into the app. The engine's relay
     /// catch-up runs in the background; no relay import screen after a copy
     /// (Logen, 2026-11-06 15:28Z).
     private func bringItOverDone() {
-        keepLinkedMac()
         saveAndComplete()
     }
 
     /// Yes, new to Nostr Vault (or "Lost your other device?"): the relay import.
     private func goToRelayImport() {
-        keepLinkedMac()
-        guard let path = vaultQuestionPath else { return }
-        go(to: NewToVaultQuestion.relayImportStep(path: path))
+        go(to: NewToVaultQuestion.relayImportStep)
     }
 
     /// No link or a stalled copy: one plain line, then today's relay setup.
     private func bringItOverFellBack() {
-        keepLinkedMac()
         fallbackNote = OtherVaultCopy.fallbackLine
-        guard let path = vaultQuestionPath else { return }
-        go(to: OtherVaultCopy.afterFallback(path: path))
+        go(to: OtherVaultCopy.afterFallback)
     }
 
-    private func saveIntermediateConfig() {
-        let previousNpub = configService.config.ownerNpub
+    /// False when nothing was saved. A failure to save the key shows why.
+    private func saveIntermediateConfig() -> Bool {
+        // Setup finished in another window: this one has nothing to save.
+        guard !configService.config.hasCompletedSetup else {
+            dismiss()
+            return false
+        }
+        // The saved owner key must be this npub's: write this run's, or clear
+        // one left from another account (SetupOwnerKey), with a copy kept.
+        do {
+            try keySaver.save(npub: npub, nsec: nsec, password: nsecPassword,
+                              signer: signingMode == "nip46", in: configService)
+        } catch {
+            setupError = "Your key was not saved: \(error.localizedDescription)"
+            showSetupError = true
+            return false
+        }
         configService.config.ownerNpub = npub
-        // Browse / New to Nostr mode: set default localhost relay URL so the local relay can start
-        configService.config.relayURL = ((setupPath == .browse || setupPath == .newToNostr || setupPath == .useNostr) && relayURL.isEmpty)
-            ? "127.0.0.1:\(configService.config.relayPort)"
-            : relayURL
+        configService.config.relayURL = SetupResume.relayAddress(configService.config)
         configService.config.dbEngine = "badger"
         configService.config.signingMode = setupPath == .newToNostr ? "local" : signingMode
-        switch setupPath {
-        case .browse: configService.config.setupMode = "browse"
-        case .useNostr:
-            // What was pasted decided it: a key or signer can post.
-            configService.config.setupMode = useNostrIsReadOnly ? "browse" : "full"
-        case .newToNostr:
+        if setupPath == .newToNostr {
             configService.config.setupMode = "newuser"
             // Following when people were picked. With none, FeedService's
             // no-follows path moves a new user to the curated Global feed;
@@ -505,42 +402,19 @@ struct SetupWizardView: View {
             if configService.config.blossomMirrors.isEmpty {
                 configService.config.blossomMirrors = HavenConfig.newAccountBlossomMirrors
             }
-        default: configService.config.setupMode = "full"
+        } else {
+            // What was pasted decided it: a key or signer can post.
+            configService.config.setupMode = useNostrIsReadOnly ? "browse" : "full"
         }
-        configService.config.macRelayURL = macRelayURL
-
         if signingMode == "nip46" {
             configService.config.nip46BunkerURI = bunkerURI
         }
-        // The saved owner key must be this npub's: write this run's, or clear
-        // one left from another account (SetupOwnerKey). Only looked at when
-        // the npub changed, so the key is not decrypted on every step.
-        let npubChanged = previousNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-            != npub.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stored: SetupOwnerKey.Stored = npubChanged
-            ? SetupStoredOwnerKey.stored(in: configService.config, for: npub) : .matches
-        switch SetupOwnerKey.action(typedKey: !nsec.isEmpty, hasPassword: !nsecPassword.isEmpty,
-                                    signer: signingMode == "nip46", npubKnown: !npub.isEmpty, stored: stored) {
-        case .write:
-            do {
-                configService.config.ownerNcryptsec = try NIP49Service.encrypt(nsec: nsec, password: nsecPassword)
-                configService.config.ownerNsec = ""
-                configService.storeOwnerPassword(nsecPassword)
-            } catch {
-                setupError = "Failed to encrypt private key: \(error.localizedDescription)"
-                showSetupError = true
-                return
-            }
-        case .clear:
-            SetupStoredOwnerKey.clear(in: &configService.config)
-        case .keep:
-            break
-        }
         configService.save()
+        return true
     }
 
     private func saveAndComplete() {
-        saveIntermediateConfig()
+        guard saveIntermediateConfig() else { return }
         configService.config.adoptGlobalBunkerConfigForOwner()
         configService.config.hasCompletedSetup = true
         // The push switch is set by the answer to the notification prompt,

@@ -38,6 +38,12 @@ enum SetupOwnerKey {
         return stored == .other ? .clear : .keep
     }
 
+    /// Whether an encrypted copy of the saved key is kept first
+    /// (SetupKeyCopies): always, unless the same account's key is written again.
+    static func needsCopy(_ action: Action, stored: Stored) -> Bool {
+        action != .keep && (stored == .other || stored == .unreadable)
+    }
+
     /// Picking another way in at the front door starts over: keys typed or
     /// generated for the earlier way are not this one's. The same way again
     /// keeps them (a generated key may already be written down).

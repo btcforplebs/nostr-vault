@@ -16,9 +16,9 @@ final class ShellSpeedsTests: XCTestCase {
                "HavenApp/Views/TrustWeb/TrustWebView+MyWeb.swift"]
     }
 
-    private let setupSteps = ["CompleteStep", "IdentityStepView", "ImportNotesStep", "KeyBackupStep", "KeyCopyButton",
-                              "KeyIsYouStep", "KeyPasswordStep", "MirrorMediaStep", "PeopleTopicChips",
-                              "PushNotificationStep", "ReferrerStep", "RelayConfigStep", "SetupWizardView",
+    private let setupSteps = ["CompleteStep", "KeyBackupStep", "KeyCopyButton",
+                              "KeyIsYouStep", "KeyPasswordStep", "PeopleTopicChips",
+                              "ReferrerStep", "SetupWizardView",
                               "WelcomeStepView", "WizardDesignSystem"]
 
     func testReduceMotionKeepsThingsInPlace() {
@@ -55,14 +55,12 @@ final class ShellSpeedsTests: XCTestCase {
         }
     }
 
-    /// Clocks that never stop: the wizard's drifting glow, the relay picture,
-    /// the saving bar.
+    /// Clocks that never stop: the wizard's drifting glow and the
+    /// saving bar.
     func testEndlessMovesRestUnderReduceMotion() throws {
-        for step in ["SetupWizardView", "RelayConfigStep"] {
-            let source = try MotionBarsSource.read(setup + step + ".swift")
-            XCTAssertEqual(source.components(separatedBy: "TimelineView(.animation(").count,
-                           source.components(separatedBy: "paused: Motion.isReduced").count, step)
-        }
+        let wizard = try MotionBarsSource.read(setup + "SetupWizardView.swift")
+        XCTAssertEqual(wizard.components(separatedBy: "TimelineView(.animation(").count,
+                       wizard.components(separatedBy: "paused: Motion.isReduced").count)
         let bar = try MotionBarsSource.read(setup + "CopySavingProgress.swift")
         XCTAssertTrue(bar.contains("guard let loop = Motion.moving("))
     }

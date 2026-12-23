@@ -12,8 +12,7 @@ enum SetupStoredOwnerKey {
                   let hex = try? config.getDecryptedHexKey(password: password) else { return .unreadable }
             hexKey = hex
         } else {
-            hexKey = NpubValidation.hexSecretKey(fromNsec: plain)
-                ?? (plain.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil ? plain : nil)
+            hexKey = self.hexKey(plain: plain)
         }
         // Only a proven mismatch clears. If the key or the npub can't be read
         // (e.g. an npub typo that the lenient form check let through), keep it.
@@ -24,6 +23,12 @@ enum SetupStoredOwnerKey {
         let derived = String(cString: pk)
         free(pk)
         return derived.lowercased() == expected.lowercased() ? .matches : .other
+    }
+
+    /// An older build's plain key, an nsec or hex, as hex.
+    static func hexKey(plain: String) -> String? {
+        NpubValidation.hexSecretKey(fromNsec: plain)
+            ?? (plain.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil ? plain : nil)
     }
 
     static func clear(in config: inout HavenConfig) {

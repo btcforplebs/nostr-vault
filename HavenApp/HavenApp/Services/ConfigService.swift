@@ -145,6 +145,8 @@ class ConfigService: ObservableObject {
             config = HavenConfig.default
         }
         
+        finishHalfwaySetup()
+
         // Setup Recovery: If hasCompletedSetup is false but .env exists, then setup was actually done
         var recovered = false
         let envURL = relayDataDir.appendingPathComponent(".env")
@@ -471,7 +473,7 @@ class ConfigService: ObservableObject {
         return olds.filter { HavenConfig.hexKey(fromNsec: $0) == current }
     }
 
-    private static func randomPassword() -> String {
+    static func randomPassword() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             return UUID().uuidString + UUID().uuidString

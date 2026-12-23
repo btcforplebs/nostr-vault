@@ -73,10 +73,11 @@ struct SetupSignerPairing {
 
     /// The shared signer fields setup writes.
     struct Fields: Equatable {
-        private let mode, uri, signer, relay, secret, clientSecret, clientPubkey: String
+        private let mode, setup, uri, signer, relay, secret, clientSecret, clientPubkey: String
 
         init(_ c: HavenConfig) {
             mode = c.signingMode
+            setup = c.setupMode
             uri = c.nip46BunkerURI
             signer = c.nip46SignerPubkey
             relay = c.nip46RelayURL
@@ -87,6 +88,7 @@ struct SetupSignerPairing {
 
         func write(to c: inout HavenConfig) {
             c.signingMode = mode
+            c.setupMode = setup
             c.nip46BunkerURI = uri
             c.nip46SignerPubkey = signer
             c.nip46RelayURL = relay
