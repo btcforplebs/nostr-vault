@@ -21,8 +21,6 @@ struct iPhoneTabView: View {
     /// The tab bar alone, without the mini player above it.
     @State private var tabBarOnlyHeight: CGFloat = 0
     @ObservedObject private var buttonRow = FloatingButtonRow.shared
-    /// The software keyboard is on screen: the dock goes (DockInset.shown).
-    @State private var keyboardUp = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -112,12 +110,13 @@ struct iPhoneTabView: View {
     /// far right. iPhone Duo closed: the app, the rail on the right.
     private var showsSpace: Bool { layout.hasSideRail }
 
-    private var dockPlacement: DockInset.Placement {
-        DockInset.placement(dockShown: DockInset.shown(keyboardUp: keyboardUp, sideRail: showsSpace), keyboardUp: keyboardUp)
+    /// Seen: not while typing on the page (`DockInset.shown`).
+    private var dockShown: Bool {
+        DockInset.shown(keyboardUp: buttonRow.keyboard.isUp, sideRail: showsSpace)
     }
 
     private var rootDockInset: CGFloat {
-        DockInset.rootBottom(placement: dockPlacement, dockHeight: tabBarHeight)
+        showsSpace ? 0 : buttonRow.keyboard.rootBottom(dockHeight: tabBarHeight)
     }
 
     /// The music mini player rides above the tab bar on every tab. Measured
@@ -167,13 +166,10 @@ struct iPhoneTabView: View {
             GeometryReader { geo in
                 Color.clear
                     .onAppear { tabBarHeight = geo.size.height; buttonRow.update(chromeHeight: geo.size.height) }
-                    // The dock moves between the root band and the keyboard
-                    // inset (two copies); the old copy leaves after the new
-                    // one has measured. Only zero when no dock is shown, or
-                    // the height sticks at 0 (buttons behind the bar, no
-                    // PiP band, a second mini player on Feed).
+                    // Only a side rail takes the dock out; typing hides it
+                    // where it is, so its height stays known.
                     .onDisappear {
-                        if dockPlacement == .none { tabBarHeight = 0; buttonRow.update(chromeHeight: 0) }
+                        if showsSpace { tabBarHeight = 0; buttonRow.update(chromeHeight: 0) }
                     }
                     .onChange(of: geo.size.height) { _, height in
                         tabBarHeight = height
@@ -348,30 +344,27 @@ struct iPhoneTabView: View {
         }
         .tint(.havenPurple)
         .toolbar(.hidden, for: .tabBar)
-        .environment(\.floatingTabBarHeight, tabBarHeight)
+        .environment(\.floatingTabBarHeight, buttonRow.keyboard.isUp ? 0 : tabBarHeight)
         // Closed only: the open Duo is not checked yet.
         .environment(\.dockInCameraStrip, layout == .duoClosed && stripRail != nil)
         // The dock's band is safe area on the window's root view controller,
         // so picture-in-picture keeps clear of it (DockSafeAreaInset); the dock
-        // is drawn in that band. While typing it rides above the keyboard as a
-        // SwiftUI inset, as before. Hidden while typing on any tab (Logen
+        // is drawn in that band. Hidden while typing on any tab (Logen
         // 2026-11-05: a DM thread is a Vault page now, and the dock covered
-        // its message box), and on the iPad landscape rail.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if dockPlacement == .swiftUIInset { dock }
-        }
+        // its message box): it stays where it is, out of the keyboard's way,
+        // and fades on the keyboard's own timing. None on the iPad landscape rail.
         .overlay(alignment: .bottom) {
-            if dockPlacement == .rootBand {
-                dock.offset(y: rootDockInset)
+            if !showsSpace {
+                dock
+                    .offset(y: rootDockInset)
+                    .opacity(dockShown ? 1 : 0)
+                    .allowsHitTesting(dockShown)
+                    .accessibilityHidden(!dockShown)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
         .background(DockSafeAreaInset(bottom: rootDockInset))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardUp = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardUp = false
-        }
         .onAppear {
             if configService.config.hasCompletedSetup && relayManager.state == .idle {
                 relayManager.startRelay(config: configService.config)
