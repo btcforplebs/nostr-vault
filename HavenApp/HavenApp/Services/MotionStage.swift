@@ -163,6 +163,8 @@ final class MotionStage {
     var isJumping: Bool { ledger.isJumping(at: now()) }
     private var movingFor: Double { ledger.movingFor(at: now()) }
 
+    var fingerIsDown: Bool { ledger.fingerIsDown }
+
     /// The reader has taken the object over (`readerKeepsIt`).
     var readerHasIt: Bool { ledger.readerHasIt }
     var tapHasIt: Bool { ledger.tapHasIt }

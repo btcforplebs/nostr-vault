@@ -490,7 +490,7 @@ extension FeedView {
                 .modifier(FloatingButtonSlot())
                 // Post keeps priority over the Fill your feed meter.
                 .padding(.bottom, fillGuide.meterLift)
-                .animation(Motion.chrome, value: fillGuide.meterLift)
+                .animation(Motion.tapOpen, value: fillGuide.meterLift)
                 .hoverEffect(.lift)
             }
             }

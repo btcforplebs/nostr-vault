@@ -36,6 +36,7 @@ extension FeedView {
     func openInPlace(_ noteId: String, proxy: ScrollViewProxy) {
         let height = threadLineTops.viewportHeight
         let lineGap = TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0)
+        threadLineTops.foldHold.release()
         MotionStage.feed.tap {
             // Folded bars come back on the same spring: the post lands under them.
             ChromeCollapse.shared.showInCallersAnimation()

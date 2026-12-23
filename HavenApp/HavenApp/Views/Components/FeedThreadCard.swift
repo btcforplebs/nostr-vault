@@ -117,7 +117,9 @@ struct FeedThreadCard: View {
             if !replies.isEmpty, let anchor = threadAnchorNote {
                 openThreadRow(for: anchor)
                     .background(alignment: .top) {
-                        if replies.count > Self.collapsedReplyLimit { foldEnd }
+                        if replies.count > Self.collapsedReplyLimit, let lineTops {
+                            FoldEndMark(rootId: thread.rootId, isExpanded: isExpanded, hold: lineTops.foldHold)
+                        }
                     }
             }
         }
@@ -320,18 +322,6 @@ struct FeedThreadCard: View {
         }
     }
 
-    /// A zero-height mark under the last reply and "Show fewer". The fold
-    /// keeps it where it is on screen, and the lines go away above it
-    /// (`FeedView.fold`).
-    private var foldEnd: some View {
-        Color.clear
-            .frame(height: 0)
-            .id(ThreadLineTops.foldEndId(for: thread.rootId))
-            .onGeometryChange(for: CGFloat.self) {
-                $0.frame(in: .named(ThreadLineTops.contentSpace)).minY
-            } action: { lineTops?.foldEnds[thread.rootId] = $0 }
-    }
-
     /// The lines a folded card shows: the root and the latest replies with
     /// their parents (`visibleReplies` when not expanded).
     private var foldedLineIds: Set<String> {
@@ -396,6 +386,7 @@ struct FeedThreadCard: View {
 /// sits in the list (for the room under the last posts), the viewport's
 /// height and what floats over the list's top. A plain class so the
 /// per-frame writes while scrolling don't invalidate the feed.
+@MainActor
 final class ThreadLineTops {
     static let coordinateSpace = "feedThreadScroll"
     static func anchorId(for noteId: String) -> String { "thread-line-\(noteId)" }
@@ -407,12 +398,8 @@ final class ThreadLineTops {
     var lineHeights: [String: CGFloat] = [:]
     /// The top of that space, from the list's top edge.
     var contentTop: CGFloat = 0
-    /// Each long card's end in the content space (`FeedThreadCard.foldEnd`).
-    var foldEnds: [String: CGFloat] = [:]
-    static func foldEndId(for rootId: String) -> String { "thread-end-\(rootId)" }
-    /// The last fold: its card, and where on screen it holds the card's end
-    /// (nil: it unfolds downwards and holds nothing).
-    var lastFold: (rootId: String, endY: CGFloat?)?
+    /// The card "Show fewer" folds, held by its end.
+    let foldHold = ThreadFoldHold()
     var viewportHeight: CGFloat = 0
     /// The New Posts pill's bottom edge, from the list's top edge; 0 when
     /// it isn't up. The landing line drops under it.
