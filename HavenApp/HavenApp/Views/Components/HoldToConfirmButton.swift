@@ -38,7 +38,7 @@ struct HoldToConfirmButton: View {
             if pressing {
                 withAnimation(.linear(duration: seconds)) { progress = 1 }
             } else {
-                withAnimation(.easeOut(duration: 0.2)) { progress = 0 }
+                withAnimation(Motion.moving(Motion.toggle)) { progress = 0 }
             }
         })
         .accessibilityElement(children: .ignore)

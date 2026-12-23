@@ -37,7 +37,9 @@ struct VoiceTalkingFaces: View {
                     .background(Circle().fill(Color.green))
             }
         }
-        .animation(.easeInOut(duration: GroupVoiceSpeakerPick.fade), value: faces)
+        .transition(Motion.travel(.opacity))
+        // The faces shrink and slide over to make room for one more.
+        .animation(Motion.moving(.easeInOut(duration: GroupVoiceSpeakerPick.fade)), value: faces)
         .accessibilityHidden(true)
         .onAppear { repick() }
         .onChange(of: voice.session) { _, _ in repick() }
@@ -63,7 +65,7 @@ struct VoiceTalkingFaces: View {
                     .background(Circle().fill(Color.platformWindowBackground).padding(-1.5))
                     .offset(x: CGFloat(i) * step)
                     .zIndex(Double(faces.count - i))
-                    .transition(.opacity)
+                    .transition(Motion.travel(.opacity))
             }
         }
         .frame(width: face + CGFloat(faces.count - 1) * step, height: size, alignment: .leading)

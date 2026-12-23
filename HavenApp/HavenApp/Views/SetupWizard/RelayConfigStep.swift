@@ -37,14 +37,14 @@ struct RelayConfigStep: View {
                 .font(.appSystem(size: 28, weight: .semibold))
                 .foregroundColor(WizardColors.textPrimary)
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.1), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.1), value: appeared)
 
             // Network diagram
             RelayDiagramMac(hasURL: !relayURL.isEmpty)
                 .frame(height: 160)
                 .opacity(appeared ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(0.3), value: appeared)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.3), value: appeared)
 
             VStack(spacing: 8) {
                 Text(String(localized: "setup.relay.mac.description1"))
@@ -58,12 +58,12 @@ struct RelayConfigStep: View {
                     .multilineTextAlignment(.center)
             }
             .opacity(appeared ? 1 : 0)
-            .animation(WizardAnimations.fadeIn.delay(0.2), value: appeared)
+            .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.2), value: appeared)
 
             WizardInputField(label: String(localized: "setup.relay.mac.label"), text: $relayURL, placeholder: "relay.yourdomain.com")
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.4), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.4), value: appeared)
 
             Text(String(localized: "setup.relay.mac.hint"))
                 .font(.appSystem(size: 12))
@@ -79,14 +79,14 @@ struct RelayConfigStep: View {
                 .foregroundColor(WizardColors.textPrimary)
                 .multilineTextAlignment(.center)
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.1), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.1), value: appeared)
 
             // Network diagram
             RelayDiagramiOS(hasURL: !macRelayURL.isEmpty)
                 .frame(height: 120)
                 .opacity(appeared ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(0.3), value: appeared)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.3), value: appeared)
 
             VStack(spacing: 8) {
                 Text(String(localized: "setup.relay.ios.description1"))
@@ -100,12 +100,12 @@ struct RelayConfigStep: View {
                     .multilineTextAlignment(.center)
             }
             .opacity(appeared ? 1 : 0)
-            .animation(WizardAnimations.fadeIn.delay(0.2), value: appeared)
+            .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.2), value: appeared)
 
             WizardInputField(label: String(localized: "setup.relay.ios.label"), text: $macRelayURL, placeholder: "wss://relay.yourdomain.com")
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.4), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.4), value: appeared)
 
             Text(String(localized: "setup.relay.ios.hint"))
                 .font(.appSystem(size: 12))
@@ -121,7 +121,7 @@ private struct RelayDiagramMac: View {
     @State private var particlePhase: Double = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: Motion.isReduced)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
                 let centerX = size.width / 2

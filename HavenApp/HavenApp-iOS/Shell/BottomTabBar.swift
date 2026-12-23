@@ -381,7 +381,7 @@ struct BottomTabBar: View {
                 LiveTabBadge(isShown: isLive)
                     .offset(x: -12, y: -5)
             }
-            .animation(.snappy, value: isLive)
+            .animation(ShellMotion.open, value: isLive)
             Text(title)
                 .font(.appSystem(size: 10, weight: selected ? .semibold : .regular))
                 .foregroundStyle(selected ? Color.accentText : Color.ink)

@@ -13,7 +13,7 @@ extension TrustWebView {
         return ZStack(alignment: .bottomTrailing) {
             if shown {
                 ChromeFold(anchor: .bottomTrailing, holdsItsPlace: false) { myWebButton }
-                    .transition(.scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity))
+                    .transition(ShellMotion.grow(from: 0.85, anchor: .bottomTrailing))
             }
         }
         // Shares the row above the tab bar with the music mini player.

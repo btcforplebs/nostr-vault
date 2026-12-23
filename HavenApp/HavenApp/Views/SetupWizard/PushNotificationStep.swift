@@ -17,21 +17,23 @@ struct PushNotificationStep: View {
             Image(systemName: "bell.badge.fill")
                 .font(.appSystem(size: 56))
                 .foregroundColor(WizardColors.accentPrimary)
-                .scaleEffect(appeared ? 1.0 : 0.3)
-                .offset(y: appeared ? 0 : -20)
-                .animation(WizardAnimations.springBounce.delay(0.1), value: appeared)
+                .scaleEffect(appeared ? 1 : Motion.scale(0.3))
+                // It drops in; under Reduce Motion it fades in.
+                .opacity(appeared || !Motion.isReduced ? 1 : 0)
+                .offset(y: appeared ? 0 : Motion.away(-20))
+                .animation(Motion.entrance(WizardAnimations.springBounce, after: 0.1), value: appeared)
 
             Text(String(localized: "setup.notifications.title"))
                 .font(.appSystem(size: 24, weight: .semibold))
                 .foregroundColor(WizardColors.textPrimary)
                 .opacity(appeared ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(0.3), value: appeared)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.3), value: appeared)
 
             Text(String(localized: "setup.notifications.subtitle"))
                 .font(.appSystem(size: 15))
                 .foregroundColor(WizardColors.textSecondary)
                 .opacity(appeared ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(0.4), value: appeared)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.4), value: appeared)
 
             // Toggle cards
             VStack(spacing: 0) {
@@ -45,7 +47,7 @@ struct PushNotificationStep: View {
             .cornerRadius(12)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(WizardColors.borderSubtle, lineWidth: 1))
             .opacity(appeared ? 1 : 0)
-            .animation(WizardAnimations.springEnter.delay(0.5), value: appeared)
+            .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.5), value: appeared)
 
             WizardPrimaryButton(title: String(localized: "setup.notifications.enable"), action: onContinue)
 

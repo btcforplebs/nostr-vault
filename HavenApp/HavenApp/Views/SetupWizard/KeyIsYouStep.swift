@@ -31,8 +31,8 @@ struct KeyIsYouStep: View {
 
             equation
                 .opacity(appeared ? 1 : 0)
-                .scaleEffect(appeared ? 1 : 0.94)
-                .animation(WizardAnimations.springBounce.delay(0.1), value: appeared)
+                .scaleEffect(appeared ? 1 : Motion.scale(0.94))
+                .animation(Motion.entrance(WizardAnimations.springBounce, after: 0.1), value: appeared)
 
             if nsec.isEmpty {
                 if let error {
@@ -110,7 +110,7 @@ struct KeyIsYouStep: View {
                         .foregroundColor(WizardColors.textPrimary)
                     Spacer()
                     Button(shown ? "Hide" : "Show") {
-                        withAnimation(WizardAnimations.springGentle) { shown.toggle() }
+                        withAnimation(WizardAnimations.move) { shown.toggle() }
                     }
                     .buttonStyle(.plain)
                     .font(.appSystem(size: 14, weight: .semibold))
