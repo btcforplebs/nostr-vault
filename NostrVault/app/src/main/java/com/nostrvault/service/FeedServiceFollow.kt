@@ -97,7 +97,9 @@ import com.nostrvault.ui.notification.FollowKind
                     // One of the account's own relays has it after all: not refused.
                     if (asked != null) refusedLists.taken(asked, own)
                     val lookup = asked?.let(refusedLists::real)
-                    val fetched = listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy())).maxByOrNull { it.createdAt }
+                    // And the one this app still has, when only that is left of it (ListBackupService.currentList says to come here).
+                    val fetched = listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy()), refusedLists.lastReal(owner).takeIf { lookup != null })
+                        .maxByOrNull { it.createdAt }
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
                     val why = if (lookup == null) ListMerge.NOT_ANSWERED
                         else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)

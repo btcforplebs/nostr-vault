@@ -70,6 +70,20 @@ class RefusedListsTest {
     }
 
     @Test
+    fun `the last real list is the newest one under any, but not one dated far ahead or a refused one`() {
+        val ahead = System.currentTimeMillis() / 1000 + 86_400
+        val lists = opened()
+        assertEquals(null, lists.lastReal("me"))
+        lists.refused(copy(3), copy(0))
+        assertEquals("built on no list", null, lists.lastReal("me"))
+        lists.refused(copy(9), copy(7))
+        lists.refused(copy(10), copy(9))
+        lists.refused(copy(8), copy(5))
+        lists.refused(copy(ahead + 1), copy(ahead))
+        assertEquals(copy(7), lists.lastReal("me"))
+    }
+
+    @Test
     fun `one taken is what a later one, refused too, goes back to`() {
         opened().apply { refused(copy(3), copy(1)); refused(copy(4), copy(3)); refused(copy(5), copy(4)) }
         opened().taken(copy(3))

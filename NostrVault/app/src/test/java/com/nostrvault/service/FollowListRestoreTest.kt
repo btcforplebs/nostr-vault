@@ -659,6 +659,29 @@ class FollowListRestoreTest {
         assertEquals(real.asListCopy(), feed.refusedLists.settled(refused.first().asListCopy()))
     }
 
+    @Test
+    fun `a list only this app still has is never replaced unseen`() = runBlocking {
+        val real = onRelays!!
+        relaysHold("wss://third.example" to real)
+        outcomes += BroadcastTally.Outcome.REFUSED
+        follow(z)
+        // That relay took the refused follow over the only copy, and the vault never had it.
+        relaysHold("wss://third.example" to posted.single())
+        vault.clear()
+        steps.clear()
+        for (closed in listOf(false, true)) {
+            if (closed) relaunch()
+            val said = lists.previewNow(copy()).exceptionOrNull()?.message
+            assertTrue("$said", said != null && "Nothing was changed" in said && "1 person" in said)
+        }
+        assertTrue(steps.isEmpty())
+        // That very list can be restored: nothing else is replaced.
+        assertTrue(lists.previewNow(ListVersion.of(real)).isSuccess)
+        // As it says: the next follow publishes it again, even when no relay has any list.
+        relaysHold(*emptyArray<Pair<String, NostrEvent>>())
+        assertEquals(listOf(y, z), follow(z))
+    }
+
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
     @Test
     fun `the page has no other restore`() {

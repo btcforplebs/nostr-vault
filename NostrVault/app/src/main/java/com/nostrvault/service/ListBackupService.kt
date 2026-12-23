@@ -172,7 +172,8 @@ class ListBackupService @Inject constructor(
     /**
      * The newest copy of [old]'s list from the account's own relays and the
      * vault, with the rule every list edit uses ([ListMerge.editBase]).
-     * Failure carries what to tell the person. [alsoAsk]: more relays to look on.
+     * Failure carries what to tell the person. [alsoAsk]: more relays to look on. A failure too when this app still has
+     * a newer follow list under a refused one: it couldn't be kept in the vault first, so it would be replaced unseen.
      */
     private suspend fun currentList(old: ListVersion, alsoAsk: List<String> = emptyList()): Result<NostrEvent?> {
         val own = nostrService.ownListRelays(old.pubkey)
@@ -185,11 +186,14 @@ class ListBackupService @Inject constructor(
         // Never a follow list every relay refused: the vault keeps it, and another relay may. Unless an own one has it after all.
         val refused = feedService.refusedLists
         if (old.kind == 3) refused.taken(lookup, own)
-        return when (val base = ListMerge.editBase(refused.real(lookup), vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
-            is ListMerge.EditBase.Found -> Result.success(base.event)
-            ListMerge.EditBase.None -> Result.success(null)
-            is ListMerge.EditBase.Unknown -> Result.failure(IllegalStateException(base.why))
+        val found = when (val base = ListMerge.editBase(refused.real(lookup), vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
+            is ListMerge.EditBase.Found -> base.event
+            ListMerge.EditBase.None -> null
+            is ListMerge.EditBase.Unknown -> return Result.failure(IllegalStateException(base.why))
         }
+        val here = if (old.kind == 3) refused.lastReal(old.pubkey) else null
+        if (here != null && FollowListCopies.onlyHere(here, old, found)) return Result.failure(IllegalStateException(FollowListCopies.onlyHereLine(here)))
+        return Result.success(found)
     }
 
     /** For a follow list: the relays the feed loads it from too, so the newest list they have counts as the one replaced. */
