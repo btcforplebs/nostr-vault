@@ -237,6 +237,7 @@ internal fun MessageBubble(
                             color = if (isFromMe) OnAccent else PrimaryText,
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
+                            canPay = !holdMedia,
                             modifier = Modifier.padding(
                                 start = 14.dp,
                                 end = 14.dp,

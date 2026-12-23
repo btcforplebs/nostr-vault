@@ -67,7 +67,7 @@ interface InvoiceCardEntryPoint {
     fun walletStatus(): com.nostrvault.service.WalletStatus
 }
 
-private sealed interface PayState {
+internal sealed interface PayState {
     data object Idle : PayState
     data object Paying : PayState
     data object Paid : PayState
@@ -81,7 +81,14 @@ private sealed interface PayState {
  * Port of iOS LightningInvoiceCard (#1241).
  */
 @Composable
-fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifier) {
+fun LightningInvoiceCard(
+    match: NoteInvoices.Match,
+    modifier: Modifier = Modifier,
+    /** In a chat bubble: the smaller card of one height ([MessageInvoiceView]), paid the same way. */
+    inMessage: Boolean = false,
+    /** False in a request not accepted yet: the amount and Copy, and nothing to pay with. */
+    canPay: Boolean = true,
+) {
     val context = LocalContext.current
     val services = remember(context) {
         EntryPointAccessors.fromApplication(context.applicationContext, InvoiceCardEntryPoint::class.java)
@@ -112,7 +119,17 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
     val failed = state is PayState.Failed
     val payEnabled = hasWallet && !expired && (state == PayState.Idle || failed)
 
-    Surface(
+    if (inMessage) {
+        MessageInvoiceView(
+            messageInvoice(match, state, now, hasWallet, canPay, copied),
+            onPay = { confirming = true },
+            onCopy = {
+                clipboard.setText(AnnotatedString(match.invoice))
+                copied = true
+            },
+            modifier = modifier,
+        )
+    } else Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
         color = Surface2,
@@ -218,7 +235,7 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
         }
     }
 
-    if (confirming) {
+    if (confirming && canPay) {
         DestructiveConfirmDialog(
             title = "Pay this invoice?",
             consequence = confirmationMessage(details.amount, details.memo),
@@ -240,6 +257,31 @@ fun LightningInvoiceCard(match: NoteInvoices.Match, modifier: Modifier = Modifie
             onDismiss = { confirming = false },
         )
     }
+}
+
+/** What the card says in a chat bubble. An expired invoice has no Pay button; without [canPay] there is only the amount and Copy. */
+internal fun messageInvoice(
+    match: NoteInvoices.Match,
+    state: PayState,
+    now: Long,
+    hasWallet: Boolean,
+    canPay: Boolean,
+    copied: Boolean,
+): MessageInvoice {
+    val details = match.details
+    val expired = details.isExpired(now) && state != PayState.Paid
+    val failed = state is PayState.Failed
+    return MessageInvoice(
+        amount = amountText(details.amount),
+        status = if (canPay || expired) statusText(state, expired, details.expiresAt - now) else "",
+        memo = details.memo.takeIf { canPay },
+        note = if (canPay) footnote(state, expired, hasWallet, details.amount) else null,
+        failed = failed && canPay,
+        expired = expired,
+        pay = payLabel(state, expired).takeIf { canPay && (!expired || state == PayState.Paying) },
+        payEnabled = canPay && hasWallet && !expired && (state == PayState.Idle || failed),
+        copied = copied,
+    )
 }
 
 // ── Words (the same as iOS) ────────────────────────────────────────

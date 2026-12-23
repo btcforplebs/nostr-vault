@@ -6,6 +6,7 @@ import com.nostrvault.data.model.groups.GroupLink
 import com.nostrvault.data.model.groups.GroupPostLinks
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.ui.navigation.ProfileWebLink
+import com.nostrvault.util.NoteInvoices
 import com.nostrvault.util.findAllOnce
 
 /**
@@ -28,11 +29,11 @@ data class MessageRef(
 
 /**
  * The links in a chat message (one-to-one, private group, group chat): people,
- * posts, groups and web pages. Nothing here reads a relay. The labels and
+ * posts, groups, web pages and invoices. Nothing here reads a relay. The labels and
  * rules are the same on iPhone, Mac and web.
  */
 object MessageLinks {
-    /** At most this many cards under one message; any more show as their label in the text. */
+    /** At most this many cards and rows under one message; any more show as their label in the text. */
     const val MAX_CARDS = 10
 
     sealed class Token {
@@ -42,12 +43,24 @@ object MessageLinks {
         data class Post(val ref: MessageRef) : Token()
         data class Group(val link: String, val invite: GroupLink.Invite) : Token()
         data class Web(val url: String) : Token()
+        /** A Lightning invoice, as the feed reads one ([NoteInvoices]). */
+        data class Invoice(val match: NoteInvoices.Match) : Token()
         /** A `nostr:` code that doesn't read. */
         data class Unreadable(val code: String) : Token()
     }
 
-    /** A message as its bubble draws it: the words, and the cards under them. */
-    data class Parsed(val words: List<Token>, val cards: List<MessageRef>)
+    /** A message as its bubble draws it: the words, and under them its cards and rows in the order written. */
+    data class Parsed(val words: List<Token>, val items: List<Token>) {
+        /** The posts among them. */
+        val cards: List<MessageRef> get() = items.filterIsInstance<Token.Post>().map { it.ref }
+    }
+
+    /** What makes two links the same card, or null for one that stays in the words. */
+    internal fun itemKey(token: Token): String? = when (token) {
+        is Token.Post -> token.ref.key
+        is Token.Invoice -> token.match.invoice
+        else -> null
+    }
 
     /**
      * Web and group app links, `nostr:` codes, and the same codes on their own.
@@ -57,7 +70,9 @@ object MessageLinks {
     private val TOKEN = Regex(
         """https?://[^\s<>"]+|nostrvault://group\?[^\s<>"]+""" +
             """|@?nostr:(?:npub|nprofile|note|nevent|naddr)1[a-z0-9]+""" +
-            """|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+(?![A-Za-z0-9_@]|\.[A-Za-z0-9])""",
+            """|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+(?![A-Za-z0-9_@]|\.[A-Za-z0-9])""" +
+            // An invoice as NoteInvoices finds one; it is read there.
+            """|(?<![0-9a-z])(?:lightning:(?://)?)?ln(?:bcrt|bc|tbs|tb)[0-9]*[munp]?1[02-9ac-hj-np-z]{117,}(?![0-9a-z])""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -117,8 +132,9 @@ object MessageLinks {
         fun flush() { if (plain.isNotEmpty()) { out += Token.Text(plain.toString()); plain.clear() } }
         var at = 0
         for (match in TOKEN.findAllOnce(text)) {
-            val written = if (match.value.contains("://")) trimLink(match.value) else match.value
-            val token = token(written)
+            val invoice = NoteInvoices.find(match.value).firstOrNull()?.takeIf { it.raw == match.value }
+            val written = if (invoice == null && match.value.contains("://")) trimLink(match.value) else match.value
+            val token = invoice?.let { Token.Invoice(it) } ?: token(written)
             plain.append(text, at, match.range.first)
             at = match.range.first + written.length
             if (token == null) plain.append(written) else { flush(); out += token }
@@ -190,19 +206,20 @@ object MessageLinks {
     }
 
     /**
-     * [text] as its bubble draws it. Each post linked becomes a card under the
-     * words, once, and its code leaves the text with a full stop or comma
-     * right after it. Past [MAX_CARDS] a post stays in the words, as its label.
+     * [text] as its bubble draws it. Each post or invoice becomes a card under
+     * the words, once, and its code leaves the text with a full stop or comma
+     * right after it. Past [MAX_CARDS] it stays in the words, as its label.
      */
     fun parse(text: String): Parsed {
         val all = tokens(text)
-        if (all.none { it is Token.Post }) return Parsed(all, emptyList())
-        val cards = LinkedHashMap<String, MessageRef>()
+        if (all.none { itemKey(it) != null }) return Parsed(all, emptyList())
+        val items = LinkedHashMap<String, Token>()
         val words = mutableListOf<Token>()
         var cut = false
         for (token in all) {
-            if (token is Token.Post && (token.ref.key in cards || cards.size < MAX_CARDS)) {
-                cards.getOrPut(token.ref.key) { token.ref }
+            val key = itemKey(token)
+            if (key != null && (key in items || items.size < MAX_CARDS)) {
+                items.getOrPut(key) { token }
                 cut = true
                 continue
             }
@@ -212,7 +229,7 @@ object MessageLinks {
         // The space left at either end.
         (words.firstOrNull() as? Token.Text)?.let { words[0] = Token.Text(it.text.trimStart()) }
         (words.lastOrNull() as? Token.Text)?.let { words[words.lastIndex] = Token.Text(it.text.trimEnd()) }
-        return Parsed(words.filterNot { it is Token.Text && it.text.isEmpty() }, cards.values.toList())
+        return Parsed(words.filterNot { it is Token.Text && it.text.isEmpty() }, items.values.toList())
     }
 
     /** Joins the words after a card's code to those before it, leaving no hole: no double space and no empty line. */
