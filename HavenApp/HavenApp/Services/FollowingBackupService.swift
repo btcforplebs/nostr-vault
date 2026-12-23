@@ -1,6 +1,9 @@
 import Foundation
 import Combine
 
+/// The copies of each account's follow list saved on this device, one each
+/// time it changes. Shown and restored on the follows page of List backups
+/// (FollowCopiesSections); the feed also starts from the newest one.
 @MainActor
 class FollowingBackupService: ObservableObject {
     static let shared = FollowingBackupService()
@@ -8,12 +11,21 @@ class FollowingBackupService: ObservableObject {
     @Published var snapshots: [FollowingSnapshot] = []
 
     private var loadedAccountKey: String = ""
+    /// Where the files are; nil: the app's own folder.
+    private let directory: URL?
+    /// One at a time, so an older save can't land after a newer one.
+    private let writes = DispatchQueue(label: "following-backup.writes", qos: .utility)
+
+    init(directory: URL? = nil) {
+        self.directory = directory
+    }
 
     // MARK: - Persistence
 
     func loadSnapshots(forAccountKey key: String) {
+        writes.sync {} // a save on its way is part of the file
         loadedAccountKey = key
-        guard let url = Self.fileURL(forAccountKey: key),
+        guard let url = fileURL(forAccountKey: key),
               FileManager.default.fileExists(atPath: url.path) else {
             snapshots = []
             return
@@ -29,25 +41,26 @@ class FollowingBackupService: ObservableObject {
     }
 
     private func saveSnapshots(forAccountKey key: String) {
-        guard let url = Self.fileURL(forAccountKey: key) else { return }
+        guard let url = fileURL(forAccountKey: key) else { return }
         let store = FollowingSnapshotStore(snapshots: snapshots)
-        DispatchQueue.global(qos: .utility).async {
+        writes.async {
             if let data = try? JSONEncoder().encode(store) {
-                try? data.write(to: url)
+                try? data.write(to: url, options: .atomic)
             }
         }
     }
 
     /// nil with no account ("" key): nothing is saved for nobody.
-    private static func fileURL(forAccountKey key: String) -> URL? {
+    private func fileURL(forAccountKey key: String) -> URL? {
         guard !key.isEmpty else { return nil }
+        let name = "following_snapshots_\(key.replacingOccurrences(of: "/", with: "_")).json"
+        if let directory { return directory.appendingPathComponent(name) }
         guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Haven")
         }
         let havenDir = appSupport.appendingPathComponent("Haven", isDirectory: true)
         try? FileManager.default.createDirectory(at: havenDir, withIntermediateDirectories: true)
-        let safeKey = key.replacingOccurrences(of: "/", with: "_")
-        return havenDir.appendingPathComponent("following_snapshots_\(safeKey).json")
+        return havenDir.appendingPathComponent(name)
     }
 
     /// Factory reset: the backups in memory go with their files.
@@ -130,22 +143,19 @@ class FollowingBackupService: ObservableObject {
         return snapshots.last?.pubkeys ?? []
     }
 
+    /// An account's copies, oldest first; [] while another account's are loaded.
+    func copies(forAccountKey key: String) -> [FollowingSnapshot] {
+        loadedAccountKey == key ? snapshots : []
+    }
+
+    func loadIfNeeded(forAccountKey key: String) {
+        if loadedAccountKey != key { loadSnapshots(forAccountKey: key) }
+    }
+
     func deleteSnapshot(id: UUID, forAccountKey key: String) {
+        // Never save one account's copies into another's file.
+        loadIfNeeded(forAccountKey: key)
         snapshots.removeAll { $0.id == id }
         saveSnapshots(forAccountKey: key)
-    }
-
-    // MARK: - Comparison
-
-    /// Returns pubkeys present in the snapshot but NOT in the current following list.
-    func removedSince(snapshot: FollowingSnapshot, currentPubkeys: [String]) -> [String] {
-        let currentSet = Set(currentPubkeys)
-        return snapshot.pubkeys.filter { !currentSet.contains($0) }
-    }
-
-    /// Returns pubkeys present in the current following list but NOT in the snapshot.
-    func addedSince(snapshot: FollowingSnapshot, currentPubkeys: [String]) -> [String] {
-        let snapshotSet = Set(snapshot.pubkeys)
-        return currentPubkeys.filter { !snapshotSet.contains($0) }
     }
 }
