@@ -94,6 +94,8 @@ import com.nostrvault.ui.notification.FollowKind
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
                     // A relay can still hold a list the others refused: the newest real one counts, or the one under it.
+                    // One of the account's own relays has it after all: not refused.
+                    if (asked != null) refusedLists.taken(asked, own)
                     val lookup = asked?.let(refusedLists::real)
                     val fetched = listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy())).maxByOrNull { it.createdAt }
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
