@@ -200,6 +200,11 @@ class ListBackupService @Inject constructor(
         return followingBackupService.snapshotsFor(npub).map { FollowListCopies.version(it, pubkey) }
     }
 
+    /** [followCopies] that can be the newest list: a copy is saved as it is signed, so one refused since never was. */
+    private fun knownHere(pubkey: String): List<ListVersion> = followCopies(pubkey).filterNot {
+        feedService.refusedLists.names(pubkey, ContactManager.parseContactList(it.tags).pubkeys, it.createdAt)
+    }
+
     fun deleteFollowCopy(copy: ListVersion) {
         val npub = configStore.config.value.activeOrOwnerNpub()
         val id = FollowListCopies.copyId(copy) ?: return
@@ -229,7 +234,7 @@ class ListBackupService @Inject constructor(
             Preview(
                 current, comeBack, go, ListHistory.replacesPrivatePart(old, now),
                 newerElsewhere = if (old.kind != 3) null
-                else FollowListCopies.newerThanFound(followCopies(old.pubkey) + scanned.filter { it.pubkey == old.pubkey }, old, now),
+                else FollowListCopies.newerThanFound(knownHere(old.pubkey) + scanned.filter { it.pubkey == old.pubkey }, old, now),
             )
         }
 
@@ -274,7 +279,7 @@ class ListBackupService @Inject constructor(
 
     /** Whether this phone saved a newer follow list than the person was [shown]. */
     private fun savedSince(shown: Preview, old: ListVersion, now: ListVersion?): Boolean {
-        val newer = FollowListCopies.newerThanFound(followCopies(old.pubkey), old, now) ?: return false
+        val newer = FollowListCopies.newerThanFound(knownHere(old.pubkey), old, now) ?: return false
         return newer.id != shown.newerElsewhere?.id && newer.createdAt > (shown.newerElsewhere?.createdAt ?: Long.MIN_VALUE)
     }
 
@@ -319,9 +324,13 @@ class ListBackupService @Inject constructor(
         return outcome
     }
 
-    /** Undo for [unfollowMany]: puts [before] back as the newest follow list, by the same safe save as a restore. */
+    /**
+     * Undo for [unfollowMany]: puts [before] back as the newest follow list, by the same safe save as a restore. Not
+     * over a newer list only this phone knows of: its page can't show that one, List backups does.
+     */
     suspend fun undoUnfollow(before: ListVersion): String? {
         val shown = preview(before).getOrElse { return it.message ?: "Your newest follow list can't be checked. Nothing was changed." }
+        if (shown.newerElsewhere != null) return FollowListCopies.UNDO_NEWER
         return restore(before, shown)
     }
 

@@ -505,6 +505,29 @@ class FollowListRestoreTest {
         assertEquals(listOf(y, z), follow(z))
     }
 
+    @Test
+    fun `undo after a nuclear unfollow stops when this phone has a newer list`() = runBlocking {
+        val before = ListVersion.of(follows("before", now - 3000, x))
+        save(now - 100, y, z)
+        assertEquals(FollowListCopies.UNDO_NEWER, lists.undoUnfollow(before))
+        assertTrue(steps.isEmpty())
+        // Gone from this phone, the undo goes ahead.
+        lists.deleteFollowCopy(lists.followCopies(me).first())
+        assertNull(lists.undoUnfollow(before))
+        assertEquals(listOf(x), people(posted.single()))
+    }
+
+    @Test
+    fun `a follow every relay refused is no newer list on this phone`() = runBlocking {
+        val old = copy()
+        outcomes += BroadcastTally.Outcome.REFUSED
+        follow(z)
+        waitFor("not back") { feed.followedPubkeys.value == listOf(y) }
+        assertEquals("the copy is still listed", 2, lists.followCopies(me).size)
+        assertNull(shown(old).newerElsewhere)
+        assertNull(lists.undoUnfollow(ListVersion.of(follows("before", now - 3000, x))))
+    }
+
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
     @Test
     fun `the page has no other restore`() {
