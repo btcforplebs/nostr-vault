@@ -43,8 +43,9 @@ enum NuclearUnfollowService {
 
     enum Outcome {
         /// Published; `backup` is the list as it was, for Undo, and
-        /// `cut` the follows actually removed.
-        case done(removed: Int, backup: NostrEvent?, cut: Set<String>)
+        /// `cut` the follows actually removed. `unsent`: the vault has the
+        /// new list, but no relay took it yet.
+        case done(removed: Int, backup: NostrEvent?, cut: Set<String>, unsent: UnsentList?)
         case unchanged
         case refused(String)
     }
@@ -89,11 +90,14 @@ enum NuclearUnfollowService {
 
     private static func finish(_ outcome: ListVersionSave.Outcome<NostrEvent>, removed: Int,
                                backup: NostrEvent?, cut: Set<String>) -> Outcome {
-        switch outcome {
-        case .saved:
-            // The feed, follow buttons and WoT gate read the new list.
+        // The feed, follow buttons and WoT gate read the new list.
+        func done(_ unsent: UnsentList?) -> Outcome {
             Task { await FeedService.shared.refreshContactList() }
-            return .done(removed: removed, backup: backup, cut: cut)
+            return .done(removed: removed, backup: backup, cut: cut, unsent: unsent)
+        }
+        switch outcome {
+        case .saved: return done(nil)
+        case .notSent(let event, let base): return done(UnsentList(event, on: base))
         case .unchanged: return .unchanged
         case .refused(let why, _): return .refused(why)
         }

@@ -17,6 +17,7 @@ final class ListVersionSaveTests: XCTestCase {
         var newest: Result<Event?, ListVersionSave.Failure> = .success(Event(id: "old", pubkey: "me", created_at: 100))
         var keeps = true
         var stores = true
+        var taken = true
         var signer = "me"
         var log: [String] = []
 
@@ -29,7 +30,7 @@ final class ListVersionSaveTests: XCTestCase {
                       return Event(id: "new", pubkey: self.signer, created_at: notBefore)
                   },
                   store: { self.log.append("store \($0.id)"); return self.stores },
-                  send: { self.log.append("send \($0.id)") })
+                  send: { self.log.append("send \($0.id)"); return self.taken })
         }
     }
 
@@ -44,6 +45,16 @@ final class ListVersionSaveTests: XCTestCase {
         let outcome = await save(fake)
         XCTAssertEqual(fake.log, ["keep old", "sign 101", "store new", "send new"])
         guard case .saved(let event) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(event.id, "new")
+    }
+
+    /// Every relay refused it: the vault has it, but it isn't "saved" (refused follow lists, 2026-12-23).
+    func testAVersionNoRelayTookIsNotSaved() async {
+        let fake = Fake()
+        fake.taken = false
+        let outcome = await save(fake)
+        XCTAssertEqual(fake.log, ["keep old", "sign 101", "store new", "send new"])
+        guard case .notSent(let event, _) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(event.id, "new")
     }
 

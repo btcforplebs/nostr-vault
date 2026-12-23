@@ -69,12 +69,6 @@ extension NostrService {
         guard Self.restoreAccountNpub() == npub else {
             return .refused("You switched accounts during the merge. Your vault kept the merged list; this app didn't send it to your relays. Switch back and check it.")
         }
-        postEvent(signed)
-        switch kind {
-        case 3: await FeedService.shared.refreshContactList()
-        case 10000: MuteListStore.shared.ingest(signed)
-        default: break
-        }
-        return nil
+        return await sendNewVersion(signed, on: current)
     }
 }

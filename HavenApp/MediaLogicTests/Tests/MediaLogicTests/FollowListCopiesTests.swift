@@ -169,7 +169,7 @@ final class FollowListCopiesTests: XCTestCase {
         let restore = try source("Services/Nostr/NostrService+ListRestore.swift")
         var from = restore.startIndex
         for step in ["hexString == old.pubkey else", "current?.id == preview.current?.id else", "VaultSocket.publish(current)",
-                     "signAsNpub: npub", "VaultSocket.publish(signed)", "postEvent(signed)"] {
+                     "signAsNpub: npub", "VaultSocket.publish(signed)", "return await sendNewVersion(signed, on: current)"] {
             let found = try XCTUnwrap(restore.range(of: step, range: from..<restore.endIndex), step)
             from = found.upperBound
         }

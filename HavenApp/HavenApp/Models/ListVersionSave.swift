@@ -28,8 +28,8 @@ enum ListVersionSave {
         var sign: (_ kind: Int, _ content: String, _ tags: [[String]], _ notBefore: Int64) async -> Event?
         /// Whether the vault accepted the new version.
         var store: (Event) async -> Bool
-        /// Sends the new version to the account's relays.
-        var send: (Event) async -> Void
+        /// Sends the new version to the account's relays; false when it waited for them and none took it.
+        var send: (Event) async -> Bool
     }
 
     enum Build {
@@ -41,6 +41,8 @@ enum ListVersionSave {
 
     enum Outcome<Event> {
         case saved(Event)
+        /// The vault has the new version, built on `base`; no relay took it.
+        case notSent(Event, base: Event?)
         /// Nothing new was signed; `current` is the newest list as it is.
         case unchanged(current: Event?)
         /// `changed`: the list changed since it was shown.
@@ -86,8 +88,7 @@ enum ListVersionSave {
         guard steps.activeAccount() == pubkey else {
             return .refused("You switched accounts during the \(verb). Your vault kept the \(pastTense(verb)) list; this app didn't send it to your relays. Switch back and check it.")
         }
-        await steps.send(signed)
-        return .saved(signed)
+        return await steps.send(signed) ? .saved(signed) : .notSent(signed, base: current)
     }
 
     private static func pastTense(_ verb: String) -> String {

@@ -16,8 +16,13 @@ extension NostrService {
     /// Why a restore did not happen, in words for the person.
     enum ListRestoreError: Error {
         case refused(String)
+        /// The vault has the new list; every relay refused it.
+        case notSent(UnsentList)
         var message: String {
-            switch self { case .refused(let text): return text }
+            switch self {
+            case .refused(let text): return text
+            case .notSent: return UnsentList.notSentMessage
+            }
         }
     }
 
@@ -57,7 +62,8 @@ extension NostrService {
     ///    undone the same way; if it can't be kept there, nothing is published;
     /// 3. the old tags are signed by the same account, dated after the newest
     ///    (ListMerge.signedAt); kind 3 keeps the newest content;
-    /// 4. the vault must accept it, then it goes to the person's relays;
+    /// 4. the vault must accept it, then it goes to the person's relays; it is
+    ///    done only once one took it (`.notSent`);
     /// 5. the app's own copy of follows and mutes is reloaded.
     /// Never called without a tap.
     @MainActor
@@ -100,11 +106,19 @@ extension NostrService {
         guard Self.restoreAccountNpub() == npub else {
             return .refused("You switched accounts during the restore. Your vault kept the restored list; this app didn't send it to your relays. Switch back and check it.")
         }
-        postEvent(signed)
-        switch old.kind {
+        return await sendNewVersion(signed, on: current)
+    }
+
+    /// Sends a list the vault just took and reloads the app's own copy
+    /// meanwhile; `.notSent` when every relay refused it.
+    @MainActor
+    func sendNewVersion(_ signed: NostrEvent, on base: NostrEvent?) async -> ListRestoreError? {
+        async let taken = postAndWait(signed)
+        switch signed.kind {
         case 3: await FeedService.shared.refreshContactList()
         case 10000: MuteListStore.shared.ingest(signed)
         default: break
         }
-        return nil
-    }}
+        return await taken ? nil : .notSent(UnsentList(signed, on: base))
+    }
+}

@@ -43,7 +43,12 @@ extension NostrService {
                 await self?.signEventAsync(kind: kind, content: content, tags: tags, signAsNpub: nil, notBefore: notBefore)
             },
             store: { await VaultSocket.publish($0) },
-            send: { [weak self] in self?.postEvent($0) })
+            send: { [weak self] in
+                // The follow list (nuclear unfollow) waits for a relay's yes. The emoji lists don't.
+                if kind == 3 { return await self?.postAndWait($0) ?? false }
+                self?.postEvent($0)
+                return true
+            })
         return await ListVersionSave.save(steps, pubkey: author, kind: kind, verb: verb, build: build)
     }
 }
