@@ -31,6 +31,11 @@ object FollowListCopies {
         content = copy.contactListContent,
     )
 
+    private const val LAST_REAL_ID = "last-real"
+
+    /** The last real list under a refused one ([RefusedLists.lastReal]), which may be saved nowhere else. */
+    fun lastReal(list: ContactManager.ListCopy) = ListVersion(LAST_REAL_ID, list.owner, 3, list.createdAt, list.tags, list.content)
+
     /** The id [FollowingBackupService] knows [version] by, or null when it isn't one of this phone's copies. */
     fun copyId(version: ListVersion): String? = version.id.takeIf { it.startsWith(COPY_ID) }?.removePrefix(COPY_ID)
 
@@ -74,6 +79,9 @@ object FollowListCopies {
         if (copyId(newer) != null) {
             "This device has a newer copy of your follows, from $date: $count. It wasn't found in your vault or on your " +
                 "relays, so the changes below don't count it. A restore replaces that list too; the copy stays under Saved on this device."
+        } else if (newer.id == LAST_REAL_ID) {
+            "This app still has newer follows, from $date: $count. They weren't found in your vault or on your relays, so the " +
+                "changes below don't count them. A restore replaces that list too."
         } else {
             "Scan Relays found newer follows, from $date: $count. The relay that has them didn't answer now, so the " +
                 "changes below don't count them. A restore replaces that list too, and your vault may not have a copy of it."
