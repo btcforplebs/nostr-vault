@@ -628,16 +628,24 @@ const firstOk = promises => new Promise((ok, no) => {
   for (const p of promises) p.then(ok, () => { if (--left === 0) no(new Error("none took it")) })
 })
 
+/** Why a message to `peer` can't be sent at all, or null: refused before there's a bubble to keep it in. The screen asks
+ *  first and leaves the text and photos in the box (web bug hunt 2026-12-22, #18); sendMessage throws the same. */
+export function sendRefusal(ctx, peer, text, c = cryptoFor(ctx.session, { signer: ctx.signer })) {
+  if (c.reason) return sendError(`Can't send: ${c.reason}`)
+  // A secret key in the message: refused before any bubble shows it (net/secret-key-leak.js); the screens keep the words.
+  if (containsSecretKey(text)) return secretKeyError()
+  const { reason } = isRoom(peer) ? sendMembers(peer, ctx.session.pubkey) : {}
+  return reason ? sendError(reason) : null
+}
+
 export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null, replyTo = null } = {}) {
   const me = ctx.session.pubkey
   const c = crypto ?? cryptoFor(ctx.session, { signer: ctx.signer })
-  if (c.reason) throw sendError(`Can't send: ${c.reason}`)
-  // A secret key in the message: refused before any bubble shows it (net/secret-key-leak.js); the screens keep the words.
-  if (containsSecretKey(text)) throw secretKeyError()
+  const refused = sendRefusal(ctx, peer, text, c)
+  if (refused) throw refused
   // A room (dm-room.js): its members checked again. `room` is a Try again after a partial send: the same rumor (same
   // id, same time) to the members it missed only, never to the whole room.
   const members = isRoom(peer) ? sendMembers(peer, me) : null
-  if (members?.reason) throw sendError(members.reason)
   if (room && (!members || !room.only?.length || !room.only.every(pk => members.includes(pk)))) throw sendError(SEND_FAILED.other)
   const pid = `pending:${++pendingSeq}`
   const at = room?.rumor.created_at ?? now()
