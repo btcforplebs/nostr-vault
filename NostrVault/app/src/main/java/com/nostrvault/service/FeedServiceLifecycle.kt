@@ -110,6 +110,7 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
         if (mode == _feedMode.value) return
         val previousSubId = primaryFeedSubId()
         captureModeCache(_feedMode.value)
+        val leftComputed = _feedMode.value.isLocalDvm || notesAreComputed
         // The previous mode's fills and pages: their notes aren't this feed's.
         scrollBack.stopAll()
         _feedMode.value = mode
@@ -121,6 +122,8 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
         _pendingNotes.value = emptyList()
         resetFeedThreadReplies()
         val cachedAgeMs = restoreModeCache(mode)
+        // Nothing of this feed's own to show: the computed list stays up.
+        notesAreComputed = leftComputed && cachedAgeMs == null
         when (mode) {
             FeedMode.POPULAR, FeedMode.CATCH_UP, FeedMode.UNDERRATED -> showCachedLocalDvmOrLoad(mode, cachedAgeMs)
             FeedMode.GLOBAL -> {

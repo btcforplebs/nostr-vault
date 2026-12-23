@@ -329,6 +329,9 @@ class ProfileViewModel @Inject constructor(
             ProfileQuoteAsks.collect(filteredNotes, feedService.quotedNotes, { nostrService.profiles.value },
                 askNotes = { feedService.fetchMissingQuotedNotes(it) }, askPeople = { nostrService.fetchMissingProfiles(it) })
         }
+        ProfileOwnPosts.follow(viewModelScope, feedService.optimisticNote, pendingPostManager.withdrawn, { _pubkey.value }, ::addNote) { id ->
+            synchronized(this@ProfileViewModel) { if (seenNoteIds.remove(id)) _profileNotes.value = _profileNotes.value.filter { it.id != id } }
+        }
         // Follow / Unfollow reads the real list, as iOS does: a tap queued
         // until the list loads, or a publish rolled back, shows as it is.
         viewModelScope.launch {

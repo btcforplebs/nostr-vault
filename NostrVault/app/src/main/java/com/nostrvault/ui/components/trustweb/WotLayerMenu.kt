@@ -2,7 +2,6 @@ package com.nostrvault.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -39,6 +38,7 @@ import com.nostrvault.ui.navigation.DockMenuDivider
 import com.nostrvault.ui.navigation.DockMenuPanel
 import com.nostrvault.ui.navigation.dockMenuEnter
 import com.nostrvault.ui.navigation.dockMenuExit
+import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
 
 /**
@@ -88,7 +88,7 @@ internal fun WotLayerMenu(
         properties = PopupProperties(focusable = true, clippingEnabled = false),
     ) {
         Box(Modifier.fillMaxSize()) {
-            AnimatedVisibility(visibleState = shown, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) {
+            AnimatedVisibility(visibleState = shown, enter = fadeIn(Motion.control()), exit = fadeOut(Motion.control())) {
                 Box(
                     Modifier
                         .fillMaxSize()

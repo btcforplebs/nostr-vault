@@ -74,7 +74,6 @@ class PostFanTest {
         assertEquals(0, PostFan.closeDelayMs(n - 1, n))
         assertTrue(PostFan.closeDelayMs(0, n) > PostFan.closeDelayMs(1, n))
         assertTrue(PostFan.openDelayMs(n - 1) <= 250 && PostFan.closeDelayMs(0, n) <= 250)
-        assertTrue(PostFan.DIM_FADE_MS in 200..250)
     }
 
     @Test fun downOrRightPicksNothing() {

@@ -1,6 +1,5 @@
 package com.nostrvault.ui.screens
 
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -8,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import com.nostrvault.data.model.VaultActivity
 import com.nostrvault.data.model.VaultActivityFocus
+import com.nostrvault.ui.components.scrollToCentre
 import com.nostrvault.ui.navigation.RelayFocus
 import com.nostrvault.ui.navigation.VaultLineFocus
 import com.nostrvault.ui.navigation.VaultSection
@@ -33,6 +33,8 @@ internal fun VaultLineFocusEffect(
     outsideLines: () -> List<VaultActivity>,
     /** The line ids on screen, in list order. */
     shownIds: () -> List<String>,
+    /** Their keys in the list, in the same order. */
+    shownKeys: () -> List<Any>,
     /** Show the list that holds the line: All, or Outside your web. */
     showList: (outside: Boolean) -> Unit,
     onFocus: (String?) -> Unit,
@@ -41,6 +43,7 @@ internal fun VaultLineFocusEffect(
     val currentLines by rememberUpdatedState(lines)
     val currentOutside by rememberUpdatedState(outsideLines)
     val currentShown by rememberUpdatedState(shownIds)
+    val currentKeys by rememberUpdatedState(shownKeys)
     val currentShowList by rememberUpdatedState(showList)
     val currentFocus by rememberUpdatedState(onFocus)
     val currentSeen by rememberUpdatedState(onSeen)
@@ -58,13 +61,7 @@ internal fun VaultLineFocusEffect(
                     delay(150) // let the list lay the row out
                     val index = currentShown().indexOf(id)
                     if (index >= 0) {
-                        val state = currentListState
-                        state.animateScrollToItem(index)
-                        val layout = state.layoutInfo
-                        layout.visibleItemsInfo.firstOrNull { it.index == index }?.let { item ->
-                            val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-                            state.animateScrollBy((item.offset + item.size / 2 - center).toFloat())
-                        }
+                        currentListState.scrollToCentre(index, key = currentKeys()[index])
                         currentSeen(id)
                         currentFocus(id)
                         delay(3_000)

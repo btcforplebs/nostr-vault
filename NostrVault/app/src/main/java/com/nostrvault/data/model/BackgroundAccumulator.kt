@@ -29,8 +29,13 @@ class BackgroundAccumulator {
             else -> 500L
         }
 
-    /** Add a content note to the buffer. */
-    fun addNote(note: FeedNote) { synchronized(lock) { notes.add(note) } }
+    /**
+     * Add a content note to the buffer, unless [stillWanted] says no. Asked under the same lock as [drain]: a
+     * reset moves the feed on and then drains, so a note parsed for the previous list can't slip in after it.
+     */
+    fun addNote(note: FeedNote, stillWanted: () -> Boolean = { true }) {
+        synchronized(lock) { if (stillWanted()) notes.add(note) }
+    }
 
     /** Add a reaction engagement event. */
     fun addReaction(reaction: EngagementTracker.ReactionEvent) { synchronized(lock) { reactionEvents.add(reaction) } }

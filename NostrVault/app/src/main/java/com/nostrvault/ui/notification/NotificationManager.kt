@@ -134,6 +134,16 @@ class NotificationManager @Inject constructor() {
         }
     }
 
+    /**
+     * The published list for a follow change on [pubkeys] failed after its
+     * "Followed" / "Unfollowed" showed: that pill comes down and [reason]
+     * takes its place, so the two never sit side by side (meshign#33).
+     */
+    fun followPublishFailed(pubkeys: Collection<String>, recipientName: String, reason: String) {
+        FollowResultSupersede.pillsToDrop(_notifications.value, pubkeys).forEach(::dismiss)
+        showFollow(recipientName, FollowKind.FAILED(reason))
+    }
+
     /** Turns [pubkey]'s pending pill, if it has one, into a failure that times out. */
     fun failPendingFollow(pubkey: String, reason: String) {
         val pending = pendingFollowPill(pubkey) ?: return

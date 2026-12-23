@@ -12,9 +12,10 @@ import java.net.URLDecoder
  * through `NvFipsIngress` (the door), so root-relative links resolve against the site. iOS shows the same
  * page under its own `nvfips://` scheme instead, because WKWebView can't intercept http. A `.fips` URL must
  * never reach DNS: there it would only leak the npub and load whatever a resolver answered (FipsHostGuard).
+ * A port other than 80 is read through FIPS Node's tunnel at the site's own fd address ([MeshPortRoute]).
  */
 object FipsUrl {
-    /** The mesh door serves port 80 only (fips-v2 `MESH_PORT`). */
+    /** The port the mesh door serves (fips-v2 `MESH_PORT`). Other ports go through FIPS Node ([MeshPortRoute]). */
     const val MESH_PORT = 80
 
     private val npubRegex = Regex("^npub1[02-9ac-hj-np-z]{58}$")
@@ -41,20 +42,21 @@ object FipsUrl {
     fun hostOf(url: String): String? = parse(url)?.takeIf { !it.isOpaque }?.let { it.host ?: it.rawAuthority?.substringAfterLast('@')?.substringBefore(':') }
 
     /**
-     * `http(s)://<npub>.fips[:80]/a?b#c` as the browser loads it: `http://<npub>.fips/a?b#c`. Null for a host
-     * that is not an npub, or a port other than 80 (the door has no other). https is read as http: the mesh
-     * session is already end-to-end encrypted to that npub, and the door speaks plain HTTP. User info is dropped.
+     * `http(s)://<npub>.fips[:port]/a?b#c` as the browser loads it: `http://<npub>.fips[:port]/a?b#c`, port 80
+     * left out. Null for a host that is not an npub. https is read as http: the mesh session is already
+     * end-to-end encrypted to that npub, and the door speaks plain HTTP. User info is dropped.
      */
     fun siteUrl(url: String): String? {
         val uri = parse(url)?.takeIf { !it.isOpaque } ?: return null
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return null
         val npub = npubInFipsHost(hostOf(url)) ?: return null
-        if (uri.port != -1 && uri.port != MESH_PORT) return null
+        if (uri.port != -1 && uri.port !in 1..65535) return null
+        val port = if (uri.port == -1 || uri.port == MESH_PORT) "" else ":${uri.port}"
         val path = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
         val query = uri.rawQuery?.let { "?$it" } ?: ""
         val fragment = uri.rawFragment?.let { "#$it" } ?: ""
-        return "http://$npub.fips$path$query$fragment"
+        return "http://$npub.fips$port$path$query$fragment"
     }
 
     /** The npub a page URL reads from over the mesh, or null for anything else. */
@@ -85,14 +87,18 @@ object FipsUrl {
         val b = parse(base) ?: return null
         if (b.scheme?.lowercase() != "http" || (b.host != "127.0.0.1" && b.host != "[::1]" && b.host != "::1")) return null
         val s = parse(siteUrl(site) ?: return null) ?: return null
+        if (portOf(site) != MESH_PORT) return null
         val root = base.trimEnd('/')
         val path = s.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
         val query = s.rawQuery?.let { "?$it" } ?: ""
         return root + path + query
     }
 
-    /** The `Host` the site gets: its own name, as a browser on a FIPS daemon sends it. */
-    fun hostHeader(site: String): String? = meshNpub(site)?.let { "$it.fips" }
+    /** The `Host` the site gets: its own name (and port, when not 80), as a browser on a FIPS daemon sends it. */
+    fun hostHeader(site: String): String? = meshNpub(site)?.let { npub ->
+        val port = portOf(site)
+        if (port == MESH_PORT) "$npub.fips" else "$npub.fips:$port"
+    }
 
     /**
      * A mesh reply's `Location`, made safe: a relative one resolves against the page (so it stays on the site),
@@ -114,7 +120,7 @@ object FipsUrl {
         data class Mesh(val url: String) : Route
         /** An http(s) page on the internet: the browser. */
         data class Web(val url: String) : Route
-        /** A `.fips` address the browser can't open (not an npub, another port): refused, never sent to DNS. */
+        /** A `.fips` address the browser can't open (not an npub): refused, never sent to DNS. */
         data object RefusedFips : Route
         /** Everything else (mailto:, lightning:, nostr:…), or the toggle is off: the system. */
         data object System : Route
@@ -148,7 +154,7 @@ object FipsUrl {
     /**
      * Where a navigation inside the browser may go (WebViewClient.shouldOverrideUrlLoading). A `.fips` URL never
      * reaches the network: top-level it is served over the mesh, in a frame or as a websocket it is refused (the
-     * door is HTTP on port 80 only). From a mesh page ([fromMesh]) nothing goes to the internet by itself: a frame
+     * door is HTTP only). From a mesh page ([fromMesh]) nothing goes to the internet by itself: a frame
      * is refused, a page waits for the reader ([Navigation.LeaveMesh]).
      */
     fun navigation(url: String, isMainFrame: Boolean, fromMesh: Boolean): Navigation {
@@ -218,7 +224,7 @@ object FipsUrl {
     // Every request the page makes (WebViewClient.shouldInterceptRequest)
 
     sealed interface Request {
-        /** Read it through the door to [npub]'s port 80. */
+        /** Read it over the mesh from [npub]: the door for port 80, FIPS Node's tunnel for another ([site]'s port). */
         data class Mesh(val npub: String, val site: String) : Request
         /** Answer with nothing: it must not reach the network. */
         data object Block : Request

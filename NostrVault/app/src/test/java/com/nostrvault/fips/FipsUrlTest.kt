@@ -47,7 +47,11 @@ class FipsUrlTest {
     }
 
     @Test fun onlyTheDoorsPortAndNpubHostsMap() {
-        assertNull("the door serves port 80 only", FipsUrl.siteUrl("http://$npub.fips:8080/"))
+        assertEquals("another port is kept: FIPS Node's tunnel reads it", "http://$npub.fips:8080/a?b#c", FipsUrl.siteUrl("https://$npub.fips:8080/a?b#c"))
+        assertEquals(8080, FipsUrl.portOf("http://$npub.fips:8080/"))
+        assertEquals(80, FipsUrl.portOf("http://$npub.fips/"))
+        assertNull("port 0 is no port", FipsUrl.siteUrl("http://$npub.fips:0/"))
+        assertEquals(npub, FipsUrl.meshNpub("http://$npub.fips:4881/fips/"))
         assertNull(FipsUrl.siteUrl("http://site.fips/"))
         assertNull(FipsUrl.siteUrl("http://example.com/"))
         assertNull(FipsUrl.siteUrl("ftp://$npub.fips/"))
@@ -62,6 +66,8 @@ class FipsUrlTest {
         assertNull("only a loopback door", FipsUrl.doorUrl("http://example.com/t", "http://$npub.fips/"))
         assertNull(FipsUrl.doorUrl(base, "http://example.com/"))
         assertEquals("$npub.fips", FipsUrl.hostHeader("http://$npub.fips/a"))
+        assertEquals("$npub.fips:8080", FipsUrl.hostHeader("http://$npub.fips:8080/a"))
+        assertNull("the door has no other port", FipsUrl.doorUrl(base, "http://$npub.fips:8080/"))
     }
 
     @Test fun redirectsStayOnTheMeshOrLeaveItOpenly() {
@@ -71,7 +77,7 @@ class FipsUrlTest {
         assertEquals("http://$npub.fips/x", FipsUrl.redirectTarget("https://$npub.fips/x", page))
         assertEquals("https://example.com/", FipsUrl.redirectTarget("https://example.com/", page))
         assertNull("an unservable .fips target never reaches DNS", FipsUrl.redirectTarget("http://site.fips/", page))
-        assertNull(FipsUrl.redirectTarget("http://$npub.fips:8443/", page))
+        assertEquals("another port of a .fips site is its site URL", "http://$npub.fips:8443/", FipsUrl.redirectTarget("http://$npub.fips:8443/", page))
         assertNull(FipsUrl.redirectTarget("javascript:alert(1)", page))
     }
 
@@ -82,7 +88,7 @@ class FipsUrlTest {
         assertEquals(Route.Mesh(site), FipsUrl.route("https://$npub.fips", inApp = false))
         assertEquals(Route.RefusedFips, FipsUrl.route("http://site.fips/", inApp = true))
         assertEquals(Route.RefusedFips, FipsUrl.route("http://site.fips/", inApp = false))
-        assertEquals(Route.RefusedFips, FipsUrl.route("http://$npub.fips:8080/", inApp = false))
+        assertEquals(Route.Mesh("http://$npub.fips:8080/"), FipsUrl.route("http://$npub.fips:8080/", inApp = false))
         assertEquals(Route.Web("https://example.com/a"), FipsUrl.route("https://example.com/a", inApp = true))
         assertEquals(Route.Web("http://example.com/a"), FipsUrl.route("http://example.com/a", inApp = true))
         assertEquals(Route.System, FipsUrl.route("https://example.com/a", inApp = false))
@@ -159,7 +165,8 @@ class FipsUrlTest {
     @Test fun aWebPageCannotMakeTheEngineDialAnyone() {
         assertEquals(Request.Block, FipsUrl.request("http://$npub.fips/x.png", isMainFrame = false, meshPage = null, allowedTopLevel = false))
         assertEquals(Request.Block, FipsUrl.request("http://site.fips/", isMainFrame = true, meshPage = null, allowedTopLevel = true))
-        assertEquals(Request.Block, FipsUrl.request("http://$npub.fips:8080/", isMainFrame = true, meshPage = null, allowedTopLevel = true))
+        assertEquals(Request.Block, FipsUrl.request("http://$npub.fips:8080/x.png", isMainFrame = false, meshPage = null, allowedTopLevel = false))
+        assertEquals(Request.Mesh(npub, "http://$npub.fips:8080/"), FipsUrl.request("http://$npub.fips:8080/", isMainFrame = true, meshPage = null, allowedTopLevel = false))
         assertEquals(Request.Pass, FipsUrl.request("https://example.com/a.png", isMainFrame = false, meshPage = null, allowedTopLevel = false))
     }
 
@@ -176,6 +183,8 @@ class FipsUrlTest {
         assertTrue("no websocket: WebView never intercepts one", csp.contains("connect-src http://$npub.fips;"))
         assertFalse("'self' would allow ws://<npub>.fips, which goes to DNS", FipsUrl.meshPolicy(npub, 80).contains("'self'"))
         assertEquals("off", headers["X-DNS-Prefetch-Control"])
+        val onPort = FipsUrl.meshPolicy(npub, 8080)
+        assertTrue("another port's page keeps to its own origin", onPort.contains("connect-src http://$npub.fips:8080;"))
     }
 
     @Test fun typedAddressesGetAScheme() {

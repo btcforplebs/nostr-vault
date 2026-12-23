@@ -74,6 +74,7 @@ internal fun ImportNotesStep(viewModel: SetupWizardViewModel) {
 
         AnimatedContent(
             targetState = selectedTab,
+            transitionSpec = { ShellMotion.tab() },
             label = "import_tab",
         ) { tab ->
             when (tab) {
