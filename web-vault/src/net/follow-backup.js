@@ -1,7 +1,7 @@
-// Following Backup (iPhone FollowingBackupView, FollowingSnapshot, FeedService.restoreContactList): copies of your
-// follow list (kind 3) kept in this browser, older lists found on your relays, what changed since each, and putting
-// one back. Restore publishes the old list as your follow list now, so it is only ever done after the user confirms.
-import { pool, publishRelays, uniq, PROFILE_RELAYS } from "./pool.js"
+// Copies of your follow list (kind 3) kept in this browser, what changed since each, and putting one back (Settings ›
+// Recover a List › Follows, screens/FollowRestore.jsx). Restore publishes the old list as your
+// follow list now, so it is only ever done after the user confirms.
+import { pool, publishRelays } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { followsOf, findLatestList, ownMajority, NO_OWN_RELAYS } from "./follows.js"
 import { verifyEvent } from "nostr-tools/pure"
@@ -56,15 +56,9 @@ export async function keepSnapshot(store, list, me) {
 export const keepFollowChange = (me, before, after, store = snapshotStore(me)) =>
   keepSnapshot(store, before, me).then(() => keepSnapshot(store, after, me)).then(() => true, () => false)
 
-// ---- Older lists on the relays ----
-
-/** Every list of yours the relays still hold (most keep only the newest; some keep history), newest first. */
-export async function scanRelays(me, relays, { query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
-  const evs = await query(uniq([...relays, ...PROFILE_RELAYS]), { kinds: [3], authors: [me], limit: 50 }, { maxWait: 10_000 })
-  const by = new Map()
-  for (const ev of evs) if (!by.has(ev.id) && ownList(ev, me)) by.set(ev.id, pick(ev))
-  return [...by.values()].sort((a, b) => b.created_at - a.created_at)
-}
+/** The copies in `store` that `found` (ids) doesn't have, newest first: findVersions leaves out one dated ahead of now,
+ *  since it can't be judged in a merge, but it was saved here and can still be restored. */
+export const otherCopies = async (store, me, found) => (await store.all()).filter(s => ownList(s, me) && !found.has(s.id))
 
 /** Against the list you have now: who the old one has that you no longer follow, and who you've added since. */
 export function diffLists(current, old) {

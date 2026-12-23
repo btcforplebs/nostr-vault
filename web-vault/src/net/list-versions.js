@@ -1,11 +1,11 @@
 // The versions of one of the user's lists that can be found (Settings › Recover a List): what this browser's vault
-// kept (its /lists history route, haven-go list_history.go), the Following Backup copies for kind 3, and whatever
+// kept (its /lists history route, haven-go list_history.go), the copies follow-backup.js saved for kind 3, and whatever
 // the user's relays and the profile index still hold (most keep only the newest; some keep history). Only the user's
 // own, validly signed copies count, since a merge republishes their entries as the user's. Nothing here signs.
 import { verifyEvent } from "nostr-tools/pure"
-import { pool, uniq, PROFILE_RELAYS } from "./pool.js"
+import { pool, uniq, DEFAULT_RELAYS, PROFILE_RELAYS } from "./pool.js"
 import { MAX_SKEW } from "./follows.js"
-import { snapshotStore } from "./follow-backup.js"
+import { snapshotStore, ownList } from "./follow-backup.js"
 import { MERGE_KINDS } from "./list-version-merge.js"
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -43,7 +43,7 @@ export async function findVersions(ctx, kind, { sources, at = now() } = {}) {
     // Not "vault": an imported run may have holes, so it never counts as unbroken (list-version-merge.js).
     imported: () => ctx.vault.lists?.query({ ...filter, ...IMPORTED }) ?? [],
     browser: () => (kind === 3 ? snapshotStore(me).all() : []),
-    relays: () => pool.querySync(uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...PROFILE_RELAYS]), { ...filter, limit: 50 }, { maxWait: 8000 }),
+    relays: () => pool.querySync(uniq([...ctx.account.relays.read, ...ctx.account.relays.write, ...(kind === 3 ? DEFAULT_RELAYS : []), ...PROFILE_RELAYS]), { ...filter, limit: 50 }, { maxWait: 8000 }),
   }
   const by = new Map()
   await Promise.all(Object.entries(read).map(async ([from, get]) => {
@@ -58,16 +58,19 @@ export async function findVersions(ctx, kind, { sources, at = now() } = {}) {
 }
 
 /**
- * For the page's first view: each mergeable list with how many versions this browser's vault holds and when the
- * newest is from. Only the vault is asked (fast, offline); a list's own page asks the relays too.
+ * For the page's first view: each mergeable list with how many versions this browser holds (its vault, and for kind 3
+ * the copies saved beside it) and when the newest is from. No relay is asked (fast, offline); a list's own page does.
  * -> [{ kind, name, versions, newest }]
  */
-export async function listOverview(ctx, { at = now() } = {}) {
+export async function listOverview(ctx, { at = now(), store = snapshotStore(ctx.session.pubkey) } = {}) {
   const me = ctx.session.pubkey
   const kinds = MERGE_KINDS.map(k => k.kind)
-  const evs = await keptVersions(ctx.vault.lists, { kinds, authors: [me] }).catch(() => [])
+  const [evs, copies] = await Promise.all([
+    keptVersions(ctx.vault.lists, { kinds, authors: [me] }).catch(() => []),
+    store.all().then(all => all.filter(s => ownList(s, me)), () => []),
+  ])
   return MERGE_KINDS.map(({ kind, name }) => {
-    const mine = evs.filter(e => ownVersion(e, me, kind, at))
+    const mine = [...evs.filter(e => ownVersion(e, me, kind, at)), ...(kind === 3 ? copies : [])]
     return { kind, name, versions: new Set(mine.map(e => e.id)).size, newest: mine.reduce((n, e) => Math.max(n, e.created_at), 0) }
   })
 }

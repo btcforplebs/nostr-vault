@@ -16,7 +16,7 @@ export function SafetySection({ method, followSavedAt, backupAt, onBackup, backu
   return (
     <Section title="Is it safe?" detail={`${done} of 3`}>
       <Row icon="key" title={key.title} detail={key.detail} state={key.done ? "done" : "todo"} href="#/accounts" />
-      <Row icon="people" title="Follow list saved" href="#/settings/following-backup" state={followSavedAt ? "done" : "todo"}
+      <Row icon="people" title="Follow list saved" href="#/settings/recover-list?kind=3" state={followSavedAt ? "done" : "todo"}
         detail={followSavedAt ? `Last saved ${relative(followSavedAt)}.` : "Not saved yet. If a client wipes it, you can't get it back."} />
       <Row icon="zip" title="Backup file" state={backupAt ? "done" : "todo"}
         detail={backupAt ? `Last made ${relative(backupAt)}.` : "Never made. Keep one somewhere off this device."}>

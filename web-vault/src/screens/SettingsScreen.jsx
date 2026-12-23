@@ -11,7 +11,6 @@ import { useBlocks } from "../components/useBlocks.js"
 import { RelaysPage } from "./RelaysPage.jsx"
 import { MediaServersPage } from "./MediaServersPage.jsx"
 import { RecentlyDeletedPage } from "./RecentlyDeletedPage.jsx"
-import { FollowingBackupPage } from "./FollowingBackupPage.jsx"
 import { RecoverListPage } from "./RecoverListPage.jsx"
 import { UnblockDialog } from "../components/Moderation.jsx"
 import { useProfile } from "../components/useProfile.js"
@@ -45,6 +44,8 @@ const GROUPS = [...SETTINGS_GROUPS].sort((a, b) => rank(a) - rank(b))
 const Icon = ({ d, size = 16 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
 
 export function SettingsScreen({ ctx, page }) {
+  // Following Backup's old address: that page is Recover a List's Follows now (RecoverListPage kindFromHash).
+  if (page === "following-backup") return <Page ctx={ctx} page="recover-list" />
   if (isPage(page)) return <Page ctx={ctx} page={page} />
   return <Index ctx={ctx} />
 }
@@ -144,7 +145,6 @@ function Page({ ctx, page }) {
       {page === "privacy" && <PrivacyPage ctx={ctx} />}
       {page === "notifications" && <NotificationsPage />}
       {page === "recently-deleted" && <RecentlyDeletedPage ctx={ctx} />}
-      {page === "following-backup" && <FollowingBackupPage ctx={ctx} />}
       {page === "recover-list" && <RecoverListPage ctx={ctx} />}
       {page === "relays" && <RelaysPage ctx={ctx} />}
       {page === "media-servers" && <MediaServersPage ctx={ctx} />}
