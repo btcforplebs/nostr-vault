@@ -1009,7 +1009,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1094,8 +1094,8 @@ checksum = "80bb028c8b4148c9ee0cca68fcd9add6044e81d3619f48577ddf13a263d047a2"
 
 [[package]]
 name = "fips-core"
-version = "0.6.0-dev"
-source = "git+https://github.com/btcforplebs/fips?rev=ce539dbe#ce539dbe5da80e97b46b7c44e0d46db783a67b6c"
+version = "0.6.0"
+source = "git+https://github.com/btcforplebs/fips?rev=771e1b53#771e1b53fd0c6c7b333a831f900a7c5219436efd"
 dependencies = [
  "bech32",
  "chacha20poly1305",
@@ -1116,8 +1116,8 @@ dependencies = [
 
 [[package]]
 name = "fips-mesh"
-version = "0.6.0-dev"
-source = "git+https://github.com/btcforplebs/fips?rev=ce539dbe#ce539dbe5da80e97b46b7c44e0d46db783a67b6c"
+version = "0.6.0"
+source = "git+https://github.com/btcforplebs/fips?rev=771e1b53#771e1b53fd0c6c7b333a831f900a7c5219436efd"
 dependencies = [
  "arc-swap",
  "bluer",
@@ -2784,7 +2784,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3356,9 +3356,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.53.2"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e95f91fcc7a621e8b030f6aa23c71fe9838ae2fb4d8118b75602a328f5144044"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
