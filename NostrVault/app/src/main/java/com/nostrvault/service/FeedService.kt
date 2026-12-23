@@ -609,6 +609,7 @@ class FeedService @Inject constructor(
     // The newest real kind 3 this device holds (loaded from relays or signed here), so a Save
     // never edits a copy older than one already seen. See ContactManager.saveBase.
     @Volatile internal var knownContactList: ContactManager.ListCopy? = null
+    internal val refusedLists = RefusedLists()
     // Follow edits not yet signed or refused; only the last one to finish sets the shown list.
     internal val contactEditsInFlight = java.util.concurrent.atomic.AtomicInteger(0)
     // created_at of the contact list we last published/committed locally. The
