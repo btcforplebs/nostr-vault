@@ -36,6 +36,33 @@ final class MessageFileLinkTests: XCTestCase {
         }
     }
 
+    /// Whatever stands around it, the link is its own piece, ending at its key's last character.
+    func testAnythingCanStandAroundIt() {
+        let l = link("image/jpeg")
+        for (before, after) in [("\"", "\""), ("`", "`"), ("*", "*"), ("**", "**"), (",", ","), ("/", "/"), ("|", "|"), ("…", "…"), ("（", "）"), ("【", "】"),
+                                ("「", "」"), ("\u{200B}", "\u{200B}"), ("", "%"), ("", "%20"), ("", "&a=1"), ("", "="), ("", "=="), ("", "?x"), ("nostr:", ""),
+                                ("see:", "."), ("https://a.example/b,", ""), ("\u{FEFF}", "\u{2060}")] {
+            let text = before + l + after
+            let parts = DMAttachment.split(text, withVideos: true)
+            XCTAssertEqual(parts.images.map(\.absoluteString), [l], text)
+            hidesKey(parts.text, text)
+            for shown in [MessagePreview.text(text), DMFile.displayText(text), DMAttachment.copyText(parts)] { hidesKey(shown, text) }
+            XCTAssertTrue(DMFile.displayText(text).contains("Photo"), text)
+            XCTAssertTrue(DMAttachment.copyText(parts).contains("Photo"), text)
+        }
+        XCTAssertEqual(DMAttachment.split(l.replacingOccurrences(of: "https", with: "HTTPS")).images.map(\.absoluteString), [l])
+    }
+
+    /// Copy takes the words, and a locked file's name in place of its link.
+    func testCopyNamesTheFiles() {
+        func copied(_ text: String) -> String { DMAttachment.copyText(DMAttachment.split(text, withVideos: true)) }
+        XCTAssertEqual(copied(link("image/jpeg")), "Photo")
+        XCTAssertEqual(copied("hi \(link("application/pdf")) there"), "hi there\nFile")
+        XCTAssertEqual(copied("hi\n\(link("audio/mpeg")) \(link("video/mp4"))"), "hi\nVideo\nAudio")
+        XCTAssertEqual(copied("hello"), "hello")
+        XCTAssertEqual(copied("hello https://a.example/b.jpg"), "hello", "a plain photo is left out, as before")
+    }
+
     func testTwoLinksTypedTogetherAreBothFound() {
         let parts = DMAttachment.split("(\(link("image/png", "one"))),(\(link("image/png", "two")))")
         XCTAssertEqual(parts.images.count, 2)
@@ -45,7 +72,7 @@ final class MessageFileLinkTests: XCTestCase {
     /// One that can't be opened is still never shown: it may hold most of a key.
     func testALinkThatDoesNotReadSaysFile() {
         let l = link("image/jpeg")
-        for text in [l + "x9", String(l.dropLast(9)), l.replacingOccurrences(of: "https", with: "http"), "_\(l)_", l.replacingOccurrences(of: "https", with: "HTTPS")] {
+        for text in [l + "x9", String(l.dropLast(9)), l.replacingOccurrences(of: "https", with: "http"), "_\(l)_"] {
             XCTAssertEqual(DMAttachment.split(text).text, text.hasPrefix("_") ? "_ File" : "File", text)
             XCTAssertEqual(MessagePreview.text(text), text.hasPrefix("_") ? "_ File" : "File", text)
         }

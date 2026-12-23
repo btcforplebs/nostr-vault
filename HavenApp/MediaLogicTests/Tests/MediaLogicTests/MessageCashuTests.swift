@@ -27,10 +27,11 @@ final class MessageCashuTests: XCTestCase {
     }
 
     func testWhatIsNotATokenStaysText() {
-        for text in ["cashu is nice", "cashuBshort", "CASHUB" + token.dropFirst(6), "xcashuB" + token.dropFirst(6), "cashuC" + token.dropFirst(6),
+        for text in ["cashu is nice", "cashuBshort", "CASHUB" + token.dropFirst(6), "xcashuB" + token.dropFirst(6), "cashuC" + token.dropFirst(6), "cashu:cashuC" + token.dropFirst(6),
                      "https://wallet.example/?token=" + token, "https://wallet.example/#" + token] {
             XCTAssertEqual(found(text), [], text)
             XCTAssertEqual(MessageLinks.split(text).text, text)
+            if !text.hasPrefix("http") { XCTAssertTrue(MessageLinks.attributed(text, names: [:]).runs.allSatisfy { $0.link == nil }, text) }
         }
     }
 

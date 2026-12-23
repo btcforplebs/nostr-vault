@@ -68,7 +68,7 @@ struct GroupBubble: View {
                         .padding(.horizontal, 6)
                 }
                 content
-                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: parts.text,
+                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: DMAttachment.copyText(parts),
                                          mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) },
                                          onDelete: onDelete, onReply: onReply)
                     // VoiceOver's way to swipe-reply: a named action on the

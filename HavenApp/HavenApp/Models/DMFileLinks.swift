@@ -44,11 +44,13 @@ extension DMFile {
                 rest = rest[mark.upperBound...]
                 continue
             }
-            let start = rest[..<mark.lowerBound].range(of: "https://", options: .caseInsensitive)?.lowerBound ?? rest.startIndex
+            // The nearest one before the key: another address can be typed against it.
+            let scheme = rest[..<mark.lowerBound].range(of: "https://", options: [.caseInsensitive, .backwards])
+            let start = scheme?.lowerBound ?? rest.startIndex
             keep(plain + rest[..<start], before: true)
             plain = ""
             found = true
-            let link = String(rest[start..<tail.endIndex])
+            let link = (scheme == nil ? "" : "https://") + rest[(scheme?.upperBound ?? start)..<tail.endIndex]
             guard parseLink(link) != nil else {
                 out.append(String(localized: "File"))
                 return out

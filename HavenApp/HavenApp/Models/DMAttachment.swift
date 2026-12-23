@@ -38,6 +38,12 @@ enum DMAttachment {
                 parts.images.filter { !isFile($0) }, parts.videos.filter { !isFile($0) }, parts.audio)
     }
 
+    /// What Copy takes: the words, and a locked file's name instead of its link.
+    static func copyText(_ parts: Parts) -> String {
+        let locked = (parts.images + parts.videos + parts.audio).map(\.absoluteString).filter(DMFile.isLink)
+        return ([parts.text] + locked.map(DMFile.displayText)).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
     /// A received message split for display: the photos it links, in order and
     /// without repeats, and the text with those links taken out. Only http(s)
     /// links whose path ends in an image or GIF extension count — anything

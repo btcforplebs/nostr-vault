@@ -213,7 +213,7 @@ struct MessageBubbleView: View {
                     }
                 )
                 .messageReactionMenu(enabled: onReact != nil && message.rumorId != nil && message.sendState == nil,
-                                     copyText: parts.text, mine: myReactions,
+                                     copyText: DMAttachment.copyText(parts), mine: myReactions,
                                      onPick: { onReact?($0) }, onRemove: { onUnreact?($0) }, onReply: onReply)
                 // VoiceOver's way to swipe-reply: a named action on the
                 // bubble itself (on the row it would merge the bubble).
