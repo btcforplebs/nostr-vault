@@ -330,6 +330,12 @@ object HavenBridge {
     external fun nip46SignEvent(eventJson: String): String?
 
     /**
+     * Why the last NIP-46 call returned null, as the Go side classified it:
+     * "timeout", "offline", "disconnected", "rejected:<msg>", "error:<detail>", or "".
+     */
+    external fun nip46LastError(): String?
+
+    /**
      * Makes the live session for [signerPubkey] the active one and returns its
      * user pubkey, or null when there is no live session for it (log in with
      * [nip46Connect]). One session per signer is kept by the Go core (#168).

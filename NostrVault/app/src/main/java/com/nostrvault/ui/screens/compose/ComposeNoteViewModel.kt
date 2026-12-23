@@ -32,6 +32,7 @@ import com.nostrvault.ui.components.AccountInfo
 import com.nostrvault.ui.components.buildAccountInfos
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
+import com.nostrvault.ui.screens.compose.PastedMediaUrl
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -532,17 +533,14 @@ class ComposeNoteViewModel @Inject constructor(
 
     private suspend fun downloadAndAttachUrl(url: String) = withContext(Dispatchers.IO) {
         try {
-            val connection = java.net.URL(url).openConnection()
-            connection.connect()
-            val mimeType = connection.contentType ?: "application/octet-stream"
-            val isVideo = mimeType.startsWith("video/")
-
             val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
-            connection.getInputStream().use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+            val mimeType = try {
+                PastedMediaUrl.download(url, tempFile)
+            } catch (e: Exception) {
+                tempFile.delete()
+                throw e
             }
+            val isVideo = mimeType.startsWith("video/")
 
             val uri = Uri.fromFile(tempFile)
             withContext(Dispatchers.Main) {
@@ -899,6 +897,9 @@ class ComposeNoteViewModel @Inject constructor(
                 val message = if (text.isNotBlank()) PostingAccount.NOTE_MESSAGE else PostingAccount.MESSAGE
                 notificationManager.showError(message)
                 _error.value = message
+            } catch (e: com.nostrvault.service.NIP46SignError) {
+                // The remote signer didn't sign: the text stays, the draft is saved, Try Again is offered.
+                reportSendError(com.nostrvault.service.SignerPostFailure.message(e.message))
             } catch (e: Exception) {
                 Log.e("ComposeNote", "publish failed", e)
                 reportSendError(e.message ?: "Failed to publish")
@@ -914,6 +915,9 @@ class ComposeNoteViewModel @Inject constructor(
             "This account can only read: there is no key for it here, so it can't post or upload. Switch to an account that can post."
         internal const val ALREADY_SENDING = "This note is still sending. It will show up in a moment."
     }
+
+    /** Keep Editing on a "Not Posted" message. */
+    fun clearError() { _error.value = null }
 
     /** On the screen if it is still open, otherwise as a banner over whatever is. */
     private fun reportSendError(message: String) {

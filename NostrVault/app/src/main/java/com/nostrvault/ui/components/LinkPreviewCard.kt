@@ -412,7 +412,7 @@ private val previewLoaderLock = Any()
 @Volatile private var previewImageLoaderInstance: ImageLoader? = null
 
 /** Coil loader for og:image: the app's caches, the guarded client. */
-private fun previewImageLoader(context: Context): ImageLoader {
+internal fun previewImageLoader(context: Context): ImageLoader {
     previewImageLoaderInstance?.let { return it }
     return synchronized(previewLoaderLock) {
         previewImageLoaderInstance ?: run {

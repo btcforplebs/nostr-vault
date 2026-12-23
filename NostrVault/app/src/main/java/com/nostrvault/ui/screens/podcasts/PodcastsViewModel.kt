@@ -31,7 +31,10 @@ class PodcastsViewModel @Inject constructor(
     val activeAccount: StateFlow<String> = configStore.activeAccountHexPubkey
 
     fun refreshStore() { viewModelScope.launch { store.refresh() } }
-    fun loadFeed(url: String, force: Boolean = false) { viewModelScope.launch { feeds.load(url, force) } }
+    /** [publicOnly] for a feed someone else picked (a follow's shelf): see [PodcastFeedLoader.load]. */
+    fun loadFeed(url: String, force: Boolean = false, publicOnly: Boolean = false) {
+        viewModelScope.launch { feeds.load(url, force, publicOnly) }
+    }
     fun loadShow(pubkey: String, force: Boolean = false) { viewModelScope.launch { nostrShows.load(pubkey, force) } }
 
     /** Who "Podcasters to follow" leaves out: you, your follows and your blocks, as discovery judges them. */

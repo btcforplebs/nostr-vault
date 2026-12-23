@@ -36,7 +36,7 @@ internal suspend fun FeedService.followManyImpl(pubkeys: List<String>, account: 
     val next = previous + added
     _followedPubkeys.value = next
     publishContactList(next, ContactManager.FollowEdit(add = added), rollback = previous) { why ->
-        notificationManager.showFollow(label, FollowKind.FAILED(followFailedMessage(follow = true, why)))
+        notificationManager.followPublishFailed(added, label, followFailedMessage(follow = true, why))
     }
     recomputeFilteredNotes()
     resubscribePrimaryToConnected()

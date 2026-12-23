@@ -27,6 +27,18 @@ internal object FeedResumeSince {
     /** Resume point in seconds for [newestSec], or null when there is nothing to resume from. */
     fun from(newestSec: Long?): Long? = newestSec?.takeIf { it > 0 }?.let { it - OVERLAP_SEC }
 
+    /** A feed's first ask: a week back. */
+    const val WEEK_SEC = 7L * 24 * 60 * 60
+
+    /**
+     * Where a REQ with no resume point starts: the oldest note on screen, else
+     * a week back. Popular, Catch Up and Underrated are rankings of a few
+     * recent posts, not a feed through to its oldest note ([computed]): starting
+     * at theirs left Following without everything older (iOS #4043).
+     */
+    fun start(oldestSec: Long?, computed: Boolean, nowSec: Long): Long =
+        oldestSec?.takeIf { !computed } ?: (nowSec - WEEK_SEC)
+
     /**
      * Every relay of the round, as frozen at its start, has answered or
      * failed to connect, and at least one answered. A relay still waiting
@@ -108,6 +120,7 @@ private fun FeedService.markRoundIfComplete() {
     if (!FeedModeCaches.usesNotePipeline(mode) || mode.isLocalDvm) return
     if (FeedResumeSince.roundComplete(roundRelays, roundEoseRelays, roundFailedRelays)) {
         feedNotesKey = currentFeedNotesKey()
+        notesAreComputed = false
         // A relay that failed this round missed what came since: it asks wide next time.
         feedNotesRelays.clear()
         feedNotesRelays.addAll(roundEoseRelays)

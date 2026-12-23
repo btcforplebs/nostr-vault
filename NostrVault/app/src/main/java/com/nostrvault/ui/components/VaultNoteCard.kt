@@ -401,6 +401,7 @@ private fun NoteBody(
             content = body,
             cards = note.cardLinkURLs - liveHidden,
             emojis = note.customEmojis,
+            boost = remember(note.content, note.tags) { com.nostrvault.data.podcast.BoostNote.find(note.tags, note.content) },
             profiles = profiles,
             mediaURLs = shownMedia.toSet(),
             onProfileClick = onProfileClick,
