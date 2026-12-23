@@ -68,6 +68,6 @@ test("a bookmark: the next goes out", async () => {
 
 test("a bunker keeps its own limit and words", async () => {
   const { timedSigner } = await import("../src/net/in-turn.js")
-  const bunker = { method: "nip46", signEvent: async () => {} }
-  assert.equal(timedSigner(bunker), bunker)
+  const bunker = { method: "nip46", signEvent: async () => { throw new Error("its own words") } }
+  await assert.rejects(timedSigner(bunker).signEvent({}), /its own words/)
 })

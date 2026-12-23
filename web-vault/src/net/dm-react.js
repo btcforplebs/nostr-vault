@@ -8,6 +8,7 @@ import { authFor, cachedDmRelays, chatStore, cryptoFor, dmRelaysFor, dmSendRelay
 import { isRoom, sendMembers } from "./dm-room.js"
 import { dmTime } from "./dm-time.js"
 import { isFileLink } from "./dm-file.js"
+import { untilCancelled } from "../signer/signer-retry.js"
 import { MAX_REACTION, parseReaction } from "./msg-reactions.js"
 
 const PUBLISH_WAIT = { nip46: 20_000, other: 8000 }
@@ -49,7 +50,7 @@ async function sendQuiet(ctx, peer, kind, content, tags, { crypto, query, publis
   const members = isRoom(peer) ? sendMembers(peer, me) : [peer]
   if (members.reason) throw fixed(members.reason)
   const rumor = rumorFor(me, members, content, now(), { kind, tags })
-  const env = { signer: ctx.signer, crypto: c, me }
+  const env = { signer: untilCancelled(ctx.signer), crypto: c, me }
   // One signer request at a time, as a room's message seals.
   const wraps = new Map()
   try {
