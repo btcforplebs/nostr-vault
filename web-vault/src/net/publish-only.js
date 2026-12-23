@@ -5,6 +5,7 @@
 // in (a read, not a publish). -> publishKind's shape: { event, local, inbox, relays: [{ url, ok, message, local }] }
 import { pool } from "./pool.js"
 import { appendClientTag } from "./client-tag.js"
+import { untilCancelled } from "../signer/signer-retry.js"
 import { checkSigned } from "./sync.js"
 import { withRelayHints } from "./relay-hints.js"
 import { cleanRelays, MAX_RELAYS } from "./relays-feed.js"
@@ -14,6 +15,7 @@ const NOT_KEPT = { ok: true, message: "", skipped: true }
 
 /** Sign `kind` and send it to `urls` only. Throws when `urls` holds no relay address: nothing is signed then. */
 export async function publishOnly(vault, signer, pubkey, kind, content, urls, tags = [], { publish = (u, e) => pool.publish(u, e) } = {}) {
+  signer = untilCancelled(signer) // Cancel during the lookup stops it too
   const to = cleanRelays(urls, MAX_RELAYS)
   if (!to.length) throw new Error("No relays picked for this post, so it wasn't sent.")
   const hinted = await withRelayHints(tags, kind, { vault, relays: to })

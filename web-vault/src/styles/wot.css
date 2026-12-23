@@ -49,6 +49,8 @@
 .wot-tool.on { color: var(--accent-text); }
 .wot-tool:hover { background: rgb(255 255 255 / .08); }
 .wot-tool:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
+/* A 320 px phone: the capsule ran off the right edge beside "Everyone". The buttons keep their size. */
+@media (max-width: 359px) { .wot-top { grid-template-columns: minmax(0, 1fr); } .wot-tools { gap: 0; padding: 0; } .wot-tools .wot-tool-divider { margin: 0; } .wot-layer-pill { gap: 4px; padding: 0 10px 0 6px; } }
 .wot-tool-divider { width: 1px; height: 20px; margin: 0 2px; background: var(--hair); }
 
 
