@@ -17,13 +17,16 @@ import (
 // defaults, so a box vault behaves as a fresh Mac vault does. Differences
 // are on purpose and listed in engineDifferences.
 
-// Mac defaults (HavenConfig.swift).
 var (
-	macImportSeedRelays = []string{
+	// The relays_import.json a new box vault starts with; a saved one is
+	// kept. Not the Mac's: its own list is empty (HavenConfig.importSeedRelays)
+	// because the app adds the owner's read and write relays to the file
+	// (VaultSeedRelays.swift). A box has no app to do that, so it needs
+	// somewhere to start. damus and nostr-pub.wellorder.net are out, as in
+	// macStarterRelays below (Logen 2026-12-22).
+	boxImportSeedRelays = []string{
 		"wss://relay.primal.net",
-		"wss://relay.damus.io",
 		"wss://relay.btcforplebs.com",
-		"wss://nostr-pub.wellorder.net",
 	}
 	// The Write file a new box vault starts with. The engine sends to the
 	// owner's own kind 10002 write relays once one is stored
@@ -237,7 +240,7 @@ func WriteEngineFiles(c Config, vaultDir string) error {
 	if err := write("blacklisted_npubs.json", []string{}, true); err != nil {
 		return err
 	}
-	if err := write("relays_import.json", macImportSeedRelays, true); err != nil {
+	if err := write("relays_import.json", boxImportSeedRelays, true); err != nil {
 		return err
 	}
 	if err := write("relays_blastr.json", macStarterRelays, true); err != nil {
