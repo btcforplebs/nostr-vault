@@ -192,6 +192,7 @@ extension DMService {
     func handleIncomingNIP04(_ event: NostrEvent) {
         guard event.kind == 4 else { return }
         guard !seenGiftWrapIds.contains(event.id) else { return }
+        readProgress.queued(event.id)
         // Until the cache loads, `seenGiftWrapIds` does not know which DMs are
         // already in the inbox; deciding now would decrypt a cached message
         // again and count it unread. Held and replayed by `applyLoadedCache`.
@@ -230,12 +231,14 @@ extension DMService {
         let generation = self.switchGeneration
 
         Task {
+        var usedKey: String?
         do {
             // Verify account hasn't switched since we started processing
             guard self.switchGeneration == generation else { return }
 
             let isNIP46 = ConfigService.shared.config.activeSigningMode() == "nip46"
             let ownPrivkey: String = isNIP46 ? "" : try await activePrivateKey()
+            if !isNIP46 { usedKey = ownPrivkey }
 
             let ownPubkey = self.loadedAccountPubkey
             let isFromMe = event.pubkey == ownPubkey
@@ -250,7 +253,10 @@ extension DMService {
                 counterpartyPubkey = event.pubkey
             }
 
-            guard !counterpartyPubkey.isEmpty else { return }
+            guard !counterpartyPubkey.isEmpty else {
+                dmsOpened([event.id])
+                return
+            }
 
             // Decrypt using NIP-04
             let plaintext: String
@@ -262,6 +268,7 @@ extension DMService {
 
             // Verify account hasn't switched during async decryption
             guard self.switchGeneration == generation else { return }
+            defer { dmsOpened([event.id]) }
 
             let message = DMMessage(
                 id: event.id,
@@ -290,6 +297,8 @@ extension DMService {
             #if DEBUG
             print("Failed to decrypt NIP-04 DM: \(error)")
             #endif
+            guard self.switchGeneration == generation else { return }
+            dmNotOpened(event.id, error, usedKey: usedKey)
         }
         } // end Task
     }
