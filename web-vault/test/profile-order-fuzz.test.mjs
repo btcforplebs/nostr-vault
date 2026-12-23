@@ -3,7 +3,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { forgetLists, olderTagged, openOwnNotes, openTagged, ownOlder } from "../src/net/person.js"
-import { MISSES, RUN_GAP_S, frontier, noteAnswer, olderPages, openPages, pageRelays, pageState, relayCursors, run, settle } from "../src/net/person-pages.js"
+import { MISSES, RUN_GAP_S, frontier, noteAnswer, olderPages, openPages, pageRelays, pageState, relayCursors, run, settle, wholeMark } from "../src/net/person-pages.js"
 
 const NOW = Math.floor(Date.now() / 1000) - 600, H = 3600, D = 86_400
 const ev = (id, at) => ({ id: String(id), created_at: at })
@@ -22,7 +22,7 @@ function list(names, ask, { held = [], limit = 50 } = {}) {
       return a
     }, rest),
   }
-  return { book, open: () => openPages(book, { ...o, first: names, retry: () => o.page(names, {}) }), older: () => olderPages(book, o) }
+  return { book, mem, open: () => openPages(book, { ...o, first: names, retry: () => o.page(names, {}) }), older: () => olderPages(book, o) }
 }
 const answer = (evs, f, cap = Infinity) => evs.filter(e => (f.until == null || e.created_at <= f.until) && (f.since == null || e.created_at >= f.since)).slice(0, Math.min(f.limit, cap))
 const whole = events => ({ events, ended: "answered" })
@@ -43,6 +43,14 @@ test("a refused page is not the end: what is below it waits, and Try again goes 
   assert.equal(l.book.silent, false)
   const kept = list(["wss://a"], (r, f) => (f.until ? miss : whole(answer(all, f))), { held: old })
   assert.equal((await kept.open()).at(-1).id, "d49", "old notes held from before stay under the gap")
+})
+
+test("offline, all that is held without a gap comes by scrolling; Try again shows only at its end", async () => {
+  const held = daily(180), l = list(["wss://a"], () => unsent, { held })
+  l.book.kept = wholeMark(held)
+  const seen = [[(await l.open()).length, l.book.silent]]
+  for (let i = 0; i < 4; i++) seen.push([(await l.older()).length, l.book.silent])
+  assert.deepEqual(seen, [[50, true], [100, false], [150, false], [180, false], [180, true]])
 })
 
 test("a dead relay is set aside after two pages others answered; never because of pages that weren't sent", async () => {
@@ -163,6 +171,7 @@ test("random relays, failures and reopenings never open a gap, and every list en
   let now = realNow()
   Date.now = () => now
   t.after(() => { Date.now = realNow })
+  let reloads = 0
   for (let seed = 1; seed <= 300; seed++) {
     now = realNow()
     let x = seed * 7919
@@ -172,7 +181,7 @@ test("random relays, failures and reopenings never open a gap, and every list en
     const names = Array.from({ length: 1 + pick(4) }, (_, i) => `wss://r${i}`)
     const has = Object.fromEntries(names.map(r => { const share = rnd() < 0.3 ? 0.05 : 0.4 + rnd() * 0.6, from = rnd() < 0.3 ? pick(all.length) : 0; return [r, all.slice(from).filter(() => rnd() < share)] }))
     const cap = Object.fromEntries(names.map(r => [r, rnd() < 0.3 ? 10 + pick(30) : Infinity]))
-    let bad = 0.35 * rnd()
+    let bad = 0.35 * rnd(), reloaded = false
     const held = all.filter(() => rnd() < 0.1)
     const l = list(names, (r, f) => {
       const page = answer(has[r], f, cap[r]), p = rnd()
@@ -181,7 +190,8 @@ test("random relays, failures and reopenings never open a gap, and every list en
       if (p < bad) return { events: page.slice(0, pick(page.length + 1)), ended: "missed" }
       return whole(page)
     }, { held })
-    let shown = []
+    let shown = [], mark = null, vouched = []
+    l.book.keep = got => { mark = wholeMark(got, { ids: true }); vouched = got.map(e => e.id) }
     const check = (got, what) => {
       const low = got.at(-1)?.created_at, on = ids(got)
       const settled = [...l.book.values()].every(c => c.state !== "new")
@@ -190,12 +200,23 @@ test("random relays, failures and reopenings never open a gap, and every list en
         assert.equal(lost.length, 0, `seed ${seed}, ${what}: ${lost.length} missing, e.g. ${lost[0]?.id}`)
       } else for (let i = 1; i < got.length; i++) if (got[i - 1].created_at - got[i].created_at > RUN_GAP_S)
         assert.ok(l.book.trusted.has(got[i].id) && l.book.trusted.has(got[i - 1].id), `seed ${seed}, ${what}: a pause nobody vouched for`)
+      if (!settled && reloaded) for (let i = 1; i < got.length; i++) if (got[i - 1].created_at - got[i].created_at > RUN_GAP_S)
+        assert.equal(vouched.indexOf(got[i].id), vouched.indexOf(got[i - 1].id) + 1, `seed ${seed}, ${what}: notes gone between two of the last visit`)
       shown = got
     }
     check(await l.open(), "opening")
     for (let p = 0; p < 200 && l.book.more; p++) {
       if (p === 60) bad = 0
-      if (rnd() < 0.05) {
+      if (p < 60 && rnd() < 0.08) {
+        // The page is loaded again: the newest 50 notes and some older ones are saved, and how far there was no gap.
+        const saved = [...l.mem.values()].sort((a, b) => b.created_at - a.created_at)
+        saved.forEach((e, i) => { if (i >= 50 ? rnd() < 0.8 : rnd() < 0.01) l.mem.delete(e.id) })
+        l.book.forget()
+        l.book.kept = mark; reloaded = true; reloads++
+        check(await l.open(), `loaded again at ${p}`)
+        reloaded = false
+      }
+      else if (rnd() < 0.05) {
         // Days later: up to 200 newer notes, each on some of the relays.
         for (let i = 0, n = pick(3) * pick(100); i < n; i++) {
           now += (120 + pick(20 * H)) * 1000
@@ -213,4 +234,5 @@ test("random relays, failures and reopenings never open a gap, and every list en
       assert.equal(left.length, 0, `seed ${seed}: ends ${left.length} short`)
     } else assert.fail(`seed ${seed}: no end after 200 pages, ${shown.length} of ${all.length}`)
   }
+  assert.ok(reloads > 300, `${reloads} reloads`)
 })
