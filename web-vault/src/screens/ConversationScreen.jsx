@@ -4,7 +4,7 @@
 // dropped), Vault items and a pasted photo; each goes as its own message after the text (net/dm-multi-send.js): a
 // picked one cleaned, encrypted and uploaded first as a kind 15 (net/dm-file.js), a Vault item as its link.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
-import { AuthorName } from "../components/NoteCard.jsx"
+import { MessageName } from "../components/MessageName.jsx"
 import { NoteText } from "../components/NoteText.jsx"
 import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
@@ -153,7 +153,7 @@ export function ConversationScreen({ ctx, peer }) {
         <h2 class="dm-title"><PeerFace id={peer} size={24} follows={ctx.account.follows} /><PeerName id={peer} /></h2>
         {!room && <a class="small button" href={`#/profile/${peer}`}>Profile</a>}
       </header>
-      {room && <nav class="dm-members" aria-label="People in this conversation">{members.map(pk => <a key={pk} href={`#/profile/${pk}`}><AuthorName pubkey={pk} /></a>)}</nav>}
+      {room && <nav class="dm-members" aria-label="People in this conversation">{members.map(pk => <a key={pk} href={`#/profile/${pk}`}><MessageName pubkey={pk} /></a>)}</nav>}
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
@@ -174,7 +174,7 @@ export function ConversationScreen({ ctx, peer }) {
             {/* depth={1} stops DM text building quote cards, which would query relays the sender names and write
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
-            {room && m.from !== me && <span class="dm-sender"><AuthorName pubkey={m.from} /></span>}
+            {room && m.from !== me && <span class="dm-sender"><MessageName pubkey={m.from} /></span>}
             {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} />}
             <NoteText content={withoutReplyCode(m.content, m.replyTo)} tags={m.emoji} depth={1} dm images={m.from === me || followsPk(m.from)} pay={accepted} />
             {m.failed

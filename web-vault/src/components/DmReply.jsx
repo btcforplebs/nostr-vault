@@ -1,12 +1,12 @@
 // Replies in a DM or a multi-person DM (net/dm-reply.js): the quote at the top of a reply's bubble, and the
 // "Replying to" bar over the box while you write one (Apple DMThreadView's reply bar).
-import { AuthorName } from "./NoteCard.jsx"
+import { MessageName } from "./MessageName.jsx"
 import { lastPreview } from "../net/dms.js"
 import { scrollerOf } from "./chat-scroll.js"
 import { scrollMove } from "./motion.js"
 import { ReplyArrow } from "./BubbleReact.jsx"
 
-const Who = ({ pubkey, me }) => (pubkey === me ? <span class="author-name">You</span> : <AuthorName pubkey={pubkey} />)
+const Who = ({ pubkey, me }) => (pubkey === me ? <span class="author-name">You</span> : <MessageName pubkey={pubkey} />)
 
 /** Scroll the parent's bubble into view and flash it. Their bubbles sit in a .dm-line carrying the id. */
 export function jumpTo(id, doc = globalThis.document) {

@@ -5,6 +5,7 @@ import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { h, render } from "preact"
 import { act } from "preact/test-utils"
+import fs from "node:fs"
 import * as nip19 from "nostr-tools/nip19"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { Node, asked, load, relays } from "./message-dom.mjs"
@@ -325,13 +326,18 @@ test("a custom emoji is a picture only when it is one of your own and this page 
   assert.deepEqual(asked, [])
 })
 
-test("a name with a custom emoji in it asks for no picture when a message names that person", async () => {
-  const { putProfile } = await load("/src/net/profiles.js"), url = "https://emoji.example/star.png", sk2 = generateSecretKey(), mention = nip19.npubEncode(getPublicKey(sk2))
+test("a name with a custom emoji in it asks for no picture, anywhere in Messages", async () => {
+  const { putProfile } = await load("/src/net/profiles.js"), { PeerName, MissedNames } = await load("/src/components/DmPeer.jsx"), { GroupReplyQuote } = await load("/src/components/GroupReply.jsx")
+  const url = "https://emoji.example/star.png", sk2 = generateSecretKey(), who = getPublicKey(sk2), mention = nip19.npubEncode(who)
   putProfile(finalizeEvent({ kind: 0, content: JSON.stringify({ name: "Ann :star:" }), tags: [["emoji", "star", url]], created_at: 1000 }, sk2))
-  for (const v of views(`hi ${mention}`)) { await draw(v); assert.deepEqual(asked, []) }
-  assert.match((await draw(dm(mention, { images: false }))).text, /@Ann :star:/)
+  const names = () => [...views(`hi ${mention}`).slice(0, 4), h(PeerName, { id: who }), h(PeerName, { id: "room:" + [PK, who].sort().join(",") }), h(MissedNames, { missed: [who] }), h(DmReplyQuote, { parent: { id: "x", from: who, content: "hi" }, me: PK }), h(GroupReplyQuote, { parent: { id: "x", from: who, text: "hi" }, me: PK })]
+  for (const v of names()) { const host = await draw(v); assert.match(host.text, /Ann :star:/); assert.equal(host.all(n => n.localName === "img").length, 0) }
   ownEmoji([{ title: "Mine", emoji: [{ code: "star", url }] }]); keepPicture(url, { naturalWidth: 9, naturalHeight: 9 })
-  assert.equal((await draw(dm(mention))).cls("custom-emoji")[0].localName, "canvas"); assert.deepEqual(asked, [])
+  for (const v of names()) assert.equal((await draw(v)).cls("custom-emoji")[0]?.localName, "canvas")
+  assert.deepEqual(asked, [])
+  // The screens themselves: every name in Messages is MessageName, never the feed's AuthorName, which loads the picture.
+  const dirs = ["components", "screens", "desktop/space"].map(d => new URL(`../src/${d}/`, import.meta.url))
+  for (const d of dirs) for (const f of fs.readdirSync(d)) if (/^(Dm|Group|Message|Conversation|RoomMusic).*\.jsx$/.test(f)) assert.doesNotMatch(fs.readFileSync(new URL(f, d), "utf8"), /<AuthorName/, f)
 })
 
 test("the emoji tags a message is kept with: those its text uses, https only, and not without end", () => {

@@ -5,7 +5,7 @@
 // and has no Unmute.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
-import { AuthorName } from "../components/NoteCard.jsx"
+import { MessageName } from "../components/MessageName.jsx"
 import { useVoiceRoom } from "../components/GroupVoiceBar.jsx"
 import { currentRoom, joinVoiceRoom, onRoomReaction, requestToken, tokenErrorText } from "../net/groups-voice.js"
 import { FaceReaction, RoomReactionBar, useFaceReactions } from "../components/VoiceRoomReactions.jsx"
@@ -134,7 +134,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
         <ul class="group-voice-people">
           {view.people.map(p => (
             <li key={p.pubkey} class={p.speaking ? "speaking" : ""}>
-              <a class="author-link" href={p.href}><span class="group-voice-tile">{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}{reactions.faces.has(p.pubkey) ? <FaceReaction key={reactions.faces.get(p.pubkey).key} r={reactions.faces.get(p.pubkey)} load={p.face} /> : p.micOff && <MicOff mine={p.mine} />}</span><AuthorName pubkey={p.pubkey} /></a>
+              <a class="author-link" href={p.href}><span class="group-voice-tile">{p.face ? <Avatar pubkey={p.pubkey} size={40} liveTap={false} /> : <GroupDisc name={name} picture={groupPicture} size={40} />}{reactions.faces.has(p.pubkey) ? <FaceReaction key={reactions.faces.get(p.pubkey).key} r={reactions.faces.get(p.pubkey)} load={p.face} /> : p.micOff && <MicOff mine={p.mine} />}</span><MessageName pubkey={p.pubkey} /></a>
               {p.music && <span class="group-voice-music" role="img" aria-label="playing music" title="Playing music">♪</span>}
               {p.speaking && <span class="small group-voice-speaking">talking</span>}
             </li>

@@ -2,7 +2,7 @@
 // first, the field to send one, and its info. Each message of yours shows Sending…, then sits in the chat once the
 // relay took it, or says Not sent with the relay's reason, Try again and Remove (net/groups.js). Nothing is silent.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
-import { AuthorName } from "../components/NoteCard.jsx"
+import { MessageName } from "../components/MessageName.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupInfo } from "../components/GroupInfo.jsx"
@@ -213,7 +213,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
                 react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}
                 onReply={!m.state && m.from && inGroup && g.canSign ? () => startReply(m) : null} copyText={m.text}>
-                {!m.mine && <span class="group-sender small"><AuthorName pubkey={m.from} /></span>}
+                {!m.mine && <span class="group-sender small"><MessageName pubkey={m.from} /></span>}
                 {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
                 <GroupMessageMedia text={withoutReplyCode(m.text, parentId)} open={open} tags={m.tags} />
