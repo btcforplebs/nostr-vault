@@ -147,24 +147,22 @@ struct FeedThreadCard: View {
                 .frame(height: 0)
                 .id(ThreadLineTops.anchorId(for: id))
             // The line and its open post share one top-aligned, clipped stack
-            // (`OpenLineSwap`): opening reveals the post through the growing
+            // (`OpenSwap`): opening reveals the post through the growing
             // height instead of swapping one layout for another.
             ZStack(alignment: .topLeading) {
                 if openNoteId == id, let rowDataFor {
                     HoldsMediaShapes {
                         openRow(for: entry, rowData: rowDataFor(entry.note))
                     }
-                    .transition(OpenLineSwap.openRow)
+                    .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
+                    .transition(.openPost)
                 } else {
                     condensedLine(for: entry, replyCount: replyCount)
-                        .transition(OpenLineSwap.line)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineTops?.lineHeights[id] = $0 }
+                        .transition(.openLine)
                         .zIndex(1)
                 }
             }
-            .coordinateSpace(.named(OpenMorph.space))
-            .environment(\.openMorph, lineTops.map {
-                OpenMorph(frames: $0.morph, noteId: id, lineTextSize: CondensedNoteLine.bodySize(forDepth: entry.depth))
-            })
             // One unit for the spring: SwiftUI animates each leaf's own
             // position, so without the group the just-inserted post had no
             // "from" and sat at its end point while the line it replaces
@@ -234,7 +232,6 @@ struct FeedThreadCard: View {
         guard let onOpen else { return nil }
         guard canOpenInPlace else { return { onOpen(note) } }
         return {
-            lineTops?.morph.tapped(note.id)
             if let onOpenInPlace {
                 onOpenInPlace(note.id)
             } else {
@@ -399,9 +396,9 @@ final class ThreadLineTops {
     /// Line tops in the list's content space, unmoved by scrolling.
     static let contentSpace = "feedThreadContent"
     var contentTops: [String: CGFloat] = [:]
+    /// How tall each line is while it isn't open.
+    var lineHeights: [String: CGFloat] = [:]
     var viewportHeight: CGFloat = 0
-    /// Where a line's text and picture sit, for the post it opens into.
-    let morph = OpenMorphFrames()
     /// The New Posts pill's bottom edge, from the list's top edge; 0 when
     /// it isn't up. The landing line drops under it.
     var floatBottom: CGFloat = 0

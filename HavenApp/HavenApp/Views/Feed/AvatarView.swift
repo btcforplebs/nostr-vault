@@ -22,11 +22,17 @@ struct AvatarView: View {
     /// The picture to fetch, if any.
     private var pictureURL: URL? { load ? url : nil }
 
+    /// Already here on the first frame when it is in memory: a post opening
+    /// from its line showed the plain disc until `onAppear` had run.
+    private var shownImage: PlatformImage? {
+        image ?? pictureURL.flatMap { AvatarImageCache.shared.image(for: $0) }
+    }
+
     /// No picture to show, and nothing still loading: the profile has no
     /// picture, its picture failed, or the gate holds it back. Before a
     /// profile arrives the plain disc stays (spec: NV_CONSTELLATION_AVATAR_SPEC).
     private var showsConstellation: Bool {
-        guard image == nil else { return false }
+        guard shownImage == nil else { return false }
         if !load { return true }
         if let pictureURL { return failedURL == pictureURL }
         return profileKnown
@@ -50,7 +56,7 @@ struct AvatarView: View {
 
             if showsConstellation {
                 ConstellationFace(pubkey: pubkey, size: size)
-            } else if let image = image {
+            } else if let image = shownImage {
                 Image(platformImage: image)
                     .resizable()
                     .scaledToFill()

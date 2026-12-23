@@ -381,7 +381,6 @@ struct CondensedNoteLine: View, Equatable {
                 .lineSpacing(1)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .morphsLineText()
                 // A mention opens its profile; a tap off the link still
                 // expands the line.
                 .environment(\.openURL, OpenURLAction { url in
@@ -445,7 +444,7 @@ struct CondensedNoteLine: View, Equatable {
 
     private func mediaThumbnail(_ url: URL) -> some View {
         CondensedMediaThumbnail(url: url, count: mediaURLs.count, size: isRoot ? 80 : 56,
-                                author: note.pubkey, tags: note.tags, growsIntoPost: true)
+                                author: note.pubkey, tags: note.tags)
     }
 
     // MARK: - Chrome
@@ -689,15 +688,8 @@ struct CondensedMediaThumbnail: View {
     var size: CGFloat = 56
     let author: String
     let tags: [[String]]
-    /// The line's own picture, which its post's grows out of (`OpenMorph`);
-    /// not a quoted note's.
-    var growsIntoPost = false
 
     var body: some View {
-        if growsIntoPost { square(picture.morphsLinePicture()) } else { square(picture) }
-    }
-
-    private var picture: some View {
         FeedMediaView(url: url, isThumbnail: true, animatesThumbnail: true, thumbnailFits: true)
             .meshMediaNote(author: author, tags: tags)
             .overlay(alignment: .bottomTrailing) {
@@ -712,12 +704,9 @@ struct CondensedMediaThumbnail: View {
                         .padding(4)
                 }
             }
-    }
-
-    /// The square keeps the text column the same width on every line; the
-    /// picture sits in its top right corner.
-    private func square(_ picture: some View) -> some View {
-        picture
+            .opensAsPicture()
+            // The square keeps the text column the same width on every line;
+            // the picture sits in its top right corner.
             .frame(width: size, height: size, alignment: .topTrailing)
             .accessibilityHidden(true)
     }

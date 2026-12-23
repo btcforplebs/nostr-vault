@@ -12,15 +12,13 @@ extension NoteDetailView {
         let hasEngagement = (!insideReactions.isEmpty && !configService.config.zapsOnlyMode) || !detailedZaps.isEmpty || !insideReposts.isEmpty
 
         // It rises from its row and grows to its size (`TappedRowRise`,
-        // `OpenMorph`). The stack is there for the transition, which reaches
+        // `OpenSwap`). The stack is there for the transition, which reaches
         // only what a view contains.
         return VStack(spacing: 0) {
             mainNoteLayout(profile: profile, rowData: rowData, hasEngagement: hasEngagement)
-                .coordinateSpace(.named(OpenMorph.space))
-                .environment(\.openMorph, OpenMorph(frames: rowFrames, noteId: focusedNote.id, inPlace: false))
                 .risesFromRow(focusedNote.id, in: rowFrames)
         }
-        .transition(.asymmetric(insertion: .openProgress, removal: .opacity))
+        .transition(.asymmetric(insertion: .openArrival, removal: .takeTurns))
         .id(focusedNote.id)
         .padding(.horizontal, isCarded ? 16 : 0)
         .postSeam()
@@ -252,7 +250,7 @@ extension NoteDetailView {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
-                .transition(.opacity)
+                .transition(.takeTurns)
             } else if currentReplies.isEmpty && outsideCount > 0 {
                 outsideWebButton(count: outsideCount, noun: "reply")
                     .padding(.vertical, 12)
@@ -262,7 +260,7 @@ extension NoteDetailView {
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 24)
-                    .transition(.opacity)
+                    .transition(.takeTurns)
             } else {
                 Text("Replies")
                     .font(.appSystem(size: 14, weight: .semibold))
@@ -362,9 +360,6 @@ extension NoteDetailView {
         )
         return VStack(spacing: 0) {
             line
-                .coordinateSpace(.named(OpenMorph.space))
-                .environment(\.openMorph, OpenMorph(frames: rowFrames, noteId: note.id,
-                                                    lineTextSize: CondensedNoteLine.bodySize(forDepth: depth), inPlace: false))
                 .threadRow(note.id, in: rowFrames)
         }
         .transition(.threadRow)
