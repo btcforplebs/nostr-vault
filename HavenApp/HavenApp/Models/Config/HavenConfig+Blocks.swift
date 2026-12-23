@@ -73,6 +73,23 @@ extension HavenConfig {
         return true
     }
 
+    /// `people` (hex) are being blocked privately: no later change may send
+    /// them as public blocks. An unsent one stays blocked here meanwhile.
+    mutating func willBlockPrivately(_ people: Set<String>, for account: String) {
+        editUnpublished(account) { waiting in
+            for hex in people where waiting.blocked.contains(hex) { waiting.keepHere(hex) }
+        }
+    }
+
+    /// `people` (hex) are in the published list's private part now, or were
+    /// already: no longer public blocks of this device.
+    mutating func didBlockPrivately(_ people: Set<String>, for account: String) {
+        editUnpublished(account) { waiting in people.forEach { waiting.forget($0) } }
+        let current = publicBlocks(of: account)
+        let left = current.filter { Self.blockKey($0).map { !people.contains($0) } ?? true }
+        if left.count != current.count { setBlocks(left, of: account) }
+    }
+
     /// `account`'s newest published list has `published` (npubs) in its public
     /// tags, signed at `signedAt`: they become this device's blocks, with
     /// unsent changes kept on top. A list older than the last one read is

@@ -905,6 +905,11 @@ class ConfigService: ObservableObject {
 
     func blockProfile(_ npub: String) {
         let targetNpub = blockingNpub
+        // Blocked privately already: a public block would tell everyone.
+        guard !isBlockedPrivately(npub, for: targetNpub) else {
+            ActionToastManager.shared.show(icon: "eye.slash", message: "Already blocked privately")
+            return
+        }
         guard config.block(npub, for: targetNpub) else { return }
         blocksChanged()
         // Add this one person to the published mute list

@@ -15,7 +15,8 @@ extension NostrService {
     /// public `p` tags. Nothing is kept on this device first, so when it
     /// can't be published the person is told it wasn't saved.
     /// A public change also sends the ones before it that never went out
-    /// (`UnpublishedBlocks`).
+    /// (`UnpublishedBlocks`), and never puts someone blocked privately in the
+    /// public tags (`PublicBlockEdit`).
     @MainActor
     func publishMuteListChange(for accountNpub: String, add: [String] = [], remove: [String] = [], localBlocks: [String],
                                privately: Bool = false) {
@@ -36,13 +37,25 @@ extension NostrService {
             var edit = PublicBlockEdit(add: [], remove: adding, alreadyPrivate: [])
             if !privately {
                 let waiting = config.config.unpublishedBlocksPerAccount[accountNpub] ?? UnpublishedBlocks()
-                guard let plan = PublicBlockEdit.plan(add: adding, remove: removing, waiting: waiting, sealed: []) else {
+                // Only a public add can expose a private block; a plain
+                // unblock doesn't need the private part opened for this.
+                let plain = adding.isEmpty && waiting.blocked.isEmpty && waiting.unblocked.isSubset(of: removing)
+                let sealed = plain ? [] : await MuteListStore.shared.privatePubkeys(in: base.content, forHex: author)
+                guard let plan = PublicBlockEdit.plan(add: adding, remove: removing, waiting: waiting, sealed: sealed) else {
                     ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
                                                    message: "\(notSaved): your private blocks couldn't be opened to check. Is your signer connected?",
                                                    tone: .error)
                     return
                 }
                 edit = plan
+                // Blocked privately already: they stay so, and only so.
+                if !edit.alreadyPrivate.isEmpty {
+                    let known = MuteListStore.shared.privatePubkeys(forAccount: accountNpub)
+                    config.config.didBlockPrivately(edit.alreadyPrivate.intersection(known), for: accountNpub)
+                    // Not opened on this device yet: blocked here until it is.
+                    config.config.willBlockPrivately(edit.alreadyPrivate.subtracting(known), for: accountNpub)
+                    config.save()
+                }
                 if !adding.isEmpty, edit.add.isEmpty, edit.remove.isEmpty { return }
             }
             // A private block goes in the encrypted part. An unblock takes the
@@ -83,6 +96,7 @@ extension NostrService {
                 config.config.blocksRefused(added: edit.add, removed: edit.remove, for: accountNpub)
                 config.save()
             })
+            if privately { config.config.didBlockPrivately(adding, for: accountNpub) }
             config.config.blockedNpubsLastSyncTimestamp[accountNpub] = event.created_at
             config.save()
             // This device's blocks become the published list, so people
