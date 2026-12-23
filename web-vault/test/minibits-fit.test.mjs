@@ -12,7 +12,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure
 import * as nip04 from "nostr-tools/nip04"
 import { bytesToHex } from "nostr-tools/utils"
 import {
-  walletRequest, payInvoice, getBalance, WalletTimeout, isMinibits, walletName, onPaid, rereadWallet,
+  walletRequest, payInvoice, getBalance, WalletError, WalletTimeout, isMinibits, walletName, onPaid, rereadWallet,
   WALLET_TIMEOUT_MS, WALLET_PAY_TIMEOUT_MS, WALLET_TEST_TIMEOUT_MS,
 } from "../src/net/wallet.js"
 import { zap } from "../src/net/zaps.js"
@@ -131,7 +131,13 @@ test("zap() that times out carries the receipt watch's inputs, and marks the not
   assert.equal(z.publisher, getPublicKey(service))
   assert.equal(z.minibits, true)
   assert.ok(z.relays.includes("wss://relay.example.com"))
-  // A plain failure carries nothing to watch.
+  // So does an error that doesn't rule the payment out. The wallet answered, so it is never said not to have got the zap.
+  const unclear = await zap(ctx, { recipient: n.pubkey, note: n, sats: 21 }, { fetchImpl: s.fetchImpl, wallet, lnOf, pay: async () => { throw new WalletError("OTHER", "hm") } }).catch(e => e)
+  assert.equal(unclear.zap.request.kind, 9734); assert.equal(typeof unclear.zap.found, "function")
+  assert.equal(zapFeedback("missed", "Bob", 21, unclear.zap).message, "No receipt for this zap · 21 sats")
+  // A plain failure, or a clear refusal, carries nothing to watch.
+  const refused = await zap(ctx, { recipient: n.pubkey, note: n, sats: 21 }, { fetchImpl: s.fetchImpl, wallet, lnOf, pay: async () => { throw new WalletError("PAYMENT_FAILED", "no") } }).catch(e => e)
+  assert.equal(refused.zap, undefined)
   const plain = await zap(ctx, { recipient: n.pubkey, note: n, sats: 21 }, { fetchImpl: s.fetchImpl, wallet, lnOf, pay: async () => { throw new Error("no") } }).catch(e => e)
   assert.equal(plain.zap, undefined)
 })

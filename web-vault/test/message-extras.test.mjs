@@ -7,6 +7,7 @@ import { h, render } from "preact"
 import { act } from "preact/test-utils"
 import fs from "node:fs"
 import * as nip19 from "nostr-tools/nip19"
+import { invoiceWithHash } from "./support/paid-invoice.mjs"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { Node, asked, load, relays } from "./message-dom.mjs"
 
@@ -199,6 +200,21 @@ test("Wallet > Send pays a pasted invoice once too, and an unclear answer emptie
   assert.deepEqual(asked, [], "the wallet wasn't asked")
 })
 
+test("after a reload mid-payment its card has no Pay and Wallet > Send refuses it, in capitals too; signed out elsewhere, Pay is back", async () => {
+  const { WalletSend } = await load("/src/screens/WalletSend.jsx"), hash = "ab".repeat(32), key = `nv-invoice-paid:${hash}:${PK}`
+  const inv = invoiceWithHash(hash, "lnbc10u", { at: now() - 60, lasts: 3600 })
+  stored.set(key, JSON.stringify({ state: "paying", at: now() - 5, expires: now() + 3540 }))
+  for (const t of [inv, `lightning:${inv.toUpperCase()}`]) { const host = await draw(dm(t)); assert.match(host.text, /May be paid\. Check History/); assert.deepEqual(buttons(host).map(b => b.text), ["Copy"]) }
+  for (const t of [inv, inv.toUpperCase(), `lightning:${inv}`, `bitcoin:bc1qexample?amount=0.00001&lightning=${inv.toUpperCase()}`]) {
+    const host = await draw(h(WalletSend, { wallet: { conn: { relay: "wss://wallet.example" } }, initial: t }))
+    await click(buttons(host, "Pay invoice")[0]); await click(buttons(host, "Pay")[0])
+    assert.match(host.text, /may already be paid/)
+  }
+  assert.deepEqual(asked, [], "the wallet wasn't asked")
+  stored.delete(key)
+  assert.equal(buttons(await draw(dm(inv)), "Pay").length, 1)
+})
+
 test("with no wallet, Pay says where to connect one", async () => {
   await wallet.loadWallet(PK, { get: async () => null, put: async () => {} })
   asked.length = 0
@@ -331,6 +347,35 @@ test("play on a song or podcast that isn't here loads it, then plays it: one tap
   for (let i = 0; i < 100 && !/My song/.test(card.text); i++) await wait(10)
   assert.match(card.text, /My song/)
   assert.deepEqual(asked.filter(a => a.startsWith("audio")), [`audio ${MP3}`])
+})
+
+test("play on a song the vault brings late, and no relay has, still plays it: one tap", async () => {
+  relays.set("wss://empty.example", [])
+  let answer // the vault answers when this is called
+  const start = async () => {
+    refLoad.forgetRefs(); asked.length = 0; vaultWith(song)
+    const q = vault.feed.query, held = new Promise(r => { answer = r }); vault.feed.query = async f => { await held; return q(f) }
+    setActionContext({ me: PK, session: { pubkey: PK }, vault, account: { relays: { read: ["wss://empty.example"], write: [] }, follows: [] } })
+    const host = await draw(dm(`${naddr(36787, "s")} ${MP3}`)); assert.match(host.text, /Tap to load/); return host
+  }
+  const sounds = () => asked.filter(a => a.startsWith("audio")), tap = (host, ...more) => act(() => { buttons(host.cls("msg-card")[0])[0].on.click(); for (const f of more) f() })
+  const until = async what => { for (let i = 0; i < 100 && !what(); i++) await wait(10); assert.ok(what()) }
+  for (const late of [false, true]) { // while the relays are still being asked, and after they had nothing
+    const host = await start()
+    await tap(host); if (late) await until(() => /Not on your relays/.test(host.text))
+    answer(); await until(() => player.current())
+    assert.deepEqual(sounds(), ["audio https://music.example/s.mp3"], late ? "late" : "meanwhile")
+    await act(() => player.stop())
+  }
+  // Not when something else was started, the chat was left, or its author is blocked.
+  const { blocked } = (await load("/src/net/blocks.js")).getBlocks()
+  for (const [name, want, meanwhile] of [["else", [`audio ${MP3}`], host => buttons(host.cls("msg-audio")[0])[0].on.click()], ["left", []], ["blocked", [], () => blocked.add(PK)]]) {
+    const host = await start()
+    await tap(host, ...(meanwhile ? [() => meanwhile(host)] : [])); await until(() => /Not on your relays/.test(host.text))
+    if (name === "left") await clear()
+    answer(); await wait(60)
+    assert.deepEqual(sounds(), want, name); blocked.delete(PK); await act(() => player.stop())
+  }
 })
 
 test("a custom emoji is a picture only when it is one of your own and this page already has it; else its name", async () => {

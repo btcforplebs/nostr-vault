@@ -83,6 +83,12 @@ export class WalletTimeout extends Error {}
  *  fail, so it is never "paid": a zap waits for its receipt (net/zap-receipt-watch.js), as after a timeout. */
 export class WalletPending extends WalletTimeout {}
 
+// The wallet's answers that prove nothing was paid (iPhone and Mac: NWCReply.refusedCodes).
+const REFUSED = new Set(["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED", "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION"])
+/** Whether a payment that ended in `e` may have gone through: no answer in time, or an answer that doesn't rule it out.
+ *  Any other error is from before the request went out. */
+export const mayBePaid = e => e instanceof WalletTimeout || (e instanceof WalletError && !REFUSED.has(String(e.code).toUpperCase()))
+
 /** A publish the relay refused outright, so nothing went on to the wallet: an OK false with a NIP-01 reason prefix
  *  ("blocked:", "rate-limited:", ...; "duplicate:" means it already has it, so not a refusal), or a send on a socket
  *  already closed. A timeout or a socket closing after the send is not one: the request may have gone through. */
@@ -150,7 +156,7 @@ export async function getBalance(conn, opts) {
   return balance
 }
 
-// After a payment the balance and History are stale. Every pay_invoice that went through, or got no answer in time,
+// After a payment the balance and History are stale. Every pay_invoice that went through, or may have (mayBePaid),
 // tells the wallet screens to read them again. A timeout tells them twice, the second time a little later, as the
 // iPhone does (WalletLightningTab+LNURL: fetchBalance + loadHistory after ~5 s): "check History before sending
 // again" only works if History shows the payment once it has happened.
@@ -198,7 +204,7 @@ export async function payInvoice(conn, invoice, { recheckMs = PAID_RECHECK_MS, z
   try {
     ({ preimage } = await walletRequest(conn, "pay_invoice", { invoice, ...(zapRequest ? { metadata: { nostr: zapRequest } } : {}) }, opts))
   } catch (e) {
-    if (e instanceof WalletTimeout) { paid(); setTimeout(paid, recheckMs).unref?.() }
+    if (mayBePaid(e)) { paid(); setTimeout(paid, recheckMs).unref?.() }
     throw e
   }
   paid()
