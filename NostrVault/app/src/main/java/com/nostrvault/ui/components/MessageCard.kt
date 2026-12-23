@@ -99,6 +99,22 @@ internal object MessageCardText {
         else -> nostrSongOf(note)?.artworkUrl
     }
 
+    /**
+     * The name a card shows: the post's author, or before it is here whoever the link names. None for a post
+     * that is [hidden], or for someone in [blocked] (a muted person is one of them).
+     */
+    fun author(ref: MessageRef, note: FeedNote?, hidden: String?, blocked: Set<String>, profiles: Map<String, FeedProfile>): String? =
+        (note?.pubkey ?: ref.author)?.takeIf { hidden == null && !BlockedPeople.isBlocked(it, blocked) }
+            ?.let { profiles[it]?.bestName }?.takeIf { it.isNotBlank() }
+
+    /** What the card is called. A [hidden] post adds nothing to what the link itself says. */
+    fun label(ref: MessageRef, note: FeedNote?, hidden: String?): String {
+        if (note == null || hidden != null) return ref.label
+        return (if (ref.kind == null) MessageLinks.kindLabel(note.kind) else ref.label) + if (ended(note)) " · Ended" else ""
+    }
+
+    fun ended(note: FeedNote): Boolean = LiveStream.from(note)?.let { !isOnNow(it) } == true
+
     fun opens(note: FeedNote): Boolean = note.kind !in SEALED
 }
 
@@ -145,6 +161,7 @@ fun MessageCard(ref: MessageRef, profiles: Map<String, FeedProfile>) {
         ref = ref,
         state = state,
         profiles = profiles,
+        blocked = blocked,
         hidden = hidden,
         picture = picture,
         onLoad = { cards.load(ref) },
@@ -162,6 +179,7 @@ internal fun MessageCardView(
     ref: MessageRef,
     state: MessageCardState,
     profiles: Map<String, FeedProfile>,
+    blocked: Set<String>,
     hidden: String? = null,
     picture: ImageBitmap? = null,
     onLoad: () -> Unit,
@@ -169,10 +187,9 @@ internal fun MessageCardView(
     onOpen: (FeedNote) -> Unit,
 ) {
     val note = (state as? MessageCardState.Filled)?.note
-    val ended = remember(note) { note?.let { LiveStream.from(it) }?.let { !isOnNow(it) } == true }
-    val author = (note?.pubkey ?: ref.author)?.takeIf { hidden == null }?.let { profiles[it]?.bestName }?.takeIf { it.isNotBlank() }
-    val label = (if (ref.kind == null && note != null) MessageLinks.kindLabel(note.kind) else ref.label) +
-        (if (ended) " · Ended" else "") + (author?.let { " · $it" } ?: "")
+    val ended = remember(note) { note != null && MessageCardText.ended(note) }
+    val author = MessageCardText.author(ref, note, hidden, blocked, profiles)
+    val label = remember(ref, note, hidden) { MessageCardText.label(ref, note, hidden) } + (author?.let { " · $it" } ?: "")
     val text = when (state) {
         MessageCardState.TapToLoad -> MessageCardText.TAP
         MessageCardState.Loading, MessageCardState.LoadingFromAuthor -> MessageCardText.LOADING
