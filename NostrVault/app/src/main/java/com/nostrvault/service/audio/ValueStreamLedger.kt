@@ -24,8 +24,11 @@ data class ValueStreamLedger(
     /** Paid, fees included, per episode id and per UTC day ("2026-12-05"). */
     val paidPerEpisode: Map<String, Long> = emptyMap(),
     val paidPerDay: Map<String, Long> = emptyMap(),
-    /** Sub-msat remainder of the clock, so short ticks add up. */
-    val carryMsat: Double = 0.0,
+    /**
+     * Each person's sub-msat remainder, so short ticks add up. Kept apart: one shared remainder handed an unpayable
+     * person's share, and most of a small share, to everyone else.
+     */
+    val carry: Map<String, Double> = emptyMap(),
 ) {
     @Serializable
     data class Settings(
@@ -72,19 +75,19 @@ data class ValueStreamLedger(
     ): Pair<ValueStreamLedger, Boolean> {
         if (!settings.enabled || seconds <= 0) return this to true
         if (capped(settings, episode, day)) return this to false
-        val msat = settings.satsPerMinute.toDouble() * 1000 * seconds / 60 + carryMsat
+        val msat = settings.satsPerMinute.toDouble() * 1000 * seconds / 60
         val parts = shares(msat, recipients)
         val next = owed.toMutableMap()
-        var used = 0.0
+        val rest = carry.toMutableMap()
         for ((address, m) in parts) {
-            val whole = m.toLong()
+            val share = m + (rest[address] ?: 0.0)
+            val whole = share.toLong()
+            rest[address] = share - whole
             if (whole <= 0) continue
             val o = next[address] ?: Owed(since = now)
             next[address] = o.copy(msat = o.msat + whole)
-            used += whole.toDouble()
         }
-        val carry = if (parts.isEmpty()) 0.0 else maxOf(0.0, msat - used)
-        return copy(owed = next, carryMsat = carry) to true
+        return copy(owed = next, carry = rest) to true
     }
 
     fun capped(settings: Settings, episode: String, day: String): Boolean =
