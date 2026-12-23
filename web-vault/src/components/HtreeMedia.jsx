@@ -5,9 +5,10 @@
 import { useEffect, useState } from "preact/hooks"
 import { releaseBlossom, retainBlossom } from "../net/blossom-uri.js"
 import { loadHtree } from "../net/htree.js"
+import { HeldMedia } from "./HeldMedia.jsx"
 import { quoteSource } from "../net/quotes.js"
 
-export function HtreeMedia({ h, author, images = true }) {
+export function HtreeMedia({ h, author, images = true, dm = false }) {
   const [asked, setAsked] = useState(images)
   const [got, setGot] = useState(undefined) // undefined: loading; null: unavailable
   useEffect(() => {
@@ -20,7 +21,8 @@ export function HtreeMedia({ h, author, images = true }) {
     return () => { live = false; releaseBlossom(h.sha256) }
   }, [h.sha256, asked])
   if (!asked) return <button type="button" class="small tap-image" onClick={e => { e.stopPropagation(); setAsked(true) }}>Show photo</button>
-  if (got === undefined) return <span class="blossom-media pending muted small" role="status">Loading photo…</span>
-  if (!got) return <span class="blossom-media missing muted small">Photo unavailable</span>
-  return <img class="note-media" src={got.url} alt={h.name || ""} loading="lazy" />
+  const drawn = got === undefined ? <span class="blossom-media pending muted small" role="status">Loading photo…</span>
+    : !got ? <span class="blossom-media missing muted small">Photo unavailable</span>
+    : <img class={dm ? "note-media" : undefined} src={got.url} alt={h.name || ""} loading="lazy" />
+  return dm ? drawn : <HeldMedia url={`htree:${h.sha256}`} cls="text" own>{drawn}</HeldMedia> // its height held from the first draw
 }

@@ -24,6 +24,7 @@ import { EngineVideo } from "./EngineVideo.jsx"
 import { EnginePhoto } from "./EnginePhoto.jsx"
 import { isFileLink } from "../net/dm-file.js"
 import { parseBlossomUri } from "../net/blossom-uri.js"
+import { HeldMedia } from "./HeldMedia.jsx"
 import { HtreeMedia } from "./HtreeMedia.jsx"
 import { parseHtree } from "../net/htree.js"
 import { liveDrops, liveRefs, trimAroundLive } from "../net/live-note.js"
@@ -87,7 +88,7 @@ export function NoteText(props) {
         const gl = postGroupLink(s, groupRefOptions())
         if (gl) return groupLinkNode(gl, i)
         if (/^nostrvault:/i.test(s)) return <span key={i}>{s}</span>
-        if (/^htree:/i.test(s)) { const h = parseHtree(s); return h ? <HtreeMedia key={i} h={h} author={author} images={images} /> : <span key={i}>{s}</span> }
+        if (/^htree:/i.test(s)) { const h = parseHtree(s); return h ? <HtreeMedia key={i} h={h} author={author} images={images} dm={dm} /> : <span key={i}>{s}</span> }
         if (/^blossom:/i.test(s)) { const b = parseBlossomUri(s); return b ? <BlossomMedia key={i} b={b} author={author} images={images} dm={dm} /> : <span key={i}>{s}</span> }
         // A .fips link left in the text (a DM, or images off) stays plain text: as an <img>, <video> or <a> it would
         // send the name to DNS.
@@ -96,7 +97,7 @@ export function NoteText(props) {
         if (dm && isFileLink(s)) return <DmPhoto key={i} link={s} load={images} />
         const type = mediaType(s)
         // Through the media engine's rules (Low data: a 5 MB cap; videos a still until tapped): EnginePhoto, EngineVideo.
-        if (type === "image") return images ? <EnginePhoto key={i} url={s} class="note-media" /> : <TapImage key={i} src={s} />
+        if (type === "image") return images ? <EnginePhoto key={i} url={s} class="note-media" /> : <TapImage key={i} src={s} dm={dm} />
         if (type === "video" && !dm && images) return <EngineVideo key={i} url={s} minimize={{ meta: { author } }} />
         const label = s.replace(/^https?:\/\//, "")
         return <a key={i} href={s} target="_blank" rel="noopener noreferrer">{label.slice(0, 48)}{label.length > 48 ? "…" : ""}</a>
@@ -162,9 +163,10 @@ function withHashtags(text, key, emoji) {
 }
 
 /** An image link in a stranger's DM: nothing is fetched until it is tapped. */
-export function TapImage({ src }) {
+export function TapImage({ src, dm = false }) {
   const [on, setOn] = useState(false)
-  if (on) return <img class="note-media" src={src} alt="" referrerpolicy="no-referrer" />
+  if (on) return dm ? <img class="note-media" src={src} alt="" referrerpolicy="no-referrer" />
+    : <HeldMedia url={src} cls="text"><img src={src} alt="" referrerpolicy="no-referrer" /></HeldMedia>
   let host = ""
   try { host = new URL(src).host } catch {}
   return <button type="button" class="small tap-image" title={src} onClick={e => { e.stopPropagation(); setOn(true) }}>Show image{host ? ` from ${host}` : ""}</button>
