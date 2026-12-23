@@ -24,6 +24,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +127,48 @@ class BoostSenderPayerTest {
         assertNull("the first is still unclear", sender().start("boost:s", listOf(payment), context))
         clock += WalletPayments.KEEP_MS + 1
         assertNotNull("not for ever", sender().start("boost:s", emptyList(), context))
+    }
+
+    /** One of these dropped the rest of the boost without a word. */
+    @Test fun `an interrupted payment doesn't stop the others and is always reported`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        fun to(n: String) = payment.copy(recipient = payment.recipient.copy(address = "$n@example.com"))
+        val fine = LNURLService.resolveAddress("host@example.com")
+        coEvery { LNURLService.resolveAddress("cancelled@example.com") } throws CancellationException("screen closed")
+        coEvery { LNURLService.resolveAddress("broken@example.com") } returns fine
+        every { status.current() } returnsMany listOf(
+            WalletState(hasNWC = true, canSign = true), WalletState(hasNWC = true, canSign = true),
+        ) andThenThrows IllegalStateException("unexpected") andThen WalletState(hasNWC = true, canSign = true)
+        val r = sender.start("boost:s", listOf(to("one"), to("cancelled"), to("broken"), to("last")), context)!!.await()
+        assertEquals(BoostSender.Result.Paid, r["one@example.com"])
+        assertEquals(BoostSender.Result.Failed(BoostSender.STOPPED), r["cancelled@example.com"])
+        assertEquals(BoostSender.Result.Failed(BoostSender.STOPPED), r["broken@example.com"])
+        assertEquals(BoostSender.Result.Paid, r["last@example.com"])
+        verify(exactly = 1) { pills.showError("Part of your boost wasn't sent: ${BoostSender.STOPPED}", any(), any()) }
+    }
+
+    @Test fun `interrupted once the wallet was asked, it may still pay`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        coEvery { nwc.payInvoice(any()) } throws CancellationException("screen closed")
+        val r = sender.start("boost:s", listOf(payment), context)!!.await()
+        assertEquals(BoostSender.Result.MayStillSettle, r["host@example.com"])
+        verify(exactly = 1) { pills.showError(BoostSender.MAY_STILL_PAY, any(), any()) }
+        assertNull("the next one asks first", sender.start("boost:s", listOf(payment), context))
+    }
+
+    @Test fun `a signer closed with our screen doesn't stop the boost`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        coEvery { LNURLService.resolveAddress("zap@example.com") } returns LNURLPayResponse(
+            callback = "https://example.com/cb", maxSendable = 100_000_000_000, minSendable = 1_000,
+            metadata = "[]", tag = "payRequest", allowsNostr = true,
+        )
+        every { nostr.relayLists } returns MutableStateFlow(emptyMap())
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws CancellationException("detached")
+        val zap = BoostPlan.Payment(ValueStreamLedger.Recipient(address = "zap@example.com", split = 1, pubkey = "1".repeat(64)), sats = 21)
+        val r = sender.start("boost:s", listOf(zap, payment), context)!!.await()
+        assertEquals(BoostSender.Result.Failed(BoostSender.STOPPED), r["zap@example.com"])
+        assertEquals(BoostSender.Result.Paid, r["host@example.com"])
+        verify(exactly = 1) { pills.showError(any(), any(), any()) }
     }
 
     @Test fun `the sheet leaves the sending to the sender`() {
