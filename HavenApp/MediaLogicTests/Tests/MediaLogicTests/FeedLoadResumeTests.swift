@@ -55,9 +55,26 @@ final class FeedLoadResumeTests: XCTestCase {
     /// Read before the timer is dropped, or the load never looks unfinished.
     func testPausingMidLoadGoesBackToZero() throws {
         let pause = try function("pauseFeed", in: "Services/Feed/FeedService+Lifecycle.swift")
-        let reset = try XCTUnwrap(pause.range(of: "if isFullLoadRunning { lastEventTimestamp = 0 }"))
+        let reset = try XCTUnwrap(pause.range(of: "if isFullLoadRunning || refreshQueuedForMode != nil { lastEventTimestamp = 0 }"))
         let dropped = try XCTUnwrap(pause.range(of: "feedLoadingTimeout?.invalidate()"))
         XCTAssertLessThan(reset.lowerBound, dropped.lowerBound)
+    }
+
+    /// A load begun while paused has the real timer, the one that takes the
+    /// loading flag down. Swapped for the marker, the flag stayed up.
+    func testReturningKeepsARunningLoadsTimer() throws {
+        let resume = try function("resumeFeed", in: "Services/Feed/FeedService+Lifecycle.swift")
+        XCTAssertTrue(resume.contains("if subscriptionRoundSince == 0, feedLoadingTimeout?.isValid != true {"))
+        XCTAssertFalse(resume.contains("invalidate()"))
+    }
+
+    /// A late batch can move the time while refresh() waits for contacts.
+    func testRefreshAsksFromZeroWhateverArrivedMeanwhile() throws {
+        let lines = try function("refresh", in: "Services/Feed/FeedService+Lifecycle.swift")
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let asks = lines.indices.filter { lines[$0].hasSuffix("subscribeToAllRelays()") }
+        XCTAssertEqual(asks.count, 3)
+        for i in asks { XCTAssertTrue(lines[i - 1].hasSuffix("lastEventTimestamp = 0"), lines[i - 1]) }
     }
 
     /// refresh() does nothing while contacts load, which left the old feed's
