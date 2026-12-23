@@ -17,7 +17,7 @@ enum ZapPayer {
                     maxFeeShare: Double? = nil, zapRequestJSON: String? = nil) async throws -> String {
         let account: String
         if let accountHex { account = accountHex } else { account = await activeAccountHex() }
-        return try await InvoicePayments.shared.run(bolt11, unclear: mayStillSettle) {
+        return try await InvoicePayments.shared.run(bolt11, unclear: mayStillSettle, words: failureWords) {
             try await send(bolt11: bolt11, account: account, wallet: pinned ?? PayZapsWith.choice(accountHex: account),
                            maxFeeShare: maxFeeShare, zapRequestJSON: zapRequestJSON)
         }
@@ -49,6 +49,14 @@ enum ZapPayer {
         if let nwc = error as? NWCService.NWCError { return nwc.mayStillSettle }
         if let cashu = error as? CashuError { return cashu.mayStillSettle }
         return false
+    }
+
+    /// Why nothing was paid, for the invoice's card.
+    static func failureWords(_ error: Error) -> String {
+        if case NWCService.NWCError.notConnected? = error as? NWCService.NWCError {
+            return "Couldn't reach your wallet, so nothing was paid."
+        }
+        return error.localizedDescription
     }
 
     /// The account the app acts as now, as hex ("" when there is none).

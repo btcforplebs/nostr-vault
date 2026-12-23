@@ -104,6 +104,38 @@ final class MessageInvoiceTests: XCTestCase {
         }
     }
 
+    /// The whole warning is there in the narrowest bubble and at the largest text size, and
+    /// the card is as tall as any other wherever that is enough.
+    func testMayAlreadyBePaidIsSaidInFull() {
+        for scale in [0.8, 1, 1.3, 1.6] as [CGFloat] {
+            func fit<V: View>(_ view: V, _ width: CGFloat) -> CGFloat {
+                NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 5000)).height
+            }
+            func height(_ invoice: MessageInvoice, _ width: CGFloat) -> CGFloat {
+                fit(MessageInvoiceFace(invoice: invoice, copied: false, gold: .orange, font: { .system(size: $0 * scale, weight: $1) },
+                                       onPay: {}, onCopy: {}), width)
+            }
+            var unclear = full
+            unclear.amount = "1 sat"
+            unclear.unclear = true
+            unclear.note = InvoiceCardPay.unclearWords
+            unclear = unclear.shown(canPay: true, inFlight: false)
+            XCTAssertNil(unclear.pay)
+            var none = unclear
+            none.note = ""
+            for width in [140, 184, 220, 300] as [CGFloat] {
+                let words = fit(Text(InvoiceCardPay.unclearWords).font(.system(size: 13 * scale)).fixedSize(horizontal: false, vertical: true), width)
+                let top = fit(VStack(alignment: .leading, spacing: CardShape.messageInvoice.spacing) {
+                    Text("A").font(.system(size: 11 * scale, weight: .semibold))
+                    Text("1").font(.system(size: 20 * scale, weight: .bold))
+                }, width) + CardShape.messageInvoice.spacing
+                let buttons = fit(Text("Copy").font(.system(size: 14 * scale, weight: .semibold)).frame(minHeight: 36), width) + 8
+                XCTAssertEqual(height(unclear, width), max(height(full, width), top + words + buttons), accuracy: 1.5, "x\(scale) \(width)")
+            }
+            XCTAssertEqual(height(none, 220), height(full, 220))
+        }
+    }
+
     // MARK: - Source
 
     private func source(_ path: String) throws -> String {

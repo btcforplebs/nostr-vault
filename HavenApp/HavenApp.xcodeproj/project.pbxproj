@@ -952,6 +952,7 @@
 		3F870335A2EACD8F9B9D12B9 /* NWCBackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92E2111DB061D2145C10FEC5 /* NWCBackupService.swift */; };
 		3FF7F7187F6BE7B277D9B54F /* MessageLinkCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34771F9D9FACFDF93B67E392 /* MessageLinkCard.swift */; };
 		3FF8C19074EA8BD4468BF343 /* MacVaultStatusCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3039968819054356FFDABEBD /* MacVaultStatusCard.swift */; };
+		40120852F473E53CA0357AB3 /* InvoiceCardPay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFE505725B167964E12A47F1 /* InvoiceCardPay.swift */; };
 		4024521112E2A0025CAB62AF /* GroupActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA8AFC6CFB1AD18540E77E8 /* GroupActivity.swift */; };
 		402C9DDE13F31D1BE6B424EC /* PullDownToClose.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3A5E48B6B5A7D86DDF84F92 /* PullDownToClose.swift */; };
 		405BE8FAC5DE89B9AC15D061 /* LocalRelaySearchPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71A847D1496121BC4956AAF6 /* LocalRelaySearchPlan.swift */; };
@@ -3583,6 +3584,7 @@
 		EBD4C737113C58639D211A89 /* MacURLHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4EBD3A1AFEC892483E1E2CA /* MacURLHandler.swift */; };
 		EBD75B2ECB62E5C48B37EC36 /* TutorialContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 451C1EC5891AAECA7401505F /* TutorialContent.swift */; };
 		EBDBBCF393BACEC6DCE2E45F /* StatusShareTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 950A4AEC4559ADDDA57CEE49 /* StatusShareTags.swift */; };
+		EBE541296E25E1EAFA9C480F /* InvoiceCardPay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFE505725B167964E12A47F1 /* InvoiceCardPay.swift */; };
 		EC0580D6D5A131F6D0D88636 /* HugeNoteClamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C138F5DA70CD6CD9C8918F7 /* HugeNoteClamp.swift */; };
 		EC05976F014D8D0EA368495B /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9CCBF9ECF9001937FA713A9 /* ShareSheet.swift */; };
 		EC0BDCE56FB522CA7D0D3D32 /* PlayInRoomButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1505ACDC9D9AA8C002805DF0 /* PlayInRoomButton.swift */; };
@@ -5474,6 +5476,7 @@
 		BF877C91ACA408A0F738AA31 /* FeedView+FeedStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+FeedStack.swift"; sourceTree = "<group>"; };
 		BFDC79044AFF7373DB968134 /* VideoNowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoNowPlaying.swift; sourceTree = "<group>"; };
 		BFE4FF1BF35D7CF7BEF59AD4 /* FollowingSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowingSnapshot.swift; sourceTree = "<group>"; };
+		BFE505725B167964E12A47F1 /* InvoiceCardPay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceCardPay.swift; sourceTree = "<group>"; };
 		BFFBF5307ADDB316C18CE99E /* DevicesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesPage.swift; sourceTree = "<group>"; };
 		C01383EE4FC725A74BE2F571 /* MeshKeySigner+DomainProof.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshKeySigner+DomainProof.swift"; sourceTree = "<group>"; };
 		C0338A6FA5F31523F34060CC /* MeshMediaRouter+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MeshMediaRouter+Live.swift"; sourceTree = "<group>"; };
@@ -7643,6 +7646,7 @@
 				B3912DD3B5132A5A7C5402A0 /* ImportTourStage.swift */,
 				4C23FB7409D9C905ECE4319D /* InboxTargets.swift */,
 				381DC5D952C2744229EB2046 /* InterestList.swift */,
+				BFE505725B167964E12A47F1 /* InvoiceCardPay.swift */,
 				9B193CDEC6838480A63E495E /* InvoicePayBook.swift */,
 				8EBDBB55FB07812C56BF12B3 /* InvoicePayments.swift */,
 				D84FB263473431623112FF0F /* KeptCountSockets.swift */,
@@ -9793,6 +9797,7 @@
 				D977A7ED44CBAEA08DAA2E9F /* InterestList.swift in Sources */,
 				50B817762C47EA0CC1EEC4A7 /* InterestListService.swift in Sources */,
 				F836F62AA4511FB24D42E3BA /* InterruptionResume.swift in Sources */,
+				EBE541296E25E1EAFA9C480F /* InvoiceCardPay.swift in Sources */,
 				0E44D4C94CD93E3C4252CEA5 /* InvoicePayBook.swift in Sources */,
 				62A120049E0E38E1BD1CCC8C /* InvoicePayments.swift in Sources */,
 				C0B8F15369B62D89EA141A13 /* KeptCountSockets.swift in Sources */,
@@ -11751,6 +11756,7 @@
 				B0CCD220B12D223F5CC9860F /* InterestList.swift in Sources */,
 				71ED54075DC0C0DE0469B00E /* InterestListService.swift in Sources */,
 				A941DA2A7E7D6D064484F606 /* InterruptionResume.swift in Sources */,
+				40120852F473E53CA0357AB3 /* InvoiceCardPay.swift in Sources */,
 				011F4E60881A753A93F21AF6 /* InvoicePayBook.swift in Sources */,
 				7D3531FF0CDD50DAB31A3A2A /* InvoicePayments.swift in Sources */,
 				4C000491129B78530A08D23C /* KeptCountSockets.swift in Sources */,

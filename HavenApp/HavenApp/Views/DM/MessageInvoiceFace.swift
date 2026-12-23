@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What the invoice card says in a chat bubble. `LightningInvoiceCard` holds
-/// the state and the payment; this only picks what is shown.
+/// What the invoice card says in a chat bubble. `LightningInvoiceCard` reads
+/// the state and pays; this only picks what is shown.
 struct MessageInvoice: Equatable {
     /// What it is; a test network's says so.
     var title = MessageInvoice.title(isTest: false)
@@ -14,6 +14,8 @@ struct MessageInvoice: Equatable {
     var note: String?
     var expired = false
     var failed = false
+    /// It may already be paid: no Pay, and the note is said in full in place of the status and the memo.
+    var unclear = false
     /// The Pay button's words; nil draws no Pay button.
     var pay: String?
     var payEnabled = false
@@ -28,9 +30,10 @@ struct MessageInvoice: Equatable {
             out.memo = nil
             out.note = nil
             out.failed = false
+            out.unclear = false
             if !expired { out.status = "" }
         }
-        if !canPay || (expired && !inFlight) {
+        if !canPay || unclear || (expired && !inFlight) {
             out.pay = nil
             out.payEnabled = false
         }
@@ -39,7 +42,8 @@ struct MessageInvoice: Equatable {
 }
 
 /// The feed's invoice card as a message shows it: one height, whatever it says
-/// and whatever a payment does (`CardShape.messageInvoice`). `onPay` asks to
+/// and whatever a payment does (`CardShape.messageInvoice`). Only "may already
+/// be paid" may make it taller, where it wouldn't fit in full (`unclear`). `onPay` asks to
 /// confirm in `LightningInvoiceCard`; nothing is paid from here.
 struct MessageInvoiceFace: View {
     let invoice: MessageInvoice
@@ -51,24 +55,13 @@ struct MessageInvoiceFace: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CardSpace(shape: .messageInvoice, font: font) {
-                VStack(alignment: .leading, spacing: CardShape.messageInvoice.spacing) {
-                    Text(invoice.title)
-                        .font(font(11, .semibold))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    Text(invoice.amount)
-                        .font(font(20, .bold))
-                        .foregroundColor(invoice.expired ? .secondary : .primary)
-                        .strikethrough(invoice.expired)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(invoice.status)
-                        .font(font(12, .regular))
-                        .foregroundColor(invoice.expired ? .red.opacity(0.85) : .secondary)
-                        .lineLimit(1)
-                    words
+            if invoice.unclear {
+                ZStack(alignment: .topLeading) {
+                    CardSpace(shape: .messageInvoice, font: font) { EmptyView() }
+                    says
                 }
+            } else {
+                CardSpace(shape: .messageInvoice, font: font) { says }
             }
             HStack(spacing: 8) {
                 if let pay = invoice.pay {
@@ -79,6 +72,33 @@ struct MessageInvoiceFace: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var says: some View {
+        VStack(alignment: .leading, spacing: CardShape.messageInvoice.spacing) {
+            Text(invoice.title)
+                .font(font(11, .semibold))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+            Text(invoice.amount)
+                .font(font(20, .bold))
+                .foregroundColor(invoice.expired ? .secondary : .primary)
+                .strikethrough(invoice.expired)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if invoice.unclear {
+                Text(invoice.note ?? "")
+                    .font(font(13, .regular))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(invoice.status)
+                    .font(font(12, .regular))
+                    .foregroundColor(invoice.expired ? .red.opacity(0.85) : .secondary)
+                    .lineLimit(1)
+                words
+            }
+        }
     }
 
     /// Two lines for the memo and the note; either alone may take both, and a failure always does.

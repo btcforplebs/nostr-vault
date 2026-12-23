@@ -22,7 +22,7 @@ enum InvoicePayRefusal: Error, LocalizedError, Equatable {
         switch self {
         case .alreadyPaying: return "This invoice is already being paid."
         case .alreadyPaid: return "This invoice is already paid."
-        case .unclear: return "This invoice may already be paid. Check your wallet's history first."
+        case .unclear: return InvoiceCardPay.unclearWords
         case .notSaved: return "Nostr Vault couldn't save this payment on your device, so nothing was sent. Check your free space and try again."
         }
     }
@@ -43,6 +43,8 @@ final class InvoicePayments: ObservableObject, @unchecked Sendable {
     private let lock = NSLock()
     /// Nil until the file was read.
     private var book: InvoicePayBook?
+    /// Why the last try of an invoice definitely didn't pay, by its key. Until the app closes.
+    private var failures: [String: String] = [:]
 
     init(file: URL) { self.file = file }
 
@@ -52,19 +54,30 @@ final class InvoicePayments: ObservableObject, @unchecked Sendable {
         return lock.withLock { (try? loaded())?.state(key) }
     }
 
+    /// Why the last try definitely didn't pay. Nil once it is tried again.
+    func failure(of invoice: String) -> String? {
+        let key = InvoicePayBook.key(invoice)
+        return lock.withLock { failures[key] }
+    }
+
     /// Pays with `send` unless this invoice is being paid, was paid or may have
     /// been: then it throws an `InvoicePayRefusal` and `send` never runs.
     /// `unclear` says whether an error leaves the payment open; any other
-    /// error means nothing was paid, and the invoice can be paid again.
-    func run<Out>(_ invoice: String, unclear: (Error) -> Bool, send: () async throws -> Out) async throws -> Out {
-        try begin(invoice)
+    /// error means nothing was paid, and the invoice can be paid again: `words` says why.
+    func run<Out>(_ invoice: String, unclear: (Error) -> Bool, words: (Error) -> String = { $0.localizedDescription },
+                  send: () async throws -> Out) async throws -> Out {
+        do { try begin(invoice) } catch {
+            if (error as? InvoicePayRefusal)?.isRepeat == false { failed(invoice, words(error)) }
+            throw error
+        }
         do {
             let out = try await send()
             end(invoice, .paid)
             return out
         } catch {
             // A wait that was cut short says nothing about the payment.
-            end(invoice, error is CancellationError || unclear(error) ? .unclear : nil)
+            let open = error is CancellationError || unclear(error)
+            end(invoice, open ? .unclear : nil, failure: open ? nil : words(error))
             throw error
         }
     }
@@ -78,17 +91,24 @@ final class InvoicePayments: ObservableObject, @unchecked Sendable {
             next.begin(invoice)
             do { try save(next) } catch { throw InvoicePayRefusal.notSaved }
             book = next
+            failures[key] = nil
         }
         changed()
     }
 
     /// If this can't be saved, the file still says "paying", which reads as unclear after a restart.
-    private func end(_ invoice: String, _ state: InvoicePayState?) {
+    private func end(_ invoice: String, _ state: InvoicePayState?, failure: String? = nil) {
         let key = InvoicePayBook.key(invoice)
         lock.withLock {
+            failures[key] = failure
             book?.end(key, state)
             if let book { try? save(book) }
         }
+        changed()
+    }
+
+    private func failed(_ invoice: String, _ why: String) {
+        lock.withLock { failures[InvoicePayBook.key(invoice)] = why }
         changed()
     }
 
