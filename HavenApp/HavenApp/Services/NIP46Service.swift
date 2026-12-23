@@ -351,7 +351,23 @@ class NIP46Service: ObservableObject {
     /// across backgrounding (so a request approved in the signer still lands),
     /// but the socket may have died while suspended: ping it, and reconnect
     /// only if the signer no longer answers.
+    ///
+    /// First, whatever is in flight: iOS may have closed the loopback port to
+    /// a FIPS signer, and every request dials it (`SignerPortKeeper`).
     func resumeAfterForeground() {
+        guard FipsNodeSignerRoute.holdsPorts else { resumeSession(); return }
+        Task {
+            let moved = await Task.detached(priority: .userInitiated) { FipsNodeSignerRoute.reviveAll() }.value
+            if connectionState == .connected, moved.contains(Self.activeSignerKey()) {
+                // Its Go session is closed: log in again on the new port.
+                connectionState = .error
+                connectedSignerPubkey = nil
+            }
+            resumeSession()
+        }
+    }
+
+    private func resumeSession() {
         let config = ConfigService.shared.config
         guard config.activeSigningMode() == "nip46" else { return }
         guard connectionState == .connected else {
