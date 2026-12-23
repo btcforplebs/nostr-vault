@@ -54,6 +54,16 @@ test("a version's private part is opened; an entry public and private is one pri
   assert.equal(mergeKind(10002), undefined, "only Settings › Relays sends a 10002")
 })
 
+test("a decrypt answer that isn't a list of tags is a part that couldn't be opened, never an empty one", async () => {
+  const m = ev(10000, [["p", P(1)]], 10, enc([["p", P(2)]]))
+  for (const answer of ["", "[1]", '["p"]', "[null]", "{}", "null", '[["p","x"],1]', "error: denied"]) {
+    const v = await openVersion(m, async () => answer)
+    assert.match(v.reason, /couldn't be opened/, answer)
+    assert.deepEqual([v.entries.size, isEmpty(v)], [1, false], `${answer}: the public entry only, and not taken for all of it`)
+  }
+  assert.equal((await openVersion(m, async () => "[]")).reason, "", "an emptied part reads as empty")
+})
+
 test("empty versions are never offered", async () => {
   const v = await openVersion(follows([], 5), open)
   assert.ok(isEmpty(v))

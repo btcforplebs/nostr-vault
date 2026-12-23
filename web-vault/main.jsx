@@ -47,6 +47,7 @@ import { TabBar, PostButton } from "./src/components/TabBar.jsx"
 import { tabOf } from "./src/components/tabs.js"
 import { startChromeFold } from "./src/components/chrome-fold.js"
 import { AuthPrompt } from "./src/components/AuthPrompt.jsx"
+import { mountSignerRetryPill } from "./src/components/SignerRetryPill.jsx"
 import { Splash } from "./src/components/Loading.jsx"
 import { EarlyPerson, opensOnPerson } from "./src/screens/EarlyPerson.jsx"
 import { UpdateBar } from "./src/components/UpdateBar.jsx"
@@ -438,5 +439,6 @@ export function start(signedIn = null) {
     if (!BOX) preloadHaven()
     registerWorker()
   }
+  mountSignerRetryPill()
   render(<><App /><UpdateBar /></>, document.getElementById("app"))
 }

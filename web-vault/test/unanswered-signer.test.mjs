@@ -27,6 +27,8 @@ function account(kind, ext, content = "") {
     ask: async (_url, f) => ({ events: f.kinds.includes(10002) ? [relayList] : find(f), answered: true }),
     publish: (urls, ev) => { held.push(ev); return urls.map(() => Promise.resolve("")) } }
 }
+/** A pretend encryption: what goes out must open again (private-list-part.js). */
+const shut = text => Buffer.from(text).toString("base64"), opened = text => Buffer.from(text, "base64").toString()
 const said = p => p.then(() => "ok", e => String(e.message))
 
 test("a follow: the next goes out, and the late signature is neither sent nor kept", async () => {
@@ -47,11 +49,11 @@ test("a block: neither the signature nor the private part holds the next one", a
     resetBlocks()
     let calls = 0
     const once = (name, f) => (...a) => name === stuck && !calls++ ? new Promise(() => {}) : Promise.resolve(f(...a))
-    const acc = account(10000, sk => ({ signEvent: once("signEvent", t => finalizeEvent(t, sk)), nip44: { encrypt: once("encrypt", (_p, t) => t), decrypt: once("decrypt", (_p, t) => t) } }), stuck === "signEvent" ? "" : "[]")
+    const acc = account(10000, sk => ({ signEvent: once("signEvent", t => finalizeEvent(t, sk)), nip44: { encrypt: once("encrypt", (_p, t) => shut(t)), decrypt: once("decrypt", (_p, t) => opened(t)) } }), stuck === "signEvent" ? "" : shut("[]"))
     const b = pk(), c = pk(), opts = { isPrivate: stuck !== "signEvent", ask: acc.ask, publish: acc.publish }
     const [first, second] = await Promise.all([said(setBlock(acc.ctx, b, opts)), said(setBlock(acc.ctx, c, opts))])
     assert.match(first, /didn't answer within a minute/, stuck); assert.equal(second, "ok", stuck)
-    const saved = JSON.stringify(acc.newest())
+    const saved = JSON.stringify(acc.newest().tags) + opened(acc.newest().content)
     assert.ok(saved.includes(c), stuck); assert.ok(!saved.includes(b), stuck)
   }
 })
@@ -69,6 +71,6 @@ test("a bookmark: the next goes out", async () => {
 
 test("a bunker keeps its own limit and words", async () => {
   const { timedSigner } = await import("../src/net/in-turn.js")
-  const bunker = { method: "nip46", signEvent: async () => {} }
-  assert.equal(timedSigner(bunker), bunker)
+  const bunker = { method: "nip46", signEvent: async () => { throw new Error("its own words") } }
+  await assert.rejects(timedSigner(bunker).signEvent({}), /its own words/)
 })

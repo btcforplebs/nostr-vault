@@ -15,6 +15,7 @@ import { sendDelaySeconds, startCountdown } from "./send-delay.js"
 import { defaultReaction } from "./reaction-pref.js"
 import { reactionEmojiTags, rememberEmoji } from "./custom-emoji.js"
 import { announcePublished } from "./published-events.js"
+import { untilCancelled } from "../signer/signer-retry.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -107,10 +108,11 @@ export function actionTarget(event) {
  * the same inboxes they did (sendToInboxes).
  */
 export async function publishAction(ctx, unsigned, { deleted = [] } = {}) {
+  const signer = untilCancelled(ctx.signer)
   // Relay hints on e, q and p tags (relay-hints.js, W-O4).
   const hinted = await withRelayHints(unsigned.tags ?? [], unsigned.kind, { vault: ctx.vault, relays: ctx.account.relays.read ?? [] })
   const template = { ...unsigned, tags: appendClientTag(hinted, unsigned.kind) }
-  const event = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
+  const event = checkSigned(await signer.signEvent(template), template, ctx.session.pubkey)
   const { network, local } = publishRelays(ctx.account.relays.write)
   const urls = [...network, ...local]
   const sends = pool.publish(urls, event)

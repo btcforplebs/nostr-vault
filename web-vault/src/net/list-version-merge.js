@@ -110,7 +110,7 @@ export async function openVersion(ev, open) {
     else {
       try {
         const tags = JSON.parse(await open(ev.content.trim()))
-        if (!Array.isArray(tags)) throw new Error("it isn't a list")
+        if (!Array.isArray(tags) || !tags.every(Array.isArray)) throw new Error("it isn't a list of tags")
         for (const t of tags) add(t, true)
       } catch (e) { reason = `its private part couldn't be opened (${e?.message ?? e})` }
     }

@@ -9,6 +9,7 @@ import { MAX_SKEW } from "./follows.js"
 import { latestList, ListNotSaved, NO_RELAY_LIST } from "./list-edit.js"
 import { keepSnapshot, snapshotStore } from "./follow-backup.js"
 import { inTurn, timedCtx } from "./in-turn.js"
+import { sealedList } from "./blocks.js"
 import { mergeKind, hasPrivate } from "./list-version-merge.js"
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -70,7 +71,7 @@ async function saveMerge(ctx, kind, { base, baseOpened = false, tags, privateTag
     // NIP-44 seals at most 65,535 bytes; say so rather than pass on the signer's bare error.
     if (new TextEncoder().encode(JSON.stringify(privateTags)).length > NIP44_MAX)
       throw new Error("Not saved: the private entries are too many for one encrypted list (NIP-44 holds 64 KB). Untick some in Review. Nothing was changed.")
-    content = await ctx.signer.crypto.encrypt(me, JSON.stringify(privateTags))
+    content = await sealedList(privateTags, { crypto: ctx.signer.crypto, me, refuse: "Not saved" })
   }
   const created_at = Math.max(now(), (base?.created_at ?? 0) + 1)
   if (created_at >= now() + MAX_SKEW) throw new Error("Not saved: the list you have now is dated in the future, so a new version can't be dated after it.")

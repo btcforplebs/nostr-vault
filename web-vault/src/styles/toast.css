@@ -19,3 +19,6 @@
 .toast-has-action { pointer-events: auto; padding-right: 4px; gap: 10px; }
 .toast-action { min-height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent);
   font: 600 13px/1 var(--font); cursor: pointer; }
+/* "Still trying your signer…" with Cancel (SignerRetryPill): under the row of short pills, which come and go. */
+.signer-retry { top: calc(env(safe-area-inset-top, 0px) + 48px); }
+.signer-retry .nv-spin { flex: none; width: 12px; height: 12px; border-width: 2px; border-color: color-mix(in srgb, var(--on-accent) 35%, transparent); border-top-color: var(--on-accent); }

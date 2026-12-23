@@ -5,16 +5,17 @@
  *  instead of handing back what was signed. stop() after the note was handed back does nothing. */
 export function stoppable(signer) {
   let stopped = false, handedBack = false
+  const asking = new AbortController() // a remote signer being asked again (signer/signer-retry.js) isn't asked any more
   const check = () => { if (stopped) throw new Error("Stopped: the note wasn't posted.") }
   return {
     signEvent: async template => {
       check()
-      const event = await signer.signEvent(template)
+      const event = await signer.signEvent(template, { signal: asking.signal }).catch(e => { check(); throw e })
       check()
       handedBack = true
       return event
     },
-    stop: () => { if (!handedBack) stopped = true },
+    stop: () => { if (!handedBack) { stopped = true; asking.abort() } },
     stopped: () => stopped,
   }
 }

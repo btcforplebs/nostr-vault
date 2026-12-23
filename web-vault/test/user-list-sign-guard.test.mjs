@@ -60,6 +60,7 @@ test("only these files sign anything", () => {
     "src/readers/useLiveReactions.js" /* livestream reactions: kind 7 from reactionTemplate only (a/p/k on the 30311, emoji content), checkSigned; no list kind */,
     "src/screens/compose/stoppable-signer.js" /* Compose's Discard: hands the caller's template to the account's own signer unchanged, or refuses once stopped; builds no event */,
     "src/signer/nip07.js", "src/signer/nip46.js", "src/signer/readonly.js",
+    "src/signer/signer-retry.js" /* Cancel: hands the caller's template to the account's own signer unchanged, or refuses once cancelled; builds no event */,
   ])
 })
 
