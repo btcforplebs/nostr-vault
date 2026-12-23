@@ -46,7 +46,7 @@ export function resetSmallImages() { done.clear(); best.clear(); pending.clear()
 /** `url`'s bytes (net/media-engine.js loadOriginal). `maxBytes`: over it, rejects with TooBig. `pri`: queue order. */
 export const originalOf = (url, { maxBytes = 0, pri = 1 } = {}) => loadOriginal(url, { maxBytes, pri })
 
-/** -> { src, animated, tooBig? }: src a blob: URL of the small still, or null to draw `url` as it is. `tooBig`: the
+/** -> { src, animated, width?, height?, tooBig? }: src a blob: URL of the small still, or null to draw `url` as it is. `tooBig`: the
  *  original is over `maxBytes` (its size, -1 unknown): draw a tap-to-load tile, not the original. */
 async function makeStill(url, box, fit, maxBytes, pri) {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return { src: null, animated: false }
@@ -60,14 +60,15 @@ async function makeStill(url, box, fit, maxBytes, pri) {
   const bmp = await createImageBitmap(blob)
   try {
     const s = scaleFor(bmp.width, bmp.height, box, fit)
-    if (s >= 1 && !animated) return { src: null, animated }
+    const size = { width: bmp.width, height: bmp.height } // the original's
+    if (s >= 1 && !animated) return { src: null, animated, ...size }
     const w = Math.max(1, Math.round(bmp.width * s)), h = Math.max(1, Math.round(bmp.height * s))
     const c = new OffscreenCanvas(w, h)
     const g = c.getContext("2d")
     g.imageSmoothingQuality = "high"
     g.drawImage(bmp, 0, 0, w, h)
     const out = await c.convertToBlob({ type: "image/webp", quality: 0.85 })
-    return { src: URL.createObjectURL(out), animated }
+    return { src: URL.createObjectURL(out), animated, ...size }
   } finally { bmp.close() }
 }
 
@@ -164,5 +165,5 @@ export function useSmallSrc(url, { box, fit = "cover", lazy = true, maxBytes = 0
   if (!mine) return { src: null, ready: false, animated: false, hover, ref }
   // Over `maxBytes`: no src; the caller draws its tap-to-load tile (tooBig: the size, -1 unknown).
   if (mine.tooBig != null) return { src: null, ready: true, animated: false, tooBig: mine.tooBig, hover, ref }
-  return { src: mine.src && !(mine.animated && live) ? mine.src : url, ready: true, animated: mine.animated, hover, ref }
+  return { src: mine.src && !(mine.animated && live) ? mine.src : url, ready: true, animated: mine.animated, width: mine.width, height: mine.height, hover, ref }
 }
