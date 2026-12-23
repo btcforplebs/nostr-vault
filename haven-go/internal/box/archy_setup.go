@@ -187,7 +187,7 @@ func (s *ArchySetup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if val("do") == "open" {
 		if !sameCode(val("code"), s.Code) {
 			s.noteWrong()
-			s.render(w, http.StatusForbidden, archyPage{View: "code", Error: "That setup code isn't right. Copy it again from this app's page on your node."})
+			s.render(w, http.StatusForbidden, archyPage{View: "code", Error: "That setup code isn't right. Copy it again. Where to find it is under the box."})
 			return
 		}
 		s.devices(w, http.StatusOK, archyPage{Session: s.open()})
@@ -219,7 +219,7 @@ func (s *ArchySetup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *ArchySetup) claim(w http.ResponseWriter, r *http.Request, npubIn, nodeIn, code string) {
 	if !sameCode(code, s.Code) {
 		s.noteWrong()
-		s.render(w, http.StatusForbidden, archyPage{View: "claim", Npub: npubIn, Node: nodeIn, Error: "That setup code isn't right. Copy it again from this app's page on your node."})
+		s.render(w, http.StatusForbidden, archyPage{View: "claim", Npub: npubIn, Node: nodeIn, Error: "That setup code isn't right. Copy it again. Where to find it is under the box."})
 		return
 	}
 	if _, owner := s.Owner(); owner != "" {

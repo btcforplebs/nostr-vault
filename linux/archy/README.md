@@ -161,8 +161,8 @@ It prints 64 letters and numbers. Your command prompt may follow straight after 
 device to your vault. You need it again whenever you add or remove a device, so a password manager is a good place for
 it. If someone else sees it, [change it](#if-your-setup-code-leaks).
 
-Some screens say the code is on the app's page in the dashboard. After an install by hand it isn't there: Archy shows
-it only for apps in its signed app list.
+The setup page also says the code is on the app's page in the dashboard. That is only for later, once Nostr Vault is in
+Archy's signed app list. After an install by hand it isn't there, so use the command above.
 
 Once Nostr Vault is in that list, type `https://` yourself when you open the dashboard to show the code. The dashboard
 also opens over plain `http://` and doesn't switch over, and then others on your network could read the code. Expect the
