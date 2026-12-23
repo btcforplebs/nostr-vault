@@ -320,9 +320,11 @@ fun WalletLightningTab(
         Spacer(Modifier.height(32.dp))
     }
 
-    // The last payment was never confirmed: say so before another goes out.
-    val unclear by viewModel.unclearPayment.collectAsState()
-    val warning = unclear?.let { WalletPayments.warning(it) + "\n\n" }.orEmpty()
+    // Earlier payments were never confirmed: say so before another goes out. Read again as a
+    // dialog opens, so one that got too old while the page stayed up isn't warned about.
+    val unclearPayments by viewModel.unclearPayments.collectAsState()
+    val unclear = remember(unclearPayments, showPayConfirm, showLnurlPayConfirm) { viewModel.unclearNow() }
+    val warning = if (unclear.isEmpty()) "" else WalletPayments.warning(unclear) + "\n\n"
 
     if (showPayConfirm) {
         val bolt11 = (payTarget as? LightningPayTarget.Invoice)?.bolt11
@@ -340,8 +342,8 @@ fun WalletLightningTab(
                         "cost. Your wallet will pay whatever it says. Lightning payments cannot " +
                         "be reversed."
             },
-            confirmLabel = if (unclear == null) "Pay" else "Pay anyway",
-            onConfirm = { if (bolt11 != null) { viewModel.payInvoice(bolt11, warned = unclear != null); sendText = "" } },
+            confirmLabel = if (unclear.isEmpty()) "Pay" else "Pay anyway",
+            onConfirm = { if (bolt11 != null) { viewModel.payInvoice(bolt11, warned = unclear.isNotEmpty()); sendText = "" } },
             onDismiss = { showPayConfirm = false },
         )
     }
@@ -356,9 +358,9 @@ fun WalletLightningTab(
                 title = "Send Payment",
                 consequence = warning + "This sends ${formatSats(check.msat / 1000)} sats from your wallet to " +
                     "$name. Lightning payments cannot be reversed.",
-                confirmLabel = if (unclear == null) "Send" else "Send anyway",
+                confirmLabel = if (unclear.isEmpty()) "Send" else "Send anyway",
                 onConfirm = {
-                    viewModel.payLnurl(pay, check.msat, name, lnurlComment, warned = unclear != null) { sendText = "" }
+                    viewModel.payLnurl(pay, check.msat, name, lnurlComment, warned = unclear.isNotEmpty()) { sendText = "" }
                 },
                 onDismiss = { showLnurlPayConfirm = false },
             )

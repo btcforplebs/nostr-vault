@@ -426,10 +426,13 @@ class WalletViewModel @Inject constructor(
 
     fun clearInvoice() { _generatedInvoice.value = null }
 
-    /** The last payment never got a clear answer: the pay dialogs warn about it. */
-    val unclearPayment: StateFlow<WalletPayments.Unclear?> = payments.unclear
+    /** Changes when a payment gets no clear answer, or one ends. The dialogs warn about [unclearNow]. */
+    val unclearPayments: StateFlow<List<WalletPayments.Unclear>> = payments.unclear
 
-    /** [warned]: the dialog showed the [unclearPayment] warning. */
+    /** The [unclearPayments] still recent enough to go through. */
+    fun unclearNow(): List<WalletPayments.Unclear> = payments.current()
+
+    /** [warned]: the dialog showed the warning about [unclearNow]. */
     fun payInvoice(bolt11: String, warned: Boolean) {
         val invoice = bolt11.trim()
         if (invoice.isEmpty() || _busy.value) return
