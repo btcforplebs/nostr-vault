@@ -10,6 +10,7 @@ import { putProfile } from "./profiles.js"
 import { firstTaken } from "./actions.js"
 import { containsSecretKey, secretKeyError } from "./secret-key-leak.js"
 import { shareRelayList } from "./profile-reach.js"
+import { untilCancelled } from "../signer/signer-retry.js"
 
 /** The kind-0 keys the form shows, in its order. */
 export const FIELDS = ["display_name", "name", "nip05", "about", "picture", "banner", "website", "lud16"]
@@ -133,6 +134,7 @@ export function profileGuard({ event, asked, answered, netFound, future }, at = 
 export async function saveProfile(ctx, initial, edited, { lookup = latestProfile, publish = (urls, ev) => pool.publish(urls, ev), shareList = shareRelayList } = {}) {
   // A secret key typed into any field is never published (net/secret-key-leak.js); the form keeps it to be taken out.
   if (Object.values(edited ?? {}).some(v => containsSecretKey(typeof v === "string" ? v : JSON.stringify(v ?? "")))) throw secretKeyError()
+  const signer = untilCancelled(ctx.signer) // Cancel during the lookup stops it too
   const found = await lookup(ctx)
   const refused = profileGuard(found)
   if (refused) throw new Error(refused)
@@ -145,7 +147,7 @@ export async function saveProfile(ctx, initial, edited, { lookup = latestProfile
     tags: clean.tags,
     content: JSON.stringify(clean.profile),
   }
-  const event = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
+  const event = checkSigned(await signer.signEvent(template), template, ctx.session.pubkey)
   // Never primus: it is read-only (pool.js LOOKUP_ONLY_RELAYS).
   const urls = uniq([...publishRelays(ctx.account.relays.write).network, ...PROFILE_PUBLISH_RELAYS])
   // Done once one relay took it, not at the slowest relay's answer (a relay that never answers held Save for 5 s);
