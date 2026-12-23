@@ -414,6 +414,87 @@ class KeptFollowCancelTest {
         assertEquals(listOf(y, k), shown)
     }
 
+    // A plain follow of someone a reload hid while their guide follow still waits
+
+    private fun hidByAReload(vararg left: String) { feed._followedPubkeys.value = left.toList() }
+
+    /** The guide's tries go on, or they would sit in the next list without the person knowing (Tron, #4168). */
+    @Test
+    fun `a plain follow with no answer leaves the guide's retry running`() {
+        guideFollow(k)
+        nextAsk().nothing()
+        settle()
+        hidByAReload(y)
+        feed.followUser(k)
+        nextAsk().nothing()
+        settle()
+        assertEquals(me, feed.keptFollowsPending[k])
+        retry()
+        val again = nextAsk()
+        assertTrue(k in again.people)
+        again.sign()
+        waitFor("the retry isn't out") { posted.lastOrNull() == listOf(y, k) && feed.keptFollowsPending.isEmpty() }
+    }
+
+    @Test
+    fun `a plain follow cancelled with a guide try waiting behind it is gone too`() {
+        guideFollow(k)
+        nextAsk().nothing()
+        settle()
+        hidByAReload(y)
+        feed.followUser(k)
+        val plain = nextAsk()
+        clock.advanceTimeBy(KeptFollow.delayMs(1) + 1)
+        plain.fail(NIP46SignError.Cancelled())
+        assertGone(k)
+    }
+
+    @Test
+    fun `an old guide prompt cancelled doesn't undo a plain follow made since`() {
+        guideFollow(k)
+        val old = nextAsk()
+        hidByAReload(y)
+        feed.followUser(k)
+        old.fail(NIP46SignError.Cancelled())
+        val again = nextAsk()
+        Thread.sleep(150)
+        assertEquals(listOf(y, k), shown)
+        again.sign()
+        waitFor("not out") { posted.lastOrNull() == listOf(y, k) }
+        settle()
+        assertEquals(listOf(y, k), shown)
+        assertTrue(feed.keptFollowsPending.isEmpty())
+    }
+
+    @Test
+    fun `and with no answer to that plain follow the guide's is still tried again`() {
+        guideFollow(k)
+        val old = nextAsk()
+        hidByAReload(y)
+        feed.followUser(k)
+        old.fail(NIP46SignError.Cancelled())
+        nextAsk().nothing()
+        retry()
+        nextAsk().sign()
+        waitFor("the retry isn't out") { posted.lastOrNull() == listOf(y, k) && feed.keptFollowsPending.isEmpty() }
+    }
+
+    @Test
+    fun `a plain follow cancelled doesn't drop a guide follow tapped after it`() {
+        guideFollow(k)
+        nextAsk().nothing()
+        settle()
+        hidByAReload(y)
+        feed.followUser(k)
+        val plain = nextAsk()
+        hidByAReload(y)
+        guideFollow(k)
+        plain.fail(NIP46SignError.Cancelled())
+        assertTrue(k in nextAsk().also { it.nothing() }.people)
+        settle()
+        assertEquals(me, feed.keptFollowsPending[k])
+    }
+
     // 4: never someone on the real list, or another account's
 
     @Test
