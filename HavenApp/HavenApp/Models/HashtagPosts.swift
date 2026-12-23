@@ -10,6 +10,8 @@ struct HashtagPosts<Note: ThreadGroupable> {
     var others: [Note] = []
     /// Both sections grouped in one pass. Empty in the loose layout.
     var threads: [FeedThread<Note>] = []
+    /// The conversations are ranked, not sorted by latest activity.
+    var isRanked = false
 
     var isEmpty: Bool { follows.isEmpty && others.isEmpty }
 
@@ -36,11 +38,12 @@ struct HashtagPosts<Note: ThreadGroupable> {
 
         // Before the posts go on: they decide which section a thread is in.
         let seenThreads = Set(threads.map(\.rootId) + threads.flatMap { $0.entries.map(\.note.id) })
-        let olderThreads = Self.after(self[keyPath: group].last?.rootId, in: new[keyPath: group], id: \.rootId).filter { thread in
-            !seenThreads.contains(thread.rootId) && !thread.entries.contains { seenThreads.contains($0.note.id) }
+        let newest = new.isRanked ? .distantFuture : self[keyPath: group].last?.latestActivity ?? .distantPast
+        let olderThreads = Self.after(self[keyPath: group], in: new[keyPath: group], id: \.rootId).filter { thread in
+            thread.latestActivity <= newest && !seenThreads.contains(thread.rootId) && !thread.entries.contains { seenThreads.contains($0.note.id) }
         }
         let seen = Set((follows + others).map(\.id))
-        let olderPosts = Self.after(self[keyPath: list].last?.id, in: new[keyPath: list], id: \.id).filter { !seen.contains($0.id) }
+        let olderPosts = Self.after(self[keyPath: list], in: new[keyPath: list], id: \.id).filter { !seen.contains($0.id) }
 
         guard !olderPosts.isEmpty || !olderThreads.isEmpty else { return false }
         self[keyPath: list] += olderPosts
@@ -48,9 +51,12 @@ struct HashtagPosts<Note: ThreadGroupable> {
         return true
     }
 
-    /// None when the last one shown is gone from the new list.
-    private static func after<Item>(_ last: String?, in list: [Item], id: KeyPath<Item, String>) -> ArraySlice<Item> {
-        guard let last, let end = list.lastIndex(where: { $0[keyPath: id] == last }) else { return [] }
+    /// What only goes on under everything shown, also when a new reply has
+    /// moved the last one up. None when that one is gone from the new list.
+    private static func after<Item>(_ shown: [Item], in list: [Item], id: KeyPath<Item, String>) -> ArraySlice<Item> {
+        let ids = Set(shown.map { $0[keyPath: id] })
+        guard let last = shown.last?[keyPath: id], list.contains(where: { $0[keyPath: id] == last }),
+              let end = list.lastIndex(where: { ids.contains($0[keyPath: id]) }) else { return [] }
         return list[(end + 1)...]
     }
 }

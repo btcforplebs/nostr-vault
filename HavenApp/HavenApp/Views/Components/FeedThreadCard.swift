@@ -83,6 +83,10 @@ struct FeedThreadCard: View {
     private var canOpenInPlace: Bool { rowDataFor != nil && onOpen != nil }
 
     var body: some View {
+        FoldingHeight(isExpanded: isExpanded) { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let root = thread.root {
                 line(for: FeedThreadEntry(note: root, depth: 0), replyCount: directReplyCount(of: root.id))
@@ -116,14 +120,16 @@ struct FeedThreadCard: View {
             // noise, and it is not even true.
             if !replies.isEmpty, let anchor = threadAnchorNote {
                 openThreadRow(for: anchor)
-                    .background(alignment: .top) {
-                        if replies.count > Self.collapsedReplyLimit, let lineTops {
-                            FoldEndMark(rootId: thread.rootId, isExpanded: isExpanded, hold: lineTops.foldHold)
-                        }
-                    }
             }
         }
         .threadCard()
+        .background {
+            if replies.count > Self.collapsedReplyLimit, let hold = lineTops?.foldHold {
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    hold.laidOut(thread.rootId, height: $0)
+                }
+            }
+        }
         // No `.animation` on `isExpanded` or `openNoteId`: the tap's own
         // transaction carries the one spring (`MotionStage`), and an
         // animation here would give the card a second curve.

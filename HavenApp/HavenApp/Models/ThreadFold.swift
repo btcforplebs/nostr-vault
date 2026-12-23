@@ -1,44 +1,47 @@
 import CoreGraphics
 
-/// One fold of a thread card on its way, open or closed: where its end is laid
-/// out, where it is drawn, and where on screen it is held (`ThreadFoldHold`).
+/// One fold of a thread card on its way, open or closed: how tall it is laid
+/// out, how tall it is drawn, and where the list's top has to be for the
+/// card's end to stay in place on screen (`ThreadFoldHold`).
+///
+/// Heights only: a folded card can end up laid out above the screen, and a
+/// lazy list says nothing reliable about where such a card is.
 struct ThreadFold {
     let rootId: String
     /// 0 is open, 1 is folded, in between it is on its way.
     var folded: CGFloat
     private var isOpen: Bool
-    /// The card's end in the list's content, open and folded.
-    private var openEnd: CGFloat
-    private var foldedEnd: CGFloat
-    /// Where on screen the end stays. Nil for Show, which unfolds downwards
-    /// from its button and holds nothing.
-    private(set) var heldY: CGFloat?
+    private var openHeight: CGFloat
+    private var foldedHeight: CGFloat
+    /// The list's top plus the card's drawn height: held still, the card's
+    /// end is too. Nil for Show, which unfolds downwards from its button and
+    /// holds nothing.
+    private var held: CGFloat?
 
-    /// `end`: the card's end before it changes.
-    init(rootId: String, isOpen: Bool, end: CGFloat, contentTop: CGFloat) {
+    /// `height`: the card's before it changes. `contentTop`: the top of the
+    /// list's content on screen.
+    init(rootId: String, isOpen: Bool, height: CGFloat, contentTop: CGFloat) {
         self.rootId = rootId
         self.isOpen = isOpen
         folded = isOpen ? 1 : 0
-        openEnd = end
-        foldedEnd = end
-        heldY = isOpen ? nil : contentTop + end
+        openHeight = height
+        foldedHeight = height
+        held = isOpen ? nil : contentTop + height
     }
 
     /// Tapped again on the way. What is held stays held; a Show taken back
     /// holds the end from where it is drawn now.
     mutating func turn(isOpen: Bool, contentTop: CGFloat) {
-        if !isOpen, heldY == nil { heldY = contentTop + drawnEnd }
+        if !isOpen, held == nil { held = contentTop + drawnHeight }
         self.isOpen = isOpen
     }
 
-    mutating func laidOut(end: CGFloat) {
-        if isOpen { openEnd = end } else { foldedEnd = end }
+    mutating func laidOut(height: CGFloat) {
+        if isOpen { openHeight = height } else { foldedHeight = height }
     }
 
-    private var drawnEnd: CGFloat { openEnd + (foldedEnd - openEnd) * folded }
+    private var drawnHeight: CGFloat { openHeight + (foldedHeight - openHeight) * folded }
 
-    /// Where on screen the end has to be laid out to be drawn at `heldY`.
-    var markY: CGFloat? {
-        heldY.map { $0 + (isOpen ? openEnd : foldedEnd) - drawnEnd }
-    }
+    /// Where the top of the list's content goes on this frame.
+    var contentTop: CGFloat? { held.map { $0 - drawnHeight } }
 }
