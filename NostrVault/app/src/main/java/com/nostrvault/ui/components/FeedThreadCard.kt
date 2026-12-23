@@ -463,6 +463,11 @@ class ThreadLineAnchor(
         }
     }
 
+    /**
+     * Don't give the feed list a Compose cache window: it keeps the slots of
+     * rows that left the screen, so a closed line would still count here and
+     * the tapped post would stop short of the tap line again.
+     */
     private fun isLaidOut(slot: LineSlot): Boolean = slots.values.any { it === slot }
 
     /** Ends a scroll of the app's own that is still running. False if a finger has the list. */
