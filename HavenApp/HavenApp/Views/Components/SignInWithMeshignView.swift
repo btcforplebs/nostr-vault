@@ -53,6 +53,10 @@ struct SignInWithMeshignView: View {
     }
 
     @State private var lastLink: (String, MeshignSignIn.Pending)?
+    /// The connect running now. One that was cancelled may still end later;
+    /// only the current try may touch the screen (`tries`).
+    @State private var connect: Task<Void, Never>?
+    @State private var tries = SignInTries()
 
     private func start() {
         errorMessage = nil
@@ -65,7 +69,12 @@ struct SignInWithMeshignView: View {
     }
 
     private func cancel() {
+        connect?.cancel()
+        connect = nil
+        tries.cancel()
         signIn.cancel()
+        lastLink = nil
+        errorMessage = nil
         waiting = false
         connecting = false
     }
@@ -76,25 +85,44 @@ struct SignInWithMeshignView: View {
     }
 
     private func finish(link: String, pending: MeshignSignIn.Pending) {
+        connect?.cancel()
+        let this = tries.begin()
+        guard let signer = BunkerURI.parse(link)?.signerPubkey else {
+            lastLink = nil
+            waiting = false
+            connecting = false
+            errorMessage = String(localized: "Meshign's answer couldn't be read. Try again.")
+            takeAnswer()
+            return
+        }
         lastLink = (link, pending)
         connecting = true
         waiting = true
         errorMessage = nil
         FipsNodeBridgeClient.shared.show(.connecting)
-        guard let signer = BunkerURI.parse(link)?.signerPubkey else { return }
         let request = NIP46Service.NostrConnectRequest(
             uri: link, clientSecretKey: pending.clientSecretKey, clientPubkey: pending.clientPubkey,
             secret: "", relays: [], startedAt: Int(pending.started.timeIntervalSince1970) - 5, bunkerLink: link)
-        Task {
+        takeAnswer()
+        connect = Task {
             do {
                 try await onPaired(request, signer)
+                guard tries.isCurrent(this) else { return }
                 lastLink = nil
-                waiting = false
             } catch {
-                errorMessage = error.localizedDescription
-                waiting = false
+                guard tries.isCurrent(this) else { return }
+                // Cancelled by the screen, for another signer: nothing went wrong.
+                if !(error is CancellationError) { errorMessage = error.localizedDescription }
             }
+            waiting = false
             connecting = false
         }
+    }
+
+    /// The answer is used once: left there, it would sign in again by itself
+    /// the next time this button is drawn. After this update, because the
+    /// answer is still being published while `finish` runs.
+    private func takeAnswer() {
+        Task { if signIn.pending == nil { signIn.cancel() } }
     }
 }
