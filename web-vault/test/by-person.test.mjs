@@ -139,7 +139,9 @@ test("every note in a person's list has the full action bar, threaded too (Logen
   const rows = read("src/components/FeedRows.jsx")
   assert.match(rows, /<Threads [^>]*fullBy=\{fullBy\}/)
   assert.match(rows, /FeedThreadCardMemo [^>]*fullBy=\{fullBy\}/)
-  assert.match(read("src/components/FeedThreadCard.jsx"), /\(openId && openId === shownId\(note\)\) \|\| \(fullBy && note\.pubkey === fullBy\)\s*\? <OpenNote/)
+  assert.match(read("src/components/FeedThreadCard.jsx"), /\(openId && openId === shownId\(note\)\) \|\| \(fullBy && note\.pubkey === fullBy\)\s*\? <OpenNote [^>]*tapped=\{!fullBy \|\| note\.pubkey !== fullBy\}/)
+  // Always open isn't opened by a tap: no room is made under the list for it (Tron, 2026-12-23).
+  assert.match(read("src/components/FeedThreadCard.jsx"), /data-tap-open=\{tapped \? shownId\(note\) : undefined\}/)
   // The Reader napplet's person list uses the Following card, actions and all.
   const html = read("napplets/reader/index.html")
   assert.match(html, /\$\("list"\)\.replaceChildren\(bar, \.\.\.evs\.map\(ev => card\(ev\)\)\)/)
