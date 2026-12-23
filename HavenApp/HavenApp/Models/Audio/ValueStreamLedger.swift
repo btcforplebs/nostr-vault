@@ -64,8 +64,10 @@ struct ValueStreamLedger: Codable, Equatable {
     var paidPerDay: [String: Int64] = [:]
     /// What is in flight, per address. Optional: older ledgers don't have it.
     var sent: [String: Sent]?
-    /// Sub-msat remainder of the clock, so short ticks add up.
-    var carryMsat: Double = 0
+    /// Each person's sub-msat remainder, so short ticks add up. Kept apart:
+    /// one shared remainder handed an unpayable person's share, and most of a
+    /// small share, to everyone else. Optional: older ledgers don't have it.
+    var carry: [String: Double]?
 
     // MARK: - Clock
 
@@ -110,16 +112,17 @@ struct ValueStreamLedger: Codable, Equatable {
                          episode: String, day: String, now: Int64) -> Bool {
         guard settings.enabled, seconds > 0 else { return true }
         guard !capped(settings: settings, episode: episode, day: day) else { return false }
-        let msat = Double(settings.satsPerMinute) * 1000 * seconds / 60 + carryMsat
+        let msat = Double(settings.satsPerMinute) * 1000 * seconds / 60
         let parts = Self.shares(msat, recipients: recipients)
-        var used = 0.0
+        var rest = carry ?? [:]
         for (address, m) in parts {
-            let whole = Int64(m)
+            let share = m + (rest[address] ?? 0)
+            let whole = Int64(share)
+            rest[address] = share - Double(whole)
             guard whole > 0 else { continue }
             owed[address, default: Owed(since: now)].msat += whole
-            used += Double(whole)
         }
-        carryMsat = parts.isEmpty ? 0 : max(0, msat - used)
+        carry = rest
         return true
     }
 

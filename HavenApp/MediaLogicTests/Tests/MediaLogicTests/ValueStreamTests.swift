@@ -31,6 +31,32 @@ final class ValueStreamTests: XCTestCase {
         XCTAssertEqual(withNode["alice@ln.example"]!, 64_285.71, accuracy: 0.1, "node's share isn't given to Alice")
     }
 
+    /// Hidden bug hunt, pages 10: an hour of half-second ticks at 10 sats a minute. A 1% helper
+    /// next to a 99% node got 591.7 sats instead of 6.
+    func testAnUnpayableShareIsNeverGivenToTheOthers() {
+        let node = L.Recipient(name: "Node", address: "03abcdef", split: 99, type: "node")
+        let helper = L.Recipient(name: "Helper", address: "helper@ln.example", split: 1)
+        XCTAssertEqual(hour([node, helper])["helper@ln.example"] ?? 0, 6_000, accuracy: 2)
+    }
+
+    /// A small share is still paid when everyone can be: each keeps their own remainder.
+    func testASmallShareAddsUpOverShortTicks() {
+        let artist = L.Recipient(name: "Artist", address: "artist@ln.example", split: 99)
+        let helper = L.Recipient(name: "Helper", address: "helper@ln.example", split: 1)
+        let owed = hour([artist, helper])
+        XCTAssertEqual(owed["helper@ln.example"] ?? 0, 6_000, accuracy: 2)
+        XCTAssertEqual(owed["artist@ln.example"] ?? 0, 594_000, accuracy: 2)
+    }
+
+    private func hour(_ recipients: [L.Recipient]) -> [String: Double] {
+        let uncapped = L.Settings(enabled: true, satsPerMinute: 10, capPerEpisode: 100_000, capPerDay: 100_000)
+        var l = L()
+        for _ in 0..<7_200 {
+            l.accrue(seconds: 0.5, settings: uncapped, recipients: recipients, episode: "e", day: "d", now: 0)
+        }
+        return l.owed.mapValues { Double($0.msat) }
+    }
+
     // MARK: - Accrue, settle, caps
 
     func testAccruesOnlyWhenOnAndSettlesInBatches() {
