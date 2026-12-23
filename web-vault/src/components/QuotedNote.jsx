@@ -108,7 +108,7 @@ function MissingQuote({ text }) {
 export function QuoteCard({ ev, depth = 0, memoryOnly = false, trusted }) {
   const ok = trusted ? !!trusted(ev.pubkey) : true
   const open = e => {
-    if (e.target.closest("a, button, video, audio, .media-box :not(.media-one)")) return
+    if (e.target.closest("a, button, video, audio, .media-box :not(.media-one, .held-media)")) return
     e.stopPropagation() // the card around this one opens its own thread on a tap
     rememberNoteRef(ev.id, { author: ev.pubkey, event: ev }) // a stranger's quote isn't in /feed: the thread starts from this copy
     location.hash = quoteHash(ev)

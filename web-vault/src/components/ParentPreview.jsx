@@ -12,6 +12,7 @@ import { hiddenWhy } from "../net/blocks.js"
 import { ago } from "./time.js"
 import { plainText } from "./CondensedNote.jsx"
 import { mediaType, mediaUrls } from "../net/media.js"
+import { HeldMedia } from "./HeldMedia.jsx"
 import { imageItem } from "../net/note-media.js"
 import { MediaImage } from "./MediaImage.jsx"
 import { fetchQuote, forgetQuote, quoteSource } from "../net/quotes.js"
@@ -88,7 +89,9 @@ export function ParentCard({ ev, trusted }) {
           <time datetime={new Date(ev.created_at * 1000).toISOString()}>{ago(ev.created_at)}</time>
         </div>
         {text && <p class="parent-text">{text}</p>}
-        {shown && <MediaImage item={imageItem(media[0], ev.tags)} author={ev.pubkey} class="parent-media" loading="lazy" onError={e => e.currentTarget.remove()} />}
+        {shown && <HeldMedia key={media[0]} url={media[0]} said={imageItem(media[0], ev.tags)} cls="parent">
+          <MediaImage item={imageItem(media[0], ev.tags)} author={ev.pubkey} loading="lazy" onError={e => e.currentTarget.classList.add("failed")} />
+        </HeldMedia>}
       </div>
     </div>
   )
