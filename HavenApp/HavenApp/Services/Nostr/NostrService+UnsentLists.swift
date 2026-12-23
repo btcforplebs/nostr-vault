@@ -26,13 +26,25 @@ extension NostrService {
         let lookup = await lookupNewestReplaceable(
             kind: event.kind, for: event.pubkey, alsoAsk: ListMerge.editLookupAsk(readRelays: ConfigService.shared.config.readRelays),
             dTag: event.kind >= 30000 ? ListVersion(event).d : nil, skipAhead: true)
-        let base = ListMerge.editBase(lookup, held: event, own: Self.ownListRelays(for: event.pubkey), createdAt: { $0.created_at })
+        let base: ListMerge.EditBase<NostrEvent>
+        if event.kind == 3 {
+            // A follow's own rules, so a list a follow could sign can be sent.
+            let known = ListMerge.freshKeyBase(
+                ListMerge.followEditBase(lookup, held: event, own: Self.ownListRelays(for: event.pubkey), createdAt: { $0.created_at }),
+                fresh: FreshAccountKeys.isFresh(event.pubkey, kind: 3), lookup: lookup, held: event, createdAt: { $0.created_at })
+            base = FollowSendRetry.guideBase(
+                known, required: FeedGuideRequiredStore(store: UserDefaultsTutorialStore()).isRequired(account: event.pubkey),
+                lookup: lookup, held: event, createdAt: { $0.created_at })
+        } else {
+            base = ListMerge.editBase(lookup, held: event, own: Self.ownListRelays(for: event.pubkey), createdAt: { $0.created_at })
+        }
         return list.check(newest: lookup.event, base: base)
     }
 
     /// The person's Send again on a list no relay took.
     @MainActor
     func sendAgain(_ list: UnsentList) async -> UnsentList.SendAgain {
+        if list.event.kind == 3 { return await FeedService.sendContactListAgain(list) }
         let check = await checkUnsent(list)
         guard Self.isActiveAccount(list.event.pubkey) else { return .otherAccount }
         switch check {

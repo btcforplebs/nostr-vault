@@ -44,7 +44,12 @@ extension NostrService {
         let lookup = await lookupNewestReplaceable(kind: old.kind, for: old.pubkey, alsoAsk: alsoAsk,
                                                    dTag: old.kind >= 30000 ? old.d : nil,
                                                    skipAhead: true)
-        switch ListMerge.editBase(lookup, held: vaultNewest, own: Self.ownListRelays(for: old.pubkey), createdAt: { $0.created_at }) {
+        var held = vaultNewest
+        if old.kind == 3 {
+            // An unsent list another device replaced isn't the newest, though the vault holds it.
+            if UnsentFollowLists.shared.isReplaced(vaultNewest, by: lookup.event, for: old.pubkey) { held = nil }
+        }
+        switch ListMerge.editBase(lookup, held: held, own: Self.ownListRelays(for: old.pubkey), createdAt: { $0.created_at }) {
         case .list(let event): return .success(event)
         case .none: return .success(nil)
         case .noRelayList: return .failure(.refused(ListMerge.noRelayListMessage))
@@ -113,12 +118,12 @@ extension NostrService {
     /// meanwhile; `.notSent` when every relay refused it.
     @MainActor
     func sendNewVersion(_ signed: NostrEvent, on base: NostrEvent?) async -> ListRestoreError? {
-        async let taken = postAndWait(signed)
-        switch signed.kind {
-        case 3: await FeedService.shared.refreshContactList()
-        case 10000: MuteListStore.shared.ingest(signed)
-        default: break
+        if signed.kind == 3 {
+            async let unsent = FeedService.sendNewContactList(signed, on: base)
+            await FeedService.shared.refreshContactList()
+            return await unsent.map { .notSent($0) }
         }
-        return await taken ? nil : .notSent(UnsentList(signed, on: base))
+        if signed.kind == 10000 { MuteListStore.shared.ingest(signed) }
+        return await postAndWait(signed) ? nil : .notSent(UnsentList(signed, on: base))
     }
 }

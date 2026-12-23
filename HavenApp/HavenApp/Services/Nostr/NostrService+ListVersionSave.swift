@@ -20,14 +20,17 @@ extension NostrService {
             return .refused("This list belongs to another account. Switch to it first.")
         }
         let name = ListShrinkRule.name(kind)
+        var base: NostrEvent?
         let steps = ListVersionSave.Steps<NostrEvent>(
             activeAccount: { [weak self] in self?.activeHexPubkey ?? "" },
             newest: { [weak self] in
                 guard let self else { return .failure(.init(message: "Nothing was changed.")) }
                 let alsoAsk = ListMerge.editLookupAsk(readRelays: ConfigService.shared.config.readRelays)
                 let lookup = await self.lookupNewestReplaceable(kind: kind, for: author, alsoAsk: alsoAsk, dTag: dTag, skipAhead: true)
+                // A follow list no relay took yet is built on, never undone.
+                let held = kind == 3 ? FeedService.heldContactList(author, seen: lookup.event) : held
                 switch ListMerge.editBase(lookup, held: held, own: Self.ownListRelays(for: author), createdAt: { $0.created_at }) {
-                case .list(let event): return .success(event)
+                case .list(let event): base = event; return .success(event)
                 case .none: return .success(nil)
                 case .noRelayList: return .failure(.init(message: ListMerge.noRelayListMessage))
                 case .unknown:
@@ -45,7 +48,7 @@ extension NostrService {
             store: { await VaultSocket.publish($0) },
             send: { [weak self] in
                 // The follow list (nuclear unfollow) waits for a relay's yes. The emoji lists don't.
-                if kind == 3 { return await self?.postAndWait($0) ?? false }
+                if kind == 3 { return await FeedService.sendNewContactList($0, on: base) == nil }
                 self?.postEvent($0)
                 return true
             })

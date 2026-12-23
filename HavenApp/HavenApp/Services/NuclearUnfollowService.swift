@@ -60,9 +60,10 @@ enum NuclearUnfollowService {
         let outcome = await NostrService.shared.saveListVersion(kind: 3, author: me, verb: "unfollow",
                                                                 onUndoCopyKept: onBackupSaved) { newest in
             backup = newest
-            switch NuclearUnfollowPlan.newTags(base: newest?.tags, removing: removing) {
+            let list = newest.map { FeedService.withUnsentTaps($0, owner: me) }
+            switch NuclearUnfollowPlan.newTags(base: list, removing: removing) {
             case .ready(let tags):
-                removed = NuclearUnfollowPlan.removedCount(base: newest?.tags ?? [], tags: tags)
+                removed = NuclearUnfollowPlan.removedCount(base: list ?? [], tags: tags)
                 return .ready(tags: tags, content: newest?.content ?? "")
             case .unchanged: return .unchanged
             case .refuse(let why): return .refuse(why)
@@ -80,7 +81,7 @@ enum NuclearUnfollowService {
             return .refused("That backup belongs to another account. Switch to it first.")
         }
         let outcome = await NostrService.shared.saveListVersion(kind: 3, author: me, verb: "undo") { newest in
-            guard let tags = NuclearUnfollowPlan.undoTags(newest: newest?.tags, backup: backup.tags, removed: cut) else {
+            guard let tags = NuclearUnfollowPlan.undoTags(newest: newest.map { FeedService.withUnsentTaps($0, owner: me) }, backup: backup.tags, removed: cut) else {
                 return .refuse("Your follow list couldn't be found, so nothing was changed.")
             }
             return tags == newest?.tags ? .unchanged : .ready(tags: tags, content: newest?.content ?? backup.content)
@@ -97,7 +98,8 @@ enum NuclearUnfollowService {
         }
         switch outcome {
         case .saved: return done(nil)
-        case .notSent(let event, let base): return done(UnsentList(event, on: base))
+        // nil when a relay took it just now.
+        case .notSent(let event): return done(UnsentFollowLists.shared.list(for: event.pubkey))
         case .unchanged: return .unchanged
         case .refused(let why, _): return .refused(why)
         }

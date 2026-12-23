@@ -10,17 +10,41 @@ struct UnsentList: Codable {
     /// Not `event`'s own date: with this device's clock ahead, a list made
     /// later on another device can still be dated before `event`.
     let builtOn: Int64
+    /// The unsent lists signed here before it, by id: a relay that takes one
+    /// of those late has no other device's change.
+    let includes: [String]
+    /// That relay list's tags, when every change since is a follow or
+    /// unfollow tap: those go on top of a newer list instead of being given
+    /// up (Logen 2026-12-03, FollowSendRetry). Nil once a restore, merge or
+    /// nuclear unfollow is in it: that is dropped or sent whole.
+    let tappedFrom: [[String]]?
 
-    init(_ event: NostrEvent, on base: NostrEvent?) {
+    /// `was`: the list unsent so far. Built on that one, this keeps its base,
+    /// as the relays never had that list either. `tap`: a follow or unfollow.
+    init(_ event: NostrEvent, on base: NostrEvent?, was: UnsentList? = nil, tap: Bool = false) {
         self.event = event
-        builtOn = base?.created_at ?? 0
+        includes = was.map { $0.includes + [$0.event.id] } ?? []
+        if let was, was.event.id == base?.id {
+            builtOn = was.builtOn
+            tappedFrom = tap ? was.tappedFrom : nil
+        } else {
+            builtOn = base?.created_at ?? 0
+            tappedFrom = tap ? base?.tags ?? [] : nil
+        }
     }
 
     /// Whether `newest`, the newest copy the relays sent, is a change made
     /// elsewhere since.
     func isReplaced(by newest: NostrEvent?) -> Bool {
-        guard let newest, newest.id != event.id else { return false }
+        guard let newest, newest.id != event.id, !includes.contains(newest.id) else { return false }
         return newest.created_at > builtOn
+    }
+
+    /// `tags`, a list made on `newest`, with the unsent taps on top when
+    /// `newest` replaced this list; else `tags` as they are.
+    func puttingTaps(on newest: NostrEvent?, tags: [[String]]) -> [[String]] {
+        guard let tappedFrom, isReplaced(by: newest) else { return tags }
+        return ListMerge.contactEdit(base: tags, before: tappedFrom, after: event.tags)
     }
 
     enum Check: Equatable {

@@ -54,7 +54,7 @@ final class ListVersionSaveTests: XCTestCase {
         fake.taken = false
         let outcome = await save(fake)
         XCTAssertEqual(fake.log, ["keep old", "sign 101", "store new", "send new"])
-        guard case .notSent(let event, _) = outcome else { return XCTFail("\(outcome)") }
+        guard case .notSent(let event) = outcome else { return XCTFail("\(outcome)") }
         XCTAssertEqual(event.id, "new")
     }
 
