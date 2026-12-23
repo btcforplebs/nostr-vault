@@ -1,6 +1,6 @@
 // The far rings for your own globe on the WoT tab (net/trust-map-outer.js): this browser's copy of a desktop Vault's
-// rank for the account (net/rank-copy-store.js), less your blocks. No desktop Vault pairs with this browser (the
-// browser mesh is gone), so while there is no copy the invite rings show. Re-read when a copy arrives. The web twin of Apple's TrustMapOuterWatch.
+// rank for the account (net/rank-copy-store.js), less your blocks. The user adds it as a file; while there is
+// none the invite rings show. Re-read when a copy arrives. The web twin of Apple's TrustMapOuterWatch.
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { rankCopyFor, onRankCopy } from "../net/rank-copy-store.js"
 import { makeOuter } from "../net/trust-map-outer.js"

@@ -14,7 +14,7 @@ export const FAINT_HOPS = [3, 4, 5]
 /** How many people a ring's top holds: the engine's per-ring top. */
 export const SHOWN_PEOPLE = GLOBE_PER_RING
 
-export const LOCKED_LINE = "A desktop Vault unlocks the far rings"
+export const LOCKED_LINE = "Hops 3 to 5 need a ranking from a desktop Vault"
 export const FOUND_LABEL = "Found by your desktop Vault"
 export const WAITING_LABEL = "Your desktop Vault hasn't sent its ranking yet"
 export const PAIR_LINE = "Pair a desktop Vault to see distant connections"
