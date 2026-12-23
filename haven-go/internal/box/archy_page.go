@@ -5,6 +5,10 @@ import "html/template"
 // archyNodeHelp says where Archy shows the npub its FIPS node answers to.
 const archyNodeHelp = `It's in your node's dashboard, under Network, on the "F*ck IPs Mesh" card. The "Node npub" in Settings is a different key and won't work.`
 
+// archyCodeHelp says where the owner finds the setup code. Archy shows it only
+// for apps in its signed catalog, so an install by hand needs the command.
+const archyCodeHelp = `It's on this app's page on your node. If you installed the app by hand, it isn't there. Run this on your node instead: <code>sudo cat /var/lib/archipelago/secrets/nostr-vault-setup-code</code>`
+
 // archyTmpl is the setup page. No script: the page's CSP allows none.
 var archyTmpl = template.Must(template.New("archy").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -38,7 +42,8 @@ code{word-break:break-all;font-size:.8rem}a{color:#c4b5fd}
 <p class="muted">` + archyNodeHelp + `</p>
 <label for="code">Setup code</label>
 <input id="code" name="code" type="password" autocomplete="off" required>
-<p class="muted">It's on this app's page on your node. Never paste your nsec here.</p>
+<p class="muted">` + archyCodeHelp + `</p>
+<p class="muted">Never paste your nsec here.</p>
 <button type="submit">Claim this vault</button>
 </form>
 {{else if eq .View "https"}}
@@ -53,7 +58,7 @@ code{word-break:break-all;font-size:.8rem}a{color:#c4b5fd}
 <input type="hidden" name="do" value="open">
 <label for="code">Setup code</label>
 <input id="code" name="code" type="password" autocomplete="off" required>
-<p class="muted">It's on this app's page on your node.</p>
+<p class="muted">` + archyCodeHelp + `</p>
 <button type="submit">Continue</button>
 </form>
 {{else if eq .View "devices"}}
@@ -70,7 +75,7 @@ code{word-break:break-all;font-size:.8rem}a{color:#c4b5fd}
 <p class="muted">Change this only if your node got a new one. ` + archyNodeHelp + `</p>
 <button class="quiet" type="submit">Save</button></form>
 <h2>Tor</h2>
-<p class="muted">Your node gives every app a Tor address. This vault doesn't need one: your devices reach it over the mesh. To turn it off, open Server in your node's dashboard and switch off this app's Tor address.</p>
+<p class="muted">Your node gives every app a Tor address. This vault doesn't need one: your devices reach it over the mesh. To turn it off, open Network in your node's dashboard, find Tor Services and switch off nostr-vault.</p>
 {{else if eq .View "add"}}
 <h1>Add a device</h1>
 <p>Scan this in Nostr Vault on your phone or Mac. It works for one device, until {{.Until}} UTC.</p>
