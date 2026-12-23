@@ -278,7 +278,7 @@ extension NostrService {
         // What this phone manages: its https servers only (mergeServerList).
         let managed = servers.filter { !$0.hasPrefix("fipsmesh://") }
 
-        Task {
+        DesktopVaultListEdit.inTurn { [self] in
             // Start from the newest list on the relays, never this phone's
             // cache: when the relays can't say (none answered, or only one said
             // "none"), nothing is published (Logen 2026-10-31).
@@ -336,6 +336,7 @@ extension NostrService {
             if let event = await signEventAsync(kind: 10063, content: "", tags: tags,
                                                 notBefore: baseAt.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }),
                event.pubkey.lowercased() == owner.lowercased() {
+                DesktopVaultListEdit.noteSigned(event)
                 // Ours is now the newest: merge from it next time, even before it echoes back.
                 // Signed here, by this account.
                 if acceptServerListStamp(pubkey: event.pubkey, createdAt: event.created_at, id: event.id, signedByAuthor: true) {
