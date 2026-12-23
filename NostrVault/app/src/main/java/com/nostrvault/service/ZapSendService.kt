@@ -117,9 +117,28 @@ class ZapSendService @Inject constructor(
         val config = configStore.config.value
         if (!hasZapWallet(walletStatus?.current(), config.nwcURI)) return Result.failure(ZapError.NoWallet())
         val pendingKey = com.nostrvault.data.audio.ZapRequestTags.pendingKey(noteId, item?.pendingItem, notePubkey)
-        if (!pendingZaps.mayZap(pendingKey)) {
-            return Result.failure(ZapError.StillPending())
+        val claim = pendingZaps.claim(pendingKey) ?: return Result.failure(ZapError.StillPending())
+        return try {
+            sendClaimed(claim, pendingKey, config, noteId, notePubkey, amountSats, message, addressTag, extraReceiptRelays, item)
+        } finally {
+            // Failed or cancelled before the wallet was asked: the note can be zapped again at once.
+            claim.release()
         }
+    }
+
+    /** [zapNote] once its key is claimed. */
+    private suspend fun sendClaimed(
+        claim: PendingZaps.Claim,
+        pendingKey: String,
+        config: com.nostrvault.relay.HavenConfig,
+        noteId: String,
+        notePubkey: String,
+        amountSats: Int,
+        message: String,
+        addressTag: String?,
+        extraReceiptRelays: List<String>,
+        item: com.nostrvault.data.audio.AudioZapItem?,
+    ): Result<Unit> {
         val amountMsat = amountSats.toLong() * 1000
 
         // 1. Resolve the recipient's lightning address (LUD-16 or LUD-06),
@@ -206,13 +225,12 @@ class ZapSendService @Inject constructor(
         // 4. Pay through the NWC wallet, and watch for the zap's own receipt meanwhile: either
         // one proves it went (ZapConfirm). Only a receipt-carrying zap can be
         // watched; a plain invoice has only the wallet's word.
-        pendingZaps.begin(pendingKey)
         val receipt = receiptRelays.takeIf { zapRequestJson != null && it.isNotEmpty() }
             ?.let { relays -> ReceiptWatch(invoice, ZapConfirm.receiptFilter(notePubkey, noteId, requestedAt), relays) }
         val payment = try {
             pay(invoice, receipt, zapRequestJson)
         } finally {
-            pendingZaps.answered(pendingKey)
+            claim.answered()
         }
         return when (payment) {
             Payment.Paid -> {
