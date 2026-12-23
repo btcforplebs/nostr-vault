@@ -222,6 +222,39 @@ class LookupSocketPoolTest {
     }
 
     @Test
+    fun `a network that returns ends the wait`() = runTest {
+        val pool = pool()
+        val lookup = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }
+        runCurrent()
+        opened.single().refuse()
+        assertEquals(Outcome.FAILED, lookup.await())
+
+        pool.networkReturned()
+        assertFalse(pool.isCoolingDown(relay))
+        val again = async { pool.query(relay, "s2", listOf(filter), 8_000) {} }
+        runCurrent()
+        assertEquals("asked again at once", 2, opened.size)
+
+        // Refused on this network, it waits as before.
+        opened[1].refuse()
+        assertEquals(Outcome.FAILED, again.await())
+        assertTrue(pool.isCoolingDown(relay))
+    }
+
+    @Test
+    fun `a socket left over from the last network costs no wait`() = runTest {
+        val pool = pool()
+        val lookup = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }
+        runCurrent()
+        opened.single().open()
+        runCurrent()
+        pool.networkReturned()
+        opened.single().refuse()
+        assertEquals(Outcome.FAILED, lookup.await())
+        assertFalse(pool.isCoolingDown(relay))
+    }
+
+    @Test
     fun `other relays are unaffected by one relay's back-off`() = runTest {
         val pool = pool()
         val bad = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }

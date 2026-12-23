@@ -1,6 +1,10 @@
 package com.nostrvault.data.remote
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -31,7 +35,8 @@ import javax.inject.Singleton
  *  - a lookup ends at its EOSE or CLOSED, or at its timeout (then we CLOSE it);
  *  - the socket closes [idleMs] after its last lookup ends;
  *  - a relay that refuses or drops the socket (a 429 included) gets no new
- *    socket for [cooldownMs]; lookups to it in that time are skipped.
+ *    socket for [cooldownMs]; lookups to it in that time are skipped. A network
+ *    that returns ends the wait ([networkReturned]).
  */
 @Singleton
 class LookupSocketPool(
@@ -47,7 +52,7 @@ class LookupSocketPool(
      */
     private val lender: ((url: String) -> RelayConnection?)? = null,
 ) {
-    @Inject constructor() : this(
+    constructor() : this(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         connectionFactory = { url ->
             WebSocketClient(
@@ -65,6 +70,15 @@ class LookupSocketPool(
         },
         lender = { url -> WebSocketClient.lend(url)?.let(::LentConnection) },
     )
+
+    @Inject constructor(@ApplicationContext context: Context) : this() {
+        runCatching {
+            (context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+                .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = networkReturned()
+                })
+        }.onFailure { Log.w(TAG, "Could not watch the network: ${it.message}") }
+    }
 
     companion object {
         private const val TAG = "LookupSocketPool"
@@ -179,6 +193,8 @@ class LookupSocketPool(
         val subscribed = CompletableDeferred<Unit>()
         var connected = false
         var closed = false
+        /** The network it was dialled on ([networkReturned]). */
+        val network = networkCount
         var idleJob: Job? = null
         val jobs = mutableListOf<Job>()
     }
@@ -186,6 +202,7 @@ class LookupSocketPool(
     private val lock = Any()
     private val entries = HashMap<String, Entry>()
     private val cooldownUntil = HashMap<String, Long>()
+    private var networkCount = 0
 
     /** Sockets open right now (for tests and diagnostics). Lent ones are another owner's. */
     val openSocketCount: Int get() = synchronized(lock) { entries.values.count { !it.lent } }
@@ -193,6 +210,16 @@ class LookupSocketPool(
     fun isCoolingDown(url: String): Boolean = synchronized(lock) {
         val until = cooldownUntil[relayKey(url)] ?: return false
         until > clock()
+    }
+
+    /**
+     * The phone has a network again, or another one. A relay that couldn't be
+     * reached on the last one is asked again at once, and a socket from the
+     * last one that only now drops doesn't count against its relay.
+     */
+    fun networkReturned() = synchronized(lock) {
+        networkCount++
+        cooldownUntil.clear()
     }
 
     /**
@@ -436,7 +463,7 @@ class LookupSocketPool(
             if (entry.closed) return
             // A lent socket is the owner's to redial; the next lookup borrows
             // its new one or opens ours.
-            if (!entry.lent) cooldownUntil[entry.key] = clock() + cooldownMs
+            if (!entry.lent && entry.network == networkCount) cooldownUntil[entry.key] = clock() + cooldownMs
             shut(entry)
         }
         Log.d(TAG, "Lookup socket to ${entry.key} refused or dropped")
