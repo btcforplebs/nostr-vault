@@ -10,7 +10,10 @@
 .held-media .media-tap { display: flex; align-items: center; justify-content: center; }
 /* The photo is as big as it is drawn, not as the box: a tap beside it is the post's (media.css .media-one). */
 .held-media.one .media-tap > img { width: auto; height: auto; max-width: 100%; max-height: 100%; margin: 0; }
-.held-media.one .media-tap > span:first-child:last-child { width: 100%; height: 100%; min-height: 0; max-height: none; }
+.held-media.one .media-tap > span:first-child:last-child:not(.media-lite-label) { width: 100%; height: 100%; min-height: 0; max-height: none; }
+/* "Tap to load photo" keeps its own size, in the middle. The tap is its button's: the words are gone once it loads, and
+   a quote or card that can't find the button around them would open its post. */
+.media-box .media-tap > .media-lite-label { pointer-events: none; }
 .held-media.one .big-photo-tile.shaped { width: 100%; }
 .held-media.held-media video, .held-media.one .video-min-box, .held-media.one .video-still img, .held-media.one .video-still-blank { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; }
 .held-media.one :is(.video-still, .big-photo-tile, .media-lite) { pointer-events: auto; } /* a tile is all picture */
