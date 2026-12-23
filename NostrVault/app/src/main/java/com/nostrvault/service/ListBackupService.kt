@@ -201,8 +201,11 @@ class ListBackupService @Inject constructor(
         return followingBackupService.snapshotsFor(npub).map { FollowListCopies.version(it, pubkey) }
     }
 
-    /** [followCopies] that can be the newest list: a copy is saved as it is signed, so one refused since never was. */
-    private fun knownHere(pubkey: String): List<ListVersion> = followCopies(pubkey).filterNot {
+    /**
+     * [followCopies] and [scanned] that can be the newest list, so none every relay refused: a copy is saved as it is
+     * signed, and a relay that doesn't count can hold one.
+     */
+    private fun knownHere(pubkey: String, scanned: List<ListVersion> = emptyList()): List<ListVersion> = (followCopies(pubkey) + scanned).filterNot {
         feedService.refusedLists.names(pubkey, ContactManager.parseContactList(it.tags).pubkeys, it.createdAt)
     }
 
@@ -236,7 +239,7 @@ class ListBackupService @Inject constructor(
             Preview(
                 current, comeBack, go, ListHistory.replacesPrivatePart(old, now),
                 newerElsewhere = if (old.kind != 3) null
-                else FollowListCopies.newerThanFound(knownHere(old.pubkey) + scanned.filter { it.pubkey == old.pubkey }, old, now),
+                else FollowListCopies.newerThanFound(knownHere(old.pubkey, scanned.filter { it.pubkey == old.pubkey }), old, now),
             )
         }
 

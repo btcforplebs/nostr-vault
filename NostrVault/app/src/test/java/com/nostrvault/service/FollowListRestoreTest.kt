@@ -536,6 +536,7 @@ class FollowListRestoreTest {
         waitFor("not back") { feed.followedPubkeys.value == listOf(y) }
         assertEquals("the copy is still listed", 2, lists.followCopies(me).size)
         assertNull(shown(old).newerElsewhere)
+        assertNull("nor when Scan Relays finds it", lists.previewNow(old, listOf(ListVersion.of(posted.last()))).getOrThrow().newerElsewhere)
         assertNull(lists.undoUnfollow(ListVersion.of(follows("before", now - 3000, x))))
     }
 
