@@ -18,6 +18,8 @@ import { noteMedia } from "../net/note-media.js"
 import { NoteMedia } from "./NoteMedia.jsx"
 import { inlineMarks } from "../net/inline-md.js"
 import { LinkCard } from "./LinkCard.jsx"
+import { BoostLink } from "./BoostLink.jsx"
+import { findBoost, ownsLink } from "../readers/podcasts/boost-note.js"
 import { BlossomMedia } from "./BlossomMedia.jsx"
 import { DmPhoto } from "./DmPhoto.jsx"
 import { EngineVideo } from "./EngineVideo.jsx"
@@ -78,6 +80,8 @@ export function NoteText(props) {
   const media = !dm && images ? noteMedia(parts.filter((p, i) => i % 2 && /^https?:\/\//i.test(p)), tags) : []
   if (media.length) parts = withoutLinks(parts, new Set(media.map(m => m.url)))
   const cards = linkCards && !dm ? cardLinks(parts) : []
+  // A podcast boost's episode plays here: a Play row in place of its page's card, or under the text without one.
+  const boost = linkCards && !dm ? findBoost(tags, content) : null
   if (cards.length) parts = withoutLinks(parts, new Set(cards))
   if (lives.length) {
     const keys = new Set(lives.map(r => r.ref.toLowerCase()))
@@ -120,7 +124,8 @@ export function NoteText(props) {
         return <a key={i} href={s} target="_blank" rel="noopener noreferrer">{label.slice(0, 48)}{label.length > 48 ? "…" : ""}</a>
       })}
       {media.length > 0 && <NoteMedia items={media} author={author} tags={tags} />}
-      {refs ? refs.cards.map(r => messageCard(r, pay)) : cards.map(url => <LinkCard key={url} url={url} load={images} />)}
+      {refs ? refs.cards.map(r => messageCard(r, pay)) : cards.map(url => (boost && ownsLink(boost, url) ? <BoostLink key={url} boost={boost} url={url} load={images} /> : <LinkCard key={url} url={url} load={images} />))
+        .concat(boost && !cards.some(url => ownsLink(boost, url)) ? <BoostLink key="boost" boost={boost} load={images} /> : [])}
     </div>
   )
 }

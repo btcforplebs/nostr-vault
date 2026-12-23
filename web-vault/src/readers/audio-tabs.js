@@ -12,3 +12,18 @@ export function savedAudioTab(storage = globalThis.localStorage) {
 export function saveAudioTab(tab, storage = globalThis.localStorage) {
   try { storage?.setItem(KEY, tab) } catch {}
 }
+
+// An episode opened from a boost post: the Audio feed on Podcasts, at its show's page and then its own, so Back lands
+// on the show (iPhone BoostAudioReveal, Android PodcastsTabState.reveal).
+export const AUDIO_FEED_HASH = "#/feed?feed=music"
+let path = null
+const waiting = new Set()
+export const onReveal = f => { waiting.add(f); return () => waiting.delete(f) }
+export function revealEpisode(episode, loc = globalThis.location) {
+  saveAudioTab("podcasts")
+  path = [{ type: "show", show: episode.show }, { type: "episode", episode }]
+  for (const f of waiting) f()
+  if (loc) loc.hash = AUDIO_FEED_HASH
+}
+/** The page to open on, once. */
+export const takeReveal = () => { const p = path; path = null; return p }

@@ -101,7 +101,7 @@ const personNotes = (out, vault) => () => {
 const ownNotes = (out, vault, urls) => () => {
   const book = P.ownBook(pk), [relays, set] = useState(urls)
   out.set = set
-  out.s = useNoteStream(async show => pageState(book, await P.openOwnNotes(vault, pk, relays, { show, book })), async () => pageState(book, await P.ownOlder(vault, pk, { book })), [relays.join()])
+  out.s = useNoteStream(async show => pageState(book, await P.openOwnNotes(vault, pk, relays, { show, book, sure: relays.length > 1 || !out.standIn })), async () => pageState(book, await P.ownOlder(vault, pk, { book })), [relays.join()])
   return null
 }
 
@@ -196,6 +196,38 @@ test("your own weekly profile shows whole after a reload offline, but not a part
   const book = P.ownBook(pk)
   await P.openOwnNotes({ outbox: route([]) }, pk, [good], { book })
   assert.equal(book.kept, null)
+})
+
+test("a post dated ahead doesn't make posts saved later count as part of the last visit", async () => {
+  const { wholeMark, wholePart, run } = await load("/src/net/person-pages.js")
+  const ahead = { id: "f".repeat(64), created_at: NOW + 30 * D }, later = { id: "e".repeat(64), created_at: NOW + 20 * D }
+  for (const ids of [true, false]) {
+    const mark = wholeMark([ahead, ...weekly.slice(0, 20)], { ids, now: NOW + 60 })
+    assert.equal(run([ahead, ...weekly], wholePart([ahead, ...weekly], mark), NOW + 60).length, 20 + 1, "the same list shows as it did")
+    const held = [ahead, later, ...weekly]
+    assert.equal(run(held, wholePart(held, mark), NOW + 40 * D).length, 1, "a post from after that visit has an unknown stretch under it")
+  }
+})
+
+test("a list read from stand-in relays vouches for nothing once your own relays are known", async () => {
+  signIn(pk)
+  reload()
+  const def = await relay(sparse), mine = await relay(year, "closed"), vault = { outbox: route([]) }, out = { standIn: true }
+  const close = show(ownNotes(out, vault, [def]))
+  await page(out, s => s && !s.opening && !s.hasMore)
+  assert.equal(out.s.items.length, 20)
+  out.set([mine, def])
+  await tick(50)
+  await page(out, s => !s.opening, 3000)
+  assert.equal(out.s.items.length, 1, "its 20-day pauses may hide posts of the relay that refused")
+  close()
+  // What an earlier visit read from your own relays stays, and a list from the stand-ins doesn't replace it.
+  const k = `nv-profile-whole:${pk}`, sure = { to: NOW, from: NOW - 400 * D, sure: true }
+  kv.set(k, JSON.stringify({ [pk]: sure }))
+  reload()
+  await P.openOwnNotes(vault, pk, [def], { sure: false })
+  assert.deepEqual(JSON.parse(kv.get(k))[pk], sure)
+  assert.equal((await P.openOwnNotes(vault, pk, [mine, def], {})).length, 20)
 })
 
 test("the kept part is only what is still held of it, and at most 50 profiles are kept", async () => {
