@@ -21,6 +21,4 @@
   font: 600 13px/1 var(--font); cursor: pointer; }
 /* "Still trying your signer…" with Cancel (SignerRetryPill): under the row of short pills, which come and go. */
 .signer-retry { top: calc(env(safe-area-inset-top, 0px) + 48px); }
-.signer-spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--on-accent) 35%, transparent); border-top-color: var(--on-accent); }
-@media (prefers-reduced-motion: no-preference) { .signer-spin { animation: signer-spin .8s linear infinite; } }
-@keyframes signer-spin { to { transform: rotate(360deg); } }
+.signer-retry .nv-spin { flex: none; width: 12px; height: 12px; border-width: 2px; border-color: color-mix(in srgb, var(--on-accent) 35%, transparent); border-top-color: var(--on-accent); }
