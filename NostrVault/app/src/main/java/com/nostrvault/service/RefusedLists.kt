@@ -76,10 +76,13 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
         return lookup.copy(event = newest, from = sent.filterValues { it.id == newest?.id }.keys)
     }
 
-    /** What a list by [owner] built on one from [base] must be dated: after the refused ones too, or a relay holding one would keep it. */
+    /**
+     * What a list by [owner] built on one from [base] must be dated: after the refused ones too, or a relay holding one
+     * would keep it. Not after one dated too far ahead (the phone's clock was wrong): relays would refuse this one too.
+     */
     @Synchronized
     fun notBefore(owner: String, base: Long): Long =
-        maxOf(base, of(owner).keys.maxOfOrNull { it.createdAt } ?: 0L) + 1
+        maxOf(base, of(owner).keys.map { it.createdAt }.filter { ListMerge.notAhead(it) }.maxOrNull() ?: 0L) + 1
 
     /** The date of the newest list saved for [owner], [at], or of the real one under it when that was refused. */
     @Synchronized
