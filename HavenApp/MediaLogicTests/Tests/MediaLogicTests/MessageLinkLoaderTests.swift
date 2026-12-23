@@ -98,7 +98,7 @@ final class MessageLinkLoaderTests: XCTestCase {
         codes += codes.map { "nostr:" + $0 }
         codes += ["https://nostrvault.app/thread/" + F.nevent(), "https://nostrvault.app/p/" + F.npub(F.alice),
                   "https://nostrvault.app/g/" + F.naddr(39000), "https://example.com/page", "https://x.example/a.jpg",
-                  MessageInvoiceTests.coffee]
+                  MessageInvoiceTests.coffee, MessageCashuTests.token]
         let loader = loader()
         var drawn = 0
         for text in codes + [codes.joined(separator: " ")] {

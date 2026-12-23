@@ -26,17 +26,21 @@ enum MessageLinks {
         case person(bech32: String, pubkey: String)
         /// A Lightning invoice, as the feed reads one.
         case invoice(NoteInvoices.Match)
+        /// A Cashu token, as written, without `cashu:`.
+        case cashu(String)
     }
 
     /// What goes under a message's words, a row each.
     enum Item: Identifiable, Equatable {
         case card(Ref)
         case invoice(NoteInvoices.Match)
+        case cashu(String)
 
         init?(_ target: Target) {
             switch target {
             case .card(let ref): self = .card(ref)
             case .invoice(let match): self = .invoice(match)
+            case .cashu(let token): self = .cashu(token)
             case .person: return nil
             }
         }
@@ -46,6 +50,7 @@ enum MessageLinks {
             switch self {
             case .card(let ref): return ref.id
             case .invoice(let match): return match.invoice
+            case .cashu(let token): return token
             }
         }
 
@@ -54,6 +59,7 @@ enum MessageLinks {
             switch self {
             case .card(let ref): return ref.label
             case .invoice: return "Lightning invoice"
+            case .cashu: return "Cashu token"
             }
         }
     }
@@ -104,6 +110,10 @@ enum MessageLinks {
         pattern: #"(?:(?<![A-Za-z0-9_/=])@?nostr:(?://)?|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?)"# + bech,
         options: .caseInsensitive)
 
+    /// A whole Cashu token (`cashuA…` or `cashuB…`), with or without `cashu:`.
+    private static let cashuRegex = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9])(?:cashu:(?://)?)?((?-i:cashu[AB])[A-Za-z0-9+/_-]{40,}={0,2})"#, options: .caseInsensitive)
+
     /// Every link found, in order. One inside another site's address stays part of it.
     static func tokens(in text: String) -> [Token] {
         guard mayHoldCode(text) else { return [] }
@@ -133,12 +143,17 @@ enum MessageLinks {
         for (range, match) in NoteInvoices.located(in: text) where !pages.contains(where: { $0.overlaps(range) }) {
             add(range, .invoice(match))
         }
+        for match in cashuRegex.matches(in: text, range: whole) {
+            guard let range = Range(match.range, in: text), let token = Range(match.range(at: 1), in: text),
+                  !pages.contains(where: { $0.overlaps(range) }) else { continue }
+            add(range, .cashu(String(text[token])))
+        }
         return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
     /// Whether a code could be in `text`: one pass over its bytes for the end
-    /// of `npub1`, `nprofile1`, `note1`, `nevent1` or `naddr1`, or an invoice's
-    /// `lnbc` / `lntb`. Most messages stop here, so search can read thousands of them.
+    /// of `npub1`, `nprofile1`, `note1`, `nevent1` or `naddr1`, an invoice's
+    /// `lnbc` / `lntb`, or `cashu`. Most messages stop here, so search can read thousands of them.
     static func mayHoldCode(_ text: String) -> Bool {
         // The last eight bytes, in lower case.
         var last: UInt64 = 0
@@ -148,6 +163,8 @@ enum MessageLinks {
             case 0x6231, 0x6531, 0x7431, 0x7231: return true // b1, e1, t1, r1
             case 0x6263, 0x7462: // bc, tb
                 if [0x6C6E_6263, 0x6C6E_7462].contains(last & 0xFFFF_FFFF) { return true }
+            case 0x6875: // hu
+                if last & 0xFF_FFFF_FFFF == 0x63_6173_6875 { return true }
             default: break
             }
         }
@@ -244,7 +261,7 @@ enum MessageLinks {
         for piece in pieces(text, names: names) {
             switch piece.target {
             case nil: out += ProfileBioLinks.attributed(piece.words)
-            case .card, .invoice: out += AttributedString(piece.words)
+            case .card, .invoice, .cashu: out += AttributedString(piece.words)
             case .person(let bech32, _):
                 var name = AttributedString(piece.words)
                 name.link = URL(string: "nostr:" + bech32)
@@ -264,7 +281,7 @@ enum MessageLinks {
             switch token.target {
             case .card(let ref): pubkey = ref.author
             case .person(_, let key): pubkey = key
-            case .invoice: pubkey = nil
+            case .invoice, .cashu: pubkey = nil
             }
             if let pubkey, out[pubkey] == nil, let name = lookup(pubkey), !name.isEmpty { out[pubkey] = name }
         }
@@ -289,7 +306,7 @@ enum MessageLinks {
         for token in tokens(in: text) {
             out.append((String(text[cursor..<token.range.lowerBound]), nil))
             switch token.target {
-            case .card, .invoice: out.append((Item(token.target)?.label ?? "", token.target))
+            case .card, .invoice, .cashu: out.append((Item(token.target)?.label ?? "", token.target))
             case .person(let bech32, let pubkey):
                 out.append((names[pubkey].map { "@" + $0 } ?? "@" + bech32.prefix(12) + "…", token.target))
             }
