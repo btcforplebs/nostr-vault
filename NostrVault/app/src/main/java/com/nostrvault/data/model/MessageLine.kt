@@ -47,6 +47,7 @@ object MessageLine {
         is MessageLinks.Token.Person -> MessageMentions.label(token, profiles)
         is MessageLinks.Token.Post -> token.ref.label
         is MessageLinks.Token.Group -> "Group"
+        is MessageLinks.Token.Audio -> "Audio"
         is MessageLinks.Token.Invoice -> "Lightning invoice"
         is MessageLinks.Token.Cashu -> "Cashu token"
         is MessageLinks.Token.Unreadable -> "Nostr link"

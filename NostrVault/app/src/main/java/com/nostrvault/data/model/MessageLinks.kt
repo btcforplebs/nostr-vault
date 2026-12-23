@@ -29,7 +29,7 @@ data class MessageRef(
 
 /**
  * The links in a chat message (one-to-one, private group, group chat): people,
- * posts, groups, web pages, invoices and Cashu tokens. Nothing here reads a relay. The labels and
+ * posts, groups, web pages, audio files, invoices and Cashu tokens. Nothing here reads a relay. The labels and
  * rules are the same on iPhone, Mac and web.
  */
 object MessageLinks {
@@ -43,6 +43,8 @@ object MessageLinks {
         data class Post(val ref: MessageRef) : Token()
         data class Group(val link: String, val invite: GroupLink.Invite) : Token()
         data class Web(val url: String) : Token()
+        /** An audio file ([isAudio]). */
+        data class Audio(val url: String) : Token()
         /** A Lightning invoice, as the feed reads one ([NoteInvoices]). */
         data class Invoice(val match: NoteInvoices.Match) : Token()
         /** A Cashu token (`cashuA…`, `cashuB…`), without its `cashu:`. */
@@ -60,6 +62,7 @@ object MessageLinks {
     /** What makes two links the same card, or null for one that stays in the words. */
     internal fun itemKey(token: Token): String? = when (token) {
         is Token.Post -> token.ref.key
+        is Token.Audio -> token.url
         is Token.Invoice -> token.match.invoice
         is Token.Cashu -> token.token
         else -> null
@@ -157,7 +160,7 @@ object MessageLinks {
             if (written.startsWith("nostrvault:", ignoreCase = true)) return null
             ProfileWebLink.idFrom(written)?.let { id -> person(id, shared = true)?.let { return it } }
             threadCode(written)?.let { return Token.Post(it) }
-            return Token.Web(written)
+            return if (isAudio(written)) Token.Audio(written) else Token.Web(written)
         }
         val body = written.removePrefix("@")
         val prefixed = body.startsWith("nostr:", ignoreCase = true)
@@ -180,6 +183,14 @@ object MessageLinks {
             else -> null
         } ?: return null
         return Token.Person(code, pubkey, shared)
+    }
+
+    private val AUDIO = setOf("mp3", "m4a", "ogg", "wav", "flac")
+
+    /** Whether a web link is to an audio file, by the end of its path. */
+    private fun isAudio(url: String): Boolean {
+        val path = url.substringAfter("://").substringBefore('?').substringBefore('#').substringAfter('/', "")
+        return path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in AUDIO
     }
 
     /** The post in this app's own share link, `https://nostrvault.app/thread/<nevent, note, naddr or id>`. */
@@ -213,9 +224,10 @@ object MessageLinks {
     }
 
     /**
-     * [text] as its bubble draws it. Each post, invoice or token becomes a card
-     * under the words, once, and its code leaves the text with a full stop or comma
-     * right after it. Past [MAX_CARDS] it stays in the words, as its label.
+     * [text] as its bubble draws it. Each post, audio file, invoice or token
+     * becomes a card or row under the words, once, and its code leaves the
+     * text with a full stop or comma right after it. Past [MAX_CARDS] it stays
+     * in the words, as its label or link.
      */
     fun parse(text: String): Parsed {
         val all = tokens(text)
