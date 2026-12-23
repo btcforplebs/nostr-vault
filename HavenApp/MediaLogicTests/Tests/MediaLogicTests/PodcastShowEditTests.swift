@@ -115,4 +115,66 @@ final class PodcastShowEditTests: XCTestCase {
         XCTAssertEqual(PodcastEventBuilder.show(stale.newest(with: opened).saving(form(opened))).tags, tags)
         XCTAssertEqual(PodcastEventBuilder.profile(stale.saving(form(opened))).content, #"{"name":"Now"}"#)
     }
+
+    // MARK: - The same field changed on the newest copy too
+
+    /// What a save sends after `edit`, with `newest` read again on Save.
+    private func save(_ newest: PodcastShowOriginal, _ from: PodcastShowOriginal,
+                      _ edit: (inout PodcastShowOriginal.Fields) -> Void) -> PodcastEventBuilder.Show {
+        var f = from.opened
+        edit(&f)
+        return newest.newest(with: from).saving(form(from, f))
+    }
+
+    private func links(_ d: PodcastEventBuilder.Show, _ name: String = "website") -> [String] {
+        PodcastEventBuilder.show(d).tags.filter { $0[0] == name }.map { $0[1] }
+    }
+
+    private func with(_ websites: [String], _ topics: [String] = ["music", "news"]) -> [[String]] {
+        tags.filter { !["website", "t"].contains($0[0]) } + websites.map { ["website", $0] } + topics.map { ["t", $0] }
+    }
+
+    func testAnEditReplacesTheValueAnotherDeviceSet() {
+        let opened = copy(with(["https://1", "https://b"]), at: 10)
+        let newer = copy(with(["https://2", "https://b"], ["art", "news"]), at: 20)
+        let d = save(newer, opened) { $0.website = "https://3"; $0.category = "city" }
+        XCTAssertEqual(links(d), ["https://3", "https://b"])
+        XCTAssertEqual(links(d, "t"), ["city", "news"])
+        let cleared = save(newer, opened) { $0.website = "" }
+        XCTAssertEqual(links(cleared), ["https://b"])
+    }
+
+    func testASecondWebsiteStaysWhenTheFirstWasRemovedElsewhere() {
+        let opened = copy(with(["https://1", "https://b"]), at: 10), newer = copy(with(["https://b"]), at: 20)
+        XCTAssertEqual(links(save(newer, opened) { $0.website = "https://3" }), ["https://3", "https://b"])
+        XCTAssertEqual(links(save(newer, opened) { $0.website = "" }), ["https://b"])
+    }
+
+    func testTheEditedValueReadsBackFirst() {
+        let opened = copy(with(["https://1", "https://b"]), at: 10), newer = copy(with(["https://2", "https://1"]), at: 20)
+        XCTAssertEqual(links(save(newer, opened) { $0.website = "https://3" }), ["https://3", "https://2"])
+        XCTAssertEqual(links(save(opened, opened) { $0.website = "https://b" }), ["https://b"])
+    }
+
+    /// The first try reached a relay, nothing confirmed it, and the form was changed again.
+    func testChangingAFieldAgainAfterAnUnconfirmedTry() throws {
+        let opened = copy(with(["https://1", "https://b"]), at: 10)
+        let first = save(opened, opened) { $0.title = "Sand"; $0.website = "https://2"; $0.category = "" }
+        let draft = try JSONDecoder().decode(PodcastEventBuilder.Show.self, from: JSONEncoder().encode(first))
+        let landed = copy(PodcastEventBuilder.show(first).tags, at: 20, name: "Sand")
+        for (title, site, topic) in [("Sane", "https://3", "city"), ("Streets", "https://1", "music")] {
+            var again = draft
+            again.title = title
+            again.websites = [site]
+            again.categories = [topic]
+            let d = landed.newest(with: try XCTUnwrap(draft.original)).saving(again)
+            XCTAssertEqual(links(d), [site, "https://b"])
+            XCTAssertEqual(links(d, "t"), [topic, "news"])
+            XCTAssertEqual(links(d, "title"), [title])
+            XCTAssertEqual(links(d, "alt"), ["Podcast: \(title)"])
+            XCTAssertEqual(try json(PodcastEventBuilder.profile(d).content)["name"] as? String, title)
+        }
+        // The same edit again changes nothing more.
+        XCTAssertEqual(PodcastEventBuilder.show(landed.saving(draft)).tags, landed.tags)
+    }
 }
