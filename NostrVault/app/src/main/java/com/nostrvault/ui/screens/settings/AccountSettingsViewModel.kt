@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
 import com.nostrvault.data.model.FeedProfile
-import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.NIP46Service
@@ -53,51 +52,22 @@ class AccountSettingsViewModel @Inject constructor(
 
     fun switchTo(npub: String) = viewModelScope.launch { configStore.switchActiveAccount(npub) }
 
-    /**
-     * Add a view-only account from an npub (no signing key). Returns what to
-     * tell the user, or null when it was added. An npub that is already the
-     * Vault's account or an added one is left alone: setting it to "local"
-     * took an Amber or bunker account off its signer.
-     */
-    fun addViewOnly(npub: String): String? {
-        val clean = npub.trim()
-        if (!clean.startsWith("npub1")) return "Enter an npub, nsec or ncryptsec."
-        val cfg = config.value
-        if (clean == cfg.ownerNpub || clean in cfg.accountNpubs) return ALREADY_ADDED
-        configStore.addAccount(clean)
-        configStore.setSigningMode(clean, "local")
-        ensureProfiles(listOf(clean))
-        return null
-    }
+    private val adder = AccountAdder(configStore, credentialStore, onAdded = ::accountAdded)
 
-    /** Import a signing account from an nsec. Returns the resulting npub or null. */
-    fun importKey(nsec: String): String? {
-        val hex = HavenBridge.decodeNsec(nsec.trim()) ?: return null
-        return importKeyHex(hex)
-    }
-
-    /**
-     * Import a signing account from a NIP-49 ncryptsec and the password it was
-     * made with. Returns the resulting npub, or null when the password doesn't
-     * unlock it.
-     */
-    suspend fun importEncryptedKey(ncryptsec: String, password: String): String? {
-        val hex = withContext(Dispatchers.IO) {
-            runCatching { NIP49Service.decrypt(ncryptsec.trim(), password) }.getOrNull()
-        } ?: return null
-        return importKeyHex(hex)
-    }
-
-    private fun importKeyHex(hex: String): String? {
-        val pub = HavenBridge.getPublicKey(hex) ?: return null
-        val npub = HavenBridge.encodeNpub(pub) ?: return null
-        credentialStore.storeCredentialHexKey(hex, npub)
-        credentialStore.saveNsec(hex, pub)
-        configStore.addAccount(npub)
-        configStore.setSigningMode(npub, "local")
+    private fun accountAdded(npub: String) {
         ensureProfiles(listOf(npub))
-        return npub
+        _keysChanged.value++
     }
+
+    /**
+     * Adds what was typed, pasted or scanned into Add Account ([AccountAdder]). Runs in the caller's scope:
+     * cancelled there, nothing is added. Returns the message to show, or null once added.
+     */
+    suspend fun addAccount(input: IdentityInput, password: String): String? = adder.add(input, password)
+
+    /** Add Account's nostrconnect:// pairing; the same rules as [addAccount]. */
+    suspend fun pairNostrConnect(request: NIP46Service.NostrConnectRequest, signerPubkey: String): String? =
+        adder.addPaired(request, signerPubkey)
 
     /**
      * Gives an account that has no key on this device its private key, as
@@ -140,49 +110,6 @@ class AccountSettingsViewModel @Inject constructor(
         configStore.accountKeysChanged()
         _keysChanged.value++
         return null
-    }
-
-    /** Connect a NIP-46 remote signer. Returns the account npub or null. */
-    fun connectSigner(bunkerUri: String, onResult: (String?) -> Unit) {
-        viewModelScope.launch {
-            val keypair = HavenBridge.generateKeyPair()
-            val parts = keypair?.split(":")
-            if (parts == null || parts.size != 2) { onResult(null); return@launch }
-            onResult(addSignerAccount(bunkerUri.trim(), parts[0], parts[1]))
-        }
-    }
-
-    /**
-     * Finishes a nostrconnect:// pairing: stored like a pasted bunker link
-     * (secret-less, with the pairing's own client key), then connected.
-     * Returns the account npub or null. Runs in the view model's scope so
-     * leaving the screen mid-connect doesn't cut the save in half.
-     */
-    suspend fun pairNostrConnect(request: NIP46Service.NostrConnectRequest, signerPubkey: String): String? =
-        viewModelScope.async {
-            addSignerAccount(
-                NIP46Service.bunkerUri(signerPubkey, request.relays),
-                request.clientSecretKey,
-                request.clientPubkey,
-            )
-        }.await()
-
-    private suspend fun addSignerAccount(uri: String, clientSec: String, clientPub: String): String? {
-        val signerPubkey = NIP46Service.connect(clientSec, uri) ?: return null
-        val npub = HavenBridge.encodeNpub(signerPubkey) ?: return null
-        configStore.setBunkerConfig(
-            npub,
-            AccountBunkerConfig(
-                bunkerURI = uri,
-                signerPubkey = signerPubkey,
-                clientSecretKey = clientSec,
-                clientPubkey = clientPub,
-            ),
-        )
-        configStore.addAccount(npub)
-        configStore.setSigningMode(npub, "nip46")
-        ensureProfiles(listOf(npub))
-        return npub
     }
 
     /**
@@ -308,6 +235,3 @@ internal fun importKeyProblem(
     is IdentityInput.EncryptedSecretKey -> if (password.isEmpty()) "Enter the password for this key" else null
     else -> "Paste an nsec1… or ncryptsec1… key."
 }
-
-/** Add Account with an npub the app already has (the Vault's own account or an added one). */
-internal const val ALREADY_ADDED = "That account is already added."

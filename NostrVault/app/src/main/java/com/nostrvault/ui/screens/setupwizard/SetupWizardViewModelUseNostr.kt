@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NIP49Service
 import com.nostrvault.setup.IdentityInput
+import com.nostrvault.setup.IdentityInputText
+import com.nostrvault.setup.identityChecksumOK
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
@@ -42,15 +44,8 @@ import kotlinx.coroutines.withContext
         }
     }
 
-    /**
-     * Whether a pasted key is complete: a one-character typo is a different,
-     * valid-looking key, so the checksum is checked before Continue.
-     */
-    fun SetupWizardViewModel.keyChecksumOK(input: IdentityInput): Boolean = when (input) {
-        is IdentityInput.PublicKey -> HavenBridge.decodeNpub(input.key) != null
-        is IdentityInput.SecretKey -> HavenBridge.nsecToHex(input.key) != null
-        else -> true
-    }
+    /** [identityChecksumOK]: a cut-off or mistyped key is refused before Continue. */
+    fun SetupWizardViewModel.keyChecksumOK(input: IdentityInput): Boolean = identityChecksumOK(input)
 
     /**
      * The key step's Continue. What was pasted decides the account: a public
@@ -70,20 +65,20 @@ import kotlinx.coroutines.withContext
                     is IdentityInput.Nip05 -> {
                         val npub = resolveNIP05(input.name)
                         if (npub == null) {
-                            _error.value = "Couldn't find ${input.name}. Check the spelling, or paste your npub."
+                            _error.value = IdentityInputText.nameNotFound(input.name)
                             false
                         } else adoptReadOnly(npub)
                     }
                     is IdentityInput.SecretKey -> {
                         val skHex = HavenBridge.nsecToHex(input.key)
-                        if (skHex == null) { _error.value = "That key doesn't look complete."; false }
+                        if (skHex == null) { _error.value = IdentityInputText.INCOMPLETE_KEY; false }
                         else adoptSecretKey(skHex, password, ncryptsec = null)
                     }
                     is IdentityInput.EncryptedSecretKey -> {
                         val skHex = withContext(Dispatchers.IO) {
                             runCatching { NIP49Service.decrypt(input.key, password) }.getOrNull()
                         }
-                        if (skHex == null) { _error.value = "That password didn't unlock the key."; false }
+                        if (skHex == null) { _error.value = IdentityInputText.WRONG_PASSWORD; false }
                         else adoptSecretKey(skHex, password, ncryptsec = input.key)
                     }
                     is IdentityInput.RemoteSigner -> {
@@ -92,7 +87,7 @@ import kotlinx.coroutines.withContext
                             _error.value = "Could not create a client key for the signer"
                             false
                         } else if (!connectRemoteSignerOwner(input.uri.trim(), keypair[0], keypair[1])) {
-                            _error.value = "Couldn't connect to the signer. Check the link and that the signer is online."
+                            _error.value = IdentityInputText.SIGNER_NOT_REACHED
                             false
                         } else true
                     }
@@ -116,8 +111,10 @@ import kotlinx.coroutines.withContext
                 _error.value = "Amber signing was cancelled or timed out"
             } else {
                 forgetWizardKeys(except = null)
+                val npub = HavenBridge.hexToNpub(hexPubkey) ?: hexPubkey
+                forgetWizardSigner(except = npub)
                 configStore.update { it.copy(
-                    ownerNpub = HavenBridge.hexToNpub(hexPubkey) ?: hexPubkey,
+                    ownerNpub = npub,
                     ownerHexKey = null,
                     ownerNcryptsec = null,
                     signingMode = "amber",
@@ -135,6 +132,7 @@ import kotlinx.coroutines.withContext
     private fun SetupWizardViewModel.adoptReadOnly(npub: String): Boolean {
         // Clear a key pasted before Back, so it can't stay behind for this account.
         forgetWizardKeys(except = null)
+        forgetWizardSigner(except = npub)
         configStore.update { it.copy(
             ownerNpub = npub, ownerHexKey = null, ownerNcryptsec = null, setupMode = "browse", signingMode = "browse",
         ) }
@@ -154,6 +152,7 @@ import kotlinx.coroutines.withContext
         val npub = HavenBridge.hexToNpub(pkHex) ?: pkHex
         val encrypted = ncryptsec ?: withContext(Dispatchers.IO) { NIP49Service.encrypt(skHex, password) }
         forgetWizardKeys(except = pkHex)
+        forgetWizardSigner(except = npub)
         storeWizardKey(skHex, pkHex)
         configStore.update { it.copy(
             ownerNpub = npub,
