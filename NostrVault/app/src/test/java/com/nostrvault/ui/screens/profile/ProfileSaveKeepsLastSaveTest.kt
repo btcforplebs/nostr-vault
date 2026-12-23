@@ -46,6 +46,7 @@ class ProfileSaveKeepsLastSaveTest {
     private val lookups = ArrayDeque<CompletableDeferred<NostrService.ReplaceableLookup>>()
     private val sent = mutableListOf<NostrEvent>()
     private val outcomes = mutableListOf<(BroadcastTally.Outcome) -> Unit>()
+    private val active = MutableStateFlow("hex-a")
     private lateinit var vm: ProfileEditViewModel
 
     private fun found() = NostrService.ReplaceableLookup(event = onRelays, asked = 1, answered = 1)
@@ -55,20 +56,23 @@ class ProfileSaveKeepsLastSaveTest {
         every { nostr.profiles } returns shown
         every { nostr.showLocalProfile(any(), any()) } answers {
             val p = secondArg<FeedProfile?>()
-            shown.value = if (p == null) emptyMap() else mapOf("hex-a" to p)
+            shown.value = if (p == null) shown.value - firstArg<String>() else shown.value + (firstArg<String>() to p)
         }
         every { nostr.outboxRelays } returns MutableStateFlow(emptyMap())
         every { nostr.relayLists } returns MutableStateFlow(emptyMap())
         every { nostr.lockPostingAccount() } returns PostingAccount.Lock(npub = "npub-a", hex = "hex-a")
+        coEvery { nostr.lookupNewestReplaceable(0, "hex-b", any(), any(), any()) } answers {
+            NostrService.ReplaceableLookup(onRelays.copy(id = "id-b", pubkey = "hex-b", content = """{"name":"bob"}"""), asked = 1, answered = 1)
+        }
         coEvery { nostr.lookupNewestReplaceable(0, "hex-a", any(), any(), any()) } coAnswers {
             lookups.removeFirstOrNull()?.await() ?: found()
         }
         coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             // As the signer: now, or notBefore when that is later.
-            NostrEvent("id${sent.size + 1}", "hex-a", maxOf(200L, arg<Long>(7)), 0, arg(2), arg(1), "sig")
+            NostrEvent("id${sent.size + 1}", active.value, maxOf(200L, arg<Long>(7)), 0, arg(2), arg(1), "sig")
         }
         every { nostr.postProfile(any(), any(), any()) } answers { sent += firstArg<NostrEvent>(); outcomes += secondArg<(BroadcastTally.Outcome) -> Unit>() }
-        val config = mockk<ConfigStore> { every { activeAccountHexPubkey } returns MutableStateFlow("hex-a") }
+        val config = mockk<ConfigStore> { every { activeAccountHexPubkey } returns active }
         vm = ProfileEditViewModel(nostr, config, notifications, scope, mockk(relaxed = true), ProfileMetadataPublisher(nostr, notifications))
     }
 
@@ -230,5 +234,50 @@ class ProfileSaveKeepsLastSaveTest {
 
         assertEquals(listOf("new", "new"), sent.map { Json.parseToJsonElement(it.content).jsonObject["name"]?.jsonPrimitive?.content })
         assertEquals("new bio", last("about"))
+    }
+
+    private fun switchTo(account: String) {
+        active.value = account
+        every { nostr.lockPostingAccount() } returns PostingAccount.Lock(npub = "npub-$account", hex = account)
+    }
+
+    /** Saves a name on A and one on B; A's answer comes last. */
+    private fun saveOnBoth(answerForA: BroadcastTally.Outcome) {
+        shown.value += "hex-b" to FeedProfile(pubkey = "hex-b", name = "bob", createdAt = 100)
+        save { setName("new") }
+        scope.advanceUntilIdle()
+        switchTo("hex-b")
+        save { setName("bobby") }
+        scope.advanceUntilIdle()
+        outcomes.first()(answerForA)
+        scope.advanceUntilIdle()
+    }
+
+    @Test fun `a save refused after one on another account is said and its page goes back`() {
+        saveOnBoth(BroadcastTally.Outcome.REFUSED)
+        verify(exactly = 1) { notifications.showError(ProfileEditViewModel.SAVE_REFUSED) }
+        assertEquals("old", shown.value["hex-a"]?.name)
+        assertEquals("the other account's save stands", "bobby", shown.value["hex-b"]?.name)
+        vm.open()
+        assertEquals("nothing of A in B's form", "bobby", vm.name.value)
+        vm.close()
+        switchTo("hex-a")
+        vm.open()
+        assertEquals("the form still has it, as the message says", "new", vm.name.value)
+        assertEquals(true, vm.hasChanges())
+    }
+
+    @Test fun `both accounts' saves can be refused, each on its own`() {
+        saveOnBoth(BroadcastTally.Outcome.REFUSED)
+        outcomes.last()(BroadcastTally.Outcome.REFUSED)
+        scope.advanceUntilIdle()
+        verify(exactly = 2) { notifications.showError(ProfileEditViewModel.SAVE_REFUSED) }
+        assertEquals(listOf("old", "bob"), listOf("hex-a", "hex-b").map { shown.value[it]?.name })
+    }
+
+    @Test fun `a save accepted after one on another account leaves both names`() {
+        saveOnBoth(BroadcastTally.Outcome.ACCEPTED)
+        assertEquals(listOf("new", "bobby"), listOf("hex-a", "hex-b").map { shown.value[it]?.name })
+        verify(exactly = 0) { notifications.showError(any(), any(), any()) }
     }
 }
