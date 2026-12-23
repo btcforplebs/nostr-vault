@@ -48,6 +48,8 @@ private struct ScrollChromeModifier: ViewModifier {
                                     scripted: newPhase == .animating)
                 handle(phase: newPhase, velocity: context.velocity?.dy)
             }
+            // Gone mid-drag: no phase change will say the finger let go.
+            .onDisappear { if tracker.phase == .interacting { chrome.release() } }
     }
 
     private var chrome: ChromeCollapse { .shared }
@@ -73,7 +75,7 @@ private struct ScrollChromeModifier: ViewModifier {
         }
 
         if isPinnedOpen {
-            if chrome.progress != 0 { chrome.track(0) }
+            if chrome.destination != 0 { chrome.track(0) }
             return
         }
 
@@ -92,9 +94,10 @@ private struct ScrollChromeModifier: ViewModifier {
             break
         }
 
-        // Whatever moved the list, arriving at the top shows the bars.
+        // Whatever moved the list, arriving at the top shows the bars. Bars
+        // already on their way there are left to get there.
         let cap = ceiling(at: offset)
-        if chrome.progress > cap {
+        if chrome.destination > cap {
             if tracker.phase == .animating { chrome.track(cap) } else { chrome.settle(to: cap) }
         }
     }
@@ -102,6 +105,8 @@ private struct ScrollChromeModifier: ViewModifier {
     private func handle(phase newPhase: ScrollPhase, velocity: CGFloat?) {
         let oldPhase = tracker.phase
         tracker.phase = newPhase
+        // Caught in the middle of a move, the bars stay under the finger.
+        if newPhase == .interacting { chrome.grab() } else if oldPhase == .interacting { chrome.release() }
         guard !isPinnedOpen else { return }
         let offset = tracker.lastOffset ?? 0
         let canFold = ceiling(at: offset) >= 1
@@ -122,7 +127,7 @@ private struct ScrollChromeModifier: ViewModifier {
         case .idle:
             tracker.committed = false
             // Never leave the bars half-folded.
-            let p = chrome.progress
+            let p = chrome.destination
             guard p > 0, p < 1 else { return }
             chrome.settle(to: p >= 0.5 && canFold ? 1 : 0)
         default:
