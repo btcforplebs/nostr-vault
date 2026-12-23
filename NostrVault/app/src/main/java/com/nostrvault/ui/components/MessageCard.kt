@@ -1,8 +1,6 @@
 package com.nostrvault.ui.components
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -34,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.imageLoader
 import com.nostrvault.data.model.ArticleMeta
 import com.nostrvault.data.model.BlockedPeople
 import com.nostrvault.data.model.FeedNote
@@ -44,6 +41,12 @@ import com.nostrvault.data.model.MarketListing
 import com.nostrvault.data.model.MessageLine
 import com.nostrvault.data.model.MessageLinks
 import com.nostrvault.data.model.MessageRef
+import com.nostrvault.data.podcast.DiscoveredNostrShow
+import com.nostrvault.data.podcast.PodcastDiscoveryEvent
+import com.nostrvault.data.podcast.PodcastDiscoveryIndex
+import com.nostrvault.data.podcast.PodcastDiscoveryKind
+import com.nostrvault.data.podcast.PodcastEpisodeRef
+import com.nostrvault.data.podcast.PodcastPlayback
 import com.nostrvault.service.AppMessageCardSource
 import com.nostrvault.service.MessageCardState
 import com.nostrvault.service.MessageCards
@@ -96,7 +99,8 @@ internal object MessageCardText {
     fun picture(note: FeedNote): String? = when {
         note.kind == LiveStream.KIND -> LiveStream.from(note)?.imageUrl
         note.kind in setOf(ArticleMeta.KIND, 30024) -> ArticleMeta.from(note)?.imageUrl
-        else -> nostrSongOf(note)?.artworkUrl
+        // A song has its play button there.
+        else -> null
     }
 
     /**
@@ -115,7 +119,29 @@ internal object MessageCardText {
 
     fun ended(note: FeedNote): Boolean = LiveStream.from(note)?.let { !isOnNow(it) } == true
 
+    /** The player's id for a song or a podcast episode; null for a post with nothing to play. */
+    fun playerId(note: FeedNote): String? = nostrSongOf(note)?.let(::nostrPlayerId) ?: MessageEpisode.of(note, null)?.playerId
+
+    /** Whether a card has a play button: a song or podcast, here or only linked. */
+    fun plays(ref: MessageRef, note: FeedNote?): Boolean =
+        if (note != null) playerId(note) != null else ref.label == "Song" || ref.label == "Podcast"
+
+    /** Whether a card that just filled starts playing: its play button was tapped, and the post isn't [hidden]. */
+    fun startsNow(wanted: Boolean, note: FeedNote?, hidden: String?): Boolean =
+        wanted && note != null && hidden == null && playerId(note) != null
+
     fun opens(note: FeedNote): Boolean = note.kind !in SEALED
+}
+
+/** A podcast episode post as the player takes it. */
+internal object MessageEpisode {
+    private val KINDS = setOf(PodcastDiscoveryKind.PODSTR_EPISODE, PodcastDiscoveryKind.NATIVE_EPISODE)
+
+    fun of(note: FeedNote, show: String?): PodcastEpisodeRef? {
+        if (note.kind !in KINDS) return null
+        val event = PodcastDiscoveryEvent(note.id, note.pubkey, note.createdAt.time / 1000, note.kind, note.tags, note.content)
+        return PodcastDiscoveryIndex.episode(event)?.let { PodcastEpisodeRef.of(it, DiscoveredNostrShow(note.pubkey, title = show)) }
+    }
 }
 
 private const val BLOCKED_TEXT = "Quote from someone you blocked"
@@ -149,6 +175,10 @@ fun MessageCard(ref: MessageRef, profiles: Map<String, FeedProfile>) {
     val state by remember(ref, cards) { cards.state(ref) }.collectAsState()
     LaunchedEffect(ref, cards) { cards.lookOnDevice(ref) }
     val note = (state as? MessageCardState.Filled)?.note
+    val playing by MusicPlayer.isPlaying.collectAsState()
+    val current by MusicPlayer.current.collectAsState()
+    // The play button of a song that isn't here yet loads it, then plays it.
+    var playWhenHere by remember(ref) { mutableStateOf(false) }
     val hidden = when {
         note == null -> null
         !BlockedPeople.showsQuote(note.pubkey, note.kind, note.tags, blocked) -> BLOCKED_TEXT
@@ -157,15 +187,22 @@ fun MessageCard(ref: MessageRef, profiles: Map<String, FeedProfile>) {
     }
     var listing by remember { mutableStateOf<MarketListing?>(null) }
     val picture = note?.takeIf { hidden == null }?.let { rememberSavedPicture(it) }
+    LaunchedEffect(state) {
+        if (state == MessageCardState.Loading || state == MessageCardState.LoadingFromAuthor) return@LaunchedEffect
+        if (note != null && MessageCardText.startsNow(playWhenHere, note, hidden)) openMessagePost(note, profiles)
+        // Not found: one that comes in later by itself doesn't start playing.
+        playWhenHere = false
+    }
     MessageCardView(
         ref = ref,
         state = state,
         profiles = profiles,
+        playing = playing && note != null && current?.id == remember(note) { MessageCardText.playerId(note) },
         blocked = blocked,
         hidden = hidden,
         picture = picture,
-        onLoad = { cards.load(ref) },
-        onLoadFromAuthor = { cards.loadFromAuthor(ref) },
+        onLoad = { playWhenHere = MessageCardText.plays(ref, null); cards.load(ref) },
+        onLoadFromAuthor = { playWhenHere = MessageCardText.plays(ref, null); cards.loadFromAuthor(ref) },
         onOpen = { post -> listingOf(post)?.let { listing = it } ?: openMessagePost(post, profiles) },
     )
     listing?.let {
@@ -182,6 +219,7 @@ internal fun MessageCardView(
     blocked: Set<String>,
     hidden: String? = null,
     picture: ImageBitmap? = null,
+    playing: Boolean = false,
     onLoad: () -> Unit,
     onLoadFromAuthor: () -> Unit,
     onOpen: (FeedNote) -> Unit,
@@ -223,7 +261,10 @@ internal fun MessageCardView(
                             maxLines = if (state == MessageCardState.NotOnYourRelays) 1 else 2,
                         )
                     }
-                    if (picture != null) {
+                    if (tap != null && hidden == null && remember(ref, note) { MessageCardText.plays(ref, note) }) {
+                        Spacer(Modifier.width(PADDING))
+                        Box(Modifier.height(SHAPE.minHeight), contentAlignment = Alignment.Center) { MessagePlayIcon(playing) }
+                    } else if (picture != null) {
                         Spacer(Modifier.width(PADDING))
                         Image(
                             picture, contentDescription = null, contentScale = ContentScale.Crop,
@@ -268,7 +309,7 @@ private fun listingOf(note: FeedNote): MarketListing? =
 private fun isOnNow(stream: LiveStream): Boolean =
     stream.isPlayableLive && stream.isOnAirAt(System.currentTimeMillis() / 1000)
 
-/** Opens a filled card: a stream plays, a song plays, an article opens in the reader, anything else as a post. */
+/** Opens a filled card: a stream, a song or a podcast episode plays, an article opens in the reader, anything else as a post. */
 private fun openMessagePost(note: FeedNote, profiles: Map<String, FeedProfile>) {
     LiveStream.from(note)?.let { return LiveStreamRouter.open(it) }
     nostrSongOf(note)?.let { song ->
@@ -277,6 +318,7 @@ private fun openMessagePost(note: FeedNote, profiles: Map<String, FeedProfile>) 
         else MusicPlayer.playTracks(listOf(song.toPlayerTrack(artist)), 0)
         return
     }
+    MessageEpisode.of(note, profiles[note.pubkey]?.bestName)?.let { return PodcastPlayback.toggle(it) }
     val article = note.kind == ArticleMeta.KIND || note.kind == 30024
     PendingDeepLink.post(
         DeepLinkTarget(
@@ -293,21 +335,10 @@ private fun rememberSavedPicture(note: FeedNote): ImageBitmap? {
     val context = LocalContext.current
     val picture by produceState<ImageBitmap?>(null, note.id) {
         value = withContext(Dispatchers.IO) {
-            MessageCardText.picture(note)?.let { runCatching { savedPicture(context, it) }.getOrNull() }
+            MessageCardText.picture(note)?.let { runCatching { savedPicture(context, it, PICTURE_PX) }.getOrNull() }
         }?.asImageBitmap()
     }
     return picture
 }
-
-@OptIn(coil.annotation.ExperimentalCoilApi::class)
-private fun savedPicture(context: Context, url: String): Bitmap? =
-    context.imageLoader.diskCache?.openSnapshot(url)?.use { saved ->
-        val path = saved.data.toFile().path
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, size)
-        var sample = 1
-        while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= PICTURE_PX) sample *= 2
-        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
 
 private const val PICTURE_PX = 156

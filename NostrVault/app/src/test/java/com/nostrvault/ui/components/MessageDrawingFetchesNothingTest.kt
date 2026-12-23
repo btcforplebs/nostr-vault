@@ -1,14 +1,18 @@
 package com.nostrvault.ui.components
 
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.MessageEmoji
 import com.nostrvault.data.model.MessageLine
 import com.nostrvault.data.model.MessageLinks
 import com.nostrvault.data.model.groups.GroupLink
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.CustomEmoji
 import com.nostrvault.service.DMFile
 import com.nostrvault.service.MessageCardSource
 import com.nostrvault.service.MessageCards
+import com.nostrvault.service.music.LockedAudio
+import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.ui.navigation.CarriedEvent
 import com.nostrvault.ui.screens.dm.DMAttachment
 import com.nostrvault.ui.screens.dm.HeldMedia
@@ -55,7 +59,15 @@ class MessageDrawingFetchesNothingTest {
         "https://youtu.be/dQw4w9WgXcQ", "https://example.com/page", "https://njump.me/$npub",
         "https://pictures.example/a.jpg,", "https://pictures.example/a.gif", "https://pictures.example/a.mp4",
         locked("image/png"), locked("video/mp4"), locked("audio/mpeg"), locked("application/pdf"),
+        HavenBridge.encodeNaddr("f", author, 30054)!!,
+        "lightning:$INVOICE", INVOICE, "cashu:cashuB" + "o2F0gaJhaUgA_9SL".repeat(4),
+        "https://sounds.example/a.mp3", "https://sounds.example/a.flac?x=1", "https://wavlake.com/track/x", ":cat:",
     )
+    private val emojiTags = listOf(listOf("emoji", "cat", "https://pictures.example/cat.png"))
+
+    private companion object {
+        const val INVOICE = "lnbc21u1p50l9cqpp5qqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sdq6gdhkven9v5sxvmmjypxx7em9dcxqrrssqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsz8ap9"
+    }
 
     private object NoNetwork : ProxySelector() {
         val asked = mutableListOf<URI>()
@@ -92,7 +104,15 @@ class MessageDrawingFetchesNothingTest {
                 assertEquals(emptyList<String>(), HeldMedia(media, holding = true, tapped = emptySet()) {}.shown)
                 val parsed = MessageLinks.parse(parts.text)
                 MessageMentions.pieces(parsed.words, emptyMap())
-                for (card in parsed.cards) { cards.state(card); cards.lookOnDevice(card) }
+                for (card in parsed.cards) { cards.state(card); cards.lookOnDevice(card); MessageCardText.plays(card, null) }
+                for (item in parsed.items) when (item) {
+                    is MessageLinks.Token.Invoice -> messageInvoice(item.match, PayState.Idle, 0, hasWallet = true, canPay = true, copied = false)
+                    is MessageLinks.Token.Audio -> { MessageAudio.host(item.url); MessageAudio.lockedDetail(item.url, null); LockedAudio.id(item.url) }
+                    else -> Unit
+                }
+                // No picture is here, so every emoji is its name.
+                val emoji = MessageEmoji.of(message, emojiTags)
+                assertTrue(MessageEmoji.runs(message, emoji, here = emptySet()).none { it is CustomEmoji.Segment.Emoji })
                 assertTrue(message, MessageLine.of(message).isNotEmpty())
                 assertTrue(message, dmPreviewText(message).isNotEmpty())
             }
@@ -101,15 +121,35 @@ class MessageDrawingFetchesNothingTest {
         }
         assertEquals("only the relay inside the app is read", setOf("ws://127.0.0.1:3355"), source.asked.toSet())
         assertEquals(emptyList<URI>(), NoNetwork.asked)
+        assertEquals("nothing plays", null, MusicPlayer.current.value)
+    }
+
+    /** Each new kind of link is in the list above as what it is drawn as. */
+    @Test fun theListHoldsEveryKindOfItem() {
+        val items = MessageLinks.tokens(links.joinToString("\n"))
+        for (kind in listOf(MessageLinks.Token.Post::class, MessageLinks.Token.Invoice::class, MessageLinks.Token.Audio::class, MessageLinks.Token.Cashu::class)) {
+            assertTrue(kind.simpleName, items.any { kind.isInstance(it) })
+        }
     }
 
     /** The drawing code has nothing to fetch with: no image loader call, no profile lookup, no relay query. */
     @Test fun theDrawingCodeHasNothingToFetchWith() {
-        val fetches = Regex("""AsyncImage|ImageRequest|\.enqueue\(|fetchMissing|fetchProfile|queryRawEvents|AvatarImage|LiveStreamEmbed\(|QuotedNoteCard\(""")
-        for (file in listOf("ui/components/MessageCard.kt", "ui/components/MessageMentionText.kt", "ui/screens/dm/DMHeldMediaBox.kt", "data/model/MessageLinks.kt", "data/model/MessageLine.kt")) {
+        val fetches = Regex("""AsyncImage|ImageRequest|\.enqueue\(|fetchMissing|fetchProfile|queryRawEvents|AvatarImage|LiveStreamEmbed\(|QuotedNoteCard\(|CustomEmojiImage\(|Artwork\(|AudioFileCard\(|URL\(|OkHttp|DMFileLoader""")
+        for (file in listOf("ui/components/MessageCard.kt", "ui/components/MessageMentionText.kt", "ui/screens/dm/DMHeldMediaBox.kt", "data/model/MessageLinks.kt", "data/model/MessageLine.kt",
+            "ui/components/MessageInvoiceCard.kt", "ui/components/LightningInvoiceCard.kt", "ui/components/MessageCashuChip.kt",
+            "ui/components/MessageAudioRow.kt", "ui/components/MessagePictures.kt", "data/model/MessageEmoji.kt")) {
             val code = File("src/main/java/com/nostrvault/$file").readText()
             assertEquals(file, emptyList<String>(), fetches.findAll(code).map { it.value }.toList())
         }
+    }
+
+    /** An audio row starts nothing by being drawn: its player calls are all behind the tap. */
+    @Test fun anAudioRowOnlyActsOnATap() {
+        val code = File("src/main/java/com/nostrvault/ui/components/MessageAudioRow.kt").readText()
+        assertEquals(null, Regex("""LaunchedEffect|SideEffect|DisposableEffect|produceState""").find(code)?.value)
+        val calls = Regex("""(?m)^.*(?:playTracks|togglePlayPause|\.tap)\(.*$""").findAll(code).map { it.value.trim() }.toList()
+        assertEquals(3, calls.size)
+        for (call in calls) assertTrue(call, call.startsWith("onTap = {") || code.substringBefore(call).trimEnd().let { it.endsWith("onTap = {") || it.endsWith("togglePlayPause()") })
     }
 
     @Test fun aTappedPictureIsTheOnlyOneTheViewerGets() {

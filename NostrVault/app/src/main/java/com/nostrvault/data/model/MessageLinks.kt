@@ -5,7 +5,9 @@ import com.nostrvault.data.model.groups.GroupKinds
 import com.nostrvault.data.model.groups.GroupLink
 import com.nostrvault.data.model.groups.GroupPostLinks
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.DMFile
 import com.nostrvault.ui.navigation.ProfileWebLink
+import com.nostrvault.util.NoteInvoices
 import com.nostrvault.util.findAllOnce
 
 /**
@@ -28,11 +30,11 @@ data class MessageRef(
 
 /**
  * The links in a chat message (one-to-one, private group, group chat): people,
- * posts, groups and web pages. Nothing here reads a relay. The labels and
+ * posts, groups, web pages, audio files, invoices and Cashu tokens. Nothing here reads a relay. The labels and
  * rules are the same on iPhone, Mac and web.
  */
 object MessageLinks {
-    /** At most this many cards under one message; any more show as their label in the text. */
+    /** At most this many cards and rows under one message; any more show as their label in the text. */
     const val MAX_CARDS = 10
 
     sealed class Token {
@@ -42,12 +44,30 @@ object MessageLinks {
         data class Post(val ref: MessageRef) : Token()
         data class Group(val link: String, val invite: GroupLink.Invite) : Token()
         data class Web(val url: String) : Token()
+        /** An audio file ([isAudio]); a locked one keeps its whole [DMFile] link. */
+        data class Audio(val url: String) : Token()
+        /** A Lightning invoice, as the feed reads one ([NoteInvoices]). */
+        data class Invoice(val match: NoteInvoices.Match) : Token()
+        /** A Cashu token (`cashuA…`, `cashuB…`), without its `cashu:`. */
+        data class Cashu(val token: String) : Token()
         /** A `nostr:` code that doesn't read. */
         data class Unreadable(val code: String) : Token()
     }
 
-    /** A message as its bubble draws it: the words, and the cards under them. */
-    data class Parsed(val words: List<Token>, val cards: List<MessageRef>)
+    /** A message as its bubble draws it: the words, and under them its cards and rows in the order written. */
+    data class Parsed(val words: List<Token>, val items: List<Token>) {
+        /** The posts among them. */
+        val cards: List<MessageRef> get() = items.filterIsInstance<Token.Post>().map { it.ref }
+    }
+
+    /** What makes two links the same card, or null for one that stays in the words. */
+    internal fun itemKey(token: Token): String? = when (token) {
+        is Token.Post -> token.ref.key
+        is Token.Audio -> token.url
+        is Token.Invoice -> token.match.invoice
+        is Token.Cashu -> token.token
+        else -> null
+    }
 
     /**
      * Web and group app links, `nostr:` codes, and the same codes on their own.
@@ -57,9 +77,14 @@ object MessageLinks {
     private val TOKEN = Regex(
         """https?://[^\s<>"]+|nostrvault://group\?[^\s<>"]+""" +
             """|@?nostr:(?:npub|nprofile|note|nevent|naddr)1[a-z0-9]+""" +
-            """|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+(?![A-Za-z0-9_@]|\.[A-Za-z0-9])""",
+            """|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+(?![A-Za-z0-9_@]|\.[A-Za-z0-9])""" +
+            // An invoice as NoteInvoices finds one; it is read there.
+            """|(?<![0-9a-z])(?:lightning:(?://)?)?ln(?:bcrt|bc|tbs|tb)[0-9]*[munp]?1[02-9ac-hj-np-z]{117,}(?![0-9a-z])""" +
+            """|(?<![A-Za-z0-9])(?:cashu:(?://)?)?(?-i:cashu[AB])[A-Za-z0-9+/_-]{40,}={0,2}""",
         RegexOption.IGNORE_CASE,
     )
+
+    private val CASHU_PREFIX = Regex("^cashu:(?://)?", RegexOption.IGNORE_CASE)
 
     /** A Nostr code inside something longer, such as a web page's address. */
     private val CODE = Regex("""(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{20,}""", RegexOption.IGNORE_CASE)
@@ -110,15 +135,17 @@ object MessageLinks {
 
     /** [text] as words and links, in order; the words are as written. */
     fun tokens(text: String): List<Token> {
-        // Every link holds "://" and every code a "1": most messages have neither.
-        if ("://" !in text && '1' !in text) return if (text.isEmpty()) emptyList() else listOf(Token.Text(text))
+        // Every link holds "://", every code a "1" and every token "cashu": most messages have none of them.
+        if ("://" !in text && '1' !in text && "cashu" !in text) return if (text.isEmpty()) emptyList() else listOf(Token.Text(text))
         val out = mutableListOf<Token>()
         val plain = StringBuilder()
         fun flush() { if (plain.isNotEmpty()) { out += Token.Text(plain.toString()); plain.clear() } }
         var at = 0
         for (match in TOKEN.findAllOnce(text)) {
-            val written = if (match.value.contains("://")) trimLink(match.value) else match.value
-            val token = token(written)
+            val invoice = NoteInvoices.find(match.value).firstOrNull()?.takeIf { it.raw == match.value }
+            val cashu = match.value.replaceFirst(CASHU_PREFIX, "").takeIf { it.startsWith("cashuA") || it.startsWith("cashuB") }
+            val written = if (invoice == null && cashu == null && match.value.contains("://")) trimLink(match.value) else match.value
+            val token = invoice?.let { Token.Invoice(it) } ?: cashu?.let { Token.Cashu(it) } ?: token(written)
             plain.append(text, at, match.range.first)
             at = match.range.first + written.length
             if (token == null) plain.append(written) else { flush(); out += token }
@@ -134,7 +161,7 @@ object MessageLinks {
             if (written.startsWith("nostrvault:", ignoreCase = true)) return null
             ProfileWebLink.idFrom(written)?.let { id -> person(id, shared = true)?.let { return it } }
             threadCode(written)?.let { return Token.Post(it) }
-            return Token.Web(written)
+            return if (isAudio(written)) Token.Audio(written) else Token.Web(written)
         }
         val body = written.removePrefix("@")
         val prefixed = body.startsWith("nostr:", ignoreCase = true)
@@ -157,6 +184,15 @@ object MessageLinks {
             else -> null
         } ?: return null
         return Token.Person(code, pubkey, shared)
+    }
+
+    private val AUDIO = setOf("mp3", "m4a", "ogg", "wav", "flac")
+
+    /** Whether a web link is to an audio file, by the end of its path. */
+    private fun isAudio(url: String): Boolean {
+        if (DMFile.isFileLink(url)) return DMFile.label(url) == "Audio"
+        val path = url.substringAfter("://").substringBefore('?').substringBefore('#').substringAfter('/', "")
+        return path.substringAfterLast('/').substringAfterLast('.', "").lowercase() in AUDIO
     }
 
     /** The post in this app's own share link, `https://nostrvault.app/thread/<nevent, note, naddr or id>`. */
@@ -190,19 +226,21 @@ object MessageLinks {
     }
 
     /**
-     * [text] as its bubble draws it. Each post linked becomes a card under the
-     * words, once, and its code leaves the text with a full stop or comma
-     * right after it. Past [MAX_CARDS] a post stays in the words, as its label.
+     * [text] as its bubble draws it. Each post, audio file, invoice or token
+     * becomes a card or row under the words, once, and its code leaves the
+     * text with a full stop or comma right after it. Past [MAX_CARDS] it stays
+     * in the words, as its label or link.
      */
     fun parse(text: String): Parsed {
         val all = tokens(text)
-        if (all.none { it is Token.Post }) return Parsed(all, emptyList())
-        val cards = LinkedHashMap<String, MessageRef>()
+        if (all.none { itemKey(it) != null }) return Parsed(all, emptyList())
+        val items = LinkedHashMap<String, Token>()
         val words = mutableListOf<Token>()
         var cut = false
         for (token in all) {
-            if (token is Token.Post && (token.ref.key in cards || cards.size < MAX_CARDS)) {
-                cards.getOrPut(token.ref.key) { token.ref }
+            val key = itemKey(token)
+            if (key != null && (key in items || items.size < MAX_CARDS)) {
+                items.getOrPut(key) { token }
                 cut = true
                 continue
             }
@@ -212,7 +250,7 @@ object MessageLinks {
         // The space left at either end.
         (words.firstOrNull() as? Token.Text)?.let { words[0] = Token.Text(it.text.trimStart()) }
         (words.lastOrNull() as? Token.Text)?.let { words[words.lastIndex] = Token.Text(it.text.trimEnd()) }
-        return Parsed(words.filterNot { it is Token.Text && it.text.isEmpty() }, cards.values.toList())
+        return Parsed(words.filterNot { it is Token.Text && it.text.isEmpty() }, items.values.toList())
     }
 
     /** Joins the words after a card's code to those before it, leaving no hole: no double space and no empty line. */

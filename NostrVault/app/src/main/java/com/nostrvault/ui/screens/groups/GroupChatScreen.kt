@@ -323,7 +323,7 @@ fun GroupChatScreen(
                             // The sender and anyone the message names, so mentions show as names (item 2).
                             LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
                             GroupBubble(
-                                text = m.content, media = m.media, fromMe = m.isFromMe,
+                                text = m.content, emoji = m.emoji, media = m.media, fromMe = m.isFromMe,
                                 sender = if (m.isFromMe) null else m.senderPubkey,
                                 senderName = viewModel.memberName(m.senderPubkey, profiles),
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
@@ -424,6 +424,7 @@ fun GroupChatScreen(
 @Composable
 private fun GroupBubble(
     text: String,
+    emoji: List<com.nostrvault.service.CustomEmoji> = emptyList(),
     /** The message's `imeta` photos and videos (GroupImeta); none for ours still on the way. */
     media: List<com.nostrvault.data.model.groups.GroupImeta> = emptyList(),
     fromMe: Boolean,
@@ -480,7 +481,7 @@ private fun GroupBubble(
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
             if (parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())) MessageMentionText(
-                text = parts.text, profiles = profiles, onProfileClick = onProfileClick,
+                text = parts.text, profiles = profiles, onProfileClick = onProfileClick, canPay = true, emoji = emoji,
                 color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                 // Ours still on the way (or not sent) is dimmed, as on Apple.
                 modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape)
