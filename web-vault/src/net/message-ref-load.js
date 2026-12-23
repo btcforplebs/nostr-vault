@@ -1,10 +1,12 @@
 // The post behind a link in a message (components/MessageCard.jsx). Drawing the message reads this browser's vault and
 // nothing else: no relay, no profile, no picture. A tap asks your own relays; a second, separate one asks the author's.
 // A relay named inside the link is never asked: whoever sent the message picked it.
-import { pool, uniq } from "./pool.js"
+import { oneAsk, uniq } from "./pool.js"
+import { isPublicRelayUrl } from "./public-relay.js"
+import { askRelay } from "./relay-ask.js"
 import { matches, getQuote, quoteKey, quoteSource } from "./quotes.js"
 import { actionContext, isDeleted } from "./actions.js"
-import { askInBatches, authorOutboxRelays } from "./note-lookup.js"
+import { OUTBOX_BATCH, authorOutboxRelays } from "./note-lookup.js"
 import { repostedNote, verifiedCopy } from "./thread.js"
 
 const MAX_WAIT_MS = 6000
@@ -41,9 +43,12 @@ export function deletes(evs, q, ev) {
     (t[0] === "e" && !!id && t[1] === id) || (t[0] === "a" && q.type === "addr" && t[1] === quoteKey(q) && (!ev || d.created_at >= ev.created_at))))
 }
 
+/** The newest copy of `q` that `ask(filter)` brings, or null. */
+const find = async (q, ask) => newest((await ask(filterOf(q))).filter(e => e && matches(q, e)))
 /** Reads `q` with `ask(filter)`. A post its author deleted is { deleted: true }, one that isn't there null. */
-async function read(q, ask) {
-  const ev = newest((await ask(filterOf(q))).filter(e => e && matches(q, e)))
+const read = async (q, ask) => checked(q, await find(q, ask), ask)
+/** `ev`, the post found for `q` or null, once `ask` has been asked whether its author deleted it. -> as read */
+async function checked(q, ev, ask) {
   const gone = (await Promise.all(deletionFilters(q, ev).map(ask))).flat()
   if (deletes(gone, q, ev) || (ev && isDeleted(ev.id))) return { deleted: true }
   return ev ? { ev } : null
@@ -51,7 +56,7 @@ async function read(q, ask) {
 
 const keep = (q, got) => { if (got) found.set(quoteKey(q), got); return got }
 
-/** Whether the vault may be read for `q`. A naddr can carry any kind, and Haven answers a read of an author's relay
+/** Whether a vault may be read for `q`. A naddr can carry any kind, and Haven answers a read of an author's relay
  *  lists (10002, 10050) by asking other relays for them: only a real address kind is looked up there. */
 const vaultReads = q => q.type !== "addr" || (q.kind >= 30000 && q.kind < 40000)
 
@@ -67,22 +72,40 @@ export async function localRef(q, { vault = quoteSource()?.vault } = {}) {
   return seen && matches(q, seen) ? keep(q, isDeleted(seen.id) ? { deleted: true } : { ev: seen }) : null
 }
 
-const relayAsk = (urls, query) => async f => (urls.length ? (await Promise.resolve(query(urls, f, { maxWait: MAX_WAIT_MS })).catch(() => [])).map(verifiedCopy).filter(Boolean) : [])
-const poolQuery = (r, f, o) => pool.querySync(r, f, o)
+const VAULT_ROUTE = /\/(feed|inbox|private|chat|lists|files)\/?$/i
+/** A vault's own address: on this machine, the home network or the mesh, this page's own host, or one of its routes. */
+function isVault(url) {
+  try { const u = new URL(url); return !isPublicRelayUrl(url, { plain: true }) || u.host === globalThis.location?.host || VAULT_ROUTE.test(u.pathname) } catch { return true }
+}
+/** `urls` as `q` may ask them: without a vault for a naddr it isn't read for (vaultReads). */
+const askable = (q, urls) => (vaultReads(q) ? urls : urls.filter(u => !isVault(u)))
 
-/** "Tap to load": your own relays, and only those. -> { ev } | { deleted: true } | null (not on them) */
-export async function loadRef(q, { relays = ownRelays(), query = poolQuery } = {}) {
-  return keep(q, await read(q, relayAsk(relays, query)))
+/** Asks each of `urls` on its own, so one that answered "nothing here" is told from one that never did: `heard.any` is
+ *  set once one of them has. -> ask(filter) -> verified events */
+function relayAsk(urls, ask, heard) {
+  const shared = oneAsk()
+  return async f => (await Promise.all(urls.map(url => ask(url, f, { maxWait: MAX_WAIT_MS, ask: shared })
+    .then(evs => { heard.any = true; return evs }, err => err?.events ?? [])))).flat().map(verifiedCopy).filter(Boolean)
+}
+const result = (q, got, heard) => keep(q, got) ?? (heard.any ? { missing: true } : null)
+
+/** "Tap to load": your own relays, and only those. -> { ev } | { deleted: true } | { missing: true } (one of them
+ *  answered, and none has it) | null (none answered, or there is none to ask) */
+export async function loadRef(q, { relays = ownRelays(), ask = askRelay } = {}) {
+  const heard = { any: false }
+  return result(q, await read(q, relayAsk(askable(q, relays), ask, heard)), heard)
 }
 
 /** Who the link says wrote it: what "Look on the author's relays" needs. */
 export const refAuthor = q => (q.type === "addr" ? q.pubkey : q.author ?? null)
 
 /** "Look on the author's relays": the relays the author's own relay list names. -> as loadRef */
-export async function loadRefFromAuthor(q, { vault = quoteSource()?.vault, relays = ownRelays(), query = poolQuery, outboxes } = {}) {
-  const urls = await authorOutboxRelays(refAuthor(q), { vault: vaultReads(q) ? vault : null, relays, query, ...(outboxes ? { outboxes } : {}) }, relays)
-  if (!urls.length) return null
-  const ev = await askInBatches(urls, filterOf(q), e => matches(q, e), { query, pick: newest })
-  const gone = (await Promise.all(deletionFilters(q, ev).map(relayAsk(urls, query)))).flat()
-  return keep(q, deletes(gone, q, ev) ? { deleted: true } : ev ? { ev } : null)
+export async function loadRefFromAuthor(q, { vault = quoteSource()?.vault, relays = ownRelays(), ask = askRelay, query, outboxes } = {}) {
+  const lookup = { vault: vaultReads(q) ? vault : null, relays: askable(q, relays), ...(query ? { query } : {}), ...(outboxes ? { outboxes } : {}) }
+  const urls = askable(q, await authorOutboxRelays(refAuthor(q), lookup)), heard = { any: false }
+  let ev = null
+  for (let i = 0; i < urls.length && !ev; i += OUTBOX_BATCH) {
+    ev = await find(q, relayAsk(urls.slice(i, i + OUTBOX_BATCH), ask, heard))
+  }
+  return result(q, await checked(q, ev, relayAsk(urls, ask, heard)), heard)
 }

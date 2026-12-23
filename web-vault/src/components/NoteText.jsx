@@ -32,6 +32,7 @@ import { emojiMap } from "../net/custom-emoji.js"
 import { emojiNodes } from "./CustomEmoji.jsx"
 import { clean } from "../net/clean-mode.js"
 import { MESSAGE_TOKEN, NOTE_TOKEN, messageRef, takeCards } from "../net/message-refs.js"
+import { trimLink } from "../net/vault-row-media.js"
 import { MessageCard } from "./MessageCard.jsx"
 
 const MAX_QUOTE_DEPTH = 1
@@ -57,7 +58,7 @@ export function NoteText(props) {
   let parts = String(content).split(dm ? MESSAGE_TOKEN : NOTE_TOKEN)
   // Punctuation that ends a sentence goes back into the text after the link.
   for (let i = 1; i < parts.length; i += 2) {
-    const url = trimUrl(parts[i])
+    const url = trimLink(parts[i])
     parts[i + 1] = parts[i].slice(url.length) + parts[i + 1]
     parts[i] = url
   }
@@ -230,16 +231,6 @@ export function KnownMention({ pubkey }) {
 export function knownMention(pubkey, p) {
   if (!p?.name) return <a class="mention mention-stub" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>{npubEncode(pubkey).slice(0, 12)}…</a>
   return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{emojiNodes(p.name, p.emoji)}</a>
-}
-
-// Drops trailing .,;:!? and any ")" without a matching "(" in the link, so "(see https://x.com/a)." links to https://x.com/a.
-function trimUrl(s) {
-  for (;;) {
-    const last = s.at(-1)
-    if (".,;:!?".includes(last)) s = s.slice(0, -1)
-    else if (last === ")" && s.split(")").length > s.split("(").length) s = s.slice(0, -1)
-    else return s
-  }
 }
 
 function shortRef(ref) {

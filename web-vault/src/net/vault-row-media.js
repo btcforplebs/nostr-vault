@@ -16,14 +16,18 @@ const ARTICLE_KIND = 30023
 const CUT = "\u0000" // where a link left the text
 const tagValue = (tags, name) => tags.find(t => t[0] === name && t[1])?.[1]
 
-/** A link with the sentence punctuation after it left off (NoteText trimUrl): "pic.jpg," -> "pic.jpg". */
+/** A link with the sentence punctuation after it left off, and any ")" without a "(" in the link: "pic.jpg," -> "pic.jpg",
+ *  "(see https://x.com/a)." links to https://x.com/a. NoteText's links too. */
 export function trimLink(s) {
-  for (;;) {
-    const last = s.at(-1)
-    if (".,;:!?".includes(last)) s = s.slice(0, -1)
-    else if (last === ")" && s.split(")").length > s.split("(").length) s = s.slice(0, -1)
-    else return s
+  let end = s.length, extra = null // extra: how many more ")" than "(" what is left has, counted once
+  for (; end > 0; end--) {
+    const last = s[end - 1]
+    if (last === ")") {
+      extra ??= s.split(")").length - s.split("(").length
+      if (extra-- <= 0) break
+    } else if (!".,;:!?".includes(last)) break
   }
+  return s.slice(0, end)
 }
 
 /** One link of a note as a row's media item, or null: { url, type: "image" | "video" | "youtube", poster? }.
