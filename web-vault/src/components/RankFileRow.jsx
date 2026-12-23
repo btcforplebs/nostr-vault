@@ -1,7 +1,8 @@
 // Your ranking: the file from your desktop Vault that opens Hop 3, 4 and 5 (net/rank-copy-import.js checks it,
 // net/rank-copy-store.js keeps it). RankFileSheet is the sheet over the Web of Trust tab, opened from a greyed hop,
 // from the layer menu, and by #/wot?ranking=1 (Settings › Who Can Reach You). RankFileLink is that Settings row.
-// The apps have no button that saves this file yet, so the words here don't send anyone to look for one.
+// The words say where the apps' button is (iPhone and iPad SaveRankingRow.swift, its Mac place MacSpaceColumn.swift,
+// Android SaveRankingRow.kt). A box has none.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { createPortal } from "preact/compat"
 import { Section, Row, RowButton } from "./dashboard/parts.jsx"
@@ -89,8 +90,9 @@ function Sheet({ ctx, outer, onClose }) {
             onChange={e => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) add(f) }} />
           {error && <p class="dash-note error" role="alert">{error}</p>}
           {busy && <p class="dash-note" role="status">Checking…</p>}
-          <p class="dash-note">A desktop Vault, on a Mac or a box, works out this ranking from public follow lists. The apps can't save it as a file yet.</p>
-          <p class="dash-note">Only add a file from your own Vault: this page leaves out anyone at Hops 1 and 2 it can't match to your follows and their lists, but it can't check the people further out. The file stays in this browser and isn't uploaded. It doesn't update by itself.</p>
+          <p class="dash-note">A desktop Vault, on a Mac or a box, works out this ranking from public follow lists. To get the file, update the Nostr Vault app to the newest version and look for “Save ranking for the web”. It shows once that device has your ranking.</p>
+          <p class="dash-note">iPhone, iPad and Android: WoT tab › My Web › Desktop Vault. Mac: beside your feed, Your space › Trust ranking. A box has no button of its own: save the file from a phone or tablet paired with it.</p>
+          <p class="dash-note">Only add a file from your own Vault: this page leaves out anyone at Hops 1 and 2 it can't match to your follows and their lists, but it can't check the people further out. The file stays in this browser and isn't uploaded. It doesn't update by itself. If people at Hop 2 are missing, let your web finish loading, then add the file again.</p>
         </div>
       </div>
     </div>
