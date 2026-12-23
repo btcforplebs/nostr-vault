@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.ui.notification.NotificationManager
 import io.mockk.coEvery
@@ -294,5 +295,60 @@ class ZapConfirmTest {
         first.release()
         assertNotNull("failed, so free again", pending.claim("n"))
         assertNull("a tap on the new one is asked first", pending.claim("n"))
+    }
+
+    // ── The account at the tap (Tron's review of #4125) ──
+
+    private val accountA = PostingAccount.Lock(npub = "npubA", hex = "1".repeat(64))
+    private val accountB = PostingAccount.Lock(npub = "npubB", hex = "2".repeat(64))
+    private var active = accountA
+
+    /** The signer as NostrService runs it: the active account signs, unless a lock says otherwise. */
+    private fun accounts() {
+        coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
+        every { nostr.lockPostingAccount() } answers { active }
+        every { nostr.requireStillPostingAs(any(), any()) } answers {
+            if (firstArg<PostingAccount.Lock>() != active) throw PostingAccount.AccountChangedException()
+        }
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val lock = arg<PostingAccount.Lock?>(5)
+            if (lock != null && lock != active) throw PostingAccount.AccountChangedException()
+            NostrEvent(id = "f".repeat(64), pubkey = active.hex, createdAt = 1, kind = 9734, tags = emptyList(), content = "", sig = "")
+        }
+    }
+
+    private fun assertNothingPaidThenFreeAgain(result: Result<Unit>) = runBlocking {
+        assertTrue(result.exceptionOrNull().toString(), result.exceptionOrNull()?.message.orEmpty().startsWith("The account changed"))
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any()) }
+        assertFalse(service.pendingZaps.isPending(noteId))
+        active = accountA
+        assertTrue("back on the account, the same tap pays", service.zapNote(noteId, author, 21).isSuccess)
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+    }
+
+    @Test fun `a switch during the address lookup never sends the zap as the other account`() = runBlocking {
+        accounts()
+        val address = LNURLService.resolveAddress("bob@example.com")
+        var switchTo: PostingAccount.Lock? = accountB
+        coEvery { LNURLService.resolveAddress(any()) } coAnswers { switchTo?.let { active = it; switchTo = null }; address }
+        val result = service.zapNote(noteId, author, 21)
+        coVerify(exactly = 0) { LNURLService.fetchInvoice(any(), any(), any(), any()) }
+        assertNothingPaidThenFreeAgain(result)
+    }
+
+    @Test fun `a switch before a plain invoice is paid stops the zap`() = runBlocking {
+        accounts()
+        coEvery { LNURLService.resolveAddress(any()) } returns
+            LNURLPayResponse(callback = "https://example.com/cb", maxSendable = 100_000_000_000, minSendable = 1_000, metadata = "[]", tag = "payRequest")
+        var switchTo: PostingAccount.Lock? = accountB
+        coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } coAnswers { switchTo?.let { active = it; switchTo = null }; invoice }
+        assertNothingPaidThenFreeAgain(service.zapNote(noteId, author, 21))
+    }
+
+    @Test fun `a switch after the zap was signed stops it before the wallet is asked`() = runBlocking {
+        accounts()
+        var switchTo: PostingAccount.Lock? = accountB
+        coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } coAnswers { switchTo?.let { active = it; switchTo = null }; invoice }
+        assertNothingPaidThenFreeAgain(service.zapNote(noteId, author, 21))
     }
 }
