@@ -242,9 +242,11 @@ class UnpublishedBlockTest {
         answered = 2
         outcome = BroadcastTally.Outcome.REFUSED
         runBlocking {
-            nostr.publishMuteListChangeImpl("npub1alice", add = listOf("npub1dave"), remove = emptyList(), localBlocks = emptyList(), privately = true)
+            nostr.publishMuteListChangeImpl("npub1alice", add = listOf("npub1dave"), remove = emptyList(), localBlocks = emptyList(), privately = true, onRefused = { told += it })
         }
+        assertEquals("Private block not saved: no relay accepted it. Try again later. They'll be unblocked when the app next opens.", told.last())
         relaunch()
+        assertEquals(setOf("npub1carol"), blocked())
         outcome = BroadcastTally.Outcome.ACCEPTED
         block("npub1erin")
         assertEquals(setOf("npub1carol", "npub1erin").map(::hex).toSet(), sent.last().tags.map { it[1] }.toSet())
