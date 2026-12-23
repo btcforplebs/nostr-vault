@@ -67,6 +67,11 @@ internal object ListVersionText {
         if (saved > 0) add("$saved saved on this device")
     }.ifEmpty { listOf("Scan your relays for older ones") }.joinToString(", ")
 
+    /** In place of the vault's versions with an external relay ([ListBackupService.State.EXTERNAL]). */
+    const val EXTERNAL_RELAY =
+        "You use an external relay, so this app's own vault, which keeps old versions of your lists, is off. To use it, " +
+            "turn off Use External Relay in Settings › Database & Reset."
+
     const val WIPED = "This one wiped your list"
 
     /** The section of entries a restore or merge brings back. */

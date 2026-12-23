@@ -99,6 +99,7 @@ fun ListBackupScreen(onBack: () -> Unit, startAt: ListHistory.Key? = null, viewM
                     when (state) {
                         ListBackupService.State.UNAVAILABLE ->
                             Text("Your vault didn't answer. Make sure it is running, then open this page again.", color = SecondaryText)
+                        ListBackupService.State.EXTERNAL -> Text(ListVersionText.EXTERNAL_RELAY, color = SecondaryText)
                         ListBackupService.State.LOADED ->
                             Text("No list versions kept yet. They are kept from the next time a list changes.", color = SecondaryText)
                         else -> ReadingVault()
