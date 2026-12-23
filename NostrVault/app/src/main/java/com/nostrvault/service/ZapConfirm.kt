@@ -96,6 +96,33 @@ class PendingZaps(private val now: () -> Long = { System.currentTimeMillis() }) 
         return false
     }
 
+    /**
+     * Takes [key] for one zap from the first tap, before any lookup, signing or invoice, so a second
+     * tap meanwhile is asked first. Null means "ask first", as [mayZap]. The caller ends it with
+     * [Claim.answered] once the wallet was asked, or [Claim.release] when it never was.
+     */
+    @Synchronized
+    fun claim(key: String): Claim? {
+        if (!mayZap(key)) return null
+        // An answer given to an earlier zap's question doesn't count for this one.
+        asked.remove(key)
+        paying.merge(key, 1, Int::plus)
+        return Claim(key)
+    }
+
+    /** One zap's hold on its key. Only the first of the two calls counts. */
+    inner class Claim internal constructor(private val key: String) {
+        private val open = java.util.concurrent.atomic.AtomicBoolean(true)
+
+        /** The wallet answered or gave up: see [PendingZaps.answered]. */
+        fun answered() { if (open.compareAndSet(true, false)) answered(key) }
+
+        /** The wallet was never asked: this zap no longer counts. An earlier unconfirmed one on the key still does. */
+        fun release() {
+            if (open.compareAndSet(true, false)) paying.computeIfPresent(key) { _, n -> (n - 1).takeIf { it > 0 } }
+        }
+    }
+
     fun begin(key: String) {
         pending[key] = now()
         paying.merge(key, 1, Int::plus)

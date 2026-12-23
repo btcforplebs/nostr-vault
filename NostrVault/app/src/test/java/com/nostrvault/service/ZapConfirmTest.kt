@@ -15,15 +15,20 @@ import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -208,5 +213,55 @@ class ZapConfirmTest {
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.PaymentFailed)
         assertFalse(service.pendingZaps.isPending(noteId))
+    }
+
+    // ── Pending from the first tap (AN1 bug 3) ──
+
+    @Test fun `a second tap while the first is still looking up the address pays once`() = runBlocking {
+        coEvery { LNURLService.resolveAddress(any()) } coAnswers {
+            delay(300)
+            LNURLPayResponse(callback = "https://example.com/cb", maxSendable = 100_000_000_000, minSendable = 1_000, metadata = "[]", tag = "payRequest")
+        }
+        val first = async { service.zapNote(noteId, author, 21) }
+        delay(100)
+        val second = service.zapNote(noteId, author, 21)
+        assertTrue(second.exceptionOrNull() is ZapSendService.ZapError.StillPending)
+        assertTrue(first.await().isSuccess)
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+    }
+
+    @Test fun `a zap that fails before the wallet is asked can be tried again at once`() = runBlocking {
+        coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } throws java.io.IOException("down")
+        assertTrue(service.zapNote(noteId, author, 21).exceptionOrNull() is ZapSendService.ZapError.InvoiceFailed)
+        assertFalse(service.pendingZaps.isPending(noteId))
+        coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } returns invoice
+        coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
+        assertTrue(service.zapNote(noteId, author, 21).isSuccess)
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+    }
+
+    @Test fun `a zap cancelled before the wallet is asked leaves the note free`() = runBlocking {
+        coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } coAnswers { delay(60_000); invoice }
+        val job = async { service.zapNote(noteId, author, 21) }
+        withTimeout(5_000) { while (!service.pendingZaps.isPending(noteId)) delay(10) }
+        job.cancelAndJoin()
+        assertFalse(service.pendingZaps.isPending(noteId))
+    }
+
+    @Test fun `a confirmed second zap that never reached the wallet leaves the first one pending`() {
+        val pending = PendingZaps { 0L }
+        pending.claim("n")!!.answered() // unconfirmed: its receipt is being watched
+        assertNull("asks first", pending.claim("n"))
+        pending.claim("n")!!.release()
+        assertNull("the first may still arrive", pending.claim("n"))
+    }
+
+    @Test fun `an old question is not an answer for a later zap`() {
+        val pending = PendingZaps { 0L }
+        val first = pending.claim("n")!!
+        assertNull(pending.claim("n"))
+        first.release()
+        assertNotNull("failed, so free again", pending.claim("n"))
+        assertNull("a tap on the new one is asked first", pending.claim("n"))
     }
 }
