@@ -7,9 +7,10 @@ final class NsiteHostLogicTests: XCTestCase {
     private let b = String(repeating: "b", count: 64)
 
     func testLinkIsHttpOnTheNodeKey() {
-        XCTAssertEqual(NsiteHostLogic.link(nodeNpub: "npub1abc0def9xyz"), "http://npub1abc0def9xyz.fips:8080/")
-        XCTAssertNil(NsiteHostLogic.link(nodeNpub: "nsec1abc0def9xyz"))
-        XCTAssertNil(NsiteHostLogic.link(nodeNpub: "npub1abc/../x"))
+        XCTAssertEqual(NsiteHostLogic.link(nodeNpub: "npub1abc0def9xyz", port: 8080), "http://npub1abc0def9xyz.fips:8080/")
+        XCTAssertEqual(NsiteHostLogic.link(nodeNpub: "npub1abc0def9xyz", port: 12001), "http://npub1abc0def9xyz.fips:12001/")
+        XCTAssertNil(NsiteHostLogic.link(nodeNpub: "nsec1abc0def9xyz", port: 8080))
+        XCTAssertNil(NsiteHostLogic.link(nodeNpub: "npub1abc/../x", port: 8080))
     }
 
     func testNodeFromStatusNeedsAMeshAddress() {
@@ -30,10 +31,10 @@ final class NsiteHostLogicTests: XCTestCase {
                        "5ce9043ce21131e9784f179b0933a46ef4975caa595fa0a10b8da4aea1b1e9e6")
     }
 
-    func testManifestTagsRoundTripAndCarryNoDTag() {
+    func testRootManifestTagsRoundTripAndCarryNoDTag() {
         let files = [NsiteHostLogic.SiteFile(path: "/x.css", sha256: b, size: 1),
                      NsiteHostLogic.SiteFile(path: "/index.html", sha256: a, size: 1)]
-        let tags = NsiteHostLogic.manifestTags(files, title: nil)
+        let tags = NsiteHostLogic.manifestTags(files, d: "", title: nil)
         XCTAssertEqual(tags.first, ["path", "/index.html", a])
         XCTAssertFalse(tags.contains { $0.first == "d" }, "15128 is the root site: no d tag")
         XCTAssertEqual(tags.first { $0.first == "x" }?.last, "aggregate")
@@ -105,15 +106,16 @@ final class NsiteHostSignerGateTests: XCTestCase {
 
 final class NsiteHostBridgeTests: XCTestCase {
     func testListenRequestAndReplies() throws {
-        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(NsiteHostLogic.listenRequest("listen").utf8)) as? [String: Any])
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(NsiteHostLogic.listenRequest("listen", port: 12002).utf8)) as? [String: Any])
         XCTAssertEqual(o["op"] as? String, "listen")
-        XCTAssertEqual(o["port"] as? Int, 8080)
-        let ok = Data(#"{"ok":"listening","op":"listen","port":8080,"v":1}"#.utf8)
-        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "listen"), .ok)
-        let no = Data(#"{"error":"permission_denied","message":"addr_in_use","op":"listen","port":8080,"v":1}"#.utf8)
-        XCTAssertEqual(NsiteHostLogic.listenReply(no, op: "listen"), .refused("permission_denied: addr_in_use"))
-        XCTAssertEqual(NsiteHostLogic.listenReply(nil, op: "listen"), .none)
-        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "unlisten"), .none)
+        XCTAssertEqual(o["port"] as? Int, 12002)
+        let ok = Data(#"{"ok":"listening","op":"listen","port":12002,"v":1}"#.utf8)
+        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "listen", port: 12002), .ok)
+        let no = Data(#"{"error":"permission_denied","message":"addr_in_use","op":"listen","port":12002,"v":1}"#.utf8)
+        XCTAssertEqual(NsiteHostLogic.listenReply(no, op: "listen", port: 12002), .refused("permission_denied: addr_in_use"))
+        XCTAssertEqual(NsiteHostLogic.listenReply(nil, op: "listen", port: 12002), .none)
+        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "unlisten", port: 12002), .none)
+        XCTAssertEqual(NsiteHostLogic.listenReply(ok, op: "listen", port: 12001), .none, "another site's port")
     }
 }
 
