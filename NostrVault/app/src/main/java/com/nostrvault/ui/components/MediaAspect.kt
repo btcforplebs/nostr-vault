@@ -1,21 +1,31 @@
 package com.nostrvault.ui.components
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /**
- * Known aspect ratios for note media, so the feed can reserve the right box
- * *before* an image decodes instead of growing into it afterwards.
- *
- * A feed that reserves 200dp and then re-lays-out to the decoded ratio shifts
- * everything below each image once, by up to 400dp, exactly as you are reading
- * it. There are only two ways to avoid that: be told the size, or remember it.
- * Both are here.
+ * The shapes of note media, so a photo, GIF or video never changes its row's
+ * height on screen (Logen 12-22). A row takes the shape it knows when it is
+ * made, or a 4:3 box, and keeps it ([HeldMediaBox]). What the picture turns out
+ * to be is remembered for the next time ([MediaAspectCache]). iOS:
+ * `MediaShapes.swift`.
  */
 
 /**
  * Width ÷ height from a NIP-92 `imeta` tag's `dim <w>x<h>` field, or null.
  *
  * `imeta` is a flat tag: `["imeta", "url https://…", "dim 3024x4032", "m image/jpeg"]`.
- * This app's own composer does not write one, so this covers notes from clients
- * that do — which is most of them.
+ * An impossible size (`100000x1`) counts as none: it made a box with no height.
  */
 internal fun imetaAspectRatio(tags: List<List<String>>, url: String): Float? {
     val dim = imetaField(tags, url, "dim") ?: return null
@@ -24,7 +34,7 @@ internal fun imetaAspectRatio(tags: List<List<String>>, url: String): Float? {
     val w = parts[0].trim().toFloatOrNull() ?: return null
     val h = parts[1].trim().toFloatOrNull() ?: return null
     if (w <= 0f || h <= 0f) return null
-    return w / h
+    return (w / h).takeIf(::isMediaShape)
 }
 
 /**
@@ -46,15 +56,9 @@ internal fun imetaField(tags: List<List<String>>, url: String, field: String): S
 }
 
 /**
- * Ratios learned from images this process has already decoded.
- *
- * A `LazyColumn` disposes and recomposes rows as you scroll, so without this the
- * *same* image shifts the feed again every time it comes back. Bounded, because
- * a long session touches a lot of URLs and this is a convenience, not a cache of
- * anything expensive.
- *
- * Not persisted: a wrong remembered ratio would be a permanent layout bug for
- * that note, and the cost of relearning it is one decode the app is doing anyway.
+ * Shapes learned from pictures already decoded: this run's in memory, earlier
+ * runs' in [saved]. A `LazyColumn` makes rows again as you scroll, so without
+ * this the same picture would start in the wrong box every time.
  */
 internal object MediaAspectCache {
     private const val MAX_ENTRIES = 512
@@ -63,29 +67,99 @@ internal object MediaAspectCache {
             size > MAX_ENTRIES
     }
 
-    @Synchronized
-    fun get(url: String): Float? = ratios[url]
+    /** Set once at launch ([open]); null in tests. */
+    @Volatile var saved: MediaShapeStore? = null
 
-    @Synchronized
-    fun put(url: String, ratio: Float) {
-        if (ratio > 0f && ratio.isFinite()) ratios[url] = ratio
+    /** App start: the saved shapes are read off the main thread, before the feed draws. */
+    fun open(cacheDir: File) {
+        saved = MediaShapeStore(File(cacheDir, MediaShapeStore.FILE_NAME), CoroutineScope(SupervisorJob() + Dispatchers.IO))
     }
 
-    @Synchronized
-    fun clear() = ratios.clear()
+    fun get(url: String): Float? = synchronized(this) { ratios[url] } ?: saved?.get(url)
+
+    fun put(url: String, ratio: Float) {
+        if (!isMediaShape(ratio)) return
+        synchronized(this) {
+            // The same picture decoded at another size, a pixel apart.
+            if (ratios[url]?.let { isSameShape(it, ratio) } == true) return
+            ratios[url] = ratio
+        }
+        saved?.put(url, ratio)
+    }
+
+    /** Factory Reset: nothing is left in memory or on disk. */
+    suspend fun forget() {
+        synchronized(this) { ratios.clear() }
+        saved?.forget()
+    }
+
+    /** Tests: memory only. */
+    fun clear() {
+        synchronized(this) { ratios.clear() }
+        saved = null
+    }
+}
+
+/** Within a pixel or so of rounding. */
+internal fun isSameShape(a: Float, b: Float): Boolean = abs(a / b - 1f) <= 0.01f
+
+/**
+ * The best shape known before anything loads: the picture's own, seen earlier,
+ * else what the author published, else null.
+ */
+internal fun knownAspectRatio(tags: List<List<String>>, url: String): Float? =
+    MediaAspectCache.get(url) ?: imetaAspectRatio(tags, url)
+
+/**
+ * Remembers what [url] looked like when [shown] was drawn for it. Only the file
+ * itself says its shape: a photo's small copy may be cut, and a video's poster
+ * only settles which way round a clip is ([videoBoxRatio]) until its own frame
+ * is seen. [published] is the author's `dim`.
+ */
+internal fun learnMediaShape(published: Float?, url: String, shown: Any?, ratio: Float) {
+    if (shown == url) MediaAspectCache.put(url, ratio)
+    else if (isVideoUrl(url) && isMediaShape(ratio) && MediaAspectCache.get(url) == null) {
+        videoBoxRatio(published, ratio)?.let { MediaAspectCache.put(url, it) }
+    }
 }
 
 /**
- * The best ratio available without decoding: what the author told us, else what
- * we learned earlier this session, else null (reserve a default and accept one
- * shift the first time this URL is seen).
+ * The box one picture keeps while its row is on screen, whatever happens to it:
+ * loading, failed, tap to load or drawn. Its shape is the one known when the
+ * row was made, or 4:3, in which the picture is then fitted whole.
  */
-internal fun knownAspectRatio(tags: List<List<String>>, url: String): Float? =
-    imetaAspectRatio(tags, url) ?: MediaAspectCache.get(url)
+internal class HeldMediaBox(known: Float?) {
+    val ratio: Float = known?.takeIf(::isMediaShape) ?: UNKNOWN_RATIO
+
+    /** Nothing was known: the picture may have another shape than its box. */
+    val guessed: Boolean = known == null || !isMediaShape(known)
+
+    /** Where a picture of [picture] (width / height) sits in a [width] by [height] box of this shape; the whole box while unknown. */
+    fun pictureSize(width: Float, height: Float, picture: Float?): Pair<Float, Float> =
+        if (picture == null || picture <= 0f || !picture.isFinite() || isSameShape(picture, ratio)) width to height
+        else minOf(width, height * picture) to minOf(height, width / picture)
+
+    companion object {
+        const val UNKNOWN_RATIO = 4f / 3f
+    }
+}
+
+/** [url]'s box, asked for once: the row keeps it until it is made again or shows another link. */
+@Composable
+internal fun rememberHeldMediaBox(url: String, tags: List<List<String>>): HeldMediaBox =
+    remember(url) { HeldMediaBox(knownAspectRatio(tags, url)) }
+
+/** As wide as offered, at [ratio] but no taller than [maxHeight]: for a picture that is cropped to its box. */
+internal fun Modifier.cappedMediaHeight(ratio: Float, maxHeight: Dp): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val height = minOf(width / ratio, maxHeight.toPx()).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(width, height) { placeable.place(0, 0) }
+}
 
 /**
- * The box a feed video gets: the author's `dim` while it agrees with the frame we decoded, else
- * the decoded frame. A phone records portrait as landscape pixels plus a rotate-90 flag, and many
+ * A feed video's shape from a poster or first frame: the author's `dim` while it agrees with it, else
+ * the decoded picture. A phone records portrait as landscape pixels plus a rotate-90 flag, and many
  * clients write `dim` from those pixels (1920x1080 for an upright video), so trusting the tag gave
  * a portrait video a landscape box. The decoded poster has the rotation applied.
  */
