@@ -70,7 +70,9 @@ class MessageDrawingFetchesNothingTest {
         override fun isDeleted(id: String) = false
         override fun deviceRelays() = listOf("ws://127.0.0.1:3355")
         override fun ownRelays() = listOf("wss://mine.example").also { asked += it }
-        override suspend fun authorRelays(author: String) = listOf("wss://theirs.example").also { asked += it }
+        override fun isOnDevice(url: String) = "127.0.0.1" in url
+        override fun isVault(url: String) = false
+        override suspend fun authorRelays(author: String, askVaults: Boolean) = listOf("wss://theirs.example").also { asked += it }
         override suspend fun ask(filter: JsonObject, relays: List<String>, onAnswered: () -> Unit): List<CarriedEvent> {
             asked += relays
             return emptyList()

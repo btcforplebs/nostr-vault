@@ -110,6 +110,8 @@ object MessageLinks {
 
     /** [text] as words and links, in order; the words are as written. */
     fun tokens(text: String): List<Token> {
+        // Every link holds "://" and every code a "1": most messages have neither.
+        if ("://" !in text && '1' !in text) return if (text.isEmpty()) emptyList() else listOf(Token.Text(text))
         val out = mutableListOf<Token>()
         val plain = StringBuilder()
         fun flush() { if (plain.isNotEmpty()) { out += Token.Text(plain.toString()); plain.clear() } }
@@ -172,20 +174,20 @@ object MessageLinks {
     /** A link without the punctuation that ends the sentence, or a bracket it didn't open. */
     private fun trimLink(link: String): String {
         var end = link.length
+        // Closing brackets without their opening one, counted once.
+        var round = link.count { it == ')' } - link.count { it == '(' }
+        var square = link.count { it == ']' } - link.count { it == '[' }
         while (end > 0) {
-            val c = link[end - 1]
-            val unopened = when (c) {
-                ')' -> link.count(end, '(') < link.count(end, ')')
-                ']' -> link.count(end, '[') < link.count(end, ']')
-                else -> false
+            when (link[end - 1]) {
+                in ".,;:!?'" -> Unit
+                ')' -> if (round-- <= 0) break
+                ']' -> if (square-- <= 0) break
+                else -> break
             }
-            if (c !in ".,;:!?'" && !unopened) break
             end--
         }
         return link.substring(0, end)
     }
-
-    private fun String.count(end: Int, c: Char): Int = (0 until end).count { this[it] == c }
 
     /**
      * [text] as its bubble draws it. Each post linked becomes a card under the
