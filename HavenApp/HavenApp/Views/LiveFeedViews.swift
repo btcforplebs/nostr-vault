@@ -10,6 +10,9 @@ struct LiveStreamCardView: View {
     /// broadcast, unlike a Live-tab tile.
     var isLive: Bool = true
     var thumbnailHeight: CGFloat = 120
+    /// In a note the tile keeps room for a two-line title, so it is the size
+    /// its placeholder held (`LiveStreamLinkCard`).
+    var holdsTitleSpace = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -34,18 +37,12 @@ struct LiveStreamCardView: View {
                 .padding(8)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(stream.title ?? "Untitled stream")
-                    .font(.appSystem(size: 14, weight: .bold))
-                    .foregroundColor(.primary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(profile?.shownName ?? "npub…" + String(stream.hostPubkey.suffix(6)))
-                    .font(.appSystem(size: 11))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+            Group {
+                if holdsTitleSpace {
+                    CardSpace(shape: .streamCaption, font: Font.card) { caption }
+                } else {
+                    caption
+                }
             }
             .padding(10)
         }
@@ -56,6 +53,23 @@ struct LiveStreamCardView: View {
                 .stroke(Color.platformSeparator, lineWidth: 0.5)
         )
         .contentShape(Rectangle())
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(stream.title ?? "Untitled stream")
+                .font(.appSystem(size: 14, weight: .bold))
+                .foregroundColor(.primary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(profile?.shownName ?? "npub…" + String(stream.hostPubkey.suffix(6)))
+                .font(.appSystem(size: 11))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
     }
 
     private var endedPill: some View {
@@ -182,6 +196,8 @@ final class LiveThumbnailCache {
 /// zap.stream and friends. The Live-tab tile, so a stream looks the same
 /// wherever it shows up, and a tap opens the same player.
 struct LiveStreamEmbedView: View {
+    static let thumbnailHeight: CGFloat = 170
+
     let stream: LiveStream
 
     @EnvironmentObject var nostrService: NostrService
@@ -195,7 +211,8 @@ struct LiveStreamEmbedView: View {
             stream: stream,
             profile: nostrService.profiles[stream.hostPubkey],
             isLive: isLive,
-            thumbnailHeight: 170
+            thumbnailHeight: Self.thumbnailHeight,
+            holdsTitleSpace: true
         )
         .opacity(isLive ? 1 : 0.75)
         .onTapGesture { if isLive { playing = stream } }
@@ -232,11 +249,9 @@ struct LiveStreamReferenceView: View {
             // Drawn as a quote so a blocked streamer's stream stays hidden.
             QuotedNoteView(note: note)
         } else if feedService.unavailableNoteIds.contains(coordinate) {
-            LinkFallbackCard(url: fallbackURL)
+            LiveStreamLinkCard(url: fallbackURL, isLoading: false)
         } else {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.platformTertiaryGroupedBackground)
-                .frame(height: 230)
+            LiveStreamLinkCard(url: fallbackURL, isLoading: true)
                 .onAppear { feedService.fetchMissingNote(id: coordinate) }
         }
     }
