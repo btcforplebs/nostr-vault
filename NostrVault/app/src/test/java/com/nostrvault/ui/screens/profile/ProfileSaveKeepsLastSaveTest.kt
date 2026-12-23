@@ -168,4 +168,67 @@ class ProfileSaveKeepsLastSaveTest {
         assertEquals("old", last("name"))
         assertEquals("new bio", last("about"))
     }
+
+    @Test fun `a name refused while the form is open again goes out with the next save`() {
+        save { setName("new") }
+        scope.advanceUntilIdle()
+        vm.open()
+        scope.testScheduler.runCurrent()
+        assertEquals(false, vm.hasChanges())
+        outcomes.last()(BroadcastTally.Outcome.REFUSED)
+        scope.advanceUntilIdle()
+        assertEquals("new", vm.name.value)
+        assertEquals("Save is offered again", true, vm.hasChanges())
+        vm.setAbout("new bio")
+        vm.save()
+        scope.advanceUntilIdle()
+
+        assertEquals("new", last("name"))
+        assertEquals("new bio", last("about"))
+    }
+
+    @Test fun `a refused name discarded in the open form is dropped`() {
+        save { setName("new") }
+        scope.advanceUntilIdle()
+        vm.open()
+        scope.testScheduler.runCurrent()
+        outcomes.last()(BroadcastTally.Outcome.REFUSED)
+        scope.advanceUntilIdle()
+        vm.close()
+        save { setAbout("new bio") }
+        scope.advanceUntilIdle()
+
+        assertEquals("old", last("name"))
+    }
+
+    /** Another device's profile lands while the name is on its way: the name typed here is kept, the rest is theirs. */
+    @Test fun `a newer profile from another device doesn't replace a waiting name`() {
+        val other = found().copy(event = NostrEvent("id9", "hex-a", 150, 0, emptyList(), """{"name":"other","about":"bio","bot":"kept"}""", "sig"))
+        every { nostr.profileRepository } returns mockk {
+            every { parseMetadataContent(any(), any(), any()) } returns (FeedProfile(pubkey = "hex-a", name = "other", about = "bio") to true)
+        }
+        val slowOpen = CompletableDeferred<NostrService.ReplaceableLookup>()
+        val slowSave = CompletableDeferred<NostrService.ReplaceableLookup>()
+        lookups += slowOpen
+        vm.open()
+        scope.testScheduler.runCurrent()
+        lookups += slowSave
+        vm.setName("new")
+        vm.save()
+        scope.testScheduler.runCurrent()
+        slowOpen.complete(other)
+        scope.testScheduler.runCurrent()
+        lookups += CompletableDeferred(other)
+        vm.open()
+        scope.testScheduler.runCurrent()
+        assertEquals("new", vm.name.value)
+        vm.setAbout("new bio")
+        vm.save()
+        slowSave.complete(other)
+        lookups += CompletableDeferred(other)
+        scope.advanceUntilIdle()
+
+        assertEquals(listOf("new", "new"), sent.map { Json.parseToJsonElement(it.content).jsonObject["name"]?.jsonPrimitive?.content })
+        assertEquals("new bio", last("about"))
+    }
 }
