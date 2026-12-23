@@ -15,6 +15,7 @@ import { noteRelayFailure, noteRelayOk } from "./relay-health.js"
 import { reachableRead } from "./feed-fallback.js"
 import { sendToInboxes } from "./inbox-targets.js"
 import { unhinted, withRelayHints } from "./relay-hints.js"
+import { untilCancelled } from "../signer/signer-retry.js"
 
 // Notes and reposts, plus the articles, polls, highlights, comments, pictures and generic reposts the iPhone shows in
 // Following (FeedServiceTypes.timelineKinds). feed-kinds.js timelineShows decides which comments and kind 16s draw.
@@ -749,6 +750,7 @@ export function sameUnsent(event, built) {
 
 /** publishNote for any kind: an article (30023) or a poll (1068) from Compose goes out the same way. */
 export async function publishKind(vault, signer, pubkey, kind, content, writeRelays, tags = []) {
+  signer = untilCancelled(signer) // Cancel during the lookup stops it too
   // Relay hints on e, q and p tags: where the note or person can be found (relay-hints.js, W-O4).
   const hinted = await withRelayHints(tags, kind, { vault, relays: writeRelays })
   const template = { kind, created_at: now(), tags: appendClientTag(hinted, kind), content }

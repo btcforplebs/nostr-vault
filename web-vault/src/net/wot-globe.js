@@ -267,10 +267,11 @@ export const faceSize = (kind, p, zoom) => SIZE[kind] * p.scale * Math.min(zoom,
 /**
  * Which faces get a seat this frame: leading faces first (you, your follows), each front to back; a face is seated
  * unless a seated face is within `room` times their radii. Faces round the back (past FACE_GONE) get none. Found
- * through a grid, so it stays quick for thousands. `faces` is [{ pk, x, y, depth, r, lead }]. -> Set of seated pks
+ * through a grid, so it stays quick for thousands. Someone `always` (live right now) is seated before all of them,
+ * whoever they land on. `faces` is [{ pk, x, y, depth, r, lead, always }]. -> Set of seated pks
  */
 export function seats(faces, room = 1.12) {
-  const order = faces.filter(f => f.depth >= FACE_GONE).sort((a, b) => (b.lead ? 1 : 0) - (a.lead ? 1 : 0) || b.depth - a.depth)
+  const order = faces.filter(f => f.depth >= FACE_GONE).sort((a, b) => (b.always ? 1 : 0) - (a.always ? 1 : 0) || (b.lead ? 1 : 0) - (a.lead ? 1 : 0) || b.depth - a.depth)
   const maxR = order.reduce((m, f) => Math.max(m, f.r), 1), cell = 2 * maxR * room
   const grid = new Map(), out = new Set()
   for (const f of order) {
@@ -281,7 +282,7 @@ export function seats(faces, room = 1.12) {
         if (Math.hypot(f.x - g.x, f.y - g.y) < (f.r + g.r) * room) { free = false; break }
       }
     }
-    if (!free) continue
+    if (!free && !f.always) continue
     out.add(f.pk)
     const k = `${gx},${gy}`, c = grid.get(k)
     if (c) c.push(f); else grid.set(k, [f])

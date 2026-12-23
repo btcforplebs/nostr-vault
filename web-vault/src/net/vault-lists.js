@@ -26,9 +26,9 @@ export const POLL_KIND = 1068
 export const INBOUND_KINDS = [1, 6, 7, 16, 9735, HIGHLIGHT_KIND, ARTICLE_KIND, COMMENT_KIND, POLL_KIND]
 const TAGGING_KINDS = [1, ARTICLE_KIND, HIGHLIGHT_KIND, COMMENT_KIND, POLL_KIND]
 
-/** The mode menu, in the phone's order. "activity" is shown as "Vault". */
+/** The mode menu, in the phone's order. "activity" is shown as "Recent". */
 export const MODES = [
-  { id: "activity", title: "Vault" },
+  { id: "activity", title: "Recent" },
   { id: "notes", title: "Notes" },
   { id: "articles", title: "Articles" },
   { id: "highlights", title: "Highlights" },

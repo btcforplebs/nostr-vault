@@ -4,6 +4,7 @@
 import { pool, publishRelays } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { getBlocks, setBlock } from "./blocks.js"
+import { untilCancelledCtx } from "../signer/signer-retry.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -44,6 +45,7 @@ export async function reportAndBlock(ctx, { note, pubkey, reason, details }, { p
   const template = reportTemplate({ note, pubkey, reason, details })
   const who = note?.pubkey ?? pubkey
   if (who === ctx.session.pubkey) throw new Error("You can't report yourself.")
+  ctx = untilCancelledCtx(ctx) // Cancel during the report stops the block after it too
   const event = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
   const { network } = publishRelays(ctx.account.relays.write)
   const results = await Promise.allSettled(publish(network, event))

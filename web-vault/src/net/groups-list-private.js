@@ -5,9 +5,8 @@
 // as it was, and a change that needs the private part refuses when the signer can't open it.
 import { addingEntry, listEntries, removingEntry, tagNames } from "./groups-list.js"
 import { groupKey } from "./group-ref.js"
-
-/** NIP-04 ciphertext carries "?iv="; anything else is taken as NIP-44 (blocks.js isNip04). */
-const isNip04 = s => /\?iv=/.test(s)
+import { isNip04, sealedList } from "./blocks.js"
+import { partTags } from "./private-list-part.js"
 
 /** The private part's tags. -> { tags } ([] for no content) or { reason } when it can't be opened. */
 export async function openPrivateTags(ev, crypto, me) {
@@ -15,9 +14,9 @@ export async function openPrivateTags(ev, crypto, me) {
   if (!c) return { tags: [] }
   if (!crypto) return { reason: "this sign-in can't open the private part of your groups list" }
   try {
-    const tags = JSON.parse(isNip04(c) ? await crypto.decrypt04(me, c) : await crypto.decrypt(me, c))
-    if (!Array.isArray(tags)) throw new Error("it isn't a list")
-    return { tags: tags.filter(Array.isArray) }
+    const tags = partTags(isNip04(c) ? await crypto.decrypt04(me, c) : await crypto.decrypt(me, c))
+    if (!tags) throw new Error("it isn't a list")
+    return { tags }
   } catch (e) { return { reason: `the private part of your groups list couldn't be opened (${e?.message ?? e})` } }
 }
 
@@ -51,7 +50,8 @@ export function keepUnopenedPrivate(entries, before, beforeTags, opts) {
  * closed goes into the private part (and any public tag for it comes out); any other join goes in the public tags. A
  * leave comes out of both. A group already in the public tags that `hidden` now says is private moves into the
  * private part. The private part is opened, and re-encrypted, only when one of those touches it. A join or move that
- * needs it refuses (throws) when this session can't open or encrypt it: never published in the open instead.
+ * needs it refuses (throws) when this session can't open it, or can't encrypt it so that it opens again (blocks.js
+ * sealedList): never published in the open instead.
  */
 export async function editGroupList(base, { joins = [], leaves = [], hidden = () => false, crypto, me }) {
   let tags = (base?.tags ?? []).map(t => t.slice())
@@ -73,7 +73,7 @@ export async function editGroupList(base, { joins = [], leaves = [], hidden = ()
     ptags = addingEntry({ ref: e.ref, name: e.name ?? null }, ptags)
   }
   for (const r of leaves) ptags = removingEntry(r, ptags)
-  if (JSON.stringify(ptags) !== JSON.stringify(priv.tags)) content = await crypto.encrypt(me, JSON.stringify(ptags))
+  if (JSON.stringify(ptags) !== JSON.stringify(priv.tags)) content = await sealedList(ptags, { crypto, me, refuse: "Not saved" })
   return { tags, content }
 }
 

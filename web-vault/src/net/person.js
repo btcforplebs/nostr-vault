@@ -8,7 +8,9 @@ import { normalizeURL } from "nostr-tools/utils"
 import { newestList } from "./follows.js"
 import { nprofileEncode } from "nostr-tools/nip19"
 import { peopleStore } from "./people-store.js"
-import { clip, fillGap, liveRelays, pageRelays } from "./person-pages.js"
+import { PAGE_WAIT_MS, askPage, olderPages, openPages, pageRelays, relayCursors, wholeMark } from "./person-pages.js"
+import { loadSession } from "../session.js"
+import { storeAll } from "./sync.js"
 import { relayDirectory, directoryReadRelays, INDEXERS } from "./relay-directory.js"
 import { publicFallbackOn } from "./public-fallback.js"
 
@@ -32,6 +34,57 @@ export const NOTE_KINDS = [1, 6]
 // Notes fetched per profile, for the profiles opened most recently; the oldest profile is dropped past this.
 const KEEP_PROFILES = 10
 const fetched = new Map() // pubkey -> Map(id -> event)
+// Where each relay is in a profile's list (net/person-pages.js), for as long as the notes it stands for are kept: a
+// profile opened again in this page load goes on from there. One each for their notes, the ones that tag them, yours.
+const books = { notes: new Map(), tagged: new Map(), own: new Map() }
+function bookOf(kind, pubkey) {
+  const all = books[kind], book = all.get(pubkey) ?? relayCursors()
+  all.delete(pubkey)
+  all.set(pubkey, book)
+  while (all.size > KEEP_PROFILES * 5) all.delete(all.keys().next().value)
+  return book
+}
+export const personBook = pubkey => bookOf("notes", pubkey)
+export const taggedBook = pubkey => bookOf("tagged", pubkey)
+export const ownBook = pubkey => bookOf("own", pubkey)
+// How far down each profile's list had no gap when it was last on screen, for the signed-in account:
+// { pubkey: wholeMark }, the profiles opened last at the end. After a reload that part shows at once again, also offline
+// or while a relay doesn't answer. Named "<name>:<pubkey>", so sign-out takes it (haven/vault.js accountKeys).
+const WHOLE_KEEP = 50 // as many profiles as the people store has
+const wholeKey = () => { const me = globalThis.localStorage && loadSession(localStorage)?.pubkey; return me ? `nv-profile-whole:${me}` : null }
+const readWhole = k => { try { return JSON.parse(localStorage.getItem(k)) ?? {} } catch { return {} } }
+/** The book goes on from the part kept for this profile, and keeps it from here on. `ids`: see wholeMark. `sure()`:
+ *  whether these are the relays of the person's own list: a list from stand-ins never replaces one from those. */
+function keepWhole(book, pubkey, { ids, sure = () => true } = {}) {
+  const k = wholeKey()
+  if (k && !book.size && !book.trusted.size) book.kept = readWhole(k)[pubkey] ?? null
+  book.recall = () => { const mark = k && readWhole(k)[pubkey]; return mark?.sure ? mark : null }
+  book.keep = list => {
+    if (!k || wholeKey() !== k) return // signed out, or another account, meanwhile
+    const { [pubkey]: had, ...rest } = readWhole(k), mark = { ...wholeMark(list, { ids }), ...(sure() ? { sure: true } : {}) }
+    if (had?.sure && !mark.sure) return
+    try { localStorage.setItem(k, JSON.stringify(Object.fromEntries([...Object.entries(rest).slice(1 - WHOLE_KEEP), [pubkey, mark]]))) } catch {}
+  }
+}
+/** Haven answers at most 1,000 to one ask (a higher limit gets 250), so more is read this many at a time. */
+const HAVEN_PAGE = 500
+/** The newest `limit` events of `filter` in a Haven route, all of them when there are fewer. */
+async function readHaven(route, filter, limit) {
+  const got = new Map(), n = Math.min(HAVEN_PAGE, limit)
+  let until = filter.until
+  while (got.size < limit) {
+    const evs = await route.query({ ...filter, limit: n, ...(until != null ? { until } : {}) }), had = got.size
+    for (const ev of evs) got.set(ev.id, ev)
+    if (evs.length < n || evs.some(e => until != null && e.created_at > until)) break
+    const oldest = Math.min(...evs.map(e => e.created_at))
+    until = got.size > had ? oldest : oldest - 1
+  }
+  return [...got.values()]
+}
+const byTime = (a, b) => b.created_at - a.created_at
+/** One relay's answer as pageRelays takes it; `query` (tests) may give a plain list. */
+const askOne = ([url], filter, params) => askPage(url, filter, params)
+const answerOf = r => (Array.isArray(r) ? { events: r, ended: "answered" } : r)
 // Where other people's notes and lists are kept across page loads (net/people-store.js); tests swap it.
 let people = () => peopleStore()
 export const setPeopleStore = s => { people = s ? () => s : () => peopleStore() }
@@ -52,7 +105,7 @@ function remember(pubkey, evs, { write = true } = {}) {
   fetched.delete(pubkey)
   fetched.set(pubkey, have)
   for (const ev of evs) have.set(ev.id, ev)
-  while (fetched.size > KEEP_PROFILES) fetched.delete(fetched.keys().next().value)
+  while (fetched.size > KEEP_PROFILES) { const gone = fetched.keys().next().value; fetched.delete(gone); books.notes.delete(gone) }
 }
 const newest = evs => evs.reduce((a, e) => (!a || e.created_at > a.created_at ? e : a), undefined)
 
@@ -68,7 +121,7 @@ function keepLists(pubkey, l) {
   people().put(pubkey, { lists: { relays: l.relays, contacts: l.contacts, found: l.found } })
 }
 /** For tests: forget the kept lists and notes, and which profiles were read back from the people store. */
-export const forgetLists = () => { keptLists.clear(); hydrated.clear(); fetched.clear(); for (const t of writes.values()) clearTimeout(t); writes.clear() }
+export const forgetLists = () => { keptLists.clear(); hydrated.clear(); fetched.clear(); tagged.clear(); for (const b of Object.values(books)) b.clear(); for (const t of writes.values()) clearTimeout(t); writes.clear() }
 // The profiles whose kept notes have been read back from the people store this page load (once each).
 const hydrated = new Set()
 
@@ -146,6 +199,15 @@ export async function fetchPersonLists(pubkey, hintRelays, { query, kept = true 
   return { ...l, fresh: withLate(l, mine) }
 }
 
+/** Offline: the lists held for them, from this page load or an earlier one; with none, the defaults stand in. */
+export const offlinePersonLists = async pubkey => keptLists.get(pubkey) ?? await keptBefore(pubkey) ?? { relays: { read: DEFAULT_RELAYS, write: DEFAULT_RELAYS }, contacts: undefined }
+
+/** Whether two lists name the same relays, in any order. */
+export const sameRelays = (a, b) => ["read", "write"].every(k => {
+  const [x, y] = [a, b].map(l => (l?.relays?.[k] ?? []).map(bare).sort().join())
+  return x === y
+})
+
 /** Lists kept by an earlier page load that found a 10002, held in memory from then on. -> lists or undefined */
 async function keptBefore(pubkey) {
   const lists = (await people().get(pubkey).catch(() => null))?.lists
@@ -162,7 +224,7 @@ export async function readPersonNotes(vault, pubkey, { limit = PERSON_PAGE, unti
     const notes = (await people().get(pubkey).catch(() => null))?.notes
     if (notes?.length) remember(pubkey, notes.filter(e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)), { write: false })
   }
-  const saved = await vault.feed.query({ kinds: NOTE_KINDS, authors: [pubkey], limit, ...(until ? { until } : {}) })
+  const saved = await readHaven(vault.feed, { kinds: NOTE_KINDS, authors: [pubkey], ...(until ? { until } : {}) }, limit)
   const byId = new Map()
   for (const ev of [...saved, ...(fetched.get(pubkey)?.values() ?? [])])
     if (ev.pubkey === pubkey && NOTE_KINDS.includes(ev.kind) && (!until || ev.created_at <= until)) byId.set(ev.id, ev)
@@ -173,19 +235,24 @@ export async function readPersonNotes(vault, pubkey, { limit = PERSON_PAGE, unti
  *  is false, your read relays, kept in memory. With `cursors` (net/person-pages.js) each relay is asked on its own,
  *  at or before its own point (`until` is not used; `since`: no further back), and its point moved on.
  *  -> how many the network had */
-export async function syncPersonNotes(vault, pubkey, writeRelays, { until, since, cursors, limit = PERSON_PAGE, defaults = true, maxWait = 8000, onNotes, query = streamQuery } = {}) {
+export async function syncPersonNotes(vault, pubkey, writeRelays, { until, since, witness, cursors, limit = PERSON_PAGE, defaults = true, maxWait = PAGE_WAIT_MS, onNotes, query = cursors ? askOne : streamQuery } = {}) {
   const mine = e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)
   // Each note is kept as it lands, and `onNotes()` told, so the list can draw before the slowest relay has answered.
   const onevent = onNotes && (ev => { if (mine(ev)) { remember(pubkey, [ev]); onNotes() } })
   const relays = uniq([...writeRelays, ...(defaults ? ownRead() : [])])
   const filter = { kinds: NOTE_KINDS, authors: [pubkey], limit }
+  if (!cursors) {
+    const theirs = (await query(relays, { ...filter, ...(until ? { until } : {}) }, { maxWait, onevent })).filter(mine)
+    remember(pubkey, theirs)
+    return theirs.length
+  }
   // Only their own notes move a relay's point: a relay that answers with someone else's says nothing about theirs.
-  const evs = cursors
-    ? await pageRelays(cursors, relays, filter, async (r, f) => (await query(r, f, { maxWait, onevent })).filter(mine), { since })
-    : await query(relays, { ...filter, ...(until ? { until } : {}) }, { maxWait, onevent })
-  const theirs = evs.filter(mine)
-  remember(pubkey, theirs)
-  return theirs.length
+  // Kept before the point moves, so the list never reaches past a note it doesn't have.
+  return (await pageRelays(cursors, relays, filter, async (r, f) => {
+    const { events, ended } = answerOf(await query(r, f, { maxWait, onevent })), theirs = events.filter(mine)
+    remember(pubkey, theirs)
+    return { events: theirs, ended }
+  }, { since, witness })).length
 }
 
 /** querySync that also hands each event to `onevent` as it lands (nostr-tools' querySync keeps its own). */
@@ -196,55 +263,40 @@ export const streamQuery = (relays, filter, { onevent, ...params } = {}) => onev
   })
   : pool.querySync(relays, filter, params)
 
-/** Calls `fn` at most once every `ms`, the first at once and the last never dropped. -> the throttled function */
-export function throttled(fn, ms) {
-  let at = 0, timer = null
-  return () => {
-    if (timer) return
-    const wait = Math.max(0, at + ms - Date.now())
-    timer = setTimeout(() => { timer = null; at = Date.now(); fn() }, wait)
-  }
-}
+export { throttled } from "./person-pages.js"
 
-/** A profile's opening notes: Haven's first, then your read relays and the write relays the relay directory already
- *  holds for them at once (shown as they come), then the rest of their write relays once their relay list has answered. The load counts as done only when all of those have replied, and
- *  if it still found nothing it asks everything once more with a longer wait (one 8 s try lost a stranger's notes to
- *  a busy relay). Their list may name no write relays (no 10002): then the defaults (primal, snort and the rest) are
- *  their whole set. nos.lol is not added: the pool refuses it (DEAD_RELAY_HOSTS). Notes are shown as each relay's
- *  land (at most every DRAW_MS), not once all of them have answered (profile-load audit 2026-12-07 #2).
- *  -> their notes, newest first */
 /** How often the opening list is read again from what has landed while relays answer. */
 export const PERSON_DRAW_MS = 150
-export async function openPersonNotes(vault, pubkey, listsP, { show = () => {}, limit = PERSON_PAGE, cursors, sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
-  const onNotes = throttled(async () => show(await read(vault, pubkey, { limit })), drawMs)
+const bare = u => String(u).replace(/\/+$/, "").toLowerCase()
+/** A profile's opening notes: Haven's first, then your read relays and the write relays the relay directory already
+ *  holds for them at once (shown as they come), then the rest of their write relays once their relay list has
+ *  answered. Their list may name no write relays (no 10002): then the defaults (primal, snort and the rest) are
+ *  their whole set. nos.lol is not added: the pool refuses it (DEAD_RELAY_HOSTS). Notes are shown as each relay's
+ *  land (at most every PERSON_DRAW_MS), not once all of them have answered (profile-load audit 2026-12-07 #2), and
+ *  only as far down as no day can be missing (net/person-pages.js). If they all answered with nothing, they are
+ *  asked once more with a longer wait. -> their notes, newest first */
+export async function openPersonNotes(vault, pubkey, listsP, { show, limit = PERSON_PAGE, cursors = relayCursors(), sync = syncPersonNotes, read = readPersonNotes, drawMs = PERSON_DRAW_MS } = {}) {
   const held = relayDirectory.peek(pubkey)
-  const heldWrite = held?.status === "list" ? held.write ?? [] : []
-  const early = sync(vault, pubkey, heldWrite, { onNotes, cursors }).catch(() => 0).then(async () => show(await read(vault, pubkey, { limit })))
-  const l = await listsP
-  const asked = new Set([...ownRead(), ...heldWrite].map(u => String(u).replace(/\/+$/, "").toLowerCase()))
-  const theirs = l.relays.write.filter(u => !asked.has(String(u).replace(/\/+$/, "").toLowerCase()))
-  await Promise.all([early, theirs.length && sync(vault, pubkey, theirs, { defaults: false, onNotes, cursors }).catch(() => 0)])
-  let got = await read(vault, pubkey, { limit })
-  if (!got.length) {
-    cursors?.clear()
-    await sync(vault, pubkey, l.relays.write, { maxWait: 12000, cursors }).catch(() => 0)
-    got = await read(vault, pubkey, { limit })
-  }
-  if (!cursors) return got
-  // Notes kept from before (Haven, an earlier visit) that sit below what the relays sent: the relays are paged down
-  // to them, so the list reaches them with no days missing in between (net/person-pages.js).
-  await fillGap(cursors, async until => (await read(vault, pubkey, { until, limit: 1 }))[0],
-    (relays, since) => sync(vault, pubkey, relays, { defaults: false, since, cursors }).catch(() => 0))
-  return clip(await read(vault, pubkey, { limit }), cursors)
+  const first = uniq([...(held?.status === "list" ? held.write ?? [] : []), ...ownRead()]), asked = new Set(first.map(bare))
+  let write = [], found = false
+  keepWhole(cursors, pubkey, { ids: true, sure: () => found }) // the people store holds only the newest notes
+  return openPages(cursors, {
+    first, limit, show, drawMs,
+    rest: listsP.then(l => (found = !!l.found, write = l.relays.write).filter(u => !asked.has(bare(u)))),
+    page: (relays, o) => sync(vault, pubkey, relays, { defaults: false, cursors, ...o }),
+    read: (n, until) => read(vault, pubkey, { limit: n, until }),
+    retry: () => sync(vault, pubkey, write, { maxWait: 12000, cursors }),
+  })
 }
 
 /** A page further back for a profile opened with `cursors`: every relay that still has more is asked from its own
- *  point (not from the oldest note of the merged list), then what is held at or before `until` (the list's last note)
- *  is read, down to the new frontier. Haven isn't asked first: what it holds may sit below a gap. -> the page */
-export async function olderPersonNotes(vault, pubkey, cursors, until, { online = true, limit = PERSON_PAGE, sync = syncPersonNotes, read = readPersonNotes } = {}) {
-  if (online) await sync(vault, pubkey, liveRelays(cursors), { defaults: false, cursors }).catch(() => 0)
-  return clip(await read(vault, pubkey, { until, limit }), cursors)
-}
+ *  point (not from the oldest note of the merged list). -> their notes from the top down to the new end */
+export const olderPersonNotes = (vault, pubkey, cursors, { limit = PERSON_PAGE, sync = syncPersonNotes, read = readPersonNotes } = {}) =>
+  olderPages(cursors, {
+    limit,
+    page: (relays, o) => sync(vault, pubkey, relays, { defaults: false, cursors, ...o }),
+    read: (n, until) => read(vault, pubkey, { limit: n, until }),
+  })
 
 const articles = new Map() // pubkey -> [kind 30023], for the same profiles as `fetched`
 /** Their articles (kind 30023) from their write relays and your read relays, kept in memory like their notes. -> [event] */
@@ -258,10 +310,6 @@ export async function fetchPersonArticles(pubkey, writeRelays, { limit = 50, que
 }
 
 const tagged = new Map() // pubkey -> Map(id -> event): notes by others that tag them, for the same profiles as `fetched`
-// pubkey -> when (unix s, this device's clock) the last opening ask for their tagged notes started. `since` comes
-// from here, never from the notes kept: those are strangers' notes, and one dated in the year 2100 would hold every
-// later ask past any real mention (#2705 review).
-const taggedAskedAt = new Map()
 /** A `since` asked a little before the newest note held: a relay may have stored a note dated just before it late. */
 export const SINCE_SLACK_S = 60
 /** After an ask: is at least one of `relays` connected? With none (dead sockets on coming back to the front, mobile
@@ -271,36 +319,60 @@ export function anyConnected(relays, status = pool.listConnectionStatus()) {
 }
 /** Their notes that arrived live (profile-live.js), kept with the ones this page fetched. */
 export const keepPersonNotes = (pubkey, evs) => remember(pubkey, evs.filter(e => e?.pubkey === pubkey && NOTE_KINDS.includes(e.kind)))
-/** One page of notes by others that tag them (ProfileFeedLoader's tagged filter, kind 1 here) at or before `until`,
- *  from `relays` (their read relays: NIP-65 sends mentions there) and the index relays, kept in memory.
- *  -> what is kept for them at or before `until`, newest first */
-export async function fetchTagged(pubkey, relays, { until, newerOnly = false, limit = PERSON_PAGE, query = (r, f, o) => pool.querySync(r, f, o), connected = anyConnected } = {}) {
-  // `newerOnly` (the opening list, asked again): with an opening ask already made for them, only what came after it.
-  const opening = !until, startedAt = Math.floor(Date.now() / 1000)
-  const askedAt = newerOnly && opening && tagged.has(pubkey) ? taggedAskedAt.get(pubkey) : undefined
-  const urls = uniq([...relays, ...ownRead()])
-  const evs = await query(urls, { kinds: [1], "#p": [pubkey], limit, ...(until ? { until } : {}), ...(askedAt ? { since: askedAt - SINCE_SLACK_S } : {}) }, { maxWait: 8000 })
-  if (opening && connected(urls)) taggedAskedAt.set(pubkey, startedAt)
-  const page = evs.filter(e => e.kind === 1 && e.pubkey !== pubkey && e.tags.some(t => t[0] === "p" && t[1] === pubkey))
-  const have = tagged.get(pubkey) ?? new Map()
-  tagged.delete(pubkey)
-  tagged.set(pubkey, have)
-  for (const ev of page) have.set(ev.id, ev)
-  while (tagged.size > KEEP_PROFILES) { const gone = tagged.keys().next().value; tagged.delete(gone); taggedAskedAt.delete(gone) }
-  return [...have.values()].filter(e => !until || e.created_at <= until).sort((a, b) => b.created_at - a.created_at)
-}
+/** Notes by others that tag them (ProfileFeedLoader's tagged filter, kind 1 here), kept in memory. Their own notes that
+ *  tag themselves aren't shown but take places in a relay's page, so they count in how far down it was read. */
+const taggedPages = (pubkey, book, query, limit) => ({
+  limit,
+  read: async (n, until) => [...(tagged.get(pubkey)?.values() ?? [])].filter(e => until == null || e.created_at <= until).sort(byTime).slice(0, n),
+  page: (relays, { onNotes, ...o }) => pageRelays(book, relays, { kinds: [1], "#p": [pubkey], limit }, async (r, f) => {
+    const { events, ended } = answerOf(await query(r, f, { maxWait: PAGE_WAIT_MS }))
+    const page = events.filter(e => e.kind === 1 && e.tags.some(t => t[0] === "p" && t[1] === pubkey))
+    const have = tagged.get(pubkey) ?? new Map()
+    tagged.delete(pubkey)
+    tagged.set(pubkey, have)
+    for (const ev of page) if (ev.pubkey !== pubkey) have.set(ev.id, ev)
+    while (tagged.size > KEEP_PROFILES) { const gone = tagged.keys().next().value; tagged.delete(gone); books.tagged.delete(gone) }
+    if (page.length) onNotes?.()
+    return { events: page, ended }
+  }, o),
+})
+/** The Tagged tab's opening list, from `relays` (their read relays: NIP-65 sends mentions there) and your read relays.
+ *  Opened again in this page load, each relay is asked only for what came since. -> [event], newest first */
+export const openTagged = (pubkey, relays, { show, book = taggedBook(pubkey), limit = PERSON_PAGE, query = askOne } = {}) =>
+  openPages(book, { ...taggedPages(pubkey, book, query, limit), first: uniq([...relays, ...ownRead()]), show })
+/** A page further back of what openTagged opened. -> the whole list */
+export const olderTagged = (pubkey, { book = taggedBook(pubkey), limit = PERSON_PAGE, query = askOne } = {}) =>
+  olderPages(book, taggedPages(pubkey, book, query, limit))
 
-/** Your own profile, one page further back than it shows (at or before `until`): the network's page goes into Haven's
- *  outbox, as syncOwn's opening 300 do, then the outbox is read. Offline, the outbox alone. Your notes and reposts are
- *  already signed; nothing here signs. -> the page, newest first */
-export async function ownOlder(vault, pubkey, relays, until, { online = true, limit = PERSON_PAGE, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
-  if (online) await syncOwnPage(vault, pubkey, relays, { until, limit, query }).catch(() => 0)
-  const evs = await vault.outbox.query({ kinds: NOTE_KINDS, authors: [pubkey], until, limit })
-  return evs.sort((a, b) => b.created_at - a.created_at)
+/** Haven's answer to a write. "error:" is its store failing (full, say), so the page throws and is asked again; any
+ *  other no (a duplicate, a note you deleted) is final and must not hold the list. */
+const saved = r => { if (!r?.ok && /^error:/.test(r?.message ?? "")) throw new Error(r.message); return r }
+/** Your notes and reposts from your write relays into Haven's outbox, and read from there. They are already signed;
+ *  nothing here signs. A page Haven couldn't save counts as missed. */
+const ownPages = (vault, pubkey, book, query, limit) => ({
+  limit,
+  read: async (n, until) => (await readHaven(vault.outbox, { kinds: NOTE_KINDS, authors: [pubkey], ...(until != null ? { until } : {}) }, n)).sort(byTime).slice(0, n),
+  page: (relays, { onNotes, ...o }) => pageRelays(book, relays, { kinds: NOTE_KINDS, authors: [pubkey], limit }, async (r, f) => {
+    const { events, ended } = answerOf(await query(r, f, { maxWait: PAGE_WAIT_MS }))
+    const mine = events.filter(e => e.pubkey === pubkey && NOTE_KINDS.includes(e.kind))
+    if (mine.length) { await storeAll({ event: ev => vault.outbox.event(ev).then(saved) }, mine); onNotes?.() }
+    return { events: mine, ended }
+  }, o),
+})
+/** Your own profile's opening list. `sure`: `relays` has your own relay list, not only the stand-ins. The outbox may hold notes from long ago (an import, a post made here), so it shows
+ *  only as far down as your relays have been read. -> [event], newest first */
+export async function openOwnNotes(vault, pubkey, relays, { show, book = ownBook(pubkey), limit = 300, sure = true, query = askOne } = {}) {
+  const o = ownPages(vault, pubkey, book, query, limit)
+  const known = { sure: () => sure }
+  if ((await o.read(1)).length) keepWhole(book, pubkey, known)
+  else { book.forget(); keepWhole(book, pubkey, known); book.kept = null } // the outbox was emptied: what was read before is gone
+  return openPages(book, { ...o, first: uniq(relays), show })
 }
+/** Your own profile, one page further back. -> the whole list */
+export const ownOlder = (vault, pubkey, { book = ownBook(pubkey), limit = PERSON_PAGE, query = askOne } = {}) =>
+  olderPages(book, ownPages(vault, pubkey, book, query, limit))
 
-/** Your own notes and reposts from the network into Haven's outbox (`kinds`: one of them). syncOwn fetches no
- *  reposts, so the opening load asks for them here, as deep as its 300 notes. -> how many were stored */
+/** Your own events of `kinds` from the network into Haven's outbox (your profile's articles). -> how many were stored */
 export async function syncOwnPage(vault, pubkey, relays, { until, since, limit = PERSON_PAGE, kinds = NOTE_KINDS, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
   const evs = await query(uniq(relays), { kinds, authors: [pubkey], limit, ...(until ? { until } : {}), ...(since ? { since } : {}) }, { maxWait: 8000 })
   let stored = 0

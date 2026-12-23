@@ -22,6 +22,7 @@ import { followLists, missingLists, buildWeb, buildWebSoon, builtWeb, filterWeb,
 import { layout, layerFaceCandidates, pictured, LAYER_FACES, RING_FACES } from "../net/wot-globe.js"
 import { WotGlobe } from "./WotGlobe.jsx"
 import { TrustCard } from "./WotCard.jsx"
+import { RankFileSheet, spendRanking } from "../components/RankFileRow.jsx"
 import { LayerMenu, WotToolbar } from "./WotTopBar.jsx"
 import { WotSearch } from "./WotSearch.jsx"
 import { spendFind, spendLayer, noteWotLayer } from "./wot-find.js"
@@ -32,11 +33,13 @@ import { holdDark } from "../net/appearance.js"
 import { followersOfAmong } from "../net/nuclear-unfollow.js"
 import { NuclearPanel } from "./WotNuclear.jsx"
 import { useWotOuter } from "./useWotOuter.js"
+import { useWotLive } from "./useWotLive.js"
+import { WotLiveButton } from "./WotLiveButton.jsx"
 import { chainLinks } from "../net/globe-chain.js"
 import { rankCopyFor } from "../net/rank-copy-store.js"
-import { hopOf, globeLayerOf, isLocked, hopCounts, LOCKED_LINE, HOP_LAYERS } from "../net/wot-hop-layers.js"
+import { hopOf, globeLayerOf, isLocked, hopCounts, HOP_LAYERS } from "../net/wot-hop-layers.js"
 
-if (import.meta.env) import("../styles/wot.css")
+if (import.meta.env) { import("../styles/wot.css"); import("../styles/wot-live.css") }
 
 const nameOf = pk => getProfile(pk)?.name || npubEncode(pk).slice(0, 12) + "…"
 /** The address's "See their web" form, #/wot/<hex>/web. */
@@ -68,6 +71,7 @@ export function WotScreen({ ctx, pubkey }) {
   if (findAsked.current === null) findAsked.current = spendFind()
   const [searchOpen, setSearchOpen] = useState(findAsked.current)
   const [myWebOpen, setMyWebOpen] = useState(false)
+  const [rankOpen, setRankOpen] = useState(false) // Your ranking: the file that opens Hop 3, 4 and 5
   const [listOpen, setListOpen] = useState(false) // the web as a list (WotList.jsx), over the globe
   const [crumbs, setCrumbs] = useState([me]) // the trail: you, then each person whose web you went on to
   const [frames, setFrames] = useState(() => new Map()) // someone on the trail -> { ring, listFound, lists }
@@ -132,6 +136,7 @@ export function WotScreen({ ctx, pubkey }) {
   useEffect(() => { if (spendFind()) { setSearchOpen(true); setPicked(null) } }) // the app redraws this screen on every address change
   // Already open: a layer picked from the dock's hold menu.
   useEffect(() => { const l = layerAsked(); if (l) { setLayer(l); setSearchOpen(false); setPicked(null) } })
+  useEffect(() => { if (spendRanking()) setRankOpen(true) }) // #/wot?ranking=1, from Settings
   const goTo = pk => { location.hash = pk === me ? "#/wot" : theirWebHash(pk) }
   const seeTheirWeb = pk => { setPicked(null); stepping.current = pk; goTo(pk) }
 
@@ -197,6 +202,8 @@ export function WotScreen({ ctx, pubkey }) {
   const last = useRef(null)
   if (globeWeb && nodes) last.current = { web: globeWeb, nodes, root }
   const showing = last.current
+  // Who is live right now: rings on the globe, the Live button, and a line on their card.
+  const onAir = useWotLive(ctx, { web, showing: showing?.web, outer, blocked })
   // The open card's trust path, traced on your own globe. Someone on a hop's sphere gets their path in through the
   // layers instead, from the rank copy's links (net/globe-chain.js); the globe draws it only while they're on a sphere.
   const path = useMemo(() => (picked && root === me ? trustPath(web, picked)?.all ?? [] : []), [picked, web, root])
@@ -228,11 +235,11 @@ export function WotScreen({ ctx, pubkey }) {
     <main class="screen wot" data-theme="dark">
       {showing && <WotGlobe key={showing.root} web={showing.web} nodes={showing.nodes} picked={picked} onPick={tapped} centre={centre} onCentred={() => setCentre(null)}
         layer={showing.root === me ? globeLayerOf(layer) : "everyone"} lit={lit} path={path} whose={showing.root === me ? null : nameOf(showing.root)}
-        outer={showing.root === me ? outer : null} hop={showing.root === me ? hopOf(layer) : null} chain={chain} />}
+        outer={showing.root === me ? outer : null} hop={showing.root === me ? hopOf(layer) : null} chain={chain} live={onAir.people} />}
       <div class="wot-top">
         <div class="wot-bar">
           <LayerMenu layer={layer} counts={counts} onPick={pickLayer} onRebuild={() => setRound(r => r + 1)} rebuilding={rebuilding} missing={missing}
-            locked={id => isLocked(outer, id)} onLocked={() => setNote(LOCKED_LINE)} />
+            locked={id => isLocked(outer, id)} onLocked={() => setRankOpen(true)} onRanking={() => setRankOpen(true)} />
           <WotToolbar searchOpen={searchOpen} onSearch={() => { setSearchOpen(!searchOpen); setPicked(null) }} followsBack={followsBackOn} onFollowsBack={flipFollowsBack}
             listOpen={listOpen} onList={() => { setListOpen(!listOpen); setPicked(null); setSearchOpen(false) }} />
         </div>
@@ -257,13 +264,15 @@ export function WotScreen({ ctx, pubkey }) {
       {listOpen && showing && <WotList ctx={ctx} web={showing.web} layer={showing.root === me ? globeLayerOf(layer) : "everyone"} lit={lit}
         title={showing.root === me ? "Your web" : `${nameOf(showing.root)}'s web`} onClose={() => setListOpen(false)}
         onPick={pk => { setListOpen(false); setPicked(pk); setCentre(pk) }} />}
-      {picked && web && <TrustCard ctx={ctx} web={web} built={built} root={root} pubkey={picked} onPick={pk => { setPicked(pk); setCentre(pk) }} onSeeWeb={seeTheirWeb} onClose={() => setPicked(null)} />}
+      {picked && web && <TrustCard ctx={ctx} web={web} built={built} root={root} pubkey={picked} live={onAir.people?.get(picked)} onPick={pk => { setPicked(pk); setCentre(pk) }} onSeeWeb={seeTheirWeb} onClose={() => setPicked(null)} />}
       {nuking && <NuclearPanel key={pubkey} ctx={ctx} target={pubkey} cut={cut} missing={missing} />}
       {!picked && !searchOpen && !myWebOpen && !listOpen && !nuking && (
         <button type="button" class="wot-myweb-button" aria-label="My Web" title="Opens your web's dashboard" onClick={() => setMyWebOpen(true)}>
           <WotGlobeIcon />My Web
         </button>
       )}
+      {!searchOpen && !myWebOpen && !listOpen && !nuking && <WotLiveButton live={onAir} card={!!picked} onNobody={setNote} load={pk => !!web?.layerOf(pk)} />}
+      {rankOpen && <RankFileSheet ctx={ctx} outer={outer} onClose={() => setRankOpen(false)} />}
       {myWebOpen && <WotMyWeb counts={counts} layer={layer} follows={follows.length} followsBack={lists ? web?.followsMe.size ?? 0 : null} followsBackOn={followsBackOn}
         missing={missing} rebuilding={rebuilding} onClose={() => setMyWebOpen(false)} onRebuild={() => setRound(r => r + 1)}
         onLayer={id => { setMyWebOpen(false); setLayer(id); if (root !== me) goTo(me) }}

@@ -9,6 +9,7 @@ import { seal, unseal, assertCanSeal } from "./keyring.js"
 import { assertNoSecretKey } from "../net/secret-key-leak.js"
 import { meshHost } from "../net/mesh-host.js"
 import { fipsName } from "./readonly.js"
+import { askAgain, mayAskAgain } from "./signer-retry.js"
 
 // The bunker sends this URL, and a hostile bunker link is how a phishing attempt would start, so only web pages
 // are shown. The scheme check is what keeps a javascript: URL out; noopener only cuts the new page off from this one.
@@ -216,12 +217,13 @@ const ANSWER_TIMEOUT_MS = 60_000
 // out each one. A bunker's own refusal ("no permission", a ciphertext it can't open) is an ordinary error.
 const unreachable = message => Object.assign(new Error(message), { unreachable: true })
 
+// The pool rejects with an AggregateError when no bunker relay took the request.
+const reached = promise => promise.catch(e => { throw e instanceof AggregateError ? unreachable("Couldn't reach your signer's relay. Check your connection, then try again.") : e })
+
 function answered(promise, ms = ANSWER_TIMEOUT_MS) {
   let timer
   const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(unreachable(`Your signer didn't answer within ${ms >= 60_000 ? "a minute" : `${Math.round(ms / 1000)} seconds`}. Check that your bunker app is open and online, then try again.`)), ms) })
-  // The pool rejects with an AggregateError when no bunker relay took the request.
-  const reached = promise.catch(e => { throw e instanceof AggregateError ? unreachable("Couldn't reach your signer's relay. Check your connection, then try again.") : e })
-  return Promise.race([reached, timeout]).finally(() => clearTimeout(timer))
+  return Promise.race([reached(promise), timeout]).finally(() => clearTimeout(timer))
 }
 
 // NIP-46 "logout" asks the bunker to drop this client's grant. Not every bunker supports it, so don't wait long;
@@ -244,14 +246,22 @@ export function bunkerCrypto(ready, ms = ANSWER_TIMEOUT_MS) {
   }
 }
 
-// `ready`: the BunkerSigner, once its client key is unsealed. Exported for tests, which pass a fake bunker.
-export function wrap(ready, { ms = ANSWER_TIMEOUT_MS, pubkey } = {}) {
+// `ready`: the BunkerSigner, once its client key is unsealed. Exported for tests, which pass a fake bunker (and `ms`,
+// `plan`: shorter waits).
+export function wrap(ready, { ms = ANSWER_TIMEOUT_MS, pubkey, plan } = {}) {
+  const closed = new AbortController()
   return {
     method: "nip46",
     crypto: bunkerCrypto(ready, ms),
     // A secret key never goes to the bunker, not even encrypted (net/secret-key-leak.js).
-    signEvent: async t => { assertNoSecretKey(t, pubkey); return ready.then(b => answered(b.signEvent(t), ms)) },
-    close: () => { ready.then(b => b.close(), () => {}) },
+    // Something you did is asked again for a few minutes, always as the same event (signer-retry.js); `signal` stops it.
+    signEvent: async (t, { signal } = {}) => {
+      assertNoSecretKey(t, pubkey)
+      if (!mayAskAgain(t)) return ready.then(b => answered(b.signEvent(t), ms))
+      const same = structuredClone(t)
+      return askAgain(() => ready.then(b => reached(b.signEvent(same))), { plan, signals: [closed.signal, signal].filter(Boolean) })
+    },
+    close: () => { closed.abort(); ready.then(b => b.close(), () => {}) },
     /** relay-auth.js on an account switch: `urls` (normalized) were closed under the pool. If the bunker listens on one
      *  of them, its listener is opened again on fresh sockets; a bunker still unsealing opens its own afterwards. */
     reopen: urls => ready.then(b => {
@@ -261,6 +271,6 @@ export function wrap(ready, { ms = ANSWER_TIMEOUT_MS, pubkey } = {}) {
       b.setupSubscription()
     }, () => {}),
     /** -> true if the bunker confirmed it dropped the grant. Always closes the signer. */
-    revoke: () => ready.then(b => answered(b.logout(), LOGOUT_TIMEOUT_MS).then(() => true, () => false).finally(() => b.close()), () => false),
+    revoke: () => { closed.abort(); return ready.then(b => answered(b.logout(), LOGOUT_TIMEOUT_MS).then(() => true, () => false).finally(() => b.close()), () => false) },
   }
 }

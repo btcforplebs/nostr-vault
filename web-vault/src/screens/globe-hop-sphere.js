@@ -48,10 +48,12 @@ export class HopSpheres {
    * Draws every hop sphere for this frame on `g`, over the inner globe. `picture(pk)`: whether their picture is in, so
    * only they take a face; `face(pk, x, y, r, alpha)`: draws one (WotGlobe's own, so pictures load and cache the same) and is false while its
    * picture is still loading.
-   * `focus`: the trust card's person, who always keeps a seat.
+   * `focus`: the trust card's person, who always keeps a seat. `live` (Map or null): who is live right now, a face even
+   * from the haze or with no picture, always seated but never over the nested globe.
    */
-  draw(g, outer, { cam, w, h, level, picture, face, focus = null }) {
+  draw(g, outer, { cam, w, h, level, picture, face, focus = null, live = null }) {
     this.clear()
+    this.live = live
     if (!(level > 0.001) || !outer || isFaint(outer)) return
     const base = baseOutline(cam, w, h)
     if (!Number.isFinite(base)) return
@@ -81,13 +83,14 @@ export class HopSpheres {
 
     const buckets = [Array.from({ length: LEVELS + 1 }, () => []), Array.from({ length: LEVELS + 1 }, () => [])]
     const back = 0.55 + 0.45 * picked, zoomed = Math.min(1.8, Math.max(0.7, r / FITTED))
-    const faces = [], taps = [], q = {}, top = b.top.length, withFaces = picked > 0.3
+    const live = this.live, faces = [], taps = [], q = {}, top = b.top.length, withFaces = picked > 0.3
     for (let i = 0; i < b.points.length; i++) {
       project(turn(m, b.points[i]), q)
       const x = cx + q.x * r, y = cy + q.y * r, isTop = i < top
       const a = (isTop ? 0.25 + 0.65 * q.front : 0.06 + 0.22 * q.front) * shown * back
       const size = (isTop ? 2.1 : 1.2) * q.scale * zoomed * back
-      if (isTop && withFaces && q.front >= FACE_FROM && picture(b.keys[i])) faces.push({ pk: b.keys[i], x, y, r: FACE_SIZE * q.scale * zoomed, depth: q.front, front: q.front, rank: i })
+      const on = !!live?.has(b.keys[i])
+      if (withFaces && q.front >= FACE_FROM && (on || (isTop && picture(b.keys[i])))) faces.push({ pk: b.keys[i], always: on, x, y, r: FACE_SIZE * q.scale * zoomed, depth: q.front, front: q.front, rank: i })
       if (isTop && picked > 0.5 && q.front > 0.55 && clear(x, y)) taps.push({ pk: b.keys[i], x, y, reach: 14 })
       const lv = Math.round(Math.min(1, a) * LEVELS)
       if (lv > 0) buckets[isTop ? 1 : 0][lv].push(x, y, size)
@@ -107,7 +110,7 @@ export class HopSpheres {
       const kept = this.seated
       for (const f of faces) f.lead = f.pk === focus || kept.has(f.pk)
       const fit = seats(faces.filter(f => f.pk === focus || clear(f.x, f.y, f.r)))
-      const chosen = faces.filter(f => fit.has(f.pk)).sort((a, z) => (z.pk === focus) - (a.pk === focus) || a.rank - z.rank).slice(0, MAX_FACES)
+      const chosen = faces.filter(f => fit.has(f.pk)).sort((a, z) => (z.pk === focus) - (a.pk === focus) || z.always - a.always || a.rank - z.rank).slice(0, MAX_FACES)
       this.seated = new Set(chosen.map(f => f.pk))
       chosen.sort((a, z) => a.front - z.front) // back to front
       for (const f of chosen) {
@@ -135,7 +138,7 @@ export class HopSpheres {
    *  opens), or null. */
   direction(pk) {
     const b = this.picked, i = b?.index.get(pk)
-    return i == null || i >= b.top.length ? null : b.points[i]
+    return i == null || (i >= b.top.length && !this.live?.has(pk)) ? null : b.points[i]
   }
 
   /** Where `pk` is on screen on the `hop` sphere drawn last frame (any sphere when null), with its front-ness, or null. */

@@ -177,7 +177,7 @@ test("11 NIP-44 always, also over a NIP-04 list; over 64 KB of private entries i
     account: { relays: { write: ["wss://w.example"] } },
     signer: {
       signEvent: async t => { signed++; return finalizeEvent({ ...t }, SK) },
-      crypto: { encrypt: async (peer, text) => nip44.v2.encrypt(text, nip44.v2.utils.getConversationKey(SK, peer)) },
+      crypto: { encrypt: async (_peer, text) => nip44.v2.encrypt(text, KEY), decrypt: async (_peer, text) => open(text) },
     },
     vault: {
       outbox: { event: async e => { stored.push(e); return { ok: true, message: "" } } },

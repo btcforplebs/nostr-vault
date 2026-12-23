@@ -2,11 +2,15 @@
 // signs the whole list again, so two at once both start from the same copy and the later one drops the earlier's change
 // (web bug hunt 2026-12-22, #2). A change made while another is going out waits for it, then reads the list with that
 // change in it. One that fails lets the next start all the same.
+import { cancelMark, cancelledSince, stopped, untilCancelled } from "../signer/signer-retry.js"
+
 const last = new Map() // list -> the change asked for last, never rejecting
 
-/** Runs `change` once every earlier change to `list` (e.g. "3:<pubkey>") has ended. -> what `change` gives or throws */
+/** Runs `change` once every earlier change to `list` (e.g. "3:<pubkey>") has ended. -> what `change` gives or throws.
+ *  Cancel on the signer's pill ends the ones still waiting too: they never start (Tron, PR 4200). */
 export function inTurn(list, change) {
-  const mine = (last.get(list) ?? Promise.resolve()).then(change)
+  const mark = cancelMark()
+  const mine = (last.get(list) ?? Promise.resolve()).then(() => { if (cancelledSince(mark)) throw stopped(); return change() })
   const ended = mine.then(() => {}, () => {}).then(() => { if (last.get(list) === ended) last.delete(list) })
   last.set(list, ended)
   return mine
@@ -18,10 +22,11 @@ export const ANSWER_MS = 60_000
 /**
  * `signer` for a change in the queue: an extension's prompt nobody answers would hold every later change to that list
  * until a reload (Tron, PR 4131), so each request to it gets `ANSWER_MS`. After that the change fails, and an answer
- * that still comes is dropped, never published. A bunker has its own limit, with its own words, and is given back as it is.
+ * that still comes is dropped, never published. A bunker has its own limit, with its own words; only Cancel is added.
  */
 export function timedSigner(signer) {
-  if (!signer || signer.method === "nip46") return signer
+  if (!signer) return signer
+  if (signer.method === "nip46") return untilCancelled(signer)
   const inTime = (ask, late) => (...args) => {
     let timer
     const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(late)), ANSWER_MS) })

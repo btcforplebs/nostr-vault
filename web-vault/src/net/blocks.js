@@ -14,6 +14,7 @@ import { pool, publishRelays, relayLists, BROADCAST_RELAYS, DEFAULT_RELAYS, PROF
 import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
 import { checkSigned } from "./sync.js"
 import { inTurn, timedCtx } from "./in-turn.js"
+import { partTags, sealPart } from "./private-list-part.js"
 import { hasMutedWord, isBlockedSubject, isMutedNote as gateMuted, gateWeb, noteSubject } from "./web-gate.js"
 import { findExtension } from "../signer/nip07.js"
 import { groupNotifications, classify } from "./notifications.js"
@@ -29,7 +30,8 @@ export function pTags(tags) {
 /** The list's muted words (lowercased), hashtags (lowercased, no #) and threads (event ids), from a list of tags. */
 export function muteEntries(tags) {
   const ts = (Array.isArray(tags) ? tags : []).filter(t => Array.isArray(t) && typeof t[1] === "string" && t[1].trim())
-  const of = name => uniq(ts.filter(t => t[0] === name).map(t => t[1].trim().toLowerCase()))
+  // Not pool.js's uniq: `state` below calls this while the modules load, when pool.js may not have run yet.
+  const of = name => [...new Set(ts.filter(t => t[0] === name).map(t => t[1].trim().toLowerCase()))]
   return {
     words: of("word"),
     hashtags: new Set(of("t").map(t => t.replace(/^#/, ""))),
@@ -87,8 +89,8 @@ export async function privateBlocks(ev, opener) {
   if (!c) return { pubkeys: [], tags: [], note: "" }
   if (!opener?.decrypt) return { pubkeys: [], tags: [], note: opener?.reason ?? "no way to decrypt" }
   try {
-    const tags = JSON.parse(await opener.decrypt(c))
-    if (!Array.isArray(tags)) throw new Error("it isn't a list")
+    const tags = partTags(await opener.decrypt(c)) // a signer can answer with anything: only a list of tags counts
+    if (!tags) throw new Error("it isn't a list")
     return { pubkeys: pTags(tags), tags, note: "" }
   } catch (e) {
     return { pubkeys: [], tags: [], note: e?.message ? String(e.message) : "couldn't decrypt it" }
@@ -403,10 +405,26 @@ async function openPrivate(ev, crypto, me) {
   if (!c) return { tags: [] }
   if (!crypto) return { reason: "your signer can't open the private part of your block list" }
   try {
-    const tags = JSON.parse(isNip04(c) ? await crypto.decrypt04(me, c) : await crypto.decrypt(me, c))
-    if (!Array.isArray(tags)) throw new Error("it isn't a list")
+    const tags = partTags(isNip04(c) ? await crypto.decrypt04(me, c) : await crypto.decrypt(me, c))
+    if (!tags) throw new Error("it isn't a list")
     return { tags }
   } catch (e) { return { reason: `the private part of your block list couldn't be opened (${e?.message ?? e})` } }
+}
+
+/**
+ * `tags` as a list's new private part, NIP-44 encrypted to the user. Throws when the signer can't, or when its answer
+ * can't be published (private-list-part.js sealPart: blank, an error text, the text itself, or it doesn't open again):
+ * `refuse`, the signer's own reason when it gave one, and that nothing was changed. Marks on its error (`unreachable`)
+ * are kept.
+ */
+export async function sealedList(tags, { crypto, me, refuse }) {
+  let error
+  const encrypt = async text => { try { return await crypto.encrypt(me, text) } catch (e) { error = e; throw e } }
+  const sealed = await sealPart(tags, false, { encrypt, decrypt: c => crypto.decrypt(me, c) })
+  if (sealed) return sealed
+  const why = error ? ` (${String(error?.message ?? error).replace(/\.$/, "")})` : ""
+  const message = `${refuse}: your signer couldn't encrypt the private part${why}, so nothing was changed.`
+  throw Object.assign(new Error(message), typeof error === "object" ? error : null, { message })
 }
 
 /**
@@ -430,10 +448,10 @@ export async function editedEntry(base, { name, value, same, add, isPrivate = fa
   if (!add && !inPublic && priv.reason) throw new Error(`${refuse.remove}: ${priv.reason}.`)
   if (add && isPrivate) {
     if (priv.reason) throw new Error(`${refuse.addPrivate}: ${priv.reason}.`)
-    content = await crypto.encrypt(me, JSON.stringify([...priv.tags.filter(t => !is(t)), [name, value]]))
+    content = await sealedList([...priv.tags.filter(t => !is(t)), [name, value]], { crypto, me, refuse: refuse.addPrivate })
   } else if (inPrivate) {
     // Public now, or taken out: either way it comes out of the private part.
-    content = await crypto.encrypt(me, JSON.stringify(priv.tags.filter(t => !is(t))))
+    content = await sealedList(priv.tags.filter(t => !is(t)), { crypto, me, refuse: add ? "Not saved" : refuse.remove })
   }
   if (add && !isPrivate) tags.push([name, value])
   return { tags, content }

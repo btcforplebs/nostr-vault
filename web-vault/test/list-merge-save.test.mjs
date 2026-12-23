@@ -35,7 +35,10 @@ function ctxFor({ vault = fakeVault(), sk = SK } = {}) {
     account: { relays: { read: ["wss://r1.example"], write: ["wss://w1.example", "wss://w2.example"], listed: ["wss://w1.example", "wss://w2.example"] } },
     signer: {
       signEvent: async t => finalizeEvent({ ...t }, sk),
-      crypto: { encrypt: async (peer, text) => nip44.v2.encrypt(text, nip44.v2.utils.getConversationKey(SK, peer)) },
+      crypto: {
+        encrypt: async (peer, text) => nip44.v2.encrypt(text, nip44.v2.utils.getConversationKey(SK, peer)),
+        decrypt: async (peer, text) => nip44.v2.decrypt(text, nip44.v2.utils.getConversationKey(SK, peer)),
+      },
     },
   }
 }

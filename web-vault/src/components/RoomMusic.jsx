@@ -12,11 +12,8 @@ import { linkTarget } from "../net/room-nowplaying.js"
 import { urlItem, wavlakeTrackId } from "../net/room-music-pick.js"
 import { parseSong, SONG_KINDS, songItem } from "../readers/nostr-music.js"
 import { playList } from "../readers/player.js"
-import { saveAudioTab } from "../readers/audio-tabs.js"
+import { AUDIO_FEED_HASH, saveAudioTab } from "../readers/audio-tabs.js"
 import { track as wavlakeTrack } from "../readers/wavlake.js"
-
-/** Where Play music goes: the Audio feed, on its Music tab. */
-export const AUDIO_FEED_HASH = "#/feed?feed=music"
 
 /** The room's music line: ours with Stop, else the newest other person's (not someone blocked), else Play music.
  *  `room`: the live room state; `listenOnly`: no Play music. `openAudio`: for tests, how the Audio tab opens. */

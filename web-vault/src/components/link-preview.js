@@ -77,7 +77,20 @@ export function parseOpenGraph(html, pageUrl) {
       if (canPreview(u.href)) image = u.href
     } catch { /* no image */ }
   }
-  return { title, description: og.description ? clean(og.description) : null, image, siteName: og.site_name ? clean(og.site_name) : null }
+  const feed = feedLink(html, pageUrl)
+  return { ...(feed ? { feed } : {}), title, description: og.description ? clean(og.description) : null, image, siteName: og.site_name ? clean(og.site_name) : null }
+}
+
+/** The first RSS or Atom feed a page names with <link rel="alternate">, only a public https one, or null. */
+export function feedLink(html, pageUrl) {
+  for (const [tag] of String(html).matchAll(/<link\b[^>]*>/gi)) {
+    if (!/(^|\s)alternate(\s|$)/i.test(attr(tag, "rel") ?? "") || !/rss|atom|^application\/xml$/i.test(attr(tag, "type") ?? "")) continue
+    try {
+      const u = new URL(decodeEntities(attr(tag, "href") ?? "").trim(), pageUrl)
+      if (canPreview(u.href)) return u.href
+    } catch { /* not a link */ }
+  }
+  return null
 }
 
 /** The first MAX_BYTES of a response body as text. */
