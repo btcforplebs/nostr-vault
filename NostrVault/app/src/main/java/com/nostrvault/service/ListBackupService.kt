@@ -183,8 +183,7 @@ class ListBackupService @Inject constructor(
         }.getOrElse { NostrService.ReplaceableLookup(null, 0, 0) }
         // Never a follow list every relay refused: the vault keeps it, and another relay may.
         val refused = feedService.refusedLists
-        val real = if (lookup.event?.let { refused.isRefused(it.asListCopy()) } == true) lookup.copy(event = null, from = emptySet()) else lookup
-        return when (val base = ListMerge.editBase(real, vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
+        return when (val base = ListMerge.editBase(refused.real(lookup), vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
             is ListMerge.EditBase.Found -> Result.success(base.event)
             ListMerge.EditBase.None -> Result.success(null)
             is ListMerge.EditBase.Unknown -> Result.failure(IllegalStateException(base.why))

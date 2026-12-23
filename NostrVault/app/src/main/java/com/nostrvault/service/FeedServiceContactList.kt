@@ -247,7 +247,7 @@ import java.util.concurrent.ConcurrentHashMap
                                     // A relay can send anything: only the user's own,
                                     // validly signed list counts.
                                     val author = eventObj["pubkey"]?.jsonPrimitive?.contentOrNull
-                                    if (kind == 3 && author == nostrService.activeHexPubkey &&
+                                    if (kind == 3 && author != null && author == nostrService.activeHexPubkey &&
                                         HavenBridge.verifyEvent(eventObj.toString())) {
                                         val createdAt = eventObj["created_at"]?.jsonPrimitive?.longOrNull ?: 0L
                                         val tags = eventObj["tags"]?.jsonArray?.map { tagArr ->
@@ -257,11 +257,12 @@ import java.util.concurrent.ConcurrentHashMap
 
                                         val pubkeys = contactManager.parseContactList(tags).pubkeys
                                         if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: kind:3 from $relayUrl tags=${tags.size} parsed=${pubkeys.size} created_at=$createdAt")
-                                        // A list that follows nobody is still the real list.
-                                        run {
+                                        // A list that follows nobody is still the real list; one every relay refused
+                                        // never is, and counts as the list under it (RefusedLists).
+                                        refusedLists.settled(ContactManager.ListCopy(author, tags, content, createdAt))?.let { real ->
                                             lock.withLock {
-                                                if (best == null || createdAt > best!!.createdAt) {
-                                                    best = ContactListCopy(pubkeys, content, createdAt, tags)
+                                                if (best == null || real.createdAt > best!!.createdAt) {
+                                                    best = ContactListCopy(contactManager.parseContactList(real.tags).pubkeys, real.content, real.createdAt, real.tags)
                                                 }
                                                 // On the first result, start a short grace window so a
                                                 // newer kind-3 from another relay can still win, then resume.
