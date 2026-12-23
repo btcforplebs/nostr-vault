@@ -64,6 +64,24 @@ test("when the private part can't be read, the note says why and the public part
   assert.deepEqual(await privateBlocks(list([["p", A]], ""), bunker), { pubkeys: [], tags: [], note: "" }, "no private part, nothing to explain")
 })
 
+test("a private part that opens to anything but a list of tags isn't an empty one (Tron, PR 4201)", async () => {
+  for (const answer of ["[1]", "[null]", '[["p",1]]', '["p"]', "{}", "", "null"]) {
+    const r = await privateBlocks(list([], "AgAAAA"), { decrypt: async () => answer })
+    assert.deepEqual([r.pubkeys, r.tags], [[], []], answer); assert.ok(r.note, `${answer}: says it couldn't be opened`)
+  }
+  assert.deepEqual(await privateBlocks(list([], "AgAAAA"), { decrypt: async () => "[]" }), { pubkeys: [], tags: [], note: "" }, "a list with nobody in it")
+})
+
+test("someone blocked privately stays blocked when the signer answers the next list with [1]", async () => {
+  resetBlocks()
+  const first = list([], "AgAAAA", 100), next = list([["p", A]], "AgBBBB", 200), vault = fakeVault([first])
+  const opener = { decrypt: async c => (c === "AgAAAA" ? JSON.stringify([["p", B]]) : "[1]") }
+  await loadBlocks({ vault, session: { method: "nip46", pubkey: ME } }, ["wss://r"], { opener, query: async () => [next] })
+  const s = getBlocks()
+  assert.deepEqual([s.blocked.has(A), s.blocked.has(B), s.privateKept], [true, true, true])
+  resetBlocks()
+})
+
 test("the list is read from Haven's outbox, newest first, and the network's copy is stored there", async () => {
   const old = list([["p", A]], "", 100)
   const vault = fakeVault([old])

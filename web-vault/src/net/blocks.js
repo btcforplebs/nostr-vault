@@ -89,8 +89,8 @@ export async function privateBlocks(ev, opener) {
   if (!c) return { pubkeys: [], tags: [], note: "" }
   if (!opener?.decrypt) return { pubkeys: [], tags: [], note: opener?.reason ?? "no way to decrypt" }
   try {
-    const tags = JSON.parse(await opener.decrypt(c))
-    if (!Array.isArray(tags)) throw new Error("it isn't a list")
+    const tags = partTags(await opener.decrypt(c)) // a signer can answer with anything: only a list of tags counts
+    if (!tags) throw new Error("it isn't a list")
     return { pubkeys: pTags(tags), tags, note: "" }
   } catch (e) {
     return { pubkeys: [], tags: [], note: e?.message ? String(e.message) : "couldn't decrypt it" }
