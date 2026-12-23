@@ -51,7 +51,7 @@ struct MessageBubbleView: View {
     }
 
     /// The message's photos and videos, and its text without their links.
-    private var parts: (text: String, images: [URL], videos: [URL]) {
+    private var parts: DMAttachment.Parts {
         DMAttachment.split(MessageLinks.withoutParentCode(message.content, replyTo: message.replyTo), withVideos: true)
     }
 

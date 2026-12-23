@@ -183,7 +183,7 @@ enum DMFile {
     /// its fragment is never drawn on a lock screen.
     static func displayText(_ content: String) -> String {
         guard content.contains(marker) else { return content }
-        return content.components(separatedBy: "\n").map { line in
+        return separated(content).components(separatedBy: "\n").map { line in
             line.split(separator: " ", omittingEmptySubsequences: false).map { word in
                 guard let s = parseLink(String(word)) else { return String(word) }
                 return s.isImage ? String(localized: "Photo") : s.isVideo ? String(localized: "Video") : String(localized: "File")

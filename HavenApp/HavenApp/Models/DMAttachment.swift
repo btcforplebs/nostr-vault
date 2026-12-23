@@ -25,6 +25,18 @@ enum DMAttachment {
         url.pathExtension.isEmpty && !ext.isEmpty ? url.appendingPathExtension(ext) : url
     }
 
+    typealias Parts = (text: String, images: [URL], videos: [URL])
+
+    /// `parts` for a chat with no file tiles (a relay group): a locked file is named under the words.
+    static func namingFiles(_ parts: Parts) -> Parts {
+        func isFile(_ url: URL) -> Bool { DMFile.isLink(url.absoluteString) }
+        let files = (parts.images + parts.videos).filter(isFile)
+        guard !files.isEmpty else { return parts }
+        let names = files.map { DMFile.displayText($0.absoluteString) }
+        return (([parts.text] + names).filter { !$0.isEmpty }.joined(separator: "\n"),
+                parts.images.filter { !isFile($0) }, parts.videos.filter { !isFile($0) })
+    }
+
     /// A received message split for display: the photos it links, in order and
     /// without repeats, and the text with those links taken out. Only http(s)
     /// links whose path ends in an image or GIF extension count — anything
@@ -37,7 +49,8 @@ enum DMAttachment {
     /// (`video/*`, with `withVideos`) too. A link wrapped in `<>`, `()` or `[]`, or followed by `,` `.` `!` `?` `;` `:`,
     /// counts as the link inside.
     static func split(_ content: String, withVideos: Bool = false,
-                      types: [String: String] = [:]) -> (text: String, images: [URL], videos: [URL]) {
+                      types: [String: String] = [:]) -> Parts {
+        let content = DMFile.separated(content)
         var images: [URL] = []
         var videos: [URL] = []
         let lines = content.components(separatedBy: "\n").compactMap { line -> String? in

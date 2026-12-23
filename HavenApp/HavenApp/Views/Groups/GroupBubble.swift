@@ -36,8 +36,9 @@ struct GroupBubble: View {
     var quote: (name: String, line: String)? = nil
     var onQuote: (() -> Void)? = nil
 
-    private var parts: (text: String, images: [URL], videos: [URL]) {
-        DMAttachment.split(MessageLinks.withoutParentCode(text, replyTo: replyTo), withVideos: true, types: mediaTypes)
+    private var parts: DMAttachment.Parts {
+        DMAttachment.namingFiles(DMAttachment.split(MessageLinks.withoutParentCode(text, replyTo: replyTo),
+                                                    withVideos: true, types: mediaTypes))
     }
 
     private var shape: UnevenRoundedRectangle {
