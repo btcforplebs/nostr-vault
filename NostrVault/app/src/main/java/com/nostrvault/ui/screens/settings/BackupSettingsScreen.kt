@@ -15,14 +15,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.di.ApplicationScope
 import com.nostrvault.relay.BlossomArchive
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.RelayImportService
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +41,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val vaultHistory: com.nostrvault.data.local.VaultHistoryStore,
     /** A restored file is wanted here again: it comes off "Delete from this device"'s list. */
     private val removedHere: com.nostrvault.service.DeviceRemovedHashes,
+    /** Runs the export or import, so leaving the page doesn't cut it short (a half-made export, a stopped vault). */
+    @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
@@ -102,7 +105,7 @@ class BackupSettingsViewModel @Inject constructor(
         op: (File) -> Int,
     ) {
         if (_busy.value) return
-        viewModelScope.launch {
+        appScope.launch(Dispatchers.Main.immediate) {
             _busy.value = true
             _status.value = working
             try {
