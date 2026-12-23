@@ -77,6 +77,7 @@ export function SongZapSplit({ splits, address, artist, title = "", onOpen }) {
     // Each is its own zap request and invoice. Asked here already (`sure`), so the pending guard doesn't ask twice.
     pay: (p, { sure }) => zapWithFeedback(ctx, { recipient: p.pubkey, sats: p.sats, name: nameOf(p.pubkey), item }, undefined, sure ? { ask: () => true } : undefined),
     ask: p => globalThis.confirm?.(`${nameOf(p.pubkey)} may already have been paid ${formatSats(p.sats)} sats. Check your wallet first. Zap them again?`) ?? false,
+    askUnsaved: () => globalThis.confirm?.("This browser can't save who has been paid, so if the page reloads, the next zap could pay the same people twice. Zap anyway?") ?? false,
   })
   // Anyone who may have been paid is named first: a new zap pays them too. A no keeps this one.
   const startNew = () => {
