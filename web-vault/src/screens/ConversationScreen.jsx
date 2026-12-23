@@ -10,7 +10,7 @@ import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
-import { dmPrefill, dropFailed, getMessages, hasLegacy, sendMessage, sendFailure, threadShown, warmDmRelays } from "../net/dms.js"
+import { dmPrefill, dropFailed, getMessages, hasLegacy, sendMessage, sendFailure, sendRefusal, threadShown, warmDmRelays } from "../net/dms.js"
 import { encryptedPhoto } from "../net/dm-file.js"
 import { prepareVideo, isVideoFile } from "../net/dm-video.js"
 import { dmSendPlan, sendDmBatch } from "../net/dm-multi-send.js"
@@ -129,6 +129,8 @@ export function ConversationScreen({ ctx, peer }) {
     if ((!t && !items.length) || preparing) return
     // A secret key never goes out, and the box keeps it so it can be taken out (net/secret-key-leak.js).
     if (containsSecretKey(t)) return setStatus(SECRET_KEY_BLOCKED)
+    const refused = sendRefusal(ctx, peer, t)
+    if (refused) return setStatus(sendFailure(refused))
     // As on the iPhone: the box clears and the bubble shows at once ("Sending…"); the next message can be typed and
     // sent straight away. A send that fails stays in the thread as "Not sent" with Try again (net/dms.js).
     const replyTo = replying?.rid ?? null

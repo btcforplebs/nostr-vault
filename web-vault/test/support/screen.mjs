@@ -21,7 +21,7 @@ const PROPERTIES = { textarea: { value: "", scrollHeight: 0 }, input: { value: "
 export class Node {
   constructor(nodeType, localName) {
     Object.assign(this, { nodeType, localName, childNodes: [], parentNode: null, attributes: {}, on: {} }, PROPERTIES[localName])
-    this.style = { setProperty() {} }
+    this.style = { setProperty() {} }; this.dataset = {}
   }
   get firstChild() { return this.childNodes[0] ?? null }
   get nextSibling() { const s = this.parentNode?.childNodes; return s ? s[s.indexOf(this) + 1] ?? null : null }
@@ -48,13 +48,15 @@ export class Node {
   close() {}
   focus() {}
   setSelectionRange() {}
+  set textContent(t) { this.childNodes = []; this.appendChild(document.createTextNode(t)) }
   get textContent() { return this.nodeType === 3 ? this.data : this.childNodes.map(c => c.textContent).join("") }
   all(pred) { return [...(pred(this) ? [this] : []), ...this.childNodes.flatMap(c => c.all?.(pred) ?? [])] }
 }
 const quiet = { addEventListener() {}, removeEventListener() {} }
 globalThis.document = {
-  ...quiet, visibilityState: "visible", body: new Node(1, "body"), documentElement: { clientHeight: 800, style: {} },
+  ...quiet, visibilityState: "visible", body: new Node(1, "body"), head: new Node(1, "head"), documentElement: { clientHeight: 800, style: {} },
   createElement: name => new Node(1, name), createElementNS: (_, name) => new Node(1, name),
+  getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
   createTextNode: data => Object.assign(new Node(3, "#text"), { data: String(data) }),
 }
 globalThis.addEventListener ??= () => {}
