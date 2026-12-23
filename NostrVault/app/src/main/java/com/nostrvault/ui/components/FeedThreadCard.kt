@@ -1,12 +1,11 @@
 package com.nostrvault.ui.components
 
-import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +15,18 @@ import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,12 +37,17 @@ import com.nostrvault.data.model.FeedThreadEntry
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.LocalOledMode
 import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.theme.MotionStage
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.SecondaryGroupedBg
 import com.nostrvault.ui.theme.SecondaryText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Three replies is enough to show a conversation is happening without letting one thread own the screen. */
 internal const val COLLAPSED_REPLY_LIMIT = 3
@@ -122,14 +133,18 @@ fun FeedThreadCard(
     // going to the thread happens from the second tap on the *open* row instead
     // (wired into expandedRow's own onNoteClick by the caller).
     fun tapAction(note: FeedNote): () -> Unit = {
-        lineAnchor?.lineTapped(note.id)
+        lineAnchor?.lineTapped(note.id, openNoteId)
         onOpenNoteChange(note.id)
     }
+
+    // While a tap opens or closes a line here, its spring sets the height
+    // frame by frame; this one would trail behind it. It keeps the folds.
+    val tapMoves by remember(thread, lineAnchor) { derivedStateOf { lineAnchor?.movesIn(thread) == true } }
 
     val uncarded = isUncarded
     Column(
         modifier = modifier
-            .animateContentSize()
+            .then(if (tapMoves) Modifier else Modifier.animateContentSize())
             .then(if (uncarded) Modifier else Modifier
                 .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
                 .border(
@@ -178,23 +193,26 @@ fun FeedThreadCard(
         }
 
         for (entry in visibleReplies) {
-            ThreadCardLine(
-                entry = entry,
-                replyCount = directReplyCount(entry.note.id),
-                profileFor = profileFor,
-                profiles = profiles,
-                focusedNoteId = focusedNoteId,
-                openNoteId = openNoteId,
-                onProfileClick = onProfileClick,
-                avatarMenu = avatarMenu,
-                onTrustWeb = onTrustWeb,
-                onTap = tapAction(entry.note),
-                lineAnchor = lineAnchor,
-                bareRepostDisplay = bareRepostDisplay,
-                quotesFor = quotesFor,
-                quoteActions = quoteActions,
-                expandedRow = expandedRow,
-            )
+            // Keyed, so a reply landing above an open one doesn't start it over.
+            key(entry.note.id) {
+                ThreadCardLine(
+                    entry = entry,
+                    replyCount = directReplyCount(entry.note.id),
+                    profileFor = profileFor,
+                    profiles = profiles,
+                    focusedNoteId = focusedNoteId,
+                    openNoteId = openNoteId,
+                    onProfileClick = onProfileClick,
+                    avatarMenu = avatarMenu,
+                    onTrustWeb = onTrustWeb,
+                    onTap = tapAction(entry.note),
+                    lineAnchor = lineAnchor,
+                    bareRepostDisplay = bareRepostDisplay,
+                    quotesFor = quotesFor,
+                    quoteActions = quoteActions,
+                    expandedRow = expandedRow,
+                )
+            }
         }
 
         if (isExpanded && replies.size > COLLAPSED_REPLY_LIMIT) {
@@ -258,25 +276,21 @@ private fun ThreadCardLine(
     expandedRow: @Composable (note: FeedNote, depth: Int) -> Unit,
 ) {
     val note = entry.note
-    // Where the line's top is, so the feed can hold it there after a tap.
-    val anchored = if (lineAnchor != null) {
-        Modifier.onGloballyPositioned { lineAnchor.linePositioned(note.id, it.positionInRoot().y) }
-    } else {
-        Modifier
-    }
     if (rememberHiddenByMutedWord(note)) {
         // Hidden only by a muted word: Show reveals it here, in its place.
         MutedWordLine(
             noteId = note.id,
-            modifier = anchored.padding(start = condensedIndentWidth(entry.depth)).padding(vertical = 4.dp),
+            modifier = Modifier.padding(start = condensedIndentWidth(entry.depth)).padding(vertical = 4.dp),
         )
-    } else if (openNoteId == note.id) {
-        // A line opened in place: the full note, its action bar, and the same
-        // rail and indent the condensed line had, so nothing shifts sideways
-        // under the tap. Tapping it again goes to the thread (wired by the
-        // caller's expandedRow, which reuses onOpenThread as onNoteClick).
+        return
+    }
+    // A line opened in place: the full note, its action bar, and the same
+    // rail and indent the condensed line had, so nothing shifts sideways
+    // under the tap. Tapping it again goes to the thread (wired by the
+    // caller's expandedRow, which reuses onOpenThread as onNoteClick).
+    val post = @Composable {
         Box(
-            modifier = anchored
+            modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = condensedIndentWidth(entry.depth))
                 .then(
@@ -286,7 +300,8 @@ private fun ThreadCardLine(
         ) {
             expandedRow(note, entry.depth)
         }
-    } else {
+    }
+    val line = @Composable {
         // A bare kind-6 repost carries no text: show the note it reposted,
         // its text, media and time credited to its author, as the condensed
         // feed row does. It keeps the repost's id, so taps are unchanged.
@@ -307,9 +322,19 @@ private fun ThreadCardLine(
             // A bare repost shows its original's quotes.
             quotes = if (quoteActions != null) quotesFor(shown) else emptyList(),
             quoteActions = quoteActions,
-            modifier = anchored,
         )
     }
+    val isOpen = openNoteId == note.id
+    if (lineAnchor == null) {
+        if (isOpen) post() else line()
+        return
+    }
+    val slot = remember(note.id) { LineSlot() }
+    DisposableEffect(lineAnchor, note.id, slot) {
+        lineAnchor.attach(note.id, slot)
+        onDispose { lineAnchor.detach(note.id, slot) }
+    }
+    LineMorph(slot = slot, isOpen = isOpen, line = line, post = post)
 }
 
 @Composable
@@ -355,72 +380,146 @@ private fun ThreadFoldButton(
 }
 
 /**
- * Brings a tapped thread line to the tap line (TapAnchor), the list's top edge
- * inside its padding. Opening a line closes the one that was open; when that
- * sat above (often a photo) everything below moved up, and the line you tapped
- * could open off screen. The feed records where each line's top is, and for a
- * moment after a tap scrolls by however far the tapped line is from the tap
- * line: the first move glides, later ones follow the closing card frame by
- * frame. iOS: ThreadLineTops in FeedThreadCard.swift.
+ * A tap on a feed line, as one move on one spring ([Motion.tapOpen]): the line
+ * opens, the open one closes, the list brings the tapped line to the tap line
+ * (TapAnchor) and folded bars come back. There used to be four: the card's
+ * height, the list's glide, a chase after the line for 600 ms, and the bars.
+ * iOS: FeedTapOpen.swift.
  *
- * The cards animate their height, so the line moves over several frames, not
- * one; the hold follows it for [HOLD_MS] rather than correcting once. Each
- * correction is a [LazyListState.scrollBy] launched from the layout callback,
- * not a scroll inside it, and is measured from the line's latest position
- * when it runs, so corrections never stack. A finger on the list wins.
+ * Every frame sets both heights and, knowing what the closing one above is
+ * about to give up, scrolls by what is left to the line's place on the spring.
+ * The place is absolute, so nothing adds up to a drift. A finger on the list
+ * takes the scroll; the heights finish. Another tap starts from where all of
+ * this is on screen.
  */
 class ThreadLineAnchor(
     private val scope: CoroutineScope,
     private val listState: LazyListState,
+    /** Moves the list now, inside the frame; a test puts its own list here. */
+    private val scrollNow: (Float) -> Unit = { listState.dispatchRawDelta(it) },
 ) {
-    /** Each line's top, in root coordinates, as last laid out. */
-    private val tops = HashMap<String, Float>()
+    /** The lines on screen, by note id. */
+    private val slots = HashMap<String, LineSlot>()
+    private val stage = MotionStage()
+
+    /** The lines the running tap opens or closes. */
+    private var movingIds by mutableStateOf(emptySet<String>())
 
     /** The list's top edge in root coordinates, inside its content padding: the tap line. */
     var viewportTop: Float = 0f
 
-    private var holdId: String? = null
-    private var holdY = 0f
-    private var holdUntil = 0L
-    private var correcting = false
-    private var glideNext = false
+    val isMoving: Boolean get() = movingIds.isNotEmpty()
 
-    internal fun lineTapped(noteId: String) {
-        val y = tops[noteId] ?: return
-        holdId = noteId
-        holdY = viewportTop
-        holdUntil = SystemClock.uptimeMillis() + HOLD_MS
-        glideNext = true
+    internal fun movesIn(thread: FeedThread): Boolean =
+        movingIds.any { id -> thread.entries.any { it.note.id == id } }
+
+    internal fun attach(noteId: String, slot: LineSlot) { slots[noteId] = slot }
+
+    internal fun detach(noteId: String, slot: LineSlot) {
+        if (slots[noteId] === slot) slots.remove(noteId)
     }
 
-    internal fun linePositioned(noteId: String, y: Float) {
-        if (tops.size > 2_000) tops.clear()
-        tops[noteId] = y
-        if (noteId != holdId || correcting) return
-        if (SystemClock.uptimeMillis() > holdUntil) {
-            holdId = null
-            return
-        }
-        if (abs(y - holdY) <= 0.5f) return
-        correcting = true
-        scope.launch {
-            try {
-                val top = holdId?.let { tops[it] } ?: return@launch
-                // The first move glides, unless Reduce Motion is on.
-                if (glideNext) {
-                    glideNext = false
-                    if (Motion.isReduced) listState.scrollBy(top - holdY) else listState.animateScrollBy(top - holdY)
-                } else {
-                    listState.scrollBy(top - holdY)
+    /** Call before the open note changes from [openId] to [noteId], in the same tap. */
+    internal fun lineTapped(noteId: String, openId: String?) {
+        val tapped = slots[noteId] ?: return ScrollChrome.expand(scope)
+        if (tapped.move == null) tapped.move = LineMove(if (openId == noteId) 1f else 0f)
+        openId?.let(slots::get)?.let { if (it.move == null) it.move = LineMove(1f) }
+        val moving = slots.filterValues { it.move != null }
+        moving.values.forEach { it.move?.head(open = it === tapped) }
+        movingIds = moving.keys.toSet()
+        val lines = moving.values.toList()
+        stage.run(this, scope, onSettled = { settled(lines) }) { open(tapped, lines) }
+    }
+
+    private suspend fun CoroutineScope.open(tapped: LineSlot, lines: List<LineSlot>) {
+        // The bars' share of the move: a finger scrolling ends it early.
+        val bars = Job(coroutineContext[Job])
+        try {
+            ScrollChrome.handTo(bars)
+            var scrolls = stopList()
+            // The post is built and measured in this frame; the spring's clock starts after it.
+            withFrameNanos { }
+            val startTop = tapped.top
+            val startBars = ScrollChrome.progress
+            val step = { p: Float ->
+                if (listState.isScrollInProgress) scrolls = false
+                // Only lines still laid out: one that closed its way off the
+                // top gives up nothing more below it, and its height is stale.
+                val above = lines.filter { it !== tapped && isLaidOut(it) && it.top < tapped.top }
+                val shift = above.sumOf { s -> s.heightAt(s.move?.opennessAt(p) ?: 0f) - s.height }
+                lines.forEach { it.move?.step(p) }
+                if (bars.isActive) ScrollChrome.carry(startBars * (1f - p))
+                if (scrolls && !startTop.isNaN()) {
+                    val by = scrollFor(tapped.top + shift, startTop, viewportTop, p)
+                    if (abs(by) >= 0.5f) scrollNow(by)
                 }
-            } finally {
-                correcting = false
             }
+            if (!Motion.isReduced) animate(0f, 1f, animationSpec = Motion.tapOpen()) { p, _ -> step(p) }
+            // Reduce Motion goes straight here. Twice, as the room under the
+            // last rows (keepsTapRoom) may only have arrived in between.
+            repeat(2) { withFrameNanos { step(1f) } }
+        } finally {
+            bars.cancel()
         }
     }
 
-    private companion object {
-        /** Long enough for a card's height animation to settle. */
-        const val HOLD_MS = 600L
+    /**
+     * Don't give the feed list a Compose cache window: it keeps the slots of
+     * rows that left the screen, so a closed line would still count here and
+     * the tapped post would stop short of the tap line again.
+     */
+    private fun isLaidOut(slot: LineSlot): Boolean = slots.values.any { it === slot }
+
+    /** Ends a scroll of the app's own that is still running. False if a finger has the list. */
+    private suspend fun stopList(): Boolean {
+        if (!listState.isScrollInProgress) return true
+        return try {
+            listState.stopScroll()
+            true
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            false
+        }
+    }
+
+    private fun settled(lines: List<LineSlot>) {
+        lines.forEach { it.move = null }
+        movingIds = emptySet()
+    }
+
+    /** The room under the last row, in px: just what the open line needs to reach the tap line. */
+    var room by mutableIntStateOf(0)
+        private set
+
+    /** What [room] comes down to once nothing moves. */
+    private var roomAtRest = 0
+
+    /**
+     * Sizes [room] for the open line. [rowsEnd] is where the last row ends, or
+     * null while it is below the screen; [listEnd] is where the list ends,
+     * above its bottom padding. Both in root coordinates. It counts the
+     * heights the lines are on their way to, and during a move it only grows:
+     * less room before the post has grown into it would pull the list back
+     * down. Call it again when the move ends, to trim what is left over.
+     */
+    internal fun fitRoom(openId: String, rowsEnd: Float?, listEnd: Float) {
+        // Off screen, what it needs stays as it was.
+        slots[openId]?.takeIf { !it.top.isNaN() }?.let { roomAtRest = roomNeeded(it, rowsEnd, listEnd) }
+        room = if (isMoving) maxOf(room, roomAtRest) else roomAtRest
+    }
+
+    private fun roomNeeded(line: LineSlot, rowsEnd: Float?, listEnd: Float): Int {
+        val growth = slots.values.filter { it.top >= line.top }
+            .sumOf { s -> s.move?.let { s.heightAt(if (it.opens) 1f else 0f) - s.height } ?: 0 }
+        return roomFor(viewportTop, line.top, (rowsEnd ?: listEnd) + growth, listEnd)
+    }
+
+    internal companion object {
+        /** What is missing below a line at [top] for it to reach [tapLine], with rows down to [rowsEnd]. */
+        fun roomFor(tapLine: Float, top: Float, rowsEnd: Float, listEnd: Float): Int =
+            ceil((listEnd - tapLine) - (rowsEnd - top)).toInt().coerceAtLeast(0)
+
+        /** How far to scroll a line that would sit at [top], for its place at [p] on the way from [start] to [end]. */
+        fun scrollFor(top: Float, start: Float, end: Float, p: Float): Float = top - (start + (end - start) * p)
     }
 }

@@ -115,6 +115,20 @@ object ScrollChrome {
     /** Shows the chrome, e.g. a tap on the folded bar's avatar. */
     fun expand(scope: CoroutineScope) = animateTo(scope, 0f)
 
+    /**
+     * Lets another move bring the chrome along on its own spring ([carry])
+     * instead of starting one here. [hold] ends when that move does, or as
+     * soon as a finger scrolls: the finger has the bars then.
+     */
+    internal fun handTo(hold: Job) {
+        settleJob?.cancel()
+        settleJob = hold
+    }
+
+    internal fun carry(to: Float) {
+        progress = to.coerceIn(0f, 1f)
+    }
+
     /** Snaps back to shown: the scrolled screen is gone, or folding was switched off. */
     fun reset() {
         settleJob?.cancel()
