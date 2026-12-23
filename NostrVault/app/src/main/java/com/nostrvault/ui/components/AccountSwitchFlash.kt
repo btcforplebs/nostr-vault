@@ -1,11 +1,6 @@
 package com.nostrvault.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +29,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.theme.ShellMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,8 +82,8 @@ fun AccountSwitchFlashLayer(profiles: StateFlow<Map<String, FeedProfile>>) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = shown != null,
-            enter = fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.85f),
-            exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.9f),
+            enter = ShellMotion.growIn(Motion.pick(), from = 0.85f),
+            exit = ShellMotion.growOut(Motion.pick(), to = 0.85f),
         ) {
             last?.let { AccountSwitchBubble(it.hex, names[it.hex]) }
         }

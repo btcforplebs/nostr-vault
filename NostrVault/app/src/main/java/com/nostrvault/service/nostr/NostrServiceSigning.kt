@@ -45,6 +45,7 @@ import com.nostrvault.data.model.PostingAccount
         forceOwner: Boolean,
         silentOnly: Boolean = false,
         notBefore: Long = 0,
+        background: Boolean = false,
     ): NostrEvent? = withContext(Dispatchers.IO) {
         val signingMode = configStore.config.value.activeSigningMode()
         if (BuildConfig.DEBUG) Log.d(TAG, "signEventAsync: kind=$kind signingMode=$signingMode bridgeLoaded=${com.nostrvault.relay.HavenBridge.isLoaded}")
@@ -90,19 +91,28 @@ import com.nostrvault.data.model.PostingAccount
 
         when (signingMode) {
             "nip46" -> {
+                val account = activeHexPubkey
                 val finalTags = EventPublisher.appendClientTag(tags, kind)
                 val eventJson = EventPublisher.buildUnsignedEvent(
                     kind = kind,
                     content = content,
                     tags = finalTags,
-                    pubkey = if (forceOwner) ownerHexPubkey else activeHexPubkey,
+                    pubkey = if (forceOwner) ownerHexPubkey else account,
                     notBefore = notBefore,
                 )
-                ensureBunkerConnected()
-                val signed = gatedIfBackground(kind) {
-                    NIP46Service.signEvent(eventJson, userInitiated = kind in NIP46Service.userActionKinds)
+                val signed = if (kind in NIP46Service.userActionKinds && !background) {
+                    // Something the person did: the log-in counts toward each try's deadline, an
+                    // unanswered try is asked again, and the reason comes back (NIP46PersonSign).
+                    val bunker = configStore.config.value.let { it.bunkerConfig(it.activeOrOwnerNpub()) }
+                    NIP46Service.signForPerson(
+                        eventJson, bunker?.bunkerURI.orEmpty(), bunker?.let(NIP46Service::signerKey).orEmpty(),
+                        sameAccount = { activeHexPubkey == account },
+                    ) { ensureBunkerConnected() }
+                } else {
+                    ensureBunkerConnected()
+                    gatedIfBackground(kind) { NIP46Service.signEvent(eventJson) }
+                        ?: throw IllegalStateException("NIP-46 remote signer failed")
                 }
-                    ?: throw IllegalStateException("NIP-46 remote signer failed")
                 return@withContext requireSignedAsRequested(eventJson, parseSignedEvent(signed), "NIP-46 signer")
             }
             "amber" -> {
@@ -296,6 +306,7 @@ internal fun isReadOnlySigning(signingMode: String, hasLocalKey: Boolean): Boole
         lockedTo: PostingAccount.Lock? = null,
         silentOnly: Boolean = false,
         notBefore: Long = 0,
+        background: Boolean = false,
     ): NostrEvent? {
         // With [lockedTo], refuse to sign unless that account is still the
         // active one, and refuse the result unless it carries its key.
@@ -303,7 +314,7 @@ internal fun isReadOnlySigning(signingMode: String, hasLocalKey: Boolean): Boole
         // A secret key in a profile, post, reply or article is never signed,
         // so no signer (local, bunker or Amber) ever sees it.
         com.nostrvault.util.SecretKeyLeak.requireEventSafe(kind, content, tags)
-        val event = signEventRouted(kind, content, tags, forceOwner, silentOnly, notBefore)
+        val event = signEventRouted(kind, content, tags, forceOwner, silentOnly, notBefore, background)
         if (lockedTo != null && event != null) requireStillPostingAs(lockedTo, eventPubkey = event.pubkey)
         // A list this app signed is the owner's own edit: no wipe alarm for it.
         if (event != null) com.nostrvault.service.OwnListEdits.record(event.kind, event.id)

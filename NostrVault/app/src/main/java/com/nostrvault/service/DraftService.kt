@@ -285,7 +285,8 @@ class DraftService @Inject constructor(
         // Signed by the active account, so another account's delete waits for it.
         if (!coordinate.startsWith("${DraftEvents.KIND}:${configStore.activeAccountHexPubkey.value}:")) return
         try {
-            val event = nostrService.signEventAsync(kind = 5, content = "", tags = listOf(listOf("a", coordinate)))
+            // Cleanup, not a tap: one try. Unsigned, it stays queued for the next relay start.
+            val event = nostrService.signEventAsync(kind = 5, content = "", tags = listOf(listOf("a", coordinate)), background = true)
             if (event != null && postToPrivateRelay(event)) {
                 pendingDeletes.remove(coordinate)
                 persistToDisk(_drafts.value)

@@ -66,7 +66,7 @@ fun PodcastFoundTile(row: PodcastsFound, size: Dp, model: PodcastsViewModel, pro
             shape = shape, size = size,
         ) { PodcastsTabState.open(PodcastsPage.Show(PodcastShowRef.Nostr(row.show.pubkey))) }
         is PodcastsFound.Feed -> {
-            LaunchedEffect(row.feed.url) { model.loadFeed(row.feed.url) }
+            LaunchedEffect(row.feed.url) { model.loadFeed(row.feed.url, publicOnly = true) }
             CollectionTile(
                 title = row.parsed?.title?.takeIf { it.isNotBlank() } ?: PodcastFormat.host(row.feed.url),
                 subtitle = PodcastPeopleLine.who(row.feed.people, profiles),

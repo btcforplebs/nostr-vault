@@ -107,4 +107,16 @@ class MediaPostRetryTest {
         assertNull(p.refusedStatus)
         assertNotNull(p.nextAttemptAt)
     }
+
+    @Test fun `a cancelled or declined signature holds the post until the person sends it`() {
+        val held = post(attempts = 1, lastAttempt = 5_000L).copy(signerSaidNo = true)
+        assertTrue(held.needsUser)
+        assertNull("no automatic try", held.nextAttemptAt)
+        assertFalse(held.isDue(Long.MAX_VALUE))
+        assertTrue(WaitingPostStopReason.of(held)!!.contains("declined"))
+        assertEquals("kept across a restart", held, Json.decodeFromString(QueuedMediaPost.serializer(), Json.encodeToString(QueuedMediaPost.serializer(), held)))
+        val again = held.resetForUserRetry()
+        assertFalse(again.needsUser)
+        assertTrue(again.isDue(5_000L))
+    }
 }
