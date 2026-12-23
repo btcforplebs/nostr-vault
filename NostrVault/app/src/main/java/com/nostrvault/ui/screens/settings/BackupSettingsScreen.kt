@@ -129,9 +129,7 @@ class BackupSettingsViewModel @Inject constructor(
                     if (code != 0) error(failMessage(code))
                     if (dest != null) {
                         withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(dest)?.use { out ->
-                                tmp.inputStream().use { it.copyTo(out) }
-                            } ?: error("Could not write to destination")
+                            ExportFile.of(context, dest).save(tmp)
                         }
                     }
                 } finally {
@@ -140,8 +138,9 @@ class BackupSettingsViewModel @Inject constructor(
                 onSuccess()
                 _status.value = done
             } catch (e: Exception) {
-                // The picker made the file before anything was written: a failed export must not leave it empty.
-                if (dest != null) withContext(Dispatchers.IO) { discardExport(context, dest) }
+                // The picker made a new file before anything was written: a failed export must not leave it empty.
+                // One that was there before the export stays.
+                if (dest != null) withContext(Dispatchers.IO) { ExportFile.of(context, dest).discardIfEmpty() }
                 _status.value = "Error: ${e.message}"
             } finally {
                 _busy.value = false
@@ -288,15 +287,3 @@ internal fun exportFailText(code: Int): String = when (code) {
     com.nostrvault.service.RelayImportService.BUSY_CODE -> com.nostrvault.service.RelayImportService.BUSY_LINE
     else -> "Export failed (code $code)."
 }
-
-/**
- * Removes the file the save picker created for an export that then failed, so no
- * empty zip is left behind to be mistaken for a backup. Best effort: a provider that
- * refuses both deletes keeps it.
- */
-private fun discardExport(context: Context, dest: Uri) {
-    val deleted = runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, dest) }
-        .getOrDefault(false)
-    if (!deleted) runCatching { context.contentResolver.delete(dest, null, null) }
-}
-
