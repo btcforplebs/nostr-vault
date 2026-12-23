@@ -141,6 +141,14 @@ test("where a post draws one: under the text, in it, and in a reply's preview; c
   assert.match(src("ParentPreview.jsx"), /<HeldMedia key=\{media\[0\]\}/)
 })
 
+test("Tap to load photo: in the middle of its box, not stretched over it, and a tap on the words is the button's", () => {
+  const css = readFileSync(new URL("../src/styles/held-media.css", import.meta.url), "utf8")
+  const fills = css.split("\n").filter(l => /\.media-tap > span/.test(l) && /height: 100%/.test(l))
+  assert.ok(fills.length > 0)
+  for (const l of fills) assert.match(l, /:not\(\.media-lite-label\)/)
+  assert.match(css, /\.media-box \.media-tap > \.media-lite-label \{ pointer-events: none; \}/)
+})
+
 test("the boxes kept for Back go with the shapes, none is kept after sign-out, and there is a limit", () => {
   const s = shapeStore({ storage: () => null }), box = { width: 4, height: 3, known: false }
   s.keepBox("a", box); s.clear(); assert.equal(s.takeBox("a"), null)
