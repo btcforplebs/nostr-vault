@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +40,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nostrvault.service.NostrService
-import com.nostrvault.service.NWCService
+import com.nostrvault.service.InvoicePayments
+import com.nostrvault.service.PayState
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -57,27 +56,20 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface InvoiceCardEntryPoint {
-    fun nwcService(): NWCService
+    fun invoicePayments(): InvoicePayments
     fun walletStatus(): com.nostrvault.service.WalletStatus
-}
-
-internal sealed interface PayState {
-    data object Idle : PayState
-    data object Paying : PayState
-    data object Paid : PayState
-    data class Failed(val message: String) : PayState
 }
 
 /**
  * A Lightning invoice someone pasted into a note, drawn as something you can
  * read and pay: what it costs, what it is for, and whether it has lapsed.
- * Pays through the account's NWC wallet, the same path as a zap.
+ * Pays through the account's NWC wallet, the same path as a zap; [InvoicePayments]
+ * keeps how that went, so every card of one invoice says the same.
  * Port of iOS LightningInvoiceCard (#1241).
  */
 @Composable
@@ -97,9 +89,9 @@ fun LightningInvoiceCard(
     val wallet by services.walletStatus().state.collectAsState()
     val hasWallet = wallet.hasWallet
     val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
+    val payments by services.invoicePayments().states.collectAsState()
+    val state = payments[match.invoice] ?: PayState.Idle
 
-    var state by remember(match.invoice) { mutableStateOf<PayState>(PayState.Idle) }
     var confirming by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     // Re-read every 30 s so an invoice that lapses while on screen says so.
@@ -115,9 +107,9 @@ fun LightningInvoiceCard(
     }
 
     val details = match.details
-    val expired = details.isExpired(now)
+    val expired = details.isExpired(now) && state != PayState.Paid
     val failed = state is PayState.Failed
-    val payEnabled = hasWallet && !expired && (state == PayState.Idle || failed)
+    val payEnabled = hasWallet && !expired && state.mayPay
 
     if (inMessage) {
         MessageInvoiceView(
@@ -240,20 +232,7 @@ fun LightningInvoiceCard(
             title = "Pay this invoice?",
             consequence = confirmationMessage(details.amount, details.memo),
             confirmLabel = "Pay",
-            onConfirm = {
-                state = PayState.Paying
-                val linked = services.walletStatus().current().hasWallet
-                scope.launch {
-                    state = try {
-                        if (!linked) error("Connect a wallet in the Wallet tab to pay invoices here.")
-                        services.nwcService().payInvoice(match.invoice)
-                        PayState.Paid
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        PayState.Failed(e.message ?: "The payment failed.")
-                    }
-                }
-            },
+            onConfirm = { services.invoicePayments().pay(match.invoice) },
             onDismiss = { confirming = false },
         )
     }
@@ -274,12 +253,12 @@ internal fun messageInvoice(
     return MessageInvoice(
         amount = amountText(details.amount),
         status = if (canPay || expired) statusText(state, expired, details.expiresAt - now) else "",
-        memo = details.memo.takeIf { canPay },
+        memo = details.memo.takeIf { canPay && state !is PayState.Unclear }, // its note gets both lines
         note = if (canPay) footnote(state, expired, hasWallet, details.amount) else null,
         failed = failed && canPay,
         expired = expired,
-        pay = payLabel(state, expired).takeIf { canPay && (!expired || state == PayState.Paying) },
-        payEnabled = canPay && hasWallet && !expired && (state == PayState.Idle || failed),
+        pay = payLabel(state, expired).takeIf { canPay && (!expired || !state.mayPay) },
+        payEnabled = canPay && hasWallet && !expired && state.mayPay,
         copied = copied,
     )
 }
@@ -303,12 +282,16 @@ private fun statusText(state: PayState, expired: Boolean, leftSeconds: Long): St
 private fun payLabel(state: PayState, expired: Boolean) = when (state) {
     PayState.Paying -> "Paying…"
     PayState.Paid -> "Paid"
+    is PayState.Unclear -> if (state.looking) "Checking…" else "Not confirmed"
     is PayState.Failed -> "Try again"
     PayState.Idle -> if (expired) "Expired" else "Pay"
 }
 
 private fun footnote(state: PayState, expired: Boolean, hasWallet: Boolean, amount: Bolt11Amount): String? = when {
     state is PayState.Failed -> state.message
+    state is PayState.Unclear ->
+        if (state.looking) "Still checking. Look in your wallet's history first."
+        else "Not confirmed by your wallet. Check its history."
     state == PayState.Paid || expired -> null
     !hasWallet -> "Connect a wallet in the Wallet tab to pay invoices here."
     amount == Bolt11Amount.Unspecified -> "This invoice names no amount — your wallet decides, and may refuse it."

@@ -11,6 +11,7 @@ import com.nostrvault.service.CustomEmoji
 import com.nostrvault.service.DMFile
 import com.nostrvault.service.MessageCardSource
 import com.nostrvault.service.MessageCards
+import com.nostrvault.service.PayState
 import com.nostrvault.service.music.LockedAudio
 import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.ui.navigation.CarriedEvent

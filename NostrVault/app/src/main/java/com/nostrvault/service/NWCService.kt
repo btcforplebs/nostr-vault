@@ -106,6 +106,9 @@ class NWCService @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** The engine's; a test has no engine and puts its own here. */
+    internal var publicKeyOf: (secret: String) -> String? = { HavenBridge.getPublicKey(it) }
+
     // ══════════════════════════════════════════════════════════════════
     // URI Parsing
     // ══════════════════════════════════════════════════════════════════
@@ -231,9 +234,9 @@ class NWCService @Inject constructor(
      * One page of the wallet's payment history, newest first (NIP-47
      * `list_transactions`). Throws [NWCWalletException] with
      * [NWCWalletException.isUnsupported] when the wallet or this connection
-     * does not share history.
+     * does not share history. [uri] asks that link's wallet, not the linked one.
      */
-    suspend fun listTransactions(limit: Int = 20, offset: Int = 0): List<WalletTransaction> =
+    suspend fun listTransactions(limit: Int = 20, offset: Int = 0, uri: String? = null): List<WalletTransaction> =
         withContext(Dispatchers.IO) {
             val payload = buildJsonObject {
                 put("method", "list_transactions")
@@ -243,7 +246,7 @@ class NWCService @Inject constructor(
                     put("unpaid", false)
                 }
             }
-            val response = sendNWCRequest(payload.toString())
+            val response = sendNWCRequest(payload.toString(), uri = uri)
             response.error?.let { throw NWCWalletException(it.code, it.message.ifBlank { it.code }) }
             val raw = response.result?.get("transactions") as? JsonArray ?: JsonArray(emptyList())
             WalletTransaction.merge(
@@ -276,7 +279,7 @@ class NWCService @Inject constructor(
             ?: throw NWCNotSentException("Invalid NWC URI")
 
         // Derive pubkey from secret
-        val localPubkey = HavenBridge.getPublicKey(connection.secret)
+        val localPubkey = publicKeyOf(connection.secret)
             ?: throw NWCNotSentException("Failed to derive public key")
 
         // Encrypt request payload
