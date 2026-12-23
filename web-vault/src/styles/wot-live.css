@@ -1,0 +1,48 @@
+/* Who is live on the Web of Trust tab: the Live button (WotLiveButton.jsx), its list (WotLiveList.jsx) and the trust
+   card's line (WotLiveCardRow.jsx). Red for a stream, purple for a HiveTalk room, as the globe's rings
+   (screens/globe-live-faces.js has the same two colours). Nothing here moves. */
+.wot :is(.stream, .room) { --live-rgb: 255 59 48; --live: rgb(var(--live-rgb)); }
+.wot .room { --live-rgb: 168 102 255; }
+.wot i:is(.stream, .room) { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--live); }
+
+/* The button: My Web's row, at the other end. */
+.wot-live-button { position: fixed; z-index: 10; left: max(20px, calc(50% - 320px + 20px));
+  bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 12px + env(safe-area-inset-bottom) + var(--live-lift, 0px));
+  display: inline-flex; align-items: center; gap: 10px; height: 48px; min-height: 0; padding: 0 14px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid rgb(255 255 255 / .14); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  color: #fff; font: 600 14px/1 var(--font-round); font-variant-numeric: tabular-nums; }
+.wot-live-button.nobody { gap: 6px; color: rgb(255 255 255 / .55); }
+.wot-live-count { display: inline-flex; align-items: center; gap: 5px; }
+/* Short of room: the word goes, then the type tightens, then the button takes the row above My Web. */
+.wot-live-button:is([data-fit="bare"], [data-fit="tight"]):not(.nobody) .wot-live-word { display: none; }
+.wot-live-button[data-fit="tight"] { gap: 7px; padding: 0 9px; font-size: 12px; }
+.wot-live-button[data-fit="above"] { margin-bottom: 56px; }
+/* It steps aside for the trust card, as My Web does, except on the desktop, where the card is at the other side. */
+.wot:has(.wot-card) .wot-live-button { display: none; }
+.desk-full .wot:has(.wot-card) .wot-live-button { display: inline-flex; }
+.desk-full .wot-live-button { position: absolute; left: 24px; bottom: calc(20px + var(--live-lift, 0px)); }
+/* The music player and a voice room's bar take that end of the row: while one is up the button sits just above it. */
+body:is(:has(.music-player.floating), :has(.group-voice-mini)) .wot-live-button { --live-lift: 70px; }
+body:has(.music-player.floating):has(.group-voice-mini) .wot-live-button { --live-lift: 140px; }
+
+/* The list. */
+.wot-live-sheet .dash-panel { height: min(620px, 72dvh); }
+.wot-live-nobody { margin: 0; padding: 48px 0; text-align: center; color: var(--text-2); }
+.wot-live-rows { list-style: none; margin: 0; padding: 0; }
+.wot-live-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px; border: 0; border-radius: 12px;
+  background: none; color: var(--text); font: inherit; text-align: left; text-decoration: none; }
+.wot-live-row:hover:not(:disabled) { background: rgb(255 255 255 / .06); }
+.wot-live-row .avatar, .wot-live-row .avatar.live-ring { flex: none; box-shadow: 0 0 0 2px var(--live); cursor: inherit; }
+.wot-live-text { flex: 1; min-width: 0; display: grid; gap: 2px; justify-items: start; }
+.wot-live-text > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wot-live-text b { font: 600 15px/1.25 var(--font); }
+.wot-live-text small { font: 12px/1.3 var(--font); color: var(--text-2); }
+.wot-live-badge { flex: none; padding: 2px 6px; border-radius: 999px; background: var(--live); color: #fff; font: 800 10px/1.3 var(--font); }
+
+/* The card's line: the button goes under the words when they'd have no room beside it. */
+.wot-live-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: rgb(var(--live-rgb) / .14); }
+.wot-live-words { flex: 1 1 130px; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.wot-live-card .wot-live-text b { font-size: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.wot-live-card em { padding: 2px 6px; border-radius: 999px; background: rgb(255 255 255 / .12); color: var(--text-2); font: 600 10px/1.3 var(--font); }
+.wot-live-open { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 0; padding: 8px 12px; border: 0; border-radius: 999px;
+  background: var(--live); color: #fff; font: 600 13px/1.2 var(--font); text-decoration: none; white-space: nowrap; }
