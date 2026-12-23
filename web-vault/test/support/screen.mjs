@@ -8,8 +8,9 @@ import { h, render } from "preact"
 
 registerHooks({
   load(url, context, next) {
+    // "?page=2" loads a screen again as a reloaded page would, with nothing remembered.
     if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true }
-    if (!url.endsWith(".jsx")) return next(url, context)
+    if (!url.split("?")[0].endsWith(".jsx")) return next(url, context)
     const path = fileURLToPath(url)
     const { code, errors } = transformSync(path, readFileSync(path, "utf8"), { jsx: { runtime: "automatic", importSource: "preact" } })
     if (errors.length) throw new Error(errors.map(e => e.message).join("\n"))
@@ -67,7 +68,7 @@ globalThis.cancelAnimationFrame ??= clearTimeout
 globalThis.location ??= { hash: "", hostname: "nostrvault.app", pathname: "/", protocol: "https:" }
 globalThis.history ??= { state: null, back() {}, replaceState() {} }
 const kept = new Map()
-globalThis.localStorage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)) }, removeItem: k => { kept.delete(k) }, clear: () => kept.clear() }
+globalThis.localStorage = { getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)) }, removeItem: k => { kept.delete(k) }, clear: () => kept.clear(), key: i => [...kept.keys()][i] ?? null, get length() { return kept.size } }
 
 /** Until effects and what they started have run. */
 export const settle = async (turns = 4) => { for (let i = 0; i < turns; i++) { await new Promise(r => setTimeout(r, 40)); await new Promise(r => setImmediate(r)) } }
