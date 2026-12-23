@@ -29,6 +29,22 @@ struct NoteTranslateButton: View {
     private static let languageCache = NSCache<NSString, NSString>()
     private static let noLanguage = "-" as NSString
 
+    init(noteID: String, content: String, kind: Int) {
+        self.noteID = noteID
+        self.content = content
+        self.kind = kind
+        // A post seen before has its language: the button is there on the
+        // first frame instead of pushing the row's photos down a moment later.
+        if let cached = Self.languageCache.object(forKey: Self.cacheKey(noteID, content)) {
+            _detected = State(initialValue: cached == Self.noLanguage ? nil : cached as String)
+            _didDetect = State(initialValue: true)
+        }
+    }
+
+    private static func cacheKey(_ noteID: String, _ content: String) -> NSString {
+        "\(noteID)|\(content.utf8.count)" as NSString
+    }
+
     private var target: String {
         NoteTranslation.targetCode(setting: configService.config.translateTargetLanguage)
     }
@@ -120,7 +136,7 @@ struct NoteTranslateButton: View {
     /// main thread. It ran on main for every row as it appeared, part of the
     /// stall when the feed first draws (Time Profiler, build 36).
     private func detect() async {
-        let key = (noteID + "|" + String(content.count)) as NSString
+        let key = Self.cacheKey(noteID, content)
         if let cached = Self.languageCache.object(forKey: key) {
             detected = cached == Self.noLanguage ? nil : cached as String
         } else {

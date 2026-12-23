@@ -5,11 +5,22 @@ import SwiftUI
 struct LinkPreviewCard: View {
     let url: URL
 
-    @State private var metadata: LinkPreviewMetadata?
-    @State private var isLoading = true
+    /// The link's preview, or that it has none; nil while it loads. Kept with
+    /// its URL, so a card handed another link never shows the old one's.
+    @State private var loaded: (url: URL, preview: SavedLinkPreview)?
     /// Settings › Privacy › Load Link Previews. Off, the card asks nothing of
     /// the linked site and shows only the domain.
     @AppStorage(LinkPreviewSettings.enabledKey) private var loadPreviews = true
+
+    init(url: URL) {
+        self.url = url
+        // A preview fetched before is drawn on the first frame, not after a
+        // placeholder each time the card scrolls back.
+        _loaded = State(initialValue: LinkPreviewService.shared.savedPreview(for: url).map { (url, $0) })
+    }
+
+    private var metadata: LinkPreviewMetadata? { loaded?.url == url ? loaded?.preview.metadata : nil }
+    private var isLoading: Bool { loaded?.url != url }
 
     var body: some View {
         // A Wavlake song plays right here instead of opening a web page.
@@ -25,6 +36,8 @@ struct LinkPreviewCard: View {
 
     private var preview: some View {
         Group {
+            // Loading, loaded and failed are one height (`CardSpace`). With
+            // previews off the card never loads, so it stays one line.
             if !loadPreviews {
                 LinkFallbackCard(url: url)
             } else if let videoId = YouTubeLink.videoId(from: url) {
@@ -39,7 +52,7 @@ struct LinkPreviewCard: View {
             } else {
                 // Note text no longer carries the URL, so a site with no
                 // preview still needs a card or the link would vanish.
-                LinkFallbackCard(url: url)
+                LinkFallbackCard(url: url, holds: .link)
             }
         }
         // Keyed on the URL, not on appearance: SwiftUI reuses a view's state
@@ -59,7 +72,7 @@ struct LinkPreviewCard: View {
         Button {
             PlatformURL.openLink(url)
         } label: {
-            HStack(alignment: .top, spacing: 10) {
+            CardSpace(shape: .link, font: Font.card) { HStack(alignment: .top, spacing: 10) {
                 // OG image thumbnail
                 if let imageURL = meta.imageURL {
                     ogImageView(imageURL)
@@ -67,13 +80,11 @@ struct LinkPreviewCard: View {
 
                 // Text content
                 VStack(alignment: .leading, spacing: 3) {
-                    // Site name
-                    if let siteName = meta.siteName, !siteName.isEmpty {
-                        Text(siteName)
-                            .font(.appSystem(size: 10, weight: .medium))
-                            .foregroundColor(.secondary.opacity(0.7))
-                            .lineLimit(1)
-                    }
+                    // Domain first: a long site name can't push it out.
+                    Text(sourceLine(meta))
+                        .font(.appSystem(size: 10, weight: .medium))
+                        .foregroundColor(.secondary.opacity(0.7))
+                        .lineLimit(1)
 
                     // Title
                     if let title = meta.title {
@@ -82,25 +93,22 @@ struct LinkPreviewCard: View {
                             .foregroundColor(.primary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    // Description
+                    // Description: two lines under a short title, one under
+                    // a long one.
                     if let desc = meta.description, !desc.isEmpty {
                         Text(CleanMode.shown(desc))
                             .font(.appSystem(size: 12, weight: .regular))
                             .foregroundColor(.secondary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
+                            .layoutPriority(-1)
                     }
-
-                    // Domain
-                    Text(displayDomain)
-                        .font(.appSystem(size: 10, weight: .regular))
-                        .foregroundColor(.secondary.opacity(0.6))
-                        .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            } }
             .padding(10)
             .background(Color.platformTertiaryGroupedBackground)
             .cornerRadius(8)
@@ -136,7 +144,7 @@ struct LinkPreviewCard: View {
     // MARK: - Placeholder
 
     private var shimmerPlaceholder: some View {
-        HStack(spacing: 10) {
+        CardSpace(shape: .link, font: Font.card, alignment: .leading) { HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 6)
                 .fill(Color.platformTertiaryGroupedBackground)
                 .frame(width: 72, height: 72)
@@ -152,7 +160,7 @@ struct LinkPreviewCard: View {
                     .frame(maxWidth: 140)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        } }
         .padding(10)
         .background(Color.platformTertiaryGroupedBackground.opacity(0.5))
         .cornerRadius(8)
@@ -160,9 +168,11 @@ struct LinkPreviewCard: View {
 
     // MARK: - Helpers
 
-    private var displayDomain: String {
-        guard let host = url.host else { return url.absoluteString }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    /// "example.com · Example News", or the domain alone.
+    private func sourceLine(_ meta: LinkPreviewMetadata) -> String {
+        let domain = LinkFallbackCard.domain(of: url)
+        guard let site = meta.siteName, !site.isEmpty, site.lowercased() != domain.lowercased() else { return domain }
+        return "\(domain) · \(site)"
     }
 
     private struct LoadKey: Equatable {
@@ -171,15 +181,21 @@ struct LinkPreviewCard: View {
     }
 
     private func loadMetadata() async {
-        metadata = nil
-        isLoading = true
+        if let saved = LinkPreviewService.shared.savedPreview(for: url) {
+            loaded = (url, saved)
+            return
+        }
         let result = await LinkPreviewService.shared.fetchMetadata(for: url)
         guard !Task.isCancelled else { return }
         withAnimation(Motion.media) {
-            metadata = result
-            isLoading = false
+            loaded = (url, result.map(SavedLinkPreview.found) ?? .failed)
         }
     }
+}
+
+extension Font {
+    /// The app font as `CardSpace` takes it.
+    static func card(_ size: CGFloat, _ weight: Font.Weight) -> Font { .appSystem(size: size, weight: weight) }
 }
 
 /// A link with nothing richer to show: the domain alone, in the same chrome as
@@ -187,23 +203,20 @@ struct LinkPreviewCard: View {
 /// to load falls back to this rather than letting the link vanish.
 struct LinkFallbackCard: View {
     let url: URL
+    /// The card this one stands in for after it failed to load: the link keeps
+    /// that card's height, so nothing below moves up. Nil draws one line.
+    var holds: CardShape?
 
     var body: some View {
         Button {
             PlatformURL.openLink(url)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "link")
-                    .font(.appSystem(size: 12, weight: .semibold))
-                    .foregroundColor(.secondary)
-                Text(displayDomain)
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right")
-                    .font(.appSystem(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary.opacity(0.6))
+            Group {
+                if let holds {
+                    CardSpace(shape: holds, font: Font.card, alignment: .leading) { row }
+                } else {
+                    row
+                }
             }
             .padding(10)
             .background(Color.platformTertiaryGroupedBackground)
@@ -217,10 +230,26 @@ struct LinkFallbackCard: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("Link to \(displayDomain)"))
+        .accessibilityLabel(Text("Link to \(Self.domain(of: url))"))
     }
 
-    private var displayDomain: String {
+    private var row: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "link")
+                .font(.appSystem(size: 12, weight: .semibold))
+                .foregroundColor(.secondary)
+            Text(Self.domain(of: url))
+                .font(.appSystem(size: 13, weight: .semibold))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Image(systemName: "arrow.up.right")
+                .font(.appSystem(size: 10, weight: .semibold))
+                .foregroundColor(.secondary.opacity(0.6))
+        }
+    }
+
+    static func domain(of url: URL) -> String {
         guard let host = url.host else { return url.absoluteString }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
