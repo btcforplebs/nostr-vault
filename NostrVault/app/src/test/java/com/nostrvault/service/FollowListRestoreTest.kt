@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +38,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.LinkedBlockingQueue
 
 /**
  * Restoring a follow list from List backups, a copy saved on this phone included: only for the open account, the list
@@ -407,6 +409,80 @@ class FollowListRestoreTest {
         assertTrue(again.changesSomething)
         assertNull(lists.restore(old, again))
         assertTrue(posted.last().createdAt > posted.first().createdAt)
+    }
+
+    /** The next lookups: [lists], each on its own relay. */
+    private fun relaysHold(vararg lists: NostrEvent) = coEvery { nostr.lookupNewestReplaceable(3, me, any(), any(), any()) } returns
+        NostrService.ReplaceableLookup(
+            lists.maxBy { it.createdAt }, asked = 3, answered = 3,
+            answeredBy = setOf("wss://own.example", "wss://own2.example", "wss://third.example"),
+            newestBy = lists.withIndex().associate { (i, list) -> "wss://relay$i.example" to list },
+        )
+
+    @Test
+    fun `a list another device published before the refused restore is kept`() = runBlocking {
+        val w = throwaway()
+        val old = copy()
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, shown(old)))
+        // One relay has the refused list, another the one from the other device, dated before it.
+        val theirs = follows("theirs", now - 20, y, w)
+        relaysHold(posted.single(), theirs)
+        assertEquals("theirs", shown(old).current?.id)
+        assertEquals(listOf(y, w, z), follow(z))
+    }
+
+    @Test
+    fun `a restore and a follow tapped during it, both refused, end on the last real list`() = runBlocking {
+        val w = throwaway()
+        // The newest list has someone the screen doesn't show yet.
+        onRelays = follows("relay", now - 1000, y, w)
+        val old = copy()
+        val preview = shown(old)
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        val answers = LinkedBlockingQueue<(BroadcastTally.Outcome) -> Unit>()
+        every { nostr.postEvent(any(), any()) } answers { posted += firstArg<NostrEvent>(); onRelays = firstArg(); answers.put(secondArg()) }
+        val restoring = async(Dispatchers.IO) { lists.restore(old, preview) }
+        val restore = withContext(Dispatchers.IO) { answers.take() }
+        feed.followUser(z)
+        assertEquals(listOf(y, z), feed.followedPubkeys.value)
+        restore(BroadcastTally.Outcome.REFUSED)
+        assertEquals(FollowListCopies.NOT_TAKEN, restoring.await())
+        val follow = withContext(Dispatchers.IO) { answers.take() }
+        assertEquals(listOf(y, w, z), people(posted.last()))
+        waitFor("the signed list isn't shown") { feed.followedPubkeys.value == listOf(y, w, z) }
+        follow(BroadcastTally.Outcome.REFUSED)
+        waitFor("still ${feed.followedPubkeys.value.size} on screen") { feed.followedPubkeys.value == listOf(y, w) }
+    }
+
+    @Test
+    fun `two follows, the first refused and the second not signed, end on the last real list`() = runBlocking {
+        val answers = LinkedBlockingQueue<(BroadcastTally.Outcome) -> Unit>()
+        every { nostr.postEvent(any(), any()) } answers { answers.put(secondArg()) }
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        val signing = CompletableDeferred<Unit>()
+        feed.followUser(x)
+        val first = withContext(Dispatchers.IO) { answers.take() }
+        coEvery { nostr.signEventAsync(3, any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers { signing.await(); null }
+        feed.followUser(z)
+        first(BroadcastTally.Outcome.REFUSED)
+        delay(100)
+        signing.complete(Unit)
+        waitFor("not back to the real list") { feed.followedPubkeys.value == listOf(y) }
+    }
+
+    @Test
+    fun `a refused restore a reload already showed goes back to the list before`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        every { nostr.postEvent(any(), any()) } answers {
+            feed._followedPubkeys.value = listOf(x) // a reload read the vault just before
+            secondArg<(BroadcastTally.Outcome) -> Unit>()(BroadcastTally.Outcome.REFUSED)
+        }
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, preview))
+        assertEquals(listOf(y), feed.followedPubkeys.value)
     }
 
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */

@@ -19,6 +19,7 @@ import com.nostrvault.ui.notification.FollowKind
      * [shown]: the list the screen shows for this edit. [rollback]: the list
      * before it. If the relays don't answer, signing fails, or every relay
      * refuses the event, and nothing has changed the list since, [rollback]
+     * (or, refused, the last list that wasn't: [lastRealFollows])
      * is put back so the screen never shows a follow that was not published;
      * then [onFailed] runs, on the main thread.
      */
@@ -43,17 +44,17 @@ import com.nostrvault.ui.notification.FollowKind
         // Both on the main thread: whether every relay refused it, and the tags and content it took the place of.
         var refusedEverywhere = false
         var replaced: Pair<List<List<String>>, String>? = null
-        val fail: (refusedAt: Long?) -> Unit = { refusedAt ->
+        val fail: (refused: ContactManager.ListCopy?) -> Unit = { refused ->
             scope.launch(Dispatchers.Main.immediate) {
-                refusedEverywhere = refusedAt != null
-                replaced?.let { (tags, content) ->
-                    contactListTags = tags
-                    contactListContent = content
+                refusedEverywhere = refused != null
+                replaced?.takeIf { nostrService.activeHexPubkey == owner }?.let { (tags, content) ->
+                    val real = refusedLists.settled(refused)
+                    contactListTags = real?.tags ?: tags
+                    contactListContent = real?.content ?: content
                     replaced = null
                 }
-                val restore = followRollback(_followedPubkeys.value, shown, rollback)
+                val restore = if (refused != null) lastRealFollows(refused, shown, rollback) else unsignedRollback(shown, rollback, owner)
                 if (restore != null) {
-                    if (refusedAt != null) refusedContactListCreatedAt = refusedAt
                     _followedPubkeys.value = restore
                     recomputeFilteredNotes()
                     resubscribePrimaryToConnected()
@@ -167,7 +168,7 @@ import com.nostrvault.ui.notification.FollowKind
                                 refusal = FollowPublishFailure.AllRefused
                                 // The next edit builds on the list before it, not on one nobody has.
                                 listRefused(it, base)
-                                fail(event.createdAt)
+                                fail(it)
                             }
                         }
                     }
