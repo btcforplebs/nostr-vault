@@ -23,18 +23,25 @@ struct WavlakeTrackCard: View {
     /// Songs already looked up, so scrolling past a card doesn't refetch it.
     @MainActor private static var cache: [String: WavlakeTrack] = [:]
 
+    init(trackId: String, fallbackURL: URL? = nil) {
+        self.trackId = trackId
+        self.fallbackURL = fallbackURL
+        // A song already looked up is drawn on the first frame.
+        _track = State(initialValue: Self.cache[trackId])
+    }
+
     var body: some View {
         Group {
             if let track {
                 card(track)
             } else if failed {
                 if let fallbackURL {
-                    LinkFallbackCard(url: fallbackURL)
+                    LinkFallbackCard(url: fallbackURL, holds: .song)
                 }
             } else {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.secondary.opacity(0.1))
-                    .frame(height: 68)
+                CardSpace(shape: .song, font: Font.card) { EmptyView() }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.1)))
             }
         }
         .task(id: trackId) { await load() }
@@ -42,7 +49,7 @@ struct WavlakeTrackCard: View {
 
     private func card(_ track: WavlakeTrack) -> some View {
         let isCurrent = player.current?.id == track.id
-        return HStack(spacing: 12) {
+        return CardSpace(shape: .song, font: Font.card, alignment: .leading) { HStack(spacing: 12) {
             // The song itself opens its artist's page in Music, scrolled to
             // this song; the play button plays it right here.
             if let page = MusicFeedState.artistPage(of: track) {
@@ -64,7 +71,7 @@ struct WavlakeTrackCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isCurrent && player.isPlaying ? "Pause \(track.title)" : "Play \(track.title)")
-        }
+        } }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.1)))
     }

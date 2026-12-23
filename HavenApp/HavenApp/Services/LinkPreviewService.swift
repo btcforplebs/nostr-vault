@@ -12,6 +12,17 @@ struct LinkPreviewMetadata: Codable, Equatable {
     var author: String? = nil
 }
 
+/// A link looked up before: its preview, or that it has none.
+enum SavedLinkPreview {
+    case found(LinkPreviewMetadata)
+    case failed
+
+    var metadata: LinkPreviewMetadata? {
+        if case .found(let metadata) = self { return metadata }
+        return nil
+    }
+}
+
 // MARK: - LinkPreviewService
 
 /// Fetches and caches OpenGraph metadata for URLs.
@@ -29,6 +40,9 @@ class LinkPreviewService {
     private let lock = NSLock()
     // Negative cache: URLs that returned no useful OG data
     private var failedURLs: Set<String> = []
+    /// Links with no saved preview file, so drawing a card again doesn't look
+    /// on disk again.
+    private var notOnDisk: Set<String> = []
 
     private struct Waiter {
         let id: UUID
@@ -100,6 +114,18 @@ class LinkPreviewService {
         failedURLs.insert(urlString)
     }
 
+    private func isKnownMissing(_ urlString: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return notOnDisk.contains(urlString)
+    }
+
+    private func setMissing(_ missing: Bool, _ urlString: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if missing { notOnDisk.insert(urlString) } else { notOnDisk.remove(urlString) }
+    }
+
     /// Adds a waiter for `url`. Returns the new fetch's token when the caller
     /// is the leader and should start the fetch, nil when it joined one.
     private func addWaiter(_ waiter: Waiter, for url: URL) -> UUID? {
@@ -154,6 +180,26 @@ class LinkPreviewService {
     }
 
     // MARK: - Public API
+
+    /// What is already known about a link, with no request and no waiting, so
+    /// a card can draw it on its first frame. Nil when it has to be fetched.
+    /// Reads at most one small file per link, once.
+    func savedPreview(for url: URL) -> SavedLinkPreview? {
+        guard LinkPreviewSettings.isEnabled else { return nil }
+        guard PrivateHostGuard.allows(url) else { return .failed }
+        let key = url.absoluteString as NSString
+        if let cached = memoryCache.object(forKey: key) {
+            return cached.value.map(SavedLinkPreview.found) ?? .failed
+        }
+        if isURLFailed(url.absoluteString) { return .failed }
+        if isKnownMissing(url.absoluteString) { return nil }
+        guard let saved = loadFromDisk(for: url) else {
+            setMissing(true, url.absoluteString)
+            return nil
+        }
+        memoryCache.setObject(Box(saved), forKey: key)
+        return .found(saved)
+    }
 
     /// Fetches OpenGraph metadata for a URL. Returns cached data when available.
     func fetchMetadata(for url: URL) async -> LinkPreviewMetadata? {
@@ -429,5 +475,6 @@ class LinkPreviewService {
         let path = cacheFilePath(for: url)
         guard let data = try? JSONEncoder().encode(metadata) else { return }
         try? data.write(to: path, options: .atomic)
+        setMissing(false, url.absoluteString)
     }
 }
