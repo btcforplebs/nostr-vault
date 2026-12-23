@@ -135,7 +135,10 @@ import java.util.concurrent.ConcurrentHashMap
                             .let { refusedLists.settled(it) ?: it }
                         if (contactListTags.isEmpty()) contactListTags = copy.tags
                         val known = knownContactList
-                        if (known == null || known.owner != nostrService.activeHexPubkey || known.createdAt < copy.createdAt) {
+                        // Nor one a restore is still waiting on the relays for.
+                        if (result.createdAt != refusedContactListCreatedAt &&
+                            (known == null || known.owner != nostrService.activeHexPubkey || known.createdAt < copy.createdAt)
+                        ) {
                             knownContactList = copy
                         }
                         _hasAttemptedContactLoad.value = true
@@ -294,78 +297,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A kind 3 that [ownerHex] wrote and signed. A relay can answer a REQ with
- * anything, and Following Backup's Restore republishes the list as yours.
+ * anything, and a restore from List backups (Scan Relays) republishes the list as yours.
  */
 internal fun isOwnSignedContactList(event: JsonObject, ownerHex: String, verify: (String) -> Boolean): Boolean =
     (event["kind"] as? JsonPrimitive)?.intOrNull == 3 &&
         (event["pubkey"] as? JsonPrimitive)?.contentOrNull == ownerHex &&
         verify(event.toString())
-
-    /**
-     * Scan configured relays for the owner's historical kind-3 (contact list)
-     * events, collecting every distinct version found. Used by Following Backup
-     * recovery to restore an older following list. Port of iOS queryRelaysForKind3.
-     */
-    /** [ownerHex] is the account whose lists to find; Following Backup can pick one that isn't active. */
-    internal suspend fun FeedService.scanRelaysForKind3Impl(ownerHex: String = nostrService.activeHexPubkey): List<Kind3Event> {
-        val config = configStore.config.value
-        val relayUrls = buildList {
-            config.nostrURL?.let { add(it) }
-            config.inboxRelays?.let { addAll(it) }
-            config.activeBlastrRelays.let { addAll(it) }
-        }.distinct().take(6)
-        if (relayUrls.isEmpty() || ownerHex.isEmpty()) return emptyList()
-
-        val collected = ConcurrentHashMap<String, Kind3Event>() // keyed by event id
-
-        coroutineScope {
-            relayUrls.map { relayUrl ->
-                launch(Dispatchers.IO) {
-                    val client = WebSocketClient(
-                        url = relayUrl,
-                        scope = scope,
-                        trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"),
-                        answersAuth = true,
-                    )
-                    val subId = "k3scan-${UUID.randomUUID().toString().take(8)}"
-                    // Parsed off Main (kind-3s are large); `collected` is concurrent.
-                    val collector = scope.launch(processingDispatcher) {
-                        client.messages.collect { msg ->
-                            try {
-                                val parsed = json.parseToJsonElement(msg).jsonArray
-                                if (parsed.size >= 3 && parsed[0].jsonPrimitive.contentOrNull == "EVENT") {
-                                    val eventObj = parsed[2].jsonObject
-                                    // Restore republishes this list as yours, so like
-                                    // fetchContactList only the owner's signed kind 3 counts.
-                                    if (!isOwnSignedContactList(eventObj, ownerHex, HavenBridge::verifyEvent)) return@collect
-                                    val id = eventObj["id"]?.jsonPrimitive?.contentOrNull ?: return@collect
-                                    if (collected.containsKey(id)) return@collect
-                                    val createdAt = eventObj["created_at"]?.jsonPrimitive?.longOrNull ?: 0L
-                                    val tags = eventObj["tags"]?.jsonArray?.map { tagArr ->
-                                        tagArr.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" }
-                                    } ?: emptyList()
-                                    val content = eventObj["content"]?.jsonPrimitive?.contentOrNull ?: ""
-                                    val pTags = tags.filter { it.firstOrNull() == "p" }
-                                    val pubkeys = contactManager.parseContactList(tags).pubkeys
-                                    if (pubkeys.isNotEmpty()) {
-                                        collected[id] = Kind3Event(id, createdAt, pubkeys, pTags, content)
-                                    }
-                                }
-                            } catch (_: Exception) {}
-                        }
-                    }
-                    // Cancelled mid-scan (Following Backup switching account),
-                    // the socket and its collector still close.
-                    try {
-                        client.connect()
-                        client.send("[\"REQ\",\"$subId\",{\"kinds\":[3],\"authors\":[\"$ownerHex\"]}]")
-                        delay(CONTACT_LOAD_TIMEOUT_MS)
-                    } finally {
-                        collector.cancel()
-                        client.disconnect()
-                    }
-                }
-            }.joinAll()
-        }
-        return collected.values.sortedByDescending { it.createdAt }
-    }

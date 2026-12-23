@@ -242,7 +242,7 @@ internal fun VaultDashboardContent(
                 title = "Follow list saved",
                 detail = VaultDashboardModel.followListDetail(followSavedAt, now),
                 state = if (followSavedAt == null) RowState.TODO else RowState.DONE,
-                onClick = { onOpenScreen(Screen.FollowingBackup) },
+                onClick = { onOpenScreen(Screen.FollowListBackup) },
             )
             DashDivider()
             DashRowLink(

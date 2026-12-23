@@ -1,0 +1,358 @@
+package com.nostrvault.service
+
+import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.local.DeletedNotesStore
+import com.nostrvault.relay.HavenBridge
+import com.nostrvault.relay.HavenConfig
+import com.nostrvault.relay.RelayForegroundService
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.security.SecureRandom
+
+/**
+ * Restoring a follow list from List backups, a copy saved on this phone included: only for the open account, the list
+ * it replaces kept in the vault first, a newer list said before the tap, and a restore that fails says so and leaves
+ * the list from before on screen (Android hunt 2026-12-22, bug 10). The vault and the relays are fakes in memory.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FollowListRestoreTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun throwaway() = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+
+    private val me = throwaway()
+    private val other = throwaway()
+    private val x = throwaway()
+    private val y = throwaway()
+    private val z = throwaway()
+    private val npub = HavenBridge.encodeNpub(me)!!
+    private val now = System.currentTimeMillis() / 1000
+
+    private val active = MutableStateFlow(me)
+    private val config = MutableStateFlow(HavenConfig(ownerNpub = npub, ownerHexKey = throwaway(), accountNpubs = listOf(HavenBridge.encodeNpub(other)!!)))
+    private val nostr = mockk<NostrService>(relaxed = true)
+    private lateinit var feed: FeedService
+    private lateinit var saved: FollowingBackupService
+    private lateinit var lists: ListBackupService
+
+    /** The list on the relays now, on none of them when null. */
+    private var onRelays: NostrEvent? = follows("relay", now - 1000, y)
+    private var relaysAnswer = true
+    private var vaultAnswers = true
+    private val vault = mutableListOf<NostrEvent>()
+    private var vaultTakes = true
+    private var outcome = BroadcastTally.Outcome.ACCEPTED
+    private val steps = mutableListOf<String>()
+    private val posted = mutableListOf<NostrEvent>()
+
+    private fun follows(id: String, at: Long, vararg people: String, by: String = me) =
+        NostrEvent(id, by, at, 3, people.map { listOf("p", it) } + listOf(listOf("t", "nostr")), "content", "sig")
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val deleted = DeletedNotesStore(tmp.root)
+        mockkObject(DeletedNotesStore.Companion)
+        every { DeletedNotesStore.shared } returns deleted
+        val store = mockk<ConfigStore>(relaxed = true) {
+            every { this@mockk.config } returns this@FollowListRestoreTest.config
+            every { activeAccountHexPubkey } returns active
+            every { accountSwitches } returns MutableSharedFlow()
+        }
+        every { nostr.configStore } returns store
+        every { nostr.activeHexPubkey } answers { active.value }
+        every { nostr.profiles } returns MutableStateFlow(emptyMap())
+        coEvery { nostr.ownListRelays(any()) } returns listOf("wss://own.example", "wss://own2.example")
+        coEvery { nostr.lookupNewestReplaceable(3, any(), any(), any(), any()) } answers {
+            if (relaysAnswer) NostrService.ReplaceableLookup(onRelays, asked = 3, answered = 3, answeredBy = setOf("wss://own.example", "wss://own2.example", "wss://third.example"))
+            else NostrService.ReplaceableLookup(null, asked = 3, answered = 0)
+        }
+        coEvery { nostr.signEventAsync(3, any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            val again = steps.count { it == "sign" }
+            steps += "sign"
+            // A real retry comes seconds later: the broadcast tries for 11 s before it gives up.
+            NostrEvent(if (again == 0) "signed" else "signed$again", active.value, maxOf(now + again, arg<Long>(7)), 3, thirdArg(), secondArg(), "sig")
+        }
+        every { nostr.postEvent(any(), any()) } answers {
+            steps += "post"
+            posted += firstArg<NostrEvent>()
+            if (outcome == BroadcastTally.Outcome.ACCEPTED) onRelays = firstArg()
+            secondArg<((BroadcastTally.Outcome) -> Unit)?>()?.invoke(outcome)
+        }
+        mockkObject(VaultSocket)
+        coEvery { VaultSocket.queryAll(any(), any(), any(), any()) } answers {
+            if (!vaultAnswers) null else if ("#v" in secondArg<String>()) emptyList() else vault.filter { active.value in secondArg<String>() && it.pubkey == active.value }
+        }
+        coEvery { VaultSocket.publish(any(), any(), any(), any()) } answers {
+            steps += "vault ${secondArg<NostrEvent>().id}"
+            if (vaultTakes) vault += secondArg<NostrEvent>()
+            vaultTakes
+        }
+        RelayForegroundService._readyForConnections.value = true
+
+        val context = mockk<android.content.Context>(relaxed = true) { every { filesDir } returns tmp.root }
+        saved = FollowingBackupService(context)
+        feed = FeedService(
+            appContext = context,
+            configStore = store,
+            nostrService = nostr,
+            feedFilterEngine = mockk(relaxed = true),
+            engagementTracker = mockk(relaxed = true),
+            blobNoteIndexStore = mockk(relaxed = true),
+            contactManager = ContactManager,
+            imageLoader = mockk(relaxed = true),
+            notificationManager = mockk(relaxed = true),
+            followingBackupService = saved,
+            lookupPool = mockk(relaxed = true),
+            discoveryReach = mockk(relaxed = true) { every { admitted } returns com.nostrvault.data.model.DiscoveryReach.Admitted.NONE },
+        )
+        feed._followedPubkeys.value = listOf(y)
+        // The feed's own reload, without sockets: the newest list the vault or a relay has, by its rule for a refused one.
+        mockkStatic("com.nostrvault.service.FeedServiceContactListRefreshKt")
+        coEvery { any<FeedService>().refreshContactList() } answers { reload() }
+        lists = ListBackupService(context, store, nostr, feed, saved)
+    }
+
+    private fun reload() {
+        val newest = (vault + listOfNotNull(onRelays)).maxByOrNull { it.createdAt } ?: return
+        if (newest.createdAt != feed.refusedContactListCreatedAt) feed._followedPubkeys.value = ContactManager.parseContactList(newest.tags).pubkeys
+    }
+
+    @After
+    fun tearDown() {
+        runBlocking { feed.scope.coroutineContext.job.cancelAndJoin() }
+        RelayForegroundService._readyForConnections.value = false
+        unmockkAll()
+        Dispatchers.resetMain()
+    }
+
+    private fun save(at: Long, vararg people: String) =
+        saved.maybeCreateSnapshot(people.toList(), people.map { listOf("p", it) }, "", at, npub)
+
+    /** The oldest copy on this phone: people [x]. */
+    private fun copy(): ListVersion {
+        save(now - 5000, x)
+        return lists.followCopies(me).last()
+    }
+
+    private suspend fun shown(old: ListVersion) = lists.previewNow(old).getOrThrow()
+
+    private fun people(e: NostrEvent) = e.tags.filter { it[0] == "p" }.map { it[1] }
+
+    @Test
+    fun `a copy on this phone is restored, the list it replaces kept in the vault first`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        assertEquals("relay", preview.current?.id)
+        assertEquals(setOf("p\u0000$x"), preview.comeBack)
+        assertEquals("the copy never held the hashtag: it stays", setOf("p\u0000$y"), preview.go)
+        assertNull(lists.restore(old, preview))
+        assertEquals(listOf("vault relay", "sign", "vault signed", "post"), steps)
+        assertEquals(listOf(x), people(posted.single()))
+        assertTrue(listOf("t", "nostr") in posted.single().tags)
+        assertEquals("content", posted.single().content)
+        assertEquals(listOf(x), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `nothing is signed when the vault can't keep the list it replaces`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        vaultTakes = false
+        assertTrue(lists.restore(old, preview)!!.contains("couldn't be undone"))
+        assertEquals(listOf("vault relay"), steps)
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `no answer from the vault, no restore`() = runBlocking {
+        val old = copy()
+        vaultAnswers = false
+        assertTrue(lists.previewNow(old).exceptionOrNull()!!.message!!.startsWith("Your vault didn't answer"))
+    }
+
+    @Test
+    fun `a list only the vault has counts as the one replaced`() = runBlocking {
+        val old = copy()
+        vault += follows("vaultonly", now - 10, y, z)
+        assertEquals("vaultonly", shown(old).current?.id)
+    }
+
+    @Test
+    fun `a newer list only this phone has is said before the tap`() = runBlocking {
+        val old = copy()
+        save(now - 100, y, z)
+        val newer = shown(old).newerElsewhere!!
+        assertEquals(now - 100, newer.createdAt)
+        assertTrue(FollowListCopies.newerLine(newer, "2 follows", "today").startsWith("This device has a newer copy of your follows, from today: 2 follows."))
+        save(now - 50, y)
+        assertNull("the relays' own people again", shown(old).newerElsewhere)
+    }
+
+    @Test
+    fun `a newer list a scan found is said too`() = runBlocking {
+        val old = copy()
+        val scanned = ListVersion.of(follows("scanned", now - 100, z))
+        assertEquals(scanned, lists.previewNow(old, listOf(scanned)).getOrThrow().newerElsewhere)
+        val others = ListVersion.of(follows("scanned", now - 100, z, by = other))
+        assertNull(lists.previewNow(old, listOf(others)).getOrThrow().newerElsewhere)
+    }
+
+    @Test
+    fun `a list saved here after the page showed the changes stops the restore`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        save(now - 5, y, z)
+        assertEquals(FollowListCopies.CHANGED_HERE, lists.restore(old, preview))
+        assertTrue(steps.isEmpty())
+        // Shown and confirmed, it goes ahead.
+        assertNull(lists.restore(old, shown(old)))
+    }
+
+    @Test
+    fun `a restore asks the relays the feed loads the list from`() = runBlocking {
+        config.value = config.value.copy(inboxRelays = listOf("wss://inbox.example"))
+        val asked = mutableListOf<List<String>>()
+        coEvery { nostr.lookupNewestReplaceable(3, me, capture(asked), any(), any()) } returns
+            NostrService.ReplaceableLookup(onRelays, asked = 3, answered = 3, answeredBy = setOf("wss://own.example", "wss://own2.example"))
+        val old = copy()
+        lists.restore(old, shown(old))
+        assertEquals(2, asked.size)
+        assertTrue(asked.all { "wss://inbox.example" in it })
+    }
+
+    @Test
+    fun `copies are only the open account's, and another's are refused`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        saved.maybeCreateSnapshot(listOf(z), listOf(listOf("p", z)), "", now - 10, HavenBridge.encodeNpub(other)!!)
+        assertEquals(emptyList<ListVersion>(), lists.followCopies(other))
+        switchTo(other)
+        assertEquals("never the other account's under this one's name", emptyList<ListVersion>(), lists.followCopies(me))
+        assertEquals(listOf(other), lists.followCopies(other).map { it.pubkey })
+        assertTrue(lists.previewNow(old).isFailure)
+        assertEquals(ListBackupService.OTHER_ACCOUNT, lists.restore(old, preview))
+        lists.deleteFollowCopy(old)
+        assertTrue(steps.isEmpty())
+        switchTo(me)
+        assertEquals(listOf(old), lists.followCopies(me))
+    }
+
+    private fun switchTo(hex: String) {
+        config.value = config.value.copy(activeAccountNpub = HavenBridge.encodeNpub(hex))
+        active.value = hex
+    }
+
+    @Test
+    fun `an account switch while it is signed stops the restore`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        coEvery { nostr.signEventAsync(3, any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            switchTo(other)
+            follows("signed", now, x)
+        }
+        assertTrue(lists.restore(old, preview)!!.contains("switched accounts"))
+        assertEquals(listOf("vault relay"), steps)
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test
+    fun `relays that don't answer stop it, and the old list stays`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        relaysAnswer = false
+        assertEquals(ListMerge.NOT_ANSWERED, lists.restore(old, preview))
+        assertTrue(lists.previewNow(old).isFailure)
+        assertTrue(steps.isEmpty())
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `a signer that refuses is said, and the old list stays`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        coEvery { nostr.signEventAsync(3, any(), any(), any(), any(), any(), any(), any(), any()) } throws IllegalStateException("no")
+        assertTrue(lists.restore(old, preview)!!.contains("couldn't be signed"))
+        assertTrue(posted.isEmpty())
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `a list every relay refuses is said, never shown, and can be restored again`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        outcome = BroadcastTally.Outcome.REFUSED
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, preview))
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+        reload() // the vault holds the refused list: still not the one to show
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+
+        outcome = BroadcastTally.Outcome.ACCEPTED
+        val again = shown(old)
+        assertEquals("what the relays have is what it replaces", "relay", again.current?.id)
+        assertTrue(again.changesSomething)
+        assertNull(lists.restore(old, again))
+        assertEquals(listOf(x), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `the restored list is on screen only once a relay took it`() = runBlocking {
+        val old = copy()
+        val preview = shown(old)
+        val answer = CompletableDeferred<(BroadcastTally.Outcome) -> Unit>()
+        every { nostr.postEvent(any(), any()) } answers { onRelays = firstArg(); answer.complete(secondArg()) }
+        val restoring = async(Dispatchers.IO) { lists.restore(old, preview) }
+        val relay = answer.await()
+        delay(50)
+        assertFalse(restoring.isCompleted)
+        reload()
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+        assertTrue("a follow tapped meanwhile waits", feed.contactListPublishMutex.isLocked)
+        relay(BroadcastTally.Outcome.ACCEPTED)
+        assertNull(restoring.await())
+        assertEquals(listOf(x), feed.followedPubkeys.value)
+        assertFalse(feed.contactListPublishMutex.isLocked)
+    }
+
+    /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
+    @Test
+    fun `the page has no other restore`() {
+        val main = File("src/main/java/com/nostrvault")
+        assertFalse(File(main, "service/FeedServiceFollow.kt").readText().contains("restoreContactList"))
+        val sheet = File(main, "ui/screens/settings/listbackup/ListRestoreDialog.kt").readText()
+        for (wired in listOf("shown.newerElsewhere?.let", "FollowListCopies.newerLine(", "ListVersionText.replaces(shown.current", "restoredLine(shown?.current != null)")) {
+            assertTrue(wired, wired in sheet)
+        }
+        val model = File(main, "ui/screens/settings/listbackup/ListBackupViewModel.kt").readText()
+        assertTrue("service.previewNow(old, _scan.value.found)" in model)
+        assertTrue("if (it != null && !page.isActive) notifications.showError(it)" in model)
+        assertTrue("remember(account) { mutableStateOf<Pair<ListVersion, String?>?>(null) }" in File(main, "ui/screens/settings/listbackup/ListVersionsPage.kt").readText())
+    }
+}

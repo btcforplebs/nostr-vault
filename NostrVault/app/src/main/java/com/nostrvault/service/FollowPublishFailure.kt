@@ -78,14 +78,8 @@ sealed interface FollowPublishFailure {
 }
 
 /** The pill for a follow ([follow]) or unfollow that wasn't published because of [failure]. */
-internal fun followFailedMessage(follow: Boolean, failure: FollowPublishFailure? = null): String =
-    followFailedMessage(if (follow) "follow" else "unfollow", failure)
-
-/** What Following Backup says when a restored list wasn't published. */
-internal fun restoreFailedMessage(failure: FollowPublishFailure? = null): String =
-    followFailedMessage("restore your follow list", failure)
-
-private fun followFailedMessage(verb: String, failure: FollowPublishFailure?): String {
+internal fun followFailedMessage(follow: Boolean, failure: FollowPublishFailure? = null): String {
+    val verb = if (follow) "follow" else "unfollow"
     return when (failure) {
         null -> "Couldn't $verb, try again"
         // Only after a fresh lookup found no list (OwnRelayListRefresh.None): same words as iOS #3451.
