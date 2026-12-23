@@ -207,6 +207,25 @@
                         own devices can load.</li>
                 </ul>
 
+                <h2 id="cards">Preview cards for mesh links <span class="tag tag-test">3.5.3</span></h2>
+                <p>On iPhone, iPad, Mac and Android, a <code>.fips</code> link in a post shows as a card that says
+                    <span class="ui">Tap to load</span>. Nothing is contacted until you tap, because a visit shows the site's owner your
+                    device's mesh address.</p>
+                <ul>
+                    <li><strong>Tap the card</strong> to load the site's title, text and picture. Tap it again to open the site. The
+                        arrow opens the site without loading the card.</li>
+                    <li><strong>iPhone, iPad and Mac</strong> load the card through FIPS Node only. If it isn't installed or isn't on,
+                        the card says <span class="ui">Turn on FIPS Node</span>.</li>
+                    <li><strong>Android</strong> loads it through Nostr Vault's built-in mesh. If that's off, the card says
+                        <span class="ui">The mesh is off</span>.</li>
+                    <li>If the site doesn't answer, the card says <span class="ui">Couldn't reach this site</span>. If it has nothing to
+                        show, it says <span class="ui">No preview on this site</span>. Tap to try again.</li>
+                    <li>Cards work for a site at its plain address, <code>http://npub1&hellip;.fips/</code>. A link with a port, such as
+                        <code>:8080</code>, shows only its address; tap it to open the site.</li>
+                    <li>In <a href="/docs/feeds/#threaded">Threaded View</a> a link stays a plain link.</li>
+                    <li>With <span class="path">Settings &rarr; Privacy &rarr; Load Link Previews</span> off, no card loads.</li>
+                </ul>
+
                 <h2 id="platforms">On each platform</h2>
                 <ul>
                     <li><strong>iPhone and iPad:</strong> everything above.</li>
