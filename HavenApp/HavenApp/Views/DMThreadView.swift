@@ -23,10 +23,8 @@ struct DMThreadView: View {
     @State private var sendStage: String?
     @State private var sendError: String?
     @State private var scrollPosition: String?
-    /// Whether the reader is at the bottom of the chat, and the newest message
-    /// seen. A plain class in `@State`: the bottom marker writes it on every
-    /// scroll frame, and that must not re-render the whole list.
-    @State private var followTracker = FollowTracker()
+    /// Whether the reader is at the bottom of the chat, and the newest message seen.
+    @State private var followTracker = DMFollowTracker()
     @State private var useNIP04: Bool = false
     /// The NIP-04 banner's ✕, tapped once on this device: hidden in every chat (NIP04Banner).
     @AppStorage(NIP04Banner.storageKey) private var nip04BannerDismissed = false
@@ -180,13 +178,13 @@ struct DMThreadView: View {
                                         GeometryReader { marker in
                                             let y = marker.frame(in: .named(Self.scrollSpace)).minY
                                             Color.clear
-                                                .onAppear { followTracker.update(markerY: y, visibleHeight: geometry.size.height) }
+                                                .onAppear { followTracker.hold.moved(markerY: y, height: geometry.size.height) }
                                                 .onChange(of: y) { _, newY in
-                                                    followTracker.update(markerY: newY, visibleHeight: geometry.size.height)
+                                                    followTracker.hold.moved(markerY: newY, height: geometry.size.height)
                                                 }
                                         }
                                     }
-                                    .onDisappear { followTracker.isNearBottom = false }
+                                    .onDisappear { followTracker.hold.leftEnd(height: geometry.size.height) }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
@@ -195,6 +193,10 @@ struct DMThreadView: View {
                         .coordinateSpace(name: Self.scrollSpace)
                         // Dragging the chat puts the keyboard away (B8).
                         .scrollDismissesKeyboard(.interactively)
+                        // The newest message stays above the keyboard.
+                        .modifier(DMEndHoldModifier(height: geometry.size.height, tracker: followTracker) {
+                            proxy.scrollTo("bottom", anchor: .bottom)
+                        })
                         .onAppear {
                             followTracker.newestID = messages.last?.id
                             scrollToBottom(proxy)
@@ -433,19 +435,9 @@ struct DMThreadView: View {
 
     private static let scrollSpace = "dmThreadScroll"
 
-    private final class FollowTracker {
-        /// Starts true: a chat opens at the bottom.
-        var isNearBottom = true
-        var newestID: String?
-
-        func update(markerY: CGFloat, visibleHeight: CGFloat) {
-            isNearBottom = DMThreadFollow.isNearBottom(bottomMarkerY: markerY, visibleHeight: visibleHeight)
-        }
-    }
-
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         // Heading to the bottom: a message landing mid-scroll still follows.
-        followTracker.isNearBottom = true
+        followTracker.hold.headsToEnd()
         withAnimation {
             proxy.scrollTo("bottom", anchor: .bottom)
         }
