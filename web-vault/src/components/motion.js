@@ -48,6 +48,16 @@ const tick = () => {
 }
 const wake = () => { if (!raf && running.size) raf = requestAnimationFrame(tick) }
 
+const waiting = new Set()
+const settle = () => { if (!running.size) for (const fn of [...waiting]) { waiting.delete(fn); fn() } }
+/** Runs `fn` once nothing is moving, at once when nothing is: work that would hold up a frame (a picture made smaller,
+ *  more posts drawn) waits for the end of the move. -> its cancel. */
+export function settled(fn) {
+  if (!running.size) fn()
+  else waiting.add(fn)
+  return () => waiting.delete(fn)
+}
+
 /**
  * Moves `object`: `frame(left)` is told how much of the way is left, 1 at once, before the browser paints, then down to
  * exactly 0. A move already running on `object` is stopped first. `finger`: the reader's touch, wheel or key stops it,
@@ -66,6 +76,7 @@ export function move(object, frame, { spring = MOVE, finger = false, onEnd, redu
     off()
     if (running.get(object) === self) running.delete(object)
     onEnd?.(finished)
+    if (!running.size && waiting.size) setTimeout(settle)
   }
   const self = {
     stop: () => end(false),
@@ -90,19 +101,29 @@ export function move(object, frame, { spring = MOVE, finger = false, onEnd, redu
 /** What a scroll moves: `pane`, or the window when it is null. It is also the object the move is kept under. */
 export const scrollObject = pane => pane ?? globalThis
 
+/** How far down the scroll of `object` (scrollObject) is, and a scroll of it to `y`, at once. */
+export const scrollPos = object => (object === globalThis ? globalThis.scrollY : object.scrollTop) ?? 0
+export const scrollTo = (object, y) => object.scrollTo?.({ top: y, behavior: "instant" })
+
 /**
  * Scrolls `pane` (null: the window) until `gap()` is 0: the px still to go, down the page positive, read again on every
- * frame. So the move ends in the right place whatever grows or closes on the way. It starts `from` px away (where the
- * thing was on screen before the redraw), else from where it is. `gap()` null: the thing is gone, and the move stops.
+ * frame. So the move ends in the right place whatever grows or closes on the way. It starts `from` px away, else from
+ * where it is. `gap()` null: the thing is gone, and the move stops.
+ * Each frame scrolls to a place in the page, never by a distance from where the scroll says it is: iPhone Safari
+ * reports its scroll a frame or two late, and a scroll by distances chased itself past the end and back (2026-12-23).
+ * Position and gap are read together, so however late they are, their sum is the same.
  */
-export function scrollMove(pane, gap, { from = gap(), onEnd } = {}) {
+export function scrollMove(pane, gap, { from, onEnd } = {}) {
   const object = scrollObject(pane)
+  stopMove(object)
+  from ??= gap()
   if (from == null) return () => {}
+  let last = null
   return move(object, left => {
     const now = gap()
     if (now == null) return stopMove(object)
-    const by = now - from * Math.max(0, left) // the spring's last hair past the end would be a visible pixel back
-    if (Math.abs(by) >= 0.1) object.scrollBy?.({ top: by, behavior: "instant" })
+    const y = scrollPos(object), to = y + now - from * Math.max(0, left) // the spring's last hair past the end would be a visible pixel back
+    if (Math.abs(to - (last ?? y)) >= 0.1) scrollTo(object, last = to)
   }, { finger: true, onEnd })
 }
 

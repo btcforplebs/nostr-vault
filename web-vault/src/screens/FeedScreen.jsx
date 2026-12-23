@@ -7,6 +7,7 @@ import { MediaGrid } from "../components/MediaGrid.jsx"
 import { feedPostOpen, savedFeedSpot, useFeedSpot } from "../components/feed-tap.js"
 import { tapRoomHeight } from "../components/tap-line.js"
 import { TapRoom } from "../components/TapRoom.jsx"
+import { settled } from "../components/motion.js"
 import { useCardSizes } from "../components/card-sizes.js"
 import { AT_TOP_PX, holdBehindPill, holdSpot, readingSpot, rebasePins } from "../components/feed-stay.js"
 import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload } from "../net/feed-window.js"
@@ -555,8 +556,9 @@ export function FeedScreen({ ctx }) {
   useEffect(() => {
     if (!globalThis.addEventListener) return
     let raf = 0
+    const grow = () => growNow.current() // after a move, not in it: more posts drawn would hold up its frames
     // Scroll events do not bubble: capture gets the desktop pane's too (FeedExtras feedScroller).
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; growNow.current() }) }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; settled(grow) }) }
     addEventListener("scroll", onScroll, { capture: true, passive: true })
     return () => { removeEventListener("scroll", onScroll, { capture: true }); cancelAnimationFrame(raf) }
   }, [])

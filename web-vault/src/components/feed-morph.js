@@ -1,97 +1,124 @@
-// A post opening in place in the Feed, and the one it closes, grow and shrink instead of swapping (Logen 2026-12-22:
-// media and text morph into their opened size and place during the tap, on the same spring). The redraw puts the final
-// layout in at once; from the first frame each part is drawn where, and as big as, it was in the old look, and travels to
-// its own place: transforms, so nothing inside is laid out again. The room the post takes goes the same way.
-import { move } from "./motion.js"
+// A post opening in place in the Feed, and the one it closes, as one move with the scroll to the tap line, like the
+// iPhone app (Logen 2026-12-23): the words are in their place at once, the card opens downward, the picture fades in
+// where it belongs and never crosses the words. Closing is the same in reverse.
+// The redraw puts the final layout in, and the page scrolls once, to where it ends. Then every card and line is drawn
+// where it was and slides home: transforms and clips only, worked out before the first frame. Nothing is measured, laid
+// out or scrolled on the way: iPhone Safari reports a scroll late, so a scroll per frame chased itself past the line.
+import { move, scrollObject, scrollPos, scrollTo, stopMove } from "./motion.js"
 
-/** Part of a post -> where it is in a line (CondensedNote) and in the open post (NoteCard). */
-const PARTS = {
-  face: ".condensed-avatar, .note-head > .avatar-menu",
-  name: ".condensed-name .author-name, .note-head .author-link .author-name",
-  text: ".condensed-text, .thread-open .note-text",
-  media: ".condensed-pic, .thread-open .media-box > *",
-}
-const MORPH = "post-sizes" // one object: a new tap takes over from the sizes on screen
-const extra = new WeakMap() // post -> px of room it has now beyond its own height (below 0: less), while it moves
+const SIZES = "post-sizes" // the rest of a move whose travel the reader's finger stopped
+const FAR = 400 // px outside the view: nothing there needs to move
+const STUCK = ".feed-head, .new-posts, .tap-room, [data-tap-ghost]" // held by the page, or not part of the list
+const more = new WeakMap() // element -> px it shows beyond its own height now (below 0: clipped), while it moves
 
-const partsOf = el => Object.entries(PARTS).map(([name, sel]) => [name, el.querySelector(sel)]).filter(([, p]) => p)
-const fontSize = el => parseFloat(getComputedStyle(el).fontSize) || 1
-
-/** How `el` (a line or the open post) looks now: its top, the height it takes, and its parts. null for none. */
-export function postLook(el) {
-  if (!el) return null
-  const box = el.getBoundingClientRect(), parts = {}
-  for (const [name, p] of partsOf(el)) {
-    const r = p.getBoundingClientRect()
-    // A part of a post still moving is drawn scaled: its text is that much smaller or bigger than its font says.
-    const drawn = p.offsetWidth ? r.width / p.offsetWidth : 1
-    parts[name] = { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height, font: fontSize(p) * drawn, img: p.querySelector?.("img")?.currentSrc || "" }
+/** Everything in `node` that moves as one piece: its children, and the children of each one holding a changed post. */
+function pieces(node, changed, out = [], parent = null) {
+  for (const el of node.children) {
+    if (el.matches(STUCK)) continue
+    out.push([el, parent])
+    if (changed.some(c => c !== el && el.contains(c))) pieces(el, changed, out, el)
   }
-  return { top: box.top, height: box.height + (extra.get(el) ?? 0), parts }
+  return out
+}
+const lookOf = el => { const r = el.getBoundingClientRect(); return { top: r.top, height: r.height + (more.get(el) ?? 0) } }
+
+/** How the list looks now, read before the redraw. `line`: the tapped line; `open`: the post open until now, or null. */
+export function feedLook(line, open = null) {
+  const main = (line ?? open)?.closest("main")
+  if (!main) return null
+  const tops = new Map(pieces(main, [line, open].filter(Boolean)).map(([el]) => [el, lookOf(el)]))
+  return { tops, line: line && lookOf(line), open: open && { ...lookOf(open), el: open, width: open.offsetWidth } }
 }
 
-/** How far one part is from its `old` look: { dx, dy, scale } to be drawn as it was, or null when it is the same. */
-export function partGap(name, old, now) {
-  if (!old || !now.w || !now.h || !old.w || !old.h) return null
-  // Text wraps differently in its new width, so it goes by its size; a photo and a face by their width.
-  const scale = name === "text" || name === "name" ? old.font / now.font : old.w / now.w
-  const dx = old.x - now.x, dy = old.y - now.y
-  return Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(scale - 1) < 0.01 ? null : { dx, dy, scale }
+const px = v => Math.round(v * 100) / 100
+const roundness = el => getComputedStyle(el).borderBottomLeftRadius || "0px"
+
+/** The closed post's picture and buttons, over the line it became: they fade where they were as the card closes up. */
+function closing(line, open) {
+  const g = open.el
+  if (g.isConnected) return null
+  for (const el of [g, ...g.querySelectorAll("[data-note-id], [data-tap-open]")]) { el.removeAttribute("data-note-id"); el.removeAttribute("data-tap-open") }
+  g.setAttribute("data-tap-ghost", ""); g.setAttribute("aria-hidden", "true"); g.inert = true
+  line.append(g)
+  return g
+}
+/** The rest of a card that gets shorter, behind it, until the cards under it have slid up. */
+function backing(card, height) {
+  const b = document.createElement("i")
+  b.setAttribute("data-tap-ghost", "back"); b.setAttribute("aria-hidden", "true")
+  b.style.height = `${height}px`
+  card.append(b)
+  return b
 }
 
-/** The part's transform with `left` of the way to go. `inside`: { gap, x, y }, the moving part it is drawn in (a photo
- *  in its post's text) and its place in there: that part's own move is taken back out, so the two don't add up. */
-export function partAt({ dx, dy, scale }, left, inside = null) {
-  if (!left) return ""
-  let x = dx * left, y = dy * left, k = 1 + (scale - 1) * left
-  if (inside) {
-    const s = 1 + (inside.gap.scale - 1) * left
-    x = (inside.x + x - inside.gap.dx * left) / s - inside.x
-    y = (inside.y + y - inside.gap.dy * left) / s - inside.y
-    k /= s
-  }
-  return `translate(${x}px, ${y}px) scale(${k})`
-}
-const STILL = { dx: 0, dy: 0, scale: 1 }
-
-/** `pairs`: [post as drawn now, its look before the redraw], each growing or shrinking into itself on one spring. */
-export function morphPosts(pairs) {
-  const steps = [], undo = []
-  const set = (el, k, v) => { el.style[k] = v }
-  for (const [el, old] of pairs) {
-    if (!el || !old) continue
-    const now = postLook(el), room = old.height - now.height, own = parseFloat(getComputedStyle(el).marginBottom) || 0
-    // Room taken away by a margin, not a set height, so a photo landing meanwhile still gets its own.
-    steps.push(left => {
-      const px = room * left
-      extra.set(el, px)
-      set(el, "marginBottom", `${own + px}px`)
-      set(el, "clipPath", `inset(0 -100vw ${-px}px -100vw)`)
-    })
-    undo.push(() => { extra.delete(el); set(el, "marginBottom", ""); set(el, "clipPath", "") })
-    const parts = Object.fromEntries(partsOf(el)), textGap = parts.text ? partGap("text", old.parts.text, now.parts.text) : null
-    for (const [name, p] of Object.entries(parts)) {
-      const inside = name === "media" && textGap && parts.text.contains(p)
-        ? { gap: textGap, x: now.parts.media.x - now.parts.text.x, y: now.parts.media.y - now.parts.text.y } : null
-      const gap = partGap(name, old.parts[name], now.parts[name]) ?? (inside && STILL)
-      if (!gap) continue
-      set(p, "transformOrigin", "0 0")
-      // The photo on screen stays there, growing, until its full copy has loaded over it.
-      const under = name === "media" && old.parts.media?.img
-      if (under) set(p, "background", `center / contain no-repeat url(${JSON.stringify(under)})`)
-      steps.push(left => set(p, "transform", partAt(gap, left, inside)))
-      undo.push(() => {
-        set(p, "transform", ""); set(p, "transformOrigin", "")
-        if (!under) return
-        const img = p.querySelector("img"), clear = () => set(p, "background", "")
-        if (!img || img.complete) clear()
-        else { img.addEventListener("load", clear, { once: true }); img.addEventListener("error", clear, { once: true }) }
-      })
+/**
+ * Moves the list from `look` (feedLook) to how it is now, `el` being the opened post and `line` the closed one's line,
+ * and scrolls `pane` (null: the page) so `el` lands at window y `to`. The reader's finger stops the travel where it
+ * is; the sizes finish.
+ */
+export function feedMove(look, { el, line = null, pane = null, to }) {
+  const object = scrollObject(pane), main = el.closest("main")
+  stopMove(object); stopMove(SIZES)
+  // Once, before the first frame: where the page ends up. Every place below is read after it.
+  const y0 = scrollPos(object), top0 = el.getBoundingClientRect().top
+  scrollTo(object, y0 + top0 - to)
+  const all = pieces(main, [el, line].filter(Boolean)), dy = new Map(), steps = [], undo = [], view = globalThis.innerHeight ?? 0
+  const set = (e, k, v) => { e.style[k] = v }
+  const rects = all.map(([e]) => e.getBoundingClientRect())
+  let travel = 0
+  all.forEach(([e, parent], i) => {
+    const now = rects[i], old = e === el ? look.line : e === line ? look.open : look.tops.get(e), up = parent ? dy.get(parent) ?? 0 : 0
+    const by = old ? old.top - now.top : up
+    dy.set(e, by)
+    if (e === el) travel = by
+    const far = r => r.top > view + FAR || r.top + r.height < -FAR
+    if (!old || (far(old) && far(now))) return
+    const grown = now.height - old.height, card = e.classList.contains("thread-card")
+    const piece = { dy: by - up, cut: card || e === el ? grown : 0, root: !parent }
+    if (Math.abs(piece.dy) >= 0.5 || (grown < -0.5 && card)) {
+      set(e, "willChange", "transform")
+      steps.push((left, stopped) => set(e, "transform", `translate3d(0, ${px((piece.dy - (piece.root ? stopped : 0)) * left)}px, 0)`))
+      undo.push(() => { set(e, "transform", ""); set(e, "willChange", "") })
     }
-    // What the line didn't have (the action bar) comes up as the post opens.
-    const bar = el.querySelector(".note-actions")
-    if (bar) { steps.push(left => set(bar, "opacity", String(1 - Math.max(0, left)))); undo.push(() => set(bar, "opacity", "")) }
-  }
-  if (!steps.length) return () => {}
-  return move(MORPH, left => steps.forEach(f => f(left)), { onEnd: () => undo.forEach(f => f()) })
+    if (piece.cut > 0.5) {
+      const round = card ? ` round ${roundness(e)}` : ""
+      steps.push(left => { more.set(e, -piece.cut * left); set(e, "clipPath", `inset(0 0 ${px(piece.cut * left)}px${round})`) })
+      undo.push(() => { more.delete(e); set(e, "clipPath", "") })
+    }
+    if (card && grown < -0.5) {
+      const b = backing(e, old.height), round = roundness(e)
+      steps.push(left => { more.set(e, -grown * left); set(b, "clipPath", `inset(0 0 ${px(-grown * (1 - left))}px round ${round})`) })
+      undo.push(() => { more.delete(e); b.remove() })
+    }
+    if (e === line && look.open) {
+      const g = closing(e, look.open), shrunk = Math.max(0, look.open.height - now.height)
+      if (!g) return
+      set(g, "width", `${look.open.width}px`)
+      steps.push(left => { more.set(e, shrunk * left); set(g, "opacity", String(px(left))); set(g, "clipPath", `inset(0 0 ${px(shrunk * (1 - left))}px)`) })
+      undo.push(() => { more.delete(e); g.remove() })
+    }
+  })
+  const picture = el.querySelector(".media-box")
+  if (picture) { steps.push(left => set(picture, "opacity", String(px(1 - left)))); undo.push(() => set(picture, "opacity", "")) }
+
+  let at = 1, stopped = 0
+  const draw = left => { at = Math.max(0, left); for (const s of steps) s(at, stopped) } // the spring's last hair past the end is no move at all
+  // What lands above the post on the way (new posts, a picture) moves it in the page: the page follows, once each time.
+  const place = () => el.getBoundingClientRect().top - travel * at + scrollPos(object)
+  const y1 = scrollPos(object), was = rects[all.findIndex(([e]) => e === el)].top + y1
+  const grows = globalThis.ResizeObserver && el.parentElement !== main ? new ResizeObserver(() => { const d = place() - was; if (el.isConnected && Math.abs(d) >= 1) scrollTo(object, y1 + d) }) : null
+  const clear = () => undo.forEach(f => f())
+  move(object, draw, {
+    finger: true,
+    onEnd: finished => {
+      grows?.disconnect()
+      if (finished || !el.isConnected) return clear()
+      // Stopped: the page takes over the travel so far, and the sizes go on around the post, which stays where it is.
+      const rest = at
+      scrollTo(object, scrollPos(object) - travel * rest)
+      stopped = travel
+      move(SIZES, left => draw(rest * left), { onEnd: clear })
+    },
+  })
+  grows?.observe(main)
 }

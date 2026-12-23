@@ -3,8 +3,8 @@
 // was opened still open.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { unfold } from "./chrome-fold.js"
-import { morphPosts, postLook } from "./feed-morph.js"
-import { onReaderScroll, scrollMove } from "./motion.js"
+import { feedLook, feedMove } from "./feed-morph.js"
+import { moving, onReaderScroll, scrollObject, settled } from "./motion.js"
 import { feedLine, fitTapRoom, tapLine } from "./tap-line.js"
 
 const PIN_MS = 5000 // the spot is held this long at most as the list draws again
@@ -26,7 +26,7 @@ const openOf = id => document.querySelector(`[data-tap-open="${CSS.escape(id)}"]
 
 /**
  * The open post's id and the tap that opens one. One tap is one move, on one spring (motion.js MOVE, the iPhone's
- * FeedTapOpen): the line grows into the full post, the post that was open closes, the bars come back, and the tapped
+ * FeedTapOpen): the card opens downward, the post that was open closes, the bars come back, and the tapped
  * post's top travels from where it was tapped to the tap line. A finger stops the travel; the sizes finish. The desktop
  * layout does the same in the pane its list scrolls in (Logen 2026-12-22: it should match the phone).
  */
@@ -35,8 +35,8 @@ export function useFeedTap() {
   const tap = useRef(null)
   const open = id => {
     const was = kept.openId
-    // How both posts look now, read before the redraw: the tapped line, and the open one about to become a line.
-    tap.current = globalThis.document && { id, line: postLook(lineOf(id)), was, open: was && was !== id ? postLook(openOf(was)) : null }
+    // How the list looks now, read before the redraw: the tapped line, and the open post about to become a line.
+    tap.current = globalThis.document && { id, was, look: feedLook(lineOf(id), was && was !== id ? openOf(was) : null) }
     kept = { openId: id }
     setOpenId(id)
   }
@@ -46,12 +46,9 @@ export function useFeedTap() {
     const el = t && openOf(t.id)
     if (!el) return
     const pane = el.closest(".desk-list"), main = el.closest("main")
-    // Sizes first: the scroll reads where the post is after them, in the same frame.
-    morphPosts([[el, t.line], [t.open && lineOf(t.was), t.open]])
-    const line = feedLine(pane)
+    fitTapRoom(main) // so a post near the end can get there
+    feedMove(t.look ?? { tops: new Map() }, { el, line: t.look?.open ? lineOf(t.was) : null, pane, to: feedLine(pane) })
     unfold()
-    // The room under the list follows the sizes on the way, so a post near the end can always get there.
-    scrollMove(pane, () => { fitTapRoom(main); return el.isConnected ? el.getBoundingClientRect().top - line : null }, { from: t.line ? t.line.top - line : undefined })
   }, [openId])
   return [openId, open]
 }
@@ -91,6 +88,7 @@ export function useFeedSpot(key, ready) {
     let raf = 0
     const save = () => {
       raf = 0
+      if (moving(scrollObject(null))) return void settled(on) // drawn away from where it is until the move ends
       const w = want.current
       if (w.spot || w.pinning || !/^#\/?(feed)?(\?|$)/.test(location.hash) || document.querySelector(".desk-app")) return
       const line = tapLine(head())

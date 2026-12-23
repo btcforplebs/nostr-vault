@@ -65,12 +65,11 @@ test("scrollTopOf uses the pane when there is one, else the window", () => {
 test("scrollToTop scrolls the pane when there is one, else the window", () => {
   const p = pane(), win = [] // no requestAnimationFrame here: a move is its last step
   p.scrollTop = 1617
-  p.scrollBy = o => p.calls.push(o)
-  globalThis.scrollBy = o => win.push(o)
+  globalThis.scrollTo = o => win.push(o)
   globalThis.scrollY = 300
   scrollToTop(p)
-  assert.deepEqual(p.calls, [{ top: -1617, behavior: "instant" }])
+  assert.deepEqual(p.calls, [{ top: 0, behavior: "instant" }])
   assert.deepEqual(win, [])
   scrollToTop(null)
-  assert.deepEqual(win, [{ top: -300, behavior: "instant" }])
+  assert.deepEqual(win, [{ top: 0, behavior: "instant" }])
 })

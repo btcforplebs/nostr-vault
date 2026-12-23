@@ -4,8 +4,7 @@
 import test, { beforeEach, afterEach } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
-import { MOVE, POP, move, moving, scrollMove, scrollToTop, springLeft, springTime, stopMove } from "../src/components/motion.js"
-import { partAt, partGap } from "../src/components/feed-morph.js"
+import { MOVE, POP, move, moving, scrollMove, scrollToTop, settled, springLeft, springTime, stopMove } from "../src/components/motion.js"
 import { centreLine, inShownThread, threadKey, threadShown } from "../src/components/thread-tap.js"
 import { holdSpot } from "../src/components/feed-stay.js"
 
@@ -30,7 +29,7 @@ afterEach(() => {
 /** Runs `n` frames, 16 ms apart; all of them when `n` is left out. */
 const frames = (n = 200) => { for (; n > 0 && queue.size; n--) { clock += 16; const now = [...queue.values()]; queue.clear(); now.forEach(f => f()) } }
 /** A pane `y` px down, scrolling as an element does: never past either end. */
-const pane = (y, max = 10000) => ({ scrollTop: y, calls: [], scrollBy({ top, behavior }) { this.calls.push(behavior); this.scrollTop = Math.min(max, Math.max(0, this.scrollTop + top)) } })
+const pane = (y, max = 10000) => ({ scrollTop: y, calls: [], scrollTo({ top, behavior }) { this.calls.push(behavior); this.scrollTop = Math.min(max, Math.max(0, top)) } })
 
 test("Move is the feed tap's spring, .36/.92: home in under half a second, with no overshoot to see", () => {
   assert.deepEqual(MOVE, { response: 0.36, damping: 0.92 })
@@ -125,6 +124,29 @@ test("`from`: after the redraw the post is first put where it was tapped, then t
   assert.ok(Math.abs(1200 - p.scrollTop - 70) < 0.2)
 })
 
+test("iPhone Safari tells its scroll two frames late: the scroll still never turns back or passes the end", () => {
+  const told = [1000, 1000, 1000], real = [] // the page's true place, and what it says it is
+  const p = { get scrollTop() { return told[0] }, scrollTo({ top }) { told[2] = top } }
+  scrollMove(p, () => 1600 - p.scrollTop - 70)
+  while (queue.size) { told.shift(); told.push(told[1]); frames(1); real.push(told[2]) }
+  assert.ok(Math.abs(real.at(-1) - 1530) < 0.2, `${real.at(-1)}`)
+  real.forEach((y, i) => assert.ok(y <= 1530.2 && (!i || y >= real[i - 1] - 0.2), `frame ${i}: ${y}`))
+})
+
+test("settled: at once when nothing moves, else after the last move", async () => {
+  const log = []
+  settled(() => log.push("now"))
+  assert.deepEqual(log, ["now"])
+  move({}, () => {})
+  settled(() => log.push("after"))
+  settled(() => log.push("dropped"))()
+  frames(3)
+  assert.deepEqual(log, ["now"])
+  frames()
+  await new Promise(r => setTimeout(r, 5))
+  assert.deepEqual(log, ["now", "after"])
+})
+
 test("one frame for everything: a scroll never ends before sizes that started first, even with one late frame", () => {
   const p = pane(1000), log = []
   let grown = 0
@@ -208,28 +230,6 @@ test("every scripted scroll of the page goes through the engine: nothing asks th
   const files = readdirSync(new URL("../src/", import.meta.url), { recursive: true }).filter(f => /\.jsx?$/.test(f) && !f.includes("vendor"))
   const own = files.filter(f => /behavior:[^}\n]*"smooth"/.test(read(`src/${f}`)))
   assert.deepEqual(own, ["components/pager.js"], "the photo pager only: it snaps to pages, and checks Reduce Motion itself")
-})
-
-test("a part opens from exactly where and how big it was, and ends with no transform", () => {
-  const old = { x: 300, y: 6, w: 50, h: 50, font: 13 }, now = { x: 50, y: 190, w: 200, h: 200, font: 17 }
-  const gap = partGap("media", old, now)
-  assert.equal(partAt(gap, 1), `translate(250px, -184px) scale(0.25)`)
-  assert.equal(partAt(gap, 0), "")
-  assert.equal(partGap("text", old, now).scale, 13 / 17, "text by its size, not its width")
-  assert.equal(partGap("face", now, now), null)
-  assert.equal(partGap("media", old, { ...now, h: 0 }), null, "a photo with no height yet has nothing to grow into")
-})
-
-test("a photo inside the moving text goes its own way: the text's move is taken back out", () => {
-  const text = { dx: 10, dy: -20, scale: 0.75 }, photo = { dx: 250, dy: -184, scale: 0.2 }, inside = { gap: text, x: 4, y: 120 }
-  for (const left of [1, 0.6, 0.1]) {
-    const [x, y, k] = partAt(photo, left, inside).match(/-?[\d.]+(e-?\d+)?/g).map(Number)
-    const s = 1 + (text.scale - 1) * left
-    // On screen: the text's move, then its scale over the photo's place in it.
-    assert.ok(Math.abs(text.dx * left + s * (inside.x + x) - (inside.x + photo.dx * left)) < 1e-6)
-    assert.ok(Math.abs(text.dy * left + s * (inside.y + y) - (inside.y + photo.dy * left)) < 1e-6)
-    assert.ok(Math.abs(s * k - (1 + (photo.scale - 1) * left)) < 1e-6)
-  }
 })
 
 test("the thread's tapped reply goes to the centre; one too tall for that has its top on the tap line", () => {

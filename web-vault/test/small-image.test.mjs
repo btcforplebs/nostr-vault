@@ -1,7 +1,7 @@
 // small-image.js (perf audit 2026-11-20 L2, L3): avatars and feed photos are drawn at the size shown, never larger.
 import test from "node:test"
 import assert from "node:assert/strict"
-import { scaleFor, stillOf } from "../src/components/small-image.js"
+import { readyStill, resetSmallImages, scaleFor, stillOf } from "../src/components/small-image.js"
 
 test("cover fills the slot, contain fits inside it, and nothing is ever enlarged", () => {
   assert.equal(scaleFor(4000, 3000, { w: 80, h: 80 }, "cover"), 80 / 3000)
@@ -111,4 +111,19 @@ test("originalOf: one fetch per url across sizes, failures remembered, a big ori
     await originalOf("https://h.example/big.png")
     assert.equal(asked.filter(u => u.includes("big")).length, 2, "an original over the cap isn't kept")
   } finally { smallImageNet.fetch = (...a) => globalThis.fetch(...a); resetSmallImages() }
+})
+
+test("a face already made is there at once: its own size stays, a much smaller one holds the place", async () => {
+  resetSmallImages()
+  assert.equal(readyStill("https://a.example/f.png", { w: 40, h: 40 }, "cover"), null)
+  await stillOf("https://a.example/f.png", { w: 26, h: 26 }, "cover")
+  assert.equal(readyStill("https://a.example/f.png", { w: 26, h: 26 }, "cover").rough, false)
+  assert.equal(readyStill("https://a.example/f.png", { w: 32, h: 32 }, "cover").rough, false)
+  assert.equal(readyStill("https://a.example/f.png", { w: 40, h: 40 }, "cover").rough, true)
+  await stillOf("https://a.example/f.png", { w: 40, h: 40 }, "cover")
+  await stillOf("https://a.example/f.png", { w: 20, h: 20 }, "cover")
+  assert.equal(readyStill("https://a.example/f.png", { w: 40, h: 40 }, "cover").rough, false, "the largest is kept")
+  assert.equal(readyStill("https://a.example/f.png", { w: 40, h: 40 }, "contain"), null)
+  resetSmallImages()
+  assert.equal(readyStill("https://a.example/f.png", { w: 40, h: 40 }, "cover"), null)
 })
