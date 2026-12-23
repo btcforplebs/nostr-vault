@@ -34,6 +34,8 @@ struct LongFormComposeView: View {
     @State private var error: String?
     /// Signed, but no relay took it.
     @State private var untaken: UntakenPost<Tapped, NostrEvent>?
+    /// The post's `d` once Publish was tapped, saved with the draft.
+    @State private var identifier: String?
     @StateObject private var drafts: ComposerDraftKeeper
     @State private var showingDrafts = false
     @State private var confirmingCancel = false
@@ -65,6 +67,7 @@ struct LongFormComposeView: View {
         d.title = title
         d.summary = summary
         d.body = body_
+        d.identifier = identifier
         if isRecipe {
             d.prepTime = prepTime
             d.cookTime = cookTime
@@ -84,6 +87,7 @@ struct LongFormComposeView: View {
         title = draft.title
         summary = draft.summary
         body_ = draft.body
+        identifier = draft.identifier
         prepTime = draft.prepTime
         cookTime = draft.cookTime
         servings = draft.servings
@@ -365,7 +369,12 @@ struct LongFormComposeView: View {
         isPosting = true
         error = nil
         let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
-        let form = Tapped(draft: currentDraft, cover: coverData)
+        let postId = identifier ?? LongFormDraft.newIdentifier(title: title)
+        identifier = postId
+        var saved = currentDraft
+        saved.identifier = postId
+        drafts.saveNow(saved, cover: coverData)
+        let form = Tapped(draft: saved, cover: coverData)
         Task {
             do {
                 if let again = untaken?.event(for: form) {
@@ -387,8 +396,7 @@ struct LongFormComposeView: View {
                     recipe: isRecipe ? .init(prepTime: prepTime, cookTime: cookTime, servings: servings,
                                              ingredients: ingredients, directions: directions,
                                              categories: categories) : nil,
-                    // Edited after a failed try: the same post, so this copy replaces that one.
-                    keptIdentifier: untaken?.event.tags.first { $0.first == "d" }?[safe: 1])
+                    keptIdentifier: postId)
                 let event = try await ModePostPublisher.signed(
                     kind: 30023, content: draft.content(),
                     tags: draft.tags(publishedAt: Int(Date().timeIntervalSince1970)),
@@ -451,13 +459,15 @@ struct LongFormDraft {
     var body: String
     var imageURL: URL?
     var recipe: Recipe?
-    /// The `d` of an earlier try no relay took.
+    /// The `d` saved with the draft, kept over every try.
     var keptIdentifier: String?
 
     /// The `d` tag: a slug of the title, like zap.cooking's, plus a short
     /// random suffix so two posts with the same title don't replace each other.
-    var identifier: String {
-        keptIdentifier ?? "\(Self.slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
+    var identifier: String { keptIdentifier ?? Self.newIdentifier(title: title) }
+
+    static func newIdentifier(title: String) -> String {
+        "\(slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
     }
 
     static func slug(_ text: String) -> String {

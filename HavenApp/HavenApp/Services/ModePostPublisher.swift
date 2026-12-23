@@ -26,7 +26,7 @@ enum ModePostPublisher {
             case .upload(let message): return message
             case .signing: return "Couldn't sign the post. Check your key or remote signer in Settings."
             case .accountChanged: return "The account changed while this was posting, so it was not sent. Switch back and post again."
-            case .notTaken: return "No relay took your post, so it isn't out yet. Your draft is kept. Check your connection and try again."
+            case .notTaken: return "No relay confirmed your post. It may still have gone out, so check before you try again. Your draft is kept."
             }
         }
     }
