@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Encrypted copies of the keys setup replaced or removed, in a file beside
@@ -41,7 +42,10 @@ struct SetupKeyCopies {
         try PrivateFile.write(JSONEncoder().encode(all), to: url)
     }
 
-    /// The keychain name for a replaced key's password, so a key locked with a
-    /// password the app made can still be opened.
-    static func passwordAccount(npub: String) -> String { "setup-replaced-key-\(npub)" }
+    /// The keychain name for a copy's password, so a key locked with a
+    /// password the app made can still be opened. One per copy: no later copy
+    /// can put another password over it.
+    static func passwordAccount(ncryptsec: String) -> String {
+        "setup-replaced-key-" + SHA256.hash(data: Data(ncryptsec.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 }

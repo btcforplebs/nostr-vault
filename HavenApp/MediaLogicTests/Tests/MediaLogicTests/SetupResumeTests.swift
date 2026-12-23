@@ -97,6 +97,18 @@ final class SetupResumeTests: XCTestCase {
         XCTAssertEqual(pending.signingMode, "local")
     }
 
+    /// An older build could leave account A's key beside signer B, which had
+    /// not answered: A's key decides, and never B.
+    func testASavedKeyGoesBeforeAnySigner() {
+        var c = connected()
+        c.ownerNcryptsec = "ncryptsec1saved"
+        XCTAssertEqual(way(c, .matches), .key)
+        XCTAssertNil(way(c, .unreadable))
+        XCTAssertNil(way(c, .other))
+        SetupResume.finish(&c, .key)
+        XCTAssertEqual(c.activeSigningMode(), "local")
+    }
+
     /// Setup used to put a blank over the saved web address.
     func testASavedAddressSurvivesSetup() {
         var c = config()

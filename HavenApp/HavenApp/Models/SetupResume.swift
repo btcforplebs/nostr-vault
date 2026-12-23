@@ -21,13 +21,14 @@ enum SetupResume {
     /// has not answered yet. The step after a real connect replaces it.
     static let signerPending = "signerpending"
 
-    /// `storedKey` opens the saved key (slow, reads the keychain), so it is
-    /// asked only when a key is saved and no signer had connected.
+    /// The key is proof, so it goes first; the signer's saved fields count
+    /// only when no key is saved: an older build could leave another
+    /// account's unanswered signer beside one. `storedKey` opens the key
+    /// (slow, reads the keychain), so it is asked only when there is one.
     static func way(_ config: HavenConfig, storedKey: () -> SetupOwnerKey.Stored) -> Way? {
         guard !config.hasCompletedSetup, NpubValidation.hexPubkey(fromNpub: config.ownerNpub) != nil else { return nil }
-        if signerConnected(config) { return .signer }
-        guard !config.ownerNcryptsec.isEmpty || !config.ownerNsec.isEmpty, storedKey() == .matches else { return nil }
-        return .key
+        if !config.ownerNcryptsec.isEmpty || !config.ownerNsec.isEmpty { return storedKey() == .matches ? .key : nil }
+        return signerConnected(config) ? .signer : nil
     }
 
     /// A saved link is not enough. Setup saves the npub and the mode "full"

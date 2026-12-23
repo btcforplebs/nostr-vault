@@ -38,6 +38,15 @@ final class OwnDomainChangeTests: XCTestCase {
                        .init(publicOnWeb: false, updatesLists: false))
     }
 
+    /// Nor does going from an address that was never listed to a real one.
+    func testAHomeNetworkOrIPAddressWasNeverPublic() {
+        for old in ["192.168.1.20", "studio.local:3355", "203.0.113.7"] {
+            XCTAssertEqual(OwnDomainChange.from(config(old, publicOnWeb: nil), to: "new.example.com"),
+                           .init(publicOnWeb: false, updatesLists: false), old)
+            XCTAssertTrue(OwnDomainChange.from(config(old, publicOnWeb: true), to: "new.example.com").updatesLists, old)
+        }
+    }
+
     func testTheNewAddressReplacesTheOldInOneEdit() {
         let new = mac("new.example.com")
         let relays = [["r", "wss://old.example.com/", "write"], ["r", "wss://nos.lol"], ["fipsmesh", "fipsmesh://x/", "write"]]

@@ -31,12 +31,13 @@ final class SetupOwnerKeyTests: XCTestCase {
     /// A key that is not this account's is copied before it is replaced or
     /// cleared; nothing is copied when nothing is touched.
     func testAnotherKeyIsCopiedBeforeItGoes() {
-        XCTAssertTrue(SetupOwnerKey.needsCopy(.write, stored: .other))
-        XCTAssertTrue(SetupOwnerKey.needsCopy(.write, stored: .unreadable))
-        XCTAssertTrue(SetupOwnerKey.needsCopy(.clear, stored: .other))
-        XCTAssertFalse(SetupOwnerKey.needsCopy(.keep, stored: .unreadable))
-        XCTAssertFalse(SetupOwnerKey.needsCopy(.write, stored: .none))
-        XCTAssertFalse(SetupOwnerKey.needsCopy(.write, stored: .matches))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.write, stored: .other, sameNpub: false))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.write, stored: .unreadable, sameNpub: true))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.clear, stored: .other, sameNpub: false))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.keep, stored: .unreadable, sameNpub: false), "left beside another account")
+        XCTAssertFalse(SetupOwnerKey.needsCopy(.keep, stored: .unreadable, sameNpub: true))
+        XCTAssertFalse(SetupOwnerKey.needsCopy(.write, stored: .none, sameNpub: false))
+        XCTAssertFalse(SetupOwnerKey.needsCopy(.write, stored: .matches, sameNpub: true))
     }
 
     /// #3: I use Nostr (pasted nsec) → Back → Create an account must not

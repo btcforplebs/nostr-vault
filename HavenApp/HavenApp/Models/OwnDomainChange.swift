@@ -14,9 +14,12 @@ struct OwnDomainChange: Equatable {
         if isSame || (before.isLocal && after.isLocal) {
             return OwnDomainChange(publicOnWeb: before.publicOnWeb, updatesLists: false)
         }
-        // A first address, and the switch never touched: typing it on the
-        // address page is not asking for it to be public.
-        if before.publicOnWeb == nil, before.isLocal {
+        // A first address others could use, and the switch never touched:
+        // typing it on the address page is not asking for it to be public. A
+        // home-network name or an IP was never listed, so it counts as none.
+        let host = before.sanitizedRelayURL
+        let neverListed = before.isLocal || HavenConfig.isPrivateNetworkHost(host) || DesktopVaultsEditing.isIPHost(host)
+        if before.publicOnWeb == nil, neverListed {
             return OwnDomainChange(publicOnWeb: false, updatesLists: false)
         }
         return OwnDomainChange(publicOnWeb: before.publicOnWeb, updatesLists: before.publicOnWeb ?? true)

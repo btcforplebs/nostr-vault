@@ -37,7 +37,10 @@ struct SetupSignerPairing {
     /// The fields from before the try now running.
     private static var saved: Fields?
 
+    /// Setup only: once it is done the shared fields are the live account's,
+    /// and a setup window left open must not touch them.
     func pair(_ write: (inout HavenConfig) -> Void) async throws -> String {
+        guard !store.config.hasCompletedSetup else { throw CancellationError() }
         Self.latest += 1
         let this = Self.latest
         // Straight after a Cancel that hasn't put the fields back yet, the
@@ -57,10 +60,15 @@ struct SetupSignerPairing {
                 throw CancellationError()
             }
             Self.saved = nil
+            guard !store.config.hasCompletedSetup else {
+                closeLate(host)
+                throw CancellationError()
+            }
             return pubkey
         } catch {
             guard this == Self.latest else { throw error }
             Self.saved = nil
+            guard !store.config.hasCompletedSetup else { throw error }
             if error is CancellationError {
                 before.write(to: &store.config)
                 store.save()

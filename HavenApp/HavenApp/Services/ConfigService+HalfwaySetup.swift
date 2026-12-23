@@ -6,7 +6,7 @@ extension ConfigService {
     /// nothing; the caller saves.
     func finishHalfwaySetup() {
         guard let way = SetupResume.way(config, storedKey: {
-            SetupStoredOwnerKey.stored(in: config, for: config.ownerNpub)
+            SetupStoredOwnerKey.stored(in: config, for: config.ownerNpub, tools: .app)
         }) else { return }
         SetupResume.finish(&config, way)
         RelayProcessManager.shared.addLog("Setup was left halfway with a saved account; finished it", level: "INFO")

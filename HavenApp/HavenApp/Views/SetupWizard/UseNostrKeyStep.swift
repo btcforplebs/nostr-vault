@@ -160,6 +160,8 @@ struct UseNostrKeyStep: View {
     /// whenever the signer answers.
     private func pairSigner(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
         let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
+        // A name still being looked up must not replace the signer's account.
+        stopLookUp()
         // One at a time: a new signer replaces the one still connecting.
         connecting?.cancel()
         let pairing = Task {

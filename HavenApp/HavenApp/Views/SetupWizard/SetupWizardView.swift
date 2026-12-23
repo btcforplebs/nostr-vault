@@ -138,7 +138,15 @@ struct SetupWizardView: View {
             // Ambient gradient
             AmbientGradientView()
 
-            if currentStep == 0 {
+            if configService.config.hasCompletedSetup {
+                // Setup finished, here or in another window: no step may show,
+                // or it could still save over the live account. This window
+                // closes; the Mac may leave another one open.
+                #if os(macOS)
+                Text("Setup is done. You can close this window.")
+                    .foregroundColor(WizardColors.textSecondary)
+                #endif
+            } else if currentStep == 0 {
                 // Outside the ScrollView so it can fill the height and pin
                 // its buttons to the bottom.
                 WelcomeStepView(onChoose: choosePath)
@@ -197,6 +205,9 @@ struct SetupWizardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if configService.config.hasCompletedSetup { dismiss() }
+        }
+        .onChange(of: configService.config.hasCompletedSetup) { _, done in
+            if done { dismiss() }
         }
         .alert(String(localized: "setup.alert.error.title"), isPresented: $showSetupError) {
             Button(String(localized: "setup.alert.ok"), role: .cancel) {}
@@ -382,8 +393,10 @@ struct SetupWizardView: View {
         // The saved owner key must be this npub's: write this run's, or clear
         // one left from another account (SetupOwnerKey), with a copy kept.
         do {
+            var config = configService.config
             try keySaver.save(npub: npub, nsec: nsec, password: nsecPassword,
-                              signer: signingMode == "nip46", in: configService)
+                              signer: signingMode == "nip46", in: &config, tools: .app)
+            configService.config = config
         } catch {
             setupError = "Your key was not saved: \(error.localizedDescription)"
             showSetupError = true
