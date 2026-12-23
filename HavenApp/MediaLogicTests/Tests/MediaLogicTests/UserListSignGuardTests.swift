@@ -105,6 +105,8 @@ final class UserListSignGuardTests: XCTestCase {
             // in the vault first, the vault keeps the new version before relays (EmojiListHistoryGuardTests).
             "HavenApp/Services/Nostr/NostrService+ListVersionSave.swift": ["kind"],
             "HavenApp/Services/Nostr/NostrService+Lookups.swift": ["VertexReputation.requestKind"],
+            // Podcasts: 10154, 10064 and 10164 only, on a publish or remove tap, after a fresh editBase, as the account that tapped.
+            "HavenApp/Services/Podcast/PodcastPublisher.swift": ["t.kind"],
             "HavenApp/Services/Nostr/NostrService+Signing.swift": ["_", "eventJSON", "kind"],
         ])
     }

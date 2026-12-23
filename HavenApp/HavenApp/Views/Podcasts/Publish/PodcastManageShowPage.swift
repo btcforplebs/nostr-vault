@@ -108,8 +108,8 @@ struct PodcastManageShowPage: View {
             defer { working = false }
             do {
                 let current = try await PodcastPublisher.currentOwnerList(owner)
-                _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current),
-                                                                 owner: owner)
+                _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current.shows),
+                                                                 replacing: current, owner: owner)
                 message = asMe ? "Removed from your list." : "Removed from your list. The key is still on this device."
             } catch {
                 message = PodcastShowEditorView.message(error)

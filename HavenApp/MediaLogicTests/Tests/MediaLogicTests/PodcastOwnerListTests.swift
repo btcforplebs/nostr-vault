@@ -15,12 +15,58 @@ final class PodcastOwnerListTests: XCTestCase {
         XCTAssertFalse(write.contains("ModePostPublisher.publish("), "nothing signs as whoever is active")
         let sign = try AppSource.part(of: publisher, from: "private static func signAsOwner(", to: "\n    }\n")
         XCTAssertTrue(sign.contains("guard lock.hex.lowercased() == owner else { throw PublishError.show(.accountChanged) }"))
-        XCTAssertTrue(sign.contains("lockedTo: lock"), "checked again once signed")
+        let checked = try XCTUnwrap(sign.range(of: "PostingAccount.signedAsLocked(")), sent = try XCTUnwrap(sign.range(of: "send(event"))
+        XCTAssertLessThan(checked.lowerBound, sent.lowerBound, "checked again once signed, before it goes out")
     }
 
     func testRemoveTakesTheAccountAtTheTap() throws {
         let remove = try AppSource.part(of: "Views/Podcasts/Publish/PodcastManageShowPage.swift", from: "private func remove()", to: "\n    }\n")
         let taken = try XCTUnwrap(remove.range(of: "let owner = owner")), task = try XCTUnwrap(remove.range(of: "Task {"))
         XCTAssertLessThan(taken.lowerBound, task.lowerBound)
+    }
+
+    // MARK: - "None" from one relay is not enough
+
+    private let owner = String(repeating: "a", count: 64)
+    private let show = String(repeating: "b", count: 64)
+    private let own = ["wss://one", "wss://two", "wss://three"]
+
+    private func base(_ event: PodcastDiscoveryEvent?, answeredBy: Set<String>, asked: Int = 4) -> ListMerge.EditBase<PodcastDiscoveryEvent> {
+        ListMerge.editBase(ReplaceableLookup(event: event, asked: asked, answered: answeredBy.count, answeredBy: answeredBy),
+                           held: nil, own: own, now: 1_000, createdAt: { $0.createdAt })
+    }
+
+    private func list(_ kind: Int, at: Int64) -> PodcastDiscoveryEvent {
+        PodcastDiscoveryEvent(id: "\(kind)", pubkey: owner, createdAt: at, kind: kind, tags: [["p", show]], content: "")
+    }
+
+    func testOneRelaySayingNoneNeverMeansAnEmptyListOrAFreeSlot() {
+        let one = base(nil, answeredBy: ["wss://one"])
+        XCTAssertNil(ShowPublishFlow.ownerList([one, one], owner: owner), "the relay with the list may be down")
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(one, found: false), .unknown)
+    }
+
+    func testEveryRelaySayingNoneIsAnEmptyListAndAFreeSlot() {
+        let all = base(nil, answeredBy: ["wss://one", "wss://two", "wss://three", "wss://index"])
+        XCTAssertEqual(ShowPublishFlow.ownerList([all, all], owner: owner), .init(shows: [], newestAt: nil))
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(all, found: false), .free)
+    }
+
+    func testMostRelaysWithTheListIsEnoughAndItsDateIsKept() {
+        let most: Set<String> = ["wss://one", "wss://two"]
+        let read = ShowPublishFlow.ownerList([base(list(10064, at: 50), answeredBy: most), base(list(10164, at: 70), answeredBy: most)],
+                                             owner: owner)
+        XCTAssertEqual(read, .init(shows: [show], newestAt: 70))
+    }
+
+    func testBothKindsHaveToBeKnownBecauseBothAreWritten() {
+        let most: Set<String> = ["wss://one", "wss://two"]
+        XCTAssertNil(ShowPublishFlow.ownerList([base(list(10064, at: 50), answeredBy: most), base(nil, answeredBy: most)], owner: owner))
+    }
+
+    func testThePublisherAsksTheSameWayAsOtherLists() throws {
+        let read = try AppSource.part(of: publisher, from: "private static func editBase(", to: "\n    }\n")
+        XCTAssertTrue(read.contains("ListMerge.editBase(lookup, held: nil, own: NostrService.ownListRelays(for: owner)"))
+        XCTAssertFalse(try AppSource.read(publisher).contains("answered > 0"))
     }
 }
