@@ -82,14 +82,21 @@ func ownerOutboxesForImport(ctx context.Context, seeds []string) []string {
 	return ownerWriteRelays(newest)
 }
 
+// importMaxInboxRelays: how many of the owner's own relays importTaggedRelays
+// adds. importDMPlaces of those are kept for DM relays, so a long read list
+// never crowds out old messages; places one kind leaves free go to the other.
+const (
+	importMaxInboxRelays = 5
+	importDMPlaces       = 2
+)
+
 // importTaggedRelays are the relays the owner's old replies, zaps and
 // messages are asked from. In the apps that is importRelays alone: the app
 // already puts the owner's read relays in the Import file
 // (VaultSeedRelays.swift, VaultSeedRelays.kt). A box has no app to do that,
-// so there the owner's read and DM relays are added here, picked as for the
-// live inbox (accountInboxRelays: public wss, at most 5). BlastrFromOwnerList
-// is what says box: only havend's engine env sets it (internal/box
-// engineenv.go), for the same reason.
+// so there the owner's read and DM relays are added here.
+// BlastrFromOwnerList is what says box: only havend's engine env sets it
+// (internal/box engineenv.go), for the same reason.
 func importTaggedRelays(ctx context.Context) []string {
 	relays := importRelays()
 	if !config.BlastrFromOwnerList || config.OwnerPubKey == "" {
@@ -98,5 +105,35 @@ func importTaggedRelays(ctx context.Context) []string {
 	// Skip every seed, also one that just failed the connect check: it is
 	// already reported as unreachable.
 	skip := slices.Concat(relays, importSeedRelays())
-	return slices.Concat(relays, accountInboxRelays(ctx, []string{config.OwnerPubKey}, skip))
+	lists := accountRelayLists(ctx, []string{config.OwnerPubKey})[config.OwnerPubKey]
+	return slices.Concat(relays, pickImportInboxRelays(lists, skip))
+}
+
+// pickImportInboxRelays picks from the owner's 10002 (read relays) and 10050
+// (DM relays): public hosts only (outboxRelayKey), once each, none in skip.
+// Unlike the live inbox (pickAccountInboxRelays) it keeps a relay that is on
+// hold (banned or rate-limited): the pool's dial gate refuses it, so the
+// import reports it unread. Left out here, the import would say "done" with
+// that relay never asked (Tron, PR 4098).
+func pickImportInboxRelays(lists map[int]*nostr.Event, skip []string) []string {
+	seen := map[string]bool{}
+	for _, r := range skip {
+		seen[nostr.NormalizeURL(r)] = true
+	}
+	var out []string
+	// add takes kind's relays until out holds upTo.
+	add := func(kind, upTo int) {
+		for _, r := range inboxRelaysOf(map[int]*nostr.Event{kind: lists[kind]}) {
+			key, ok := outboxRelayKey(r)
+			if len(out) >= upTo || !ok || seen[nostr.NormalizeURL(key)] {
+				continue
+			}
+			seen[nostr.NormalizeURL(key)] = true
+			out = append(out, key)
+		}
+	}
+	add(nostr.KindDMRelayList, importDMPlaces)
+	add(nostr.KindRelayListMetadata, importMaxInboxRelays)
+	add(nostr.KindDMRelayList, importMaxInboxRelays)
+	return out
 }
