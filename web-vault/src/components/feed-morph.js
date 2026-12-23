@@ -6,7 +6,7 @@
 // out or scrolled on the way: iPhone Safari reports a scroll late, so a scroll per frame chased itself past the line.
 import { move, scrollObject, scrollPos, scrollTo, stopMove } from "./motion.js"
 
-const SIZES = "post-sizes" // the rest of a move whose travel the reader's finger stopped
+export const SIZES = "post-sizes" // the rest of a move whose travel the reader's finger stopped
 const FAR = 400 // px outside the view: nothing there needs to move
 const STUCK = ".feed-head, .new-posts, .tap-room, [data-tap-ghost]" // held by the page, or not part of the list
 const more = new WeakMap() // element -> px it shows beyond its own height now (below 0: clipped), while it moves

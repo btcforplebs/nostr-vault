@@ -3,8 +3,8 @@
 // was opened still open.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { unfold } from "./chrome-fold.js"
-import { feedLook, feedMove } from "./feed-morph.js"
-import { moving, onReaderScroll, scrollObject, settled } from "./motion.js"
+import { SIZES, feedLook, feedMove } from "./feed-morph.js"
+import { moving, onReaderScroll, scrollObject, settled, stopMove } from "./motion.js"
 import { feedLine, fitTapRoom, tapLine } from "./tap-line.js"
 
 const PIN_MS = 5000 // the spot is held this long at most as the list draws again
@@ -85,18 +85,24 @@ export function useFeedSpot(key, ready) {
   })
   useEffect(() => {
     if (!globalThis.addEventListener) return
-    let raf = 0
+    let raf = 0, late = () => {}
     const save = () => {
       raf = 0
-      if (moving(scrollObject(null))) return void settled(on) // drawn away from where it is until the move ends
+      if (moving(scrollObject(null))) return void (late = settled(on)) // drawn away from where it is until the move ends
       const w = want.current
       if (w.spot || w.pinning || !/^#\/?(feed)?(\?|$)/.test(location.hash) || document.querySelector(".desk-app")) return
       const line = tapLine(head())
-      const row = [...document.querySelectorAll("main.screen [data-note-id]")].find(e => e.getBoundingClientRect().bottom > line)
+      // While a stopped move's sizes finish, only the open post stays where it is drawn: the rows above it are on their way.
+      const open = kept.openId && moving(SIZES) ? openOf(kept.openId)?.querySelector("[data-note-id]") : null
+      const row = open ?? [...document.querySelectorAll("main.screen [data-note-id]")].find(e => e.getBoundingClientRect().bottom > line)
       if (row) spots.set(key, { id: row.dataset.noteId, top: row.getBoundingClientRect().top })
     }
     const on = () => { if (!raf) raf = requestAnimationFrame(save) }
+    // A tap may open a thread before the move ends: it stops the move, as a finger does, and the spot is saved before the
+    // address changes. A click with no touch (VoiceOver, a script) stops nothing by itself.
+    const onClick = () => { stopMove(scrollObject(null)); save() }
     addEventListener("scroll", on, { passive: true })
-    return () => { removeEventListener("scroll", on); cancelAnimationFrame(raf) }
+    addEventListener("click", onClick, true)
+    return () => { removeEventListener("scroll", on); removeEventListener("click", onClick, true); cancelAnimationFrame(raf); late() }
   }, [key])
 }

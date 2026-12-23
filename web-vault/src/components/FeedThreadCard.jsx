@@ -32,7 +32,7 @@ export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), o
   if (rootHidden === "blocked" && !all.length) return null
   // A reply only a muted word hides is a "Hidden: muted word" row with Show (WordHidden.jsx); the root's is rootHidden.
   const line = (note, depth) => <WordHidden key={note.id} event={note}>{(openId && openId === shownId(note)) || (fullBy && note.pubkey === fullBy)
-    ? <OpenNote note={note} depth={depth} memoryOnly={memoryOnly} />
+    ? <OpenNote note={note} depth={depth} memoryOnly={memoryOnly} tapped={!fullBy || note.pubkey !== fullBy} />
     : <CondensedNote event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
         onOpen={setOpenId && (n => setOpenId(n.id))} />}</WordHidden>
   return (
@@ -56,10 +56,11 @@ export function shownId(note) {
 }
 
 /** A line opened in place: the full note and its actions, on the line's rail and indent so nothing shifts sideways.
- *  The card's own click goes to the thread: the second tap. */
-function OpenNote({ note, depth, memoryOnly }) {
+ *  The card's own click goes to the thread: the second tap. `tapped`: a tap opened it. A note always drawn open (By
+ *  person) isn't: the list makes no room for it (tap-line.js fitTapRoom). */
+function OpenNote({ note, depth, memoryOnly, tapped }) {
   return (
-    <div class={`thread-open${depth ? " reply" : ""}`} data-tap-open={shownId(note)} style={depth ? `--indent: ${Math.min(depth, 4) * 14}px` : undefined}>
+    <div class={`thread-open${depth ? " reply" : ""}`} data-tap-open={tapped ? shownId(note) : undefined} style={depth ? `--indent: ${Math.min(depth, 4) * 14}px` : undefined}>
       {depth > 0 && <span class="condensed-rail" aria-hidden="true" />}
       <NoteCard event={note} memoryOnly={memoryOnly} />
     </div>
