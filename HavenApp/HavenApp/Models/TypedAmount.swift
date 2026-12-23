@@ -49,4 +49,21 @@ enum TypedAmount {
               groups.dropFirst().dropLast().allSatisfy({ (2...3).contains($0.count) }) else { return nil }
         return groups.joined()
     }
+
+    /// A price as "1250" or "45.50", read by `decimalMark` (the phone's
+    /// region). When the marks could mean two different prices, nil.
+    static func price(_ text: String, decimalMark: String) -> String? {
+        guard let clean = normalized(text) else { return nil }
+        if clean.allSatisfy(\.isNumber) { return clean }
+        let marks = clean.filter { $0 == "." || $0 == "," }
+        // Both marks, or one after spaces: the last is the decimal mark.
+        // One mark before three digits ("1.250"): a group mark, unless this region
+        // writes decimals that way. Then it could be either, so no price.
+        if let whole = ungrouped(clean) { return marks == decimalMark ? nil : whole }
+        guard let mark = marks.last, let at = clean.lastIndex(of: mark), clean.filter({ $0 == mark }).count == 1 else { return nil }
+        let before = String(clean[..<at]), after = String(clean[clean.index(after: at)...])
+        guard after.allSatisfy(\.isNumber), !(before.isEmpty && after.isEmpty) else { return nil }
+        guard let whole = before.isEmpty ? "0" : (before.allSatisfy(\.isNumber) ? before : ungrouped(before)) else { return nil }
+        return after.isEmpty ? whole : whole + "." + after
+    }
 }

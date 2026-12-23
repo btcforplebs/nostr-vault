@@ -50,4 +50,53 @@ final class ListingDraftTests: XCTestCase {
         var d = draft(); d.dTag = "keep-me"
         XCTAssertEqual(d.tags(publishedAt: 0).first, ["d", "keep-me"])
     }
+
+    // Hidden bug hunt, pages 8: "45,00" was listed as 4500 and "1.250,00" as 1.25.
+
+    private func price(_ text: String, _ mark: String, currency: String = "EUR") -> String? {
+        var d = draft(price: text, currency: currency)
+        d.decimalMark = mark
+        return d.normalizedPrice
+    }
+
+    func testAPriceMeansTheSameInEveryRegion() {
+        for mark in [".", ","] {
+            XCTAssertEqual(price("45,00", mark), "45.00")
+            XCTAssertEqual(price("45.00", mark), "45.00")
+            XCTAssertEqual(price("45,5", mark), "45.5")
+            XCTAssertEqual(price("1.250,00", mark), "1250.00")
+            XCTAssertEqual(price("1,250.00", mark), "1250.00")
+            XCTAssertEqual(price("1 250,50", mark), "1250.50")
+            XCTAssertEqual(price("1.250.000", mark), "1250000")
+            XCTAssertEqual(price("1250", mark), "1250")
+            XCTAssertEqual(price("0,99", mark), "0.99")
+            XCTAssertEqual(price("\u{0664}\u{0665}\u{066B}\u{0665}", mark), "45.5", "Arabic digits and mark")
+        }
+    }
+
+    /// One mark with three digits after it: a group mark where the region uses it as one.
+    /// Where it is the region's decimal mark it could be 1250 or 1.25, so it isn't listed.
+    func testAnUnclearPriceIsNotListed() {
+        XCTAssertEqual(price("1,250", "."), "1250")
+        XCTAssertEqual(price("1.250", ","), "1250")
+        XCTAssertNil(price("1.250", "."))
+        XCTAssertNil(price("1,250", ","))
+        for text in ["1,25,0", "1.2.3", "1,2.3,4", "1e5", "inf", "nan", "-5", ".", "12 34,5"] {
+            XCTAssertNil(price(text, "."), text)
+        }
+    }
+
+    func testSatsAreWhole() {
+        XCTAssertEqual(price("21.000", ".", currency: "SATS"), "21000")
+        XCTAssertEqual(price("21,000", ",", currency: "SATS"), "21000")
+        XCTAssertEqual(price("0", ".", currency: "SATS"), "0")
+        XCTAssertNil(price("45,50", ",", currency: "SATS"))
+    }
+
+    func testTheFormSaysWhatWillBeListed() {
+        XCTAssertNil(draft(price: "", currency: "EUR").priceNote)
+        XCTAssertNil(draft(price: "45.50", currency: "EUR").priceNote)
+        XCTAssertEqual(draft(price: "45,50", currency: "EUR").priceNote, "Listed as 45.50 EUR.")
+        XCTAssertEqual(draft(price: "free", currency: "EUR").priceNote, "Can't tell what price this is. Type it like 1250 or 45.50.")
+    }
 }
