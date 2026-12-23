@@ -81,11 +81,11 @@ function isVault(url) {
 const askable = (q, urls) => (vaultReads(q) ? urls : urls.filter(u => !isVault(u)))
 
 /** Asks each of `urls` on its own, so one that answered "nothing here" is told from one that never did: `heard.any` is
- *  set once one of them has. -> ask(filter) -> verified events */
+ *  set once one of them has. A vault's answer isn't a relay's: it says nothing of what your relays hold. -> ask(filter) -> verified events */
 function relayAsk(urls, ask, heard) {
   const shared = oneAsk()
   return async f => (await Promise.all(urls.map(url => ask(url, f, { maxWait: MAX_WAIT_MS, ask: shared })
-    .then(evs => { heard.any = true; return evs }, err => err?.events ?? [])))).flat().map(verifiedCopy).filter(Boolean)
+    .then(evs => { heard.any ||= !isVault(url); return evs }, err => err?.events ?? [])))).flat().map(verifiedCopy).filter(Boolean)
 }
 const result = (q, got, heard) => keep(q, got) ?? (heard.any ? { missing: true } : null)
 

@@ -45,7 +45,7 @@ const root = fileURLToPath(new URL("..", import.meta.url))
 const vite = await createServer({ root, configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, oxc: { jsx: { runtime: "automatic", importSource: "preact" } } })
 after(async () => { globalThis.fetch = realFetch; await vite.close() })
 const load = p => vite.ssrLoadModule(p)
-const { NoteText } = await load("/src/components/NoteText.jsx")
+const { NoteText, trimUrl } = await load("/src/components/NoteText.jsx")
 const { GroupMessageMedia } = await load("/src/components/GroupMessageMedia.jsx")
 const { DmReplyQuote } = await load("/src/components/DmReply.jsx")
 const { setQuoteSource } = await load("/src/net/quotes.js")
@@ -149,6 +149,22 @@ test("opening a filled card writes nothing: the thread gets the post in memory",
   assert.equal((await fetchNoteFromAuthor(post.id, { query: async () => assert.fail("no relay needed") })).id, post.id)
 })
 
+test("a hidden card gives nothing of the post away: no Ended, no label from its kind", async () => {
+  const { getBlocks } = await load("/src/net/blocks.js")
+  const ended = ev(30311, "", [["d", "l"], ["title", "My stream"], ["status", "ended"], ["streaming", "https://s.example/x.m3u8"]])
+  vaultWith(ended)
+  const links = [naddr(30311, "l"), nip19.noteEncode(ended.id)]
+  const labels = async () => (await draw(dm(links.join(" ")))).cls("msg-card").map(n => n.text)
+  assert.deepEqual(await labels(), ["Live stream · EndedMy stream", "Live stream · EndedMy stream"])
+  const had = getBlocks().blocked
+  had.add(PK)
+  try { assert.deepEqual(await labels(), ["Live streamQuote from someone you blocked", "PostQuote from someone you blocked"]) } finally { had.delete(PK) }
+})
+
+test("a link's trailing punctuation goes, and a ) only when the link has no ( for it", () => {
+  for (const [s, want] of [["https://x.com/a).", "https://x.com/a"], ["https://x.com/a_(b)", "https://x.com/a_(b)"], ["https://x.com/a_(b)).,", "https://x.com/a_(b)"], ["https://x.com/a.)", "https://x.com/a"], ["https://x.com/a]", "https://x.com/a]"], ["https://x.com/(a)))!", "https://x.com/(a)"]]) assert.equal(trimUrl(s), want)
+})
+
 test("200 links in one message are ten cards, and the vault is read for those only", async () => {
   let reads = 0
   const count = { query: async () => { reads++; return [] }, event: async () => ({ ok: true }) }
@@ -199,6 +215,11 @@ test("not found is said only when a relay answered: none asked, or none answerin
   const mine = ["wss://a.example", "wss://b.example"], from = (byRelay, relays = mine) => refLoad.loadRef(q(nevent(post)), { relays, ask: net(byRelay) })
   assert.equal(await from({}), null); assert.equal(await from({}, []), null)
   assert.deepEqual(await from({ "wss://b.example": [] }), { missing: true })
+  // Offline, your own vault still answers: that isn't your relays saying they don't have it.
+  const vault = "ws://127.0.0.1:3355/"
+  assert.equal(await from({ [vault]: [] }, [vault, ...mine]), null)
+  assert.deepEqual(await from({ [vault]: [], "wss://b.example": [] }, [vault, ...mine]), { missing: true })
+  assert.equal((await from({ [vault]: [post] }, [vault, ...mine])).ev.id, post.id, "what it has still fills the card")
   const author = (byRelay, ...urls) => refLoad.loadRefFromAuthor(q(nevent(post)), { vault: null, relays: mine, ask: net(byRelay), outboxes: lists(...urls) })
   assert.equal(await author({}), null, "no list of the author's found")
   assert.equal(await author({}, "wss://author.example"), null)
@@ -242,21 +263,21 @@ test("a forged or different post never fills the card", async () => {
 test("a deleted post says so and is never asked for again; someone else's deletion doesn't count", async () => {
   const mallory = generateSecretKey(), del = ev(5, "", [["e", post.id]], 2000)
   const fake = finalizeEvent({ kind: 5, content: "", tags: [["e", post.id]], created_at: 2000 }, mallory)
-  assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], ask: net({ "wss://m": [post, fake] }) })).ev.id, post.id)
+  assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m.example"], ask: net({ "wss://m.example": [post, fake] }) })).ev.id, post.id)
   refLoad.forgetRefs()
-  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], ask: net({ "wss://m": [post, del] }) }), { deleted: true })
+  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m.example"], ask: net({ "wss://m.example": [post, del] }) }), { deleted: true })
   const host = await draw(dm(nevent(post)))
   assert.equal(host.cls("msg-card-text")[0].text, CARD_TEXT.deleted)
   assert.equal(host.all(n => n.localName === "button").length, 0, "nothing left to tap")
   // Not found: the author a link names is only its sender's word, so that person's deletion says nothing.
   refLoad.forgetRefs()
-  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], ask: net({ "wss://m": [del] }) }), { missing: true })
+  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m.example"], ask: net({ "wss://m.example": [del] }) }), { missing: true })
   assert.deepEqual(await refLoad.loadRefFromAuthor(q(nevent(post)), { vault: null, relays: [], ask: net({ "wss://a.example": [del] }), outboxes: lists("wss://a.example") }), { missing: true })
   assert.equal(refLoad.heldRef(q(nevent(post))), null, "and an honest link to it isn't marked")
   // An address posted again after its deletion is there.
   refLoad.forgetRefs()
   const again = ev(30023, "New", [["d", "a"], ["title", "Again"]], 3000), old = ev(5, "", [["a", `30023:${PK}:a`]], 2000)
-  assert.equal((await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://m"], ask: net({ "wss://m": [article, again, old] }) })).ev.id, again.id)
+  assert.equal((await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://m.example"], ask: net({ "wss://m.example": [article, again, old] }) })).ev.id, again.id)
 })
 
 test("the card is one height in every state, and its words fit two lines", () => {
