@@ -121,13 +121,36 @@ extension EnvironmentValues {
     }
 }
 
-/// Holds the shapes of everything inside for as long as it is on screen.
+/// The shapes held for the post that is open in a list, kept by the list: a
+/// thread's card is built anew when a missing parent gives it another root,
+/// and the open post in it keeps its shapes. Let go when the post closes, so
+/// the next opening has the real ones.
+@MainActor
+final class OpenPostShapes {
+    private var held: [String: HeldMediaShapes] = [:]
+
+    func shapes(for noteId: String) -> HeldMediaShapes {
+        if let shapes = held[noteId] { return shapes }
+        let shapes = HeldMediaShapes()
+        held[noteId] = shapes
+        return shapes
+    }
+
+    /// `openNoteId` is the open post now; nil when none is.
+    func opened(_ openNoteId: String?) {
+        held = held.filter { $0.key == openNoteId }
+    }
+}
+
+/// Holds the shapes of everything inside for as long as it is on screen, or
+/// for as long as its list keeps them (`kept`).
 struct HoldsMediaShapes<Content: View>: View {
     var holds = true
+    var kept: HeldMediaShapes?
     @ViewBuilder let content: Content
     @State private var shapes = HeldMediaShapes()
 
     var body: some View {
-        content.environment(\.heldMediaShapes, holds ? shapes : nil)
+        content.environment(\.heldMediaShapes, holds ? kept ?? shapes : nil)
     }
 }
