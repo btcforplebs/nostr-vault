@@ -178,8 +178,9 @@ test("while an invoice is being paid, or may have been, its card offers no Pay, 
 test("an answer that doesn't rule a payment out counts as maybe paid; one that does, or an error before sending, brings Pay back", async () => {
   const no = code => new wallet.WalletError(code, "said no"), ends = [[no("OTHER"), "unsure"], [no("INTERNAL"), "unsure"], [no("SOMETHING_NEW"), "unsure"], [no(undefined), "unsure"], [new wallet.WalletPending("later"), "unsure"], [new Error("Couldn't reach your wallet's relay."), ""],
     ...["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED", "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION", "payment_failed"].map(c => [no(c), ""])]
+  const from = now() - 200 // read once: a clock ticking over between two would make the same invoice twice
   for (const [i, [e, want]] of ends.entries()) {
-    const inv = invoice({ at: now() - 200 - i })
+    const inv = invoice({ at: from - i })
     await assert.rejects(payOnce(inv, async () => { throw e }), x => x === e)
     assert.equal(paidState(inv), want, e.code ?? e.message)
     assert.equal(buttons(await draw(dm(inv)), "Pay").length, want ? 0 : 1)
