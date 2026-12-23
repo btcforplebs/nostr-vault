@@ -24,12 +24,15 @@ final class ShowPublishAsMeTests: XCTestCase {
     func testAnEditLeavesTheShowsRelayAndServerListsAlone() throws {
         let show = PodcastEventBuilder.Show(title: "S", owner: key("a"), guid: "g")
         let all = ShowPublishFlow.showTemplates(show, signer: .ownKey, writeRelays: ["wss://r"], servers: ["https://s"])
-        func kinds(_ missing: Set<Int>) -> [Int] { ShowPublishFlow.editTemplates(all, missing: missing).map(\.kind) }
+        var original = PodcastShowOriginal(tags: [["title", "S"]], content: "")
+        func kinds(_ missing: Set<Int>) -> [Int] { ShowPublishFlow.editTemplates(all, of: original, missing: missing).map(\.kind) }
         XCTAssertEqual(kinds([]), [PodcastDiscoveryKind.nativeShow, 0])
         XCTAssertEqual(kinds([10063]), [PodcastDiscoveryKind.nativeShow, 0, 10063], "one it never had")
+        original.profileUnread = true
+        XCTAssertEqual(kinds([]), [PodcastDiscoveryKind.nativeShow], "a profile may be out there unseen")
         // Only an edit of a show that is out: a new one sends all four.
         let publish = try AppSource.part(of: "Services/Podcast/PodcastPublisher.swift", from: "static func publishShow(", to: "\n    }\n")
-        XCTAssertTrue(publish.contains("if show.original != nil, signer == .ownKey {\n            templates = ShowPublishFlow.editTemplates("))
+        XCTAssertTrue(publish.contains("if let original = show.original, signer == .ownKey {"))
     }
 
     func testAsMeIsTheDefaultOnlyWhileTheSlotIsFree() {

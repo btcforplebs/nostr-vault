@@ -123,10 +123,11 @@ final class ListSaveRulesTests: XCTestCase {
                                         "NostrService+ListVersionSave.swift", "NostrService+MuteListBase.swift", "NostrService+UnsentLists.swift",
                                         "PodcastPublisher.swift"])
         let show = try AppSource.read("Services/Podcast/PodcastShowDetails.swift")
-        XCTAssertEqual(show.components(separatedBy: "guard let own = await ownRelays(key, nostr: nostr) else {").count - 1, 2,
-                       "the save and the list check both name the show's relays")
-        let own = try AppSource.part(of: "Services/Podcast/PodcastShowDetails.swift", from: "private static func ownRelays(", to: "\n    }\n")
-        XCTAssertTrue(own.contains("let known = NostrService.ownListRelays(for: key)\n        if !known.isEmpty { return known }"))
+        XCTAssertEqual(show.components(separatedBy: "await relays(of: key, nostr: nostr) else { return nil }").count - 1, 1,
+                       "a save names the show's relays")
+        XCTAssertTrue(try AppSource.read("Services/Podcast/PodcastPublisher.swift").contains("await PodcastShowDetails.relays(of: showKey, nostr: nostr)"))
+        let own = try AppSource.part(of: "Services/Podcast/PodcastShowDetails.swift", from: "static func relays(of show: String", to: "\n    }\n")
+        XCTAssertTrue(own.contains("let known = NostrService.ownListRelays(for: key)\n        if !known.isEmpty { return .init(own: known, listed: true, sent: sent) }"))
         XCTAssertTrue(own.contains("kind: 10002, for: key"), "looked up before falling back to where this app sends shows")
         let interests = try String(contentsOf: app.appendingPathComponent("Services/InterestListService.swift"), encoding: .utf8)
         XCTAssertTrue(interests.contains("InterestList.saveBase(") && interests.contains("own: NostrService.ownListRelays(for: hex)"),

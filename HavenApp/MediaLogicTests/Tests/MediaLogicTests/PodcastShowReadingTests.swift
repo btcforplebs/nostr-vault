@@ -62,6 +62,7 @@ final class PodcastShowReadingTests: XCTestCase {
 
     private typealias Profile = PodcastShowOriginal.Profile
     private let own = ["wss://a", "wss://b", "wss://c"]
+    private var relays: PodcastShowReading.Relays { .init(own: own, listed: true, sent: ["wss://s"]) }
 
     private func copy(_ at: Int64, _ title: String = "Streets") -> PodcastShowOriginal {
         .init(tags: [["title", title], ["p", key, "cohost"]], content: "", createdAt: at, profile: profile(at))
@@ -74,18 +75,18 @@ final class PodcastShowReadingTests: XCTestCase {
     }
 
     func testAnOldCopyFromOneRelayIsNeverSavedOver() {
-        XCTAssertNil(PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(5), by: ["wss://c", "wss://purplepag.es"]),
+        XCTAssertNil(PodcastShowReading.toSave(copy(5), relays: relays, show: answer(copy(5), by: ["wss://c", "wss://purplepag.es"]),
                                                profile: answer(profile(5), by: own), now: 100))
-        XCTAssertNil(PodcastShowReading.toSave(copy(5), own: own, show: answer(nil, by: []), profile: answer(nil, by: []), now: 100))
+        XCTAssertNil(PodcastShowReading.toSave(copy(5), relays: relays, show: answer(nil, by: []), profile: answer(nil, by: []), now: 100))
     }
 
     func testASaveGoesOnTheNewestOfEachOnceMostRelaysAnswered() {
         let two = ["wss://a", "wss://b"]
-        let newer = PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(9, "Sand"), by: two), profile: answer(profile(8), by: two), now: 100)
+        let newer = PodcastShowReading.toSave(copy(5), relays: relays, show: answer(copy(9, "Sand"), by: two), profile: answer(profile(8), by: two), now: 100)
         XCTAssertEqual(newer?.createdAt, 9)
         XCTAssertEqual(newer?.opened.title, "Sand")
         XCTAssertEqual(newer?.profile?.createdAt, 8)
-        let older = PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(3, "Then"), by: two), profile: answer(profile(2), by: two), now: 100)
+        let older = PodcastShowReading.toSave(copy(5), relays: relays, show: answer(copy(3, "Then"), by: two), profile: answer(profile(2), by: two), now: 100)
         XCTAssertEqual(older, copy(5), "the opened copy is the newer one")
     }
 
@@ -93,18 +94,40 @@ final class PodcastShowReadingTests: XCTestCase {
         var none = copy(5)
         none.profile = nil
         func save(_ opened: PodcastShowOriginal, _ p: ReplaceableLookup<Profile>?) -> PodcastShowOriginal? {
-            PodcastShowReading.toSave(opened, own: own, show: answer(copy(5), by: own, from: ["wss://a"]), profile: p, now: 100)
+            PodcastShowReading.toSave(opened, relays: relays, show: answer(copy(5), by: own, from: ["wss://a"]), profile: p, now: 100)
         }
         XCTAssertNil(save(copy(5), answer(nil, by: ["wss://a"])), "it has one, and it may have changed")
-        XCTAssertNil(save(none, answer(nil, by: ["wss://b"])), "the relay with the show didn't say it has none")
-        XCTAssertEqual(save(none, answer(nil, by: ["wss://a"])), none)
+        var unread = none
+        unread.profileUnread = true
+        XCTAssertEqual(save(none, answer(nil, by: ["wss://a", "wss://c", "wss://i"])), unread, "b is silent and may have one")
+        XCTAssertEqual(save(none, answer(nil, by: own + ["wss://i"])), none, "every relay says none")
+        XCTAssertEqual(save(copy(5), answer(profile(5), by: own, ahead: true))?.profileUnread, true, "an edit would lose to the one dated ahead")
+        // It stays off through the draft, until a profile is seen.
+        XCTAssertEqual(unread.newest(with: none).profileUnread, true)
+        XCTAssertNil(unread.newest(with: copy(5)).profileUnread)
+        XCTAssertNil(none.newest(with: unread).profileUnread, "read again: there is none")
         XCTAssertEqual(save(none, nil), none, "as me: the owner's profile isn't read")
     }
 
     func testACopyDatedAheadStopsTheSave() {
-        XCTAssertNil(PodcastShowReading.toSave(copy(5), own: own, show: answer(copy(5), by: own, ahead: true), profile: nil, now: 100))
-        XCTAssertNil(PodcastShowReading.toSave(copy(5_000), own: own, show: answer(copy(5), by: own), profile: nil, now: 100),
+        XCTAssertNil(PodcastShowReading.toSave(copy(5), relays: relays, show: answer(copy(5), by: own, ahead: true), profile: nil, now: 100))
+        XCTAssertNil(PodcastShowReading.toSave(copy(5_000), relays: relays, show: answer(copy(5), by: own), profile: nil, now: 100),
                      "opened on it: the older copy isn't sent instead")
+    }
+
+    func testARelayThatIsGoneDoesntLockTheShow() {
+        func save(_ own: [String], by: [String], gone: Set<String>) -> PodcastShowOriginal? {
+            var a = answer(copy(9), by: by)
+            a.unreachable = gone
+            return PodcastShowReading.toSave(copy(5), relays: .init(own: own, listed: true, sent: ["wss://s", "wss://t"]), show: a, profile: nil, now: 100)
+        }
+        XCTAssertEqual(save(["wss://a", "wss://x/"], by: ["wss://a", "wss://i"], gone: ["wss://x"])?.createdAt, 9)
+        XCTAssertNil(save(["wss://a", "wss://x"], by: ["wss://a", "wss://i"], gone: []), "only slow: it may hold a newer copy")
+        XCTAssertNil(save(["wss://a", "wss://x"], by: ["wss://a"], gone: ["wss://x"]), "two answers in all")
+        XCTAssertNil(save(["wss://a", "wss://x"], by: ["wss://i", "wss://j"], gone: ["wss://x"]), "one of its own must answer")
+        XCTAssertEqual(save(["wss://x"], by: ["wss://s", "wss://t"], gone: ["wss://x"])?.createdAt, 9, "all gone: where this app sends shows")
+        XCTAssertNil(save(["wss://x"], by: ["wss://i", "wss://j"], gone: ["wss://x"]))
+        XCTAssertNil(save(["wss://x"], by: [], gone: ["wss://x", "wss://s", "wss://t"]), "offline")
     }
 
     func testAShowsWriteRelays() {

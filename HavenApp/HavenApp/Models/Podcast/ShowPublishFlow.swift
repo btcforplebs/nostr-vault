@@ -115,8 +115,15 @@ enum ShowPublishFlow {
 
     /// What an edit of a show that is out sends: its relay list and server
     /// list stay as they are, and only one it never had (`missing`) goes out.
-    static func editTemplates(_ all: [AudioEventTemplate], missing: Set<Int>) -> [AudioEventTemplate] {
-        all.filter { ![10002, 10063].contains($0.kind) || missing.contains($0.kind) }
+    /// No profile goes out when it couldn't be told whether there is one.
+    static func editTemplates(_ all: [AudioEventTemplate], of original: PodcastShowOriginal, missing: Set<Int>) -> [AudioEventTemplate] {
+        all.filter { t in
+            switch t.kind {
+            case 0: return original.profileUnread != true
+            case 10002, 10063: return missing.contains(t.kind)
+            default: return true
+            }
+        }
     }
 
     static func signerNote(_ signer: Signer) -> String {

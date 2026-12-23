@@ -44,8 +44,17 @@ enum PodcastPublisher {
         var templates = ShowPublishFlow.showTemplates(show, signer: signer,
                                                       writeRelays: ConfigService.shared.config.showRelayListWriteRelays,
                                                       servers: servers)
-        if show.original != nil, signer == .ownKey {
-            templates = ShowPublishFlow.editTemplates(templates, missing: await PodcastShowDetails.missingLists(show: showKey, nostr: nostr))
+        // The show's own relays that aren't the account's: an edit goes there
+        // too, or their readers would keep the old copy.
+        var showRelays: [String] = []
+        if let original = show.original, signer == .ownKey {
+            var missing: Set<Int> = []
+            if let known = await PodcastShowDetails.relays(of: showKey, nostr: nostr) {
+                missing = await PodcastShowDetails.missingLists(show: showKey, relays: known, nostr: nostr)
+                let mine = Set(ConfigService.shared.config.writeRelays.map(ListMerge.relayKey))
+                showRelays = known.own.filter { !mine.contains(ListMerge.relayKey($0)) }
+            }
+            templates = ShowPublishFlow.editTemplates(templates, of: original, missing: missing)
         }
         var sent: [NostrEvent] = []
         // One relay OK per show event before the show counts as out and
@@ -67,9 +76,9 @@ enum PodcastPublisher {
         case .ownKey:
             for t in templates { sent.append(try signAsShow(t, show: showKey, owner: owner)) }
             for e in sent {
-                let ok = ShowKeyRelayOK(relays: relays)
+                let ok = ShowKeyRelayOK(relays: relays + showRelays)
                 landed.append(ok)
-                send(e, nostr: nostr, onRelayResult: ok.record)
+                send(e, nostr: nostr, extraRelays: showRelays, onRelayResult: ok.record)
             }
         }
         for ok in landed {
@@ -225,13 +234,13 @@ enum PodcastPublisher {
         }
     }
 
-    private static func send(_ event: NostrEvent, nostr: NostrService,
+    private static func send(_ event: NostrEvent, nostr: NostrService, extraRelays: [String] = [],
                              onRelayResult: ((String, Bool, String) -> Void)? = nil) {
         nostr.postEvent(event, directBroadcast: false)
         nostr.broadcastRawEvent([
             "id": event.id, "pubkey": event.pubkey, "created_at": event.created_at, "kind": event.kind,
             "tags": event.tags, "content": event.content, "sig": event.sig,
-        ], onRelayResult: onRelayResult)
+        ], extraRelays: extraRelays, onRelayResult: onRelayResult)
     }
 }
 
