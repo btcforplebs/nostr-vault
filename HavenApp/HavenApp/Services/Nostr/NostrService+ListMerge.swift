@@ -5,7 +5,8 @@ extension NostrService {
     /// tap. The restore rules (restoreList) plus the merge's own: the result
     /// is never empty; a base whose private part wasn't read is refused (the
     /// new event replaces that part, and entries never read would be wiped);
-    /// private entries are encrypted to the account again. Twin of web
+    /// private entries are encrypted to the account again, and must open again
+    /// before anything is signed (`ListMerge.sealed`). Twin of web
     /// `net/list-merge-save.js`.
     /// `base`: the current list the merge was built on (nil: there was none);
     /// `authors`: the pubkeys of every version the merge was built from (base
@@ -49,7 +50,11 @@ extension NostrService {
         } else if !privateTags.isEmpty {
             guard let data = try? JSONSerialization.data(withJSONObject: privateTags),
                   let json = String(data: data, encoding: .utf8),
-                  let sealed = try? await MuteListStore.encryptToSelf(json, me: me, nip04: false) else {
+                  // Nil too when the signer's answer doesn't open again to these entries.
+                  let sealed = await ListMerge.sealed(
+                    json, nip04: false,
+                    decrypt: { try await MuteListStore.decryptToSelf($0, me: me, nip04: $1) },
+                    encrypt: { try await MuteListStore.encryptToSelf($0, me: me, nip04: $1) }) else {
                 return .refused("Your private entries couldn't be encrypted. Nothing was changed.")
             }
             content = sealed
