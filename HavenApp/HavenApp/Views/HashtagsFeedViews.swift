@@ -333,6 +333,7 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         guard threaded else { return posts }
         let blocked = configService.activeAccountBlockedHexPubkeys
         // Screened, the order is the ranking (posts people responded to first).
+        posts.isRanked = model.screening
         posts.threads = FeedThreadGrouping.build(notes: posts.follows + posts.others, keepFeedOrder: model.screening) { id in
             guard let note = feedService.findNote(id: id), !blocked.contains(note.pubkey) else { return nil }
             return note

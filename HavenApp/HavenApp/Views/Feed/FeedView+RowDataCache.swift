@@ -143,7 +143,7 @@ extension FeedView {
         let placed = FeedThreadGrouping.placeThreads(
             built, frozenKeys: frozenThreadKeys,
             keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed).threads
-        let older = FeedThreadRegroup.older(in: placed, than: feedThreads)
+        let older = FeedThreadRegroup.older(in: placed, than: feedThreads, keepsFeedOrder: keepFeedOrder)
         guard !older.isEmpty else { return }
         feedThreads += older
         fetchMissingRoots(of: older)

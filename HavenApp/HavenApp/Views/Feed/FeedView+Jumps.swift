@@ -46,12 +46,15 @@ extension FeedView {
     /// `proxy` is nil in the Hashtags feed, which keeps no track of its lines.
     func fold(_ rootId: String, isOpen: Bool, closesOpen: Bool, proxy: ScrollViewProxy?) {
         let lines = threadLineTops, hold = lines.foldHold, stage = MotionStage.feed
-        hold.begin(rootId, isOpen: isOpen, contentTop: lines.contentTop, turnsAround: stage.isMoving) { y in
-            guard let proxy, lines.viewportHeight > 0 else { return }
+        hold.begin(rootId, isOpen: isOpen, contentTop: lines.contentTop, turnsAround: stage.isMoving) { top in
+            guard let proxy, lines.viewportHeight > 1 else { return }
             guard !stage.fingerIsDown else { return hold.release() }
-            proxy.scrollTo(ThreadFoldHold.markId(for: rootId), anchor: UnitPoint(x: 0.5, y: y / lines.viewportHeight))
+            // By the 1 pt mark at the list's top, the only one that is always
+            // there. The anchor is a point in that mark too, hence the 1.
+            proxy.scrollTo("top", anchor: UnitPoint(x: 0.5, y: top / (lines.viewportHeight - 1)))
         }
         stage.move {
+            hold.run(isOpen: isOpen)
             if closesOpen { expandedNoteId = nil }
             if isOpen { expandedThreadIds.insert(rootId) } else { expandedThreadIds.remove(rootId) }
         }
@@ -73,5 +76,6 @@ struct FeedListPlace: ViewModifier {
                 lineTops.contentTop = $0
                 MotionStage.feed.moved()
             }
+            .background { FoldSteps(hold: lineTops.foldHold) }
     }
 }

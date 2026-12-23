@@ -17,9 +17,9 @@ final class HashtagPostsTests: XCTestCase {
     private lazy var hold = HashtagPostsHold<TagNote>(stage: stage)
 
     private func notes(_ ids: String...) -> [TagNote] { ids.map { TagNote(id: $0) } }
-    private func thread(_ ids: String...) -> FeedThread<TagNote> {
+    private func thread(_ ids: String..., at time: Double = 0) -> FeedThread<TagNote> {
         let entries = ids.enumerated().map { FeedThreadEntry(note: TagNote(id: $1), depth: $0 == 0 ? 0 : 1) }
-        return FeedThread(rootId: ids[0], root: entries[0].note, entries: entries, latestActivity: .distantPast)
+        return FeedThread(rootId: ids[0], root: entries[0].note, entries: entries, latestActivity: Date(timeIntervalSince1970: time))
     }
 
     private func show(_ posts: HashtagPosts<TagNote>, paging: HashtagSection? = nil) async {
@@ -61,6 +61,30 @@ final class HashtagPostsTests: XCTestCase {
         stage.finger(down: false)
         XCTAssertEqual(hold.shown.others.map(\.id), ["a", "b", "c", "d"])
         XCTAssertEqual(hold.shown.follows.map(\.id), ["f", "g"])
+    }
+
+    /// A new reply moves the last card up: a newer one never goes under it.
+    func testOnlyOlderConversationsGoOnUnderACardThatMovedUp() async {
+        await show(HashtagPosts(others: notes("a", "c"), threads: [thread("a"), thread("c")]))
+        stage.finger(down: true)
+        await show(HashtagPosts(others: notes("c1", "new", "a", "c", "old"),
+                                threads: [thread("c", "c1"), thread("new"), thread("a"), thread("old")]), paging: .others)
+        XCTAssertEqual(hold.shown.threads.map(\.rootId), ["a", "c", "old"])
+    }
+
+    /// With a reply in every card shown, a new one comes right after them.
+    func testANewerConversationWaitsWhenEveryCardMovedUp() async {
+        await show(HashtagPosts(others: notes("a", "b"), threads: [thread("a", at: 9), thread("b", at: 8)]))
+        stage.finger(down: true)
+        var new = HashtagPosts(others: notes("a", "b", "new", "old"),
+                               threads: [thread("b", at: 12), thread("a", at: 11), thread("new", at: 10), thread("old", at: 1)])
+        await show(new, paging: .others)
+        XCTAssertEqual(hold.shown.threads.map(\.rootId), ["a", "b", "old"])
+
+        hold.showNow { HashtagPosts(others: self.notes("a", "b"), threads: [self.thread("a", at: 9), self.thread("b", at: 8)]) }
+        new.isRanked = true
+        await show(new, paging: .others)
+        XCTAssertEqual(hold.shown.threads.map(\.rootId), ["a", "b", "new", "old"], "a ranked feed goes by its own order")
     }
 
     func testOlderConversationsNeverShowAPostTwice() async {
