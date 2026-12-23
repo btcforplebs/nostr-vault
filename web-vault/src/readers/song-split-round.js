@@ -1,6 +1,6 @@
 // One split zap of a song, person by person (SongZapSplit.jsx; web bug hunt 2026-12-22, #8). Zapping again after some of
 // it failed pays only the people still unpaid, the amounts first chosen. A payment whose result isn't known (the wallet
-// didn't answer in time, net/wallet.js WalletTimeout) is "unclear": it may have gone through, so that person is paid
+// gave no clear answer, net/wallet.js mayBePaid) is "unclear": it may have gone through, so that person is paid
 // again only when the user says so, each time. Kept by account and song, here and in this browser (localStorage), so
 // closing the sheet, Now Playing moving on or a reload doesn't forget who was paid. Each payment is written down before
 // the wallet is asked: a page that closed meanwhile can't know how it ended, so it comes back as "unclear".

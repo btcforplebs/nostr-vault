@@ -2,9 +2,9 @@
 // THIS SPENDS MONEY. The amount is shown before anything happens, and a second "Pay" in a confirm step is the only
 // thing that pays; no clear answer clears the box, since paying again could pay twice.
 import { useEffect, useState } from "preact/hooks"
-import { MAX_SEND_SATS, WalletTimeout, sendCapRefusal } from "../net/wallet.js"
+import { MAX_SEND_SATS, WalletTimeout, mayBePaid, sendCapRefusal } from "../net/wallet.js"
 import { checkAmount, invoiceAmount, parsePayTarget, payLnurl, resolvePayTarget } from "../net/wallet-send.js"
-import { mayBePaid, payInvoiceOnce } from "../net/message-paid.js"
+import { payInvoiceOnce } from "../net/message-paid.js"
 
 const IRREVERSIBLE = "Lightning payments cannot be reversed."
 

@@ -12,7 +12,7 @@ import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
 import { freshLightningAddress } from "./profile-reach.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
-import { WalletTimeout, isMinibits, payInvoice, walletApp, walletState } from "./wallet.js"
+import { WalletTimeout, isMinibits, mayBePaid, payInvoice, walletApp, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
 
 export { invoiceMsat }
@@ -218,9 +218,10 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   let preimage
   try { preimage = await pay(wallet.conn, pr, { zapRequest: requestJson }) } catch (e) {
     // No answer in time, or an answer with no preimage yet (WalletPending): what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
-    if (e instanceof WalletTimeout) e.zap = {
+    // An error that doesn't rule it out counts too, but then the wallet did get it: it isn't named as one that never did.
+    if (mayBePaid(e)) e.zap = {
       request, invoice: pr, recipient, noteId, address, publisher: lnurl.nostrPubkey || null, relays: template.tags.find(t => t[0] === "relays").slice(1),
-      minibits: isMinibits(wallet.conn), app: walletApp(wallet.conn), found: () => { if (note?.id) markZapped(note.id, sats) },
+      ...(e instanceof WalletTimeout ? { minibits: isMinibits(wallet.conn), app: walletApp(wallet.conn) } : { minibits: false, app: "other" }), found: () => { if (note?.id) markZapped(note.id, sats) },
     }
     throw e
   }

@@ -11,7 +11,7 @@ export const walletUri = `nostr+walletconnect://${getPublicKey(walletKey)}?relay
 
 /** Who was asked to be paid, in order: [name, sats]. */
 export const paid = []
-/** name -> "paid" (default), "fails" (the wallet says no) "unclear" (it hasn't finished paying) or "silent" (no answer yet). */
+/** name -> "paid" (default), "fails" (the wallet says no), "odd" (an error that doesn't say whether it paid), "unclear" (it hasn't finished paying) or "silent" (no answer yet). */
 export const outcome = new Map()
 const invoices = new Map() // bolt11 -> { name, sats, preimage }
 
@@ -30,7 +30,7 @@ globalThis.WebSocket = class FakeSocket {
     const inv = invoices.get(params.invoice), how = outcome.get(inv.name) ?? "paid"
     paid.push([inv.name, inv.sats])
     if (how === "silent") return
-    const answer = how === "fails" ? { error: { code: "PAYMENT_FAILED", message: "no route" } } : { result: { preimage: how === "unclear" ? "" : inv.preimage } }
+    const answer = how === "fails" || how === "odd" ? { error: { code: how === "odd" ? "OTHER" : "PAYMENT_FAILED", message: "no route" } } : { result: { preimage: how === "unclear" ? "" : inv.preimage } }
     this.say("EVENT", this.sub, finalizeEvent({ kind: 23195, created_at: Math.floor(Date.now() / 1000), tags: [["p", a.pubkey], ["e", a.id]], content: encrypt(walletKey, a.pubkey, JSON.stringify(answer)) }, walletKey))
   }
 }

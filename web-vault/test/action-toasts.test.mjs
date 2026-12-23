@@ -153,7 +153,10 @@ test("two zaps in a row each keep their own pill", async t => {
 
 // Tron S1 on #3550, kept for NWC when the built-in wallet went.
 test("a zap the wallet didn't answer in time reads as may still pay, never failed", async () => {
-  const { WalletTimeout } = await import("../src/net/wallet.js")
+  const { WalletError, WalletTimeout, mayBePaid } = await import("../src/net/wallet.js")
+  assert.equal(zapMayStillPay, mayBePaid, "the rule Send and the invoice cards use")
+  assert.equal(zapMayStillPay(new WalletError("OTHER", "x")), true)
+  assert.equal(zapMayStillPay(new WalletError("PAYMENT_FAILED", "x")), false)
   assert.equal(zapMayStillPay(new WalletTimeout("late")), true)
   assert.equal(zapMayStillPay(new Error("x")), false)
   const p = zapFeedback("pending", "Alice", 21)
