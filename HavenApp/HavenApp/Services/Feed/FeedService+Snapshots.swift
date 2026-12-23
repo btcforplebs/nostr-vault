@@ -29,7 +29,17 @@ extension FeedService {
     }
 
     private var liveTimestampForSnapshot: Int64 {
-        AccountFeedSnapshot.liveTimestamp(of: feedMode, lastEvent: lastEventTimestamp)
+        // A refresh still waiting for contacts: the feed was changed (Media's
+        // Following / Global), and the posts and time are the old one's.
+        AccountFeedSnapshot.liveTimestamp(of: feedMode, lastEvent: lastEventTimestamp,
+                                          unfinished: isFullLoadRunning || refreshQueuedForMode != nil)
+    }
+
+    /// A load that began at 0 (the full first window) has not finished. It has
+    /// once every relay answered and the posts are merged (`finishFeedLoad`),
+    /// or after 20 s, so a dead relay can't hold it open.
+    var isFullLoadRunning: Bool {
+        subscriptionRoundSince == 0 && feedLoadingTimeout?.isValid == true
     }
 
     /// The feed on screen, or about to be, as snapshots name it.

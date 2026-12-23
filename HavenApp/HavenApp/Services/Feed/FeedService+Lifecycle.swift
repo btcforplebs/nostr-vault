@@ -508,6 +508,8 @@ extension FeedService {
     func pauseFeed() {
         guard !isPaused else { return }
         isPaused = true
+        // Cut off mid-load: the return asks for the full window again.
+        if isFullLoadRunning { lastEventTimestamp = 0 }
         disconnectFeedClients()
         disconnectInjectionClients()
         cancellables.removeAll()
@@ -545,6 +547,11 @@ extension FeedService {
             eoseCount = 0
             primaryEoseRelays.removeAll()
             subscriptionRoundSince = lastEventTimestamp
+            // Only marks the load as running (`isFullLoadRunning`).
+            if subscriptionRoundSince == 0 {
+                feedLoadingTimeout?.invalidate()
+                feedLoadingTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in }
+            }
             // Route through the idempotent reconciler so resume reconnects the
             // right relay set and (re)subscribes with the current follow set —
             // and self-heals contacts if the follow set is somehow empty.
