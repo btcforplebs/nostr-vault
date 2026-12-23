@@ -177,8 +177,9 @@ struct ValueStreamLedger: Codable, Equatable {
         case paid
         /// Nothing was paid and nothing will be: owed again.
         case notPaid
-        /// From before settles kept their quote: over, but nobody can say how
-        /// it ended. Cleared and not owed again, so it can't be paid twice.
+        /// Over, but nobody can say how it ended: from before settles kept
+        /// their quote, or its wallet is gone. Cleared and not owed again, so
+        /// it can't be paid twice.
         case overUnknown
         /// Still out, or nobody answered. Stays in flight.
         case unclear
@@ -195,6 +196,19 @@ struct ValueStreamLedger: Codable, Equatable {
         switch state {
         case .paid: return .paid
         case .unpaid: return openQuotes.contains(quote) ? .unclear : .notPaid
+        case nil: return .unclear
+        }
+    }
+
+    /// The same once the wallet that paid no longer exists (its account was
+    /// removed), so only the mint can say. "Unpaid" isn't owed again: that
+    /// wallet can't be asked whether its payment was still on its way.
+    static func answerWithoutWallet(for sent: Sent?, state: QuoteState?) -> Answer {
+        guard let sent else { return .overUnknown }
+        guard sent.quote != nil else { return .notPaid }
+        switch state {
+        case .paid: return .paid
+        case .unpaid: return .overUnknown
         case nil: return .unclear
         }
     }

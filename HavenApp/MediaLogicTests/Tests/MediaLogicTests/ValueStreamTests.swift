@@ -138,6 +138,31 @@ final class ValueStreamTests: XCTestCase {
         XCTAssertTrue(cleared.paidPerEpisode.isEmpty)
     }
 
+    /// Tron's review: removing an account deletes its wallet, and its unanswered settle then stayed
+    /// in flight for good. The mint alone answers, and "unpaid" is cleared without being owed again.
+    func testARemovedAccountsSettleIsAnsweredByTheMintAlone() throws {
+        func after(_ l: L, _ state: L.QuoteState?) -> L {
+            var l = l
+            let sent = l.sent?["alice@ln.example"]
+            l.apply(L.answerWithoutWallet(for: sent, state: state), to: "alice@ln.example")
+            return l
+        }
+        XCTAssertEqual(after(sentLedger(quote: nil), nil).due(flush: true, minSat: [:]).map(\.msat), [60_000],
+                       "no quote: it never reached the wallet")
+        let out = sentLedger(quote: "q1")
+        XCTAssertEqual(after(out, .paid).paidPerEpisode["e"], 62)
+        let unpaid = after(out, .unpaid)
+        XCTAssertTrue(unpaid.owed.isEmpty, "cleared, not owed again")
+        XCTAssertTrue(unpaid.paidPerEpisode.isEmpty)
+        XCTAssertEqual(after(out, nil), out, "no answer: keeps waiting")
+
+        // Only when the wallet's file is gone; one that won't open keeps waiting.
+        let payer = try String(contentsOf: ZapPendingTests.appFile("Services/Audio/ValueStreamPayer.swift"), encoding: .utf8)
+        let gone = try XCTUnwrap(payer.range(of: "guard CashuWalletService.exists(accountHex: account) else {\n            return ValueStreamLedger.answerWithoutWallet("))
+        let opened = try XCTUnwrap(payer.range(of: "try? CashuWalletService.wallet(accountHex: account)"))
+        XCTAssertLessThan(gone.lowerBound, opened.lowerBound)
+    }
+
     func testTheMintsAnswerMustBeAboutThisQuoteAndClear() {
         func state(_ json: String) -> L.QuoteState? { L.quoteState(Data(json.utf8), quote: "q1") }
         XCTAssertEqual(state(#"{"quote":"q1","state":"PAID"}"#), .paid)

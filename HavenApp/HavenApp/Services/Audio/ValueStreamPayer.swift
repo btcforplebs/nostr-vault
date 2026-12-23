@@ -58,9 +58,14 @@ enum ValueStreamPayer {
     // MARK: - A settle with no answer
 
     /// How a settle that never got a clear answer ended. Lets the wallet
-    /// finish what it can first, then asks the mint about the quote.
+    /// finish what it can first, then asks the mint about the quote. When the
+    /// wallet was deleted with its account, only the mint is asked.
     static func check(_ sent: ValueStreamLedger.Sent?, accountHex: String) async -> ValueStreamLedger.Answer {
-        guard let wallet = try? CashuWalletService.wallet(accountHex: sent?.account ?? accountHex),
+        let account = sent?.account ?? accountHex
+        guard CashuWalletService.exists(accountHex: account) else {
+            return ValueStreamLedger.answerWithoutWallet(for: sent, state: await quoteState(sent))
+        }
+        guard let wallet = try? CashuWalletService.wallet(accountHex: account),
               let before = try? await wallet.pending() else { return .unclear }
         if !before.isEmpty {
             try? await wallet.recover()
@@ -68,15 +73,14 @@ enum ValueStreamPayer {
         }
         guard let ops = try? await wallet.pending() else { return .unclear }
         let melts = ops.filter { $0.kind == "melt" }
-        var state: ValueStreamLedger.QuoteState?
-        if let mint = sent?.mint, let quote = sent?.quote { state = await quoteState(mint: mint, quote: quote) }
         return ValueStreamLedger.answer(for: sent, openQuotes: Set(melts.compactMap(\.quote)),
-                                        meltsOpen: melts.contains(where: \.isUnsettled), state: state)
+                                        meltsOpen: melts.contains(where: \.isUnsettled), state: await quoteState(sent))
     }
 
     /// `GET /v1/melt/quote/bolt11/{quote}` (NUT-05). Reads only.
-    private static func quoteState(mint: String, quote: String) async -> ValueStreamLedger.QuoteState? {
-        guard let url = ValueStreamLedger.quoteURL(mint: mint, quote: quote) else { return nil }
+    private static func quoteState(_ sent: ValueStreamLedger.Sent?) async -> ValueStreamLedger.QuoteState? {
+        guard let mint = sent?.mint, let quote = sent?.quote,
+              let url = ValueStreamLedger.quoteURL(mint: mint, quote: quote) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await URLSession.shared.data(for: request),
