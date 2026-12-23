@@ -254,7 +254,7 @@ struct EventBroadcastSheet: View {
                 Text("On \(foundCount) of \(inspector.relays.count)")
                     .font(.appSystem(size: 11, design: .monospaced))
                     .foregroundColor(.secondary)
-                    .contentTransition(.numericText())
+                    .contentTransition(Motion.isReduced ? .identity : .numericText())
                     .animation(Motion.fade, value: foundCount)
             }
 
@@ -445,7 +445,7 @@ struct EventBroadcastSheet: View {
             CopyableRow(label: "share link", value: shareURL)
 
             Button {
-                withAnimation(Motion.toggle) { showRawEvent.toggle() }
+                withAnimation(Motion.moving(Motion.toggle)) { showRawEvent.toggle() }
             } label: {
                 HStack {
                     sectionHeader("RAW EVENT")
@@ -470,7 +470,7 @@ struct EventBroadcastSheet: View {
                     .background(Color.platformTertiaryGroupedBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .textSelection(.enabled)
-                    .transition(.opacity)
+                    .transition(Motion.travel(.opacity))
             }
         }
     }
@@ -515,7 +515,7 @@ struct CopyableRow: View {
                 copy()
                 withAnimation(Motion.pop) { copied = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    withAnimation { copied = false }
+                    withAnimation(Motion.fade) { copied = false }
                 }
             } label: {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
