@@ -81,6 +81,17 @@ extension FeedService {
         }
     }
 
+    /// At launch: every account's unsent list is sent again by itself.
+    @MainActor
+    static func resumeUnsentContactLists() {
+        for owner in ConfigService.shared.allAccountHexes {
+            guard lastSignedContactList[owner] == nil,
+                  let list = UnsentFollowLists.shared.list(for: owner) else { continue }
+            lastSignedContactList[owner] = list.event
+            sendContactList(list.event, owner: owner, attempt: 1)
+        }
+    }
+
     /// Sends a signed follow list until a relay takes it. Nobody confirming
     /// (slow relays, our own sockets timing out) never rolls it back: the
     /// local relay's blaster may well have delivered it. It is sent again
@@ -161,7 +172,7 @@ extension FeedService {
         let screen = (pTags: feed.contactListPTags, pubkeys: feed.followedPubkeys)
         feed.publishContactList(rollback: screen) { reason in
             // A signer that said no isn't asked again and again: the taps stay
-            // remembered for the next follow.
+            // remembered for the next follow or launch.
             guard reason == .notSigned || reason == .wrongSigner else { later(); return }
             ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
                                            message: "Your last follow change isn't on your relays yet: your signer didn't sign it. It goes out with your next one.",
