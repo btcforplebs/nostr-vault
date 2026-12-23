@@ -211,6 +211,12 @@
 
 .path { white-space: nowrap; }
 
+/* On a phone a long menu path or address wraps instead of running off the side. */
+@media (max-width: 900px) {
+    .path { white-space: normal; }
+    .docs-article code { overflow-wrap: anywhere; }
+}
+
 /* Numbered steps */
 ol.steps { list-style: none; padding-left: 0; counter-reset: step; }
 

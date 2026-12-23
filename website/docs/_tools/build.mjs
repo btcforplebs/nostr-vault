@@ -185,7 +185,7 @@ function renderPage(page, sections, flat, aliases) {
     <link rel="apple-touch-icon" href="/assets/haven_icon.png">
     <link rel="stylesheet" href="/style.css?v=20261101">
     <link rel="stylesheet" href="/menu.css?v=20261025">
-    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261223">
     <script src="/docs/docs.js?v=20261025" defer></script>
     <script src="/menu.js?v=20261107" defer></script>
 </head>

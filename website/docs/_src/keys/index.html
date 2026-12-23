@@ -12,7 +12,7 @@
             "Disconnect Remote Signer", "Remove Local Key", "Delete Account", "Type DELETE to confirm", "Leave Nostr Forever", "Danger Zone",
             "Hold to Leave Nostr Forever", "Database & Reset", "Tutorials", "Relays", "Save", "Publish your relays?", "Publish", "No signing key"],
     "android": ["Accounts & Keys", "Add Account", "Owner", "Remote Signer", "Amber", "Local Key", "Switch to this account", "Signing",
-                "Reveal Private Key", "Import Private Key", "Encrypt with Password", "Connect Remote Signer (NIP-46)", "Connect Remote Signer",
+                "Reveal Private Key", "Import Private Key", "Encrypt with Password", "Connect Remote Signer",
                 "Disconnect Remote Signer", "Remove Local Key", "Remove Account", "Relays", "Publish your relays?"],
     "mac": ["Accounts & Keys", "Add Account", "Settings", "Account", "Delete Account", "Leave Nostr Forever", "Your Vault", "Database & Reset", "Relays & Media"],
     "web": ["Accounts & Keys", "Add Account", "Switch to This Account", "Sign out", "Remove Account", "Save and publish"]
@@ -70,10 +70,10 @@
     <li>In <span class="ui">Accounts &amp; Keys</span>, tap <span class="ui">Add Account</span>.</li>
     <li>Paste the account's key.
         <ul>
-            <li><strong>iPhone, iPad and Mac</strong> take its npub. To post with it, open the new account and tap
+            <li><strong>iPhone, iPad, Mac and Android</strong> take an npub or name@domain to read, or an nsec, an
+                ncryptsec or a bunker:// link to post too. You can also connect a signer app there.</li>
+            <li>To post later with an account you added to read, open it and tap
                 <span class="ui">Import Private Key</span> or <span class="ui">Connect Remote Signer</span>.</li>
-            <li><strong>Android</strong> takes an npub, an nsec or an ncryptsec, or
-                <span class="ui">Connect Remote Signer (NIP-46)</span>.</li>
             <li><strong>Web</strong> signs in with the account's own extension or bunker. The account you're using
                 stays signed in.</li>
         </ul></li>

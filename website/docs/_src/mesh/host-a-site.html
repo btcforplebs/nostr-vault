@@ -5,10 +5,11 @@
   "section": "mesh",
   "order": 6.6,
   "needs": "3.5",
-  "description": "Host an nsite (a folder of web pages) from Nostr Vault on your Mac over the FIPS mesh, at your FIPS Node's own address. Mac is in the TestFlight beta; iPhone is coming next.",
+  "description": "Host an nsite (a folder of web pages) from Nostr Vault on your Mac or iPhone over the FIPS mesh, at your FIPS Node's own address.",
   "checked": "3.5.3",
   "labels": {
-    "mac": ["Host a site", "Host a site…", "Preview", "Host", "Cancel", "Copy link", "Stop hosting", "Hosting on the mesh", "To host a site, sign in with a remote signer."]
+    "mac": ["Host your sites", "Add a site…", "Preview", "Host", "Cancel", "Copy link", "Update…", "More", "Remove from hosting…", "Start my sites when Nostr Vault opens", "Hosting on the mesh", "To host a site, sign in with a remote signer."],
+    "ios": ["Host your sites", "Copy link", "Hosting on the mesh", "Start my sites when Nostr Vault opens"]
   }
 }
 -->
@@ -16,8 +17,7 @@
     FIPS mesh. No domain name and no web host: the site lives at your FIPS Node's own address,
     <code>http://npub1&hellip;.fips:8080/</code>.</p>
 
-<div class="note"><p><strong>Beta.</strong> Host a site is on the Mac in the <a class="inline" href="/docs/beta/">TestFlight
-    beta</a> for now. Hosting from iPhone is coming next.</p></div>
+<p>You add a site on the Mac. An <a class="inline" href="#iphone">iPhone or iPad</a> can then host it too.</p>
 
 <h2 id="before">Before you start</h2>
 <ul>
@@ -26,15 +26,15 @@
     <li><strong>You sign in with a remote signer</strong>, such as Meshign. Hosting publishes your site as a signed
         Nostr note, and Nostr Vault only lets a remote signer sign it. If your key is stored in the app, the section
         says <span class="ui">To host a site, sign in with a remote signer.</span> and
-        <span class="ui">Host</span> stays off. You can still preview.</li>
+        <span class="ui">Add a site…</span> stays off.</li>
     <li><strong>A site folder.</strong> A folder of web pages with <code>index.html</code> at the top, or a .zip of
         one.</li>
 </ul>
 
 <h2 id="steps">Host your site</h2>
 <ol class="steps">
-    <li>Open <span class="path">Settings &rarr; Mesh</span> and find <span class="ui">Host a site</span>.</li>
-    <li>Click <span class="ui">Host a site…</span> and pick your site folder or .zip.</li>
+    <li>Open <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span> and find <span class="ui">Host your sites</span>.</li>
+    <li>Click <span class="ui">Add a site…</span> and pick your site folder or .zip.</li>
     <li>Check the site in the <span class="ui">Preview</span> window. Nothing is shared yet.</li>
     <li>Click <span class="ui">Host</span>. Nostr Vault saves the files to your Vault and asks your signer to sign
         the site.</li>
@@ -42,12 +42,22 @@
     <li>If macOS asks whether Nostr Vault may accept incoming connections, click <span class="ui">Allow</span>.
         Without it, nobody on the mesh can open the site.</li>
     <li>When it says <span class="ui">Hosting on the mesh</span>, click <span class="ui">Copy link</span> and share
-        it. The link looks like <code>http://npub1&hellip;.fips:8080/</code>.</li>
+        it. The link looks like <code>http://npub1&hellip;.fips:8080/</code>. Another site gets its own number at the
+        end.</li>
 </ol>
-<p>The site stays up while Nostr Vault is open. <span class="ui">Stop hosting</span> takes it down.</p>
+<p>The site stays up while Nostr Vault is open. The switch beside its name turns it off and on, and
+    <span class="ui">Update…</span> puts up a new version. <span class="ui">Start my sites when Nostr Vault opens</span>
+    brings back the ones that were on.</p>
+
+<h2 id="iphone">On iPhone and iPad</h2>
+<p>Sites you added on the Mac come to your phone with the rest of your vault. Open
+    <span class="path">Settings &rarr; Your Vault &rarr; Vault Mesh</span>, find
+    <span class="ui">Host your sites</span> and turn a site on. FIPS Node has to run on the phone too. The site is up
+    while Nostr Vault is open and the screen stays on, so keep the phone on a charger. The phone's link is its own, not
+    your Mac's.</p>
 
 <h2 id="address">Which npub is in the link</h2>
-<p>The address is your Mac's <strong>FIPS Node npub</strong>, the node's own key. It is never your account npub.
+<p>The address is the <strong>FIPS Node npub</strong> of the device that hosts the site: the node's own key. It is never your account npub.
     You can see it as <span class="ui">Using FIPS Node · npub1…</span> in
     <a class="inline" href="/docs/mesh/fips-node/#status">Vault Mesh's More options</a>. The site's
     content is signed by your account; the node only carries it.</p>
