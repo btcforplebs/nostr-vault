@@ -134,30 +134,21 @@ fun LinkPreviewCard(
                 Spacer(Modifier.width(10.dp))
             }
 
+            val (title, description, site) = CardShape.LINK.lines
             Column(modifier = Modifier.weight(1f)) {
                 // Title
                 if (!meta.title.isNullOrBlank()) {
-                    Text(
-                        text = com.nostrvault.util.CleanMode.shown(meta.title!!),
-                        color = PrimaryText,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    CardText(com.nostrvault.util.CleanMode.shown(meta.title!!), title, color = PrimaryText)
                 }
 
                 // Description
                 if (!meta.description.isNullOrBlank()) {
                     if (!meta.title.isNullOrBlank()) Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = com.nostrvault.util.CleanMode.shown(meta.description!!),
+                    CardText(
+                        com.nostrvault.util.CleanMode.shown(meta.description!!),
+                        description,
                         color = SecondaryText,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         // Two lines under a short title, one under a long one.
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -165,13 +156,7 @@ fun LinkPreviewCard(
 
                 // Domain
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = meta.siteName ?: extractDomain(url),
-                    color = TertiaryText,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                CardText(meta.siteName ?: extractDomain(url), site, color = TertiaryText)
             }
         } }
     }
@@ -253,22 +238,12 @@ private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier)
                 if (oembed == null) Box(
                     Modifier.padding(vertical = 2.dp).fillMaxWidth(0.7f).height(15.dp)
                         .clip(RoundedCornerShape(4.dp)).background(Surface3),
-                ) else Text(
-                    text = com.nostrvault.util.CleanMode.shown(title),
-                    color = PrimaryText,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ) else CardText(com.nostrvault.util.CleanMode.shown(title), CardShape.VIDEO_CAPTION.lines[0], color = PrimaryText)
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = listOfNotNull(channel?.let { com.nostrvault.util.CleanMode.shown(it) }, "youtube.com").joinToString(" · "),
+                CardText(
+                    listOfNotNull(channel?.let { com.nostrvault.util.CleanMode.shown(it) }, "youtube.com").joinToString(" · "),
+                    CardShape.VIDEO_CAPTION.lines[1],
                     color = TertiaryText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             } }
         }

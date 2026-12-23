@@ -204,6 +204,7 @@ internal fun VaultActivityScreen(
         )
     }
     val listState = rememberLazyListState()
+    val rowKey = { row: VaultAccountLine -> if (others) row.key else row.line.id }
     // A tapped notification's line (#3215): outlined a moment, and seen while the rest stay new.
     var focusedLineId by remember { mutableStateOf<String?>(null) }
     var seenLineIds by remember { mutableStateOf(emptySet<String>()) }
@@ -212,6 +213,7 @@ internal fun VaultActivityScreen(
         lines = { all },
         outsideLines = { outsideAll },
         shownIds = { rows.map { it.line.id } },
+        shownKeys = { rows.map(rowKey) },
         showList = { toOutside ->
             // Mentions leaves likes and zaps out; quietly, without the filter note.
             if (filter != VaultActivityFilter.ALL || outside != toOutside) {
@@ -260,7 +262,7 @@ internal fun VaultActivityScreen(
     }
     // New lines (a refresh on coming back to the tab, a tick) land above the
     // top line: show them rather than keep the old top line in place.
-    RevealNewestEffect(listState) { rows.map { if (others) it.key else it.line.id } }
+    RevealNewestEffect(listState) { rows.map(rowKey) }
     // A chip switch opens the new list at its top, not at the old one's
     // scroll offset over different rows (Logen 2026-11-14).
     ScrollTopOnChange(listState, currentChip)
@@ -398,7 +400,7 @@ internal fun VaultActivityScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(rows, key = { if (others) it.key else it.line.id }) { row ->
+                    items(rows, key = rowKey) { row ->
                         val line = row.line
                         // New if newer than any of its accounts' seen marks (one row for an event that tagged several).
                         val sinceOf = { hex: String -> if (hex != activeHex) otherUnreadSince[hex] ?: Long.MAX_VALUE else unreadSince }

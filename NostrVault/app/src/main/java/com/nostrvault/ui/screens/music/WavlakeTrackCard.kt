@@ -25,6 +25,7 @@ import com.nostrvault.service.music.MusicPlayer
 import com.nostrvault.service.music.PlayerTrack
 import com.nostrvault.ui.components.CardShape
 import com.nostrvault.ui.components.CardSpace
+import com.nostrvault.ui.components.CardText
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
@@ -92,9 +93,10 @@ fun WavlakeTrackCard(
             Artwork(t.albumArtUrl, 52.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, color = SecondaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("♪ Wavlake", color = SecondaryText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                val (title, artist, source) = CardShape.SONG.lines
+                CardText(t.title, title, color = PrimaryText)
+                CardText(t.artist, artist, color = SecondaryText)
+                CardText("♪ Wavlake", source, color = SecondaryText)
             }
         }
         IconButton(onClick = { if (isCurrent) MusicPlayer.togglePlayPause() else MusicPlayer.play(listOf(t)) }, modifier = Modifier.size(48.dp)) {
