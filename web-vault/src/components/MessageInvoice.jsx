@@ -24,12 +24,12 @@ export function MessageInvoice({ invoice, details, pay = false }) {
   const open = e => { e.stopPropagation(); setNow(seconds()); if (details.expires > seconds() && !paidState(invoice)) setSheet(true) }
   return (
     <span class={`msg-card msg-invoice${pay ? "" : " asked"}`}>
-      <span class="msg-card-label">Lightning invoice</span>
+      <span class="msg-card-label">{details.test ? "Test invoice, not real sats" : "Lightning invoice"}</span>
       <span class="msg-invoice-amount">{amountText(details.amount)}</span>
       {pay && <span class="msg-invoice-note"><bdi>{clean(details.memo)}</bdi></span>}
       {pay && <span class="msg-invoice-time">{SAYS[state] ?? expiryText(details.expires, now)}</span>}
       <span class="msg-invoice-acts">
-        {pay && !expired && !state && <button type="button" class="small primary" onClick={open}>Pay</button>}
+        {pay && !expired && !state && !details.test && <button type="button" class="small primary" onClick={open}>Pay</button>}
         <CopyButton text={invoice} label="Copy the invoice" />
       </span>
       {sheet && <Sheet invoice={invoice} onClose={() => setSheet(false)} />}

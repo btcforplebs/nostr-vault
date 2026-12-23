@@ -18,8 +18,10 @@ export function messageEmojiTags({ content, tags }) {
 const MAX_PICTURES = 100
 
 /** What a message's emoji are drawn from: { map: shortcode -> the picture this page has, left }, or null for none. */
-export function heldEmoji(tags) {
+export const heldEmoji = tags => (tags?.length ? heldPictures(emojiMap(tags), MAX_PICTURES) : null)
+/** The same from a map of shortcode -> url: a person's name (profiles.js), with fewer. */
+export function heldPictures(urls, left = 3) {
   const map = new Map()
-  for (const [code, url] of tags?.length ? emojiMap(tags) : []) { const img = heldPicture(url); if (img) map.set(code, img) }
-  return map.size ? { map, left: MAX_PICTURES } : null
+  for (const [code, url] of urls ?? []) { const img = heldPicture(url); if (img) map.set(code, img) }
+  return map.size ? { map, left } : null
 }

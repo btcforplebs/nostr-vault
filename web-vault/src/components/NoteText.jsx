@@ -30,7 +30,7 @@ import { parseHtree } from "../net/htree.js"
 import { liveDrops, liveRefs, trimAroundLive } from "../net/live-note.js"
 import { emojiMap } from "../net/custom-emoji.js"
 import { emojiNodes, heldEmojiNodes } from "./CustomEmoji.jsx"
-import { heldEmoji } from "../net/message-emoji.js"
+import { heldEmoji, heldPictures } from "../net/message-emoji.js"
 import { clean } from "../net/clean-mode.js"
 import { MAX_LINKS, NOTE_TOKEN, cardKey, messageParts, messageRef, takeCards } from "../net/message-refs.js"
 import { linkWords } from "../net/message-line.js"
@@ -98,7 +98,7 @@ export function NoteText(props) {
           if (hasFilePart(s)) return isFileLink(s) ? <DmPhoto key={i} link={s} load={images} /> : <span key={i}>{linkWords(s)}</span>
           const r = messageRef(s), token = cashuToken(s)
           if (token) return <CopyButton key={i} text={token} label="Copy the Cashu token" cls="msg-token" before="Cashu token" />
-          if (/^l/i.test(s)) return <span key={i}>{s}</span> // looks like an invoice and doesn't read
+          if (/^(?:l|cashu)/i.test(s)) return <span key={i}>{s}</span> // looks like an invoice or a token and isn't one
           if (r) return messageNode(r, i)
           if (/^@?nostr:/i.test(s)) return <span key={i} class="mention">{shortRef(s.replace(/^@?nostr:/i, ""))}</span>
         }
@@ -244,10 +244,10 @@ export function KnownMention({ pubkey }) {
   return knownMention(pubkey, useProfile(pubkey))
 }
 
-/** KnownMention's drawing, for a known profile `p` or none. */
+/** KnownMention's drawing, for a known profile `p` or none. Its custom emoji follow a message's rule: no picture is asked for. */
 export function knownMention(pubkey, p) {
   if (!p?.name) return <a class="mention mention-stub" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>{npubEncode(pubkey).slice(0, 12)}…</a>
-  return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{emojiNodes(p.name, p.emoji)}</a>
+  return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{heldEmojiNodes(p.name, heldPictures(p.emoji), "n")}</a>
 }
 
 // Drops trailing .,;:!? and any ")" without a matching "(" in the link, so "(see https://x.com/a)." links to https://x.com/a.
