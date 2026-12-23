@@ -395,6 +395,76 @@ func TestCopyDeleteSelfPickedPTagNoLongerWorks(t *testing.T) {
 	}
 }
 
+// A Mac whose main account is A takes back, from B's box, the delete it (or
+// its phone) made there as B: A's copy stays and the delete goes no further.
+func TestCopyDeleteFiledForAnotherAccountFromABoxIsNotTheOwners(t *testing.T) {
+	a, b, mac, phone := newTestKey(t), newTestKey(t), newTestKey(t), newTestKey(t)
+	for name, signer := range map[string]testKey{"this device": mac, "a paired phone": phone} {
+		t.Run(name, func(t *testing.T) {
+			openDeletesVault(t, a.pk)
+			pairMeshDevices(t, mac, phone)
+			config.WhitelistedPubKeys[b.pk] = struct{}{}
+			data := []byte("in both accounts")
+			sha := addBlob(t, a.pk, data)
+			addBlob(t, b.pk, data)
+			_, real := copySyncPair(t, a)
+			real.tokens[0].Device = phone.pk
+			box := &deletesA{fakeFilesA: &fakeFilesA{real: real, pageSize: 10},
+				deletes: []copyDeleteItem{{Ev: blobDeleteAuth(t, signer, nostr.Now()+1, sha), Owner: b.pk}}}
+			ts := httptest.NewServer(box)
+			t.Cleanup(ts.Close)
+			sync := func() {
+				if _, err := newCopyClient("npub1peer", ts.URL).sync(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sync()
+			if copyBlobFile(sha) == "" || blobRecords(t, sha) != 2 {
+				t.Fatal("B's delete reached a copy here")
+			}
+			if len(copyDeletesSince(0)) != 0 {
+				t.Fatal("B's delete was kept, so A's own devices would get it")
+			}
+			// The same delete filed for A still counts.
+			box.deletes[0].Owner = a.pk
+			sync()
+			if n := countIn(t, blossomDB, nostr.Filter{Kinds: []int{24242}, Authors: []string{a.pk}, Tags: nostr.TagMap{"x": []string{sha}}}); n != 0 {
+				t.Fatalf("A's own delete: %d records left, want 0", n)
+			}
+			if blobRecords(t, sha) != 1 || copyBlobFile(sha) == "" {
+				t.Fatal("A's delete reached B's copy")
+			}
+		})
+	}
+}
+
+// The other way: a Mac hands B's box a delete it filed for its own A.
+func TestCopyDeleteFiledForAnotherAccountIsNotTakenByABox(t *testing.T) {
+	a, b, box, mac := newTestKey(t), newTestKey(t), newTestKey(t), newTestKey(t)
+	openDeletesVault(t, b.pk)
+	pairMeshDevices(t, box, mac)
+	sha := addBlob(t, b.pk, []byte("B's copy on the box"))
+	s, call := copySyncServerFor(t, b)
+	s.tokens[0].Device = mac.pk
+	put := func(owner string) {
+		body, _ := json.Marshal(copyDeleteList{Deletes: []copyDeleteItem{{Ev: blobDeleteAuth(t, mac, nostr.Now()+1, sha), Owner: owner}}})
+		if rec := call(http.MethodPut, "/copy/v2/sync/deletes", body); rec.Code != http.StatusOK {
+			t.Fatalf("PUT: %d", rec.Code)
+		}
+	}
+	put(a.pk)
+	if copyBlobFile(sha) == "" || blobRecords(t, sha) != 1 {
+		t.Fatal("A's delete removed B's copy")
+	}
+	if list := call(http.MethodGet, "/copy/v2/sync/deletes?since=0", nil).Body.String(); strings.Contains(list, sha) {
+		t.Fatalf("A's delete is passed on: %s", list)
+	}
+	put(b.pk)
+	if copyBlobFile(sha) != "" {
+		t.Fatal("B's own delete was not taken")
+	}
+}
+
 // Tron #1997 D2: DELETEs on the https port from any key, for hashes that
 // aren't here, can't grow the pending map; an own account's are capped and
 // expire.

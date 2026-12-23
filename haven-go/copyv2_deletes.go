@@ -23,7 +23,9 @@ package main
 //
 // Which deletes a device takes from a peer, and for which account: one
 // signed by an own account (that account), by a device paired here or this
-// vault's own mesh key (the owner), or, from a peer, one the peer filed for
+// vault's own mesh key (the owner, unless the peer filed it for another
+// account: a paired device may delete for someone else's vault too, and that
+// delete is not the owner's), or, from a peer, one the peer filed for
 // the owner (a device paired only to the peer). The peer is trusted by its
 // live copy token and files only deletes it took itself or vetted the same
 // way. A tag the signer picks never widens it.
@@ -158,6 +160,10 @@ func copyDeleteOwner(ev *nostr.Event, peer, claimed string) string {
 	}
 	self := meshDevices.selfKey()
 	if (self != "" && ev.PubKey == self) || meshDevices.paired(ev.PubKey) {
+		// Filed for another account elsewhere: not the owner's delete.
+		if claimed != "" && claimed != owner {
+			return ""
+		}
 		return owner
 	}
 	// A device paired only to the peer: the peer vouches, and only for the
