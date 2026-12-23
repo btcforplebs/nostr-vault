@@ -96,6 +96,16 @@ object FollowListCopies {
         "Couldn't restore your follows: every relay refused the list, so the app still shows the follows you had. " +
             "Your vault kept the restored list. Check your relays in Settings › Relays, then restore it again."
 
+    /** [NOT_TAKEN] for a nuclear unfollow. */
+    const val UNFOLLOW_NOT_TAKEN =
+        "Couldn't unfollow them: every relay refused your new follow list, so nothing has changed and you still follow them. " +
+            "Check your relays in Settings › Relays, then try again."
+
+    /** [NOT_TAKEN] for a merge. */
+    const val MERGE_NOT_TAKEN =
+        "Couldn't save the merge: every relay refused the list, so nothing has changed and the app still shows the follows you had. " +
+            "Check your relays in Settings › Relays, then try again."
+
     /** Undo after a nuclear unfollow, with a newer list only this phone knows of ([newerThanFound]). */
     const val UNDO_NEWER =
         "This device has a newer copy of your follows that isn't in your vault or on your relays. Undo would replace it, " +
