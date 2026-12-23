@@ -9,6 +9,8 @@ import { loadHaven } from "../../../web-relay/src/haven/haven.js"
 import { HavenClient } from "../../../web-relay/src/haven/client.js"
 import { forgetMeshData } from "../../../web-relay/src/old-mesh-data.js"
 import { clearMediaCache } from "../net/media-engine.js"
+import { SHAPES_KEY, mediaShapes } from "../net/media-shapes.js"
+import { GRID_SHAPES_KEY, clearGridShapes } from "../net/media-mosaic.js"
 import { RELAY_NS } from "../../../web-relay/src/page-storage.js"
 import { clearSession } from "../session.js"
 import { forgetSynced } from "../net/feed-synced.js"
@@ -105,7 +107,7 @@ export async function storeNames(pubkey, idb = indexedDB) {
 }
 // Everything else this page keeps: the device key, the activity log, and which accounts the first sign-in's steps
 // screen has filled (net/vault-ready.js READY_KEY). The old browser mesh's keys go too (old-mesh-data.js).
-const LOCAL_KEYS = [DEVICE_KEY, "nv-log", "nv-ready"]
+const LOCAL_KEYS = [DEVICE_KEY, "nv-log", "nv-ready", SHAPES_KEY, GRID_SHAPES_KEY]
 const SESSION_KEY = "nv-session"
 
 /**
@@ -132,6 +134,8 @@ export function forgetAccountKeys(pubkey, { storage = localStorage, session = gl
 /** Sign-out: stop Haven, delete its stores, and drop the session, the device key, any old mesh keys, the log, the account's own
  *  keys, the notifications it has showing and the kept media. -> { failed } */
 export async function forgetThisBrowser({ vault, pubkey, storage = localStorage, idb = indexedDB, waitMs = 5000, session = globalThis.sessionStorage, sw = globalThis.navigator?.serviceWorker }) {
+  mediaShapes.clear({ stop: true, from: storage }) // first: a picture still loading, or a save still waiting, brings none back
+  clearGridShapes({ stop: true, from: storage })
   await vault?.haven.stop().catch(() => {})
   // Removing the session is also what tells this page's other tabs to stop (see onSignedOutElsewhere).
   clearSession(storage)

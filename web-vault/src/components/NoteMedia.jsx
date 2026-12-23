@@ -1,8 +1,10 @@
 // A note's images and videos under its text, as iOS FeedNoteRow+Media.swift: one item full width, at most 400 tall;
-// several a swipeable carousel 400 tall with a page indicator, every page filling it. A tap on an image opens them
+// its height held from the first draw (HeldMedia.jsx); several a swipeable carousel 400 tall with a page indicator, every page filling it. A tap on an image opens them
 // all full screen (MediaLightbox, iOS FeedMediaViewer). Cards don't open their thread on a tap in `.media-box`, except
 // on the empty space beside a lone photo (`.media-one`), which is the post's.
-import { useRef, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { HeldMedia } from "./HeldMedia.jsx"
+import { mediaShapes } from "../net/media-shapes.js"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { Chevron } from "./MediaParts.jsx"
 import { EngineVideo } from "./EngineVideo.jsx"
@@ -27,7 +29,9 @@ export function NoteMedia({ items, author, tags }) {
   return (
     <div class="media-box">
       {items.length === 1
-        ? <div class="media-one"><MediaItem item={items[0]} author={author} tags={tags} onOpen={() => setOpen(0)} /></div>
+        ? <div class="media-one"><HeldMedia key={items[0].url} url={items[0].url} said={items[0]} cls="one" photo={items[0].type !== "video"}>
+            <MediaItem item={items[0]} author={author} tags={tags} onOpen={() => setOpen(0)} />
+          </HeldMedia></div>
         : <MediaCarousel items={items} author={author} tags={tags} onOpen={setOpen} />}
       {open >= 0 && <MediaLightbox items={items} author={author} start={open} onClose={() => setOpen(-1)} />}
     </div>
@@ -71,6 +75,8 @@ function MediaPicture({ item, author, tags, onOpen, fit }) {
 /** Drawn at the size it is shown, a GIF as a still that plays on hover (small-image.js); the lightbox has the original. */
 function DrawnPicture({ item, author, onOpen, fit, cap, onBig }) {
   const small = useSmallSrc(item.url, { box: slot, fit, maxBytes: cap })
+  // The original's own size, read while making its still: the row's height the next time it is drawn.
+  useEffect(() => { if (small.width) mediaShapes.set(item.url, small.width, small.height) }, [item.url, small.width, small.height])
   if (small.ready && small.tooBig != null) return <BigPhotoTile size={small.tooBig} item={item} onLoad={onBig} maxH={MAX_H} />
   const ratio = item.width > 0 && item.height > 0 ? { aspectRatio: `${item.width} / ${item.height}`, maxHeight: MAX_H } : null
   return (

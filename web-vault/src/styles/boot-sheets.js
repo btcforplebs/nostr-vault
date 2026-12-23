@@ -8,6 +8,7 @@
 import "./moderation.css"
 import "./sno.css"
 import "./media.css"
+import "./held-media.css"
 import "./toast.css"
 import "./wallet.css"
 import "../readers/readers.css"

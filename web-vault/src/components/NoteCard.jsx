@@ -103,7 +103,7 @@ function card(event, memoryOnly, showParent, footer, trusted, outside, reposter)
 // middle-click opens the thread in a new browser tab, as a link would. `by`: a repost's reposter, carried in the link so
 // the thread page still says who reposted it.
 const openThread = (id, by = null) => e => {
-  if (e.target.closest("a, button, video, audio, .media-box :not(.media-one)")) return
+  if (e.target.closest("a, button, video, audio, .media-box :not(.media-one, .held-media)")) return
   if (e.type === "auxclick" && e.button !== 1) return
   if (e.metaKey || e.ctrlKey || e.button === 1) { open(threadHash(id, by), "_blank", "noopener"); return }
   location.hash = threadHash(id, by)
