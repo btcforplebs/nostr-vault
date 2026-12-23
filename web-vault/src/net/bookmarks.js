@@ -5,6 +5,7 @@
 // signs over a newer copy (list-edit.js publishList).
 import { latestList, publishList } from "./list-edit.js"
 import { decrypterFor } from "./blocks.js"
+import { inTurn } from "./in-turn.js"
 
 export const BOOKMARKS_KIND = 10003
 
@@ -71,8 +72,10 @@ export function loadBookmarks(ctx, { latest = latestList } = {}) {
   return loading
 }
 
-/** Adds or removes one public bookmark and saves the list. Throws list-edit.js ListNotSaved (and the like) on failure. */
-export async function setBookmark(ctx, ev, on, { latest = latestList, publish = publishList } = {}) {
+/** Adds or removes one public bookmark and saves the list, one change at a time (in-turn.js). Throws list-edit.js ListNotSaved (and the like) on failure. */
+export const setBookmark = (ctx, ev, on, opts) => inTurn(`${BOOKMARKS_KIND}:${ctx.session.pubkey}`, () => changeBookmark(ctx, ev, on, opts))
+
+async function changeBookmark(ctx, ev, on, { latest = latestList, publish = publishList } = {}) {
   const fresh = await latest(ctx, BOOKMARKS_KIND)
   const entry = entryFor(ev)
   const tags = toggled(fresh.event?.tags ?? [], entry, on)

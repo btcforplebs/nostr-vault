@@ -13,6 +13,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, relayLists, BROADCAST_RELAYS, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
 import { checkSigned } from "./sync.js"
+import { inTurn } from "./in-turn.js"
 import { hasMutedWord, isBlockedSubject, isMutedNote as gateMuted, gateWeb, noteSubject } from "./web-gate.js"
 import { findExtension } from "../signer/nip07.js"
 import { groupNotifications, classify } from "./notifications.js"
@@ -460,9 +461,11 @@ export async function setBlock(ctx, target, { block = true, isPrivate = false, a
  * Publish a new kind 10000 that `edit(base)` (-> { tags, content }) builds on the newest list: find it, guard it, edit
  * it, sign it, send it to the write relays, keep it in Haven's outbox, and show it at once. Throws (and publishes
  * nothing) when the guard or the edit refuses, or no relay took it. Blocking (setBlock) and muted words
- * (muted-words.js) both go through here. `ask` and `publish` are for tests. -> { event, relays }
+ * (muted-words.js) both go through here, one change at a time (in-turn.js). `ask` and `publish` are for tests. -> { event, relays }
  */
-export async function publishMuteList(ctx, edit, { ask, publish = (urls, ev) => pool.publish(urls, ev) } = {}) {
+export const publishMuteList = (ctx, edit, opts) => inTurn(`10000:${ctx.session.pubkey}`, () => changeMuteList(ctx, edit, opts))
+
+async function changeMuteList(ctx, edit, { ask, publish = (urls, ev) => pool.publish(urls, ev) } = {}) {
   const me = ctx.session.pubkey
   const { read = [], write = [] } = ctx.account.relays
   const found = await findLatestBlockList({ vault: ctx.vault, pubkey: me, relays: uniq([...read, ...write]), ask })
