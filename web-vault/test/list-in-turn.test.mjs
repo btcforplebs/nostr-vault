@@ -7,7 +7,8 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure
 import { setFollow } from "../src/net/follows.js"
 import { setBlock, loadBlocks, resetBlocks, pTags } from "../src/net/blocks.js"
 import { setMutedWord } from "../src/net/muted-words.js"
-import { setBookmark } from "../src/net/bookmarks.js"
+import { changeBookmark } from "../src/net/bookmarks.js"
+import { entryFor } from "../src/net/bookmark-entries.js"
 
 const sk = generateSecretKey(), me = getPublicKey(sk)
 const pk = () => getPublicKey(generateSecretKey())
@@ -79,7 +80,7 @@ test("two quick bookmarks both stick, and a refused one doesn't hold up the next
         return { event }
       },
     }
-    const [first] = await Promise.allSettled([setBookmark(acc.ctx, note("2"), true, opts), setBookmark(acc.ctx, note("3"), true, opts)])
+    const [first] = await Promise.allSettled([changeBookmark(acc.ctx, entryFor(note("2")), "add", opts), changeBookmark(acc.ctx, entryFor(note("3")), "add", opts)])
     assert.equal(first.status, refused ? "rejected" : "fulfilled")
     assert.deepEqual(values(acc.newest()).map(x => x[0]), refused ? ["1", "3"] : ["1", "2", "3"])
   }
