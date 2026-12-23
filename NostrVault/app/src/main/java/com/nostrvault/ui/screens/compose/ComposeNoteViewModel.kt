@@ -652,10 +652,15 @@ class ComposeNoteViewModel @Inject constructor(
 
         // Meant for chosen relays, and none of them can be tried: say why,
         // never send it the ordinary way.
-        chosenRelays()?.let(ComposeRelaysTarget::refusal)?.let {
+        val atTap = chosenRelays()
+        atTap?.let(ComposeRelaysTarget::refusal)?.let {
             _error.value = it
             return
         }
+        // What the composer showed at the tap is where this send goes. Another
+        // device's copy landing later may still name relays for a post that had
+        // none (never wider), but not change a list that was shown.
+        val sendOnlyTo = { atTap ?: chosenRelays() }
 
         // The account this note is for, locked now: the signer reads whichever
         // account is active when it signs, after the media upload, and the
@@ -797,7 +802,7 @@ class ComposeNoteViewModel @Inject constructor(
                 // exactly as below.
                 // The media queue posts the ordinary way later; a Relays-feed
                 // post must never go anywhere but its relays, so it waits here.
-                val onlyTo = chosenRelays()
+                val onlyTo = sendOnlyTo()
                 if (onlyTo != null && queuedMedia.any { it.url == null }) {
                     reportSendError(ComposeRelaysTarget.NEEDS_HOSTED_MEDIA)
                     finishSend()
@@ -872,14 +877,14 @@ class ComposeNoteViewModel @Inject constructor(
                     // Optimistic insert: inject the note immediately so the thread
                     // view shows it before relay confirmation (mirrors iOS behavior).
                     // Not a Relays-feed post: it shows only once a picked relay took it.
-                    if (chosenRelays() == null) feedService.emitOptimisticNote(postedNote)
+                    if (sendOnlyTo() == null) feedService.emitOptimisticNote(postedNote)
                     val replyNote = replyToNoteId?.let { feedService.findNote(it) }
                     val quoteNote = quoteTarget()
                     // The draft lives until the post goes out, so Cancel on
                     // the banner keeps the text and Edit reopens it (iOS
                     // PendingPostManager.startPost(draftId:)).
                     autoSaveJob?.cancel()
-                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey)
+                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey).copy(targetRelays = sendOnlyTo())
                     pendingPostManager.startPost(
                         event = event,
                         content = editableContent,
@@ -888,12 +893,12 @@ class ComposeNoteViewModel @Inject constructor(
                         draftId = draftId,
                         replyToId = replyToNoteId,
                         quoteToId = quoteToNoteId,
-                        targetRelays = chosenRelays(),
+                        targetRelays = sendOnlyTo(),
                         onWithdrawn = { draftService.restoreWithdrawnDraft(keptDraft, sentVersion) },
                     ) { evt, onOutcome ->
                         // Asked again as it goes out: the countdown is long
                         // enough for another device's copy to arrive.
-                        val relays = chosenRelays()
+                        val relays = sendOnlyTo()
                         if (relays != null) {
                             ComposeRelaysTarget.send(
                                 nostrService, evt, relays, postedNote, onOutcome,

@@ -53,7 +53,7 @@ class RelaysComposeTargetTest {
     /** In the composer, a target skips the optimistic insert and returns before postEvent. */
     @Test fun theComposerBranchesBeforePostEvent() {
         val vm = src("ui/screens/compose/ComposeNoteViewModel.kt")
-        assertTrue(vm.contains("if (chosenRelays() == null) feedService.emitOptimisticNote(postedNote)"))
+        assertTrue(vm.contains("if (sendOnlyTo() == null) feedService.emitOptimisticNote(postedNote)"))
         val branch = vm.indexOf("ComposeRelaysTarget.send(")
         val ret = vm.indexOf("return@startPost", branch)
         val post = vm.indexOf("nostrService.postEvent(evt", branch)
