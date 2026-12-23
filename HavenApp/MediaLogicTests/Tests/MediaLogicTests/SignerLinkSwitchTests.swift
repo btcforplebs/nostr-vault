@@ -114,6 +114,16 @@ final class SignerLinkSwitchTests: XCTestCase {
         XCTAssertEqual(store.config.accountBunkerConfigs["me"]?.signerPubkey, "old", "back to the one before both")
     }
 
+    /// Dead link, Cancel, then a new link to the same signer: when the dead
+    /// one gave up, it closed the new one's session.
+    func testALoginThatFailedClosesNoSession() {
+        let config = store("good").config
+        XCTAssertFalse(SignerLinkSwitch.closesSession(lateAnswer: nil, clientSecretKey: "dead", config: config))
+        XCTAssertFalse(SignerLinkSwitch.closesSession(lateAnswer: "", clientSecretKey: "dead", config: config))
+        XCTAssertTrue(SignerLinkSwitch.closesSession(lateAnswer: "me", clientSecretKey: "dead", config: config), "one that logged in did store one")
+        XCTAssertFalse(SignerLinkSwitch.closesSession(lateAnswer: "me", clientSecretKey: "good", config: config), "still an account's")
+    }
+
     func testTheSheetAndTheConnectStopOnCancel() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
@@ -127,5 +137,6 @@ final class SignerLinkSwitchTests: XCTestCase {
         let used = try XCTUnwrap(service.range(of: "connectionState = .connected\n        connectedSignerPubkey = pubkey"))
         XCTAssertLessThan(answered.lowerBound, checked.lowerBound)
         XCTAssertLessThan(checked.lowerBound, used.lowerBound)
+        XCTAssertTrue(service.contains("if SignerLinkSwitch.closesSession(lateAnswer: signerPubkey, clientSecretKey: clientSK"))
     }
 }

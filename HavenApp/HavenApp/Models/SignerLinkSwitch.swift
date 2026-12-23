@@ -51,6 +51,17 @@ final class SignerLinkSwitch {
         running = nil
     }
 
+    /// Whether a cancelled login's late answer leaves a session to close:
+    /// only one that logged in (`lateAnswer`, the account's key) stored any,
+    /// and an account still paired with `clientSecretKey` keeps it. Sessions
+    /// are kept per signer, so closing after a login that failed would cut
+    /// off a newer link to the same signer.
+    static func closesSession(lateAnswer: String?, clientSecretKey: String, config: HavenConfig) -> Bool {
+        guard let lateAnswer, !lateAnswer.isEmpty else { return false }
+        return config.nip46ClientSecretKey != clientSecretKey
+            && !config.accountBunkerConfigs.values.contains { $0.clientSecretKey == clientSecretKey }
+    }
+
     /// Ends the try still running and puts back what was there. Nothing to do
     /// once it has finished.
     func cancel() {

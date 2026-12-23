@@ -223,10 +223,7 @@ class NIP46Service: ObservableObject {
         // belongs to what came after. The session is kept only for an account
         // still paired with this key.
         if Task.isCancelled {
-            let now = ConfigService.shared.config
-            let paired = now.nip46ClientSecretKey == clientSK
-                || now.accountBunkerConfigs.values.contains { $0.clientSecretKey == clientSK }
-            if !paired {
+            if SignerLinkSwitch.closesSession(lateAnswer: signerPubkey, clientSecretKey: clientSK, config: ConfigService.shared.config) {
                 withCStrings([signerKey], { p in NIP46DropC(p[0]) })
                 // Sessions are kept per signer: this one took the place of a
                 // newer link's to the same signer, so that one connects again.
