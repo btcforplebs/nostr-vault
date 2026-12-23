@@ -605,6 +605,7 @@ class FeedService @Inject constructor(
     // One follow list signed at a time, each in a later second than the last (see publishContactList).
     internal val contactListPublishMutex = kotlinx.coroutines.sync.Mutex()
     internal val keptFollowsPending = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal val keptFollowTaps = KeptFollow.Taps()
     internal val lastContactListCreatedAt = java.util.concurrent.atomic.AtomicLong(0L)
     // The newest real kind 3 this device holds (loaded from relays or signed here), so a Save
     // never edits a copy older than one already seen. See ContactManager.saveBase.

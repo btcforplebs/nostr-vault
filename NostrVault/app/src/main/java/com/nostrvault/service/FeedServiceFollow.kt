@@ -22,11 +22,15 @@ import com.nostrvault.ui.notification.FollowKind
      * (or, refused, the last list that wasn't: [lastRealFollows])
      * is put back so the screen never shows a follow that was not published;
      * then [onFailed] runs, on the main thread.
+     *
+     * [kept]: the tap of a guide follow ([KeptFollow]), which has no [rollback]: only the person saying no to the
+     * signer takes it off again.
      */
     internal fun FeedService.publishContactList(
         shown: List<String>,
         edit: ContactManager.FollowEdit,
         rollback: List<String>? = null,
+        kept: KeptFollow.Tap? = null,
         onFailed: ((why: FollowPublishFailure?) -> Unit)? = null,
     ) {
         // Discovery's follows-of-follows tally is an hour-long cache of the
@@ -35,6 +39,8 @@ import com.nostrvault.ui.notification.FollowKind
         // itself: it rebuilds on a new list and the FileObserver re-reads it.)
         lastExtendedNetworkLoadTime = 0L
         val owner = nostrService.activeHexPubkey
+        // Followed again without the guide: an earlier cancel there no longer counts.
+        if (kept == null) keptFollowTaps.forget(edit.add, owner)
         // A key set up on this device has no list anywhere yet.
         val freshKey = FreshAccountKeys.isFresh(appContext, owner, 3)
         // Signed as the account this list belongs to: a switch while a signer
@@ -53,7 +59,7 @@ import com.nostrvault.ui.notification.FollowKind
                     contactListContent = real?.content ?: content
                     replaced = null
                 }
-                val restore = if (refused != null) lastRealFollows(refused, shown, rollback) else unsignedRollback(shown, rollback, owner)
+                val restore = if (kept != null) withoutCancelledTap(kept, owner) else rollbackWithoutCancelled(refused, shown, rollback, owner)
                 if (restore != null) {
                     _followedPubkeys.value = restore
                     recomputeFilteredNotes()
@@ -147,6 +153,11 @@ import com.nostrvault.ui.notification.FollowKind
                             null
                         } ?: run {
                             refusal = if (saidNo) FollowPublishFailure.SignerSaidNo else FollowPublishFailure.SignerDidNotSign
+                            // Before the lock is let go, so the edit waiting for it can't carry this one along.
+                            if (saidNo) {
+                                if (kept != null) keptFollowTaps.cancel(kept, owner, keptFollowsPending)
+                                else keptFollowTaps.cancelOther(edit.add, owner, keptFollowsPending)
+                            }
                             return@withLock null
                         }
                     lastContactListCreatedAt.updateAndGet { maxOf(it, event.createdAt) }
@@ -249,12 +260,9 @@ import com.nostrvault.ui.notification.FollowKind
                 val previous = _followedPubkeys.value
                 _followedPubkeys.value = followResult.pubkeys
                 if (keep) {
-                    // A follow from the guide always counts: never rolled back, retried quietly (KeptFollow).
+                    // A follow from the guide counts until the person says no to the signer: retried quietly (KeptFollow).
                     val owner = nostrService.activeHexPubkey
-                    keptFollowsPending[pubkey] = owner
-                    publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey))) { why ->
-                        if (KeptFollow.retryAfter(why)) retryKeptFollow(pubkey, owner, attempt = 1)
-                    }
+                    publishKeptFollow(startKeptFollow(pubkey, owner), owner, followResult.pubkeys, attempt = 0)
                 } else publishContactList(followResult.pubkeys, ContactManager.FollowEdit(add = listOf(pubkey)), rollback = previous) { why ->
                     notificationManager.followPublishFailed(listOf(pubkey), displayName, followFailedMessage(follow = true, why))
                 }
