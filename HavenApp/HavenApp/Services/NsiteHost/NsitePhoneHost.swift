@@ -2,15 +2,15 @@
 import Foundation
 import UIKit
 
-/// Hosts the account's nsite from this iPhone at
-/// `http://<FIPS Node npub>.fips:8080/`.
+/// Hosts the account's nsites from this iPhone, each at
+/// `http://<FIPS Node npub>.fips:<port>/`.
 ///
-/// Nothing is picked or signed here: the site was published from the Mac
-/// (NsiteHost), and its kind 15128 manifest and files reach this phone's
-/// Vault like the rest of the account. This serves the newest manifest in
-/// the phone's Vault from the Vault's own Blossom store, with the Mac's
-/// NsiteServer. Nostr Vault is only a client of FIPS Node: it binds the
-/// node's mesh address and asks the bridge to `listen` on 8080.
+/// Nothing is picked or signed here: sites are published from the Mac
+/// (NsiteHost), and their manifests (kind 15128 and 35128) and files reach
+/// this phone's Vault like the rest of the account. This lists them, gives
+/// each its own port on this phone, and serves the ones that are on from the
+/// Vault's own Blossom store (`NsiteRunner`). A newer version is served only
+/// once every one of its files is here; until then the old one stays up.
 ///
 /// iOS freezes the app off screen, so this serves while Nostr Vault is
 /// open, the same as the Vault on a charger (FipsMeshService kiosk mode):
@@ -20,34 +20,60 @@ import UIKit
 final class NsitePhoneHost: ObservableObject {
     static let shared = NsitePhoneHost()
 
-    enum Phase: Equatable {
-        case loading
-        /// No kind 15128 from this account in the phone's Vault.
-        case noSite
-        case ready(files: Int, onPhone: Int)
-        case working(String)
-        case hosting(link: String, files: Int, onPhone: Int)
-        /// Was hosting; Nostr Vault left the screen. Comes back with it.
-        case paused
-        case failed(String)
-    }
+    /// How often the Vault is asked for newer versions while a site is on.
+    private static let syncEvery: TimeInterval = 180
 
-    @Published private(set) var phase: Phase = .loading
+    @Published private(set) var book = NsiteBook()
+    @Published private(set) var states: [String: NsiteRunner.State] = [:]
+    /// The sites switched on since the app opened.
+    @Published private(set) var wanted: Set<String> = []
+    /// How many of a site's files this phone holds.
+    @Published private(set) var held: [String: Int] = [:]
+    /// A newer version that isn't all here yet: files here, files in all.
+    @Published private(set) var coming: [String: Coming] = [:]
+    /// Were on; Nostr Vault left the screen. Come back with it.
+    @Published private(set) var paused = false
+    /// The Vault was asked at least once.
+    @Published private(set) var loaded = false
+    @Published private(set) var problem: String?
 
-    private var manifest: [String: String] = [:]
-    private var onPhone = 0
-    private var mesh: NsiteServer?
-    private var boundAddress: String?
-    private var renew: Timer?
-    /// The owner tapped Host and hasn't tapped Stop.
-    private var wanted = false
+    struct Coming: Equatable { var here: Int; var total: Int }
+
+    private var unreadable = false
+    private var timer: Timer?
+    private var looking = false
+    private var lookAgain = false
+    private var syncing = false
+    private var synced: Date?
     private var observers: [NSObjectProtocol] = []
     private var leaveTask: UIBackgroundTaskIdentifier = .invalid
     private var trip = 0
-    /// Bumped by every stop: a serve that awaited across one stands down.
-    private var run = 0
+
+    private lazy var runner = NsiteRunner(
+        listen: { await NsiteNodeBridge.listen($0) },
+        unlisten: { await NsiteNodeBridge.unlisten($0) },
+        blob: { await NsiteVault.blob($0, cachedIn: Self.blobDir) },
+        onChange: { [weak self] states in
+            self?.states = states
+            ScreenAwake.set(nsite: states.values.contains { if case .hosting = $0 { return true }; return false })
+        })
+
+    nonisolated private static var blobDir: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("NsiteHost/blobs", isDirectory: true)
+    }
+    private let file = NsiteBookFile(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("NsiteHostSites.json"))
 
     private init() {
+        do {
+            book = try file.load()
+            let sites = book.sites
+            Task.detached(priority: .utility) { NsiteVault.prune(Self.blobDir, keeping: sites) }
+        } catch {
+            unreadable = true
+            problem = NsiteBookFile.unreadableLine
+        }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                             object: nil, queue: .main) { [weak self] _ in
@@ -60,137 +86,157 @@ final class NsitePhoneHost: ObservableObject {
     }
 
     private var config: HavenConfig { ConfigService.shared.config }
+    private var account: String { ConfigService.shared.activeAccountHexPubkey.lowercased() }
+    private var offScreen: Bool { UIApplication.shared.applicationState == .background }
 
-    // MARK: - The site
+    /// The active account's sites, and any other account's that are on.
+    var shown: [NsiteSite] { book.sites.filter { $0.account == account || wanted.contains($0.key) } }
 
-    /// Reads the newest root site the account has in this phone's Vault and
-    /// counts the files the Vault holds.
-    func load() {
-        guard mesh == nil, !wanted else { return }
-        phase = .loading
-        Task {
-            let hex = ConfigService.shared.activeAccountHexPubkey
-            guard !hex.isEmpty else { phase = .noSite; return }
-            let found = await NostrService.shared.fetchEvents(
-                filter: ["kinds": [NsiteHostLogic.rootSiteKind], "authors": [hex], "limit": 5],
-                from: [config.nostrURL], includeLoopback: true)
-            let newest = found.filter { $0.pubkey == hex && $0.kind == NsiteHostLogic.rootSiteKind }
-                .max { $0.created_at != $1.created_at ? $0.created_at < $1.created_at : $0.id > $1.id }
-            guard let newest else { manifest = [:]; phase = .noSite; return }
-            let map = NsiteHostLogic.pathMap(fromTags: newest.tags)
-            guard !map.isEmpty else { manifest = [:]; phase = .noSite; return }
-            manifest = map
-            let blobs = NsiteHostLogic.blobs(of: map)
-            onPhone = await Self.countOnPhone(blobs)
-            guard !wanted, mesh == nil else { return }
-            phase = .ready(files: blobs.count, onPhone: onPhone)
+    func filesLine(_ site: NsiteSite) -> String? {
+        held[site.key].map { NsiteHostLogic.phoneFilesLine(onPhone: $0, total: NsiteHostLogic.blobs(of: site.version.paths).count) }
+    }
+
+    // MARK: - The list
+
+    @discardableResult
+    private func change(_ edit: (inout NsiteBook) -> Void) -> Bool {
+        guard !unreadable else { return false }
+        var next = book
+        edit(&next)
+        guard next != book else { return true }
+        do { try file.save(next) } catch { problem = NsiteBookFile.notSavedLine; return false }
+        book = next
+        return true
+    }
+
+    /// The app delegate's one line. After launch, starts the sites that were
+    /// on, if the owner asked for that; else nothing. With FIPS Node not up
+    /// yet, `look` keeps trying.
+    static func appOpened() { Task { shared.startSaved() } }
+
+    private func startSaved() {
+        let start = book.toStart
+        guard !start.isEmpty else { return }
+        wanted.formUnion(start.map(\.key))
+        if offScreen { paused = true } else { look() }
+    }
+
+    func setStartWithApp(_ on: Bool) { change { $0.setStartWithApp(on, running: wanted) } }
+
+    func setOn(_ key: String, _ on: Bool) {
+        problem = nil
+        guard book.site(key) != nil else { return }
+        if on {
+            guard wanted.contains(key) || wanted.count < NsiteHostLogic.maxOn else { problem = NsiteHostLogic.maxOnLine; return }
+            guard change({ $0.set(key, on: true) }) else { return }
+            wanted.insert(key)
+        } else {
+            wanted.remove(key)
+            runner.stop(key)
+            change { $0.set(key, on: false) }
+            if wanted.isEmpty { paused = false }
+        }
+        look()
+    }
+
+    // MARK: - From the phone's Vault
+
+    func load() { Task { await sync() } }
+
+    /// Lists sites new to this phone (off, each with its own port), counts
+    /// their files, and moves to a newer version once all of it is here.
+    private func sync() async {
+        guard !syncing, !unreadable else { return }
+        syncing = true
+        defer { syncing = false; loaded = true }
+        let account = account
+        guard !account.isEmpty else { return }
+        let kinds = [NsiteHostLogic.rootSiteKind, NsiteHostLogic.namedSiteKind]
+        let found = await NsiteVault.manifests(account: account, kinds: kinds, from: [config.nostrURL])
+        synced = Date()
+        for m in found {
+            let key = NsiteBook.key(account: account, d: m.d)
+            let name = m.title ?? (m.d.isEmpty ? "My site" : m.d)
+            if let site = book.site(key) {
+                await take(m.version, name: name, for: site)
+            } else {
+                change { _ = $0.add(account: account, d: m.d, name: name, version: m.version, bytes: 0) }
+            }
+            await count(key)
         }
     }
 
-    // MARK: - Host
-
-    func host() {
-        guard !manifest.isEmpty else { return }
-        wanted = true
-        phase = .working("Checking FIPS Node…")
-        Task {
-            guard wanted else { return }
-            guard let node = await NsiteNodeBridge.status() else {
-                fail("FIPS Node isn't running. Start it, then host again."); return
-            }
-            guard let link = NsiteHostLogic.link(nodeNpub: node.npub) else {
-                fail("FIPS Node didn't give its address."); return
-            }
-            guard wanted, UIApplication.shared.applicationState != .background else { return }
-            await serveMesh(address: node.address, link: link)
+    /// The gate on a newer version: every file on the phone and hashing to
+    /// its name, then saved and swapped in one step.
+    private func take(_ newest: NsiteVersion, name: String, for site: NsiteSite) async {
+        let key = site.key
+        guard newest.isNewer(than: site.version) else { coming[key] = nil; return }
+        let blobs = NsiteHostLogic.blobs(of: newest.paths)
+        var here = Set<String>()
+        for sha in blobs where await NsiteVault.blob(sha, cachedIn: Self.blobDir) != nil { here.insert(sha) }
+        guard NsiteHostLogic.phoneVersion(serving: site.version, newest: newest, held: here) == newest else {
+            coming[key] = Coming(here: here.count, total: blobs.count)
+            return
         }
+        guard change({ $0.set(key, version: newest, bytes: 0); $0.rename(key, to: name) }) else { return }
+        runner.swap(key, paths: newest.paths)
+        coming[key] = nil
     }
 
-    func stopHosting() {
-        let was = mesh != nil
-        wanted = false
-        stopServing()
-        if was { Task { await NsiteNodeBridge.unlisten() } }
-        load()
+    private func count(_ key: String) async {
+        guard let site = book.site(key) else { return }
+        let sizes = await NsiteVault.held(NsiteHostLogic.blobs(of: site.version.paths))
+        held[key] = sizes.count
+        let bytes = sizes.values.reduce(0, +)
+        guard let now = book.site(key), now.version == site.version, now.bytes != bytes else { return }
+        change { $0.set(key, version: now.version, bytes: bytes) }
     }
 
-    private func fail(_ why: String) {
-        wanted = false
-        stopServing()
-        phase = .failed(why)
-    }
+    // MARK: - Serving
 
-    /// Binds the node's mesh address on :8080, then asks the bridge to let
-    /// the mesh in.
-    private func serveMesh(address: String, link: String) async {
-        let gen = run
-        let b = Self.blossom()
-        let base = await b.localBlossomURL()
-        let session = b.localhostSession
-        // A stop or a pause while awaiting wins (Tron, #4004).
-        guard wanted, gen == run, UIApplication.shared.applicationState != .background else { return }
-        mesh?.stop()
-        boundAddress = address
-        do {
-            mesh = try NsiteServer(manifest: manifest, host: address, port: NsiteHostLogic.meshPort,
-                                   blob: { sha in await Self.vaultBlob(sha, base: base, session: session) },
-                                   onEvent: { [weak self] ev in
-                Task { @MainActor in
-                    guard let self else { return }
-                    switch ev {
-                    case .ready: await self.listen(link: link)
-                    case .failed(let m): self.fail("Couldn't serve on the mesh address: \(m)")
-                    }
+    /// Brings what is up in line with what is on. Runs on every switch and
+    /// every `lookEvery` while a site is on.
+    private func look() {
+        guard !looking else { lookAgain = true; return }
+        looking = true
+        Task {
+            repeat {
+                lookAgain = false
+                var node: (npub: String, address: String, run: String?)?
+                if !wanted.isEmpty, !paused {
+                    node = await NsiteNodeBridge.status()
+                    // One lost datagram doesn't take the sites down.
+                    if node == nil { node = await NsiteNodeBridge.status() }
                 }
-            })
-        } catch { fail("Couldn't serve on the mesh address.") }
-    }
-
-    private func listen(link: String) async {
-        guard wanted, mesh != nil else { return }
-        switch await NsiteNodeBridge.listen() {
-        case .ok:
-            guard wanted, mesh != nil else { return }
-            phase = .hosting(link: link, files: NsiteHostLogic.blobs(of: manifest).count, onPhone: onPhone)
-            ScreenAwake.set(nsite: true)
-            startRenewing(link: link)
-        case .refused(let why):
-            fail("FIPS Node refused port \(NsiteHostLogic.meshPort) (\(why)).")
-        case .none:
-            fail("FIPS Node didn't answer. Update it, then host again.")
-        }
-    }
-
-    /// iPhone keeps a listen 10 minutes; renewing every 3 also notices a
-    /// node restart that moved the address, and binds again.
-    private func startRenewing(link: String) {
-        renew?.invalidate()
-        renew = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.wanted, self.mesh != nil else { return }
-                if let node = await NsiteNodeBridge.status(), node.address != self.boundAddress {
-                    await self.serveMesh(address: node.address, link: NsiteHostLogic.link(nodeNpub: node.npub) ?? link)
+                // A stop or a pause while awaiting wins (Tron, #4004).
+                guard !paused, !offScreen || leaveTask != .invalid else { break }
+                let sites = book.sites.filter { wanted.contains($0.key) }
+                if let node {
+                    runner.serve(sites, node: (node.npub, node.address))
                 } else {
-                    await self.listen(link: link)
+                    runner.stopAll(sites.map(\.key), why: "FIPS Node isn't running. The site comes back when it is.", nodeGone: true)
                 }
-            }
+            } while lookAgain
+            looking = false
+            keepLooking(!wanted.isEmpty && !paused)
+            if !wanted.isEmpty, !paused, Date().timeIntervalSince(synced ?? .distantPast) >= Self.syncEvery { await sync() }
         }
     }
 
-    private func stopServing() {
-        renew?.invalidate(); renew = nil
-        mesh?.stop(); mesh = nil
-        boundAddress = nil
-        run += 1
-        ScreenAwake.set(nsite: false)
+    private func keepLooking(_ on: Bool) {
+        guard on else { timer?.invalidate(); timer = nil; return }
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: NsiteRunner.lookEvery, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.look() }
+        }
     }
 
     // MARK: - Off screen
 
     /// A short trip out keeps serving; past the grace, stop and unlisten
-    /// (iOS would freeze the socket anyway).
+    /// (iOS would freeze the sockets anyway).
     private func appLeft() {
-        guard wanted, mesh != nil else { return }
+        guard !wanted.isEmpty, !paused else { return }
         trip += 1
         let mine = trip
         endLeaveTask()
@@ -207,15 +253,14 @@ final class NsitePhoneHost: ObservableObject {
 
     private func pauseIfAway(_ mine: Int) {
         guard mine == trip else { return }
-        guard wanted, mesh != nil, UIApplication.shared.applicationState == .background else {
-            endLeaveTask(); return
-        }
-        stopServing()
-        phase = .paused
-        print("NsiteHost: Nostr Vault left the screen, site paused")
-        // The unlisten goes out inside the background task, then it ends.
+        guard !wanted.isEmpty, !paused, offScreen else { endLeaveTask(); return }
+        paused = true
+        keepLooking(false)
+        for key in wanted { runner.stop(key) }
+        print("NsiteHost: Nostr Vault left the screen, sites paused")
+        // The unlistens go out inside the background task, then it ends.
         Task {
-            await NsiteNodeBridge.unlisten()
+            await runner.settle()
             if mine == self.trip { self.endLeaveTask() }
         }
     }
@@ -223,58 +268,15 @@ final class NsitePhoneHost: ObservableObject {
     private func appBack() {
         trip += 1
         endLeaveTask()
-        guard wanted, mesh == nil, phase == .paused else { return }
-        host()
+        guard paused else { return }
+        paused = false
+        look()
     }
 
     private func endLeaveTask() {
         guard leaveTask != .invalid else { return }
         UIApplication.shared.endBackgroundTask(leaveTask)
         leaveTask = .invalid
-    }
-
-    // MARK: - The phone's Vault
-
-    nonisolated private static var workDir: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("NsiteHost", isDirectory: true)
-    }
-
-    private static func blossom() -> BlossomService {
-        BlossomService(configService: ConfigService.shared, nostrService: NostrService.shared)
-    }
-
-    /// How many of `blobs` the phone's Vault holds (HEAD by hash).
-    private static func countOnPhone(_ blobs: [String]) async -> Int {
-        let b = blossom()
-        let base = await b.localBlossomURL()
-        let session = b.localhostSession
-        var n = 0
-        for sha in blobs {
-            guard let url = URL(string: "\(base)/\(sha)") else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = "HEAD"
-            req.timeoutInterval = 5
-            if let (_, resp) = try? await session.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 { n += 1 }
-        }
-        return n
-    }
-
-    /// A blob from the Vault's own Blossom store (`base`), by hash, as a
-    /// file: downloaded once to disk (never into memory), kept only when it
-    /// hashes to its name, then served from there.
-    nonisolated private static func vaultBlob(_ sha: String, base: String, session: URLSession) async -> URL? {
-        let dir = workDir.appendingPathComponent("blobs", isDirectory: true)
-        let dest = dir.appendingPathComponent(sha)
-        if FileManager.default.fileExists(atPath: dest.path) { return dest }
-        guard let url = URL(string: "\(base)/\(sha)"),
-              let (tmp, resp) = try? await session.download(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        guard NsiteHostLogic.sha256(ofFile: tmp) == sha else { return nil }
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? FileManager.default.moveItem(at: tmp, to: dest)
-        return FileManager.default.fileExists(atPath: dest.path) ? dest : nil
     }
 }
 #endif
