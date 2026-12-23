@@ -104,6 +104,6 @@ textarea.wallet-uri { width: 100%; resize: vertical; font: 13px var(--mono); }
 .wallet-balance.stale .wallet-sats-big { color: var(--text-2); }
 .wallet-hero .wallet-retry { align-self: flex-start; }
 .note-actions .note-action.zap-button.pending, .person-actions .zap-button.pending { color: #ff9f0a; }
-.zap-button.pending svg { animation: zap-wait 1.6s ease-in-out infinite; }
+.zap-button.pending svg { animation: zap-wait var(--loop) infinite; }
 @keyframes zap-wait { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .zap-button.pending svg { animation: none; } }

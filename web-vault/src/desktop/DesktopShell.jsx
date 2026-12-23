@@ -14,6 +14,7 @@ import { SettingsScreen } from "../screens/SettingsScreen.jsx"
 // layout uses: the boot bundle carries the desktop layout and the Feed, not Compose's editors or the Vault's gallery.
 import { composeHrefFor, composeRelaysNow } from "../net/relays-feed.js"
 import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, ReaderPane, WotPane, MessagesPane, SettingsPane } from "../screens/lazy-screens.js"
+import { threadKey } from "../components/thread-tap.js"
 import { drawsHere as settingsInNapplet } from "../napplet/settings-answer.js"
 import { nappletsOn } from "../napplet/flag.js"
 import { isPeerId } from "../net/dm-room.js"
@@ -144,7 +145,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   // A group's chat: the phone's screen beside the list (the Messages napplet shows no groups yet: plan v2).
   const detail = view.route === "messages" ? (dm && !napplets ? <div class="desk-pane"><ConversationScreen key={dm} ctx={ctx} peer={dm} /></div>
     : group ? <div class="desk-pane"><GroupChatScreen key={group} ctx={ctx} groupKey={group} /></div> : null)
-    : note ? <ThreadPane key={napplets ? "reader" : note} ctx={ctx} id={note} by={by} onClose={closeDetail} reader={napplets} /> : null
+    : note ? <ThreadPane key={napplets ? "reader" : threadKey(note)} ctx={ctx} id={note} by={by} onClose={closeDetail} reader={napplets} /> : null
 
   const full = view.route === "wot" || view.route === "relay" || view.route === "devices"
   // Settings, Accounts and Wallet: one page across the main area, the phone's own screen with its ‹ Settings button.
@@ -203,7 +204,7 @@ function ThreadPane({ ctx, id, by, onClose, reader = true }) {
       </header>
       {reader ? <ReaderPane ctx={ctx} open={{ archetype: "note", action: "open", payload: { id, side: true, ...(by ? { by } : {}) } }} keys={false} fullCompose />
         : <ThreadScreen ctx={ctx} id={id} by={by} />}
-      {!reader && !ctx.signer?.readOnly && <div class="desk-reply"><ComposeScreen ctx={ctx} fixed={{ mode: "reply", id }} inline /></div>}
+      {!reader && !ctx.signer?.readOnly && <div class="desk-reply"><ComposeScreen key={id} ctx={ctx} fixed={{ mode: "reply", id }} inline /></div>}
     </div>
   )
 }

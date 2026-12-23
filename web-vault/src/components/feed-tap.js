@@ -3,7 +3,9 @@
 // was opened still open.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { unfold } from "./chrome-fold.js"
-import { landOn, onReaderScroll, tapLine } from "./tap-line.js"
+import { SIZES, feedLook, feedMove } from "./feed-morph.js"
+import { moving, onReaderScroll, scrollObject, settled, stopMove } from "./motion.js"
+import { feedLine, fitTapRoom, tapLine } from "./tap-line.js"
 
 const PIN_MS = 5000 // the spot is held this long at most as the list draws again
 let kept = { openId: null }
@@ -19,30 +21,34 @@ export const savedFeedSpot = key => spots.get(key) ?? null
 export const feedPostOpen = () => !!kept.openId && !!globalThis.document?.querySelector("[data-tap-open]")
 
 const head = () => document.querySelector(".feed-head")
-const rowTop = id => document.querySelector(`.condensed[data-note-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top
+const lineOf = id => document.querySelector(`.condensed[data-note-id="${CSS.escape(id)}"]`)
+const openOf = id => document.querySelector(`[data-tap-open="${CSS.escape(id)}"]`)
 
 /**
- * The open post's id and the tap that opens one. A tap holds the tapped line where it was tapped while the post that
- * was open above it closes (the iPhone's heldRow), then glides the opened post's top onto the tap line, with the bars
- * back (TapLandingLine, FeedView glideToLandingLine). On the desktop layout the list scrolls in its own pane: no glide.
+ * The open post's id and the tap that opens one. One tap is one move, on one spring (motion.js MOVE, the iPhone's
+ * FeedTapOpen): the card opens downward, the post that was open closes, the bars come back, and the tapped
+ * post's top travels from where it was tapped to the tap line. A finger stops the travel; the sizes finish. The desktop
+ * layout does the same in the pane its list scrolls in (Logen 2026-12-22: it should match the phone).
  */
 export function useFeedTap() {
   const [openId, setOpenId] = useState(kept.openId)
   const tap = useRef(null)
   const open = id => {
-    tap.current = globalThis.document && !document.querySelector(".desk-app") ? { id, top: rowTop(id) } : null
+    const was = kept.openId
+    // How the list looks now, read before the redraw: the tapped line, and the open post about to become a line.
+    tap.current = globalThis.document && { id, was, look: feedLook(lineOf(id), was && was !== id ? openOf(was) : null) }
     kept = { openId: id }
     setOpenId(id)
   }
   useLayoutEffect(() => {
     const t = tap.current
     tap.current = null
-    const el = t && document.querySelector("[data-tap-open]")
+    const el = t && openOf(t.id)
     if (!el) return
-    if (t.top != null) scrollTo({ top: scrollY + el.getBoundingClientRect().top - t.top, behavior: "instant" })
+    const pane = el.closest(".desk-list"), main = el.closest("main")
+    fitTapRoom(main) // so a post near the end can get there
+    feedMove(t.look ?? { tops: new Map() }, { el, line: t.look?.open ? lineOf(t.was) : null, pane, to: feedLine(pane) })
     unfold()
-    const raf = requestAnimationFrame(() => landOn(el, tapLine(head())))
-    return () => cancelAnimationFrame(raf)
   }, [openId])
   return [openId, open]
 }
@@ -69,7 +75,7 @@ export function useFeedSpot(key, ready) {
     w.spot = null
     w.pinning = true
     // Put back each time the list above it grows (thread roots and images landing), until the reader scrolls.
-    const pin = () => { const d = el.getBoundingClientRect().top - p.top; if (el.isConnected && Math.abs(d) >= 1) scrollTo({ top: scrollY + d, behavior: "instant" }) }
+    const pin = () => { fitTapRoom(el.closest("main")); const d = el.getBoundingClientRect().top - p.top; if (el.isConnected && Math.abs(d) >= 1) scrollTo({ top: scrollY + d, behavior: "instant" }) }
     pin()
     const grows = globalThis.ResizeObserver ? new ResizeObserver(pin) : null
     grows?.observe(el.closest("main") ?? document.body)
@@ -79,17 +85,24 @@ export function useFeedSpot(key, ready) {
   })
   useEffect(() => {
     if (!globalThis.addEventListener) return
-    let raf = 0
+    let raf = 0, late = () => {}
     const save = () => {
       raf = 0
+      if (moving(scrollObject(null))) return void (late = settled(on)) // drawn away from where it is until the move ends
       const w = want.current
       if (w.spot || w.pinning || !/^#\/?(feed)?(\?|$)/.test(location.hash) || document.querySelector(".desk-app")) return
       const line = tapLine(head())
-      const row = [...document.querySelectorAll("main.screen [data-note-id]")].find(e => e.getBoundingClientRect().bottom > line)
+      // While a stopped move's sizes finish, only the open post stays where it is drawn: the rows above it are on their way.
+      const open = kept.openId && moving(SIZES) ? openOf(kept.openId)?.querySelector("[data-note-id]") : null
+      const row = open ?? [...document.querySelectorAll("main.screen [data-note-id]")].find(e => e.getBoundingClientRect().bottom > line)
       if (row) spots.set(key, { id: row.dataset.noteId, top: row.getBoundingClientRect().top })
     }
     const on = () => { if (!raf) raf = requestAnimationFrame(save) }
+    // A tap may open a thread before the move ends: it stops the move, as a finger does, and the spot is saved before the
+    // address changes. A click with no touch (VoiceOver, a script) stops nothing by itself.
+    const onClick = () => { stopMove(scrollObject(null)); save() }
     addEventListener("scroll", on, { passive: true })
-    return () => { removeEventListener("scroll", on); cancelAnimationFrame(raf) }
+    addEventListener("click", onClick, true)
+    return () => { removeEventListener("scroll", on); removeEventListener("click", onClick, true); cancelAnimationFrame(raf); late() }
   }, [key])
 }

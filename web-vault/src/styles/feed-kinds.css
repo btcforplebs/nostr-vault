@@ -70,7 +70,7 @@
 .quick-menu .wot { color: rgb(var(--accent-rgb) / .85); } .quick-menu .block { color: rgb(255 69 58 / .85); }
 .quick-menu hr { width: 20px; margin: 2px 0; border: 0; border-top: 1px solid var(--hair); }
 .quick-menu-note { position: absolute; left: calc(100% + 6px); top: 4px; width: max-content; max-width: 220px; padding: 6px 8px; border-radius: 8px; background: var(--s2); color: var(--text); font: 12px var(--font); }
-@media (prefers-reduced-motion: no-preference) { .quick-menu > * { animation: qm-pop .18s ease-out both; } .quick-menu > :nth-child(2) { animation-delay: .06s } .quick-menu > :nth-child(4) { animation-delay: .12s } }
+@media (prefers-reduced-motion: no-preference) { .quick-menu > * { animation: qm-pop var(--pop) both; } .quick-menu > :nth-child(2) { animation-delay: .06s } .quick-menu > :nth-child(4) { animation-delay: .12s } }
 @keyframes qm-pop { from { transform: scale(.01); opacity: 0 } to { transform: none; opacity: 1 } }
 .kind-poll-option { width: 100%; text-align: left; color: var(--text); cursor: pointer; }
 .kind-poll-option:disabled { cursor: default; opacity: 1; }

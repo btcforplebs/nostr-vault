@@ -15,7 +15,9 @@ import { SkeletonRows } from "../components/FeedExtras.jsx"
 import { compose, myReaction, onActionState } from "../net/actions.js"
 import { quotedById } from "../net/quotes.js"
 import { SNO_KIND } from "../readers/sno.js"
-import { landOn, onReaderScroll, tapLine } from "../components/tap-line.js"
+import { landOn, tapLine } from "../components/tap-line.js"
+import { onReaderScroll } from "../components/motion.js"
+import { useReplyTap } from "../components/thread-tap.js"
 import { engagementTarget } from "../net/engagement-target.js"
 
 if (import.meta.env) import("../styles/thread.css")
@@ -155,8 +157,10 @@ export function ThreadScreen({ ctx, id, by = null }) {
   const split = thread ? splitOutside(visibleReplies(thread.replies, blocked), pk => web.inside(pk, [thread.root?.pubkey].filter(Boolean)), ev => ev.id === id)
     : { replies: [], outside: [] }
   const rows = flattenThread(split.replies)
-  const shown = useChunks(rows.length, rows.findIndex(r => r.event.id === id), id)
+  const shown = useChunks(rows.length, rows.findIndex(r => r.event.id === id), rootId ?? id)
   const rootBlocked = thread?.root && isBlockedNote(thread.root, blocked)
+  // A tapped reply goes to the centre (thread-tap.js).
+  const tap = useReplyTap(id, [thread?.root?.id, ...rows.map(r => r.event.id), ...split.outside.map(e => e.id)].filter(Boolean))
   // Every note in the thread carries its own reactions and reposts, inside its card (a hook: before the early return).
   const reactionsOf = useThreadReactions(ctx, [thread?.root && !rootBlocked ? thread.root.id : null, ...rows.slice(0, shown).map(r => r.event.id),
     ...(showOutside ? split.outside.map(e => e.id) : [])].filter(Boolean), relays)
@@ -169,7 +173,7 @@ export function ThreadScreen({ ctx, id, by = null }) {
   const readOnly = !!ctx.signer?.readOnly
   const stats = note => <ReactionSummary ctx={ctx} note={note} events={reactionsOf(note.id)} />
   return (
-    <main class="screen thread-screen">
+    <main class="screen thread-screen" ref={tap.screen} onClick={tap.onClick}>
       {/* The iPhone's thread sheet: Done on the left, an action capsule on the right (NoteDetailView toolbar). */}
       <header class="thread-bar">
         <button type="button" class="thread-done" onClick={() => history.back()}>Done</button>
@@ -184,7 +188,7 @@ export function ThreadScreen({ ctx, id, by = null }) {
       {thread === null ? <SkeletonRows count={3} label="Opening the thread…" />
         : <>
             {rootBlocked ? <p class="empty">This note is from someone you blocked.</p>
-              : thread.root ? <Focus on={thread.root.id === focused?.id} anchor><NoteCard event={thread.root} footer={stats(thread.root)} reposter={thread.root.id === id ? by : null} /></Focus>
+              : thread.root ? <Focus on={thread.root.id === focused?.id} anchor tapped={tap.tapped}><NoteCard event={thread.root} footer={stats(thread.root)} reposter={thread.root.id === id ? by : null} /></Focus>
               : syncing ? <SkeletonRows count={1} label="Finding the note this thread starts from…" />
               : rootId && <p class="empty">The note this thread starts from wasn't found.</p>}
             {(rows.length > 0 || thread.root) && <h3 class="thread-replies-label">Replies</h3>}
@@ -221,11 +225,13 @@ function useChunks(total, focusAt, key) {
 }
 
 // The focused note (the iPhone's orange border and glow, styled as `.note-card.focused` with the note rows), marked for
-// screen readers. The thread always opens at its first post (`anchor`, the root only): a reply tapped in a thread card is
-// highlighted where it sits, not scrolled to (Logen's fix A, 2026-11-08). On a phone the root's top goes on the tap line,
-// 20 px under the bar's buttons, and is put back there each time the thread grows (images sizing), until the reader
-// scrolls. The desktop pane scrolls on its own, so there it is only scrolled into view.
-function Focus({ on, anchor = false, children }) {
+// screen readers. Every note has the box, focused or not, so a tap that moves the focus doesn't draw the note again. The
+// thread always opens at its first post (`anchor`, the root only): a reply tapped in a thread card is highlighted where
+// it sits, not scrolled to (Logen's fix A, 2026-11-08); one tapped on this screen goes to the centre (thread-tap.js). On
+// a phone the root's top goes on the tap line, 20 px under the bar's buttons, and is put back there each time the thread
+// grows (images sizing), until the reader scrolls. The desktop pane scrolls on its own, so there it is only scrolled into
+// view.
+function Focus({ on, anchor = false, tapped, children }) {
   const el = useRef(null)
   useLayoutEffect(() => {
     const card = el.current
@@ -233,14 +239,13 @@ function Focus({ on, anchor = false, children }) {
     if (card.closest(".desk-app")) { card.scrollIntoView?.({ block: "center" }); return }
     const screen = card.closest(".thread-screen")
     let held = true
-    const land = () => held && landOn(card, tapLine(screen?.querySelector(".thread-bar")), { instant: true })
+    const land = () => held && !tapped?.current && landOn(card, tapLine(screen?.querySelector(".thread-bar")))
     land()
     const grows = globalThis.ResizeObserver && screen ? new ResizeObserver(land) : null
     grows?.observe(screen)
     const stop = onReaderScroll(() => { held = false; grows?.disconnect() })
     return () => { stop(); grows?.disconnect() }
   }, [anchor])
-  if (!on && !anchor) return children
   return on ? <div class="note-card focused" aria-current="true" ref={el}>{children}</div> : <div ref={el}>{children}</div>
 }
 

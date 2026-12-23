@@ -4,7 +4,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { foldTracker, spring, startChromeFold, DISTANCE } from "../src/components/chrome-fold.js"
+import { foldTracker, startChromeFold, unfold, DISTANCE } from "../src/components/chrome-fold.js"
 
 const track = () => {
   const calls = []
@@ -89,14 +89,25 @@ test("reset opens the bars, animated", () => {
   assert.deepEqual(calls.at(-1), { p: 0, animated: true })
 })
 
-test("the spring lands exactly on its target without overshooting much (Motion.chrome, damping 0.86)", () => {
-  let clock = 0, frames = []
-  const queue = []
-  spring(0, 1, v => frames.push(v), { raf: f => queue.push(f), caf: () => {}, now: () => clock })
-  while (queue.length && clock < 5000) { clock += 16; queue.shift()() }
-  assert.equal(frames.at(-1), 1)
-  assert.ok(Math.max(...frames) < 1.03, `overshoot ${Math.max(...frames)}`)
-  assert.ok(clock < 1000, `settled in ${clock} ms`)
+test("a tap on a post brings the bars back, and the scroll it starts doesn't fold them", () => {
+  const { t } = track()
+  t.onScroll(400, 0)
+  drag(t, 400, 500, { ms: 200 }); t.idle()
+  t.onTouch(true); t.onTouch(false) // the tap
+  t.reset()
+  for (let y = 500; y <= 900; y += 40) t.onScroll(y, 10000 + y)
+  assert.equal(t.progress, 0)
+})
+
+test("a finger on bars still springing takes them from where they are drawn, not from where they were going", () => {
+  const { t } = track()
+  t.onScroll(400, 0)
+  drag(t, 400, 500, { ms: 200 }); t.idle()
+  t.reset() // on their way back from folded
+  t.grab(0.6)
+  t.onTouch(true)
+  t.onScroll(494, 9000)
+  near(t.progress, 0.6 - 6 / DISTANCE)
 })
 
 test("start marks <html>, folds on a drag, and stop puts everything back", () => {
@@ -115,6 +126,23 @@ test("start marks <html>, folds on a drag, and stop puts everything back", () =>
   win.scrollY = 1045; listeners.scroll()
   assert.equal(props["--fold"], "0.75")
   assert.equal(root.dataset.fold, "folded")
+  // The spring back is told to the bars alone: on <html> it would restyle every post, each frame.
+  const bar = {}, raf = globalThis.requestAnimationFrame
+  let next = null
+  globalThis.requestAnimationFrame = f => { next = f; return 1 }
+  globalThis.cancelAnimationFrame ??= () => {}
+  root.querySelectorAll = () => [{ style: { setProperty: (k, v) => { bar[k] = v }, removeProperty: k => { delete bar[k] } } }]
+  unfold()
+  assert.deepEqual([props["--fold"], bar["--fold"]], ["0.75", "0.75"], "starts from where it is drawn")
+  const real = performance.now, t0 = real.call(performance)
+  performance.now = () => t0 + 60
+  next()
+  assert.equal(props["--fold"], "0.75")
+  assert.ok(bar["--fold"] > 0 && bar["--fold"] < 0.75, bar["--fold"])
+  performance.now = () => t0 + 5000
+  next(); next()
+  performance.now = real; globalThis.requestAnimationFrame = raf
+  assert.deepEqual([props["--fold"], bar["--fold"]], ["0", undefined], "then on <html>, for bars drawn later")
   stop()
   assert.equal(root.dataset.fold, undefined)
   assert.equal(props["--fold"], undefined)
