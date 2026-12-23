@@ -48,10 +48,12 @@ extension NostrService {
                 fail("\(notSaved): your signer didn't answer")
                 return
             }
-            postEvent(event)
+            postEvent(event, onBroadcastOutcome: { [self] outcome in
+                if outcome == .accepted { ownMuteListAccepted(event, for: accountNpub) }
+            })
             ConfigService.shared.config.blockedNpubsLastSyncTimestamp[accountNpub] = event.created_at
             ConfigService.shared.save()
-            applyOwnMuteList(event)
+            applyOwnMuteList(event, signedHere: true)
             #if DEBUG
             print("NostrService: Published Kind 10000 (muted words) with \(result.tags.count) tags for \(author.prefix(8))")
             #endif

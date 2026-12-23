@@ -91,8 +91,14 @@ extension NostrService {
                                                tone: .error)
                 return
             }
-            postEvent(event, onBroadcastOutcome: { [edit] outcome in
-                guard outcome == .refused, !privately else { return }
+            postEvent(event, onBroadcastOutcome: { [self, edit] outcome in
+                guard outcome == .refused else { return ownMuteListAccepted(event, for: accountNpub) }
+                if privately {
+                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                                   message: "Private block saved on this device only: no relay accepted your list",
+                                                   tone: .error)
+                    return
+                }
                 config.config.blocksRefused(added: edit.add, removed: edit.remove, for: accountNpub)
                 config.save()
             })
@@ -101,7 +107,7 @@ extension NostrService {
             config.save()
             // This device's blocks become the published list, so people
             // another app blocked show as blocked here too.
-            applyOwnMuteList(event)
+            applyOwnMuteList(event, signedHere: true)
             #if DEBUG
             print("NostrService: Published Kind 10000 with \(tags.count) tags for \(author.prefix(8))")
             #endif

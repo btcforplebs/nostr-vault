@@ -12,9 +12,12 @@ extension NostrService {
     /// raced main replacing the same struct: an account switch, a block, or
     /// this function's own write for an earlier copy of the list from
     /// another relay. A crash in Array or retain/release code, hard to place.
-    func applyOwnMuteList(_ event: NostrEvent) {
+    ///
+    /// `signedHere`: this device just signed it and no relay has it yet
+    /// (`ownMuteListAccepted` follows when one does).
+    func applyOwnMuteList(_ event: NostrEvent, signedHere: Bool = false) {
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { self.applyOwnMuteList(event) }
+            DispatchQueue.main.async { self.applyOwnMuteList(event, signedHere: signedHere) }
             return
         }
         let blockedHexKeys = ProfileRepository.parseMuteListPTags(event.tags)
@@ -24,7 +27,8 @@ extension NostrService {
         }) else { return }
         MuteListStore.shared.ingest(event)
         let blockedNpubs = ProfileRepository.hexKeysToNpubs(blockedHexKeys)
-        let change = ConfigService.shared.config.applyPublishedBlocks(blockedNpubs, signedAt: event.created_at, for: matchingNpub)
+        let change = ConfigService.shared.config.applyPublishedBlocks(blockedNpubs, signedAt: event.created_at,
+                                                                       reachedRelays: !signedHere, for: matchingNpub)
         if change.saved { ConfigService.shared.save() }
         if change.shown {
             #if DEBUG
@@ -32,5 +36,13 @@ extension NostrService {
             #endif
             NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
         }
+    }
+
+    /// A relay took `event`, a mute list signed here for `account`: its blocks
+    /// count as sent. Until then an app that was closed sends them again.
+    func ownMuteListAccepted(_ event: NostrEvent, for account: String) {
+        let blocked = ProfileRepository.hexKeysToNpubs(ProfileRepository.parseMuteListPTags(event.tags))
+        ConfigService.shared.config.blocksAccepted(blocked, for: account)
+        ConfigService.shared.save()
     }
 }

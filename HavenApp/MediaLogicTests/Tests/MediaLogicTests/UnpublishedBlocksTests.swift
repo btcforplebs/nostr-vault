@@ -77,6 +77,36 @@ final class UnpublishedBlocksTests: XCTestCase {
         XCTAssertEqual(c.unpublishedBlocksPerAccount[me]?.unblocked, [hex("c")])
     }
 
+    /// Signed, then the app closed before any relay took it, and another app
+    /// published a newer list meanwhile.
+    func testABlockStaysUnsentUntilARelayTakesTheList() {
+        var c = config()
+        _ = c.block(npub("c"), for: me)
+        _ = c.applyPublishedBlocks([npub("a"), npub("c")], signedAt: 200, reachedRelays: false, for: me)
+        XCTAssertEqual(c.unpublishedBlocksPerAccount[me]?.blocked, [hex("c")])
+        XCTAssertEqual(c.publicBlocks(of: me).filter { $0 == npub("c") }.count, 1)
+        var closed = c
+        _ = closed.applyPublishedBlocks([npub("a"), npub("d")], signedAt: 300, for: me)
+        XCTAssertEqual(Set(closed.publicBlocks(of: me)), [npub("a"), npub("c"), npub("d")])
+        // Taken: an unblock in another app counts again.
+        c.blocksAccepted([npub("a"), npub("c")], for: me)
+        XCTAssertNil(c.unpublishedBlocksPerAccount[me])
+        _ = c.applyPublishedBlocks([npub("a")], signedAt: 300, for: me)
+        XCTAssertEqual(c.publicBlocks(of: me), [npub("a")])
+    }
+
+    func testBothListWritersWaitForARelay() throws {
+        let nostr = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp/Services/Nostr")
+        for file in ["NostrService+ListPublishing.swift", "NostrService+MutedWords.swift"] {
+            let text = try String(contentsOf: nostr.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertTrue(text.contains("applyOwnMuteList(event, signedHere: true)"), file)
+            XCTAssertTrue(text.contains("ownMuteListAccepted(event, for: accountNpub)"), file)
+        }
+        let publishing = try String(contentsOf: nostr.appendingPathComponent("NostrService+ListPublishing.swift"), encoding: .utf8)
+        XCTAssertTrue(publishing.contains("Private block saved on this device only: no relay accepted your list"))
+    }
+
     func testTheyAreKeptAcrossALaunchAndAnOldConfigStillOpens() throws {
         var c = config()
         _ = c.block(npub("c"), for: me)

@@ -93,13 +93,14 @@ extension HavenConfig {
     /// `account`'s newest published list has `published` (npubs) in its public
     /// tags, signed at `signedAt`: they become this device's blocks, with
     /// unsent changes kept on top. A list older than the last one read is
-    /// ignored. Returns what changed.
-    mutating func applyPublishedBlocks(_ published: [String], signedAt: Int64, for account: String) -> (saved: Bool, shown: Bool) {
+    /// ignored. `reachedRelays` false: this device signed it and no relay has
+    /// it yet, so its changes stay unsent until `blocksAccepted`. Returns what changed.
+    mutating func applyPublishedBlocks(_ published: [String], signedAt: Int64, reachedRelays: Bool = true, for account: String) -> (saved: Bool, shown: Bool) {
         let lastRead = blockedNpubsLastSyncTimestamp[account] ?? 0
         guard signedAt >= lastRead else { return (false, false) }
         let waitingBefore = unpublishedBlocksPerAccount[account]
         let hexes = published.compactMap(Self.blockKey)
-        editUnpublished(account) { $0.settle(with: Set(hexes)) }
+        if reachedRelays { editUnpublished(account) { $0.settle(with: Set(hexes)) } }
         let blocks = (unpublishedBlocksPerAccount[account] ?? UnpublishedBlocks()).applied(to: hexes).compactMap(Self.npub)
         let shown = Set(blockedNpubsPerAccount[account] ?? []) != Set(blocks)
         if shown { setBlocks(blocks, of: account) }
@@ -107,6 +108,12 @@ extension HavenConfig {
         // must not undo a change this one settled.
         blockedNpubsLastSyncTimestamp[account] = signedAt
         return (shown || signedAt != lastRead || waitingBefore != unpublishedBlocksPerAccount[account], shown)
+    }
+
+    /// A relay took a list signed here with `published` (npubs) in its public
+    /// tags: what it shows is sent now.
+    mutating func blocksAccepted(_ published: [String], for account: String) {
+        editUnpublished(account) { $0.settle(with: Set(published.compactMap(Self.blockKey))) }
     }
 
     /// Every relay refused the list that held these changes: unsent again,
