@@ -73,6 +73,7 @@ class AppDelegate: NSObject, ObservableObject {
 
         // Auto-Mirror runs when the app opens, not only from the Media tab.
         AutoMirrorOnOpen.start()
+        NsiteHost.appOpened()
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
         // its copies, as on iOS. Less than iOS gets: the login keychain keeps

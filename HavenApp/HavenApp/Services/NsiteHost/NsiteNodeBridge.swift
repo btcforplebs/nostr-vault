@@ -1,11 +1,11 @@
-#if os(iOS)
+#if os(macOS) || os(iOS)
 import Darwin
 import Foundation
 
-/// The phone's FIPS Node bridge on 127.0.0.1:4240, for hosting an nsite
-/// (fips-apple docs/BRIDGE_CONTRACT.md: `status`, `listen`, `unlisten`).
-/// The same datagrams the Mac's NsiteHost sends; on iPhone any app may
-/// `listen` on 1024–16383 with no port gate.
+/// This device's FIPS Node bridge on 127.0.0.1:4240, for hosting sites
+/// (fips-apple docs/BRIDGE_CONTRACT.md: `status`, `listen`, `unlisten`). The
+/// Mac's node opens only a port that is already served on its mesh address;
+/// on iPhone any app may `listen` on 1024–16383.
 enum NsiteNodeBridge {
     /// One datagram and its reply (1 s; no reply means FIPS Node is not running).
     static func ask(_ request: String) async -> Data? {
@@ -38,12 +38,73 @@ enum NsiteNodeBridge {
         NsiteHostLogic.node(fromStatusReply: await ask(NsiteHostLogic.statusRequest))
     }
 
-    static func listen() async -> NsiteHostLogic.ListenReply {
-        NsiteHostLogic.listenReply(await ask(NsiteHostLogic.listenRequest("listen")), op: "listen")
+    static func listen(_ port: UInt16) async -> NsiteHostLogic.ListenReply {
+        NsiteHostLogic.listenReply(await ask(NsiteHostLogic.listenRequest("listen", port: port)), op: "listen", port: port)
     }
 
-    static func unlisten() async {
-        _ = await ask(NsiteHostLogic.listenRequest("unlisten"))
+    static func unlisten(_ port: UInt16) async {
+        _ = await ask(NsiteHostLogic.listenRequest("unlisten", port: port))
+    }
+}
+
+/// Site files in this device's own Vault, by hash.
+enum NsiteVault {
+    /// The Vault's own Blossom store: where it answers, and a session that
+    /// takes its certificate on iPhone.
+    @MainActor
+    private static func store() async -> (base: String, session: URLSession) {
+        let blossom = BlossomService(configService: ConfigService.shared, nostrService: NostrService.shared)
+        return (await blossom.localBlossomURL(), blossom.localhostSession)
+    }
+
+    /// A blob as a file in `dir`: downloaded once to disk (never into
+    /// memory), kept only when it hashes to its name, then served from there.
+    static func blob(_ sha: String, cachedIn dir: URL) async -> URL? {
+        let dest = dir.appendingPathComponent(sha)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        let (base, session) = await store()
+        guard let url = URL(string: "\(base)/\(sha)"),
+              let (tmp, resp) = try? await session.download(from: url) else { return nil }
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        guard (resp as? HTTPURLResponse)?.statusCode == 200, NsiteHostLogic.sha256(ofFile: tmp) == sha else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: tmp, to: dest)
+        return FileManager.default.fileExists(atPath: dest.path) ? dest : nil
+    }
+
+    /// Which of `blobs` the Vault holds, with their sizes (HEAD by hash).
+    static func held(_ blobs: [String]) async -> [String: Int] {
+        let (base, session) = await store()
+        var out: [String: Int] = [:]
+        for sha in blobs {
+            guard let url = URL(string: "\(base)/\(sha)") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "HEAD"
+            req.timeoutInterval = 5
+            if let (_, resp) = try? await session.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 {
+                out[sha] = max(0, Int(resp.expectedContentLength))
+            }
+        }
+        return out
+    }
+
+    /// Drops this app's working copies of files no listed site uses. The
+    /// Vault's own files are never touched.
+    static func prune(_ dir: URL, keeping sites: [NsiteSite]) {
+        let keep = Set(sites.flatMap { $0.version.paths.values })
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where !keep.contains(name) {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        }
+    }
+
+    /// The account's sites as signed, newest version of each, from `relays`.
+    @MainActor
+    static func manifests(account: String, kinds: [Int], from relays: [String]) async -> [NsiteHostLogic.Manifest] {
+        let found = await NostrService.shared.fetchEvents(
+            filter: ["kinds": kinds, "authors": [account], "limit": 200], from: relays, includeLoopback: true)
+        return NsiteHostLogic.newest(found.filter { $0.pubkey == account }.compactMap {
+            NsiteHostLogic.manifest(id: $0.id, kind: $0.kind, createdAt: $0.created_at, tags: $0.tags)
+        })
     }
 }
 #endif

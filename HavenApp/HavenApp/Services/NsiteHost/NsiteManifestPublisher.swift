@@ -1,7 +1,8 @@
 #if os(macOS)
 import Foundation
 
-/// Signs and sends the nsite manifest (kind 15128) for the active account,
+/// Signs and sends an nsite manifest (kind 15128, or 35128 for a named
+/// site) for the active account,
 /// through its remote signer only (Logen 2026-12-20: hosting a site is for
 /// accounts that sign with a NIP-46 bunker; an nsec stored in the app never
 /// signs one, with no setting, override or debug flag). The UI turns Host
@@ -24,14 +25,16 @@ enum NsiteManifestPublisher {
         }
     }
 
-    static func publish(tags: [[String]], lock: PostingAccount.Lock,
+    /// `notBefore`: one second after the version this replaces, so relays keep
+    /// the new one also when that version is dated ahead of this Mac's clock.
+    static func publish(kind: Int, tags: [[String]], notBefore: Int64?, lock: PostingAccount.Lock,
                         nostrService: NostrService = .shared) async throws -> NostrEvent {
         let config = { ConfigService.shared.config }
         guard NsiteHostLogic.mayHost(signingMode: config().activeSigningMode()) else { throw Failure.notRemoteSigner }
         guard PostingAccount.resolve(active: config().activeAccountNpub, owner: config().ownerNpub) == lock.npub,
               !lock.hex.isEmpty else { throw Failure.accountChanged }
-        let unsigned = EventPublisher.buildUnsignedEvent(pubkey: lock.hex, kind: NsiteHostLogic.rootSiteKind,
-                                                         content: "", tags: tags)
+        let unsigned = EventPublisher.buildUnsignedEvent(pubkey: lock.hex, kind: kind,
+                                                         content: "", tags: tags, notBefore: notBefore)
         guard let json = try? JSONSerialization.data(withJSONObject: unsigned),
               let jsonStr = String(data: json, encoding: .utf8) else { throw Failure.signerRefused }
         let event: NostrEvent
@@ -42,7 +45,7 @@ enum NsiteManifestPublisher {
         // The bunker signed as this account, the account is still active and
         // still remote, and the event is the manifest asked for.
         guard SignerReplyCheck.accepts(signedPubkey: event.pubkey, askedFor: lock.hex),
-              event.kind == NsiteHostLogic.rootSiteKind, event.tags == tags else { throw Failure.signerRefused }
+              event.kind == kind, event.tags == tags else { throw Failure.signerRefused }
         guard NsiteHostLogic.mayHost(signingMode: config().activeSigningMode()),
               PostingAccount.resolve(active: config().activeAccountNpub, owner: config().ownerNpub) == lock.npub
         else { throw Failure.accountChanged }
