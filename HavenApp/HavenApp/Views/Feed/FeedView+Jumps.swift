@@ -54,6 +54,27 @@ extension FeedView {
         }
     }
 
+    /// Before the cards regroup at rest: an open post on screen stays where it
+    /// is. iOS 26.5 put it off the screen when a card came in above it.
+    func holdOpenPost() {
+        let lines = threadLineTops
+        guard let id = expandedNoteId, let top = lines.contentTops[id], MotionStage.feed.isResting,
+              FeedStayPut.holdsOpenPost(top: lines.contentTop + top, height: lines.openHeight,
+                                        viewportHeight: lines.viewportHeight, isAtTop: isAtTop) else { return }
+        lines.foldHold.stay(id, at: lines.contentTop + top, lineTop: top)
+    }
+
+    /// After it: a refresh can move the open post's own card far away. The
+    /// list goes to that card, and `holdOpenPost` puts the post back in place.
+    func findOpenPost<CardID: Hashable>(in cardId: CardID?) {
+        let lines = threadLineTops
+        guard let id = expandedNoteId, let cardId else { return }
+        NextFrame.run {
+            guard lines.foldHold.hasLost(id), !MotionStage.feed.fingerIsDown else { return }
+            lines.proxy?.scrollTo(cardId, anchor: .top)
+        }
+    }
+
     /// Ends a move on the line it was about. SwiftUI keeps a list where it was
     /// last told to go when posts come in above: measured from the list's top
     /// that is another post, measured from the line it is the same one.
@@ -70,6 +91,7 @@ extension FeedView {
     /// frame of a move. A finger on the list ends the move.
     func placeList(_ proxy: ScrollViewProxy) -> ThreadFoldHold.Scroll {
         let lines = threadLineTops
+        lines.proxy = proxy
         return { top in
             guard lines.viewportHeight > 1 else { return }
             guard !MotionStage.feed.fingerIsDown else { return lines.foldHold.release() }
