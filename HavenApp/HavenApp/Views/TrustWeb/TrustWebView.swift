@@ -176,6 +176,10 @@ struct TrustWebView: View {
                     myWebHUD.padding(.bottom, -buttonRow.clearing(tabBarHeight))
                         .modifier(OffOtherKeyboards())
                 }
+                .overlay(alignment: .bottomLeading) {
+                    liveHUD.padding(.bottom, -buttonRow.clearing(tabBarHeight))
+                        .modifier(OffOtherKeyboards())
+                }
                 #endif
             } else {
                 // A post's globe: the WOT tab's card does the explaining, so it

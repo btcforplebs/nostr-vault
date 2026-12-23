@@ -66,11 +66,18 @@ extension TrustWebView {
             // iPhone and iPad: what the outer rings are, and Pull, live in
             // My Web (MyWebDesktopVaultSection), not over the globe (Logen,
             // 11/24). The Mac has no My Web and is the desktop Vault itself.
+            // Its live button is under them, so it never moves (iPhone and
+            // iPad: `liveHUD`).
             #if os(macOS)
-            if showsOuterRings, card == nil, frame != nil, !mappingWeb, !loadingMyFollows {
-                GlobeOuterRingsBar(onPick: tapped)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, tabBarHeight + 14)
+            if isWOTTab, card == nil {
+                VStack(alignment: .leading, spacing: 10) {
+                    if showsOuterRings, frame != nil, !mappingWeb, !loadingMyFollows {
+                        GlobeOuterRingsBar(onPick: tapped)
+                    }
+                    liveButton
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, tabBarHeight + 14)
             }
             #endif
             if let card {
