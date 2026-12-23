@@ -30,6 +30,17 @@ internal class RefusedLists {
         return under.takeIf { it.createdAt > 0 }
     }
 
+    /**
+     * [lookup] without the refused lists: the newest copy a relay sent that isn't one. Another device may have
+     * published a list since the one under the refused, on a relay that never saw the refused one.
+     */
+    fun real(lookup: NostrService.ReplaceableLookup): NostrService.ReplaceableLookup {
+        if (lookup.event == null || !isRefused(lookup.event.asListCopy())) return lookup
+        val sent = lookup.newestBy.filterValues { !isRefused(it.asListCopy()) }
+        val newest = sent.values.maxByOrNull { it.createdAt }
+        return lookup.copy(event = newest, from = sent.filterValues { it.id == newest?.id }.keys)
+    }
+
     /** What a list by [owner] built on one from [base] must be dated: after the refused ones too, or a relay holding one would keep it. */
     @Synchronized
     fun notBefore(owner: String, base: Long): Long =

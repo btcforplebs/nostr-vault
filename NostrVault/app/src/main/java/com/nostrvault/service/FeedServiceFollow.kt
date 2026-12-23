@@ -89,12 +89,12 @@ import com.nostrvault.ui.notification.FollowKind
                         Log.w(TAG, "contact list not signed: own relay list not answered")
                         return@withLock null
                     }
-                    val lookup = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
+                    val asked = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
-                    val found = lookup?.event?.let { ContactManager.ListCopy(owner, it.tags, it.content, it.createdAt) }
-                    // The vault's own relay can still hold a list every other relay refused.
-                    val fetched = refusedLists.settled(found)
+                    // A relay can still hold a list the others refused: the newest real one counts, or the one under it.
+                    val lookup = asked?.let(refusedLists::real)
+                    val fetched = listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy())).maxByOrNull { it.createdAt }
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
                     val why = if (lookup == null) ListMerge.NOT_ANSWERED
                         else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)
