@@ -39,8 +39,8 @@ import com.nostrvault.ui.notification.FollowKind
         // itself: it rebuilds on a new list and the FileObserver re-reads it.)
         lastExtendedNetworkLoadTime = 0L
         val owner = nostrService.activeHexPubkey
-        // Followed again without the guide: an earlier cancel there no longer counts.
-        if (kept == null) keptFollowTaps.forget(edit.add, owner)
+        val waiting = if (kept == null) keptFollowTaps.followedOutside(edit.add, owner, keptFollowsPending) else emptyList()
+        val keptSince = kept?.followedSince ?: 0
         // A key set up on this device has no list anywhere yet.
         val freshKey = FreshAccountKeys.isFresh(appContext, owner, 3)
         // Signed as the account this list belongs to: a switch while a signer
@@ -84,6 +84,9 @@ import com.nostrvault.ui.notification.FollowKind
             // lower id, dropping the other's follows.
             val saved = try {
                 contactListPublishMutex.withLock {
+                    // A guide try that waited behind the same follow made outside the guide, and that one was
+                    // cancelled: not asked again, and the pill has been shown.
+                    if (kept?.cancelled == true) return@withLock null
                     // Only the account's own relays (its kind 10002) say the list is known, never the app's
                     // defaults (Logen 2026-11-01), so they are asked too.
                     // None known here: the relay list is looked up again, and only a list confirmed missing is
@@ -155,8 +158,8 @@ import com.nostrvault.ui.notification.FollowKind
                             refusal = if (saidNo) FollowPublishFailure.SignerSaidNo else FollowPublishFailure.SignerDidNotSign
                             // Before the lock is let go, so the edit waiting for it can't carry this one along.
                             if (saidNo) {
-                                if (kept != null) keptFollowTaps.cancel(kept, owner, keptFollowsPending)
-                                else keptFollowTaps.cancelOther(edit.add, owner, keptFollowsPending)
+                                if (kept != null) keptFollowTaps.cancel(kept, keptSince, owner, keptFollowsPending)
+                                else keptFollowTaps.cancelOther(edit.add, waiting, owner, keptFollowsPending)
                             }
                             return@withLock null
                         }

@@ -43,6 +43,10 @@ internal object KeptFollow {
     class Tap(val pubkey: String) {
         @Volatile var cancelled = false
             internal set
+
+        /** Follows of the same person made outside the guide while this one waited. */
+        @Volatile var followedSince = 0
+            internal set
     }
 
     /** The last guide tap on each person, per account, and whether it was cancelled. */
@@ -60,21 +64,39 @@ internal object KeptFollow {
         @Synchronized
         fun isLast(tap: Tap, owner: String): Boolean = last[owner to tap.pubkey] === tap
 
-        /** The person said no to [tap]: no later edit carries it. Nothing when they tapped Follow again since. */
+        /**
+         * The person said no to [tap]: no later edit carries it. Nothing when they followed again since, in the
+         * guide or outside it ([followedSince]: what it was when they were asked).
+         */
         @Synchronized
-        fun cancel(tap: Tap, owner: String, pending: MutableMap<String, String>) {
-            if (!isLast(tap, owner)) return
+        fun cancel(tap: Tap, followedSince: Int, owner: String, pending: MutableMap<String, String>) {
+            if (!isLast(tap, owner) || tap.followedSince != followedSince) return
             tap.cancelled = true
             pending.remove(tap.pubkey, owner)
         }
 
-        /** The same no to a follow made outside the guide, of [people] a guide tap may still have waiting. */
+        /** The same no to a follow made outside the guide, of [people]; [waiting] is what [followedOutside] gave for it. */
         @Synchronized
-        fun cancelOther(people: Collection<String>, owner: String, pending: MutableMap<String, String>) =
+        fun cancelOther(people: Collection<String>, waiting: List<Pair<Tap, Int>>, owner: String, pending: MutableMap<String, String>) {
+            waiting.forEach { (tap, since) -> cancel(tap, since, owner, pending) }
             people.forEach { if (owner to it !in last) pending.remove(it, owner) }
+        }
 
+        /**
+         * [people] are followed outside the guide: an earlier cancel there no longer counts. A guide tap still
+         * waiting keeps its tries, or the next edit would carry it without the person knowing. Gives those.
+         */
         @Synchronized
-        fun forget(people: Collection<String>, owner: String) = people.forEach { last.remove(owner to it) }
+        fun followedOutside(people: Collection<String>, owner: String, pending: Map<String, String>): List<Pair<Tap, Int>> =
+            people.mapNotNull { pk ->
+                val tap = last[owner to pk] ?: return@mapNotNull null
+                if (tap.cancelled || pending[pk] != owner) {
+                    last.remove(owner to pk)
+                    null
+                } else {
+                    tap to ++tap.followedSince
+                }
+            }
 
         /** On an account switch. A tap still waiting stays, as its follow does. */
         @Synchronized
@@ -103,7 +125,8 @@ internal fun FeedService.startKeptFollow(pubkey: String, owner: String): KeptFol
 /** Publishes a guide follow. Failed, it is tried again; the person said no, it is off the list and the pill says so. */
 internal fun FeedService.publishKeptFollow(tap: KeptFollow.Tap, owner: String, shown: List<String>, attempt: Int) {
     publishContactList(shown, ContactManager.FollowEdit(add = listOf(tap.pubkey)), kept = tap) { why ->
-        if (KeptFollow.retryAfter(why)) retryKeptFollow(tap, owner, attempt + 1)
+        // A no to a prompt older than a follow made outside the guide since took nothing off ([Taps.cancel]).
+        if (KeptFollow.retryAfter(why) || !tap.cancelled) retryKeptFollow(tap, owner, attempt + 1)
         else if (tap.pubkey in cancelledKeptFollows(owner) && nostrService.activeHexPubkey == owner) {
             notificationManager.followPublishFailed(listOf(tap.pubkey), profileDisplayName(tap.pubkey), followFailedMessage(follow = true, why))
         }
