@@ -13,7 +13,7 @@ struct UseNostrKeyStep: View {
     @Binding var nsec: String
     @Binding var nsecPassword: String
     @Binding var signingMode: String
-    @Binding var bunkerURI: String
+    @Binding var signer: SetupSignerPairing.Connected?
     let onContinue: () -> Void
 
     @State private var entry = NostrKeyEntry()
@@ -140,14 +140,14 @@ struct UseNostrKeyStep: View {
             defer { isWorking = false }
             do {
                 let info = try NIP46Service.parseBunkerURI(uri)
-                let pubkey = try await SetupSignerPairing.app.pair {
+                let connected = try await SetupSignerPairing.app.pair {
                     $0.nip46SignerPubkey = info.signerPubkey
                     $0.nip46RelayURL = info.relayURL
                     $0.nip46Secret = info.secret
                     $0.nip46BunkerURI = uri
                     $0.setupMode = SetupResume.signerPending
                 }
-                adoptSigner(pubkey: pubkey, uri: uri)
+                try adoptSigner(connected)
                 onContinue()
             } catch is CancellationError {
             } catch {
@@ -165,7 +165,7 @@ struct UseNostrKeyStep: View {
         // One at a time: a new signer replaces the one still connecting.
         connecting?.cancel()
         let pairing = Task {
-            let pubkey = try await SetupSignerPairing.app.pair {
+            let connected = try await SetupSignerPairing.app.pair {
                 $0.nip46SignerPubkey = signerPubkey
                 $0.nip46RelayURL = request.relays.first ?? ""
                 $0.nip46Secret = ""
@@ -174,22 +174,23 @@ struct UseNostrKeyStep: View {
                 $0.nip46ClientPubkey = request.clientPubkey
                 $0.setupMode = SetupResume.signerPending
             }
-            adoptSigner(pubkey: pubkey, uri: uri)
+            try adoptSigner(connected)
             signerConnected = true
         }
         connecting = pairing
         try await withTaskCancellationHandler { try await pairing.value } onCancel: { pairing.cancel() }
     }
 
-    private func adoptSigner(pubkey: String, uri: String) {
+    private func adoptSigner(_ connected: SetupSignerPairing.Connected) throws {
         // One started while the signer was connecting.
         stopLookUp()
-        if let pubData = Bech32.hexToData(pubkey),
-           let signerNpub = Bech32.encode(hrp: "npub", data: pubData) {
-            npub = signerNpub
+        // Without its account, the one typed before would get this signer.
+        guard let signerNpub = Bech32.hexToData(connected.pubkey).flatMap({ Bech32.encode(hrp: "npub", data: $0) }) else {
+            throw NostrKeyEntry.Problem("The signer answered without an account.")
         }
+        npub = signerNpub
         nsec = ""
-        bunkerURI = uri
+        signer = connected
         signingMode = "nip46"
     }
 }

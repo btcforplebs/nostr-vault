@@ -67,7 +67,8 @@ struct SetupWizardView: View {
     @State private var nsec = ""
     @State private var nsecPassword = ""
     @State private var signingMode = "local"
-    @State private var bunkerURI = ""
+    /// The signer this window connected, with its own link and app key.
+    @State private var signer: SetupSignerPairing.Connected?
     /// New to Nostr's key, the same one for the whole run and after a
     /// restart (SetupNewKey).
     @State private var newKey = SetupNewKey(publicKey: SetupKeyTools.app.publicKey)
@@ -267,7 +268,7 @@ struct SetupWizardView: View {
                 nsec: $nsec,
                 nsecPassword: $nsecPassword,
                 signingMode: $signingMode,
-                bunkerURI: $bunkerURI,
+                signer: $signer,
                 onContinue: { goForward() }
             )
         case OtherVaultCopy.step:
@@ -337,7 +338,7 @@ struct SetupWizardView: View {
             npub = ""
             nsec = ""
             nsecPassword = ""
-            bunkerURI = ""
+            signer = nil
             signingMode = "local"
         }
         setupPath = path
@@ -423,7 +424,7 @@ struct SetupWizardView: View {
     }
 
     /// False when nothing was saved. A failure to save the key shows why.
-    private func saveIntermediateConfig() -> Bool {
+    private func saveIntermediateConfig(finishing: Bool = false) -> Bool {
         // Setup finished in another window: this one has nothing to save.
         guard !configService.config.hasCompletedSetup else {
             dismiss()
@@ -443,7 +444,9 @@ struct SetupWizardView: View {
         configService.config.ownerNpub = npub
         configService.config.relayURL = SetupResume.relayAddress(configService.config)
         configService.config.dbEngine = "badger"
-        configService.config.signingMode = setupPath == .newToNostr ? "local" : signingMode
+        // This window's signer or none: never the one another window is
+        // connecting. The setup mode it carries is replaced just below.
+        SetupSignerPairing.save(signingMode == "nip46" ? signer : nil, finishing: finishing, in: &configService.config)
         if setupPath == .newToNostr {
             configService.config.setupMode = "newuser"
             // Following when people were picked. With none, FeedService's
@@ -457,9 +460,7 @@ struct SetupWizardView: View {
             // What was pasted decided it: a key or signer can post.
             configService.config.setupMode = useNostrIsReadOnly ? "browse" : "full"
         }
-        if signingMode == "nip46" {
-            configService.config.nip46BunkerURI = bunkerURI
-        }
+        configService.config.hasCompletedSetup = finishing
         configService.save()
         // Another account was brought instead: the new key's setup is over.
         if setupPath == .useNostr { try? newKey.forget() }
@@ -467,12 +468,9 @@ struct SetupWizardView: View {
     }
 
     private func saveAndComplete() {
-        guard saveIntermediateConfig() else { return }
-        configService.config.adoptGlobalBunkerConfigForOwner()
-        configService.config.hasCompletedSetup = true
         // The push switch is set by the answer to the notification prompt,
         // asked once you're in (NotificationAsk), not switched on before it.
-        configService.save()
+        guard saveIntermediateConfig(finishing: true) else { return }
         let configFile = configService.relayDataDir.deletingLastPathComponent().appendingPathComponent("config.json")
         if SetupNewKey.isDone(configService.config, onDisk: try? Data(contentsOf: configFile)) { try? newKey.forget() }
         configService.refreshActiveAccountHex()
