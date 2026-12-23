@@ -28,6 +28,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -49,6 +50,11 @@ class FollowListLoadRefusedTest {
     private val w = "3".repeat(64)
     private val now = System.currentTimeMillis() / 1000
     private val server = MockWebServer()
+
+    @Volatile private var active = me
+
+    /** Runs as the account's relay list is looked up. */
+    @Volatile private var onRelayLookup: () -> Unit = {}
 
     /** What each relay (by path) holds. */
     private val held = mutableMapOf<String, ContactManager.ListCopy>()
@@ -85,8 +91,8 @@ class FollowListLoadRefusedTest {
         }
         val nostr = mockk<NostrService>(relaxed = true)
         every { nostr.configStore } returns store
-        every { nostr.activeHexPubkey } returns me
-        coEvery { nostr.ownListRelays(me) } returns listOf("$url/other/")
+        every { nostr.activeHexPubkey } answers { active }
+        coEvery { nostr.ownListRelays(me) } answers { onRelayLookup(); listOf("$url/other/") }
         val context = mockk<android.content.Context>(relaxed = true) { every { filesDir } returns tmp.root }
         return FeedService(
             appContext = context,
@@ -188,5 +194,48 @@ class FollowListLoadRefusedTest {
         held["other"] = list(now - 500, y, w)
         feed.loadContactList()
         assertEquals(listOf(x), feed.followedPubkeys.value)
+    }
+
+    /** A load that the switch to another account cut short: nothing of [me]'s list may be left for that one. */
+    private suspend fun nothingKept(shown: List<String>) {
+        feed._followedPubkeys.value = shown
+        feed.loadContactList()
+        assertEquals(null, feed.knownContactList)
+        assertEquals(shown, feed.followedPubkeys.value)
+        assertEquals(emptyList<List<String>>(), feed.contactListTags)
+        assertFalse(feed.contactListConfirmed)
+        assertFalse("the next load, or a tap, can start", feed._isLoadingContacts.value)
+        assertEquals(0, FollowingBackupService(mockk { every { filesDir } returns tmp.root }).snapshotsFor(npub).size)
+    }
+
+    @Test
+    fun `a switch while the relay list is looked up drops the old account's list`() = runBlocking {
+        val refused = list(now - 10, x)
+        feed.refusedLists.refused(refused, list(now - 1000, y))
+        held["other"] = refused
+        onRelayLookup = { active = "b".repeat(64) }
+        nothingKept(listOf(w))
+    }
+
+    @Test
+    fun `a switch while the relays answer drops it too, an older list and none at all as well`() = runBlocking {
+        every { HavenBridge.verifyEvent(any()) } answers { active = "b".repeat(64); true }
+        held["other"] = list(now - 10, x)
+        nothingKept(listOf(w))
+        active = me
+        feed.ownContactListCreatedAt = now
+        nothingKept(listOf(w))
+    }
+
+    @Test
+    fun `a follow tapped before the switch isn't made as the other account`() = runBlocking {
+        held["other"] = list(now - 10, x)
+        every { HavenBridge.verifyEvent(any()) } answers { active = "b".repeat(64); true }
+        feed.contactListConfirmed = true
+        feed._hasAttemptedContactLoad.value = true
+        feed.pendingFollowActions += FeedService.PendingFollow(w, true, feed.currentSnapshotKey())
+        feed.loadContactList()
+        assertEquals("still waiting", 1, feed.pendingFollowActions.size)
+        assertEquals(emptyList<String>(), feed.followedPubkeys.value)
     }
 }
