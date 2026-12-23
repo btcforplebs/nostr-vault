@@ -11,6 +11,7 @@ import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.NIP49Service
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.setup.IdentityInputText
+import com.nostrvault.setup.IdentityKeys
 import com.nostrvault.setup.Nip05Lookup
 import com.nostrvault.setup.identityChecksumOK
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +76,7 @@ internal class AccountAdder(
     }
 
     private suspend fun addKey(hex: String): String? {
-        val pub = withContext(Dispatchers.IO) { HavenBridge.getPublicKey(hex) } ?: return "Failed to derive public key"
+        val pub = withContext(Dispatchers.IO) { IdentityKeys.publicKey(hex) } ?: return "Failed to derive public key"
         val npub = HavenBridge.encodeNpub(pub) ?: return "Failed to derive public key"
         val here = existing(pub)
         if (here != null) {

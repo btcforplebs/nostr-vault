@@ -10,6 +10,7 @@ import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NIP49Service
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.setup.IdentityInputText
+import com.nostrvault.setup.IdentityKeys
 import com.nostrvault.setup.identityChecksumOK
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +83,7 @@ import kotlinx.coroutines.withContext
                         else adoptSecretKey(skHex, password, ncryptsec = input.key)
                     }
                     is IdentityInput.RemoteSigner -> {
-                        val keypair = HavenBridge.generateKeyPair()?.split(":")
+                        val keypair = HavenBridge.generateKeypair()?.split(":")
                         if (keypair == null || keypair.size != 2) {
                             _error.value = "Could not create a client key for the signer"
                             false
@@ -148,7 +149,7 @@ import kotlinx.coroutines.withContext
      */
     private suspend fun SetupWizardViewModel.adoptSecretKey(skHex: String, password: String, ncryptsec: String?): Boolean {
         if (password.isEmpty()) { _error.value = "Enter a password"; return false }
-        val pkHex = HavenBridge.getPublicKey(skHex)
+        val pkHex = IdentityKeys.publicKey(skHex)
         if (pkHex == null) { _error.value = "Failed to derive public key"; return false }
         val npub = HavenBridge.hexToNpub(pkHex) ?: pkHex
         val encrypted = ncryptsec ?: withContext(Dispatchers.IO) { NIP49Service.encrypt(skHex, password) }

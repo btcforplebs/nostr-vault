@@ -14,6 +14,14 @@ internal fun identityChecksumOK(input: IdentityInput): Boolean = when (input) {
     else -> true
 }
 
+/**
+ * The public key of a pasted secret key. A Kotlin function around the Go core's native one, which a unit test
+ * can't stand in for.
+ */
+internal object IdentityKeys {
+    fun publicKey(secretKeyHex: String): String? = HavenBridge.getPublicKey(secretKeyHex)
+}
+
 internal object IdentityInputText {
     const val INCOMPLETE_KEY = "That key doesn't look complete."
     const val WRONG_PASSWORD = "That password didn't unlock the key."

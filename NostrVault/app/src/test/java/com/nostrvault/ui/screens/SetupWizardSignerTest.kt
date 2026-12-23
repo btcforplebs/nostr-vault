@@ -10,6 +10,7 @@ import com.nostrvault.service.AmberSignerService
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.NIP49Service
 import com.nostrvault.setup.IdentityInput
+import com.nostrvault.setup.IdentityKeys
 import com.nostrvault.ui.screens.settings.AccountAdder
 import io.mockk.coEvery
 import io.mockk.every
@@ -57,6 +58,7 @@ class SetupWizardSignerTest {
     private val firstLink = "bunker://$firstSigner?relay=wss://r.example"
     private val secondLink = "bunker://$secondSigner?relay=wss://r.example"
 
+    private val appKeys = "f6".repeat(32) + ":" + "07".repeat(32)
     private val live = Collections.synchronizedMap(mutableMapOf<String, String>())
     private fun login(url: String): String? {
         val signer = url.removePrefix("bunker://").substringBefore("?")
@@ -85,10 +87,9 @@ class SetupWizardSignerTest {
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         mockkObject(HavenBridge)
-        every { HavenBridge.nip46Connect(any(), any()) } answers { login(secondArg()) }
-        every { HavenBridge.generateKeyPair() } returns "f6".repeat(32) + ":" + "07".repeat(32)
-        every { HavenBridge.generateKeypair() } returns null
-        every { HavenBridge.getPublicKey(secondKeyHex) } returns secondHex
+        every { HavenBridge.generateKeypair() } returns appKeys
+        mockkObject(IdentityKeys)
+        every { IdentityKeys.publicKey(secondKeyHex) } returns secondHex
         mockkObject(NIP49Service)
         every { NIP49Service.encrypt(any(), any()) } returns "ncryptsec1made"
         NIP46Service.bridge = bridge
@@ -124,7 +125,7 @@ class SetupWizardSignerTest {
 
     @After fun tearDown() {
         NIP46Service.disconnectForTest()
-        unmockkObject(HavenBridge, NIP49Service)
+        unmockkObject(HavenBridge, IdentityKeys, NIP49Service)
         Dispatchers.resetMain()
         filesDir.deleteRecursively()
     }
@@ -220,8 +221,11 @@ class SetupWizardSignerTest {
         for (path in listOf(SetupPath.USE_NOSTR, SetupPath.NEW_TO_NOSTR)) {
             viewModel.choosePath(SetupPath.USE_NOSTR)
             signIn(firstLink)
+            // Create an account makes a key at once and owns it: none here, to see what choosePath itself leaves.
+            every { HavenBridge.generateKeypair() } returns null
             viewModel.choosePath(path)
             settle()
+            every { HavenBridge.generateKeypair() } returns appKeys
             assertEquals("", config.ownerNpub)
             assertEquals("", store.activeAccountHexPubkey.value)
             assertEquals("local", config.signingMode)

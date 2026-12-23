@@ -110,7 +110,7 @@ object NIP46Service {
         withContext(Dispatchers.IO) {
             if (fipsRefused(bunkerUrl)) return@withContext null
             try {
-                val pubkey = HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
+                val pubkey = bridge.connect(clientSecretKey, bunkerUrl)
                 connectedPubkey = pubkey
                 activeSignerKey = if (pubkey != null) bunkerHost(bunkerUrl) else null
                 _isConnected.value = pubkey != null
