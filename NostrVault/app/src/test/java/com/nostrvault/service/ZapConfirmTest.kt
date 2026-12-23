@@ -70,63 +70,73 @@ class ZapConfirmTest {
     @Test fun `a pending note asks once, and a second tap soon after goes through`() {
         var now = 0L
         val pending = PendingZaps { now }
-        assertTrue(pending.mayZap("n"))
-        pending.begin("n")
+        assertNotNull(pending.claim("n"))
         now = 5_000
-        assertFalse("asks first", pending.mayZap("n"))
+        assertNull("asks first", pending.claim("n"))
         now = 10_000
-        assertTrue("the second tap sends another", pending.mayZap("n"))
-        pending.begin("n")
+        assertNotNull("the second tap sends another", pending.claim("n"))
         now = 20_000
-        assertFalse(pending.mayZap("n"))
+        assertNull(pending.claim("n"))
         now = 20_000 + PendingZaps.CONFIRM_MS + 1
-        assertFalse("too late a tap asks again", pending.mayZap("n"))
+        assertNull("too late a tap asks again", pending.claim("n"))
     }
 
     @Test fun `a pending zap stops counting once it ends or runs out`() {
         var now = 0L
         val pending = PendingZaps { now }
-        pending.begin("n")
-        pending.answered("n")
-        pending.end("n")
-        assertTrue(pending.mayZap("n"))
-        pending.begin("m")
-        pending.answered("m")
+        pending.claim("n")!!.run { answered(); end() }
+        assertFalse(pending.isPending("n"))
+        assertNotNull(pending.claim("n"))
+        pending.claim("m")!!.answered()
+        assertNotNull("other notes are not held", pending.claim("other"))
         now = PendingZaps.PENDING_MS + 1
-        assertTrue(pending.mayZap("m"))
-        assertTrue("other notes are not held", pending.mayZap("other"))
+        assertNotNull(pending.claim("m"))
     }
 
     @Test fun `a second confirmed zap on a note stays pending when the first one ends`() {
         var now = 0L
         val pending = PendingZaps { now }
-        pending.begin("n")
-        assertFalse(pending.mayZap("n"))
-        assertTrue("confirmed second tap", pending.mayZap("n"))
-        pending.begin("n")
-        pending.answered("n")
-        pending.end("n")
+        val first = pending.claim("n")!!
+        assertNull(pending.claim("n"))
+        val second = pending.claim("n")!!
+        first.answered()
+        first.end()
         assertTrue("the second is still paying", pending.isPending("n"))
         now = 20_000
-        assertFalse("a third tap is asked first", pending.mayZap("n"))
-        pending.answered("n")
-        pending.end("n")
+        assertNull("a third tap is asked first", pending.claim("n"))
+        second.answered()
+        second.end()
         assertFalse(pending.isPending("n"))
+    }
+
+    /** Tron's review of #4125: one zap ending forgot the other, so the next tap paid without asking. */
+    @Test fun `a second zap that ends leaves an unconfirmed first one pending for its own time`() {
+        var now = 0L
+        val pending = PendingZaps { now }
+        pending.claim("n")!!.answered()
+        now = 5_000
+        assertNull(pending.claim("n"))
+        pending.claim("n")!!.run { answered(); end() }
+        assertNull("the first may still arrive", pending.claim("n"))
+        now = PendingZaps.PENDING_MS
+        assertTrue(pending.isPending("n"))
+        now += 1
+        assertFalse("the second one's answer doesn't extend it", pending.isPending("n"))
     }
 
     @Test fun `a zap whose wallet hasn't answered stays pending past the window`() {
         var now = 0L
         val pending = PendingZaps { now }
-        pending.begin("n")
+        val zap = pending.claim("n")!!
         now = PendingZaps.PENDING_MS + 60_000
         assertTrue("still paying", pending.isPending("n"))
-        assertFalse("a tap is asked first", pending.mayZap("n"))
-        pending.answered("n")
+        assertNull("a tap is asked first", pending.claim("n"))
+        zap.answered()
         now += PendingZaps.PENDING_MS
         assertTrue("the window runs from the answer", pending.isPending("n"))
         now += 1
         assertFalse(pending.isPending("n"))
-        assertTrue(pending.mayZap("n"))
+        assertNotNull(pending.claim("n"))
     }
 
     // ── The zap flow ──
@@ -213,6 +223,27 @@ class ZapConfirmTest {
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.PaymentFailed)
         assertFalse(service.pendingZaps.isPending(noteId))
+    }
+
+    /** An unconfirmed zap, then a confirmed second one that ends by [second]. Returns the third tap's answer. */
+    private fun thirdTapAfter(second: () -> Unit): Throwable? = runBlocking {
+        coEvery { nwc.payInvoice(any(), any()) } throws NWCTimeoutException()
+        coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
+        service.zapNote(noteId, author, 21)
+        assertTrue(service.zapNote(noteId, author, 21).exceptionOrNull() is ZapSendService.ZapError.StillPending)
+        second()
+        service.zapNote(noteId, author, 21)
+        service.zapNote(noteId, author, 21).exceptionOrNull().also { coVerify(exactly = 2) { nwc.payInvoice(any(), any()) } }
+    }
+
+    @Test fun `a refused second zap leaves the unconfirmed first one asked about`() {
+        val third = thirdTapAfter { coEvery { nwc.payInvoice(any(), any()) } throws NWCWalletException("INSUFFICIENT_BALANCE", "low") }
+        assertTrue(third is ZapSendService.ZapError.StillPending)
+    }
+
+    @Test fun `a paid second zap leaves the unconfirmed first one asked about`() {
+        val third = thirdTapAfter { coEvery { nwc.payInvoice(any(), any()) } returns "preimage" }
+        assertTrue(third is ZapSendService.ZapError.StillPending)
     }
 
     // ── Pending from the first tap (AN1 bug 3) ──
