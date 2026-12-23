@@ -80,7 +80,7 @@ object MessageLinks {
             """|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+(?![A-Za-z0-9_@]|\.[A-Za-z0-9])""" +
             // An invoice as NoteInvoices finds one; it is read there.
             """|(?<![0-9a-z])(?:lightning:(?://)?)?ln(?:bcrt|bc|tbs|tb)[0-9]*[munp]?1[02-9ac-hj-np-z]{117,}(?![0-9a-z])""" +
-            """|(?<![A-Za-z0-9_/.=?&#%+~@-])(?:cashu:(?://)?)?(?-i:cashu[AB])[A-Za-z0-9+/_-]{40,}={0,2}""",
+            """|(?<![A-Za-z0-9])(?:cashu:(?://)?)?(?-i:cashu[AB])[A-Za-z0-9+/_-]{40,}={0,2}""",
         RegexOption.IGNORE_CASE,
     )
 
