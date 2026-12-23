@@ -84,4 +84,20 @@ final class VaultListQuickEditsTests: XCTestCase {
         XCTAssertLessThan(turn.lowerBound, managed.lowerBound, "what the Save before it added counts")
         XCTAssertTrue(servers.contains("DesktopVaultListEdit.noteSigned(event)"))
     }
+
+    /// Save in Relays, and a Vault switch tapped around it.
+    func testSaveInRelaysWaitsItsTurnToo() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
+        let view = try String(contentsOf: app.appendingPathComponent("Views/RelayMatrixView.swift"), encoding: .utf8)
+        let save = try XCTUnwrap(view.components(separatedBy: "private func save(").last?.components(separatedBy: "private func commit(").first)
+        let turn = try XCTUnwrap(save.range(of: "DesktopVaultListEdit.inTurn {"))
+        let look = try XCTUnwrap(save.range(of: "lookupRelayLists(for: account)"))
+        XCTAssertLessThan(turn.lowerBound, look.lowerBound, "read in turn")
+        XCTAssertTrue(save.contains("await publish(plan, over: fresh"), "and signed before the turn ends")
+        let lists = try String(contentsOf: app.appendingPathComponent("Services/Nostr/NostrService+RelayListSave.swift"), encoding: .utf8)
+        XCTAssertEqual(lists.components(separatedBy: "DesktopVaultListEdit.noteSigned(event)").count, 3, "10002 and 10050")
+        XCTAssertEqual(lists.components(separatedBy: "DesktopVaultListEdit.newest(").count, 3)
+        XCTAssertFalse(lists.contains("        Task {"), "nothing signs outside the turn")
+    }
 }

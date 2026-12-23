@@ -59,12 +59,19 @@ enum DesktopVaultListEdit {
     @MainActor private static let queue = ListEditQueue()
     @MainActor private static var signed = OwnSignedLists()
 
-    /// Another writer of one of these lists (Media Servers), in the same line.
+    /// Another writer of one of these lists (Media Servers, Save in Relays), in the same line.
     static func inTurn(_ edit: @escaping @MainActor () async -> Void) {
         Task { @MainActor in await queue.run(edit) }
     }
 
     @MainActor static func noteSigned(_ event: NostrEvent) { signed.note(event) }
+
+    /// The newest of `found` (what the relays sent) and the list signed here,
+    /// and whether it is the one signed here.
+    @MainActor static func newest(_ found: NostrEvent?, kind: Int, author: String) -> (event: NostrEvent?, signedHere: Bool) {
+        let event = signed.newer(than: found, kind: kind, author: author)
+        return (event, event != nil && event?.id == signed.held(kind: kind, author: author)?.id)
+    }
 
     static let notLoadedMessage = "Couldn't load your list, try again"
 

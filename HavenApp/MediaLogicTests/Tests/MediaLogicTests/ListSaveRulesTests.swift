@@ -184,7 +184,7 @@ final class ListSaveRulesTests: XCTestCase {
         XCTAssertTrue(filler.contains("for (pk, l) in lists where !own.contains(pk) {"), "the directory filer skips own accounts")
 
         let save = try src("Services/Nostr/NostrService+RelayListSave.swift")
-        XCTAssertTrue(save.contains("noteOwnRelayList(event)\n            postEvent(event)"), "Save in Settings › Relays takes its own 10002")
+        XCTAssertTrue(save.contains("noteOwnRelayList(event)\n        postEvent(event)"), "Save in Settings › Relays takes its own 10002")
         let wizard = try src("Views/SetupWizard/SetupWizardView.swift")
         XCTAssertTrue(wizard.contains("nostr.noteOwnRelayList(relayList)\n                nostr.postEvent(relayList)"), "a new account takes its starter 10002")
 
