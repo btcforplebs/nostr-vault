@@ -21,7 +21,8 @@ import { checkSigned } from "./sync.js"
 import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSignedIn, queryWithAuth } from "./dm-read-auth.js"
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
 import { settleWatch } from "./settle-early.js"
-import { fileContentOf, isFileLink, isVideoLink } from "./dm-file.js"
+import { fileContentOf } from "./dm-file.js"
+import { messageLine } from "./message-line.js"
 import { replyOf, replyTags } from "./dm-reply.js"
 import { assertNoSecretKey, containsSecretKey, secretKeyError } from "./secret-key-leak.js"
 import { dmHiddenPeers } from "./dm-muted.js"
@@ -764,11 +765,10 @@ const timeout = ms => new Promise((_, reject) => setTimeout(() => reject(new Err
 export const peerOf = (hash = location.hash) => { const id = /^#\/?dm\/([^?/]+)$/.exec(hash)?.[1] ?? null; return isPeerId(id) ? id : null }
 
 /** The inbox row's last line, as DMInboxView's lastMessagePreview: the first 60 characters, "…" past them, and
- *  "No message content" for an empty message. Runs of white space are one space (the row is one line here). */
+ *  "No message content" for an empty message. Links say what they are (message-line.js). */
 export function lastPreview(content) {
-  if (isFileLink(String(content ?? "").trim())) return isVideoLink(content) ? "Video" : "Photo"
   // Clean mode masks the row's line only, before the cut, so a word cut short is masked too.
-  const t = clean(String(content ?? "").replace(/\s+/g, " ").trim())
+  const t = clean(messageLine(content))
   if (!t) return "No message content"
   const chars = [...t]
   return chars.length > 60 ? chars.slice(0, 60).join("").trim() + "…" : t

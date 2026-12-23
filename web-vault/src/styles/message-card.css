@@ -1,0 +1,12 @@
+/* A link's card in a message (components/MessageCard.jsx). One size in every state, so a bubble never moves when it
+   fills in, fails or is tapped: a label line, two text lines, and "Look on the author's relays" in the second's place. */
+.msg-card { position: relative; display: block; box-sizing: border-box; width: 260px; max-width: 100%; height: 84px; margin: 4px 0; overflow: hidden;
+  border: 1px solid var(--hair); border-radius: 12px; background: var(--s1); color: var(--text); font: var(--t-sub); }
+.dm-bubble.mine .msg-card { background: rgb(0 0 0 / .22); border-color: rgb(255 255 255 / .25); color: var(--on-accent); }
+.msg-card-main, button.msg-card-main { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 10px 12px; border: 0; border-radius: 0;
+  background: none; color: inherit; font: inherit; text-align: left; }
+.msg-card-label { display: block; overflow: hidden; font: var(--t-cap); font-weight: 600; opacity: .8; text-overflow: ellipsis; white-space: nowrap; }
+.msg-card-text { display: -webkit-box; margin-top: 4px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; font-weight: 600; }
+.msg-card-text.quiet { font-weight: 400; opacity: .85; }
+button.msg-card-more { position: absolute; right: 6px; bottom: 0; left: 6px; height: 30px; min-height: 0; margin: 0; padding: 0 6px; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: var(--t-sub); font-weight: 600; text-align: left; text-decoration: underline; }

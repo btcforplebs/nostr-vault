@@ -1,0 +1,173 @@
+// A link in a message is a card that asks nobody until it is tapped (components/MessageCard.jsx, net/message-ref-load.js).
+// Draws the real bubble text in a small fake DOM with every way out to the network counted: fetch, WebSocket, Image,
+// XMLHttpRequest, EventSource, sendBeacon, and any element with an address to load.
+import test, { after, beforeEach } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { createServer } from "vite"
+import { h, render } from "preact"
+import { act } from "preact/test-utils"
+import * as nip19 from "nostr-tools/nip19"
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
+
+let asked = []
+class Node {
+  constructor(nodeType, localName) { this.nodeType = nodeType; this.localName = localName; this.childNodes = []; this.parentNode = null; this.style = { setProperty() {} }; this.attributes = {}; this.dataset = {}; this.on = {} }
+  get firstChild() { return this.childNodes[0] ?? null }
+  get nextSibling() { const s = this.parentNode?.childNodes; return s ? s[s.indexOf(this) + 1] ?? null : null }
+  insertBefore(n, ref) { n.parentNode?.removeChild(n); const i = ref ? this.childNodes.indexOf(ref) : -1; i < 0 ? this.childNodes.push(n) : this.childNodes.splice(i, 0, n); n.parentNode = this; return n }
+  appendChild(n) { return this.insertBefore(n, null) }
+  removeChild(n) { this.childNodes.splice(this.childNodes.indexOf(n), 1); n.parentNode = null; return n }
+  remove() { this.parentNode?.removeChild(this) }
+  setAttribute(k, v) { this.attributes[k] = String(v); if (["src", "poster", "srcset"].includes(k) || (k === "href" && this.localName === "link")) asked.push(`${this.localName} ${v}`) }
+  removeAttribute(k) { delete this.attributes[k] }
+  addEventListener(k, f) { this.on[k.toLowerCase()] = () => f.call(this, { type: k, stopPropagation() {} }) }
+  removeEventListener() {}
+  get text() { return this.nodeType === 3 ? this.data : this.childNodes.map(n => n.text).join("") }
+  all(f) { return [...(f(this) ? [this] : []), ...this.childNodes.flatMap(n => (n.all ? n.all(f) : []))] }
+  cls(c) { return this.all(n => String(n.attributes?.class ?? "").split(" ").includes(c)) }
+}
+globalThis.document = {
+  createElement: n => new Node(1, n), createElementNS: (_, n) => new Node(1, n),
+  createTextNode: d => Object.assign(new Node(3, "#text"), { data: String(d) }), head: new Node(1, "head"), body: new Node(1, "body"), addEventListener() {}, removeEventListener() {}, visibilityState: "visible",
+}
+globalThis.location = new URL("https://vault.example/#/messages")
+const count = (name, C) => { globalThis[name] = C }
+count("WebSocket", class { constructor(u) { asked.push(`ws ${u}`); throw new Error("no network in tests") } })
+count("Image", class { set src(u) { asked.push(`image ${u}`) } })
+count("XMLHttpRequest", class { open(_, u) { asked.push(`xhr ${u}`) } send() {} })
+count("EventSource", class { constructor(u) { asked.push(`es ${u}`) } })
+const realFetch = globalThis.fetch
+globalThis.fetch = async u => { asked.push(`fetch ${u?.url ?? u}`); throw new Error("no network in tests") }
+
+const root = fileURLToPath(new URL("..", import.meta.url))
+const vite = await createServer({ root, configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, oxc: { jsx: { runtime: "automatic", importSource: "preact" } } })
+after(async () => { globalThis.fetch = realFetch; await vite.close() })
+const load = p => vite.ssrLoadModule(p)
+const { NoteText } = await load("/src/components/NoteText.jsx")
+const { GroupMessageMedia } = await load("/src/components/GroupMessageMedia.jsx")
+const { DmReplyQuote } = await load("/src/components/DmReply.jsx")
+const { setQuoteSource } = await load("/src/net/quotes.js")
+const { setActionContext } = await load("/src/net/actions.js")
+const refLoad = await load("/src/net/message-ref-load.js")
+const { openPlan } = await load("/src/components/open-ref.js")
+const { CARD_TEXT, refText } = await load("/src/components/MessageCard.jsx")
+const { messageRef } = await load("/src/net/message-refs.js")
+
+const sk = generateSecretKey(), PK = getPublicKey(sk), HINT = "wss://sender-picked.example"
+const ev = (kind, content, tags = [], at = 1000) => finalizeEvent({ kind, content, tags, created_at: at }, sk)
+const article = ev(30023, "Body", [["d", "a"], ["title", "My article"], ["image", "https://img.example/a.jpg"]])
+const post = ev(1, "Hello from a post https://img.example/p.jpg")
+const naddr = (kind, d = "a") => nip19.naddrEncode({ kind, pubkey: PK, identifier: d, relays: [HINT] })
+const nevent = e => nip19.neventEncode({ id: e.id, author: PK, kind: e.kind, relays: [HINT] })
+const npub = nip19.npubEncode(PK)
+const store = evs => ({ query: async f => evs.filter(e => (!f.ids || f.ids.includes(e.id)) && (!f.kinds || f.kinds.includes(e.kind)) && (!f.authors || f.authors.includes(e.pubkey)) &&
+  (!f["#e"] || e.tags.some(t => t[0] === "e" && f["#e"].includes(t[1]))) && (!f["#a"] || e.tags.some(t => t[0] === "a" && f["#a"].includes(t[1]))) && (!f["#d"] || e.tags.some(t => t[0] === "d" && f["#d"].includes(t[1])))), event: async () => ({ ok: true }) })
+const vaultWith = (...evs) => setQuoteSource({ me: PK, relays: ["wss://default.example"], vault: { feed: store(evs), outbox: store([]) } })
+// Signed in, with a relay of its own to ask: a card that asked on its own would show up in `asked`.
+setActionContext({ me: PK, account: { relays: { read: ["wss://mine.example"], write: [] }, follows: [] } })
+const draw = async v => { const host = new Node(1, "div"); await act(() => render(v, host)); for (let i = 0; i < 5; i++) await act(() => new Promise(r => setTimeout(r, 2))); return host }
+const dm = (content, images = true) => h(NoteText, { content, depth: 1, dm: true, images })
+
+beforeEach(() => { asked = []; refLoad.forgetRefs(); vaultWith() })
+
+const LINKS = [30023, 30311, 36787, 30054, 39089, 30030, 30402, 31999].map(k => naddr(k))
+  .concat(nevent(post), nip19.noteEncode(post.id), npub, nip19.nprofileEncode({ pubkey: PK, relays: [HINT] }), naddr(39000, "grp1"))
+const WEB = [`https://nostrvault.app/p/${npub}`, `https://nostrvault.app/thread/${nevent(post)}`, `https://njump.me/${nevent(post)}`, "https://news.example/story", "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "https://a.example/s.mp3", "https://v.example/v.mp4", "https://wavlake.com/track/abc"]
+const locked = m => `https://files.example/${"f".repeat(64)}#nv-dm=${Buffer.from(JSON.stringify({ k: "1".repeat(64), n: "2".repeat(24), x: "f".repeat(64), m, s: 1000 })).toString("base64url")}`
+
+test("drawing a message with every kind of link makes no request at all, in a message, a group and a quoted reply", async () => {
+  const all = [...LINKS.map(c => `nostr:${c}`), ...LINKS, ...WEB, locked("audio/mpeg"), locked("application/pdf"), "lnbc10u1pxyz", "cashuAabc", ":emoji:", "#nostr"].join("\n")
+  for (const v of [dm(all), dm(all, false), h(GroupMessageMedia, { text: all, open: true }), h(GroupMessageMedia, { text: all, open: false }), h(DmReplyQuote, { parent: { id: "x", from: PK, content: all }, me: PK })]) {
+    const host = await draw(v)
+    assert.deepEqual(asked, [])
+    // A page on another site keeps its address, code and all.
+    assert.doesNotMatch(host.text.replace(/njump\.me\/\S+/g, ""), /(naddr|nevent|nprofile|note)1[a-z0-9]{20}/, "no raw code")
+  }
+})
+
+test("a filled card draws its words and still asks nobody: no picture, no profile, no relay", async () => {
+  vaultWith(article, post)
+  const host = await draw(dm(`nostr:${naddr(30023)} ${nevent(post)}`))
+  assert.deepEqual(asked, [])
+  assert.deepEqual(host.cls("msg-card-text").map(n => n.text), ["My article", "Hello from a post https://img.example/p.jpg"])
+  assert.equal(host.cls("msg-card-label")[0].text, "Article")
+})
+
+test("a stranger's pictures, GIFs, videos and locked files wait for a tap: nothing is asked when they are drawn", async () => {
+  const text = ["https://img.example/p.jpg", "https://img.example/g.gif", "https://img.example/v.mp4", `blossom:${"a".repeat(64)}.jpg`, locked("image/jpeg"), locked("video/mp4")].join("\n")
+  for (const v of [dm(text, false), h(GroupMessageMedia, { text, open: false }), h(GroupMessageMedia, { text: "https://img.example/p.jpg\nhttps://img.example/v.mp4", open: false })]) { await draw(v); assert.deepEqual(asked, []) }
+})
+
+test("a tap on a name nobody has loaded opens the profile", async () => {
+  const host = await draw(dm(`hi ${npub}`))
+  assert.equal(host.cls("mention-stub")[0].attributes.href, `#/profile/${PK}`)
+})
+
+test("two cards, the words between them, and no full stop left on its own line", async () => {
+  const host = await draw(dm(`read ${naddr(30023)}. and\nnostr:${nevent(post)}`))
+  assert.equal(host.cls("msg-card").length, 2)
+  assert.equal(host.text, "readArticleTap to loadandPostTap to load")
+})
+
+test("the counting works: a tap on a card does reach for a relay, your own", async () => {
+  const host = await draw(dm(nevent(post)))
+  const b = host.all(n => n.localName === "button")[0]
+  await act(() => b.on.click())
+  await act(() => new Promise(r => setTimeout(r, 30)))
+  assert.ok(asked.length > 0); assert.ok(asked.every(a => a.startsWith("ws wss://mine.example")), asked.join())
+})
+
+const q = naddrOf => messageRef(naddrOf).q
+const net = (byRelay, log) => async (urls, f) => { log.push(...urls); const evs = urls.flatMap(u => byRelay[u] ?? []); return store(evs).query(f) }
+
+test("Tap to load asks your own relays only, never the one in the link; the author's are a second step", async () => {
+  const log = [], query = net({ [HINT]: [article], "wss://author.example": [article] }, log)
+  assert.equal(await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://mine.example"], query }), null, "not on your relays")
+  assert.deepEqual([...new Set(log)], ["wss://mine.example"])
+  log.length = 0
+  const got = await refLoad.loadRefFromAuthor(q(naddr(30023)), { vault: null, relays: ["wss://mine.example"], query, outboxes: async () => new Map([[PK, ["wss://author.example"]]]) })
+  assert.equal(got.ev.id, article.id)
+  assert.deepEqual([...new Set(log)], ["wss://author.example"])
+  assert.equal(await refLoad.loadRef(q(nevent(post)), { relays: [], query }), null, "no relays of your own: nobody is asked")
+})
+
+test("a forged or different post never fills the card", async () => {
+  const other = ev(1, "other"), forged = { ...post, content: "changed" }
+  const query = async () => [other, forged]
+  assert.equal(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://mine.example"], query }), null)
+})
+
+test("a deleted post says so and is never asked for again; someone else's deletion doesn't count", async () => {
+  const mallory = generateSecretKey(), del = ev(5, "", [["e", post.id]], 2000)
+  const fake = finalizeEvent({ kind: 5, content: "", tags: [["e", post.id]], created_at: 2000 }, mallory)
+  assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], query: net({ "wss://m": [post, fake] }, []) })).ev.id, post.id)
+  refLoad.forgetRefs()
+  assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m"], query: net({ "wss://m": [post, del] }, []) }), { deleted: true })
+  const host = await draw(dm(nevent(post)))
+  assert.equal(host.cls("msg-card-text")[0].text, CARD_TEXT.deleted)
+  assert.equal(host.all(n => n.localName === "button").length, 0, "nothing left to tap")
+  // An address posted again after its deletion is there.
+  refLoad.forgetRefs()
+  const again = ev(30023, "New", [["d", "a"], ["title", "Again"]], 3000), old = ev(5, "", [["a", `30023:${PK}:a`]], 2000)
+  assert.equal((await refLoad.loadRef(q(naddr(30023)), { relays: ["wss://m"], query: net({ "wss://m": [article, again, old] }, []) })).ev.id, again.id)
+})
+
+test("the card is one height in every state, and its words fit two lines", () => {
+  const css = readFileSync(new URL("../src/styles/message-card.css", import.meta.url), "utf8")
+  assert.match(css, /\.msg-card \{[^}]*width: 260px;[^}]*height: 84px;/)
+  assert.doesNotMatch(css, /height: auto/)
+  assert.match(css, /-webkit-line-clamp: 2/)
+})
+
+test("each filled card opens its own screen", () => {
+  assert.equal(openPlan(article), "thread"); assert.equal(openPlan(post), "thread")
+  const live = at => ev(30311, "", [["d", "l"], ["title", "S"], ["status", "live"], ["streaming", "https://s.example/x.m3u8"]], at)
+  assert.equal(openPlan(live(5000), 5100), "live"); assert.equal(openPlan(live(5000), 99999), "ended")
+  assert.equal(openPlan(ev(39089, "", [["d", "p"], ["title", "Pack"]])), "list")
+  assert.equal(openPlan(ev(30402, "A bike", [["d", "b"], ["title", "Bike"]])), "sheet")
+  assert.equal(refText(ev(1, `see nostr:${naddr(30023)}`)), "see Article")
+  assert.equal(refText(ev(31999, "")), "No text")
+})
