@@ -56,6 +56,9 @@ export function autoLink(link) {
   try { return `${link.slice(0, i)}${MARK}${b64url(JSON.stringify({ ...JSON.parse(unb64url(link.slice(i + MARK.length))), a: 1 }))}` } catch { return link }
 }
 
+/** A file link inside a message's words. It ends with its own letters, so a bracket, quote or star after it stays text. */
+export const FILE_LINK = String.raw`https:\/\/[^\s<>"#]+#nv-dm=[A-Za-z0-9_-]*[A-Za-z0-9]`
+
 export const isFileLink = s => typeof s === "string" && /^https:\/\/[^\s#]+#nv-dm=[A-Za-z0-9_-]+$/.test(s)
 
 /** -> { url, key, nonce, x, ox, mime, size } or null. "o" (ox) is the same field the Apple app keeps. */

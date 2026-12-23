@@ -112,6 +112,7 @@ export function NoteText(props) {
         if (meshHost(s)) return <span key={i}>{s}</span>
         // An encrypted DM photo (kind 15, net/dm-file.js): decrypted in the page, never drawn from its link.
         if (dm && isFileLink(s)) return <DmPhoto key={i} link={s} load={images} />
+        if (dm && /#nv-dm=/i.test(s)) return <span key={i}>{linkWords(s)}</span>
         const type = mediaType(s)
         // Through the media engine's rules (Low data: a 5 MB cap; videos a still until tapped): EnginePhoto, EngineVideo.
         if (type === "image") return images ? <EnginePhoto key={i} url={s} class="note-media" /> : <TapImage key={i} src={s} dm={dm} />
