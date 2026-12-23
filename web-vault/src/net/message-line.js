@@ -3,10 +3,12 @@
 // already in memory shows (profiles.js getProfile).
 import { npubEncode } from "nostr-tools/nip19"
 import { mediaType } from "./media.js"
-import { parseFileLink } from "./dm-file.js"
+import { hasFilePart, parseFileLink, splitFiles } from "./dm-file.js"
 import { getProfile } from "./profiles.js"
-import { MESSAGE_TOKEN, messageRef, refLabel } from "./message-refs.js"
+import { messageParts, messageRef, refLabel } from "./message-refs.js"
 import { postGroupLink } from "./group-link.js"
+import { cashuToken, invoiceOf } from "./message-money.js"
+import { audioLink } from "./message-audio.js"
 
 // In two steps, each a single pass over the line: as one pattern, a long line of "….jpg?.jpg?…" took far longer.
 const MEDIA_EXT = /.\.(?:jpe?g|png|gif|webp|avif|heic|mp4|mov|webm|m4v)(?=\?|$)/i
@@ -50,11 +52,14 @@ function atName(pk, nameOf) {
 }
 
 /** What one link says in a line, or null to leave it as it is (a web page's address). */
-function linkWords(s, nameOf) {
-  if (/#nv-dm=/.test(s)) return fileLabel(s)
+export function linkWords(s, nameOf = known) {
+  if (hasFilePart(s)) return fileLabel(s)
   const r = messageRef(s)
   if (r) return r.q.type === "profile" ? atName(r.q.pubkey, nameOf) : refLabel(r)
   if (/^@?nostr:/i.test(s)) return "Nostr link"
+  if (cashuToken(s)) return "Cashu token"
+  if (/^l/i.test(s)) return invoiceOf(s) ? "Lightning invoice" : null
+  if (audioLink(s)) return "Audio"
   if (/^blossom:/i.test(s)) return { image: "Photo", video: "Video" }[mediaType(s.replace(/\?.*$/, ""))] ?? "File"
   if (/^htree:/i.test(s)) return "File"
   return postGroupLink(s) ? "Group" : null
@@ -74,12 +79,18 @@ function withoutEndMarks(s) {
   return s.slice(0, n)
 }
 
+/** A message as Copy gives it: its own text, with each file in it by what it is ("Photo"). */
+export function copyText(content) {
+  const s = String(content ?? "")
+  return hasFilePart(s) ? splitFiles(s).map((p, i) => (i % 2 ? fileLabel(p) : p)).join("") : s
+}
+
 /** A message as one line of words: runs of space are one space, trailing photo and video links go (or say what they
  *  are), and so does the code of the message a reply from another app starts with. "" only for an empty message.
  *  `nameOf(pubkey)`: a name already known, or nothing. */
 export function messageLine(content, { nameOf = known } = {}) {
   const text = groupPreviewText(firstPart(String(content ?? "").trim()).replace(/^nostr:(?:note|nevent)1[a-z0-9]+[ \t]*\n\s*(?=\S)/i, ""))
-  const parts = text.split(MESSAGE_TOKEN)
+  const parts = messageParts(text)
   for (let i = 1; i < parts.length; i += 2) {
     const url = withoutEndMarks(parts[i])
     const words = linkWords(url, nameOf)

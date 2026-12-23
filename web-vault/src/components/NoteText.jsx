@@ -22,17 +22,24 @@ import { BlossomMedia } from "./BlossomMedia.jsx"
 import { DmPhoto } from "./DmPhoto.jsx"
 import { EngineVideo } from "./EngineVideo.jsx"
 import { EnginePhoto } from "./EnginePhoto.jsx"
-import { isFileLink } from "../net/dm-file.js"
+import { hasFilePart, isFileLink } from "../net/dm-file.js"
 import { parseBlossomUri } from "../net/blossom-uri.js"
 import { HeldMedia } from "./HeldMedia.jsx"
 import { HtreeMedia } from "./HtreeMedia.jsx"
 import { parseHtree } from "../net/htree.js"
 import { liveDrops, liveRefs, trimAroundLive } from "../net/live-note.js"
 import { emojiMap } from "../net/custom-emoji.js"
-import { emojiNodes } from "./CustomEmoji.jsx"
+import { emojiNodes, heldEmojiNodes } from "./CustomEmoji.jsx"
+import { heldEmoji, heldPictures } from "../net/message-emoji.js"
 import { clean } from "../net/clean-mode.js"
-import { MESSAGE_TOKEN, NOTE_TOKEN, messageRef, takeCards } from "../net/message-refs.js"
+import { MAX_LINKS, NOTE_TOKEN, cardKey, messageParts, messageRef, takeCards } from "../net/message-refs.js"
+import { linkWords } from "../net/message-line.js"
+import { audioLink } from "../net/message-audio.js"
+import { cashuToken, invoiceOf } from "../net/message-money.js"
 import { MessageCard } from "./MessageCard.jsx"
+import { MessageInvoice } from "./MessageInvoice.jsx"
+import { MessageAudio } from "./MessageAudio.jsx"
+import { CopyButton } from "./CopyButton.jsx"
 
 const MAX_QUOTE_DEPTH = 1
 
@@ -40,7 +47,8 @@ const MAX_QUOTE_DEPTH = 1
  *  (no preload), nostr:npub / nprofile show a name only for someone already in memory (KnownMention: no profile
  *  fetch, a stranger stays a short npub), a linked post is a card that waits for a tap (MessageCard), and an image waits
  *  for a tap unless `images` says the sender is trusted (a follow, or you). Otherwise any stranger's DM would be a tracking pixel:
- *  opening it would tell their server your IP and when you read it.
+ *  opening it would tell their server your IP and when you read it. Its invoices and audio are cards too, and its custom
+ *  emoji are pictures only when they are already here (net/message-emoji.js). `pay`: its invoices may offer Pay.
  *  `memoryOnly`: a stranger's note (Global, Hashtag): quotes and @names it loads aren't written to Haven /feed.
  *  `tags`: the note's tags, for its NIP-92 imeta media. Outside a DM, with images on, the note's media (text links
  *  and imeta, noteMedia) go under the text as one picture or a carousel (NoteMedia) and their links leave the text,
@@ -51,10 +59,10 @@ const MAX_QUOTE_DEPTH = 1
  *  (QuotedNote). With images off, link cards stay plain links: their preview is this browser fetching the page. */
 /*  `streams`: the kind 30311 events of the live streams the text embeds (live-note.js), filled in by LiveNoteText. */
 export function NoteText(props) {
-  const { content, tags, author, depth = 0, dm = false, memoryOnly = false, images = !dm, linkCards = false, streams, trusted } = props
+  const { content, tags, author, depth = 0, dm = false, memoryOnly = false, images = !dm, pay = false, linkCards = false, streams, trusted } = props
   const lives = depth < MAX_QUOTE_DEPTH ? liveRefs(content) : []
   if (lives.length && !streams) return <LiveNoteText {...props} refs={lives} />
-  let parts = String(content).split(dm ? MESSAGE_TOKEN : NOTE_TOKEN)
+  let parts = dm ? messageParts(content) : String(content).split(NOTE_TOKEN)
   // Punctuation that ends a sentence goes back into the text after the link.
   for (let i = 1; i < parts.length; i += 2) {
     const url = trimUrl(parts[i])
@@ -79,13 +87,18 @@ export function NoteText(props) {
   const refs = dm ? takeCards(parts, cardRef) : null
   if (refs) parts = refs.parts
   // NIP-30: a :shortcode: the note's emoji tags give a picture for is drawn as it, unless pictures wait (images off).
-  const emoji = images ? emojiMap(tags) : null
+  const emoji = dm ? { held: heldEmoji(tags), links: MAX_LINKS - refs.cards.length } : images ? emojiMap(tags) : null
   return (
     <div class="note-text">
       {parts.map((s, i) => {
         if (i % 2 === 0) return withMarks(s, i, emoji)
         if (dm) {
-          const r = messageRef(s)
+          if (emoji.links-- <= 0) return <span key={i}>{linkWords(s) ?? s}</span>
+          // An encrypted DM photo (kind 15, net/dm-file.js): decrypted in the page, never drawn from its link.
+          if (hasFilePart(s)) return isFileLink(s) ? <DmPhoto key={i} link={s} load={images} /> : <span key={i}>{linkWords(s)}</span>
+          const r = messageRef(s), token = cashuToken(s)
+          if (token) return <CopyButton key={i} text={token} label="Copy the Cashu token" cls="msg-token" before="Cashu token" />
+          if (/^(?:l|cashu)/i.test(s)) return <span key={i}>{s}</span> // looks like an invoice or a token and isn't one
           if (r) return messageNode(r, i)
           if (/^@?nostr:/i.test(s)) return <span key={i} class="mention">{shortRef(s.replace(/^@?nostr:/i, ""))}</span>
         }
@@ -99,8 +112,6 @@ export function NoteText(props) {
         // A .fips link left in the text (a DM, or images off) stays plain text: as an <img>, <video> or <a> it would
         // send the name to DNS.
         if (meshHost(s)) return <span key={i}>{s}</span>
-        // An encrypted DM photo (kind 15, net/dm-file.js): decrypted in the page, never drawn from its link.
-        if (dm && isFileLink(s)) return <DmPhoto key={i} link={s} load={images} />
         const type = mediaType(s)
         // Through the media engine's rules (Low data: a 5 MB cap; videos a still until tapped): EnginePhoto, EngineVideo.
         if (type === "image") return images ? <EnginePhoto key={i} url={s} class="note-media" /> : <TapImage key={i} src={s} dm={dm} />
@@ -109,7 +120,7 @@ export function NoteText(props) {
         return <a key={i} href={s} target="_blank" rel="noopener noreferrer">{label.slice(0, 48)}{label.length > 48 ? "…" : ""}</a>
       })}
       {media.length > 0 && <NoteMedia items={media} author={author} tags={tags} />}
-      {refs ? refs.cards.map(r => <MessageCard key={quoteKey(r.q)} r={r} />) : cards.map(url => <LinkCard key={url} url={url} load={images} />)}
+      {refs ? refs.cards.map(r => messageCard(r, pay)) : cards.map(url => <LinkCard key={url} url={url} load={images} />)}
     </div>
   )
 }
@@ -162,9 +173,10 @@ function withMarks(text, key, emoji) {
 /** Plain text with each #tag a link to that tag's feed (FeedNoteRow's hashtag links), spelled as the author wrote it,
  *  and its custom emoji drawn. */
 function withHashtags(text, key, emoji) {
-  const parts = splitHashtags(text)
-  if (parts.length === 1) return emojiNodes(text, emoji, key)
-  return parts.map((s, i) => i % 2 === 0 ? emojiNodes(s, emoji, `${key}-${i}`)
+  const parts = splitHashtags(text), message = emoji && "links" in emoji // a message's (NoteText): so many links, held pictures
+  const draw = message ? (s, k) => heldEmojiNodes(s, emoji.held, k) : (s, k) => emojiNodes(s, emoji, k)
+  if (parts.length === 1) return draw(text, key)
+  return parts.map((s, i) => i % 2 === 0 ? draw(s, `${key}-${i}`) : message && emoji.links-- <= 0 ? clean(s)
     : <a key={`${key}-${i}`} class="hashtag" href={`#/feed?tag=${encodeURIComponent(s.slice(1).toLowerCase())}`} onClick={e => e.stopPropagation()}>{clean(s)}</a>)
 }
 
@@ -192,8 +204,14 @@ function messageNode(r, key) {
   return r.q.type === "profile" ? <KnownMention key={key} pubkey={r.q.pubkey} /> : groupLinkNode({ ref: groupOf(r), code: "" }, key)
 }
 const groupOf = r => (r.kind === GROUP_KINDS.metadata && r.q.type === "addr" ? parseGroupRef(r.ref, groupRefOptions()).ref ?? null : null)
-/** The link a card is for (MessageCard.jsx: it fetches nothing until it is tapped): a post, not a person or a group. */
-const cardRef = s => { const r = messageRef(s); return r && r.q.type !== "profile" && !groupOf(r) ? r : null }
+/** The link a card is for (none fetches anything until it is tapped): a post, not a person or a group; an invoice; audio. */
+function cardRef(s) {
+  const r = messageRef(s)
+  if (r) return r.q.type !== "profile" && !groupOf(r) ? r : null
+  const inv = /^l/i.test(s) ? invoiceOf(s) : null, audio = inv ? null : audioLink(s)
+  return inv ? { key: inv.invoice, label: "Lightning invoice", inv } : audio ? { key: audio.id, audio } : null
+}
+const messageCard = (r, pay) => r.inv ? <MessageInvoice key={cardKey(r)} {...r.inv} pay={pay} /> : r.audio ? <MessageAudio key={cardKey(r)} audio={r.audio} /> : <MessageCard key={cardKey(r)} r={r} />
 
 /** A group link in a post: the group's page here (its preview with Join, or the chat once you're in), code kept. */
 function groupLinkNode({ ref, code }, key) {
@@ -226,10 +244,10 @@ export function KnownMention({ pubkey }) {
   return knownMention(pubkey, useProfile(pubkey))
 }
 
-/** KnownMention's drawing, for a known profile `p` or none. */
+/** KnownMention's drawing, for a known profile `p` or none. Its custom emoji follow a message's rule: no picture is asked for. */
 export function knownMention(pubkey, p) {
   if (!p?.name) return <a class="mention mention-stub" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>{npubEncode(pubkey).slice(0, 12)}…</a>
-  return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{emojiNodes(p.name, p.emoji)}</a>
+  return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{heldEmojiNodes(p.name, heldPictures(p.emoji), "n")}</a>
 }
 
 // Drops trailing .,;:!? and any ")" without a matching "(" in the link, so "(see https://x.com/a)." links to https://x.com/a.

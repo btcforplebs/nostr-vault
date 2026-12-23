@@ -5,7 +5,7 @@
 // net/room-nowplaying.js); one tap loads the song in the Music player, paused, while the room keeps playing
 // (readers/player-guard.js). Styles: styles/group-voice.css.
 import { useEffect, useState } from "preact/hooks"
-import { AuthorName } from "./NoteCard.jsx"
+import { MessageName } from "./MessageName.jsx"
 import { useQuote } from "./QuotedNote.jsx"
 import { currentRoom } from "../net/groups-voice.js"
 import { linkTarget } from "../net/room-nowplaying.js"
@@ -69,7 +69,7 @@ function TheirMusic({ entry }) {
   return (
     <div class="room-music room-music-theirs">
       <button type="button" class="link room-music-line" disabled={!can} onClick={open} title="Open in the Music player (it plays after you leave the room)">
-        <span aria-hidden="true">▶</span> <AuthorName pubkey={entry.from} /> · {title}
+        <span aria-hidden="true">▶</span> <MessageName pubkey={entry.from} /> · {title}
       </button>
     </div>
   )

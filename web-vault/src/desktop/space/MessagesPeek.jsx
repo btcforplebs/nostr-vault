@@ -5,7 +5,7 @@
 // signer), so it fills without a visit to Messages first (Logen, 2026-11-02 polish). It publishes nothing.
 import { useEffect, useState } from "preact/hooks"
 import { Avatar } from "../../components/Avatar.jsx"
-import { AuthorName } from "../../components/NoteCard.jsx"
+import { MessageName } from "../../components/MessageName.jsx"
 import { ago } from "../../components/time.js"
 import { useBlocks } from "../../components/useBlocks.js"
 import { useDmTrust } from "../../components/useDmTrust.js"
@@ -70,7 +70,7 @@ function Row({ row, me, load }) {
       <a class={unread ? "sp-row unread" : "sp-row"} href={`#/dm/${peer}`}>
         <Avatar pubkey={peer} size={32} load={load} />
         <span class="sp-row-main">
-          <span class="sp-row-who"><AuthorName pubkey={peer} /></span>
+          <span class="sp-row-who"><MessageName pubkey={peer} /></span>
           <span class="sp-row-text">{last.from === me ? "You: " : ""}{lastPreview(last.content)}</span>
         </span>
         <span class="sp-row-side">

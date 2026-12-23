@@ -24,6 +24,7 @@ import { settleWatch } from "./settle-early.js"
 import { fileContentOf } from "./dm-file.js"
 import { messageLine } from "./message-line.js"
 import { replyOf, replyTags } from "./dm-reply.js"
+import { messageEmojiTags } from "./message-emoji.js"
 import { assertNoSecretKey, containsSecretKey, secretKeyError } from "./secret-key-leak.js"
 import { dmHiddenPeers } from "./dm-muted.js"
 import { clean } from "./clean-mode.js"
@@ -116,7 +117,9 @@ export async function unwrap(wrap, crypto, me) {
     if (content === null) return null
     // A reply names its parent's rumor id (dm-reply.js); the screen quotes it.
     const replyTo = replyOf(rumor)
-    return { id: wrap.id, rid, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false, ...(replyTo ? { replyTo } : {}) }
+    // The custom emoji its words use (message-emoji.js).
+    const emoji = messageEmojiTags(rumor)
+    return { id: wrap.id, rid, from: rumor.pubkey, peer, content, at: dmTime(rumor.created_at), legacy: false, ...(replyTo ? { replyTo } : {}), ...(emoji ? { emoji } : {}) }
   } catch (e) { return passOn(e) }
 }
 

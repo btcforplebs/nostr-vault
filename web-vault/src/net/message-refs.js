@@ -5,6 +5,8 @@
 //   - this app's own share links: https://nostrvault.app/p/<npub> and /thread/<nevent | note | naddr>.
 import { decode } from "nostr-tools/nip19"
 import { parseRef, quoteKey } from "./quotes.js"
+import { splitFiles } from "./dm-file.js"
+import { CASHU, INVOICE } from "./message-money.js"
 
 // A BUD-10 blossom:<sha256>.<ext>?… link is one token too, so its query never reads as text (BlossomMedia).
 // An htree://nhash1…/<name> link (Iris hashtree) is one token as well (HtreeMedia).
@@ -16,8 +18,20 @@ const BARE = String.raw`(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nev
 
 /** The links in a post's text (NoteText). One capture group, so split() keeps them at the odd places. */
 export const NOTE_TOKEN = new RegExp(`(${LINKS}|nostr:[a-z0-9]+|${FILES})`, "gi")
-/** The links in a message: a post's, and codes with no "nostr:". */
-export const MESSAGE_TOKEN = new RegExp(`(${LINKS}|@?nostr:[a-z0-9]+|${FILES}|${BARE})`, "gi")
+/** The links in a message: a post's, codes with no "nostr:", files, invoices and Cashu tokens. */
+const MESSAGE_TOKEN = new RegExp(`(${LINKS}|@?nostr:[a-z0-9]+|${FILES}|${BARE}|${INVOICE}|${CASHU})`, "gi")
+
+/** A message -> [text, token, text, …]. Its files are found first, so nothing typed against one can break it up. */
+export function messageParts(text) {
+  const out = [""]
+  splitFiles(String(text)).forEach((s, i) => {
+    if (i % 2) return out.push(s, "")
+    const [first, ...rest] = s.split(MESSAGE_TOKEN)
+    out[out.length - 1] += first
+    out.push(...rest)
+  })
+  return out
+}
 
 const OWN_HOSTS = new Set(["nostrvault.app", "www.nostrvault.app"])
 
@@ -75,24 +89,30 @@ export function withoutReplyCode(text, parentId) {
   return s.slice(m[0].length) || s
 }
 
-/** Cards drawn under one message at most. A link past them shows as its label in the text. */
+/** Cards drawn under one message at most. A link past them shows as its label in the text (audio: stays a link). */
 export const MAX_CARDS = 10
+/** Links in one message that can be tapped. The ones after them are words. The same in every app. */
+export const MAX_LINKS = 200
 
 /** [text, token, text, …] with each link that gets a card taken out, and a full stop or comma right after it. `cardOf`:
- *  a token's messageRef when it is one a card is for, else null. The same post twice is one card.
- *  -> { parts, cards: [messageRef] } */
+ *  a token's messageRef when it is one a card is for, or { key, label } for one that isn't a post (no label: it stays a
+ *  link past the last card), else null. The same post twice is one card.
+ *  -> { parts, cards: [what cardOf gave] } */
 export function takeCards(parts, cardOf) {
   const cards = new Map(), out = [parts[0]]
   for (let i = 1; i < parts.length; i += 2) {
-    const r = cardOf(parts[i]), key = r && quoteKey(r.q), after = parts[i + 1]
+    const r = cardOf(parts[i]), key = r && cardKey(r), after = parts[i + 1]
     if (r && !cards.has(key) && cards.size < MAX_CARDS) cards.set(key, r)
-    if (!r) out.push(parts[i], after)
-    else if (!cards.has(key)) out[out.length - 1] += refLabel(r) + after
+    const label = r && (r.q ? refLabel(r) : r.label)
+    if (!r || (!cards.has(key) && !label)) out.push(parts[i], after)
+    else if (!cards.has(key)) out[out.length - 1] += label + after
     else out[out.length - 1] = closeGap(out.at(-1), after.replace(/^[.,]+(?=\s|$)/, ""))
   }
   if (cards.size) { out[0] = out[0].trimStart(); out[out.length - 1] = out.at(-1).trimEnd() }
   return { parts: out, cards: [...cards.values()] }
 }
+/** What tells one card from another. */
+export const cardKey = r => r.key ?? quoteKey(r.q)
 /** The words either side of a link that left: one space between them, or a line break where there was one. */
 function closeGap(a, b) {
   const l = a.trimEnd(), r = b.trimStart(), gap = a.slice(l.length) + b.slice(0, b.length - r.length)
