@@ -49,6 +49,71 @@ final class MessageLinksTests: XCTestCase {
         XCTAssertEqual(MessageLinks.split("no link here  ").text, "no link here  ")
     }
 
+    func testOneSpaceIsLeftWhereACardWas() {
+        let n = F.note(), a = F.naddr(30023)
+        let cases: [(String, String)] = [("a \(n) b", "a b"), ("a  \t\(n)\t b", "a b"), ("a \(n) \(a) b", "a b"), ("(\(n)) b", "() b"),
+                             ("a\n\(n) \(a)\nb", "a\nb"), ("\(n) a \(a)", "a"), ("a \(n)", "a"), ("a (\(n) b", "a ( b")]
+        for (text, want) in cases {
+            XCTAssertEqual(MessageLinks.split(text).text, want, text)
+        }
+    }
+
+    func testPunctuationAroundALink() {
+        for (word, want) in [("(https://a.b/c).", "https://a.b/c"), ("<[x]>,", "x"), ("...", ""), ("", ""), ("a", "a"), ("((", "")] {
+            XCTAssertEqual(DMAttachment.trimmedLink(word), want, word)
+        }
+        for (text, want) in [("(https://a.b/c)", "https://a.b/c"), ("https://a.b/Foo_(bar)).", "https://a.b/Foo_(bar)"),
+                             ("https://a.b/x[1]].", "https://a.b/x[1]"), ("https://a.b/x)].)", "https://a.b/x"), ("https://a.b/(x", "https://a.b/(x")] {
+            XCTAssertEqual(ProfileBioLinks.links(in: text).map { String(text[$0.range]) }, [want], text)
+        }
+    }
+
+    /// A long message of any shape is read in a moment: this runs while it is drawn.
+    func testLongMessagesAreReadQuickly() {
+        func run(_ s: String) -> String { String(repeating: s, count: 32_000 / s.utf8.count) }
+        let code = F.nevent(), page = "https://a.example/"
+        let ids = (0..<400).map { String(format: "%064x", $0) }
+        var texts: [String] = ["nevent1" + run("q")]
+        let shapes: [String] = [" ", "\t", "\n", ".", ")", "]", "(", "@", "nostr:", "note1 ", "https://", page + " ", "e\u{301}"]
+        for shape in shapes {
+            let long = run(shape)
+            texts += [long, "\(code)\(long)x", "\(long)\(code)", "\(page)\(long) \(code)", "\(page)?\(long)"]
+        }
+        texts.append(ids.map { F.note($0) }.joined(separator: " "))
+        texts.append(ids.map { F.npub($0) }.joined(separator: " "))
+        texts.append(ids.map { "\(page)\($0).jpg" }.joined(separator: " "))
+        texts.append(ids.map { "\(F.note($0)) http://a.co b.co/x \(F.npub($0))" }.joined(separator: " "))
+        for text in texts {
+            let start = Date()
+            _ = DMAttachment.split(text, withVideos: true)
+            _ = MessageLinks.split(text)
+            _ = MessageLinks.attributed(text, names: MessageLinks.names(in: text) { _ in nil })
+            _ = MessagePreview.text(text, replyTo: F.postID)
+            XCTAssertLessThan(Date().timeIntervalSince(start), 1.5, String(text.prefix(12)) + "…" + String(text.suffix(8)))
+        }
+    }
+
+    func testOneLineOfALongMessageIsItsStart() {
+        let long = String(repeating: "word ", count: 780)
+        XCTAssertEqual(MessagePreview.text(long + F.nevent() + " more"), String(long.dropLast()), "a code isn't cut in half")
+        XCTAssertEqual(MessagePreview.text(String(repeating: "a", count: 9_000)).count, MessagePreview.maxLength)
+        XCTAssertEqual(MessagePreview.text(String(repeating: " ", count: 9_000) + F.note()), "Post", "leading space doesn't count")
+        XCTAssertEqual(MessagePreview.text("https://a.example/p.jpg" + String(repeating: "\n", count: 9_000)), "Photo")
+    }
+
+    /// Search reads every message on each letter typed.
+    func testMessagesWithoutACodeAreSkippedQuickly() {
+        let messages = (0..<20_000).map { "hello there, this is message number \($0), a normal line of chat" }
+        let start = Date()
+        for text in messages { _ = MessageLinks.readable(text, names: MessageLinks.names(in: text) { _ in nil }) }
+        let time = Date().timeIntervalSince(start)
+        print("20,000 messages: \(Int(time * 1000)) ms")
+        XCTAssertLessThan(time, 0.6)
+        for code in [F.npub(F.alice), F.nprofile(F.bob), F.note(), F.nevent(), F.naddr(30023)] {
+            XCTAssertTrue(MessageLinks.mayHoldCode("x " + code) && MessageLinks.mayHoldCode(code.uppercased()))
+        }
+    }
+
     func testLabels() {
         let want: [Int: String] = [30023: "Article", 30024: "Article", 30311: "Live stream", 36787: "Song", 31337: "Song",
                                    30054: "Podcast", 30000: "List", 30007: "List", 30015: "List", 30030: "List", 34139: "List",
@@ -128,6 +193,20 @@ final class MessageLinksTests: XCTestCase {
         XCTAssertEqual(MessageLinks.withoutParentCode("\(code) I agree", replyTo: nil), "\(code) I agree")
         XCTAssertEqual(MessageLinks.withoutParentCode("\(code) I agree", replyTo: F.bob), "\(code) I agree", "another post is a card")
         XCTAssertEqual(MessageLinks.withoutParentCode(code, replyTo: F.postID), code)
+    }
+
+    /// An encrypted file that doesn't say what it is reads "File" and is never
+    /// taken for a photo, even with a photo's name.
+    func testAnEncryptedFileWithNoTypeIsAFile() throws {
+        let enc = try DMFile.encrypt(Data("x".utf8))
+        for type in [[], [["file-type", ""]], [["file-type", "nonsense"]]] as [[[String]]] {
+            let tags = DMFile.tags(enc, mime: "image/jpeg").filter { $0[0] != "file-type" } + type
+            let link = try XCTUnwrap(DMFile.messageContent(kind: 15, content: "https://x.example/a.jpg", tags: tags))
+            let sealed = try XCTUnwrap(DMFile.parseLink(link))
+            XCTAssertFalse(sealed.isImage || sealed.isVideo)
+            XCTAssertEqual(MessagePreview.text(link), "File")
+            XCTAssertEqual(DMReply.preview(link), "File")
+        }
     }
 
     func testPreviewsAreWordsNeverACode() {

@@ -27,7 +27,7 @@ struct MessageLinkCardFace: View {
         case .loading: return ("Loading…", nil)
         case .notFound: return ("Not on your relays", nil)
         case .notOnAuthorRelays: return ("Not on the author's relays", nil)
-        case .deleted: return ("Deleted by its author", nil)
+        case .deleted: return ("This post was deleted", nil)
         case .filled(let post): return (post.title(names: names), post.detail)
         }
     }

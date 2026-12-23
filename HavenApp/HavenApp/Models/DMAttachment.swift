@@ -75,10 +75,12 @@ enum DMAttachment {
 
     /// A word without the brackets or sentence punctuation around a link.
     static func trimmedLink(_ word: String) -> String {
-        var token = Substring(word.trimmingCharacters(in: .whitespacesAndNewlines))
-        while let first = token.first, "<([".contains(first) { token = token.dropFirst() }
-        while let last = token.last, ">)],.!?;:".contains(last) { token = token.dropLast() }
-        return String(token)
+        var token = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Native storage, and one pass from each end.
+        token.makeContiguousUTF8()
+        guard let first = token.firstIndex(where: { !"<([".contains($0) }),
+              let last = token.lastIndex(where: { !">)],.!?;:".contains($0) }), first <= last else { return "" }
+        return String(token[first...last])
     }
 
     /// A link `types` names as a photo or video, as it is shown (`ChatMediaTypes.displayURL`).
