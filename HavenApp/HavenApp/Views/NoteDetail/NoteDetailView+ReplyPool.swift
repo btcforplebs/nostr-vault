@@ -58,7 +58,7 @@ extension NoteDetailView {
         let service = feedService
         Publishers.Merge(service.$notes.map { _ in () }, service.$parentNotesCache.map { _ in () })
             .debounce(for: Self.replyPoolDebounce, scheduler: RunLoop.main)
-            .sink { _ in rebuildReplyPool() }
+            .sink { _ in stage.whenResting { rebuildReplyPool() } }
             .store(in: &cancellables)
     }
 }

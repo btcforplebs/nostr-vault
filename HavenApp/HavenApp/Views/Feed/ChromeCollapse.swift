@@ -6,8 +6,10 @@ import SwiftUI
 /// `progress` follows the scroll 1:1 while the user drags, so a half-drag
 /// leaves the bars half-folded and reversing the drag brings them straight
 /// back. On release it settles to whichever end is nearer, or to the end a
-/// fling is heading for. Both bars read this one value and settle on one
-/// `Motion.chrome` spring, so they can never drift apart.
+/// fling is heading for. Both bars read this one value, so they can never
+/// drift apart, and settle on the engine's spring. `progress` is where the
+/// bars are on screen in the middle of that too (`MoveSpring`), so a finger
+/// catches them exactly there.
 ///
 /// `@Observable`, not a `FeedService` property: `progress` changes every
 /// frame of a drag, and only the two bars should re-render for it. A
@@ -40,13 +42,40 @@ final class ChromeCollapse {
     /// no folded dock would bring a compose button back.
     private(set) var keepsOpen = false
 
-    private init() {}
+    /// Finger first, then a tap, then automatic, as for any moving object.
+    @ObservationIgnored private let stage = MotionStage()
+    @ObservationIgnored private var spring = MoveSpring()
+    @ObservationIgnored private let ticker: FrameTicking
+
+    /// - Parameter ticker: the screen's own frames unless a test steps them.
+    init(ticker: FrameTicking? = nil) {
+        let ticker = ticker ?? FrameTicker()
+        self.ticker = ticker
+        ticker.onFrame = { [weak self] in self?.step(by: $0) }
+    }
+
+    /// Where the bars come to rest: `progress` itself unless they are moving.
+    var destination: CGFloat { spring.target }
+
+    /// On their way to a resting state someone or something asked for.
+    var isSettling: Bool { destination != progress }
 
     func setKeepsOpen(_ open: Bool) {
         guard open != keepsOpen else { return }
         keepsOpen = open
-        if open { set(0) }
+        if open { track(0) }
     }
+
+    // MARK: - The finger
+
+    /// The finger takes the list, and the bars with it, where they are.
+    func grab() {
+        stage.dragged()
+        track(progress)
+    }
+
+    /// The finger let go of the list.
+    func release() { stage.finger(down: false) }
 
     /// Opacity of what the fold hides: gone by 60%.
     static func fadeOut(_ p: CGFloat) -> Double { Double(max(0, 1 - p / 0.6)) }
@@ -58,13 +87,20 @@ final class ChromeCollapse {
     /// Sets progress directly — used while the finger (or its fling) is
     /// driving the scroll.
     func track(_ value: CGFloat) {
-        set(value)
+        ticker.stop()
+        spring.place(at: Self.clamped(value))
+        show()
     }
 
-    /// Animates to a resting state.
+    // MARK: - Coming to rest
+
+    /// Moves to a resting state from where the bars are. A move already
+    /// running is turned round, never stacked on.
     func settle(to value: CGFloat) {
-        guard value != progress else { return }
-        withAnimation(Motion.chrome) { set(value) }
+        let value = Self.clamped(value)
+        guard value != destination else { return }
+        spring.aim(at: value, reduced: Motion.isReduced)
+        if spring.isMoving { ticker.start() } else { ticker.stop() }
     }
 
     /// Brings the bars fully back: tab switch, tapping the folded avatar,
@@ -73,17 +109,30 @@ final class ChromeCollapse {
         settle(to: 0)
     }
 
-    /// Brings the bars fully back on the caller's own animation, so they
-    /// move on its curve from its frame: a feed post opening in place
-    /// (`FeedTapOpen`) moves list and bars on one spring.
+    /// Brings the bars fully back with a tap's own move: a feed post opening
+    /// in place (`FeedTapOpen`) runs on this same spring, from this frame.
     func showInCallersAnimation() {
-        set(0)
+        settle(to: 0)
     }
 
-    private func set(_ value: CGFloat) {
-        let clamped = min(max(value, 0), 1)
-        if clamped != progress { progress = clamped }
-        let folded = clamped >= 1
+    /// Brings the bars fully back when the reader didn't ask (the return
+    /// pill): waits for a finger on the list to let go.
+    func returnUnasked() {
+        stage.automatic { [weak self] in self?.settle(to: 0) }
+    }
+
+    private func step(by time: Double) {
+        spring.step(by: time)
+        show()
+        if !spring.isMoving { ticker.stop() }
+    }
+
+    private func show() {
+        let shown = Self.clamped(spring.value)
+        if shown != progress { progress = shown }
+        let folded = shown >= 1
         if folded != isFolded { isFolded = folded }
     }
+
+    private static func clamped(_ value: CGFloat) -> CGFloat { min(max(value, 0), 1) }
 }

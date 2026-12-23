@@ -15,7 +15,7 @@ extension NoteDetailView {
         }
 
         guard !ancestorIds.isEmpty, !isLoadingParents else { return }
-        isLoadingParents = true
+        startLoadingParents()
 
         var relayURLs: [URL] = [configService.config.nostrURL].compactMap { URL(string: $0) }
         let externalStrs = configService.config.readRelays
@@ -59,7 +59,7 @@ extension NoteDetailView {
                 known: relayURLs.map(\.absoluteString), outbox: outbox
             ).compactMap { URL(string: $0) }
             guard !later.isEmpty else { return }
-            self.isLoadingParents = true
+            self.stage.whenResting { self.startLoadingParents() }
             self.askRelays(later, ids: ancestorIds, subId: subId)
         }
     }
@@ -122,16 +122,17 @@ extension NoteDetailView {
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 client.disconnect()
-                if self.isLoadingParents {
-                    withAnimation(Motion.fade) {
-                        self.isLoadingParents = false
-                    }
-                }
+                self.revealParents()
             }
         }
     }
 
     private func handleParentMessage(_ msg: String, client: WebSocketClient?) {
+        // A post above changes heights: not under a finger, a coast or a tap's move.
+        guard stage.isResting else {
+            stage.whenResting { self.handleParentMessage(msg, client: client) }
+            return
+        }
         guard let frame = RelayFrame.parse(msg) else { return }
         let type = frame.type, json = frame.json
 
@@ -173,9 +174,7 @@ extension NoteDetailView {
             }
         } else if type == "EOSE" {
             client?.disconnect()
-            withAnimation(Motion.fade) {
-                isLoadingParents = false
-            }
+            revealParents()
         }
     }
 

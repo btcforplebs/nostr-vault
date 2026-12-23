@@ -18,6 +18,8 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
     @ObservedObject private var interests = InterestListService.shared
     @ObservedObject private var guide = FillYourVaultCoordinator.shared
     @StateObject private var model = HashtagFeedModel(tags: [])
+    /// What is on screen: the model's posts, held still while the list moves.
+    @StateObject private var hold = HashtagPostsHold<FeedNote>(stage: .feed)
     @StateObject private var suggestions = HashtagSuggestionsModel()
     /// The chip narrowing the feed to one tag; nil is All.
     @State private var selected: String?
@@ -56,14 +58,14 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
     /// In the guide, someone followed here after the feed loaded moves out
     /// of the strangers and under the same 2-post cap at once.
     private var shownFollows: [FeedNote] {
-        guard guideOrder else { return model.fromFollows }
+        guard guideOrder else { return hold.shown.follows }
         let followed = Set(feedService.followedPubkeys)
-        return GuideTopicOrder.capped(model.fromFollows + model.fromOthers.filter { followed.contains($0.pubkey) }) { $0.pubkey }
+        return GuideTopicOrder.capped(hold.shown.follows + hold.shown.others.filter { followed.contains($0.pubkey) }) { $0.pubkey }
     }
     private var shownOthers: [FeedNote] {
-        guard guideOrder else { return model.fromOthers }
+        guard guideOrder else { return hold.shown.others }
         let followed = Set(feedService.followedPubkeys)
-        return model.fromOthers.filter { !followed.contains($0.pubkey) }
+        return hold.shown.others.filter { !followed.contains($0.pubkey) }
     }
     private var shownTags: [String] {
         if let selected, interests.hashtags.contains(selected) { return [selected] }
@@ -80,7 +82,7 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
             } else {
                 chipRow
                 if screened { unfilteredBanner }
-                if model.fromFollows.isEmpty && model.fromOthers.isEmpty {
+                if hold.shown.isEmpty {
                     noPostsState
                 }
                 if threaded {
@@ -102,8 +104,13 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         .onAppear {
             interests.refreshIfNeeded()
             restart()
+            hold.showNow(read: read)
         }
         .onDisappear { model.stop() }
+        // Both say so just before they change; the hold reads after it.
+        .onReceive(model.objectWillChange) { hold.changed(paging: model.loadingOlder, read: read) }
+        .onReceive(feedService.objectWillChange) { hold.changed(paging: model.loadingOlder, read: read) }
+        .onChange(of: threaded) { _, _ in hold.showNow(read: read) }
         .onChange(of: interests.hashtags) { _, tags in
             if let selected, !tags.contains(selected) { self.selected = nil }
             restart()
@@ -316,21 +323,28 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
 
     // MARK: Threaded
 
-    /// Both sections grouped into conversations in one pass, so a reply from
-    /// your network and one from a follow land in the same card. A card goes
-    /// on top when anyone you follow posted in it: "following first" still
-    /// holds, and no conversation is split across the two sections.
-    private var threadedList: some View {
-        let followIds = Set(model.fromFollows.map(\.id))
+    /// The posts there are now. Threaded, both sections are grouped into
+    /// conversations in one pass, so a reply from your network and one from a
+    /// follow land in the same card. A card goes on top when anyone you
+    /// follow posted in it: "following first" still holds, and no
+    /// conversation is split across the two sections.
+    private func read() -> HashtagPosts<FeedNote> {
+        var posts = HashtagPosts(follows: model.fromFollows, others: model.fromOthers)
+        guard threaded else { return posts }
         let blocked = configService.activeAccountBlockedHexPubkeys
         // Screened, the order is the ranking (posts people responded to first).
-        let threads = FeedThreadGrouping.build(notes: model.fromFollows + model.fromOthers,
-                                               keepFeedOrder: model.screening) { id in
+        posts.isRanked = model.screening
+        posts.threads = FeedThreadGrouping.build(notes: posts.follows + posts.others, keepFeedOrder: model.screening) { id in
             guard let note = feedService.findNote(id: id), !blocked.contains(note.pubkey) else { return nil }
             return note
         }
-        let withFollows = threads.filter { $0.entries.contains { followIds.contains($0.note.id) } }
-        let rest = threads.filter { !$0.entries.contains { followIds.contains($0.note.id) } }
+        return posts
+    }
+
+    private var threadedList: some View {
+        let followIds = Set(hold.shown.follows.map(\.id))
+        let withFollows = hold.shown.threadsWithFollows
+        let rest = hold.shown.otherThreads
         // In the guide: at most 2 conversations per person you follow, below the strangers.
         let top = guideOrder
             ? GuideTopicOrder.capped(withFollows) { thread in thread.entries.first { followIds.contains($0.note.id) }?.note.pubkey }

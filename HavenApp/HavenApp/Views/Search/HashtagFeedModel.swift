@@ -15,7 +15,7 @@ final class HashtagFeedModel: ObservableObject {
     /// The group whose older page is on its way, for the spinner under it.
     @Published private(set) var loadingOlder: Section?
 
-    enum Section { case follows, others }
+    typealias Section = HashtagSection
 
     private var clients: [WebSocketClient] = []
     private var cancellables = Set<AnyCancellable>()

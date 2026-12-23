@@ -33,15 +33,15 @@ struct MirrorMediaStep: View {
                 .font(.appSystem(size: isIOSDevice ? 24 : 28, weight: .semibold))
                 .foregroundColor(WizardColors.textPrimary)
                 .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(0.1), value: appeared)
+                .offset(y: appeared ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.1), value: appeared)
 
             Text(String(localized: "setup.media.subtitle"))
                 .font(.appSystem(size: 15))
                 .foregroundColor(WizardColors.textSecondary)
                 .multilineTextAlignment(.center)
                 .opacity(appeared ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(0.2), value: appeared)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.2), value: appeared)
 
             // Tab bar
             HStack(spacing: 4) {
@@ -52,7 +52,7 @@ struct MirrorMediaStep: View {
             .background(WizardColors.bgCard)
             .cornerRadius(10)
             .opacity(appeared ? 1 : 0)
-            .animation(WizardAnimations.fadeIn.delay(0.25), value: appeared)
+            .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.25), value: appeared)
 
             Group {
                 if activeTab == 0 {
@@ -62,7 +62,7 @@ struct MirrorMediaStep: View {
                 }
             }
             .opacity(appeared ? 1 : 0)
-            .animation(WizardAnimations.fadeIn.delay(0.3), value: appeared)
+            .animation(Motion.entrance(WizardAnimations.fadeIn, after: 0.3), value: appeared)
 
             WizardSkipLink(title: String(localized: "setup.media.skip")) { onSkip() }
 

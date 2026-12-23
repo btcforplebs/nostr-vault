@@ -294,7 +294,7 @@ struct LiveStreamPlayerView: View {
             .defaultScrollAnchor(.bottom)
             .onChange(of: chat.messages.count) { old, new in
                 if LiveChatService.animatesScroll(from: old, to: new) {
-                    withAnimation(.easeOut(duration: 0.2)) {
+                    withAnimation(Motion.moving(Motion.toggle)) {
                         proxy.scrollTo(Self.chatBottomAnchor, anchor: .bottom)
                     }
                 } else {

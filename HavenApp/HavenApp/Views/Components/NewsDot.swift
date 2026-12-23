@@ -26,7 +26,7 @@ struct NewsDot: View {
                     .padding(ring)
                     .background(Circle().fill(Color.black.opacity(0.55)))
                     .shadow(color: color.opacity(0.7), radius: 3)
-                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    .transition(ShellMotion.grow(from: 0.4, anchor: .center))
             }
         }
         .animation(Motion.pop, value: isShown)

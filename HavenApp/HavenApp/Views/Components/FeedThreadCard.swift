@@ -31,7 +31,9 @@ struct FeedThreadCard: View {
     /// Whether this thread's fold is open. Held by the feed for the same
     /// recycling reason.
     let isExpanded: Bool
-    var setExpanded: (Bool) -> Void = { _ in }
+    /// Folds or unfolds, on the feed's spring. `closesOpen`: the open note is
+    /// among the lines that go.
+    var setExpanded: (_ isOpen: Bool, _ closesOpen: Bool) -> Void = { _, _ in }
     let profileFor: (String) -> FeedProfile?
     /// Resolves the row data a full note needs. Required for the expanded row;
     /// without it a line has nothing to expand into and stays condensed.
@@ -81,6 +83,10 @@ struct FeedThreadCard: View {
     private var canOpenInPlace: Bool { rowDataFor != nil && onOpen != nil }
 
     var body: some View {
+        FoldingHeight(isExpanded: isExpanded) { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let root = thread.root {
                 line(for: FeedThreadEntry(note: root, depth: 0), replyCount: directReplyCount(of: root.id))
@@ -117,10 +123,16 @@ struct FeedThreadCard: View {
             }
         }
         .threadCard()
-        .animation(Motion.panel, value: isExpanded)
-        // No `.animation` on `openNoteId`: the tap's own transaction carries
-        // the one spring (`FeedTapOpen`), and an animation here would give
-        // the card a second curve.
+        .background {
+            if replies.count > Self.collapsedReplyLimit, let hold = lineTops?.foldHold {
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    hold.laidOut(thread.rootId, height: $0)
+                }
+            }
+        }
+        // No `.animation` on `isExpanded` or `openNoteId`: the tap's own
+        // transaction carries the one spring (`MotionStage`), and an
+        // animation here would give the card a second curve.
         .onAppear {
             // The feed can hold replies whose root it never loaded. Fetch it so
             // the conversation gets its opening line.
@@ -147,15 +159,23 @@ struct FeedThreadCard: View {
                 .frame(height: 0)
                 .id(ThreadLineTops.anchorId(for: id))
             // The line and its open post share one top-aligned, clipped stack
-            // (`OpenLineSwap`): opening reveals the post through the growing
+            // (`OpenSwap`): opening reveals the post through the growing
             // height instead of swapping one layout for another.
-            ZStack(alignment: .topLeading) {
+            FoldingHeight(isExpanded: openNoteId == id) { ZStack(alignment: .topLeading) {
                 if openNoteId == id, let rowDataFor {
-                    openRow(for: entry, rowData: rowDataFor(entry.note))
-                        .transition(OpenLineSwap.openRow)
+                    // In a stack of its own: a modifier in the transition's
+                    // own chain is never told that the post leaves.
+                    ZStack {
+                        HoldsMediaShapes {
+                            openRow(for: entry, rowData: rowDataFor(entry.note))
+                        }
+                        .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
+                    }
+                    .transition(.openPost)
                 } else {
                     condensedLine(for: entry, replyCount: replyCount)
-                        .transition(OpenLineSwap.line)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineTops?.lineHeights[id] = $0 }
+                        .transition(.openLine)
                         .zIndex(1)
                 }
             }
@@ -163,7 +183,7 @@ struct FeedThreadCard: View {
             // position, so without the group the just-inserted post had no
             // "from" and sat at its end point while the line it replaces
             // slid there (a ghost).
-            .geometryGroup()
+            .geometryGroup() }
             .modifier(OpenLineSwap.HeightClip())
         }
         // The line's top in the list's own space, which scrolling leaves
@@ -172,6 +192,7 @@ struct FeedThreadCard: View {
             $0.frame(in: .named(ThreadLineTops.contentSpace)).minY
         } action: { y in
             lineTops?.contentTops[id] = y
+            lineTops?.foldHold.lineMoved(id, top: y)
         }
     }
 
@@ -231,7 +252,7 @@ struct FeedThreadCard: View {
             if let onOpenInPlace {
                 onOpenInPlace(note.id)
             } else {
-                FeedTapOpen.run { setOpenNoteId(note.id) }
+                MotionStage.feed.tap { setOpenNoteId(note.id) }
             }
         }
     }
@@ -269,7 +290,9 @@ struct FeedThreadCard: View {
                 lineDepth: entry.depth
             )
             .contentShape(Rectangle())
-            .cleanTap { onOpen?(note) }
+            // The second tap: the thread page. Also while the first one's
+            // spring still runs; it used to be lost for that half second.
+            .cleanTap(whileScripted: true) { onOpen?(note) }
         }
         .padding(.leading, CondensedNoteLine.indentWidth(forDepth: entry.depth))
     }
@@ -295,7 +318,7 @@ struct FeedThreadCard: View {
             icon: "arrow.turn.down.right",
             title: "Show \(hiddenReplyCount) earlier \(hiddenReplyCount == 1 ? "reply" : "replies")"
         ) {
-            setExpanded(true)
+            setExpanded(true, false)
         }
     }
 
@@ -306,10 +329,7 @@ struct FeedThreadCard: View {
             // back auto-load and the room under the last posts, and came back
             // open on the next Show (Tom 12-16 expand hunt).
             let hidesOpen = openNoteId.map { !foldedLineIds.contains($0) } ?? false
-            withAnimation(Motion.panel) {
-                if hidesOpen { setOpenNoteId(nil) }
-                setExpanded(false)
-            }
+            setExpanded(false, hidesOpen)
         }
     }
 
@@ -319,12 +339,6 @@ struct FeedThreadCard: View {
         var ids = Set(thread.latestReplies(limit: Self.collapsedReplyLimit).map(\.note.id))
         if let root = thread.root { ids.insert(root.id) }
         return ids
-    }
-
-    /// The line a fold brings back into view: the root when it has loaded,
-    /// otherwise the first line the folded card shows.
-    static func foldLandingId(of thread: FeedThread<FeedNote>) -> String? {
-        thread.root?.id ?? thread.latestReplies(limit: collapsedReplyLimit).first?.note.id
     }
 
     private func threadButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
@@ -383,6 +397,7 @@ struct FeedThreadCard: View {
 /// sits in the list (for the room under the last posts), the viewport's
 /// height and what floats over the list's top. A plain class so the
 /// per-frame writes while scrolling don't invalidate the feed.
+@MainActor
 final class ThreadLineTops {
     static let coordinateSpace = "feedThreadScroll"
     static func anchorId(for noteId: String) -> String { "thread-line-\(noteId)" }
@@ -390,6 +405,12 @@ final class ThreadLineTops {
     /// Line tops in the list's content space, unmoved by scrolling.
     static let contentSpace = "feedThreadContent"
     var contentTops: [String: CGFloat] = [:]
+    /// How tall each line is while it isn't open.
+    var lineHeights: [String: CGFloat] = [:]
+    /// The top of that space, from the list's top edge.
+    var contentTop: CGFloat = 0
+    /// The card "Show fewer" folds, held by its end.
+    let foldHold = ThreadFoldHold()
     var viewportHeight: CGFloat = 0
     /// The New Posts pill's bottom edge, from the list's top edge; 0 when
     /// it isn't up. The landing line drops under it.

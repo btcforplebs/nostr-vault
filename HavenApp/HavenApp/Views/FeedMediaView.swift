@@ -73,6 +73,7 @@ struct FeedMediaView: View {
     @ObservedObject private var lightMedia = LightMediaMode.shared
     @Environment(\.mediaZoomNamespace) private var zoomNamespace
     @Environment(\.meshMediaNote) private var meshNote
+    @Environment(\.heldMediaShapes) private var heldShapes
     @State private var mediaType: FeedMediaType?
     @State private var isDetecting: Bool = false
     @State private var videoAspectRatio: CGFloat?
@@ -81,7 +82,9 @@ struct FeedMediaView: View {
 
     var body: some View {
         Group {
-            if let type = mediaType {
+            // Known already (its extension, or its line's thumbnail found
+            // out): the real view on the first frame, not a grey box.
+            if let type = mediaType ?? MediaKindResolver.cachedKind(for: url).map(FeedMediaType.init) {
                 resolvedMediaView(type)
             } else {
                 // Still detecting — show shimmer placeholder
@@ -137,7 +140,7 @@ struct FeedMediaView: View {
                     still: LightMediaRule.videoStill(light: videoPlan == .stillOnly, hasPoster: poster != nil),
                     poster: poster,
                     fills: isThumbnail && !fitsThumbnail,
-                    onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
+                    onAspectRatio: videoShapeFound
                 )
                 .aspectRatio(thumbnailRatio, contentMode: isThumbnail && !fitsThumbnail ? .fill : .fit)
                 .onTapGestureIfSome(isThumbnail ? openViewer : { videoPlayRequested = true })
@@ -155,7 +158,7 @@ struct FeedMediaView: View {
                     startsPlaying: videoPlayRequested,
                     playsOnTap: true,
                     onTap: openViewer,
-                    onAspectRatio: { ratio in if ratio > 0 { videoAspectRatio = ratio } }
+                    onAspectRatio: videoShapeFound
                 )
                 .aspectRatio(thumbnailRatio, contentMode: isThumbnail && !fitsThumbnail ? .fill : .fit)
             }
@@ -183,7 +186,18 @@ struct FeedMediaView: View {
     /// The video's own shape once a frame or the player says so; the note's
     /// `imeta` `dim` only until then, since some clients publish a portrait
     /// phone video's stored (landscape) size there.
-    private var videoShapeRatio: CGFloat? { videoAspectRatio ?? hintAspectRatio }
+    /// In a post that a tap opened, the shape it opened with (`HeldMediaShapes`).
+    private var videoShapeRatio: CGFloat? {
+        let known = videoAspectRatio ?? MediaShapes.shared[url] ?? hintAspectRatio
+        if !isThumbnail, let heldShapes { return heldShapes.ratio(for: url, known: known) }
+        return known
+    }
+
+    private func videoShapeFound(_ ratio: CGFloat) {
+        guard ratio > 0 else { return }
+        videoAspectRatio = ratio
+        MediaShapes.shared[url] = ratio
+    }
 
     /// Fitting the whole picture only means anything for a thumbnail.
     private var fitsThumbnail: Bool { isThumbnail && thumbnailFits }
@@ -245,9 +259,17 @@ struct FeedMediaView: View {
         MediaHints.shared.hint(for: url)?.aspectRatio
     }
 
+    /// The shape to wait in. An opened post keeps the shape it opens with, so
+    /// this is already that one, also before the type is known.
+    private var placeholderRatio: CGFloat? {
+        let known = MediaShapes.shared[url] ?? hintAspectRatio
+        if !fillsFrame, let heldShapes { return heldShapes.ratio(for: url, known: known) }
+        return known
+    }
+
     @ViewBuilder
     private var placeholderView: some View {
-        if !isThumbnail, let ratio = hintAspectRatio {
+        if !isThumbnail, let ratio = placeholderRatio {
             // Reserve the media's real shape so the row doesn't resize when
             // the type resolves and the image lands.
             placeholderShape
@@ -310,6 +332,7 @@ private struct FeedGIFView: View {
     @State private var aspectRatio: CGFloat?
     @State private var isLoading = true
     @State private var phase: MeshMediaPhase = .loading
+    @Environment(\.heldMediaShapes) private var heldShapes
 
     var body: some View {
         ZStack {
@@ -326,6 +349,7 @@ private struct FeedGIFView: View {
                     // once and animate only the opacity below.
                     if size.width > 0 && size.height > 0 {
                         self.aspectRatio = size.width / size.height
+                        MediaShapes.shared[url] = size.width / size.height
                     }
                     self.isLoading = false
                     self.phase = .loading
@@ -335,8 +359,13 @@ private struct FeedGIFView: View {
             .animation(Motion.media) { $0.opacity(isLoading ? 0 : 1) }
 
             if isLoading {
-                MediaLoadingPlaceholder(url: url, isLoading: phase == .loading)
-                    .transition(MediaLoadingPlaceholder.removal)
+                // A frame already here, so a GIF opening from its line has no grey box.
+                if !isThumbnail, let still = MediaCacheService.shared.cachedImage(for: url) {
+                    Image(platformImage: still).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    MediaLoadingPlaceholder(url: url, isLoading: phase == .loading)
+                        .transition(MediaLoadingPlaceholder.removal)
+                }
                 MeshMediaStatusView(phase: phase)
             }
         }
@@ -349,7 +378,9 @@ private struct FeedGIFView: View {
     }
 
     private var displayAspectRatio: CGFloat? {
-        aspectRatio ?? MediaHints.shared.hint(for: url)?.aspectRatio
+        let known = aspectRatio ?? MediaShapes.shared[url] ?? MediaHints.shared.hint(for: url)?.aspectRatio
+        if !isThumbnail, let heldShapes { return heldShapes.ratio(for: url, known: known) }
+        return known
     }
 
     private var heightCap: CGFloat {

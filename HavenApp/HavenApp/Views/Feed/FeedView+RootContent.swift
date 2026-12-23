@@ -81,6 +81,12 @@ extension FeedView {
         .onChange(of: toolbarState) { old, new in
             if let note = new.note(changedFrom: old) { toolbarNote.show(note) }
         }
+        // Here, not on `feedList`: the list can be off screen in the switch, and
+        // the threaded cards would come back as the previous account's.
+        .onChange(of: feedService.loadedSnapshotNpub) { _, _ in
+            rebuildRowDataCache()
+            regroupForFeedSwitch()
+        }
         #if os(iOS)
         // Posts fade out under the clock and the pills: the soft edge, as
         // in note detail. Not the hard one (#1651: a black bar), and not a

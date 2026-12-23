@@ -68,6 +68,11 @@ final class DockHoldMenu: ObservableObject {
     /// finger's x, global coordinates, when the menu opened. The menu's
     /// middle sits there, kept on screen (`DockMenuPlacement`).
     @Published private(set) var thumbX: CGFloat?
+    /// The menu opened or closed while its last move still ran.
+    private(set) var turnedMidMove = false
+    private var turns = TurnClock()
+    /// About how long a move takes to rest, the Post fan's stagger included.
+    private static let moveLength = 0.65
     /// Each row's frame, global coordinates.
     var rowFrames: [String: CGRect] = [:]
     private var onPick: ((String) -> Void)?
@@ -109,12 +114,15 @@ final class DockHoldMenu: ObservableObject {
         self.thumbX = thumbX
         self.entries = entries
         self.onPick = onPick
-        rowFrames = [:]
+        // Rows caught on their way out come back where they were and don't
+        // report their frames again, so what is known of them is kept.
+        let ids = Set(entries.map(\.id))
+        rowFrames = rowFrames.filter { ids.contains($0.key) }
         hovered = nil
         // A tutorial card draws over everything, this menu too; it waits
         // until the menu closes (the WoT card sat on the menu's rows).
         TutorialCenter.shared.setCovered(Self.tutorialCoverKey, true)
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) { isOpen = true }
+        move(open: true)
     }
 
     func pick(_ id: String) {
@@ -124,10 +132,16 @@ final class DockHoldMenu: ObservableObject {
     }
 
     func close() {
-        withAnimation(.easeOut(duration: 0.14)) { isOpen = false }
+        move(open: false)
         hovered = nil
         onPick = nil
         TutorialCenter.shared.setCovered(Self.tutorialCoverKey, false)
+    }
+
+    private func move(open: Bool) {
+        guard open != isOpen else { return }
+        turnedMidMove = turns.starts(at: CACurrentMediaTime(), length: Self.moveLength)
+        withAnimation(ShellMotion.open) { isOpen = open }
     }
 
     private static let tutorialCoverKey = "dockHoldMenu"
@@ -189,9 +203,10 @@ struct DockHoldButton<Label: View>: View {
     var body: some View {
         label()
             .contentShape(Rectangle())
-            .scaleEffect(openedHere && menuOpen ? 1.08 : (pressing ? 0.94 : 1))
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: pressing)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: menuOpen)
+            .scaleEffect(size)
+            // One animation for its one size: a press is quick, the rest
+            // goes with the menu.
+            .animation(size < 1 ? Motion.control : ShellMotion.open, value: size)
             .onReceive(menu.$isOpen.removeDuplicates()) { open in
                 let follow = DockHoldFollow.mirror(open: open, openedHere: openedHere)
                 if follow != menuOpen { menuOpen = follow }
@@ -212,6 +227,10 @@ struct DockHoldButton<Label: View>: View {
                     if !dragLive, pressing { cancelled() }
                 }
             }
+    }
+
+    private var size: CGFloat {
+        Motion.scale(openedHere && menuOpen ? 1.08 : (pressing ? 0.94 : 1))
     }
 
     private func changed(_ value: DragGesture.Value) {
@@ -363,8 +382,7 @@ struct DockHoldMenuOverlay: View {
                         // Hidden until measured, so it never flashes in the corner.
                         .opacity(listSize == .zero ? 0 : 1)
                         .transition(
-                            .scale(scale: 0.6, anchor: onRight ? .trailing : .leading)
-                                .combined(with: .opacity)
+                            ShellMotion.grow(from: 0.6, anchor: onRight ? .trailing : .leading)
                         )
                 }
             }
@@ -397,8 +415,7 @@ struct DockHoldMenuOverlay: View {
                         // Hidden until measured, so it never flashes at the edge.
                         .opacity(listSize == .zero ? 0 : 1)
                         .transition(
-                            .scale(scale: 0.6, anchor: .bottom)
-                                .combined(with: .opacity)
+                            ShellMotion.grow(from: 0.6, anchor: .bottom)
                         )
                 }
             }
@@ -427,8 +444,7 @@ struct DockHoldMenuOverlay: View {
                         .padding(.trailing, !menu.centered && trailing ? max(12, space.maxX - menu.anchor.maxX) : 12)
                         .padding(.bottom, max(12, space.maxY - menu.anchor.minY + 10))
                         .transition(
-                            .scale(scale: 0.6, anchor: grow)
-                                .combined(with: .opacity)
+                            ShellMotion.grow(from: 0.6, anchor: grow)
                         )
                 }
             }

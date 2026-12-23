@@ -180,7 +180,7 @@ struct GroupVoiceRoomView: View {
         VStack(spacing: 6) {
             face(pubkey)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(Color.green, lineWidth: talking ? 3 : 0).padding(-3))
+                .overlay(Circle().stroke(Color.green, lineWidth: 3).padding(-3).opacity(talking ? 1 : 0))
                 .overlay(alignment: .bottomTrailing) {
                     // A reaction sits where the mute mark does, then fades
                     // and the mark comes back.
@@ -194,9 +194,9 @@ struct GroupVoiceRoomView: View {
                             muteMark(me: me, micOff: micOff)
                         }
                     }
-                    .animation(.easeOut(duration: 0.45), value: reactions.faces[pubkey]?.key)
+                    .animation(Motion.fade, value: reactions.faces[pubkey]?.key)
                 }
-                .animation(.easeOut(duration: 0.15), value: talking)
+                .animation(Motion.control, value: talking)
             Text(name)
                 .font(.appSystem(size: 12, weight: me ? .semibold : .regular))
                 .lineLimit(1)

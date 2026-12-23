@@ -198,7 +198,7 @@ struct EmojiPickerView: View {
             HStack(spacing: 2) {
                 ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.25)) { visibleSection = index }
+                        withAnimation(Motion.moving(Motion.scrollJump)) { visibleSection = index }
                     } label: {
                         Group {
                             if let symbol = tab.symbol {

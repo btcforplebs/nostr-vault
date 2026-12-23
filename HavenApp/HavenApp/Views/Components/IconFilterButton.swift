@@ -69,7 +69,8 @@ struct IconFilterButton: View {
             .padding(.vertical, IconFilterButton.tapSlop)
             .contentShape(Rectangle())
             .padding(.vertical, -IconFilterButton.tapSlop)
-            .animation(Motion.toggle, value: isSelected)
+            // Selected, it widens to show its name.
+            .animation(Motion.moving(Motion.toggle), value: isSelected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tooltip)

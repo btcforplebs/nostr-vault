@@ -6,7 +6,7 @@ private struct AmbientGradientView: View {
     @State private var phase: Double = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: Motion.isReduced)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate * 0.08
                 let cx = size.width * 0.5 + sin(t) * size.width * 0.1
@@ -43,9 +43,9 @@ private struct StepDots: View {
                     .fill(index <= currentStep ? WizardColors.accentPrimary : WizardColors.borderSubtle)
                     .frame(width: index == currentStep ? 10 : 6, height: index == currentStep ? 10 : 6)
                     .shadow(color: index == currentStep ? WizardColors.accentGlow : .clear, radius: 4)
-                    .animation(WizardAnimations.springEnter, value: currentStep)
             }
         }
+        .animation(Motion.moving(WizardAnimations.springEnter), value: currentStep)
         .padding(.vertical, 16)
     }
 }
@@ -696,7 +696,7 @@ struct SetupWizardView: View {
             .frame(width: 400)
             .background(WizardColors.bgCard)
             .cornerRadius(16)
-            .transition(.scale.combined(with: .opacity))
+            .transition(ShellMotion.grow(from: 0, anchor: .center))
         }
         .zIndex(100)
     }

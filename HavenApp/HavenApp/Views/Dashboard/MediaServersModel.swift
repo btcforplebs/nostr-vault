@@ -98,7 +98,7 @@ struct MediaCopyRows: View {
                         RowButton(title: "Stop") { model.stopCopy() }
                     } else {
                         RowButton(title: model.hasFailures ? "Retry" : "Copy") {
-                            withAnimation(Motion.control) { showFiles = true }
+                            withAnimation(Motion.moving(Motion.toggle)) { showFiles = true }
                             model.startCopy()
                         }
                         .disabled(model.isScanning || (model.waiting ?? 0) == 0)
@@ -107,7 +107,7 @@ struct MediaCopyRows: View {
             }
             if !model.files.isEmpty {
                 Button {
-                    withAnimation(Motion.control) { showFiles.toggle() }
+                    withAnimation(Motion.moving(Motion.toggle)) { showFiles.toggle() }
                 } label: {
                     ValueRow(icon: "list.bullet", title: showFiles ? "Hide files" : "Show files",
                              value: model.files.count.formatted(), chevron: !showFiles)

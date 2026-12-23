@@ -704,6 +704,7 @@ struct CondensedMediaThumbnail: View {
                         .padding(4)
                 }
             }
+            .opensAsPicture()
             // The square keeps the text column the same width on every line;
             // the picture sits in its top right corner.
             .frame(width: size, height: size, alignment: .topTrailing)

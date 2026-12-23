@@ -48,7 +48,7 @@ struct MediaGridItem: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .mediaZoomSource(item.url, namespace: zoomNamespace)
             .contentShape(Rectangle())
-            .scaleEffect(isHovered && growsOnHover ? 1.04 : 1.0)
+            .scaleEffect(isHovered && growsOnHover ? Motion.scale(1.04) : 1.0)
             .zIndex(isHovered && growsOnHover ? 1.0 : 0.0)
             .animation(Motion.control, value: isHovered)
             .onHover { hovering in isHovered = hovering }

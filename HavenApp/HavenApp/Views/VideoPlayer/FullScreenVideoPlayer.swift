@@ -73,7 +73,7 @@ struct FullScreenVideoPlayer: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if showsLive && !frameReady {
                     LivePosterView(url: posterURL)
-                        .transition(.opacity.animation(.easeOut(duration: 0.15)))
+                        .transition(.opacity.animation(Motion.media))
                 }
                 if streamEnded {
                     Text("Stream ended")
