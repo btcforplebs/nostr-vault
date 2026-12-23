@@ -39,6 +39,7 @@ import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Restoring a follow list from List backups, a copy saved on this phone included: only for the open account, the list
@@ -672,7 +673,7 @@ class FollowListRestoreTest {
         for (closed in listOf(false, true)) {
             if (closed) relaunch()
             val said = lists.previewNow(copy()).exceptionOrNull()?.message
-            assertTrue("$said", said != null && "Nothing was changed" in said && "1 person" in said)
+            assertTrue("$said", said != null && "Nothing was changed" in said && "1 person" in said && "follow someone new, or unfollow someone" in said)
         }
         assertTrue(steps.isEmpty())
         // That very list can be restored: nothing else is replaced.
@@ -680,6 +681,133 @@ class FollowListRestoreTest {
         // As it says: the next follow publishes it again, even when no relay has any list.
         relaysHold(*emptyArray<Pair<String, NostrEvent>>())
         assertEquals(listOf(y, z), follow(z))
+    }
+
+    /**
+     * This app alone still has the newest list, [y] and [here]: every relay refused the one built on it, and the vault has
+     * neither. The own relays that answer hold [old], from long ago. Building on that would drop [here] unseen.
+     */
+    private fun onlyOldOnRelays(old: NostrEvent, here: List<String>) {
+        val newest = follows("newest", now - 100, y, *here.toTypedArray())
+        val refused = follows("refused", now - 50, y, *here.toTypedArray(), x)
+        save(now - 100, y, *here.toTypedArray())
+        feed.knownContactList = newest.asListCopy()
+        feed.listRefused(refused.asListCopy(), newest.asListCopy())
+        relaysHold("wss://own.example" to old, "wss://own2.example" to old, "wss://third.example" to refused)
+    }
+
+    private val here = List(2) { throwaway() }
+    private val longAgo = follows("old", now - 4_000_000, y, throwaway())
+
+    @Test
+    fun `a follow doesn't build on a list from long ago this phone never saved`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        assertEquals(listOf(y) + here + z, follow(z))
+    }
+
+    @Test
+    fun `nor on one it saved, but dropped after 50 more`() = runBlocking {
+        save(longAgo.createdAt, *people(longAgo).toTypedArray())
+        for (i in 1..50) save(now - 5000 + i, y, throwaway())
+        assertTrue("not kept any more", lists.followCopies(me).none { it.createdAt == longAgo.createdAt })
+        onlyOldOnRelays(longAgo, here)
+        assertEquals(listOf(y) + here + z, follow(z))
+    }
+
+    @Test
+    fun `nor on the two old ones that answer while the relay with the newest is down`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        coEvery { nostr.ownListRelays(any()) } returns listOf("wss://own.example", "wss://own2.example", "wss://down.example")
+        assertEquals(listOf(y) + here + z, follow(z))
+    }
+
+    @Test
+    fun `a nuclear unfollow doesn't build on a list from long ago`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        val said = lists.unfollowMany(setOf(people(longAgo).last())) {}
+        assertTrue("$said", said is ListVersionSave.Outcome.Refused && "This app still has it" in said.message)
+        assertTrue(steps.isEmpty())
+    }
+
+    @Test
+    fun `nor does a merge`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        vault += follows("older", now - 5_000_000, x)
+        lists.load()
+        val start = lists.mergeStart(FollowListCopies.key)
+        assertFalse(start.checked)
+        assertTrue(start.why, "This app still has it" in start.why)
+    }
+
+    /** The last real list is ten minutes ahead, and the refused one a day, too far to date the next list after. */
+    @Test
+    fun `someone just unfollowed doesn't come back with the next follow after two wrong dates`() = runBlocking {
+        val (gone, more) = here
+        val real = follows("real", now + 600, y, gone)
+        save(real.createdAt, y, gone)
+        feed.listRefused(follows("refused", now + 86_400, y, gone, x).asListCopy(), real.asListCopy())
+        // The relays have an older list with everyone on the last real one, so the unfollow builds on theirs.
+        relaysHold("wss://own.example" to follows("older", now - 900, y, gone, more))
+        assertTrue(lists.unfollowMany(setOf(gone)) {} is ListVersionSave.Outcome.Saved)
+        assertEquals(listOf(y, more), people(posted.last()))
+        relaysHold("wss://own.example" to posted.last())
+        assertEquals(listOf(y, more, z), follow(z))
+        assertTrue("dated after the last real list", posted.first().createdAt > real.createdAt)
+    }
+
+    @Test
+    fun `a nuclear unfollow every relay refuses says so and changes nothing`() = runBlocking {
+        onRelays = follows("relay", now - 1000, y, z)
+        feed._followedPubkeys.value = listOf(y, z)
+        outcomes += BroadcastTally.Outcome.REFUSED
+        var kept: ListVersion? = null
+        val said = lists.unfollowMany(setOf(z)) { kept = it }
+        assertEquals(ListVersionSave.Outcome.Refused(FollowListCopies.UNFOLLOW_NOT_TAKEN), said)
+        assertEquals("relay", kept?.id)
+        assertEquals(listOf(y, z), feed.followedPubkeys.value)
+        assertEquals("the list before it is the real one", onRelays!!.asListCopy(), feed.refusedLists.settled(posted.single().asListCopy()))
+        relaunch()
+        assertEquals("not the refused one, which the vault has", "relay", shown(copy()).current?.id)
+        // The next one goes out, on the same list.
+        assertTrue(lists.unfollowMany(setOf(z)) {} is ListVersionSave.Outcome.Saved)
+        assertEquals(listOf(y), people(posted.last()))
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `a merge of follows every relay refuses says so and changes nothing`() = runBlocking {
+        vault += follows("old", now - 3000, x)
+        suspend fun merge(): ListVersionSave.Outcome {
+            lists.load()
+            val start = lists.mergeStart(FollowListCopies.key)
+            val rows = ListVersionMerge.buildMerge(start.current, start.versions.filter { it.v.id == "old" }, start.versions).map { it.copy(ticked = true) }
+            return lists.saveMerge(FollowListCopies.key, start.current, setOf(me), rows)
+        }
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(ListVersionSave.Outcome.Refused(FollowListCopies.MERGE_NOT_TAKEN), merge())
+        assertEquals(setOf(x, y), people(posted.single()).toSet())
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+        assertEquals("the list before it is the real one", onRelays!!.asListCopy(), feed.refusedLists.settled(posted.single().asListCopy()))
+        assertTrue(merge() is ListVersionSave.Outcome.Saved)
+        assertEquals(setOf(x, y), feed.followedPubkeys.value.toSet())
+    }
+
+    @Test
+    fun `a follow tapped during a nuclear unfollow waits for it`() = runBlocking {
+        onRelays = follows("relay", now - 1000, y, z)
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        val answers = LinkedBlockingQueue<(BroadcastTally.Outcome) -> Unit>()
+        every { nostr.postEvent(any(), any()) } answers { posted += firstArg<NostrEvent>(); onRelays = firstArg(); answers.put(secondArg()) }
+        val cut = async(Dispatchers.IO) { lists.unfollowMany(setOf(z)) {} }
+        val answer = withContext(Dispatchers.IO) { answers.poll(5, TimeUnit.SECONDS)!! }
+        feed.followUser(x)
+        delay(300)
+        assertEquals("only the unfollow so far", 1, posted.size)
+        answer(BroadcastTally.Outcome.ACCEPTED)
+        assertTrue(cut.await() is ListVersionSave.Outcome.Saved)
+        withContext(Dispatchers.IO) { answers.poll(5, TimeUnit.SECONDS)!! }(BroadcastTally.Outcome.ACCEPTED)
+        assertEquals(listOf(y, x), people(posted.last()))
     }
 
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */

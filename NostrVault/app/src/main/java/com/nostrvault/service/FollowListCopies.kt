@@ -60,11 +60,11 @@ object FollowListCopies {
     fun onlyHere(here: ContactManager.ListCopy, old: ListVersion, found: NostrEvent?): Boolean =
         here.createdAt > (found?.createdAt ?: 0L) && old.tags.toSet() != here.tags.toSet() && found?.tags?.containsAll(here.tags) != true
 
-    /** Said for [onlyHere]. A follow builds on that list and publishes it. */
+    /** Said for [onlyHere]. A follow builds on that list and publishes it, but one of someone already on it has nothing to sign. */
     fun onlyHereLine(here: ContactManager.ListCopy): String {
         val people = ContactManager.parseContactList(here.tags).pubkeys.size
         return "Your newest follow list (${if (people == 1) "1 person" else "$people people"}) isn't on your relays or in your vault any more, so it " +
-            "couldn't be kept first. Nothing was changed. This app still has it: follow or unfollow someone to publish it again, then try again."
+            "couldn't be kept first. Nothing was changed. This app still has it: follow someone new, or unfollow someone, to publish it again. Then try again."
     }
 
     private fun people(v: ListVersion): Set<String> = v.tags.filter(ContactManager::isFollowTag).mapTo(mutableSetOf()) { it[1] }
@@ -87,6 +87,16 @@ object FollowListCopies {
     const val NOT_TAKEN =
         "Couldn't restore your follows: every relay refused the list, so the app still shows the follows you had. " +
             "Your vault kept the restored list. Check your relays in Settings › Relays, then restore it again."
+
+    /** [NOT_TAKEN] for a nuclear unfollow. */
+    const val UNFOLLOW_NOT_TAKEN =
+        "Couldn't unfollow them: every relay refused your new follow list, so nothing has changed and you still follow them. " +
+            "Check your relays in Settings › Relays, then try again."
+
+    /** [NOT_TAKEN] for a merge. */
+    const val MERGE_NOT_TAKEN =
+        "Couldn't save the merge: every relay refused the list, so nothing has changed and the app still shows the follows you had. " +
+            "Check your relays in Settings › Relays, then try again."
 
     /** Undo after a nuclear unfollow, with a newer list only this phone knows of ([newerThanFound]). */
     const val UNDO_NEWER =
