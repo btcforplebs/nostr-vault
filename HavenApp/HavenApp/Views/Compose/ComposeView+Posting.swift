@@ -85,7 +85,8 @@ extension ComposeView {
                 isPosting = false
                 return
             }
-            cleanupAttachmentTempFiles()
+            // The picked videos stay on disk until the composer closes: after a
+            // failed signing, a post from another account uploads them again.
 
             // The text with mentions as `nostr:` references and each hosted
             // link where the author put it; links never placed go at the end.
