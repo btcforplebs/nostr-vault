@@ -29,8 +29,9 @@ export const moved = (list, from, to) => { const l = [...list]; l.splice(to, 0, 
 const LONG_PRESS_MS = 350, SLOP = 6
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
 
-/** `photos`: the draft's, in post order; `onMove(id, to)`, `onRetry(id)`, `onRemove(id)`. */
-export function ComposeAttachments({ photos, onMove, onRetry, onRemove }) {
+/** `photos`: the draft's, in post order; `onMove(id, to)`, `onRetry(id)`, `onRemove(id)`. `locked`: the note is
+ *  going out, so its tiles stay as they are. */
+export function ComposeAttachments({ photos, onMove, onRetry, onRemove, locked = false }) {
   const list = useRef(null)
   const players = useRef(new Map()) // id -> its <video>/<audio>, so starting one stops the other
   const [drag, setDrag] = useState(null) // { id, to, dx } while a tile is lifted
@@ -75,7 +76,7 @@ export function ComposeAttachments({ photos, onMove, onRetry, onRemove }) {
   // first, so a sideways swipe still scrolls the row.
   const press = useRef(null)
   const onPointerDown = (e, id) => {
-    if (e.button !== 0 || photos.length < 2 || e.target.closest(".compose-photo-remove, .compose-photo-retry")) return
+    if (locked || e.button !== 0 || photos.length < 2 || e.target.closest(".compose-photo-remove, .compose-photo-retry")) return
     const tile = e.currentTarget, ul = list.current
     const p = { id, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, grab: e.clientX - tile.getBoundingClientRect().left, live: false, touch: e.pointerType === "touch" }
     press.current = p
@@ -133,7 +134,7 @@ export function ComposeAttachments({ photos, onMove, onRetry, onRemove }) {
               e.preventDefault()
               move(p.id, i + (e.key === "ArrowLeft" ? -1 : 1), "key")
             }}
-            onRetry={onRetry} onRemove={onRemove} />
+            onRetry={onRetry} onRemove={onRemove} locked={locked} />
         ))}
       </ul>
       <p class="sr-only" role="status" aria-live="polite">{said}</p>
@@ -141,7 +142,7 @@ export function ComposeAttachments({ photos, onMove, onRetry, onRemove }) {
   )
 }
 
-function Tile({ p, i, n, lifted, dx, players, pauseAll, onPointerDown, onKeyDown, onRetry, onRemove }) {
+function Tile({ p, i, n, lifted, dx, players, pauseAll, onPointerDown, onKeyDown, onRetry, onRemove, locked }) {
   const kind = kindOf(p), name = `${kind.toLowerCase()} ${i + 1}`
   const going = p.status !== "done" && p.status !== "failed", failed = p.status === "failed"
   const pct = typeof p.progress === "number" ? Math.round(p.progress * 100) : null
@@ -198,8 +199,8 @@ function Tile({ p, i, n, lifted, dx, players, pauseAll, onPointerDown, onKeyDown
       {playable && (playing || time.at > 0) && !going && <span class="compose-photo-bar" aria-hidden="true"><span style={{ width: `${share * 100}%` }} /></span>}
       {going && <span class="compose-photo-state" aria-hidden="true">{pct == null ? "Uploading…" : `${pct}%`}</span>}
       {failed && <span class="compose-photo-state" title={p.error}>Didn't upload</span>}
-      {failed && p.file && <button type="button" class="compose-photo-retry" onClick={() => onRetry(p.id)} aria-label={`Retry ${name}`}>Retry</button>}
-      <button type="button" class="compose-photo-remove" aria-label={going ? `Stop uploading and remove ${name}` : `Remove ${name}`} onClick={() => onRemove(p.id)}>
+      {failed && p.file && <button type="button" class="compose-photo-retry" disabled={locked} onClick={() => onRetry(p.id)} aria-label={`Retry ${name}`}>Retry</button>}
+      <button type="button" class="compose-photo-remove" disabled={locked} aria-label={going ? `Stop uploading and remove ${name}` : `Remove ${name}`} onClick={() => onRemove(p.id)}>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
     </li>

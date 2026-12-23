@@ -148,12 +148,13 @@ const { ComposeScreen, replySnippet, reachedRelay, threadPeople } = await import
 const flush = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 50)); await new Promise(r => setImmediate(r)) } }
 
 let relayAnswer = () => Promise.resolve("ok")
-async function composer(props = {}, { sk = generateSecretKey(), parent = null, refuse = false } = {}) {
+/** `gate`: a promise the signer waits for before it signs (a slow bunker). */
+async function composer(props = {}, { sk = generateSecretKey(), parent = null, refuse = false, gate = null } = {}) {
   const pubkey = getPublicKey(sk)
-  const signed = [], stored = [], published = []
+  const asked = [], signed = [], stored = [], published = []
   const ctx = {
     session: { pubkey },
-    signer: { method: "nip07", signEvent: async t => { if (refuse) throw new Error("User rejected"); const e = finalizeEvent(t, sk); signed.push(e); return e } },
+    signer: { method: "nip07", signEvent: async t => { asked.push(t); await gate; if (refuse) throw new Error("User rejected"); const e = finalizeEvent(t, sk); signed.push(e); return e } },
     vault: { outbox: { event: async e => { stored.push(e); return { ok: true } }, query: async () => [] },
       feed: { query: async f => (parent && f.ids?.includes(parent.id) ? [parent] : []) } },
     account: { relays: { write: ["wss://relay.example"], read: [] } },
@@ -167,7 +168,7 @@ async function composer(props = {}, { sk = generateSecretKey(), parent = null, r
   const box = root.all(n => n.localName === "textarea")[0]
   const type = async t => { box.value = t; box.fire("input"); await flush() }
   const button = label => root.all(n => n.localName === "button" && n.textContent === label)[0]
-  return { root, signed, stored, published, type, button, text: () => root.textContent, box, unmount: () => render(null, root) }
+  return { root, asked, signed, stored, published, type, button, text: () => root.textContent, box, unmount: () => render(null, root) }
 }
 
 test("Post waits 5 s with 'Posting in 5s' and Undo; nothing is signed or sent until it ends, then once", async t => {
@@ -525,4 +526,70 @@ test("mentions offer the thread's people first: the replied-to author and its p 
   assert.deepEqual(threadPeople({ pubkey: a, tags: [["p", b], ["p", a], ["p", "nothex"], ["e", b]] }), [a, b])
   assert.deepEqual(threadPeople(null), [])
   assert.match(readFileSync(new URL("../src/screens/ComposeScreen.jsx", import.meta.url), "utf8"), /thread=\{threadPeople\(parent\)\}/)
+})
+
+// ---- W1: what's posted is what the composer shows when the countdown ends (web bug hunt 2026-12-22, #1, #6, #7)
+
+const byClass = (c, name) => c.root.all(n => (n.attributes?.class ?? n.className ?? "").split(" ").includes(name))
+/** The composer with a saved draft of `words` and photos `ns`, and the countdown's clock mocked. */
+async function withPhotos(t, ns, words = "words stay", opts = {}) {
+  mock.timers.enable({ apis: ["setInterval", "Date"] })
+  t.after(() => { mock.timers.reset(); history.state = null })
+  local.clear(); backs = 0; history.state = { nvDepth: 2 }
+  const sk = generateSecretKey(), pk = getPublicKey(sk)
+  dbs.set(`haven:${pk}:drafts`, new Map([["new", { text: words, mentions: {}, photos: ns.map(photo) }]]))
+  const c = await composer({}, { sk, ...opts })
+  assert.equal(byClass(c, "compose-photo-remove").length, ns.length)
+  return { c, pk }
+}
+
+test("W1 #1: a photo taken off during the countdown isn't posted; the ones left are", async t => {
+  const { c } = await withPhotos(t, [1, 2])
+  c.button("Post").click(); await flush()
+  mock.timers.tick(2000); await flush()
+  byClass(c, "compose-photo-remove")[0].click(); await flush()
+  assert.equal(byClass(c, "compose-photo-remove").length, 1, "one tile left")
+  mock.timers.tick(4000); await flush()
+  assert.equal(c.published.length, 1)
+  const e = c.published[0].e
+  assert.ok(!e.content.includes(photo(1).url), "the one taken off isn't in the note")
+  assert.ok(e.content.includes(photo(2).url))
+  assert.deepEqual(e.tags.filter(x => x[0] === "imeta").map(x => x[1]), [`url ${photo(2).url}`])
+  c.unmount()
+})
+
+test("W1 #1: the only photo taken off during the countdown posts nothing", async t => {
+  const { c } = await withPhotos(t, [1], "")
+  c.button("Post").click(); await flush()
+  byClass(c, "compose-photo-remove")[0].click(); await flush()
+  mock.timers.tick(6000); await flush()
+  assert.equal(c.asked.length, 0)
+  assert.match(c.text(), /There's nothing to post yet/)
+  c.unmount()
+})
+
+test("W1 #1: once the signer has the note its photos can't be taken off, so the tray shows what's going out", async t => {
+  let sign
+  const { c } = await withPhotos(t, [1], "words stay", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  assert.equal(c.asked.length, 1, "the signer has it")
+  byClass(c, "compose-photo-remove")[0].click(); await flush()
+  assert.equal(byClass(c, "compose-photo-remove").length, 1, "the tile stays")
+  sign(); await flush()
+  assert.ok(c.published[0].e.content.includes(photo(1).url))
+  c.unmount()
+})
+
+test("W1 #1: opening another reply during the countdown stops it, and never posts that reply's text", async t => {
+  const { c, pk } = await withPhotos(t, [], "for the first page")
+  dbs.get(`haven:${pk}:drafts`).set(`reply:${"ab".repeat(32)}`, { text: "a reply being written", mentions: {}, photos: [] })
+  t.after(() => { location.hash = "#/compose" })
+  c.button("Post").click(); await flush()
+  location.hash = `#/compose?reply=${"ab".repeat(32)}`
+  mock.timers.tick(1000); await flush() // the pill's tick draws the composer again, now for the reply
+  mock.timers.tick(9000); await flush()
+  assert.equal(c.asked.length, 0)
+  assert.equal(dbs.get(`haven:${pk}:drafts`).get("new")?.text, "for the first page", "still a draft")
+  c.unmount()
 })
