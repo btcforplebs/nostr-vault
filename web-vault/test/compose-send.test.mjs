@@ -593,3 +593,45 @@ test("W1 #1: opening another reply during the countdown stops it, and never post
   assert.equal(dbs.get(`haven:${pk}:drafts`).get("new")?.text, "for the first page", "still a draft")
   c.unmount()
 })
+
+test("W1 #6: Discard while the signer still has the note: approved later, it isn't stored or posted, and no page moves", async t => {
+  let sign
+  const { c, pk } = await withPhotos(t, [1], "throw me away", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  assert.equal(c.asked.length, 1, "waiting for the signer")
+  c.button("Cancel").click(); await flush()
+  c.button("Discard").click(); await flush()
+  assert.equal(backs, 1, "closed once")
+  c.unmount()
+  sign(); await flush()
+  assert.equal(c.stored.length, 0)
+  assert.equal(c.published.length, 0)
+  assert.equal(backs, 1, "and not thrown back another page")
+  assert.equal(draftsOf(pk).has("new"), false)
+})
+
+test("W1 #6: Save Draft while the signer still has the note keeps the draft and doesn't post it", async t => {
+  let sign
+  const { c, pk } = await withPhotos(t, [1], "keep me for later", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  c.button("Cancel").click(); await flush()
+  c.button("Save Draft").click(); await flush()
+  c.unmount()
+  sign(); await flush()
+  assert.equal(c.published.length, 0)
+  assert.equal(draftsOf(pk).get("new")?.text, "keep me for later")
+  assert.equal(backs, 1)
+})
+
+test("W1 #6: a composer left by the browser's Back while its note goes out doesn't move the page again", async t => {
+  let sign
+  const { c } = await withPhotos(t, [], "still going", { gate: new Promise(r => { sign = r }) })
+  c.button("Post").click(); await flush()
+  mock.timers.tick(6000); await flush()
+  c.unmount()
+  sign(); await flush()
+  assert.equal(c.published.length, 1, "nobody discarded it")
+  assert.equal(backs, 0)
+})
