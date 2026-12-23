@@ -12,6 +12,8 @@ struct ListRestoreView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var preview: NostrService.ListRestorePreview?
+    /// A newer follow list only this device has (FollowListCopies.newerOnDevice).
+    @State private var newerHere: ListVersion?
     @State private var problem: String?
     @State private var working = false
     @State private var done = false
@@ -30,7 +32,7 @@ struct ListRestoreView: View {
                 Section {
                     Text("Your \(name) from \(ListBackupFormat.date(old.createdAt)), \(from ?? ListVersionWording.savedBy(old)): \(ListVersionWording.count(old)).")
                     if done {
-                        Label("Restored. Your vault still keeps the list it replaced.", systemImage: "checkmark.circle.fill")
+                        Label(FollowListCopies.restoredLine(replacedAList: preview?.current != nil), systemImage: "checkmark.circle.fill")
                             .foregroundColor(.havenOnline)
                     } else if let problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
@@ -43,6 +45,12 @@ struct ListRestoreView: View {
                     }
                 }
                 if let preview, !done {
+                    if let newerHere {
+                        Section {
+                            Label(FollowListCopies.newerLine(newerHere, date: ListBackupFormat.date), systemImage: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                        }
+                    }
                     if changesSomething, let line = ListVersionWording.replaces(preview.current.map(ListVersion.init), restoring: old, date: ListBackupFormat.date) {
                         Section { Text(line) }
                     }
@@ -84,6 +92,10 @@ struct ListRestoreView: View {
             }
         }
         .task { await load() }
+        // A Re-follow that waited for the follow list has gone in.
+        .onReceive(FeedService.shared.$followedPubkeys) { now in
+            for hex in refollowed.filter({ !$0.value }).keys where now.contains(hex) { refollowed[hex] = true }
+        }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 420)
         #endif
@@ -165,6 +177,18 @@ struct ListRestoreView: View {
         }
         switch await service.preview(old) {
         case .success(let result):
+            if old.kind == 3 {
+                let backup = FollowingBackupService.shared, npub = FeedService.shared.currentSnapshotKey()
+                backup.loadIfNeeded(forAccountKey: npub)
+                // Not after an account switch: these would be the other's.
+                guard Bech32.decode(npub)?.hexString == old.pubkey else {
+                    problem = "This list belongs to another account. Switch to it first."
+                    return
+                }
+                newerHere = FollowListCopies.newerOnDevice(
+                    backup.copies(forAccountKey: npub).map { FollowListCopies.version($0, pubkey: old.pubkey) },
+                    restoring: old, current: result.current.map(ListVersion.init))
+            }
             preview = result
             ListEntryLabel.loadPeople(result.comeBack.sorted().prefix(50) + result.go.sorted().prefix(50))
         case .failure(let error): problem = error.message
