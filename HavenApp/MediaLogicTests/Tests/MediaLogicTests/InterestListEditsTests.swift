@@ -53,7 +53,7 @@ final class InterestListEditsTests: XCTestCase {
     func testFollowThenUnfollowEndsUnfollowed() async {
         let relay = Relay()
         let follow = Task { await relay.save("nostr") }
-        await Task.yield()
+        while relay.shown.isEmpty { await Task.yield() }
         let unfollow = Task { await relay.save("nostr", false) }
         _ = await (follow.value, unfollow.value)
         XCTAssertEqual(relay.list.hashtags, ["art"])
@@ -62,7 +62,7 @@ final class InterestListEditsTests: XCTestCase {
     func testAnotherAccountShowsNoneOfThem() async {
         let relay = Relay()
         let save = Task { await relay.save("nostr") }
-        await Task.yield()
+        while relay.shown.isEmpty { await Task.yield() }
         relay.edits.forget()
         XCTAssertEqual(relay.edits.shown(on: InterestList()).hashtags, [])
         _ = await save.value
