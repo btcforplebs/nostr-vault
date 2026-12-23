@@ -183,6 +183,24 @@ final class SignerPortKeeperTests: XCTestCase {
         XCTAssertThrowsError(try ask(ws))
     }
 
+    /// Sign-out while a check waits on a slow port: the check ends at once, so
+    /// a new sign-in isn't held up, and nothing is moved or logged as dead.
+    func testSignOutEndsACheckThatIsWaiting() throws {
+        _ = try url()
+        try stall(3)
+        let done = expectation(description: "check over")
+        Thread.detachNewThread { [keeper] in
+            XCTAssertEqual(keeper?.reviveAll(), [])
+            done.fulfill()
+        }
+        usleep(500_000)
+        keeper.release(signer)
+        wait(for: [done], timeout: 1.5)
+        XCTAssertTrue(keeper.isEmpty)
+        XCTAssertEqual(moved.all, [])
+        XCTAssertEqual(log.all, [])
+    }
+
     // MARK: - Where it is called (NIP46Service can't be built here)
 
     func testTheReturnToTheFrontChecksThePortBeforeAnythingElse() throws {
