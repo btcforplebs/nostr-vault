@@ -29,6 +29,11 @@ final class ThreadFoldHold: ObservableObject {
     private var heights: [String: CGFloat] = [:]
     private var fold: ThreadFold?
     private var glide: TapGlide?
+    /// The line `glide` names is not in the list as laid out: its card went
+    /// too far off for a lazy list to build it.
+    private var lineIsGone = false
+    /// `glide` only keeps its line in place (`stay`): no spring moves or ends it.
+    private var stays = false
     private var scroll: Scroll = { _ in }
     /// Runs once a move has come to its own end, not when something stops it.
     private var arrived: () -> Void = {}
@@ -40,6 +45,7 @@ final class ThreadFoldHold: ObservableObject {
         self.scroll = scroll
         self.arrived = arrived
         glide = nil
+        stays = false
         if turnsAround, fold?.rootId == rootId {
             fold?.turn(isOpen: isOpen, contentTop: contentTop)
         } else {
@@ -59,15 +65,46 @@ final class ThreadFoldHold: ObservableObject {
         self.scroll = scroll
         self.arrived = arrived
         fold = nil
+        stays = false
         self.glide = glide
         takeTrack()
         tracks[track] = start + 1
         releaseLater()
     }
 
+    /// The line stays at this height on screen while the cards around it
+    /// change, on the frame they do. By the proxy of the tap that opened it.
+    func stay(_ lineId: String, at y: CGFloat, lineTop: CGFloat) {
+        fold = nil
+        arrived = {}
+        glide = TapGlide(lineId: lineId, from: y, to: y, lineTop: lineTop)
+        stays = true
+        lineIsGone = false
+        releaseLater(after: 2 * MotionStage.placeShows)
+    }
+
+    /// Whether the line to be held went out of the list's reach. The hold
+    /// then lasts anew: the list has to go to its card first.
+    func hasLost(_ lineId: String) -> Bool {
+        guard lineIsGone, glide?.lineId == lineId else { return false }
+        releaseLater(after: 2 * MotionStage.placeShows)
+        return true
+    }
+
+    func lineGone(_ lineId: String) {
+        if glide?.lineId == lineId { lineIsGone = true }
+    }
+
+    /// It is back, also when it came back to the very place it had: nothing
+    /// says it moved then.
+    func lineBack(_ lineId: String) {
+        if glide?.lineId == lineId { lineIsGone = false }
+    }
+
     func lineMoved(_ lineId: String, top: CGFloat) {
         guard glide?.lineId == lineId else { return }
         glide?.lineTop = top
+        lineIsGone = false
         glide.map { scroll($0.contentTop) }
     }
 
@@ -79,9 +116,9 @@ final class ThreadFoldHold: ObservableObject {
 
     /// Its last frame may never be reported, with the list gone or no
     /// animation at all: nothing is held for longer than a spring runs.
-    private func releaseLater() {
+    private func releaseLater(after wait: Double = MotionLedger.settle + 2 * MotionStage.springTail) {
         moves += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + MotionLedger.settle + 2 * MotionStage.springTail) { [weak self, moves] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, moves] in
             guard let self, self.moves == moves else { return }
             finish()
         }
@@ -98,6 +135,7 @@ final class ThreadFoldHold: ObservableObject {
     func release() {
         fold = nil
         glide = nil
+        stays = false
     }
 
     func laidOut(_ rootId: String, height: CGFloat) {
@@ -109,6 +147,8 @@ final class ThreadFoldHold: ObservableObject {
 
     fileprivate func stepped(_ track: Int, to value: CGFloat) {
         guard track == self.track else { return }
+        // The last frames of the tap before `stay` don't end it.
+        guard !stays else { return }
         if glide != nil {
             glide?.progress = value - start
             glide.map { scroll($0.contentTop) }

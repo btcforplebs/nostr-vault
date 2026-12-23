@@ -170,6 +170,7 @@ struct FeedThreadCard: View {
                             openRow(for: entry, rowData: rowDataFor(entry.note))
                         }
                         .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineTops?.openHeight = $0 }
                     }
                     .transition(.openPost)
                 } else {
@@ -194,6 +195,8 @@ struct FeedThreadCard: View {
             lineTops?.contentTops[id] = y
             lineTops?.foldHold.lineMoved(id, top: y)
         }
+        .onAppear { lineTops?.foldHold.lineBack(id) }
+        .onDisappear { lineTops?.foldHold.lineGone(id) }
     }
 
     private func condensedLine(for entry: FeedThreadEntry<FeedNote>, replyCount: Int) -> some View {
@@ -407,6 +410,10 @@ final class ThreadLineTops {
     var contentTops: [String: CGFloat] = [:]
     /// How tall each line is while it isn't open.
     var lineHeights: [String: CGFloat] = [:]
+    /// Moves the list; there from the first tap or fold on.
+    var proxy: ScrollViewProxy?
+    /// How tall the open post is.
+    var openHeight: CGFloat = 0
     /// The top of that space, from the list's top edge.
     var contentTop: CGFloat = 0
     /// The card "Show fewer" folds, held by its end.
