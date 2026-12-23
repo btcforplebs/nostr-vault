@@ -7,6 +7,8 @@ import Foundation
 extension FeedService {
     /// The loop sending each account's list: a new one ends the one before.
     @MainActor private static var sendTurns: [String: Int] = [:]
+    /// When that loop started: a tap, Send again or launch.
+    @MainActor private static var sendStarts: [String: Date] = [:]
 
     /// Remembers `event`, just signed on `base`, before it is first sent.
     /// `tap`: a follow or unfollow.
@@ -20,15 +22,26 @@ extension FeedService {
     /// The newest follow list signed here that an edit may build on, given
     /// the newest one the relays sent (`seen`). Nil when another device's
     /// list replaced the unsent one: the edit goes onto theirs, with any
-    /// unsent taps (`withUnsentTaps`); a restore, merge or nuclear is set aside.
+    /// unsent taps (`withUnsentTaps`). A restore, merge or nuclear is set
+    /// aside, and so are taps a relay may have (UnsentList.inDoubt).
     @MainActor
     static func heldContactList(_ owner: String, seen: NostrEvent?) -> NostrEvent? {
+        UnsentFollowLists.shared.seen(seen, for: owner)
         let unsent = UnsentFollowLists.shared.list(for: owner)
         if let unsent, unsent.isReplaced(by: seen) {
-            if unsent.tappedFrom == nil { setAside(unsent, owner: owner) }
+            if unsent.tappedFrom == nil || unsent.inDoubt { giveUp(unsent, owner: owner) }
             return nil
         }
         return lastSignedContactList[owner] ?? unsent?.event
+    }
+
+    /// Whether an edit should look again a little later: another device
+    /// replaced taps whose relays haven't all answered yet, so whether those
+    /// can go on top isn't known.
+    @MainActor
+    static func awaitsTapAnswer(_ owner: String, seen: NostrEvent?) -> Bool {
+        guard let unsent = UnsentFollowLists.shared.list(for: owner) else { return false }
+        return unsent.tappedFrom != nil && unsent.isReplaced(by: seen) && UnsentFollowLists.shared.awaitsAnswer(for: owner)
     }
 
     /// The tags an edit on `newest` starts from (`tags`, or its own), with the
@@ -49,36 +62,60 @@ extension FeedService {
     }
 
     /// Sends a list the vault just took, from a restore, merge or nuclear
-    /// unfollow: nil once a relay took it, else the unsent list, which keeps
+    /// unfollow, and waits for the relays. One that isn't sent yet goes on
     /// being sent again.
     @MainActor
-    static func sendNewContactList(_ event: NostrEvent, on base: NostrEvent?) async -> UnsentList? {
+    static func sendNewContactList(_ event: NostrEvent, on base: NostrEvent?) async -> UnsentList.State {
         rememberContactList(event, owner: event.pubkey, on: base, tap: false)
-        guard await sendAndWait(event) == false else { return nil }
-        return UnsentFollowLists.shared.list(for: event.pubkey)
+        _ = await sendAndWait(event)
+        // Not the answer to this one send: a follow made meanwhile may have
+        // carried it out, or found another device's newer list.
+        let state = UnsentFollowLists.shared.state(of: event, for: event.pubkey)
+        if case .replaced = state { await FeedService.shared.refreshContactList() }
+        return state
     }
 
     /// The person's Send again.
     @MainActor
-    static func sendContactListAgain(_ list: UnsentList) async -> UnsentList.SendAgain {
-        let owner = list.event.pubkey
+    static func sendContactListAgain(_ asked: UnsentList) async -> UnsentList.SendAgain {
+        let owner = asked.event.pubkey
+        let lists = UnsentFollowLists.shared
+        guard NostrService.isActiveAccount(owner) else { return .otherAccount }
         // A follow made since was built on it: that one holds both.
-        let now = UnsentFollowLists.shared.list(for: owner)
-        let list = now.flatMap { $0.includes.contains(list.event.id) ? $0 : nil } ?? list
-        let event = list.event
+        let list: UnsentList
+        switch lists.state(of: asked.event, for: owner) {
+        case .sent: return .sent
+        case .replaced: return .replaced
+        case .notSent(let now): list = now
+        }
         let check = await NostrService.shared.checkUnsent(list)
         guard NostrService.isActiveAccount(owner) else { return .otherAccount }
-        // Settled meanwhile, or a newer edit made here was built on it.
-        guard UnsentFollowLists.shared.list(for: owner)?.event.id == event.id else {
-            return lastSignedContactList[owner]?.id == event.id ? .sent : .replaced
+        if lists.list(for: owner)?.event.id == list.event.id {
+            switch check {
+            case .replaced:
+                setAside(list, owner: owner)
+                return .replaced
+            case .wait:
+                // It starts fast again too.
+                sendContactList(list.event, owner: owner, attempt: 1)
+                return .unknown
+            case .send: _ = await sendAndWait(list.event)
+            }
         }
-        switch check {
-        case .replaced:
-            setAside(list, owner: owner)
-            return .replaced
-        case .wait: return .unknown
-        case .send: return await sendAndWait(event) ? .sent : .notSent
+        switch lists.state(of: asked.event, for: owner) {
+        case .sent: return .sent
+        case .replaced: return .replaced
+        case .notSent: return .notSent
         }
+    }
+
+    /// The account was taken off this device: added again, it starts from
+    /// what its relays have.
+    @MainActor
+    static func forgetUnsentContactList(_ owner: String) {
+        UnsentFollowLists.shared.forget(owner)
+        lastSignedContactList[owner] = nil
+        sendTurns[owner, default: 0] += 1
     }
 
     /// At launch: every account's unsent list is sent again by itself.
@@ -98,31 +135,48 @@ extension FeedService {
     /// quietly while it is still the newest list signed here
     /// (FollowSendRetry, Logen 2026-12-03 ee12548d) and no other device has
     /// changed the list since. `attempt` 0 is a first send, with no check.
+    /// Without `turn` it is a new loop, at the first pace again.
     /// `onOutcome`: whether a relay took this send.
     @MainActor
     static func sendContactList(_ event: NostrEvent, owner: String, attempt: Int, turn: Int? = nil,
                                 onOutcome: (@MainActor (Bool) -> Void)? = nil) {
+        if turn == nil { sendStarts[owner] = Date() }
         let turn = turn ?? (sendTurns[owner] ?? 0) + 1
         if attempt > 0, let running = sendTurns[owner], turn < running { return }
         sendTurns[owner] = turn
-        let sendLater = { @MainActor in
+        /// `checked`: enough relays answered to know what they have.
+        let sendLater = { @MainActor (checked: Bool) -> Void in
+            guard sendTurns[owner] == turn else { return }
             let next = attempt + 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + FollowSendRetry.delay(attempt: next)) {
+            let wait = FollowSendRetry.resendDelay(
+                attempt: next, running: Date().timeIntervalSince(sendStarts[owner] ?? Date()), checked: checked,
+                required: FeedGuideRequiredStore(store: UserDefaultsTutorialStore()).isRequired(account: owner))
+            // Wall time: the other clock stands still while the phone sleeps.
+            DispatchQueue.main.asyncAfter(wallDeadline: .now() + wait) {
                 MainActor.assumeIsolated { sendContactList(event, owner: owner, attempt: next, turn: turn) }
             }
         }
         let send = { @MainActor in
+            let lists = UnsentFollowLists.shared
+            lists.sending(event.id, for: owner)
+            var answers = RelayAnswers()
+            let reach = ProfileReachTracker { _ in }
+            reach.onHeard = { answers.hear($0) }
             NostrService.shared.postEvent(event, onBroadcastOutcome: { outcome in
                 // Once a relay took it the key has a follow list, and its load
                 // must find it. Refused everywhere, it still has none: the pass
                 // stays (FreshAccountKeys.settle). Other kinds keep their own.
                 FreshAccountKeys.settle(owner, kind: 3, accepted: outcome == .accepted)
                 MainActor.assumeIsolated {
-                    if outcome == .accepted { UnsentFollowLists.shared.taken(event.id, for: owner) }
+                    if outcome == .accepted {
+                        lists.taken(event, for: owner)
+                    } else {
+                        lists.refused(event.id, answers, for: owner)
+                    }
                     onOutcome?(outcome == .accepted)
-                    if outcome == .refused { sendLater() }
+                    if outcome == .refused { sendLater(true) }
                 }
-            })
+            }, reach: reach)
         }
         guard attempt > 0 else { send(); return }
         /// Still the list to send: the newest signed here, not taken yet.
@@ -134,23 +188,22 @@ extension FeedService {
         Task { @MainActor in
             guard let list = waiting() else { return }
             guard ConfigService.shared.allAccountHexes.contains(owner.lowercased()) else {
-                // The account was taken off this device.
-                UnsentFollowLists.shared.forget(owner)
-                lastSignedContactList[owner] = nil
+                forgetUnsentContactList(owner)
                 return
             }
             let check = await NostrService.shared.checkUnsent(list)
-            guard waiting() != nil else { return }
+            guard let list = waiting() else { return }
             switch check {
             case .send: send()
-            case .wait: sendLater()
-            case .replaced where list.tappedFrom != nil:
-                putTapsOnNewerList(owner: owner, orLater: sendLater)
+            case .wait: sendLater(false)
             case .replaced:
-                setAside(list, owner: owner)
-                guard NostrService.isActiveAccount(owner) else { return }
-                ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
-                                               message: UnsentList.message(.replaced, kind: 3), tone: .warning)
+                // Signed, or given up with a word, only while it is the one open.
+                guard NostrService.isActiveAccount(owner) else { sendLater(true); return }
+                if list.tappedFrom != nil {
+                    if UnsentFollowLists.shared.awaitsAnswer(for: owner) { sendLater(false); return }
+                    if !list.inDoubt { putTapsOnNewerList(owner: owner, orLater: sendLater); return }
+                }
+                giveUp(list, owner: owner)
                 await FeedService.shared.refreshContactList()
             }
         }
@@ -160,24 +213,33 @@ extension FeedService {
     /// theirs and out as one new list, through the follow's own publish with
     /// nothing new tapped. Signed only for the active account.
     @MainActor
-    private static func putTapsOnNewerList(owner: String, orLater later: @escaping @MainActor () -> Void) {
+    private static func putTapsOnNewerList(owner: String, orLater later: @escaping @MainActor (_ checked: Bool) -> Void) {
         let feed = FeedService.shared
-        guard NostrService.isActiveAccount(owner) else { later(); return }
         guard feed.hasAttemptedContactLoad, !feed.isLoadingContacts else {
             // Popular and other feeds never load the follow list by themselves.
             feed.ensureContactListLoading()
-            later()
+            later(false)
             return
         }
         let screen = (pTags: feed.contactListPTags, pubkeys: feed.followedPubkeys)
         feed.publishContactList(rollback: screen) { reason in
             // A signer that said no isn't asked again and again: the taps stay
             // remembered for the next follow or launch.
-            guard reason == .notSigned || reason == .wrongSigner else { later(); return }
+            guard reason == .notSigned || reason == .wrongSigner else { later(true); return }
             ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
                                            message: "Your last follow change isn't on your relays yet: your signer didn't sign it. It goes out with your next one.",
                                            tone: .warning)
         }
+    }
+
+    /// Another device's newer list stands: says so for the account that is open.
+    @MainActor
+    private static func giveUp(_ list: UnsentList, owner: String) {
+        setAside(list, owner: owner)
+        guard NostrService.isActiveAccount(owner) else { return }
+        ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                       message: list.tappedFrom == nil ? UnsentList.message(.replaced, kind: 3) : UnsentList.tapsDroppedMessage,
+                                       tone: .warning)
     }
 
     @MainActor

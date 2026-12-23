@@ -28,6 +28,7 @@ extension NostrService {
             dTag: event.kind >= 30000 ? ListVersion(event).d : nil, skipAhead: true)
         let base: ListMerge.EditBase<NostrEvent>
         if event.kind == 3 {
+            UnsentFollowLists.shared.seen(lookup.event, for: event.pubkey)
             // A follow's own rules, so a list a follow could sign can be sent.
             let known = ListMerge.freshKeyBase(
                 ListMerge.followEditBase(lookup, held: event, own: Self.ownListRelays(for: event.pubkey), createdAt: { $0.created_at }),

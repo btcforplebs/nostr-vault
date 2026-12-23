@@ -115,13 +115,18 @@ extension NostrService {
     }
 
     /// Sends a list the vault just took and reloads the app's own copy
-    /// meanwhile; `.notSent` when every relay refused it.
+    /// meanwhile; `.notSent` when every relay refused it, `.refused` when
+    /// another device's newer list replaced it.
     @MainActor
     func sendNewVersion(_ signed: NostrEvent, on base: NostrEvent?) async -> ListRestoreError? {
         if signed.kind == 3 {
-            async let unsent = FeedService.sendNewContactList(signed, on: base)
+            async let sent = FeedService.sendNewContactList(signed, on: base)
             await FeedService.shared.refreshContactList()
-            return await unsent.map { .notSent($0) }
+            switch await sent {
+            case .sent: return nil
+            case .notSent(let list): return .notSent(list)
+            case .replaced: return .refused(UnsentList.message(.replaced, kind: 3))
+            }
         }
         if signed.kind == 10000 { MuteListStore.shared.ingest(signed) }
         return await postAndWait(signed) ? nil : .notSent(UnsentList(signed, on: base))

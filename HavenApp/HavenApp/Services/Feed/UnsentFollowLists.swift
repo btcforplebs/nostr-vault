@@ -9,12 +9,12 @@ import Combine
 final class UnsentFollowLists {
     static let shared = UnsentFollowLists()
 
-    /// A list that stopped being unsent: a relay took it, or a newer one
-    /// from another device replaced it.
+    /// A list that stopped being unsent: a relay took it or a later one that
+    /// has its change, or a newer one from another device replaced it.
     let settled = PassthroughSubject<(id: String, result: UnsentList.SendAgain), Never>()
 
     private struct Entry: Codable {
-        let list: UnsentList
+        var list: UnsentList
         /// Another device changed the list since: never sent again, and no
         /// edit builds on it. Kept, as this device's vault may still call it
         /// the newest (`isReplaced`).
@@ -24,9 +24,20 @@ final class UnsentFollowLists {
     private var entries: [String: Entry] = [:]
     /// Where the files are; nil: the app's own folder.
     private let directory: URL?
+    private let isSigned: (NostrEvent) -> Bool
+    /// Lists signed here that a relay took since launch, by id.
+    private var takenIds: Set<String> = []
+    /// Sends still under way, by list id: how many, and since when.
+    private var sends: [String: (count: Int, since: Date)] = [:]
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, isSigned: @escaping (NostrEvent) -> Bool = UnsentFollowLists.hasValidSignature) {
         self.directory = directory
+        self.isSigned = isSigned
+    }
+
+    nonisolated static func hasValidSignature(_ event: NostrEvent) -> Bool {
+        guard let json = try? JSONEncoder().encode(event) else { return false }
+        return NostrEventVerifier.isValid(json: String(decoding: json, as: UTF8.self))
     }
 
     func list(for owner: String) -> UnsentList? {
@@ -52,17 +63,76 @@ final class UnsentFollowLists {
         return true
     }
 
-    /// A relay took `id`. An older list's late yes leaves a newer one waiting.
-    func taken(_ id: String, for owner: String) {
-        guard entry(owner)?.list.event.id == id else { return }
-        forget(owner)
-        settled.send((id, .sent))
+    /// Where `event`, signed here for `owner` since launch, ended up.
+    func state(of event: NostrEvent, for owner: String) -> UnsentList.State {
+        if takenIds.contains(event.id) { return .sent }
+        if let list = list(for: owner), list.carries(event.id) { return .notSent(list) }
+        return .replaced
+    }
+
+    // MARK: - What the relays said
+
+    /// `id` is about to be sent: until every relay's answer is in, one may
+    /// have it, also when the app closes meanwhile.
+    func sending(_ id: String, for owner: String) {
+        let running = sends[id]?.count ?? 0
+        sends[id] = (running + 1, Date())
+        update(id, for: owner) { $0.send(overlapping: running > 0) }
+    }
+
+    /// No relay said yes to one send of `id`.
+    func refused(_ id: String, _ answers: RelayAnswers, for owner: String) {
+        let left = ended(id)
+        update(id, for: owner) { $0.refused(answers, stillSending: left > 0) }
+    }
+
+    /// A relay took `event`. An older list's late yes leaves a newer one
+    /// waiting, with only the changes made since.
+    func taken(_ event: NostrEvent, for owner: String) {
+        ended(event.id)
+        guard var entry = entry(owner), !entry.setAside,
+              let index = entry.list.parts.firstIndex(where: { $0.id == event.id }) else { return }
+        let carried = entry.list.parts[...index].map(\.id)
+        takenIds.formUnion(carried)
+        if entry.list.event.id == event.id {
+            forget(owner)
+        } else {
+            entry.list.tookEarlier(event)
+            write(entry, for: owner)
+        }
+        for id in carried { settled.send((id, .sent)) }
+    }
+
+    /// A relay sent `event` back: if it was signed here, one has it.
+    func seen(_ event: NostrEvent?, for owner: String) {
+        guard let event, let part = entry(owner)?.list.parts.first(where: { $0.id == event.id }), !part.inDoubt else { return }
+        update(event.id, for: owner) { $0.seen() }
+    }
+
+    /// Whether a change in `owner`'s unsent list still waits for the relays'
+    /// answers. No longer than a minute: a relay may never answer.
+    func awaitsAnswer(for owner: String) -> Bool {
+        list(for: owner)?.parts.contains { sends[$0.id].map { Date().timeIntervalSince($0.since) < 60 } ?? false } ?? false
+    }
+
+    @discardableResult
+    private func ended(_ id: String) -> Int {
+        guard let send = sends[id] else { return 0 }
+        sends[id] = send.count > 1 ? (send.count - 1, send.since) : nil
+        return send.count - 1
+    }
+
+    private func update(_ id: String, for owner: String, _ change: (inout UnsentList.Part) -> Void) {
+        guard var entry = entry(owner), !entry.setAside, entry.list.carries(id) else { return }
+        let before = entry.list.parts
+        entry.list.update(id, change)
+        if entry.list.parts != before { write(entry, for: owner) }
     }
 
     func setAside(_ list: UnsentList, for owner: String) {
-        guard entry(owner)?.list.event.id == list.event.id else { return }
-        write(Entry(list: list, setAside: true), for: owner)
-        settled.send((list.event.id, .replaced))
+        guard let now = entry(owner)?.list, now.event.id == list.event.id else { return }
+        write(Entry(list: now, setAside: true), for: owner)
+        for part in now.parts { settled.send((part.id, .replaced)) }
     }
 
     func forget(_ owner: String) {
@@ -79,6 +149,12 @@ final class UnsentFollowLists {
         guard let url = fileURL(owner), let data = try? Data(contentsOf: url),
               let saved = try? JSONDecoder().decode(Entry.self, from: data),
               Self.belongs(saved.list, to: owner) else { return nil }
+        // Damaged but readable, it could miss people and be built on.
+        guard isSigned(saved.list.event) else {
+            RelayProcessManager.shared.addLog("The saved unsent follow list is damaged, so it isn't used.", level: "ERROR")
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
         entries[owner.lowercased()] = saved
         return saved
     }
@@ -89,7 +165,9 @@ final class UnsentFollowLists {
         do {
             try JSONEncoder().encode(entry).write(to: url, options: .atomic)
         } catch {
-            // Still sent again while the app runs.
+            // Still sent again while the app runs. The file from before would
+            // bring back a change made undone since.
+            try? FileManager.default.removeItem(at: url)
             RelayProcessManager.shared.addLog("The unsent follow list can't be saved, so a relaunch forgets it: \(error.localizedDescription)", level: "ERROR")
         }
     }

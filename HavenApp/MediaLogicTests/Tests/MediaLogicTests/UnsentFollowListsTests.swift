@@ -17,7 +17,7 @@ final class UnsentFollowListsTests: XCTestCase {
     override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
 
     /// A new one reads only the files, as after a relaunch.
-    private func launch() -> UnsentFollowLists { UnsentFollowLists(directory: folder) }
+    private func launch() -> UnsentFollowLists { UnsentFollowLists(directory: folder, isSigned: { $0.sig == "s" }) }
 
     private func list(_ id: String, at date: Int64 = 200, by pubkey: String? = nil, kind: Int = 3) -> UnsentList {
         UnsentList(NostrEvent(id: id, pubkey: pubkey ?? me, created_at: date, kind: kind, tags: [["p", "ann"]], content: "", sig: "s"), on: nil)
@@ -27,7 +27,7 @@ final class UnsentFollowListsTests: XCTestCase {
         launch().save(list("one"), for: me)
         XCTAssertEqual(launch().list(for: me)?.event.id, "one")
         XCTAssertEqual(launch().list(for: me)?.event.sig, "s", "sent as it was signed")
-        launch().taken("one", for: me)
+        launch().taken(list("one").event, for: me)
         XCTAssertNil(launch().list(for: me))
         XCTAssertNil(launch().last(for: me))
     }
@@ -36,7 +36,7 @@ final class UnsentFollowListsTests: XCTestCase {
         let lists = launch()
         lists.save(list("one"), for: me)
         lists.save(list("two", at: 300), for: me)
-        lists.taken("one", for: me)
+        lists.taken(list("one").event, for: me)
         XCTAssertEqual(launch().list(for: me)?.event.id, "two")
     }
 
@@ -65,6 +65,88 @@ final class UnsentFollowListsTests: XCTestCase {
         XCTAssertEqual(launch().list(for: me)?.event.id, "two")
     }
 
+    // MARK: - What became of a list (Tron's review 2026-12-23)
+
+    private func state(_ lists: UnsentFollowLists, _ id: String) -> String {
+        switch lists.state(of: list(id).event, for: me) {
+        case .sent: return "sent"
+        case .notSent(let now): return "in \(now.event.id)"
+        case .replaced: return "replaced"
+        }
+    }
+
+    /// A missing list was read as sent: a restore given up said it had worked.
+    func testAListGivenUpIsNotSent() {
+        let lists = launch(), restore = list("one")
+        lists.save(restore, for: me)
+        XCTAssertEqual(state(lists, "one"), "in one")
+        lists.setAside(restore, for: me)
+        XCTAssertEqual(state(lists, "one"), "replaced")
+        // The next follow is on the other device's list, and goes out.
+        let follow = UnsentList(list("two", at: 300).event, on: list("theirs").event, was: restore, tap: true)
+        lists.save(follow, for: me)
+        XCTAssertEqual(state(lists, "one"), "replaced")
+        lists.taken(follow.event, for: me)
+        XCTAssertEqual(state(lists, "one"), "replaced")
+        XCTAssertEqual(state(lists, "two"), "sent")
+    }
+
+    /// Send again on a restore a later follow carried out.
+    func testALaterListCarriesItOut() {
+        let lists = launch(), restore = list("one")
+        var said: [String] = []
+        let hears = lists.settled.sink { said.append("\($0.id) \($0.result)") }
+        defer { hears.cancel() }
+        lists.save(restore, for: me)
+        let follow = UnsentList(list("two", at: 300).event, on: restore.event, was: restore, tap: true)
+        lists.save(follow, for: me)
+        XCTAssertEqual(state(lists, "one"), "in two")
+        lists.taken(follow.event, for: me)
+        XCTAssertEqual(state(lists, "one"), "sent")
+        XCTAssertEqual(said, ["one sent", "two sent"])
+    }
+
+    func testClosingTheAppDuringASendIsRemembered() {
+        let lists = launch(), tap = UnsentList(list("one").event, on: nil, tap: true)
+        lists.save(tap, for: me)
+        lists.sending("one", for: me)
+        XCTAssertTrue(lists.awaitsAnswer(for: me))
+        XCTAssertEqual(launch().list(for: me)?.inDoubt, true)
+        XCTAssertFalse(launch().awaitsAnswer(for: me), "no answer comes any more")
+        var no = RelayAnswers()
+        no.hear(.asked(["a"]))
+        no.hear(.answer(relay: "a", success: false, message: "blocked: no"))
+        lists.refused("one", no, for: me)
+        XCTAssertFalse(lists.awaitsAnswer(for: me))
+        XCTAssertEqual(launch().list(for: me)?.inDoubt, false)
+    }
+
+    /// A full disk: the file from before the change goes too.
+    func testAFailedSaveLeavesNoOlderList() throws {
+        let lists = launch()
+        lists.save(list("one"), for: me)
+        // Files can't grow for a moment: writing fails, removing works.
+        signal(SIGXFSZ, SIG_IGN)
+        var limit = rlimit()
+        getrlimit(RLIMIT_FSIZE, &limit)
+        let before = limit
+        limit.rlim_cur = 0
+        setrlimit(RLIMIT_FSIZE, &limit)
+        lists.save(list("two", at: 300), for: me)
+        limit = before
+        setrlimit(RLIMIT_FSIZE, &limit)
+        XCTAssertEqual(lists.list(for: me)?.event.id, "two", "still sent while the app runs")
+        XCTAssertNil(launch().last(for: me))
+    }
+
+    /// Readable, but not what was signed.
+    func testADamagedFileIsNotUsed() throws {
+        launch().save(list("one"), for: me)
+        let damaged = UnsentFollowLists(directory: folder, isSigned: { _ in false })
+        XCTAssertNil(damaged.last(for: me))
+        XCTAssertNil(launch().last(for: me), "and not read again")
+    }
+
     // MARK: - Where the app uses it
 
     private func source(_ path: String) throws -> String {
@@ -90,6 +172,12 @@ final class UnsentFollowListsTests: XCTestCase {
         let send = try source("Services/Feed/FeedService+UnsentFollowList.swift")
         XCTAssertTrue(send.contains("sendContactList(list.event, owner: owner, attempt: 1)"))
         XCTAssertTrue(send.contains("guard attempt > 0 else { send(); return }"))
-        XCTAssertTrue(send.contains("let check = await NostrService.shared.checkUnsent(list)\n            guard waiting() != nil else { return }"))
+        XCTAssertTrue(send.contains("let check = await NostrService.shared.checkUnsent(list)\n            guard let list = waiting() else { return }"))
+    }
+
+    func testARemovedAccountsListIsForgotten() throws {
+        XCTAssertTrue(try source("Services/ConfigService+RemoveAccount.swift").contains("FeedService.forgetUnsentContactList(hex)"))
+        XCTAssertTrue(try source("Services/Feed/FeedService+UnsentFollowList.swift")
+            .contains("UnsentFollowLists.shared.forget(owner)\n        lastSignedContactList[owner] = nil"))
     }
 }

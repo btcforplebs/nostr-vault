@@ -98,8 +98,13 @@ enum NuclearUnfollowService {
         }
         switch outcome {
         case .saved: return done(nil)
-        // nil when a relay took it just now.
-        case .notSent(let event): return done(UnsentFollowLists.shared.list(for: event.pubkey))
+        case .notSent(let event):
+            // It may have moved on just now.
+            switch UnsentFollowLists.shared.state(of: event, for: event.pubkey) {
+            case .sent: return done(nil)
+            case .notSent(let list): return done(list)
+            case .replaced: return .refused(UnsentList.message(.replaced, kind: 3))
+            }
         case .unchanged: return .unchanged
         case .refused(let why, _): return .refused(why)
         }

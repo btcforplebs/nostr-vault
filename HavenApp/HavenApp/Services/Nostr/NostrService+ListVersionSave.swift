@@ -48,9 +48,15 @@ extension NostrService {
             store: { await VaultSocket.publish($0) },
             send: { [weak self] in
                 // The follow list (nuclear unfollow) waits for a relay's yes. The emoji lists don't.
-                if kind == 3 { return await FeedService.sendNewContactList($0, on: base) == nil }
+                if kind == 3 {
+                    switch await FeedService.sendNewContactList($0, on: base) {
+                    case .sent: return .sent
+                    case .notSent: return .notSent
+                    case .replaced: return .replaced
+                    }
+                }
                 self?.postEvent($0)
-                return true
+                return .sent
             })
         return await ListVersionSave.save(steps, pubkey: author, kind: kind, verb: verb, build: build)
     }

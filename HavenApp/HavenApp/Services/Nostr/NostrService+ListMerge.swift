@@ -55,7 +55,9 @@ extension NostrService {
             content = sealed
         }
         let now = Int64(Date().timeIntervalSince1970)
-        // A follow no relay took yet stays when another device changed the list.
+        // A follow no relay took yet stays when another device changed the list
+        // (heldContactList says so when it can't).
+        if kind == 3 { _ = FeedService.heldContactList(me, seen: current) }
         let tags = kind == 3 ? FeedService.withUnsentTaps(current, tags: tags, owner: me) : tags
         guard let signed = await signEventAsync(kind: kind, content: content, tags: tags, signAsNpub: npub,
                                                 notBefore: ListMerge.signedAt(now: now, base: current?.created_at)),

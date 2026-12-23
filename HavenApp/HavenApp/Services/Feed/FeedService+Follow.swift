@@ -159,6 +159,7 @@ extension FeedService {
                 let lookup = await NostrService.shared.lookupNewestReplaceable(
                     kind: 3, for: owner, alsoAsk: ListMerge.editLookupAsk(readRelays: config.readRelays), skipAhead: true)
                 guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
+                if Self.awaitsTapAnswer(owner, seen: lookup.event) { continue }
                 let held = Self.heldContactList(owner, seen: lookup.event)
                 let found = ListMerge.followEditBase(lookup, held: held, own: NostrService.ownListRelays(for: owner), createdAt: { $0.created_at })
                 let known = ListMerge.freshKeyBase(found, fresh: fresh, lookup: lookup, held: held, createdAt: { $0.created_at })

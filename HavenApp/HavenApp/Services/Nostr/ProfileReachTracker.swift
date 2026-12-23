@@ -8,6 +8,9 @@ final class ProfileReachTracker {
     private var reported = false
     private let indexers: [String]
     private let onDone: (ProfileReach.Summary) -> Void
+    /// Hears the relays asked and every answer, on every try and after `onDone`
+    /// too (a follow list, RelayAnswers). Called at once, on the caller's thread.
+    var onHeard: ((RelayAnswers.Heard) -> Void)?
 
     init(indexers: [String] = RelayConfiguration.profileIndexerRelays,
          onDone: @escaping (ProfileReach.Summary) -> Void) {
@@ -16,6 +19,7 @@ final class ProfileReachTracker {
     }
 
     func begin(relays: [String], deadline: TimeInterval = 15) {
+        onHeard?(.asked(relays))
         DispatchQueue.main.async { [self] in
             reach.begin(relays: relays)
             if reach.isComplete { finish(); return }
@@ -24,6 +28,7 @@ final class ProfileReachTracker {
     }
 
     func record(relay: String, success: Bool, message: String) {
+        onHeard?(.answer(relay: relay, success: success, message: message))
         DispatchQueue.main.async { [self] in
             if reach.record(relay: relay, success: success, message: message) { finish() }
         }

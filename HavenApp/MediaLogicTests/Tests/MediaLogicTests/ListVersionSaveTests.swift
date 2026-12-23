@@ -17,7 +17,7 @@ final class ListVersionSaveTests: XCTestCase {
         var newest: Result<Event?, ListVersionSave.Failure> = .success(Event(id: "old", pubkey: "me", created_at: 100))
         var keeps = true
         var stores = true
-        var taken = true
+        var sent = ListVersionSave.Sent.sent
         var signer = "me"
         var log: [String] = []
 
@@ -30,7 +30,7 @@ final class ListVersionSaveTests: XCTestCase {
                       return Event(id: "new", pubkey: self.signer, created_at: notBefore)
                   },
                   store: { self.log.append("store \($0.id)"); return self.stores },
-                  send: { self.log.append("send \($0.id)"); return self.taken })
+                  send: { self.log.append("send \($0.id)"); return self.sent })
         }
     }
 
@@ -48,10 +48,18 @@ final class ListVersionSaveTests: XCTestCase {
         XCTAssertEqual(event.id, "new")
     }
 
+    /// Another device changed the list while the relays were asked: it isn't "saved" either.
+    func testAVersionGivenUpMeanwhileIsNotSaved() async {
+        let fake = Fake()
+        fake.sent = .replaced
+        guard case .refused(let why, _) = await save(fake) else { return XCTFail("said saved") }
+        XCTAssertEqual(why, UnsentList.message(.replaced, kind: 10030))
+    }
+
     /// Every relay refused it: the vault has it, but it isn't "saved" (refused follow lists, 2026-12-23).
     func testAVersionNoRelayTookIsNotSaved() async {
         let fake = Fake()
-        fake.taken = false
+        fake.sent = .notSent
         let outcome = await save(fake)
         XCTAssertEqual(fake.log, ["keep old", "sign 101", "store new", "send new"])
         guard case .notSent(let event) = outcome else { return XCTFail("\(outcome)") }
