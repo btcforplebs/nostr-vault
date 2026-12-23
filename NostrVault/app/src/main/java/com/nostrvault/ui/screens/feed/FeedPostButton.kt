@@ -17,9 +17,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -64,13 +62,16 @@ internal fun FeedPostButton(
         val view = LocalView.current
         val latestPost by rememberUpdatedState(onPost)
         val latestPick by rememberUpdatedState(onPickType)
-        val scale by animateFloatAsState(if (fan.isPressed) 0.94f else 1f, label = "postFanPress")
+        val scale by animateFloatAsState(
+            if (fan.isPressed) ShellMotion.scale(0.94f) else 1f,
+            animationSpec = Motion.control(),
+            label = "postFanPress",
+        )
         // The glyph turns from + to x while the fan is open, and back
         // (Logen 2026-12-08); Reduce Motion crossfades without the turn.
         val turn by animateFloatAsState(
             if (fan.isOpen) 1f else 0f,
-            animationSpec = if (Motion.isReduced) tween(PostFan.DIM_FADE_MS, easing = EaseInOut)
-            else tween(240, easing = EaseInOut),
+            animationSpec = Motion.fade(),
             label = "postFanGlyph",
         )
         Box(

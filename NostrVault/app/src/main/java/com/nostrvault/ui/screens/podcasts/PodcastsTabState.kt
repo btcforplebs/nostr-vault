@@ -44,4 +44,20 @@ object PodcastsTabState {
 
     /** Only [page] over the tab (none for null): the Post fan's Episode starts here, not over pages left open. */
     fun openOnly(page: PodcastsPage?) { _path.value = listOfNotNull(page) }
+
+    /**
+     * Set by [reveal] for a page opened from outside the Audio feed (a boost
+     * note's Play row): the nav graph goes to the Feed tab, and the feed
+     * switches to Audio › Podcasts, which clears it. Apple twin: BoostAudioReveal.
+     */
+    private val _revealRequested = MutableStateFlow(false)
+    val revealRequested: StateFlow<Boolean> = _revealRequested.asStateFlow()
+
+    /** Audio › Podcasts on [episode]'s show, then the episode, so Back lands on the show. */
+    fun reveal(episode: com.nostrvault.data.podcast.PodcastEpisodeRef) {
+        _path.value = listOf(PodcastsPage.Show(episode.show), PodcastsPage.Episode(episode))
+        _revealRequested.value = true
+    }
+
+    fun consumeReveal() { _revealRequested.value = false }
 }

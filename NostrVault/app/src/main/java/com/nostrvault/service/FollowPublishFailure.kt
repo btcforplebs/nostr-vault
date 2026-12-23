@@ -36,6 +36,9 @@ sealed interface FollowPublishFailure {
     /** The signer returned nothing. */
     data object SignerDidNotSign : FollowPublishFailure
 
+    /** The person cancelled the wait, or the signer declined ([NIP46SignError.personSaidNo]): not asked again by itself. */
+    data object SignerSaidNo : FollowPublishFailure
+
     /** No relay took the signed list (a refusal, a timeout, or no connection from each). */
     data object AllRefused : FollowPublishFailure
 
@@ -107,6 +110,8 @@ internal fun followFailedMessage(follow: Boolean, failure: FollowPublishFailure?
         }
         FollowPublishFailure.SignerDidNotSign ->
             "Couldn't $verb: your signer didn't sign it. Nothing changed. Check your signer, then try again."
+        FollowPublishFailure.SignerSaidNo ->
+            "Couldn't $verb: you stopped waiting for your signer, or it declined. Nothing changed."
         FollowPublishFailure.AllRefused ->
             "Couldn't $verb: every relay refused it. Nothing changed. Check your relays in Settings › Relays."
     }

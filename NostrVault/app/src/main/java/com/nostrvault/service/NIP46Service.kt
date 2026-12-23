@@ -37,6 +37,10 @@ object NIP46Service {
         fun ping(): Int
         /** Signs through [signerPubkey]'s live session; null when there is none. */
         fun signWith(signerPubkey: String, eventJson: String): String?
+        /** Signs through the active session; null on failure (see [lastError]). */
+        fun sign(eventJson: String): String? = null
+        /** The Go side's reason for its last failed NIP-46 call (see [NIP46SignError.fromBridge]). */
+        fun lastError(): String? = null
     }
 
     private object NativeBridge : Bridge {
@@ -49,6 +53,8 @@ object NIP46Service {
         override fun drop(signerPubkey: String) = HavenBridge.nip46Drop(signerPubkey)
         override fun ping() = HavenBridge.nip46Ping()
         override fun signWith(signerPubkey: String, eventJson: String) = HavenBridge.nip46SignEventWith(signerPubkey, eventJson)
+        override fun sign(eventJson: String) = HavenBridge.nip46SignEvent(eventJson)
+        override fun lastError() = HavenBridge.nip46LastError()
     }
 
     @Volatile internal var bridge: Bridge = NativeBridge
@@ -104,7 +110,7 @@ object NIP46Service {
         withContext(Dispatchers.IO) {
             if (fipsRefused(bunkerUrl)) return@withContext null
             try {
-                val pubkey = HavenBridge.nip46Connect(clientSecretKey, bunkerUrl)
+                val pubkey = bridge.connect(clientSecretKey, bunkerUrl)
                 connectedPubkey = pubkey
                 activeSignerKey = if (pubkey != null) bunkerHost(bunkerUrl) else null
                 _isConnected.value = pubkey != null
@@ -264,8 +270,12 @@ object NIP46Service {
         return true
     }
 
+    /**
+     * The signer a bunker link names, read from its text: java.net.URI refuses the whole link over a raw space, `|`
+     * or stray `%` in it, which Go takes.
+     */
     private fun bunkerHost(uri: String): String =
-        runCatching { java.net.URI(uri).host }.getOrNull().orEmpty()
+        uri.substringAfter("://", "").takeWhile { it !in "/?#" }.substringAfterLast('@').substringBefore(':')
 
     /**
      * The key the Go core files a signer's session under: the bunker link's
@@ -375,10 +385,20 @@ object NIP46Service {
      * @return Signed event JSON string, or null on failure.
      */
     suspend fun signEvent(eventJson: String, userInitiated: Boolean = false): String? {
-        // The session this request goes to, so a late failure can never drop
-        // the session of an account switched to while it was waiting.
-        val sessionKey = activeSignerKey
-        val request: suspend () -> String? = { withContext(Dispatchers.IO) {
+        // Something the person did: a deadline per try, asked again while unanswered (NIP46PersonSign).
+        if (userInitiated) {
+            return try {
+                signForPerson(eventJson)
+            } catch (e: NIP46SignError) {
+                Log.w(TAG, "NIP-46 sign for a person's action failed: ${e.message}")
+                null
+            } catch (e: com.nostrvault.data.model.PostingAccount.AccountChangedException) {
+                Log.w(TAG, "NIP-46 sign for a person's action dropped: the account changed")
+                null
+            }
+        }
+        // Background work (relay AUTH, lists): one try, no pill, says nothing about the session.
+        return withContext(Dispatchers.IO) {
             outstandingRequests.incrementAndGet()
             try {
                 HavenBridge.nip46SignEvent(eventJson)
@@ -388,11 +408,32 @@ object NIP46Service {
             } finally {
                 outstandingRequests.decrementAndGet()
             }
-        } }
-        // Only something the person did can show "Waiting for your signer…" (SignerWait, as Apple).
-        val signed = if (userInitiated) SignerWait.shared.around(request) else request()
-        if (signed == null && userInitiated) recheckSession(sessionKey)
-        return signed
+        }
+    }
+
+    /**
+     * One request to [sessionKey]'s session (the active one when it has no
+     * key) for something the person did: the signed JSON, or a
+     * [NIP46SignError] saying why not. Named, not "whichever is active", so an
+     * account switch right before it can't put it in front of another signer.
+     * No answer, or no live session, may mean a broken one: [recheckSession].
+     */
+    internal suspend fun signActiveOnce(eventJson: String, sessionKey: String?): String {
+        val signed = withContext(Dispatchers.IO) {
+            outstandingRequests.incrementAndGet()
+            try {
+                (if (sessionKey.isNullOrEmpty()) bridge.sign(eventJson) else bridge.signWith(sessionKey, eventJson))
+                    ?.let { Result.success(it) }
+                    ?: Result.failure(NIP46SignError.fromBridge(runCatching { bridge.lastError() }.getOrNull()))
+            } catch (e: Exception) {
+                Log.e(TAG, "NIP-46 sign failed: ${e.message}")
+                Result.failure(NIP46SignError.SignerFailed(e.message ?: "bridge call failed"))
+            } finally {
+                outstandingRequests.decrementAndGet()
+            }
+        }
+        signed.exceptionOrNull()?.let { if (NIP46SignError.meansNoAnswer(it)) recheckSession(sessionKey) }
+        return signed.getOrThrow()
     }
 
     /** Get the signer's public key. */

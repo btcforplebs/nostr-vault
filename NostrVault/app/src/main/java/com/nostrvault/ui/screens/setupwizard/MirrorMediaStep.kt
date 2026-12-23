@@ -62,6 +62,7 @@ internal fun MirrorMediaStep(viewModel: SetupWizardViewModel) {
 
         AnimatedContent(
             targetState = selectedTab,
+            transitionSpec = { ShellMotion.tab() },
             label = "media_tab",
         ) { tab ->
             when (tab) {

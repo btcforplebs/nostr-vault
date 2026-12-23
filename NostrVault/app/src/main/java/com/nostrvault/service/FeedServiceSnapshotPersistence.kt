@@ -32,6 +32,7 @@ import com.nostrvault.service.FeedService.Companion.TAG
                 lastEventTimestamp = newestTimestamp,
                 scrollIndex = _savedScrollIndex,
                 scrollOffset = _savedScrollOffset,
+                computed = _feedMode.value.isLocalDvm || notesAreComputed,
             )
 
             try {

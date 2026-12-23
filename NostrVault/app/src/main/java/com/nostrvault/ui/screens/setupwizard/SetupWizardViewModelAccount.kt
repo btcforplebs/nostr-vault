@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.relay.AccountBunkerConfig
+import com.nostrvault.setup.Nip05Lookup
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.URL
 
     fun SetupWizardViewModel.advanceFromAccount() {
         viewModelScope.launch {
@@ -183,7 +183,7 @@ import java.net.URL
         // The signer is the account now; drop any key pasted before Back.
         forgetWizardKeys(except = null)
         val npub = HavenBridge.hexToNpub(signerPubkey) ?: signerPubkey
-        configStore.setBunkerConfig(
+        saveWizardSigner(
             npub,
             AccountBunkerConfig(
                 bunkerURI = uri,
@@ -225,57 +225,11 @@ import java.net.URL
 
     // ── NIP-05 Resolution ─────────────────────────────────────────
 
-    /** Resolve a NIP-05 identifier to an npub. Returns null on failure (error is set). */
-    internal suspend fun SetupWizardViewModel.resolveNIP05(input: String): String? = withContext(Dispatchers.IO) {
-        try {
-            val lowered = input.lowercase().trim()
-            val user: String
-            val domain: String
-            if (lowered.contains("@")) {
-                val parts = lowered.split("@", limit = 2)
-                if (parts.size != 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
-                    _error.value = "Invalid NIP-05 format. Use user@domain.com"
-                    return@withContext null
-                }
-                user = parts[0]
-                domain = parts[1]
-            } else {
-                // Bare domain — implies _@domain
-                user = "_"
-                domain = lowered
-            }
-
-            if (!domain.contains(".")) {
-                _error.value = "Invalid NIP-05 format. Use user@domain.com"
-                return@withContext null
-            }
-
-            val url = URL("https://$domain/.well-known/nostr.json?name=$user")
-            val responseText = url.readText()
-            val json = JSONObject(responseText)
-            val names = json.optJSONObject("names")
-            if (names == null) {
-                _error.value = "Name not found on that domain"
-                return@withContext null
-            }
-
-            val hexPubkey = names.optString(user)
-            if (hexPubkey.isNullOrEmpty() || hexPubkey.length != 64) {
-                _error.value = "Name not found on that domain"
-                return@withContext null
-            }
-
-            val npub = HavenBridge.hexToNpub(hexPubkey)
-            if (npub == null) {
-                _error.value = "Server returned an invalid public key"
-                return@withContext null
-            }
-
-            npub
-        } catch (e: Exception) {
-            _error.value = "Could not resolve NIP-05: ${e.localizedMessage ?: "Network error"}"
-            null
+    /** Resolve a NIP-05 identifier to an npub ([Nip05Lookup]). Returns null on failure (error is set). */
+    internal suspend fun SetupWizardViewModel.resolveNIP05(input: String): String? =
+        when (val result = Nip05Lookup.resolve(input)) {
+            is Nip05Lookup.Result.Found -> result.npub
+            is Nip05Lookup.Result.Failed -> { _error.value = result.message; null }
         }
-    }
 
     // ── I already use Nostr ───────────────────────────────────────

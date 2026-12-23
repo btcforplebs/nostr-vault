@@ -311,7 +311,7 @@ fun NoteCard(
                         pubkey = note.pubkey,
                         size = 40.dp,
                         displayName = profile?.bestName,
-                        modifier = avatarModifier,
+                        modifier = avatarModifier.linePart(LinePart.AVATAR),
                     )
                 }
 
@@ -333,6 +333,7 @@ fun NoteCard(
                             // to the profile (iOS: name tap opens the profile).
                             modifier = Modifier
                                 .weight(1f, fill = false)
+                                .linePart(LinePart.NAME, 14f)
                                 .then(
                                     if (avatarMenu != null) Modifier.clickable { onProfileClick(note.pubkey) }
                                     else Modifier,
@@ -392,7 +393,7 @@ fun NoteCard(
                     // "reply to X" in 10pt monospace. The arrow shows even
                     // before the target is known.
                     if (note.showsReplyMarker) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.linePart(LinePart.REPLY_TO)) {
                             Icon(
                                 imageVector = NostrVaultIcons.Reply,
                                 contentDescription = null,
@@ -470,6 +471,7 @@ fun NoteCard(
                     linkURLs = linkSet,
                     fontSize = 17.sp,
                     lineHeight = 24.sp,
+                    modifier = Modifier.linePart(LinePart.TEXT, 17f),
                     onTranslationClick = { onNoteClick(note.id) },
                 ) {
                     // Each link's card sits where the link was written (iOS #1246).
@@ -477,6 +479,7 @@ fun NoteCard(
                         content = invoiceBody,
                         cards = shownCards,
                         emojis = note.customEmojis,
+                        boost = remember(note.content, note.tags) { com.nostrvault.data.podcast.BoostNote.find(note.tags, note.content) },
                         profiles = profiles,
                         mediaURLs = mediaSet,
                         fontSize = 17.sp,
@@ -496,6 +499,7 @@ fun NoteCard(
                     tags = note.tags,
                     inlineVideos = inlineVideos,
                     author = note.pubkey,
+                    modifier = Modifier.linePart(LinePart.MEDIA),
                 )
             }
 

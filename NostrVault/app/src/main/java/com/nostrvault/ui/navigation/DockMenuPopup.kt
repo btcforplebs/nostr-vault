@@ -2,7 +2,6 @@ package com.nostrvault.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.nostrvault.ui.theme.Motion
 
 /**
  * A header pill's drop-down in the dock hold menu's look: the dim behind, and
@@ -73,7 +73,7 @@ internal fun DockMenuPopup(
         properties = PopupProperties(focusable = true, clippingEnabled = false),
     ) {
         Box(Modifier.fillMaxSize()) {
-            AnimatedVisibility(visibleState = shown, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) {
+            AnimatedVisibility(visibleState = shown, enter = fadeIn(Motion.control()), exit = fadeOut(Motion.control())) {
                 Box(
                     Modifier
                         .fillMaxSize()

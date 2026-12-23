@@ -5,16 +5,21 @@ import okhttp3.Request
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.Proxy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
 
 /**
  * Reads one request of a `<npub>.fips` page through the mesh door to that npub's port 80 (`NvFipsIngress`,
  * read-anyone through the seeds, mesh key only), with `Host: <npub>.fips` (iOS/Mac: FipsSchemeHandler).
  *
- * Nothing here touches DNS: the only socket is to the loopback door. Each page is capped in bytes, each request
+ * A port other than 80 is read through FIPS Node's tunnel at the site's own fd address instead ([portRoute],
+ * [MeshPortRoute]), only while a tunnel holds a FIPS address.
+ *
+ * Nothing here touches the system's DNS: the sockets go to the loopback door or to an fd literal. Each page is capped in bytes, each request
  * in time. A mesh that is up but has no tree parent yet is waited for ([onStatus] says so), then answered as
  * "mesh not ready" instead of a run of silent resets. Runs on WebView's intercept threads: it blocks.
  */
@@ -25,7 +30,18 @@ class MeshSiteFetcher(
     private val client: OkHttpClient = defaultClient,
     private val retryWindowMs: Long = RETRY_WINDOW_MS,
     private val retryPauseMs: Long = RETRY_PAUSE_MS,
+    private val portRoute: PortRoute = MeshPortRoute.None,
 ) {
+    /** The way to a site on a port other than 80: FIPS Node's tunnel. Live: [MeshPortRoute.Live]. Without one, none. */
+    interface PortRoute {
+        /** Sockets through FIPS Node's own tunnel as it is right now, or null while it isn't up ([MeshTunnel]). */
+        fun tunnel(): SocketFactory?
+        /** [npub]'s own fd address, the node told about it where it can be; null for a bad npub. Blocks. */
+        fun address(npub: String): InetAddress?
+        /** The site didn't answer: ask the node afresh next time. */
+        fun forget(npub: String)
+    }
+
     /** What the WebView gets back. */
     sealed interface Reply {
         /** The site's answer, streamed. [mime] and [charset] come from its Content-Type. */
@@ -74,27 +90,42 @@ class MeshSiteFetcher(
         // A cold route resets the first asks: ask again, through a fresh door, until [retryWindowMs] (iOS MeshSiteRetry).
         val firstAsk = System.currentTimeMillis()
         while (redirects <= MAX_REDIRECTS) {
-            val base = when (val d = doorFor(npub)) {
-                is MeshSiteIngress.Ready -> d.base
-                else -> return if (isMain) Reply.Page(MeshPage.html(MeshPage.of(d), site)) else Reply.Fail
+            val port = FipsUrl.portOf(target)
+            val viaNode = port != FipsUrl.MESH_PORT
+            var call = client
+            val url = if (viaNode) {
+                // Another port: FIPS Node's tunnel, to the site's fd address. Without a tunnel route the address
+                // has nowhere to go.
+                if (portRoute.tunnel() == null) return page(isMain, MeshPage.OtherPort, site)
+                val address = portRoute.address(npub) ?: return page(isMain, MeshPage.Refused, site)
+                // Asked again: telling the node about the npub can take a while, and the tunnel may have gone since.
+                val tunnel = portRoute.tunnel() ?: return page(isMain, MeshPage.OtherPort, site)
+                call = MeshPortRoute.client(client, npub, address, tunnel)
+                target
+            } else {
+                val base = when (val d = doorFor(npub)) {
+                    is MeshSiteIngress.Ready -> d.base
+                    else -> return if (isMain) Reply.Page(MeshPage.html(MeshPage.of(d), site)) else Reply.Fail
+                }
+                FipsUrl.doorUrl(base, target) ?: return page(isMain, MeshPage.Refused, site)
             }
-            val url = FipsUrl.doorUrl(base, target) ?: return page(isMain, MeshPage.Refused, site)
             val request = Request.Builder().url(url).method(m, null)
                 .header("Host", FipsUrl.hostHeader(target) ?: return page(isMain, MeshPage.Refused, site))
                 .header("Accept", accept ?: "text/html,application/xhtml+xml,*/*;q=0.8")
                 .apply { if (range != null) header("Range", range) }
                 .build()
             val response = try {
-                client.newCall(request).execute()
+                call.newCall(request).execute()
             } catch (_: IOException) {
                 // No byte came back: no route, a reset, a timeout. The door may be stale (the tree moved).
-                bases.remove(npub)
+                if (viaNode) portRoute.forget(npub) else bases.remove(npub)
+                val failed = if (viaNode) MeshPage.OtherPort else MeshPage.Unreachable
                 if (System.currentTimeMillis() - firstAsk + retryPauseMs < retryWindowMs) {
                     if (isMain) onStatus("Still reaching this site…")
-                    try { Thread.sleep(retryPauseMs) } catch (_: InterruptedException) { return page(isMain, MeshPage.Unreachable, site) }
+                    try { Thread.sleep(retryPauseMs) } catch (_: InterruptedException) { return page(isMain, failed, site) }
                     continue
                 }
-                return page(isMain, MeshPage.Unreachable, site)
+                return page(isMain, failed, site)
             }
             if (response.code in 300..399) {
                 val location = response.header("Location")
@@ -184,7 +215,10 @@ class MeshSiteFetcher(
             200 -> "OK"; 206 -> "Partial Content"; 404 -> "Not Found"; else -> "Status $code"
         }
 
-        /** Loopback only: no proxy may see the door's token, no cookies, no cache, redirects mapped here. */
+        /**
+         * The loopback door and fd literals only: no proxy may see the door's token, no cookies, no cache, no
+         * DNS (both kinds of address are literals), redirects mapped here.
+         */
         val defaultClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .proxy(Proxy.NO_PROXY)

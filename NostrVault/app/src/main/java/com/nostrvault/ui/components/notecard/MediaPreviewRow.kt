@@ -149,9 +149,14 @@ private fun SingleMediaPreview(
 
     // Size to the media's natural aspect ratio — capped at 400dp landscape /
     // 600dp portrait. Matches iOS FeedMediaView (Fit, no crop).
+    // Opened from a feed line: its thumbnail stands in while the photo loads,
+    // so what fades in under the words is the picture, not a grey box.
+    val side = LocalLineSide.current
+    val thumbnail = remember(url, side) { side?.slot?.thumbnail?.takeIf { it.first == url }?.second }
     val painter = rememberAsyncImagePainter(
         model = ImageRequest.Builder(context)
             .data(model)
+            .apply { thumbnail?.let { placeholderMemoryCacheKey(it) } }
             .meshAuthor(author)
             .size(if (lite) LiteMedia.PHOTO_DECODE_PX else 800)
             .withReadCap(if (lowDataPhoto) photo.readCap else 0)

@@ -254,6 +254,11 @@ class MediaPostQueue @Inject constructor(
         } catch (e: PostingAccount.AccountChangedException) {
             log("waiting post ${id.take(8)}: account changed while signing — not sent, holding it", Log.ERROR)
             return false
+        } catch (e: NIP46SignError) {
+            if (!NIP46SignError.personSaidNo(e)) throw e
+            update(post.copy(signerSaidNo = true))
+            log("waiting post ${id.take(8)}: the signature was cancelled or declined — stopped, waiting for you", Log.WARN)
+            return false
         }
         if (event == null) {
             log("waiting post ${id.take(8)}: media is hosted but signing failed — will retry", Log.ERROR)

@@ -62,7 +62,7 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
                     // Feed notes → accumulator. Checked again: a reset can
                     // land while this message was being parsed.
                     if (epoch != feedEpoch) return
-                    accumulateEvent(eventObj, message, relayUrl)
+                    accumulateEvent(eventObj, message, epoch)
 
                     // Inject mention events into local relay inbox so they persist
                     if (subId == "feed-mentions") {
@@ -98,7 +98,7 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
         }
     }
 
-    private fun FeedService.accumulateEvent(eventObj: JsonObject, rawMessage: String, relayUrl: String) {
+    private fun FeedService.accumulateEvent(eventObj: JsonObject, rawMessage: String, epoch: Int) {
         val id = eventObj["id"]?.jsonPrimitive?.contentOrNull ?: return
         val pubkey = eventObj["pubkey"]?.jsonPrimitive?.contentOrNull ?: return
         val kind = eventObj["kind"]?.jsonPrimitive?.intOrNull ?: return
@@ -112,6 +112,9 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
         // Dedup. On overflow, rebuild from currently retained notes (iOS parity)
         // instead of FIFO-evicting — keeps the set aligned with what's displayed.
         val isNew = seenIdsLock.withLock {
+            // A reset since moved on (epoch first, then this set cleared): marked
+            // here, the new list would refuse its own copy of this note.
+            if (epoch != feedEpoch) return
             val added = seenIds.add(id)
             if (added && seenIds.size > MAX_SEEN_IDS) {
                 val retained = HashSet<String>(_notes.value.size + _pendingNotes.value.size + 100)
@@ -167,7 +170,7 @@ import com.nostrvault.service.FeedService.Companion.MAX_SEEN_IDS
                 // A relay that ignored the deletion request served it anyway.
                 if (hidesDeleted(note)) return
 
-                accumulator.addNote(note)
+                accumulator.addNote(note) { epoch == feedEpoch }
 
                 // Cache raw event JSON. Slice it out of the already-parsed relay
                 // message instead of re-serializing eventObj (toString walks the

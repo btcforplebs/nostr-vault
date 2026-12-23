@@ -13,6 +13,7 @@ import com.nostrvault.ui.screens.ArticleReaderScreen
 import com.nostrvault.ui.screens.*
 import com.nostrvault.ui.screens.dm.DMThreadScreen
 import com.nostrvault.ui.screens.dm.NewMessageScreen
+import com.nostrvault.ui.theme.ShellMotion
 
 /** Notes, articles, DMs and the composer, lifted from [NostrVaultNavHost]. */
 internal fun NavGraphBuilder.detailRoutes(
@@ -74,17 +75,17 @@ internal fun NavGraphBuilder.detailRoutes(
         // it (iOS #306); from the middle when no post was tapped.
         enterTransition = {
             val origin = ThreadZoomOrigin.take(targetState.id) ?: TransformOrigin.Center
-            fadeIn(pushMotion()) + scaleIn(initialScale = 0.80f, transformOrigin = origin, animationSpec = pushMotion())
+            ShellMotion.growIn(pushMotion(), from = 0.80f, origin = origin)
         },
         // Coming back to a thread is the host's return, not the
         // open-zoom: composable() would otherwise reuse enterTransition.
         popEnterTransition = {
-            if (isTabSwitch()) fadeIn(tabMotion()) + scaleIn(initialScale = 0.92f, animationSpec = tabMotion())
-            else fadeIn(pushMotion()) + scaleIn(initialScale = 1.10f, animationSpec = pushMotion())
+            if (isTabSwitch()) ShellMotion.growIn(tabMotion(), from = ShellMotion.TAB_FROM)
+            else ShellMotion.growIn(pushMotion(), from = 1.10f)
         },
         popExitTransition = {
             val origin = ThreadZoomOrigin.closing(initialState.id) ?: TransformOrigin.Center
-            fadeOut(pushMotion()) + scaleOut(targetScale = 0.80f, transformOrigin = origin, animationSpec = pushMotion())
+            ShellMotion.growOut(pushMotion(), to = 0.80f, origin = origin)
         },
     ) { entry ->
         val noteId = entry.arguments?.getString("noteId") ?: return@composable

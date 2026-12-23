@@ -1,10 +1,10 @@
 package com.nostrvault.ui.notification
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,14 +44,17 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nostrvault.service.ReturnPillManager
 import com.nostrvault.ui.navigation.FloatingButtonRow
 import com.nostrvault.ui.navigation.VoiceBarInset
 import com.nostrvault.service.music.MusicPlayer
+import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.Shade
+import com.nostrvault.ui.theme.ShellMotion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,26 +126,31 @@ fun ReturnPill(modifier: Modifier = Modifier) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     var pillHeight by remember { mutableIntStateOf(0) }
 
-    // Lift the floating button clear of the pill while it shows (iOS liftButtons).
-    LaunchedEffect(visible, pillHeight, tipAbove) {
-        FloatingButtonRow.lift = if (visible && pillHeight > 0) {
-            val pillTop = tipAbove + with(density) { pillHeight.toDp() }
-            (pillTop + Gap - FloatingButtonRow.rowBottom).coerceAtLeast(0.dp)
-        } else {
-            0.dp
-        }
+    // The pill and the floating button it lifts (iOS liftButtons) run on one
+    // transition: they start together and take the same time, both ways.
+    val coming = updateTransition(visible, label = "returnPill")
+    val up = coming.animateFloat({ ShellMotion.moving(Motion.bannerIn()) }, label = "returnPillLift") { if (it) 1f else 0f }
+    // How far up is up: eased only when it changes under a pill that is
+    // there, as when the mini player comes. The pill's own move is [up].
+    val clear = animateDpAsState(
+        ReturnPillLift.clear(tipAbove, with(density) { pillHeight.toDp() }, FloatingButtonRow.rowBottom),
+        animationSpec = if (coming.currentState && coming.targetState) ShellMotion.moving(Motion.bannerIn()) else snap(),
+        label = "returnPillClear",
+    )
+    DisposableEffect(Unit) {
+        FloatingButtonRow.lift = derivedStateOf { clear.value * up.value }
+        onDispose { FloatingButtonRow.lift = null }
     }
-    DisposableEffect(Unit) { onDispose { FloatingButtonRow.lift = 0.dp } }
 
     Layout(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { origin = it.positionInRoot() },
         content = {
-            AnimatedVisibility(
-                visible = visible,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+            coming.AnimatedVisibility(
+                visible = { it },
+                enter = ShellMotion.riseIn(),
+                exit = ShellMotion.sinkOut(),
             ) {
                 ReturnPillCapsule(text, spoken, arrowAt = anchor?.center?.x, toMessages = toMessages, toGroup = toGroup)
             }
@@ -152,7 +160,9 @@ fun ReturnPill(modifier: Modifier = Modifier) {
         val pill = measurables.firstOrNull()?.measure(
             Constraints(maxWidth = (constraints.maxWidth - 2 * margin).coerceAtLeast(0)),
         )
-        pillHeight = pill?.height ?: 0
+        // Kept once the pill is gone: the next one is as tall, and its button
+        // must know how far to rise from the first frame.
+        if (pill != null && pill.height > 0) pillHeight = pill.height
         layout(constraints.maxWidth, constraints.maxHeight) {
             pill ?: return@layout
             val w = pill.width
@@ -167,6 +177,13 @@ fun ReturnPill(modifier: Modifier = Modifier) {
             pill.place(x, y)
         }
     }
+}
+
+/** How far up the floating buttons stand clear of the pill. */
+internal object ReturnPillLift {
+    /** [tip]: the pill's arrow above the screen's bottom; [row]: the button row's bottom edge above it. */
+    fun clear(tip: Dp, pill: Dp, row: Dp): Dp =
+        if (pill <= 0.dp) 0.dp else (tip + pill + Gap - row).coerceAtLeast(0.dp)
 }
 
 /**

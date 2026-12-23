@@ -210,6 +210,9 @@ class SetupWizardViewModel @Inject constructor(
      *  key left behind by Back and another choice can be removed again. */
     internal val wizardStoredKeys = mutableSetOf<String>()
 
+    /** The account whose signer this run of setup connected, so Back and another choice can remove it again. */
+    internal var wizardSignerNpub: String? = null
+
     // I already use Nostr
     internal val _useNostrInput = MutableStateFlow("")
     val useNostrInput = _useNostrInput.asStateFlow()
@@ -384,6 +387,7 @@ class SetupWizardViewModel @Inject constructor(
         // Every way in starts with no identity. A key made or pasted on an
         // earlier visit must not be shown again, or signed with, on this one.
         forgetWizardKeys(except = null)
+        forgetWizardSigner(except = null)
         _generatedNsec.value = null
         _generatedSkHex.value = null
         _generatedNpub.value = null

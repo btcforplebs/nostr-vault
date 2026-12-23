@@ -16,6 +16,10 @@ val localProps = Properties().apply {
 
 // nostr.build GIF key from the gitignored local.properties (see defaultConfig).
 val gifKey = (localProps["NOSTR_BUILD_GIF_KEY"] as String?)?.trim().orEmpty()
+// Podcast Index key + secret (boost note Play row, show GUID lookup on tap), also from local.properties.
+// Optional: without them the lookup is skipped (PodcastIndexClient.isConfigured).
+val podcastIndexKey = (localProps["PODCAST_INDEX_KEY"] as String?)?.trim().orEmpty()
+val podcastIndexSecret = (localProps["PODCAST_INDEX_SECRET"] as String?)?.trim().orEmpty()
 
 // Release gate: a release build without the GIF key would ship with the GIF button hidden, which has happened from
 // fresh checkouts more than once. Fails at execution, not configuration, so debug builds and tests never need the key.
@@ -67,6 +71,8 @@ android {
         // GIF button stays hidden (a picker that finds nothing must not ship).
         // A release build without it fails (checkGifKey, above the android block).
         buildConfigField("String", "NOSTR_BUILD_GIF_KEY", "\"$gifKey\"")
+        buildConfigField("String", "PODCAST_INDEX_KEY", "\"$podcastIndexKey\"")
+        buildConfigField("String", "PODCAST_INDEX_SECRET", "\"$podcastIndexSecret\"")
 
         vectorDrawables {
             useSupportLibrary = true

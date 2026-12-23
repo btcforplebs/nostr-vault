@@ -83,6 +83,7 @@ import com.nostrvault.service.FeedService.Companion.AVATAR_PREWARM_COUNT
         }
         // The snapshot is whatever list was on screen, not one feed's.
         forgetFeedNotesKey()
+        notesAreComputed = snapshot.computed
         // distinctBy: a snapshot written while _notes briefly held a
         // duplicate id would otherwise crash-loop every launch
         // (LazyColumn duplicate key on first render).
@@ -186,6 +187,7 @@ import com.nostrvault.service.FeedService.Companion.AVATAR_PREWARM_COUNT
         modeCaches.clear()
         savedModeCachesLoadedFor = null
         forgetFeedNotesKey()
+        notesAreComputed = false
         // Every socket and page opened so far asked for the previous list (on
         // a switch, the previous account's feed, mentions and zaps). Their
         // REQs would keep streaming into this one, and a refresh that finds

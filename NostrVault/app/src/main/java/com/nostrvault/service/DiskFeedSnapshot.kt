@@ -16,4 +16,6 @@ data class DiskFeedSnapshot(
     val lastEventTimestamp: Long = 0L,
     val scrollIndex: Int = 0,
     val scrollOffset: Int = 0,
+    /** Saved from Popular, Catch Up or Underrated ([FeedService.notesAreComputed]). */
+    val computed: Boolean = false,
 )
