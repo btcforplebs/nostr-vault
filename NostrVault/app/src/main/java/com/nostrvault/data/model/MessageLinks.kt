@@ -29,7 +29,7 @@ data class MessageRef(
 
 /**
  * The links in a chat message (one-to-one, private group, group chat): people,
- * posts, groups, web pages and invoices. Nothing here reads a relay. The labels and
+ * posts, groups, web pages, invoices and Cashu tokens. Nothing here reads a relay. The labels and
  * rules are the same on iPhone, Mac and web.
  */
 object MessageLinks {
@@ -45,6 +45,8 @@ object MessageLinks {
         data class Web(val url: String) : Token()
         /** A Lightning invoice, as the feed reads one ([NoteInvoices]). */
         data class Invoice(val match: NoteInvoices.Match) : Token()
+        /** A Cashu token (`cashuA…`, `cashuB…`), without its `cashu:`. */
+        data class Cashu(val token: String) : Token()
         /** A `nostr:` code that doesn't read. */
         data class Unreadable(val code: String) : Token()
     }
@@ -59,6 +61,7 @@ object MessageLinks {
     internal fun itemKey(token: Token): String? = when (token) {
         is Token.Post -> token.ref.key
         is Token.Invoice -> token.match.invoice
+        is Token.Cashu -> token.token
         else -> null
     }
 
@@ -72,9 +75,12 @@ object MessageLinks {
             """|@?nostr:(?:npub|nprofile|note|nevent|naddr)1[a-z0-9]+""" +
             """|(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+(?![A-Za-z0-9_@]|\.[A-Za-z0-9])""" +
             // An invoice as NoteInvoices finds one; it is read there.
-            """|(?<![0-9a-z])(?:lightning:(?://)?)?ln(?:bcrt|bc|tbs|tb)[0-9]*[munp]?1[02-9ac-hj-np-z]{117,}(?![0-9a-z])""",
+            """|(?<![0-9a-z])(?:lightning:(?://)?)?ln(?:bcrt|bc|tbs|tb)[0-9]*[munp]?1[02-9ac-hj-np-z]{117,}(?![0-9a-z])""" +
+            """|(?<![A-Za-z0-9_/.=?&#%+~@-])(?:cashu:(?://)?)?(?-i:cashu[AB])[A-Za-z0-9+/_-]{40,}={0,2}""",
         RegexOption.IGNORE_CASE,
     )
+
+    private val CASHU_PREFIX = Regex("^cashu:(?://)?", RegexOption.IGNORE_CASE)
 
     /** A Nostr code inside something longer, such as a web page's address. */
     private val CODE = Regex("""(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{20,}""", RegexOption.IGNORE_CASE)
@@ -125,16 +131,17 @@ object MessageLinks {
 
     /** [text] as words and links, in order; the words are as written. */
     fun tokens(text: String): List<Token> {
-        // Every link holds "://" and every code a "1": most messages have neither.
-        if ("://" !in text && '1' !in text) return if (text.isEmpty()) emptyList() else listOf(Token.Text(text))
+        // Every link holds "://", every code a "1" and every token "cashu": most messages have none of them.
+        if ("://" !in text && '1' !in text && "cashu" !in text) return if (text.isEmpty()) emptyList() else listOf(Token.Text(text))
         val out = mutableListOf<Token>()
         val plain = StringBuilder()
         fun flush() { if (plain.isNotEmpty()) { out += Token.Text(plain.toString()); plain.clear() } }
         var at = 0
         for (match in TOKEN.findAllOnce(text)) {
             val invoice = NoteInvoices.find(match.value).firstOrNull()?.takeIf { it.raw == match.value }
-            val written = if (invoice == null && match.value.contains("://")) trimLink(match.value) else match.value
-            val token = invoice?.let { Token.Invoice(it) } ?: token(written)
+            val cashu = match.value.replaceFirst(CASHU_PREFIX, "").takeIf { it.startsWith("cashuA") || it.startsWith("cashuB") }
+            val written = if (invoice == null && cashu == null && match.value.contains("://")) trimLink(match.value) else match.value
+            val token = invoice?.let { Token.Invoice(it) } ?: cashu?.let { Token.Cashu(it) } ?: token(written)
             plain.append(text, at, match.range.first)
             at = match.range.first + written.length
             if (token == null) plain.append(written) else { flush(); out += token }
@@ -206,8 +213,8 @@ object MessageLinks {
     }
 
     /**
-     * [text] as its bubble draws it. Each post or invoice becomes a card under
-     * the words, once, and its code leaves the text with a full stop or comma
+     * [text] as its bubble draws it. Each post, invoice or token becomes a card
+     * under the words, once, and its code leaves the text with a full stop or comma
      * right after it. Past [MAX_CARDS] it stays in the words, as its label.
      */
     fun parse(text: String): Parsed {
