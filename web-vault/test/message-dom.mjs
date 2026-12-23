@@ -27,7 +27,19 @@ globalThis.document = {
 }
 globalThis.location = new URL("https://vault.example/#/messages")
 const count = (name, C) => { globalThis[name] = C }
-count("WebSocket", class { constructor(u) { asked.push(`ws ${u}`); throw new Error("no network in tests") } })
+/** Relays that answer, for a test that needs one: address -> the events it has. Every other address fails. */
+export const relays = new Map()
+count("WebSocket", class {
+  static OPEN = 1
+  constructor(u) { asked.push(`ws ${u}`); this.held = relays.get(u.replace(/\/$/, "")); if (!this.held) throw new Error("no network in tests"); this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.({}) }, 5) }
+  send(s) {
+    const [type, id, ...filters] = JSON.parse(s), say = m => setTimeout(() => this.onmessage?.({ data: JSON.stringify(m) }), 5)
+    if (type !== "REQ") return
+    for (const e of this.held) if (filters.some(f => (!f.kinds || f.kinds.includes(e.kind)) && (!f["#d"] || e.tags.some(t => t[0] === "d" && f["#d"].includes(t[1]))))) say(["EVENT", id, e])
+    say(["EOSE", id])
+  }
+  close() { this.readyState = 3; this.onclose?.({}) }
+})
 count("Image", class { set src(u) { asked.push(`image ${u}`) } })
 count("XMLHttpRequest", class { open(_, u) { asked.push(`xhr ${u}`) } send() {} })
 count("EventSource", class { constructor(u) { asked.push(`es ${u}`) } })

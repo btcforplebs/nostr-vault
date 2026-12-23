@@ -19,13 +19,13 @@ export function groupMessageMedia(text, open) {
   return drawn.length === media.length && media.length ? { words, media } : null
 }
 
-/** `tags`: the message's, for its custom emoji. */
+/** `tags`: the message's, for its custom emoji. A group has no requests, so its invoices always offer Pay. */
 export function GroupMessageMedia({ text, open, tags }) {
   useGroupAttachStyles()
   const split = groupMessageMedia(text, open)
-  if (!split) return <NoteText content={text} tags={tags} depth={1} dm images={open} pay={open} />
+  if (!split) return <NoteText content={text} tags={tags} depth={1} dm images={open} pay />
   return <>
-    {split.words && <NoteText content={split.words} tags={tags} depth={1} dm images={open} pay={open} />}
+    {split.words && <NoteText content={split.words} tags={tags} depth={1} dm images={open} pay />}
     <div class={`group-media${split.media.length > 1 ? " many" : ""}`}>
       {split.media.map((u, i) => mediaType(u) === "video"
         ? <EngineVideo key={u + i} url={u} />
