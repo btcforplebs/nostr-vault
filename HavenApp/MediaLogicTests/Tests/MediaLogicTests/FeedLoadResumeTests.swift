@@ -1,18 +1,23 @@
 import XCTest
 @testable import MediaLogic
 
-/// Leaving during a full load saves 0 as the last-post time, so the next
-/// launch asks for the whole window again. FeedService is not in this package,
+/// Leaving during a load saves the time that load began at (0 for the full
+/// window), so the next launch asks for all of it again. FeedService is not in this package,
 /// so its wiring is checked in the source.
 final class FeedLoadResumeTests: XCTestCase {
-    func testAnUnfinishedLoadIsSavedAsZeroInEveryFeed() {
+    func testAnUnfinishedLoadIsSavedFromWhereItBegan() {
         for mode in FeedMode.allCases {
-            XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000, unfinished: true), 0, mode.rawValue)
+            XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000, unfinishedSince: 0), 0, mode.rawValue)
         }
     }
 
+    func testAnUnfinishedTopUpIsSavedFromWhereItBegan() {
+        XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: .following, lastEvent: 1_790_000_000, unfinishedSince: 1_789_000_000), 1_789_000_000)
+        XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: .popular, lastEvent: 1_790_000_000, unfinishedSince: 1_789_000_000), 0)
+    }
+
     func testAFinishedLoadKeepsItsTime() {
-        XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: .following, lastEvent: 1_790_000_000, unfinished: false), 1_790_000_000)
+        XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: .following, lastEvent: 1_790_000_000, unfinishedSince: nil), 1_790_000_000)
     }
 
     private func source(_ path: String) throws -> String {
@@ -30,8 +35,21 @@ final class FeedLoadResumeTests: XCTestCase {
 
     func testSnapshotsAskWhetherTheLoadHasFinished() throws {
         let snaps = try source("Services/Feed/FeedService+Snapshots.swift")
-        XCTAssertTrue(snaps.contains("unfinished: isFullLoadRunning || refreshQueuedForMode != nil)"))
-        XCTAssertTrue(snaps.contains("subscriptionRoundSince == 0 && feedLoadingTimeout?.isValid == true"))
+        XCTAssertTrue(snaps.contains("lastEvent: lastEventTimestamp, unfinishedSince: unfinishedSince)"))
+        XCTAssertTrue(snaps.contains("if refreshQueuedForMode != nil { return 0 }"))
+        XCTAssertTrue(snaps.contains("guard feedLoadingTimeout?.isValid == true else { return nil }"))
+        XCTAssertTrue(snaps.contains("return min(subscriptionRoundSince, lastEventTimestamp)"))
+    }
+
+    /// A tab left mid-load keeps its posts and resumes from where that load
+    /// began, also when it was kept on disk (Discover).
+    func testATabLeftMidLoadRemembersIt() throws {
+        let tabs = "Services/Feed/FeedService+ModeCache.swift"
+        XCTAssertTrue(try function("captureModeCache", in: tabs).contains("unfinishedSince: unfinishedSince\n"))
+        XCTAssertTrue(try function("restoreModeCache", in: tabs).contains("lastEventTimestamp = cache.unfinishedSince ?? cache.notes.map"))
+        XCTAssertTrue(try function("saveDiskModeCache", in: tabs).contains("unfinishedSince: cache.unfinishedSince)"))
+        XCTAssertTrue(try function("loadDiskModeCache", in: tabs).contains("unfinishedSince: disk.unfinishedSince)"))
+        XCTAssertTrue(try source(tabs).contains("var unfinishedSince: Int64?\n"), "older files have none")
     }
 
     /// The load is over once its last posts are merged, not at the last answer.
@@ -53,9 +71,9 @@ final class FeedLoadResumeTests: XCTestCase {
     }
 
     /// Read before the timer is dropped, or the load never looks unfinished.
-    func testPausingMidLoadGoesBackToZero() throws {
+    func testPausingMidLoadGoesBackToWhereItBegan() throws {
         let pause = try function("pauseFeed", in: "Services/Feed/FeedService+Lifecycle.swift")
-        let reset = try XCTUnwrap(pause.range(of: "if isFullLoadRunning || refreshQueuedForMode != nil { lastEventTimestamp = 0 }"))
+        let reset = try XCTUnwrap(pause.range(of: "if let since = unfinishedSince { lastEventTimestamp = since }"))
         let dropped = try XCTUnwrap(pause.range(of: "feedLoadingTimeout?.invalidate()"))
         XCTAssertLessThan(reset.lowerBound, dropped.lowerBound)
     }
@@ -64,7 +82,7 @@ final class FeedLoadResumeTests: XCTestCase {
     /// loading flag down. Swapped for the marker, the flag stayed up.
     func testReturningKeepsARunningLoadsTimer() throws {
         let resume = try function("resumeFeed", in: "Services/Feed/FeedService+Lifecycle.swift")
-        XCTAssertTrue(resume.contains("if subscriptionRoundSince == 0, feedLoadingTimeout?.isValid != true {"))
+        XCTAssertTrue(resume.contains("if feedLoadingTimeout?.isValid != true {"))
         XCTAssertFalse(resume.contains("invalidate()"))
     }
 

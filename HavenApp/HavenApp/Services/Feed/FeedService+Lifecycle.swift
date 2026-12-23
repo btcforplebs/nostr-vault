@@ -513,8 +513,8 @@ extension FeedService {
     func pauseFeed() {
         guard !isPaused else { return }
         isPaused = true
-        // Cut off mid-load: the return asks for the full window again.
-        if isFullLoadRunning || refreshQueuedForMode != nil { lastEventTimestamp = 0 }
+        // Cut off mid-load: the return asks from where that load began.
+        if let since = unfinishedSince { lastEventTimestamp = since }
         disconnectFeedClients()
         disconnectInjectionClients()
         cancellables.removeAll()
@@ -552,9 +552,9 @@ extension FeedService {
             eoseCount = 0
             primaryEoseRelays.removeAll()
             subscriptionRoundSince = lastEventTimestamp
-            // Only marks the load as running (`isFullLoadRunning`). One that
+            // Only marks the load as running (`unfinishedSince`). One that
             // began while paused keeps its own timer: that one ends the load.
-            if subscriptionRoundSince == 0, feedLoadingTimeout?.isValid != true {
+            if feedLoadingTimeout?.isValid != true {
                 feedLoadingTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in }
             }
             // Route through the idempotent reconciler so resume reconnects the

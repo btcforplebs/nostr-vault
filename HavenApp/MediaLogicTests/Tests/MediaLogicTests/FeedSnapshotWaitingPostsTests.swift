@@ -67,7 +67,7 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
     /// Relays were never asked for it, so it is saved as 0.
     func testComputedFeedsAreSavedWithNoLastPostTime() {
         for mode in [FeedMode.popular, .catchUp, .underrated] {
-            let live = AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000, unfinished: false)
+            let live = AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000, unfinishedSince: nil)
             XCTAssertEqual(live, 0, mode.rawValue)
             XCTAssertEqual(AccountFeedSnapshot.resumeTimestamp(feed(3), live: live), 0, mode.rawValue)
         }
@@ -75,7 +75,7 @@ final class FeedSnapshotWaitingPostsTests: XCTestCase {
 
     func testFeedsFromRelaysKeepTheirLastPostTime() {
         for mode in FeedMode.allCases where LocalDvmFeed(rawValue: mode.rawValue) == nil {
-            XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000, unfinished: false), 1_790_000_000, mode.rawValue)
+            XCTAssertEqual(AccountFeedSnapshot.liveTimestamp(of: mode, lastEvent: 1_790_000_000, unfinishedSince: nil), 1_790_000_000, mode.rawValue)
         }
     }
 

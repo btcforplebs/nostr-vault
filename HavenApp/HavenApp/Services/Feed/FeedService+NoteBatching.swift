@@ -279,7 +279,7 @@ extension FeedService {
                 guard let self else { return }
                 self.applySnapshot(snap)
                 self.flushNoteBuffer(asLoad: true)
-                // Merged: only now is the load over (`isFullLoadRunning`),
+                // Merged: only now is the load over (`unfinishedSince`),
                 // unless a newer one has begun.
                 if self.feedLoadingTimeout?.fireDate == load { self.feedLoadingTimeout?.invalidate() }
             }
