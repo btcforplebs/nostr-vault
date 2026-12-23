@@ -35,4 +35,15 @@ class GroupPostLinksTest {
         assertEquals(1, found.size)
         assertEquals("https://nostrvault.app/g/$naddr", found[0].first)
     }
+
+    @Test fun inTextKeepsSeveralGroupsInOrder() {
+        val (a, b, c) = listOf("one", "two", "three").map {
+            GroupLink.naddr((GroupRef.parse("wss://groups.example'$it") as GroupRef.Parsed.Ok).ref, "f".repeat(64))
+        }
+        val text = "https://nostrvault.app/g/$b, https://x.com nostr:$a\nnostrvault://group?ref=$b (https://nostrvault.app/g/$c?code=C3)."
+        assertEquals(
+            listOf("https://nostrvault.app/g/$b" to b, "nostr:$a" to a, "https://nostrvault.app/g/$c?code=C3" to c),
+            GroupPostLinks.inText(text).map { (link, invite) -> link to invite.ref },
+        )
+    }
 }
