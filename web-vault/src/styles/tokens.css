@@ -96,5 +96,12 @@
   --gutter: 16px;
   --tabbar-h: 64px;
   --tabbar-gap: 8px;  /* bar's distance above the home indicator */
-  --press: 120ms ease-out;
+
+  /* The five speeds of every move (components/motion.js; the iPhone's Motion.swift has the same). Move and Pop are its
+     springs, as points along them: test/motion.test.mjs keeps the two equal. */
+  --press: 140ms ease-in-out;  /* press, hover, selected */
+  --fade: 200ms ease-in-out;   /* anything that appears or changes in place */
+  --move: 490ms linear(0, 0.103, 0.301, 0.499, 0.662, 0.783, 0.867, 0.922, 0.956, 0.977, 0.989, 0.995, 0.998, 1, 1.001, 1.001, 1);  /* anything that travels or changes size */
+  --pop: 510ms linear(0, 0.128, 0.389, 0.658, 0.868, 1.001, 1.067, 1.084, 1.073, 1.051, 1.029, 1.011, 1, 0.994, 0.993, 0.994, 0.996, 0.998, 0.999, 1, 1);  /* like, repost, zap, badges, quick menus */
+  --loop: 1600ms ease-in-out;  /* loading and live dots */
 }

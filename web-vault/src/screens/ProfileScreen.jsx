@@ -3,6 +3,7 @@
 // New notes arrive live (net/profile-live.js). It looks again, for what is newer only, when the page comes back to the
 // front or online while it is at the top (components/auto-look.js: no Refresh button, Logen 2026-11-04), and when
 // Profile is tapped again while on it (MyProfileView's havenProfileScrollToTop).
+import { scrollToTop } from "../components/motion.js"
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { feedScroller, scrollTopOf } from "../components/FeedExtras.jsx"
 import { useAutoLook } from "../components/auto-look.js"
@@ -109,7 +110,7 @@ export function ProfileScreen({ ctx }) {
       const { route, arg } = parseHash(location.hash)
       if (route !== "profile" || (arg && arg !== me)) return
       e.preventDefault()
-      if (scrollY > 0) scrollTo({ top: 0, behavior: "smooth" })
+      if (scrollY > 0) scrollToTop(null)
       else refresh()
     }
     addEventListener("click", again, true)

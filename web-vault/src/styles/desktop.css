@@ -82,7 +82,7 @@
 .desk-pane .screen { padding-bottom: 24px; }
 
 /* An open page slides over the list. */
-.desk-detail.slide { animation: desk-slide .18s ease-out; }
+.desk-detail.slide { animation: desk-slide var(--move); }
 @keyframes desk-slide { from { transform: translateX(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .desk-detail.slide { animation: none; } }
 .desk-back, .desk-crumb { position: sticky; top: 0; z-index: 7; padding: 10px var(--gutter) 0; }

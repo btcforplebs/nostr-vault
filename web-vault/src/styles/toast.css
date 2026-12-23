@@ -10,7 +10,7 @@
 .toast-success { background: #2fb36b; }
 .toast-error { background: var(--danger); }
 @media (prefers-reduced-motion: no-preference) {
-  .toast { animation: toast-in .2s ease-out both; }
+  .toast { animation: toast-in var(--fade) both; }
   .toast-busy svg { animation: toast-pulse .8s ease-in-out infinite alternate; }
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(.96); } }

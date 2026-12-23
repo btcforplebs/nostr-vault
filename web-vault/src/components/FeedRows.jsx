@@ -27,10 +27,9 @@ import { hiddenOnlyByWord } from "../net/word-hidden.js"
 /** `rankOf(id)` -> { rank, score } or null: Popular's rank line above a card (PopularRankLine.jsx). `fullBy`: a pubkey
  *  whose notes a thread card draws as full notes with the action bar, not lines to tap open (By person). */
 export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = false, fetchRoots, rankOf = null, fullBy = null }) {
-  // The open post glides to the tap line (feed-tap.js); while one is open, room under the list lets the last ones reach it.
+  // The open post glides to the tap line (feed-tap.js); the room under the list that takes is TapRoom.jsx's.
   const [openId, setOpenId] = useFeedTap()
-  const room = openId && <div class="tap-room" aria-hidden="true" />
-  if (layout === "threaded") return <><Threads notes={notes} keepFeedOrder={keepFeedOrder} fetchRoots={fetchRoots} memoryOnly={memoryOnly} openId={openId} setOpenId={setOpenId} rankOf={rankOf} fullBy={fullBy} />{room}</>
+  if (layout === "threaded") return <Threads notes={notes} keepFeedOrder={keepFeedOrder} fetchRoots={fetchRoots} memoryOnly={memoryOnly} openId={openId} setOpenId={setOpenId} rankOf={rankOf} fullBy={fullBy} />
   // A reply shows the note it answers above it, unless that note is the very next row (the iPhone's parentIsNext).
   return notes.map((n, i) => <Fragment key={n.id}><Ranked id={n.id} rankOf={rankOf}><WordHidden event={n} class="note"><NoteCardMemo event={n} memoryOnly={memoryOnly} showParent={!!threadRefs(n).parent && notes[i + 1]?.id !== threadRefs(n).parent} /></WordHidden></Ranked></Fragment>)
 }
