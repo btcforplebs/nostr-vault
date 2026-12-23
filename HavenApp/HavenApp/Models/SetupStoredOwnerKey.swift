@@ -23,11 +23,13 @@ struct SetupKeyTools {
 /// Reads the owner key saved in config and says whether it belongs to `npub`
 /// (SetupOwnerKey.Stored). Never logs the key.
 enum SetupStoredOwnerKey {
-    static func stored(in config: HavenConfig, for npub: String, tools: SetupKeyTools) -> SetupOwnerKey.Stored {
+    /// `password`: the owner password as the caller read it.
+    static func stored(in config: HavenConfig, for npub: String, password: String?,
+                       tools: SetupKeyTools) -> SetupOwnerKey.Stored {
         let plain = config.ownerNsec.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !config.ownerNcryptsec.isEmpty || !plain.isEmpty else { return .none }
         let hexKey = config.ownerNcryptsec.isEmpty ? self.hexKey(plain: plain)
-            : tools.password().password.flatMap { tools.open(config, $0) }
+            : password.flatMap { tools.open(config, $0) }
         // Only a proven mismatch clears. If the key or the npub can't be read
         // (e.g. an npub typo that the lenient form check let through), keep it.
         guard let hexKey, let derived = tools.publicKey(hexKey),

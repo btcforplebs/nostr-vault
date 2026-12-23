@@ -8,6 +8,8 @@ final class SetupKeySaverTests: XCTestCase {
     private final class Device {
         var owner: String?
         var refusesRead = false
+        /// Reads answered before the keychain starts refusing.
+        var readsLeft = Int.max
         var refusesCopyPassword = false
         var refusesCopy = false
         var copyPasswords: [String: String] = [:]
@@ -16,7 +18,7 @@ final class SetupKeySaverTests: XCTestCase {
 
         var tools: SetupKeyTools {
             SetupKeyTools(
-                password: { self.refusesRead ? (nil, errSecInteractionNotAllowed)
+                password: { self.readsLeft -= 1; return self.refusesRead || self.readsLeft < 0 ? (nil, errSecInteractionNotAllowed)
                     : (self.owner, self.owner == nil ? errSecItemNotFound : errSecSuccess) },
                 storePassword: { self.owner = $0 },
                 deletePassword: { self.owner = nil },
@@ -106,6 +108,27 @@ final class SetupKeySaverTests: XCTestCase {
         device.refusesCopyPassword = false
         device.refusesCopy = true
         assertNothingChanged { try save(b) }
+    }
+
+    /// The Mac can ask about each read, and one be allowed and the next not:
+    /// whatever happens, the old key is still there or its copy opens.
+    func testAKeychainThatRefusesPartwayLosesNothing() {
+        let start = config
+        for reads in 0...4 {
+            config = start
+            saver = SetupKeySaver()
+            device.owner = "appmade"
+            device.copies = []
+            device.copyPasswords = [:]
+            device.readsLeft = reads
+            let saved = (try? save(b)) != nil
+            XCTAssertEqual(saved, reads > 0, "\(reads) reads")
+            if saved {
+                XCTAssertEqual(device.recoverable, [a], "\(reads) reads")
+            } else {
+                XCTAssertEqual(Device.open(config.ownerNcryptsec, device.owner ?? ""), a, "\(reads) reads")
+            }
+        }
     }
 
     /// The app quit after the new password was saved, before config.json was.

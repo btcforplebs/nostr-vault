@@ -29,19 +29,25 @@ struct SetupKeySaver {
         // The key is only opened (slow) when this save could touch it, or
         // would leave it beside another account.
         let stored: SetupOwnerKey.Stored
+        var ownerPassword: String?
         if isOurs || (sameNpub && !(hasKey && hasPassword && !signer)) {
             stored = .matches
         } else {
             // A keychain that refuses now may answer later: guessing would
             // lose the password, or let this key sign for another account.
-            let status = config.ownerNcryptsec.isEmpty ? errSecItemNotFound : tools.password().status
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.notRead }
-            stored = SetupStoredOwnerKey.stored(in: config, for: typed, tools: tools)
+            // Read once: the Mac may ask about each read, and a later one
+            // refused would look like a password that doesn't fit.
+            if !config.ownerNcryptsec.isEmpty {
+                let read = tools.password()
+                guard read.password != nil || read.status == errSecItemNotFound else { throw Failure.notRead }
+                ownerPassword = read.password
+            }
+            stored = SetupStoredOwnerKey.stored(in: config, for: typed, password: ownerPassword, tools: tools)
         }
         let action = SetupOwnerKey.action(typedKey: hasKey, hasPassword: hasPassword,
                                           signer: signer, npubKnown: !typed.isEmpty, stored: stored)
         if SetupOwnerKey.needsCopy(action, stored: stored, sameNpub: sameNpub) {
-            try copyEncrypted(config, tools)
+            try copyEncrypted(config, password: ownerPassword, tools)
             try copyPlain(config, tools)
         } else if action == .write, !isOurs, !plainKeyIsOwn(config, typed, tools) {
             // Another plain key, saved beside the account's own encrypted one.
@@ -66,17 +72,16 @@ struct SetupKeySaver {
     private func plainKeyIsOwn(_ config: HavenConfig, _ npub: String, _ tools: SetupKeyTools) -> Bool {
         var plain = config
         plain.ownerNcryptsec = ""
-        let stored = SetupStoredOwnerKey.stored(in: plain, for: npub, tools: tools)
+        let stored = SetupStoredOwnerKey.stored(in: plain, for: npub, password: nil, tools: tools)
         return stored == .none || stored == .matches
     }
 
-    private func copyEncrypted(_ config: HavenConfig, _ tools: SetupKeyTools) throws {
+    private func copyEncrypted(_ config: HavenConfig, password: String?, _ tools: SetupKeyTools) throws {
         let ncryptsec = config.ownerNcryptsec
         guard !ncryptsec.isEmpty else { return }
         // A password that doesn't open the key is not its password: setup
         // quit between saving the next key's password and the key itself. An
         // earlier copy of this key then has the right one.
-        let password = tools.password().password
         let hex = password.flatMap { tools.open(config, $0) }
         if let password, hex != nil {
             guard tools.keepCopyPassword(password, SetupKeyCopies.passwordAccount(ncryptsec: ncryptsec)) else {

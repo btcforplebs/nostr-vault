@@ -182,6 +182,8 @@ struct UseNostrKeyStep: View {
     }
 
     private func adoptSigner(pubkey: String, uri: String) {
+        // One started while the signer was connecting.
+        stopLookUp()
         if let pubData = Bech32.hexToData(pubkey),
            let signerNpub = Bech32.encode(hrp: "npub", data: pubData) {
             npub = signerNpub
