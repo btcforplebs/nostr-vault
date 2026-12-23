@@ -110,7 +110,8 @@ struct MessageBubbleView: View {
                     // In a request, only what was tapped open: the viewer loads its neighbours.
                     let viewable = { openable.filter { !mediaWaits || RequestMediaTaps.has($0, in: message.id) } }
                     ForEach(split.images, id: \.absoluteString) { url in
-                        RequestMediaGate(url: url, messageID: message.id, waits: mediaWaits, size: side, what: "photo") {
+                        RequestMediaGate(url: url, messageID: message.id, waits: mediaWaits, size: side,
+                                         what: DMFile.parseLink(url.absoluteString)?.isImage == false ? "file" : "photo") {
                         if let sealed = DMFile.parseLink(url.absoluteString) {
                             LockedDMPhotoTile(sealed: sealed, size: side, mediaZoom: mediaZoom) { local in
                                 onOpenImage?(local, [local])

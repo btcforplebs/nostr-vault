@@ -64,9 +64,7 @@ enum MessageLinks {
 
     /// Every link found, in order. One inside another site's address stays part of it.
     static func tokens(in text: String) -> [Token] {
-        let hasCode = ["npub1", "nprofile1", "note1", "nevent1", "naddr1"]
-            .contains { text.range(of: $0, options: .caseInsensitive) != nil }
-        guard hasCode else { return [] }
+        guard mayHoldCode(text) else { return [] }
         let whole = NSRange(text.startIndex..., in: text)
         var found = MessageMentions.mentions(in: text).map {
             Token(range: $0.range, target: .person(bech32: $0.bech32, pubkey: $0.pubkey))
@@ -91,6 +89,19 @@ enum MessageLinks {
             add(range, String(text[id]))
         }
         return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// Whether a code could be in `text`: one pass over its bytes for the end
+    /// of `npub1`, `nprofile1`, `note1`, `nevent1` or `naddr1`. Most messages
+    /// stop here, so search can read thousands of them.
+    static func mayHoldCode(_ text: String) -> Bool {
+        var before: UInt8 = 0
+        for byte in text.utf8 {
+            // "b1", "e1", "t1" or "r1", in either case.
+            if byte == 0x31, [0x62, 0x65, 0x74, 0x72].contains(before | 0x20) { return true }
+            before = byte
+        }
+        return false
     }
 
     /// `npub1….fips` is a host and `npub1…@npub.cash` an address, not a mention.
@@ -151,9 +162,17 @@ enum MessageLinks {
         out += text[cursor...]
         let lines = out.components(separatedBy: "\n").compactMap { line -> String? in
             guard line.contains(gone) else { return line }
-            let rest = line.replacingOccurrences(of: "[ \\t]+(?:\(gone)[ \\t]*)+", with: " ", options: .regularExpression)
-                .replacingOccurrences(of: gone, with: "")
-                .trimmingCharacters(in: .whitespaces)
+            // A card's place between two words leaves one space.
+            var rest = ""
+            for (i, piece) in line.components(separatedBy: gone).enumerated() {
+                let spaced = i > 0 && rest.last.map { $0 == " " || $0 == "\t" } == true
+                if spaced {
+                    while let last = rest.last, last == " " || last == "\t" { rest.removeLast() }
+                    rest += " "
+                }
+                rest += spaced ? piece.drop { $0 == " " || $0 == "\t" } : piece[...]
+            }
+            rest = rest.trimmingCharacters(in: .whitespaces)
             return rest.isEmpty ? nil : rest
         }
         return (lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), cards)
@@ -161,7 +180,8 @@ enum MessageLinks {
 
     /// The text with every link as words: a card's label, or `@Name`.
     static func readable(_ text: String, names: [String: String]) -> String {
-        pieces(text, names: names).map(\.words).joined()
+        guard mayHoldCode(text) else { return text }
+        return pieces(text, names: names).map(\.words).joined()
     }
 
     /// The text for a bubble: people as `@Name` linked to their profile, web

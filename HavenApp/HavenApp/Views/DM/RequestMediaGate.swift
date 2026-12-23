@@ -10,7 +10,7 @@ struct RequestMediaGate<Content: View>: View {
     let messageID: String
     let waits: Bool
     let size: CGFloat
-    /// "photo" or "video", for VoiceOver.
+    /// "photo", "video" or "file", for VoiceOver.
     let what: String
     @ViewBuilder let content: () -> Content
     @State private var tapped = false

@@ -20,9 +20,9 @@ final class MessageLinkLoader {
         /// Not on this device: "Tap to load".
         case idle
         case loading
-        /// Not on the account's relays.
+        /// Not on the account's relays: at least one of them looked and said so.
         case notFound
-        /// Not on the author's either.
+        /// Not on the author's either: at least one of those looked too.
         case notOnAuthorRelays
         case deleted
         case filled(MessageLinkPost)
@@ -35,6 +35,8 @@ final class MessageLinkLoader {
         @Published fileprivate(set) var state: State = .idle
         fileprivate var askedVault = false
         fileprivate var best: MessageLinkPost?
+        /// Relays that looked and don't have it (`LookupSocketPool.relayKey`).
+        fileprivate var answered = Set<String>()
         fileprivate var deletions: [(by: String, at: Int64)] = []
 
         fileprivate init(ref: MessageLinks.Ref) { self.ref = ref }
@@ -117,21 +119,25 @@ final class MessageLinkLoader {
         let vault = vaultMayAnswer(entry.ref) ? reach.deviceVault() : []
         guard !vault.isEmpty else { return }
         entry.askedVault = true
-        ask(vault, for: entry) {}
+        ask(vault, for: entry) { _ in }
     }
 
     // MARK: - Tapping
 
     /// Asks the account's own relays; after a miss, a tap asks them again.
+    /// With none to ask, or none that answered (offline), nothing was learned
+    /// and the card goes back to "Tap to load".
     func load(_ entry: Entry) {
         switch entry.state {
         case .idle, .notFound, .notOnAuthorRelays: break
         case .loading, .deleted, .filled: return
         }
         entry.state = .loading
-        let vault = vaultMayAnswer(entry.ref) ? reach.deviceVault() + reach.remoteVault() : []
-        ask(vault + reach.ownRelays(), for: entry) {
-            if entry.state == .loading { entry.state = .notFound }
+        let readsVault = vaultMayAnswer(entry.ref)
+        let own = (readsVault ? reach.remoteVault() : []) + reach.ownRelays()
+        ask((readsVault ? reach.deviceVault() : []) + own, for: entry) { answered in
+            // The vault on this device isn't a relay that was asked.
+            if entry.state == .loading { entry.state = own.contains(where: answered.contains) ? .notFound : .idle }
         }
     }
 
@@ -142,9 +148,15 @@ final class MessageLinkLoader {
         let askThem: ([String]) -> Void = { [weak self] write in
             guard let self else { return }
             let own = self.reach.ownRelays().map(\.absoluteString)
-            let urls = QuoteFetchRelays.relays(hints: [], authorWrite: write, asked: own).compactMap { URL(string: $0) }
-            self.ask(urls, for: entry) {
-                if entry.state == .loading { entry.state = .notOnAuthorRelays }
+            func urls(asked: [String]) -> [URL] {
+                QuoteFetchRelays.relays(hints: [], authorWrite: write, asked: asked).compactMap { URL(string: $0) }
+            }
+            self.ask(urls(asked: own), for: entry) { _ in
+                guard entry.state == .loading else { return }
+                // Theirs can be among your own, asked already. With none asked
+                // or none answering, the button stays.
+                let looked = urls(asked: []).contains { entry.answered.contains(LookupSocketPool.relayKey($0)) }
+                entry.state = looked ? .notOnAuthorRelays : .notFound
             }
         }
         if let known = reach.authorRelays(author) { askThem(known) } else { findRelays(of: author, then: askThem) }
@@ -162,16 +174,21 @@ final class MessageLinkLoader {
         return (30000..<40000).contains(address.kind)
     }
 
-    private func ask(_ urls: [URL], for entry: Entry, done: @escaping @MainActor () -> Void) {
-        query(urls, filters: Self.filters(for: entry.ref), onEvent: { [weak self] in self?.take($0, for: entry) }, done: done)
+    private func ask(_ urls: [URL], for entry: Entry, done: @escaping @MainActor (_ answered: Set<URL>) -> Void) {
+        query(urls, filters: Self.filters(for: entry.ref), onEvent: { [weak self] in self?.take($0, for: entry) }) { answered in
+            entry.answered.formUnion(answered.map(LookupSocketPool.relayKey))
+            done(answered)
+        }
     }
 
+    /// `done` gets the relays that looked and finished (EOSE).
     private func query(_ urls: [URL], filters: [[String: Any]], onEvent: @escaping @MainActor ([String: Any]) -> Void,
-                       done: @escaping @MainActor () -> Void) {
+                       done: @escaping @MainActor (_ answered: Set<URL>) -> Void) {
         var seen = Set<String>()
         let urls = urls.filter { seen.insert(LookupSocketPool.relayKey($0)).inserted }
-        guard !urls.isEmpty else { return done() }
+        guard !urls.isEmpty else { return done([]) }
         var open = urls.count
+        var answered = Set<URL>()
         for url in urls {
             // The pool calls back on the main queue.
             pool.query(url: url, subId: "msg-\(UUID().uuidString.prefix(8))", filters: filters, timeout: Self.timeout,
@@ -181,10 +198,11 @@ final class MessageLinkLoader {
                                onEvent(event)
                            }
                        },
-                       onEnd: { _ in
+                       onEnd: { outcome in
                            MainActor.assumeIsolated {
+                               if outcome == .eose { answered.insert(url) }
                                open -= 1
-                               if open == 0 { done() }
+                               if open == 0 { done(answered) }
                            }
                        })
         }
@@ -222,8 +240,10 @@ final class MessageLinkLoader {
     private func settle(_ entry: Entry) {
         let best = entry.best
         // Only its author can delete a post; an address is deleted up to the request's date.
-        let author = best?.pubkey ?? entry.ref.author
+        // An address holds its author. For any other post the link's author is only
+        // the sender's word, so the post itself has to be found first.
         let isAddress = entry.ref.id.hasPrefix(QuoteReference.coordinatePrefix)
+        let author = best?.pubkey ?? (isAddress ? entry.ref.author : nil)
         let gone = entry.deletions.contains { $0.by == author && (!isAddress || $0.at >= best?.createdAt ?? 0) }
         if gone || best.map({ reach.isDeleted($0.id) }) == true {
             entry.state = .deleted
@@ -252,7 +272,7 @@ final class MessageLinkLoader {
                         list.createdAt > newest?.createdAt ?? -1 else { return }
                   newest = list
               },
-              done: {
+              done: { _ in
                   use((newest?.tags ?? []).filter { $0.count >= 2 && $0[0] == "r" && ($0.count < 3 || $0[2] != "read") }.map { $0[1] })
               })
     }

@@ -22,6 +22,15 @@ final class MessageLinkLoaderTests: XCTestCase {
         func open(_ url: URL) { self.url = url.absoluteString }
         func send(_ text: String) { sent.append(text) }
         func close() {}
+        /// The relay can't be reached.
+        func fail() { stateSubject.send(.failed) }
+        /// The relay refuses the lookup.
+        func refuse() {
+            stateSubject.send(.connected)
+            for sub in sent.compactMap({ LookupSocketPool.route($0) }).filter({ $0.type == "REQ" }).map(\.subId) {
+                frameSubject.send("[\"CLOSED\",\"\(sub)\",\"blocked: no\"]")
+            }
+        }
         /// Connects, answers every open REQ with `events`, then EOSE.
         func answer(_ events: [[String: Any]] = []) {
             stateSubject.send(.connected)
@@ -36,7 +45,7 @@ final class MessageLinkLoaderTests: XCTestCase {
         }
     }
 
-    private let own = ["wss://mine-one.example", "wss://mine-two.example"]
+    private var own = ["wss://mine-one.example", "wss://mine-two.example"]
     private let author = "wss://authors-own.example"
     private let index = "wss://index.example"
     private let vault = "ws://127.0.0.1:3355"
@@ -220,6 +229,67 @@ final class MessageLinkLoaderTests: XCTestCase {
         guard case .filled = entry.state else { return XCTFail("\(entry.state)") }
     }
 
+    /// "Not on your relays" is only said once one of them looked.
+    func testWithNoRelayToAskTheCardGoesBackToTapToLoad() throws {
+        own = []; vaultURLs = [vault]
+        let loader = loader()
+        let entry = loader.entry(for: ref(F.nevent()))
+        loader.load(entry)
+        XCTAssertEqual(entry.state, .loading)
+        try socket(vault).answer()
+        XCTAssertEqual(entry.state, .idle, "only the vault on this device looked")
+        let list = loader.entry(for: ref(F.naddr(10002)))
+        loader.load(list)
+        XCTAssertEqual(list.state, .idle, "nobody was asked")
+        XCTAssertEqual(dialled, [vault])
+    }
+
+    func testWhenNoRelayAnswersTheCardGoesBackToTapToLoad() throws {
+        let loader = loader()
+        let entry = loader.entry(for: ref(F.nevent()))
+        loader.load(entry)
+        try socket(own[0]).fail()
+        try socket(own[1]).refuse()
+        XCTAssertEqual(entry.state, .idle)
+        XCTAssertFalse(entry.canAskAuthor)
+        // One answer is enough to say it isn't there.
+        loader.load(entry)
+        try socket(own[1]).answer()
+        XCTAssertEqual(entry.state, .notFound)
+    }
+
+    /// The same for the author's: said only once one of theirs looked.
+    func testWhenNoneOfTheAuthorsRelaysAnswersTheButtonStays() throws {
+        var kept: [MessageLinkLoader] = []
+        func missed(_ write: [String]) throws -> MessageLinkLoader.Entry {
+            sockets = []; known[F.alice] = write
+            let loader = loader()
+            kept.append(loader)
+            let entry = loader.entry(for: ref(F.nevent()))
+            loader.load(entry)
+            for url in own { try socket(url).answer() }
+            loader.lookOnAuthorRelays(entry)
+            return entry
+        }
+        for none in [[], ["ws://192.168.1.4:80"]] {
+            XCTAssertEqual(try missed(none).state, .notFound, "nobody to ask")
+        }
+        let entry = try missed([author])
+        try socket(author).fail()
+        XCTAssertEqual(entry.state, .notFound)
+        XCTAssertTrue(entry.canAskAuthor)
+        XCTAssertEqual(try missed([own[0]]).state, .notOnAuthorRelays, "theirs is one of yours, and it looked")
+    }
+
+    func testAVaultOnAnotherMachineCountsAsAskedOnATap() throws {
+        own = []; remote = ["wss://my-vault.example/feed"]
+        let loader = loader()
+        let entry = loader.entry(for: ref(F.note()))
+        loader.load(entry)
+        try socket(remote[0]).answer()
+        XCTAssertEqual(entry.state, .notFound)
+    }
+
     func testNoSecondButtonWithoutAnAuthor() throws {
         let loader = loader()
         let entry = loader.entry(for: ref(F.note()))
@@ -258,7 +328,7 @@ final class MessageLinkLoaderTests: XCTestCase {
         let first = loader()
         let entry = first.entry(for: ref(F.nevent()))
         first.load(entry)
-        try socket(own[0]).answer([event(id: F.bob, kind: 5, tags: [["e", F.postID]])])
+        try socket(own[0]).answer([event(), event(id: F.bob, kind: 5, tags: [["e", F.postID]])])
         XCTAssertEqual(entry.state, .deleted)
         try socket(own[1]).answer([event()])
         XCTAssertEqual(entry.state, .deleted, "a relay that still has it changes nothing")
@@ -291,6 +361,32 @@ final class MessageLinkLoaderTests: XCTestCase {
         // A link naming the wrong author marks only itself.
         let wrong = loader.entry(for: ref(F.nevent(author: F.bob)))
         XCTAssertFalse(wrong === entry)
+    }
+
+    /// The author in the link is the sender's word: their deletion says nothing until the post is found.
+    func testADeletionCountsOnlyOnceThePostIsFound() throws {
+        let loader = self.loader()
+        let entry = loader.entry(for: ref(F.nevent(author: F.bob)))
+        loader.load(entry)
+        try socket(own[0]).answer([event(id: F.alice, by: F.bob, kind: 5, tags: [["e", F.postID]])])
+        try socket(own[1]).answer()
+        XCTAssertEqual(entry.state, .notFound)
+        // A deletion seen before the post counts once the post shows who wrote it.
+        sockets = []
+        let second = self.loader()
+        let real = second.entry(for: ref(F.nevent()))
+        second.load(real)
+        try socket(own[0]).answer([event(id: F.bob, kind: 5, tags: [["e", F.postID]])])
+        XCTAssertEqual(real.state, .loading)
+        try socket(own[1]).answer([event()])
+        XCTAssertEqual(real.state, .deleted)
+        // An address names its author, so its deletion counts alone.
+        sockets = []
+        let third = self.loader()
+        let address = third.entry(for: ref(F.naddr(30023)))
+        third.load(address)
+        try socket(own[0]).answer([event(id: F.bob, kind: 5, tags: [["a", "30023:\(F.alice):slug"]])])
+        XCTAssertEqual(address.state, .deleted)
     }
 
     func testAnAddressPublishedAgainAfterItsDeletionShows() throws {
@@ -405,5 +501,6 @@ final class MessageLinkLoaderTests: XCTestCase {
         XCTAssertEqual(words(.idle), "Tap to load")
         XCTAssertEqual(words(.notFound), "Not on your relays")
         XCTAssertEqual(words(.notOnAuthorRelays), "Not on the author's relays")
+        XCTAssertEqual(words(.deleted), "This post was deleted")
     }
 }
