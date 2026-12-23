@@ -42,7 +42,7 @@ test("panel: everyone checked to start (X first when followed), one warning alwa
   // "Backup saved ✓" is shown from nuclearUnfollow's onBackup, which comes before anything is signed.
   // Who goes is who's on the list NOW and ticked (pickedOf), never the ticks kept from when it was first drawn (Tron #2284).
   assert.match(src, /const picked = pickedOf\(everyone, checked\)\n  const n = picked\.length/)
-  assert.match(src, /await unfollow\(\{ ctx, target, remove: new Set\(picked\), onBackup: \(\) => setBackedUp\(true\) \}\)/)
+  assert.match(src, /await inTurn\(`3:\$\{ctx\.session\.pubkey\}`, \(\) => unfollow\(\{ ctx: timedCtx\(ctx\), target, remove: new Set\(picked\), onBackup: \(\) => setBackedUp\(true\) \}\)\)/)
   assert.doesNotMatch(src, /remove: checked/)
   assert.match(src, /\{backedUp \? "Backup saved ✓" :/)
   assert.match(src, /undoNuclear\(\{ ctx, base: result\.base, event: result\.event \}\)/)
