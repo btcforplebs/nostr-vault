@@ -76,13 +76,11 @@ final class AudioCommentsLoader: ObservableObject {
         let isSong = target.likeKind == AudioCommentTarget.reactionKind
         let emoji = ConfigService.shared.config.defaultReactionEmoji
         Task {
-            let pow = PowPreferences.snapshot()
-            let difficulty = pow.reactionEnabled ? pow.reactionDifficulty : 0
             let nostr = NostrService.shared
             // Literal kinds: a like is never anything but a reaction.
             let signed = isSong
-                ? await nostr.mineAndSignEventAsync(kind: 7, content: emoji, tags: tags, difficulty: difficulty)
-                : await nostr.mineAndSignEventAsync(kind: 17, content: emoji, tags: tags, difficulty: difficulty)
+                ? await nostr.signEventAsync(kind: 7, content: emoji, tags: tags)
+                : await nostr.signEventAsync(kind: 17, content: emoji, tags: tags)
             guard let signed else {
                 likedLocally = false
                 return
