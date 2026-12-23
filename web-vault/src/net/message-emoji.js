@@ -15,7 +15,7 @@ export function messageEmojiTags({ content, tags }) {
 }
 
 /** Pictures drawn in one message at most; the rest are their names. */
-const MAX_PICTURES = 200
+const MAX_PICTURES = 100
 
 /** What a message's emoji are drawn from: { map: shortcode -> the picture this page has, left }, or null for none. */
 export function heldEmoji(tags) {

@@ -7,7 +7,7 @@ import { h, render } from "preact"
 import { act } from "preact/test-utils"
 import * as nip19 from "nostr-tools/nip19"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
-import { Node, asked, load } from "./message-dom.mjs"
+import { Node, asked, load, relays } from "./message-dom.mjs"
 
 // Opening the saved wallet counts too: a drawn invoice never looks for one. So does any audio given an address.
 globalThis.indexedDB = { open() { asked.push("indexedDB"); throw new Error("no storage in tests") } }
@@ -38,6 +38,7 @@ const { encryptFile, fileLink } = await load("/src/net/dm-file.js")
 const wallet = await load("/src/net/wallet.js")
 const player = await load("/src/readers/player.js")
 const refLoad = await load("/src/net/message-ref-load.js")
+const { payOnce, paidState } = await load("/src/net/message-paid.js")
 const { blobHolds } = await load("/src/readers/blob-hold.js")
 await load("/src/components/MessagePaySheet.jsx")
 
@@ -110,10 +111,11 @@ test("an expired invoice says so and has no Pay", async () => {
 })
 
 test("in a request the invoice shows its amount and Copy only", async () => {
-  for (const v of [dm(invoice(), { pay: false }), h(NoteText, { content: invoice(), depth: 1, dm: true, images: true }), group(invoice(), false)]) {
+  for (const v of [dm(invoice(), { pay: false }), h(NoteText, { content: invoice(), depth: 1, dm: true, images: true })]) {
     const host = await draw(v)
     assert.equal(host.cls("msg-invoice")[0].text, "Lightning invoice1,000 satsCopy")
   }
+  for (const open of [true, false]) assert.equal(buttons(await draw(group(invoice(), open)), "Pay").length, 1, "a group chat has no requests")
 })
 
 test("Pay never pays: the wallet's own Send opens with the invoice in it, and only its confirm step sends", async () => {
@@ -136,6 +138,25 @@ test("Pay never pays: the wallet's own Send opens with the invoice in it, and on
   await click(buttons(page(), "Pay invoice")[0])
   await click(buttons(page(), "Pay")[0])
   assert.ok(asked.length && asked.every(a => a.startsWith("ws wss://wallet.example")), asked.join())
+  assert.equal(paidState(inv), "", "this one failed at once, and through the same guard")
+})
+
+test("while an invoice is being paid, or may have been, its card offers no Pay, in every message and after the sheet closes", async () => {
+  const inv = invoice({ at: now() - 90 }), pays = async () => buttons(await draw(dm(inv)), "Pay").length
+  let end, calls = 0
+  const pay = () => { calls++; return new Promise((ok, no) => { end = { ok, no } }) }, host = await draw(dm(inv))
+  const settle = async (p, how) => { how(); await act(() => p.catch(() => {})); await wait() }
+  let p = payOnce(inv, pay); await wait()
+  assert.match(host.text, /Paying…/); assert.equal(buttons(host, "Pay").length, 0); assert.equal(await pays(), 0)
+  await assert.rejects(payOnce(inv, pay), /already being paid/); assert.equal(calls, 1)
+  await settle(p, () => end.no(new Error("no route")))
+  assert.equal(buttons(host, "Pay").length, 1, "it failed for certain: try again")
+  p = payOnce(inv, pay); await settle(p, () => end.no(new wallet.WalletTimeout("slow")))
+  assert.equal(paidState(inv), "unsure"); assert.match(host.text, /Check History/); assert.equal(await pays(), 0)
+  await assert.rejects(payOnce(inv, pay), /may already be paid/); assert.equal(calls, 2)
+  const other = invoice({ amount: "20u" })
+  p = payOnce(other, pay); await settle(p, () => end.ok({}))
+  assert.match((await draw(dm(other))).text, /Paid/); await assert.rejects(payOnce(other, pay), /already paid/); assert.equal(calls, 3)
 })
 
 test("with no wallet, Pay says where to connect one", async () => {
@@ -234,6 +255,43 @@ test("a song or podcast card plays on a tap, with a play button, and asks for no
   }
 })
 
+test("an episode keeps its place, as from the Podcasts tab, and nothing else from a message does", async () => {
+  vaultWith(song, podcast)
+  for (const [t, kept] of [[naddr(36787, "s"), []], [MP3, []], [naddr(30054, "e"), ["nv-audio-resume"]]]) {
+    const host = await draw(dm(t))
+    await click(buttons(host)[0])
+    await act(() => { FakeAudio.last.duration = 600; FakeAudio.last.currentTime = 90; FakeAudio.last.pause() })
+    assert.deepEqual([...stored.keys()], kept, t.slice(0, 30))
+  }
+  assert.equal(Object.values(JSON.parse(stored.get("nv-audio-resume")))[0].seconds, 90)
+  assert.deepEqual(Object.keys(JSON.parse(stored.get("nv-audio-resume"))), [`podcast:nostr:${podcast.id}`])
+  await act(() => player.stop())
+  await click(buttons(await draw(dm(naddr(30054, "e"))))[0])
+  assert.equal(player.playerState().time, 90)
+})
+
+test("play on a song or podcast that isn't here loads it, then plays it: one tap", async () => {
+  relays.set("wss://songs.example", [song, podcast])
+  setActionContext({ me: PK, session: { pubkey: PK }, vault, account: { relays: { read: ["wss://songs.example"], write: [] }, follows: [] } })
+  for (const [link, audio] of [[naddr(36787, "s"), "https://music.example/s.mp3"], [naddr(30054, "e"), "https://music.example/e.mp3"]]) {
+    asked.length = 0
+    const host = await draw(dm(link)), b = () => buttons(host)[0]
+    assert.equal(host.cls("msg-play").length, 1); assert.match(host.text, /Tap to load/); assert.deepEqual(asked, [])
+    await act(() => { b().on.click() })
+    for (let i = 0; i < 100 && !player.current(); i++) await wait(10)
+    assert.deepEqual(asked.filter(a => !a.startsWith("ws wss://songs.example")), [`audio ${audio}`])
+    assert.equal(b().attributes["aria-pressed"], "true")
+    await act(() => player.stop())
+  }
+  // Something else started while it loaded keeps playing.
+  refLoad.forgetRefs(); asked.length = 0
+  const host = await draw(dm(`${naddr(36787, "s")} ${MP3}`)), card = host.cls("msg-card")[0]
+  await act(() => { buttons(card)[0].on.click(); buttons(host.cls("msg-audio")[0])[0].on.click() })
+  for (let i = 0; i < 100 && !/My song/.test(card.text); i++) await wait(10)
+  assert.match(card.text, /My song/)
+  assert.deepEqual(asked.filter(a => a.startsWith("audio")), [`audio ${MP3}`])
+})
+
 test("a custom emoji is a picture only when it is one of your own and this page already has it; else its name", async () => {
   const text = "hi :cat: :dog:", url = "https://emoji.example/cat.png", pics = h => h.cls("custom-emoji").length, tags = [...EMOJI, ["emoji", "dog", "https://emoji.example/dog.png"]]
   const all = async () => [pics(await draw(dm(text, { tags }))), pics(await draw(group(text, true, tags)))]
@@ -317,6 +375,7 @@ test("very long invoices, tokens and runs of emoji draw in time", async () => {
     invoice: `lnbc10u1${"q".repeat(n)}`, digits: `lnbc${"1".repeat(n)}`, digits2: `lnbc${"12".repeat(n / 2)}`, starts: "lnbc1".repeat(n / 5), ln: "lntb1q".repeat(n / 6), prefix: "lightning:".repeat(n / 10),
     fields: `lnbc10u1${"q".repeat(n / 8)}${"dqq".repeat(n / 12)}`, invoices: Array.from({ length: 100 }, (_, i) => invoice({ at: 1000 + i })).join(" "),
     token: `cashuA${"e".repeat(n)}`, tokens: `${TOKEN} `.repeat(n / 104), cashu: "cashu:".repeat(n / 6), cashuA: "cashuA".repeat(n / 6),
+    files: `[${lockedAs("image/png")}]`.repeat(100), mark: `https://a.example/x#nv-dm=${"_".repeat(n)}`, marks: "https://a#nv-dm=_".repeat(n / 16), https: "https://".repeat(n / 8),
     emoji: ":cat:".repeat(n / 5), colons: ":".repeat(n), codes: `:${"a".repeat(n)}`, unknown: ":dog:".repeat(n / 5), audio: `https://a.example/${"a".repeat(n)}.mp3`, dots: `https://a.example/${".mp3".repeat(n / 4)}?`, tags: "#a ".repeat(n / 3),
   }
   await draw(dm("warm up"))
@@ -325,7 +384,7 @@ test("very long invoices, tokens and runs of emoji draw in time", async () => {
     for (let i = 0; i < 3 && best >= 300; i++) { const t = performance.now(); await draw(v); best = Math.min(best, performance.now() - t) }
     assert.ok(best < 300, `${name}: ${Math.round(best)} ms`)
   }
-  assert.ok((await draw(dm(long.emoji, { tags: EMOJI }))).cls("custom-emoji").length <= 200)
+  assert.ok((await draw(dm(long.emoji, { tags: EMOJI }))).cls("custom-emoji").length === 100)
   assert.deepEqual(asked, [])
 })
 

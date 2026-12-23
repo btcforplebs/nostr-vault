@@ -8,8 +8,9 @@ import { useProfile } from "./useProfile.js"
 import { useBlocked } from "./QuotedNote.jsx"
 import { hiddenText } from "./HiddenPost.jsx"
 import { openPlan, openRef, playItem } from "./open-ref.js"
+import { current } from "../readers/player.js"
 import { PlayGlyph, usePlaying } from "./MessageAudio.jsx"
-import { hiddenWhy } from "../net/blocks.js"
+import { getBlocks, hiddenWhy } from "../net/blocks.js"
 import { clean } from "../net/clean-mode.js"
 import { messageLine } from "../net/message-line.js"
 import { refLabel } from "../net/message-refs.js"
@@ -22,6 +23,8 @@ const Sheet = lazyScreen("MessageRefSheet", () => import("./MessageRefSheet.jsx"
 
 export const CARD_TEXT = { tap: "Tap to load", loading: "Loading…", missing: "Not on your relays", author: "Look on the author's relays",
   nowhere: "Not on the author's relays", deleted: "This post was deleted" }
+
+const PLAYS = new Set([36787, 31337, 30054]) // a song or a podcast episode, by its link
 
 /** A post's line on its card: its title or name, else its first words, links in words. */
 export function refText(ev) {
@@ -59,23 +62,30 @@ export function MessageCard({ r }) {
     if (!alive.current) return
     if (g && !g.missing) setGot(g)
     setStep(g ? (g.missing ? miss : "tap") : back)
+    return g
+  }
+  // Play on one that isn't here yet: loaded, then played, unless something else was started meanwhile.
+  const loadAndPlay = async () => {
+    const before = current()?.id, found = (await run("loading", loadRef, "missing", "tap"))?.ev
+    if (found && current()?.id === before && !hiddenWhy(found, getBlocks().blocked) && openPlan(found) === "song") openRef(found)
   }
   const plan = ev && !why ? openPlan(ev) : ""
   const playing = usePlaying(plan === "song" ? playItem(ev).id : "")
+  const plays = plan === "song" || (!got && PLAYS.has(r.kind) && (step === "tap" || step === "loading"))
   const label = refLabel(ev && !why && r.kind == null ? { kind: ev.kind } : r)
   const text = got?.deleted ? CARD_TEXT.deleted : why ? hiddenText(why, { quote: true }) : ev ? refText(ev)
     : step === "author" ? CARD_TEXT.loading : CARD_TEXT[step]
   const open = () => { if (openRef(ev) === "sheet") setSheet(true) }
-  const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? () => run("loading", loadRef, "missing", "tap") : null
+  const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? PLAYS.has(r.kind) ? loadAndPlay : () => run("loading", loadRef, "missing", "tap") : null
   const tap = fn => e => { e.stopPropagation(); fn() }
   const body = <>
-    {plan === "song" && <PlayGlyph playing={playing.playing} />}
+    {plays && <PlayGlyph playing={playing.playing} />}
     <span class="msg-card-label">{label}{plan === "ended" ? " · Ended" : ""}{author && !why ? ` · ${clean(author)}` : ""}</span>
     <span class={`msg-card-text${ev && !why ? "" : " quiet"}`} role={act && !ev ? undefined : "status"}>{playing.error || text}</span>
   </>
   return (
     <span class="msg-card">
-      {act ? <button type="button" class={`msg-card-main${plan === "song" ? " plays" : ""}`} onClick={tap(act)} aria-pressed={plan === "song" ? playing.playing : undefined}>{body}</button> : <span class="msg-card-main">{body}</span>}
+      {act ? <button type="button" class={`msg-card-main${plays ? " plays" : ""}`} onClick={tap(act)} aria-pressed={plan === "song" ? playing.playing : undefined}>{body}</button> : <span class="msg-card-main">{body}</span>}
       {!got && step === "missing" && refAuthor(q) && <button type="button" class="msg-card-more" onClick={tap(() => run("author", loadRefFromAuthor, "nowhere", "missing"))}>{CARD_TEXT.author}</button>}
       {sheet && <Sheet event={ev} onClose={() => setSheet(false)} />}
     </span>
