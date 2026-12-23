@@ -1,15 +1,14 @@
 import SwiftUI
 
 /// Vault > Bookmarks: the active account's kind 10003, newest first. Notes
-/// and articles bookmarked in any app; the private ones (encrypted in the
-/// list) are shown read-only. Bookmark sets (30003) are not in v1.
+/// and articles bookmarked in any app, the private ones (encrypted in the
+/// list) in their own section. Bookmark sets (30003) are not in v1.
 /// Twin of Android `BookmarksScreen.kt`.
 struct BookmarksView: View {
     @ObservedObject private var bookmarks = BookmarkService.shared
     @ObservedObject private var configService = ConfigService.shared
     @EnvironmentObject var nostrService: NostrService
 
-    @State private var privateEntries: [BookmarkList.Entry] = []
     @State private var events: [BookmarkList.Entry: NostrEvent] = [:]
     @State private var loading = true
     @State private var reading: ArticleRoute?
@@ -21,29 +20,30 @@ struct BookmarksView: View {
             if loading && events.isEmpty {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading your bookmarks…").foregroundColor(.secondary) }
                     .padding(.horizontal, 16)
-            } else if bookmarks.publicEntries.isEmpty && privateEntries.isEmpty {
+            } else if bookmarks.publicEntries.isEmpty && bookmarks.privateList.isEmpty {
                 Text("No bookmarks yet. Use Bookmark in a note's ••• menu to keep it here.")
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 16)
             }
             ForEach(bookmarks.publicEntries, id: \.self) { entry in
-                row(entry, removable: true)
+                row(entry)
             }
-            if !privateEntries.isEmpty {
+            if !bookmarks.privateList.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Private bookmarks").font(.appSystem(size: 13, weight: .semibold)).foregroundColor(.secondary)
-                    Text("Only you can see these. They are shown here as they are; change them in the app that made them.")
+                    Text("Only you can see these. They are encrypted in your bookmarks list.")
                         .font(.appCaption).foregroundColor(.secondary)
                 }
                 .padding(.top, 8)
                 .padding(.horizontal, 16)
-                ForEach(privateEntries, id: \.self) { entry in
-                    row(entry, removable: false)
+                ForEach(bookmarks.privateList, id: \.self) { entry in
+                    row(entry)
                 }
             }
         }
         .task(id: configService.config.activeAccountNpub) { await load(force: true) }
         .onChange(of: bookmarks.list?.id) { _, _ in Task { await loadEvents() } }
+        .onChange(of: bookmarks.privateList) { _, _ in Task { await loadEvents() } }
         .sheet(item: $reading) { route in
             NavigationStack { ArticleReaderView(note: route.note) }
                 .environmentObject(nostrService)
@@ -52,7 +52,7 @@ struct BookmarksView: View {
     }
 
     @ViewBuilder
-    private func row(_ entry: BookmarkList.Entry, removable: Bool) -> some View {
+    private func row(_ entry: BookmarkList.Entry) -> some View {
         Group {
             if let event = events[entry] {
                 let note = event.asFeedNote
@@ -74,11 +74,7 @@ struct BookmarksView: View {
         }
         .postListRow(inset: 16, gap: 12)
         .contextMenu {
-            if removable, configService.activeAccountCanSign, let event = events[entry] {
-                Button(role: .destructive) { bookmarks.toggle(event.asFeedNote) } label: {
-                    Label("Remove Bookmark", systemImage: "bookmark.slash")
-                }
-            }
+            if let event = events[entry] { BookmarkMenuItem(note: event.asFeedNote) }
         }
     }
 
@@ -92,14 +88,14 @@ struct BookmarksView: View {
     private func load(force: Bool) async {
         loading = true
         await bookmarks.refresh(force: force)
-        privateEntries = await bookmarks.privateEntries()
         await loadEvents()
     }
 
     private func loadEvents() async {
         loading = true
-        let wanted = bookmarks.publicEntries + privateEntries
-        let found = await bookmarks.events(for: wanted.filter { events[$0] == nil }, privately: Set(privateEntries))
+        let hidden = bookmarks.privateList
+        let wanted = bookmarks.publicEntries + hidden
+        let found = await bookmarks.events(for: wanted.filter { events[$0] == nil }, privately: Set(hidden))
         events.merge(found) { held, new in held.created_at >= new.created_at ? held : new }
         nostrService.fetchMissingProfiles(for: Array(Set(found.values.map(\.pubkey))))
         loading = false
