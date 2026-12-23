@@ -3,9 +3,9 @@
 // already in memory shows (profiles.js getProfile).
 import { npubEncode } from "nostr-tools/nip19"
 import { mediaType } from "./media.js"
-import { parseFileLink } from "./dm-file.js"
+import { hasFilePart, parseFileLink, splitFiles } from "./dm-file.js"
 import { getProfile } from "./profiles.js"
-import { MESSAGE_TOKEN, messageRef, refLabel } from "./message-refs.js"
+import { messageParts, messageRef, refLabel } from "./message-refs.js"
 import { postGroupLink } from "./group-link.js"
 import { cashuToken, invoiceOf } from "./message-money.js"
 import { audioLink } from "./message-audio.js"
@@ -53,7 +53,7 @@ function atName(pk, nameOf) {
 
 /** What one link says in a line, or null to leave it as it is (a web page's address). */
 export function linkWords(s, nameOf = known) {
-  if (/#nv-dm=/i.test(s)) return fileLabel(s)
+  if (hasFilePart(s)) return fileLabel(s)
   const r = messageRef(s)
   if (r) return r.q.type === "profile" ? atName(r.q.pubkey, nameOf) : refLabel(r)
   if (/^@?nostr:/i.test(s)) return "Nostr link"
@@ -82,7 +82,7 @@ function withoutEndMarks(s) {
 /** A message as Copy gives it: its own text, with each file in it by what it is ("Photo"). */
 export function copyText(content) {
   const s = String(content ?? "")
-  return /#nv-dm=/i.test(s) ? s.split(MESSAGE_TOKEN).map((p, i) => (i % 2 && /#nv-dm=/i.test(p) ? fileLabel(p) : p)).join("") : s
+  return hasFilePart(s) ? splitFiles(s).map((p, i) => (i % 2 ? fileLabel(p) : p)).join("") : s
 }
 
 /** A message as one line of words: runs of space are one space, trailing photo and video links go (or say what they
@@ -90,7 +90,7 @@ export function copyText(content) {
  *  `nameOf(pubkey)`: a name already known, or nothing. */
 export function messageLine(content, { nameOf = known } = {}) {
   const text = groupPreviewText(firstPart(String(content ?? "").trim()).replace(/^nostr:(?:note|nevent)1[a-z0-9]+[ \t]*\n\s*(?=\S)/i, ""))
-  const parts = text.split(MESSAGE_TOKEN)
+  const parts = messageParts(text)
   for (let i = 1; i < parts.length; i += 2) {
     const url = withoutEndMarks(parts[i])
     const words = linkWords(url, nameOf)

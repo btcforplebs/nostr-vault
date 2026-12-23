@@ -22,7 +22,7 @@ import { BlossomMedia } from "./BlossomMedia.jsx"
 import { DmPhoto } from "./DmPhoto.jsx"
 import { EngineVideo } from "./EngineVideo.jsx"
 import { EnginePhoto } from "./EnginePhoto.jsx"
-import { isFileLink } from "../net/dm-file.js"
+import { hasFilePart, isFileLink } from "../net/dm-file.js"
 import { parseBlossomUri } from "../net/blossom-uri.js"
 import { HeldMedia } from "./HeldMedia.jsx"
 import { HtreeMedia } from "./HtreeMedia.jsx"
@@ -32,7 +32,7 @@ import { emojiMap } from "../net/custom-emoji.js"
 import { emojiNodes, heldEmojiNodes } from "./CustomEmoji.jsx"
 import { heldEmoji } from "../net/message-emoji.js"
 import { clean } from "../net/clean-mode.js"
-import { MAX_LINKS, MESSAGE_TOKEN, NOTE_TOKEN, cardKey, messageRef, takeCards } from "../net/message-refs.js"
+import { MAX_LINKS, NOTE_TOKEN, cardKey, messageParts, messageRef, takeCards } from "../net/message-refs.js"
 import { linkWords } from "../net/message-line.js"
 import { audioLink } from "../net/message-audio.js"
 import { cashuToken, invoiceOf } from "../net/message-money.js"
@@ -62,7 +62,7 @@ export function NoteText(props) {
   const { content, tags, author, depth = 0, dm = false, memoryOnly = false, images = !dm, pay = false, linkCards = false, streams, trusted } = props
   const lives = depth < MAX_QUOTE_DEPTH ? liveRefs(content) : []
   if (lives.length && !streams) return <LiveNoteText {...props} refs={lives} />
-  let parts = String(content).split(dm ? MESSAGE_TOKEN : NOTE_TOKEN)
+  let parts = dm ? messageParts(content) : String(content).split(NOTE_TOKEN)
   // Punctuation that ends a sentence goes back into the text after the link.
   for (let i = 1; i < parts.length; i += 2) {
     const url = trimUrl(parts[i])
@@ -94,6 +94,8 @@ export function NoteText(props) {
         if (i % 2 === 0) return withMarks(s, i, emoji)
         if (dm) {
           if (emoji.links-- <= 0) return <span key={i}>{linkWords(s) ?? s}</span>
+          // An encrypted DM photo (kind 15, net/dm-file.js): decrypted in the page, never drawn from its link.
+          if (hasFilePart(s)) return isFileLink(s) ? <DmPhoto key={i} link={s} load={images} /> : <span key={i}>{linkWords(s)}</span>
           const r = messageRef(s), token = cashuToken(s)
           if (token) return <CopyButton key={i} text={token} label="Copy the Cashu token" cls="msg-token" before="Cashu token" />
           if (/^l/i.test(s)) return <span key={i}>{s}</span> // looks like an invoice and doesn't read
@@ -110,9 +112,6 @@ export function NoteText(props) {
         // A .fips link left in the text (a DM, or images off) stays plain text: as an <img>, <video> or <a> it would
         // send the name to DNS.
         if (meshHost(s)) return <span key={i}>{s}</span>
-        // An encrypted DM photo (kind 15, net/dm-file.js): decrypted in the page, never drawn from its link.
-        if (dm && isFileLink(s)) return <DmPhoto key={i} link={s} load={images} />
-        if (dm && /#nv-dm=/i.test(s)) return <span key={i}>{linkWords(s)}</span>
         const type = mediaType(s)
         // Through the media engine's rules (Low data: a 5 MB cap; videos a still until tapped): EnginePhoto, EngineVideo.
         if (type === "image") return images ? <EnginePhoto key={i} url={s} class="note-media" /> : <TapImage key={i} src={s} dm={dm} />

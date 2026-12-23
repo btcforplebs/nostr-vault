@@ -5,7 +5,7 @@
 //   - this app's own share links: https://nostrvault.app/p/<npub> and /thread/<nevent | note | naddr>.
 import { decode } from "nostr-tools/nip19"
 import { parseRef, quoteKey } from "./quotes.js"
-import { FILE_LINK } from "./dm-file.js"
+import { splitFiles } from "./dm-file.js"
 import { CASHU, INVOICE } from "./message-money.js"
 
 // A BUD-10 blossom:<sha256>.<ext>?… link is one token too, so its query never reads as text (BlossomMedia).
@@ -19,7 +19,19 @@ const BARE = String.raw`(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nev
 /** The links in a post's text (NoteText). One capture group, so split() keeps them at the odd places. */
 export const NOTE_TOKEN = new RegExp(`(${LINKS}|nostr:[a-z0-9]+|${FILES})`, "gi")
 /** The links in a message: a post's, codes with no "nostr:", files, invoices and Cashu tokens. */
-export const MESSAGE_TOKEN = new RegExp(`(${FILE_LINK}|${LINKS}|@?nostr:[a-z0-9]+|${FILES}|${BARE}|${INVOICE}|${CASHU})`, "gi")
+const MESSAGE_TOKEN = new RegExp(`(${LINKS}|@?nostr:[a-z0-9]+|${FILES}|${BARE}|${INVOICE}|${CASHU})`, "gi")
+
+/** A message -> [text, token, text, …]. Its files are found first, so nothing typed against one can break it up. */
+export function messageParts(text) {
+  const out = [""]
+  splitFiles(String(text)).forEach((s, i) => {
+    if (i % 2) return out.push(s, "")
+    const [first, ...rest] = s.split(MESSAGE_TOKEN)
+    out[out.length - 1] += first
+    out.push(...rest)
+  })
+  return out
+}
 
 const OWN_HOSTS = new Set(["nostrvault.app", "www.nostrvault.app"])
 
