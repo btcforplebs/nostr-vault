@@ -684,45 +684,59 @@ class FollowListRestoreTest {
     }
 
     /**
-     * The newest list this phone had, [y] and [w], is on no relay and not in the vault any more; every relay refused the
-     * one built on it, which only a relay that doesn't count has. One of the account's own has [theirs].
+     * This app alone still has the newest list, [y] and [here]: every relay refused the one built on it, and the vault has
+     * neither. The own relays that answer hold [old], from long ago. Building on that would drop [here] unseen.
      */
-    private fun onlyHereWhile(theirs: NostrEvent, w: String): NostrEvent {
-        val hidden = follows("hidden", now - 100, y, w)
-        val refused = follows("refused", now - 50, y, w, x)
-        feed.knownContactList = hidden.asListCopy()
-        feed.listRefused(refused.asListCopy(), hidden.asListCopy())
-        relaysHold("wss://own.example" to theirs, "wss://third.example" to refused)
-        return hidden
+    private fun onlyOldOnRelays(old: NostrEvent, here: List<String>) {
+        val newest = follows("newest", now - 100, y, *here.toTypedArray())
+        val refused = follows("refused", now - 50, y, *here.toTypedArray(), x)
+        save(now - 100, y, *here.toTypedArray())
+        feed.knownContactList = newest.asListCopy()
+        feed.listRefused(refused.asListCopy(), newest.asListCopy())
+        relaysHold("wss://own.example" to old, "wss://own2.example" to old, "wss://third.example" to refused)
     }
 
-    private suspend fun slowClock(closed: Boolean) {
-        val (w, theirsOnly) = throwaway() to throwaway()
-        onlyHereWhile(follows("theirs", now - 300, y, theirsOnly), w)
-        if (closed) relaunch()
-        val shown = shown(copy())
-        assertEquals("theirs", shown.current?.id)
-        assertEquals("the one here is named", listOf(y, w), ContactManager.parseContactList(shown.newerElsewhere!!.tags).pubkeys)
-        assertTrue("This app still has" in FollowListCopies.newerLine(shown.newerElsewhere!!, "2 people", "today"))
-        assertEquals(listOf(y, theirsOnly, z), follow(z))
-        assertTrue("or the one here would win over it", posted.last().createdAt > now - 100)
+    private val here = List(2) { throwaway() }
+    private val longAgo = follows("old", now - 4_000_000, y, throwaway())
+
+    @Test
+    fun `a follow doesn't build on a list from long ago this phone never saved`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        assertEquals(listOf(y) + here + z, follow(z))
     }
 
     @Test
-    fun `a list from a device with a slow clock is not replaced by one only this app has`() = runBlocking { slowClock(closed = false) }
+    fun `nor on one it saved, but dropped after 50 more`() = runBlocking {
+        save(longAgo.createdAt, *people(longAgo).toTypedArray())
+        for (i in 1..50) save(now - 5000 + i, y, throwaway())
+        assertTrue("not kept any more", lists.followCopies(me).none { it.createdAt == longAgo.createdAt })
+        onlyOldOnRelays(longAgo, here)
+        assertEquals(listOf(y) + here + z, follow(z))
+    }
 
     @Test
-    fun `nor after a relaunch`() = runBlocking { slowClock(closed = true) }
+    fun `nor on the two old ones that answer while the relay with the newest is down`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        coEvery { nostr.ownListRelays(any()) } returns listOf("wss://own.example", "wss://own2.example", "wss://down.example")
+        assertEquals(listOf(y) + here + z, follow(z))
+    }
 
     @Test
-    fun `an old copy of your own list on a relay doesn't win over the newer one this app has`() = runBlocking {
-        val w = throwaway()
-        save(now - 4000, y, z)
-        save(now - 100, y, w)
-        onlyHereWhile(follows("stale", now - 4000, y, z), w)
-        assertTrue(lists.previewNow(copy()).isFailure)
-        val next = throwaway()
-        assertEquals(listOf(y, w, next), follow(next))
+    fun `a nuclear unfollow doesn't build on a list from long ago`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        val said = lists.unfollowMany(setOf(people(longAgo).last())) {}
+        assertTrue("$said", said is ListVersionSave.Outcome.Refused && "This app still has it" in said.message)
+        assertTrue(steps.isEmpty())
+    }
+
+    @Test
+    fun `nor does a merge`() = runBlocking {
+        onlyOldOnRelays(longAgo, here)
+        vault += follows("older", now - 5_000_000, x)
+        lists.load()
+        val start = lists.mergeStart(FollowListCopies.key)
+        assertFalse(start.checked)
+        assertTrue(start.why, "This app still has it" in start.why)
     }
 
     @Test

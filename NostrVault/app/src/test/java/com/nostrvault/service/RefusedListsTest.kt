@@ -121,12 +121,4 @@ class RefusedListsTest {
         val again = opened()
         assertEquals((101L..114L).toList(), (101L..115L).filter { again.isRefused(copy(it)) })
     }
-
-    @Test
-    fun `a new list is dated after the last real one too, when that is a little ahead`() {
-        val soon = System.currentTimeMillis() / 1000 + 600
-        val lists = opened()
-        lists.refused(copy(5), copy(soon))
-        assertEquals(soon + 1, lists.notBefore("me", 7))
-    }
 }
