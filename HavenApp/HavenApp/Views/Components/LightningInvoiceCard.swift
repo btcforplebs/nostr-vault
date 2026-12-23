@@ -96,7 +96,7 @@ struct LightningInvoiceCard: View {
 
     private func messageCard(expired: Bool, now: Date) -> some View {
         let lapsed = expired && state != .paid
-        let invoice = MessageInvoice(amount: amountText, status: statusText(expired: expired, now: now),
+        let invoice = MessageInvoice(title: MessageInvoice.title(isTest: match.isTest), amount: amountText, status: statusText(expired: expired, now: now),
                                      memo: details.memo.map { CleanMode.shown($0) }, note: footnote(expired: expired),
                                      expired: lapsed, failed: isFailed, pay: payLabel(expired: expired),
                                      payEnabled: canPayNow(expired: expired))

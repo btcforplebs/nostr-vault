@@ -3,6 +3,8 @@ import SwiftUI
 /// What the invoice card says in a chat bubble. `LightningInvoiceCard` holds
 /// the state and the payment; this only picks what is shown.
 struct MessageInvoice: Equatable {
+    /// What it is; a test network's says so.
+    var title = MessageInvoice.title(isTest: false)
     var amount: String
     /// "Expires in 40 min", "Expired" or "Paid".
     var status: String
@@ -15,6 +17,8 @@ struct MessageInvoice: Equatable {
     /// The Pay button's words; nil draws no Pay button.
     var pay: String?
     var payEnabled = false
+
+    static func title(isTest: Bool) -> String { isTest ? "Test Lightning invoice" : "Lightning invoice" }
 
     /// An expired invoice has no Pay button. Without `canPay` (a request not
     /// accepted yet) there is the amount, whether it expired, and Copy.
@@ -49,7 +53,7 @@ struct MessageInvoiceFace: View {
         VStack(alignment: .leading, spacing: 8) {
             CardSpace(shape: .messageInvoice, font: font) {
                 VStack(alignment: .leading, spacing: CardShape.messageInvoice.spacing) {
-                    Text("Lightning invoice")
+                    Text(invoice.title)
                         .font(font(11, .semibold))
                         .foregroundColor(.secondary)
                         .lineLimit(1)

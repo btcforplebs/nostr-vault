@@ -12,6 +12,8 @@ enum NoteInvoices {
         /// Lowercased and prefix-free: what the wallet is handed.
         let invoice: String
         let details: Bolt11.Details
+        /// For a test network (`lntb`, `lntbs`, `lnbcrt`), whose coins are not money.
+        var isTest: Bool { !invoice.hasPrefix("lnbc") || invoice.hasPrefix("lnbcrt") }
     }
 
     // Network prefix, optional amount, separator, then a data part long enough
