@@ -1,11 +1,11 @@
-// Following Backup: only your own signed kind 3s are kept or restored, copies are capped at 50 newest, the diff names
+// The follow list's copies and Restore: only your own signed kind 3s are kept or restored, copies are capped at 50 newest, the diff names
 // who you lost and who you added, and Restore keeps the current list first, dates the old one after it, and refuses
 // when your relays can't be heard. Throwaway keys, a fake store and a stubbed pool: nothing is published.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { pool, relayLists } from "../src/net/pool.js"
-import { ownList, keepSnapshot, scanRelays, diffLists, restoreBase, restoreList, MAX_SNAPSHOTS, backupDbName } from "../src/net/follow-backup.js"
+import { ownList, keepSnapshot, otherCopies, diffLists, restoreBase, restoreList, MAX_SNAPSHOTS, backupDbName } from "../src/net/follow-backup.js"
 
 const SK = generateSecretKey(), ME = getPublicKey(SK)
 const OTHER = generateSecretKey()
@@ -41,13 +41,10 @@ test("copies: each list once, empty lists skipped, only the newest 50 kept", asy
   assert.ok(all[0].savedAt > 0)
 })
 
-test("relay scan: your own lists once each, newest first, others' and forged dropped", async () => {
-  const a = list([1], 10), b = list([1, 2], 20)
-  let asked
-  const r = await scanRelays(ME, ["wss://r.example"], { query: async (relays, f) => { asked = { relays, f }; return [a, b, a, list([3], 30, OTHER), { ...b, id: "x", content: "forged" }] } })
-  assert.deepEqual(r.map(e => e.id), [b.id, a.id])
-  assert.deepEqual(asked.f, { kinds: [3], authors: [ME], limit: 50 })
-  assert.ok(asked.relays.includes("wss://purplepag.es"))
+test("the copies a page didn't find are still given, a tampered or someone else's one isn't", async () => {
+  const s = memStore(), a = list([1], 10), ahead = list([1, 2], Math.floor(Date.now() / 1000) + 90 * 86400)
+  for (const ev of [a, ahead, list([3], 30, OTHER), { ...list([4], 40), content: "forged" }]) await s.put(ev)
+  assert.deepEqual((await otherCopies(s, ME, new Set([a.id]))).map(e => e.id), [ahead.id])
 })
 
 test("diff: who the old list has that you no longer follow, who you added since", () => {
@@ -139,6 +136,15 @@ test("restore refuses when the newest list isn't the one the change was shown ag
   assert.equal((await restoreBase({ ctx, ask })).id, newer.id, "the confirm is built from the list restore will replace")
   await assert.rejects(restoreList({ ctx, old: list([1, 2], 5), shown: seen, store: s, ask }), /changed since you looked/)
   assert.equal(sent, false)
+})
+
+test("restore stops when the account changed while the relays were asked", async t => {
+  const cur = list([1], 100), ctx = ctxWith(), s = memStore()
+  t.mock.method(pool, "publish", () => assert.fail("published"))
+  ctx.signer = { signEvent: () => assert.fail("signed") }
+  const ask = async () => { ctx.session = { pubkey: getPublicKey(OTHER) }; return { events: [cur], answered: true } }
+  await assert.rejects(restoreList({ ctx, old: list([1, 2], 5), shown: cur, store: s, ask }), /account changed/)
+  assert.equal(s.m.size, 0)
 })
 
 test("restore reports a vault that refuses the restored list", async t => {

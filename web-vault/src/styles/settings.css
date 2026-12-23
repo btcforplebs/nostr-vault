@@ -172,9 +172,9 @@ a.settings-row:hover { background: var(--s2); }
 .deleted-post { display: grid; gap: 8px; }
 .deleted-post .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .deleted-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-/* Settings › Following Backup. */
+/* Settings › Recover a List: a list's or a version's words. */
 .follow-backup-open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 0; min-height: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
-/* Settings › Recover a List: the wipe flag on a version, and who a merge brings back or takes out. */
+/* The wipe flag on a version, and who a merge brings back or takes out. */
 .list-wipe-flag { color: #ff9f0a; font-weight: 600; }
 .merge-peek { display: grid; gap: 6px; margin: 8px 0; }
 .merge-peek .section-label { margin: 0; }
