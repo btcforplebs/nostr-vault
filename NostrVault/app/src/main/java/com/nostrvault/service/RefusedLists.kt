@@ -12,10 +12,11 @@ import java.io.File
  * Follow lists signed here that every relay the account names refused, each with the real list it was built on. One
  * kept as "the list we know" is newer than the real one, so the next follow was built on it and published it (Tron,
  * #4130). The vault, another Write relay or a desktop Vault can still hold one (Tron, #4135), so every list found is
- * checked here before it counts. Kept in [folder], a file per account, for after a relaunch.
+ * checked here before it counts. A relay the account names can take one later all the same: its answer was lost, or the
+ * vault sent the list again. Seen there, it is refused no more ([taken]). Kept in [folder], a file per account, for after a relaunch.
  */
 internal class RefusedLists(private val folder: () -> File? = { null }) {
-    /** Never to another refused list: [refused] looks through those. Oldest first. */
+    /** To the list as it was built on, refused too or not: that one can turn out taken. Oldest first. */
     private val accounts = HashMap<String, LinkedHashMap<ListCopy, ListCopy>>()
 
     private fun of(owner: String) = accounts.getOrPut(owner) { read(owner) }
@@ -23,12 +24,23 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
     @Synchronized
     fun refused(list: ListCopy, base: ListCopy) {
         val builtOn = of(list.owner)
-        val real = builtOn[base] ?: base
-        // Lists signed on top of [list] before its refusal came back go under it too.
-        for ((later, under) in builtOn.toMap()) if (under == list) builtOn[later] = real
-        builtOn[list] = real
+        builtOn.remove(list)
+        builtOn[list] = base
         while (builtOn.size > KEPT) builtOn.remove(builtOn.keys.first())
         save(list.owner, builtOn)
+    }
+
+    /** One of the account's own relays has [list] after all: it counts again, and is what later ones go back to. */
+    @Synchronized
+    fun taken(list: ListCopy) {
+        val builtOn = of(list.owner)
+        if (builtOn.remove(list) != null) save(list.owner, builtOn)
+    }
+
+    /** [taken] for each list [own], the relays the account names, sent. Another Write relay or a desktop Vault doesn't count. */
+    fun taken(lookup: NostrService.ReplaceableLookup, own: Collection<String>) {
+        val mine = own.map(ListMerge::key).toSet()
+        for ((relay, event) in lookup.newestBy) if (ListMerge.key(relay) in mine) taken(event.asListCopy())
     }
 
     @Synchronized
@@ -37,8 +49,14 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
     /** [known], or the real list under it when it was refused; null when there was none. */
     @Synchronized
     fun settled(known: ListCopy?): ListCopy? {
-        val under = of((known ?: return null).owner)[known] ?: return known
-        return under.takeIf { it.createdAt > 0 }
+        val builtOn = of((known ?: return null).owner)
+        return under(builtOn, known).takeIf { it == known || it.createdAt > 0 }
+    }
+
+    /** The first list from [list] down that isn't refused. A list is always dated after the one it was built on. */
+    private fun under(builtOn: Map<ListCopy, ListCopy>, list: ListCopy): ListCopy {
+        var at = list
+        while (true) at = builtOn[at]?.takeIf { it.createdAt < at.createdAt } ?: return at
     }
 
     /** Whether a refused list of [owner] names exactly [people]; dated [at], when given. */
@@ -65,7 +83,8 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
 
     /** The date of the newest list saved for [owner], [at], or of the real one under it when that was refused. */
     @Synchronized
-    fun settledDate(owner: String, at: Long): Long = of(owner).entries.firstOrNull { it.key.createdAt == at }?.value?.createdAt ?: at
+    fun settledDate(owner: String, at: Long): Long =
+        of(owner).let { builtOn -> builtOn.keys.firstOrNull { it.createdAt == at }?.let { under(builtOn, it).createdAt } ?: at }
 
     /** On disk each list once: several refused in a row share the one under them. */
     @Serializable

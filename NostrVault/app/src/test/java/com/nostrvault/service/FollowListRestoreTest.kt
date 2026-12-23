@@ -428,11 +428,15 @@ class FollowListRestoreTest {
     }
 
     /** The next lookups: [lists], each on its own relay. */
-    private fun relaysHold(vararg lists: NostrEvent) = coEvery { nostr.lookupNewestReplaceable(3, me, any(), any(), any()) } returns
+    private fun relaysHold(vararg lists: NostrEvent) =
+        relaysHold(*lists.withIndex().map { (i, list) -> "wss://relay$i.example" to list }.toTypedArray())
+
+    /** The next lookups: what each relay has. */
+    private fun relaysHold(vararg on: Pair<String, NostrEvent>) = coEvery { nostr.lookupNewestReplaceable(3, me, any(), any(), any()) } returns
         NostrService.ReplaceableLookup(
-            lists.maxBy { it.createdAt }, asked = 3, answered = 3,
+            on.map { it.second }.maxByOrNull { it.createdAt }, asked = 3, answered = 3,
             answeredBy = setOf("wss://own.example", "wss://own2.example", "wss://third.example"),
-            newestBy = lists.withIndex().associate { (i, list) -> "wss://relay$i.example" to list },
+            newestBy = on.toMap(),
         )
 
     @Test
@@ -543,8 +547,7 @@ class FollowListRestoreTest {
         sideRelayTakes = true
         outcomes += BroadcastTally.Outcome.REFUSED
         assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, shown(old)))
-        feed.scope.coroutineContext.job.cancelAndJoin()
-        open()
+        relaunch()
         val again = shown(old)
         assertEquals("relay", again.current?.id)
         assertTrue(again.changesSomething)
@@ -573,6 +576,58 @@ class FollowListRestoreTest {
         assertNull(shown(old).newerElsewhere)
         assertNull("nor when Scan Relays finds it", lists.previewNow(old, listOf(ListVersion.of(posted.last()))).getOrThrow().newerElsewhere)
         assertNull(lists.undoUnfollow(ListVersion.of(follows("before", now - 3000, x))))
+    }
+
+    /** Closes the app and opens it again, showing [y] as it did. */
+    private suspend fun relaunch() {
+        feed.scope.coroutineContext.job.cancelAndJoin()
+        open()
+    }
+
+    /** Restores the oldest copy, every relay refusing it: the list it signed. */
+    private suspend fun refusedRestore(): NostrEvent {
+        val old = copy()
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, shown(old)))
+        return posted.last()
+    }
+
+    @Test
+    fun `a refused restore one of your own relays has after all is the newest list again`() = runBlocking {
+        val restored = refusedRestore()
+        relaysHold("wss://OWN.example/" to restored)
+        assertEquals("the next follow keeps it", listOf(x, z), follow(z))
+        relaunch()
+        // Known as real after a relaunch too, though now only a relay that doesn't count has it.
+        relaysHold("wss://third.example" to restored)
+        assertEquals(restored.id, shown(copy()).current?.id)
+    }
+
+    @Test
+    fun `List backups takes it as the newest list too, also after a relaunch`() = runBlocking {
+        val restored = refusedRestore()
+        relaunch()
+        relaysHold("wss://third.example" to restored)
+        assertTrue("a relay that doesn't count changes nothing", lists.previewNow(copy()).getOrNull()?.current?.id != restored.id)
+        relaysHold("wss://own2.example" to restored)
+        assertEquals(restored.id, shown(copy()).current?.id)
+        relaunch()
+        relaysHold("wss://third.example" to restored)
+        assertEquals("saved", restored.id, shown(copy()).current?.id)
+    }
+
+    @Test
+    fun `a refused list built on one that turned up goes back to that one`() = runBlocking {
+        val restored = refusedRestore()
+        relaysHold("wss://own.example" to restored)
+        // Built on the restored list, refused before it turned up: signed while both were on their way.
+        val later = follows("later", restored.createdAt + 1, x, z)
+        feed.listRefused(later.asListCopy(), restored.asListCopy())
+        assertEquals(listOf(y), feed.refusedLists.settled(later.asListCopy())!!.tags.filter { it[0] == "p" }.map { it[1] })
+        assertEquals(restored.id, shown(copy()).current?.id)
+        assertEquals(restored.asListCopy(), feed.refusedLists.settled(later.asListCopy()))
+        relaunch()
+        assertEquals(restored.asListCopy(), feed.refusedLists.settled(later.asListCopy()))
     }
 
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */

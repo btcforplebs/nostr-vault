@@ -182,8 +182,9 @@ class ListBackupService @Inject constructor(
                 dTag = if (old.kind >= 30000) old.d else null,
             )
         }.getOrElse { NostrService.ReplaceableLookup(null, 0, 0) }
-        // Never a follow list every relay refused: the vault keeps it, and another relay may.
+        // Never a follow list every relay refused: the vault keeps it, and another relay may. Unless an own one has it after all.
         val refused = feedService.refusedLists
+        if (old.kind == 3) refused.taken(lookup, own)
         return when (val base = ListMerge.editBase(refused.real(lookup), vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
             is ListMerge.EditBase.Found -> Result.success(base.event)
             ListMerge.EditBase.None -> Result.success(null)

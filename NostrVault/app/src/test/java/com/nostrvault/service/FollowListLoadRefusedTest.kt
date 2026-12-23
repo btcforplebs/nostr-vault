@@ -4,6 +4,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.DeletedNotesStore
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -85,6 +86,7 @@ class FollowListLoadRefusedTest {
         val nostr = mockk<NostrService>(relaxed = true)
         every { nostr.configStore } returns store
         every { nostr.activeHexPubkey } returns me
+        coEvery { nostr.ownListRelays(me) } returns listOf("$url/other/")
         val context = mockk<android.content.Context>(relaxed = true) { every { filesDir } returns tmp.root }
         return FeedService(
             appContext = context,
@@ -156,6 +158,28 @@ class FollowListLoadRefusedTest {
         feed = open()
         feed.loadContactList()
         assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `a refused list one of the account's own relays has after all is shown`() = runBlocking {
+        val refused = list(now - 10, x)
+        val later = list(now - 5, x, w)
+        feed.refusedLists.refused(refused, list(now - 1000, y))
+        feed.refusedLists.refused(later, refused)
+        feed.ownContactListCreatedAt = later.createdAt
+        feed.ownContactListAccountKey = npub
+        held["vault"] = later
+        feed.loadContactList()
+        assertEquals("the vault alone doesn't count", listOf(y), feed.followedPubkeys.value)
+        held["other"] = refused
+        feed.loadContactList()
+        assertEquals(listOf(x), feed.followedPubkeys.value)
+        assertEquals(refused, feed.knownContactList)
+        feed.scope.coroutineContext.job.cancelAndJoin()
+        feed = open()
+        held.remove("other")
+        feed.loadContactList()
+        assertEquals("saved: the later one goes back to it", listOf(x), feed.followedPubkeys.value)
     }
 
     @Test
