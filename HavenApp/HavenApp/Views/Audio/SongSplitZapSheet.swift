@@ -19,7 +19,7 @@ struct SongSplitZapSheet: View {
 
     enum RowStatus: Equatable { case sending, sent, failed }
 
-    private var amount: Int { Int(amountText.trimmingCharacters(in: .whitespaces)) ?? 0 }
+    private var amount: Int { TypedAmount.sats(amountText, max: 10_000_000) ?? 0 }
     private var shares: [SongZapSplit.Share] { SongZapSplit.shares(recipients, total: amount) }
     private var finished: Bool { !status.isEmpty && !status.values.contains(.sending) }
 

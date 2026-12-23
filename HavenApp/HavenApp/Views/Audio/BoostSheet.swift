@@ -26,27 +26,33 @@ struct BoostSheet: View {
     private var payments: [BoostPlan.Payment] { BoostPlan.payments(sats: amount, recipients: recipients) }
 
     private var amount: Int64 {
-        if let typed = Int64(custom.trimmingCharacters(in: .whitespaces)), typed > 0 {
-            return min(typed, BoostPlan.maxSats)
-        }
-        return sats
+        // A typed amount is sent as typed or not at all, never swapped for the preset.
+        typesAmount ? Int64(TypedAmount.sats(custom, max: Int(BoostPlan.maxSats)) ?? 0) : sats
     }
+
+    private var typesAmount: Bool { !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private var cashu: Bool { PayZapsWith.choice(accountHex: ZapPayer.activeAccountHex()) == .cashu }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Amount") {
+                Section {
                     Picker("Amount", selection: $sats) {
                         ForEach(BoostPlan.presets, id: \.self) { Text("\($0)").tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .disabled(!custom.isEmpty)
+                    .disabled(typesAmount)
                     TextField("Other amount (sats)", text: $custom)
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif
+                } header: {
+                    Text("Amount")
+                } footer: {
+                    if typesAmount && amount == 0 {
+                        Text("Type a whole number of sats, up to \(BoostPlan.maxSats.formatted()).")
+                    }
                 }
                 .disabled(sending || results != nil)
                 Section {
