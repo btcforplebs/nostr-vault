@@ -92,7 +92,7 @@ struct NoteDetailView: View {
     /// (`NoteDetailView+Landing`).
     @State var stage = MotionStage(readerKeepsIt: true)
     /// Where the rows are, for the one that becomes the main note.
-    @State var rowFrames = OpenMorphFrames()
+    @State var rowFrames = TappedRowFrames()
     /// A tapped note is in focus: it stands in the middle of the screen, not
     /// on the landing line.
     @State var centresNote = false

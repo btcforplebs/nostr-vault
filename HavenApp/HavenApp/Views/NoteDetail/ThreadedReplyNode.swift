@@ -12,7 +12,7 @@ struct ThreadedReplyNode: View {
     var onMedia: ((URL, [URL]) -> Void)? = nil
     let focusedNoteId: String
     /// Where each row sits, for the one that is tapped (`TappedRowRise`).
-    let rowFrames: OpenMorphFrames
+    let rowFrames: TappedRowFrames
     /// A reply was tapped: the page is about it now.
     let onPick: (String) -> Void
 

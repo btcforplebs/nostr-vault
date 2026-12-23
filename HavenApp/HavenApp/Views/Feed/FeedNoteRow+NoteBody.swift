@@ -113,6 +113,7 @@ extension FeedNoteRow {
                 }
                 if !bodySource.mediaURLs.isEmpty {
                     feedMediaCarousel(urls: bodySource.mediaURLs)
+                        .opensAsPicture()
                 }
                 ForEach(LinkCards.shown(bodySource.linkURLs), id: \.self) { url in
                     LinkPreviewCard(url: url)
@@ -159,13 +160,13 @@ extension FeedNoteRow {
                 }
                 NoteTranslateButton(noteID: bodySource.id, content: bodySource.content, kind: bodySource.kind)
             }
-            .morphsPostText(size: 17)
+            .opensAsWords()
             .padding(.top, 4)
 
             // Media previews
             if !body.mediaURLs.isEmpty {
                 feedMediaCarousel(urls: body.mediaURLs)
-                    .morphsPostPicture()
+                    .opensAsPicture()
                     .padding(.top, 4)
             }
 

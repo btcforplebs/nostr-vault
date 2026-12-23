@@ -53,7 +53,7 @@ extension NoteDetailView {
     /// A tapped reply, or a note above, becomes the note the page is about.
     func openReply(_ id: String, _ proxy: ScrollViewProxy) {
         guard id != focusedNoteId else { return }
-        rowFrames.tapped(id, asLine: condensedReplies)
+        rowFrames.tapped(id)
         stage.tap {
             centresNote = true
             focus(id)
