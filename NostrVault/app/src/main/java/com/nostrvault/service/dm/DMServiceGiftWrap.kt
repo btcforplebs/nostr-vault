@@ -141,6 +141,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                     isNIP04 = false,
                     rumorId = com.nostrvault.util.NostrEventId.of(rumorObj),
                     replyTo = DMReply.parentId(rumorObj["kind"]?.jsonPrimitive?.intOrNull, rumorTags),
+                    emoji = com.nostrvault.data.model.MessageEmoji.of(content, rumorTags),
                 )
 
                 recordOpened(counterparty, message)

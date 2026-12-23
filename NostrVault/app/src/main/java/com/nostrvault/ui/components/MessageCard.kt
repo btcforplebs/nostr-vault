@@ -1,8 +1,6 @@
 package com.nostrvault.ui.components
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -34,7 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.imageLoader
 import com.nostrvault.data.model.ArticleMeta
 import com.nostrvault.data.model.BlockedPeople
 import com.nostrvault.data.model.FeedNote
@@ -334,21 +331,10 @@ private fun rememberSavedPicture(note: FeedNote): ImageBitmap? {
     val context = LocalContext.current
     val picture by produceState<ImageBitmap?>(null, note.id) {
         value = withContext(Dispatchers.IO) {
-            MessageCardText.picture(note)?.let { runCatching { savedPicture(context, it) }.getOrNull() }
+            MessageCardText.picture(note)?.let { runCatching { savedPicture(context, it, PICTURE_PX) }.getOrNull() }
         }?.asImageBitmap()
     }
     return picture
 }
-
-@OptIn(coil.annotation.ExperimentalCoilApi::class)
-private fun savedPicture(context: Context, url: String): Bitmap? =
-    context.imageLoader.diskCache?.openSnapshot(url)?.use { saved ->
-        val path = saved.data.toFile().path
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, size)
-        var sample = 1
-        while (minOf(size.outWidth, size.outHeight) / (sample * 2) >= PICTURE_PX) sample *= 2
-        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
 
 private const val PICTURE_PX = 156

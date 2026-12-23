@@ -242,6 +242,7 @@ internal fun MessageBubble(
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
                             canPay = !holdMedia,
+                            emoji = message.emoji,
                             modifier = Modifier.padding(
                                 start = 14.dp,
                                 end = 14.dp,

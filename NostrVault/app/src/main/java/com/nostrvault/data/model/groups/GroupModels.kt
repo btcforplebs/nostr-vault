@@ -85,6 +85,8 @@ data class GroupMessage(
     val media: List<GroupImeta> = emptyList(),
     /** The id of the message this one replies to (GroupReply: a `q`, or an `e` marked reply); null for none. */
     val replyTo: String? = null,
+    /** Its custom emoji (MessageEmoji). */
+    val emoji: List<com.nostrvault.service.CustomEmoji> = emptyList(),
 ) {
     companion object {
         /**
@@ -103,6 +105,7 @@ data class GroupMessage(
                 isFromMe = me.isNotEmpty() && event.pubkey == me.lowercase(),
                 media = GroupImeta.list(event.tags),
                 replyTo = replyTo,
+                emoji = com.nostrvault.data.model.MessageEmoji.of(event.content, event.tags),
             )
         }
     }
