@@ -13,7 +13,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, relayLists, BROADCAST_RELAYS, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { askRelay, editKnown, MAX_SKEW } from "./follows.js"
 import { checkSigned } from "./sync.js"
-import { inTurn } from "./in-turn.js"
+import { inTurn, timedCtx } from "./in-turn.js"
 import { hasMutedWord, isBlockedSubject, isMutedNote as gateMuted, gateWeb, noteSubject } from "./web-gate.js"
 import { findExtension } from "../signer/nip07.js"
 import { groupNotifications, classify } from "./notifications.js"
@@ -454,16 +454,16 @@ export async function setBlock(ctx, target, { block = true, isPrivate = false, a
   target = String(target ?? "").toLowerCase()
   if (!HEX64.test(target)) throw new Error("That isn't a profile that can be blocked.")
   if (target === me) throw new Error("You can't block yourself.")
-  return publishMuteList(ctx, base => editedBlockList(base, { target, block, isPrivate, crypto: ctx.signer.crypto, me }), { ask, publish })
+  return publishMuteList(ctx, (base, crypto) => editedBlockList(base, { target, block, isPrivate, crypto, me }), { ask, publish })
 }
 
 /**
- * Publish a new kind 10000 that `edit(base)` (-> { tags, content }) builds on the newest list: find it, guard it, edit
+ * Publish a new kind 10000 that `edit(base, crypto)` (-> { tags, content }) builds on the newest list: find it, guard it, edit
  * it, sign it, send it to the write relays, keep it in Haven's outbox, and show it at once. Throws (and publishes
  * nothing) when the guard or the edit refuses, or no relay took it. Blocking (setBlock) and muted words
  * (muted-words.js) both go through here, one change at a time (in-turn.js). `ask` and `publish` are for tests. -> { event, relays }
  */
-export const publishMuteList = (ctx, edit, opts) => inTurn(`10000:${ctx.session.pubkey}`, () => changeMuteList(ctx, edit, opts))
+export const publishMuteList = (ctx, edit, opts) => inTurn(`10000:${ctx.session.pubkey}`, () => changeMuteList(timedCtx(ctx), edit, opts))
 
 async function changeMuteList(ctx, edit, { ask, publish = (urls, ev) => pool.publish(urls, ev) } = {}) {
   const me = ctx.session.pubkey
@@ -473,7 +473,7 @@ async function changeMuteList(ctx, edit, { ask, publish = (urls, ev) => pool.pub
   const known = state.pubkey === me ? state.publicEntries : 0
   const refused = blockGuard({ ...found, known })
   if (refused) throw new Error(refused)
-  const { tags, content } = await edit(found.base)
+  const { tags, content } = await edit(found.base, ctx.signer.crypto)
   const template = { kind: 10000, created_at: Math.max(now(), (found.base?.created_at ?? 0) + 1), tags, content }
   const event = checkSigned(await ctx.signer.signEvent(template), template, me)
   const { network, local } = publishRelays(write)
