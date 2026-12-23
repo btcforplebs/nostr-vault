@@ -349,6 +349,35 @@ test("play on a song or podcast that isn't here loads it, then plays it: one tap
   assert.deepEqual(asked.filter(a => a.startsWith("audio")), [`audio ${MP3}`])
 })
 
+test("play on a song the vault brings late, and no relay has, still plays it: one tap", async () => {
+  relays.set("wss://empty.example", [])
+  let answer // the vault answers when this is called
+  const start = async () => {
+    refLoad.forgetRefs(); asked.length = 0; vaultWith(song)
+    const q = vault.feed.query, held = new Promise(r => { answer = r }); vault.feed.query = async f => { await held; return q(f) }
+    setActionContext({ me: PK, session: { pubkey: PK }, vault, account: { relays: { read: ["wss://empty.example"], write: [] }, follows: [] } })
+    const host = await draw(dm(`${naddr(36787, "s")} ${MP3}`)); assert.match(host.text, /Tap to load/); return host
+  }
+  const sounds = () => asked.filter(a => a.startsWith("audio")), tap = (host, ...more) => act(() => { buttons(host.cls("msg-card")[0])[0].on.click(); for (const f of more) f() })
+  const until = async what => { for (let i = 0; i < 100 && !what(); i++) await wait(10); assert.ok(what()) }
+  for (const late of [false, true]) { // while the relays are still being asked, and after they had nothing
+    const host = await start()
+    await tap(host); if (late) await until(() => /Not on your relays/.test(host.text))
+    answer(); await until(() => player.current())
+    assert.deepEqual(sounds(), ["audio https://music.example/s.mp3"], late ? "late" : "meanwhile")
+    await act(() => player.stop())
+  }
+  // Not when something else was started, the chat was left, or its author is blocked.
+  const { blocked } = (await load("/src/net/blocks.js")).getBlocks()
+  for (const [name, want, meanwhile] of [["else", [`audio ${MP3}`], host => buttons(host.cls("msg-audio")[0])[0].on.click()], ["left", []], ["blocked", [], () => blocked.add(PK)]]) {
+    const host = await start()
+    await tap(host, ...(meanwhile ? [() => meanwhile(host)] : [])); await until(() => /Not on your relays/.test(host.text))
+    if (name === "left") await clear()
+    answer(); await wait(60)
+    assert.deepEqual(sounds(), want, name); blocked.delete(PK); await act(() => player.stop())
+  }
+})
+
 test("a custom emoji is a picture only when it is one of your own and this page already has it; else its name", async () => {
   const text = "hi :cat: :dog:", url = "https://emoji.example/cat.png", pics = h => h.cls("custom-emoji").length, tags = [...EMOJI, ["emoji", "dog", "https://emoji.example/dog.png"]]
   const all = async () => [pics(await draw(dm(text, { tags }))), pics(await draw(group(text, true, tags)))]
