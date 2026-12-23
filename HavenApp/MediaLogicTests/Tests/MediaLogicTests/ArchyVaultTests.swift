@@ -121,11 +121,11 @@ final class ArchyVaultTests: XCTestCase {
     func testDeleteEverywhereStaysWithItsAccount() throws {
         var c = HavenConfig()
         c.setArchyVault(link, name: "Box")
-        let other = try XCTUnwrap(ArchyVaultLink(nodeNpub: node, port: 18182, vaultID: Self.npub("66"), ownerNpub: mac))
+        let other = try XCTUnwrap(ArchyVaultLink(nodeNpub: node, port: 18182, vaultID: Self.npub("77"), ownerNpub: mac))
         c.setArchyVault(other, name: "Other")
         XCTAssertEqual(c.archyVaults(ownerNpub: owner).map(\.name), ["Box"])
         XCTAssertEqual(c.archyVaults(ownerNpub: mac).map(\.name), ["Other"])
-        XCTAssertEqual(c.archyVaults(ownerNpub: Self.npub("77")), [])
+        XCTAssertEqual(c.archyVaults(ownerNpub: Self.npub("88")), [])
         // The app passes on only the active account's.
         let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
