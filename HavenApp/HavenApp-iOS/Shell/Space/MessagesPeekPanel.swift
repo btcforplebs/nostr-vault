@@ -58,7 +58,7 @@ struct MessagesPeekPanel: View {
                 Text(profile?.bestName ?? String(chat.id.prefix(10)))
                     .font(.appSystem(size: 14, weight: chat.unreadCount > 0 ? .bold : .semibold))
                     .lineLimit(1)
-                Text(DMFile.displayText(chat.lastMessage?.content ?? ""))
+                Text(MessagePreview.text(chat.lastMessage?.content ?? "", replyTo: chat.lastMessage?.replyTo, profiles: nostrService.profiles))
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)
                     .lineLimit(1)

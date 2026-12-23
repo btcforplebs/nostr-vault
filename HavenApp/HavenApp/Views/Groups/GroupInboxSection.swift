@@ -180,7 +180,7 @@ struct GroupRow: View {
         let fold = GroupWebFold.fold(id: m.id, sender: m.senderPubkey, fromMe: m.isFromMe, content: m.content,
                                      replyTo: m.replyTo, in: FeedService.shared.feedGate, me: groups.account,
                                      revealed: [])
-        guard fold != .shown else { return Self.preview(m.content, profiles: nostrService.profiles) }
+        guard fold != .shown else { return Self.preview(m, profiles: nostrService.profiles) }
         let parts = DMAttachment.split(m.content, withVideos: true, types: m.mediaTypes)
         return GroupWebFold.outsideLine(fold, content: m.content, hasText: !parts.text.isEmpty,
                                         photos: parts.images.count, videos: parts.videos.count)
@@ -213,11 +213,8 @@ struct GroupPicture: View {
 }
 
 extension GroupRow {
-    /// The row's last message: names for mentions, and "Photo" for a photo with no words (GroupPhoto).
-    static func preview(_ content: String, profiles: [String: FeedProfile]) -> String {
-        let split = DMAttachment.split(content)
-        let words = split.images.isEmpty ? content : split.text
-        if words.isEmpty { return String(localized: "Photo") }
-        return MessageMentions.plain(words, names: MessageMentions.known(in: words, profiles: profiles))
+    /// The row's last message in words (MessagePreview): names for mentions, "Photo" for a photo with none.
+    static func preview(_ m: GroupMessage, profiles: [String: FeedProfile]) -> String {
+        MessagePreview.text(m.content, replyTo: m.replyTo, types: m.mediaTypes, profiles: profiles)
     }
 }

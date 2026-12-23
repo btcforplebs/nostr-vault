@@ -27,9 +27,8 @@ enum DMReply {
     }
 
     /// The parent's first line, for the quote and the reply bar.
-    static func preview(_ content: String) -> String {
-        if DMFile.parseLink(content) != nil { return "Photo or video" }
-        return GroupReply.preview(content)
+    static func preview(_ content: String, replyTo: String? = nil, names: [String: String] = [:]) -> String {
+        GroupReply.preview(content, replyTo: replyTo, names: names)
     }
 
     private static func isEventId(_ s: String) -> Bool {
