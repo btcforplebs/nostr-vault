@@ -1,7 +1,6 @@
 package com.nostrvault.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,10 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
@@ -39,9 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -50,15 +43,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
-import androidx.activity.compose.rememberLauncherForActivityResult
 import com.nostrvault.setup.IdentityInput
+import com.nostrvault.setup.identityChecksumOK
+import com.nostrvault.ui.components.IdentityInputField
+import com.nostrvault.ui.components.ModeCard
+import com.nostrvault.ui.components.ModeTone
 import com.nostrvault.ui.components.NostrConnectPairing
+import com.nostrvault.ui.components.identityFieldShowsSecret
+import com.nostrvault.ui.components.modeLine
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
-import com.nostrvault.ui.theme.SuccessGreen
 
 // The "I already use Nostr" path: one key field, a relay check, then the
 // import tour. Same as iOS UseNostrSteps.swift (design: Tory's mockup,
@@ -70,9 +65,6 @@ internal val Muted = SecondaryText.copy(alpha = 0.6f)
 // Your key
 // ══════════════════════════════════════════════════════════════════
 
-private enum class ModeTone { READ, POST, ERROR }
-private data class ModeLine(val tone: ModeTone, val title: String, val detail: String)
-
 /**
  * One field for whatever the person already has. What they paste decides the
  * mode ([IdentityInput]): an npub or name@domain is read-only, a private key
@@ -82,7 +74,7 @@ private data class ModeLine(val tone: ModeTone, val title: String, val detail: S
 internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
     val raw by viewModel.useNostrInput.collectAsState()
     // A pasted nsec shows in full in the field.
-    com.nostrvault.ui.components.SecureWindowEffect(com.nostrvault.ui.components.showsSecretKey(raw))
+    com.nostrvault.ui.components.SecureWindowEffect(identityFieldShowsSecret(raw))
     val password by viewModel.useNostrPassword.collectAsState()
     val confirm by viewModel.useNostrConfirm.collectAsState()
     val error by viewModel.error.collectAsState()
@@ -93,7 +85,7 @@ internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
     var showPassword by remember { mutableStateOf(false) }
 
     val kind = remember(raw) { IdentityInput.parse(raw) }
-    val checksumOK = remember(kind) { viewModel.keyChecksumOK(kind) }
+    val checksumOK = remember(kind) { identityChecksumOK(kind) }
     val line = modeLine(kind, checksumOK)
     val isUsable = line != null && line.tone != ModeTone.ERROR
     val needsPassword = (kind is IdentityInput.SecretKey && checksumOK) || kind is IdentityInput.EncryptedSecretKey
@@ -101,10 +93,6 @@ internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
     val passwordProblem = if (needsPassword) viewModel.useNostrPasswordProblem(kind) else null
     val canContinue = isUsable && passwordProblem == null
     val submit = { if (canContinue && !isWorking) { focusManager.clearFocus(); viewModel.continueUseNostr() } }
-
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.trim()?.let(viewModel::setUseNostrInput)
-    }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -124,42 +112,18 @@ internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
         )
         Spacer(Modifier.height(20.dp))
 
-        OutlinedTextField(
+        IdentityInputField(
             value = raw,
             onValueChange = viewModel::setUseNostrInput,
-            placeholder = { Text("npub, name@domain, nsec or bunker://", fontFamily = FontFamily.Monospace, fontSize = 14.sp) },
-            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp),
-            singleLine = true,
-            trailingIcon = {
-                IconButton(onClick = {
-                    scanner.launch(
-                        ScanOptions().apply {
-                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            setPrompt("Scan your key or signer link")
-                            setBeepEnabled(false)
-                            setOrientationLocked(true)
-                        },
-                    )
-                }) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan a QR code", tint = WizardAccent)
-                }
-            },
-            // The keyboard covers Continue on a phone; its action does the same.
-            keyboardOptions = KeyboardOptions(
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Ascii,
-                imeAction = if (needsPassword) ImeAction.Next else ImeAction.Go,
-            ),
-            keyboardActions = KeyboardActions(onGo = { submit() }),
+            accent = WizardAccent,
             colors = wizardTextFieldColors(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = "Your key or name" },
+            imeAction = if (needsPassword) ImeAction.Next else ImeAction.Go,
+            onGo = submit,
         )
 
         line?.let {
             Spacer(Modifier.height(16.dp))
-            ModeCard(it)
+            ModeCard(it, background = WizardBgCard)
         }
 
         if (needsPassword) {
@@ -260,71 +224,6 @@ internal fun UseNostrKeyStep(viewModel: SetupWizardViewModel) {
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-/** What the pasted thing means, in one line. Shape first, then the checksum,
- *  so a cut-off key says so before Continue. */
-private fun modeLine(kind: IdentityInput, checksumOK: Boolean): ModeLine? {
-    if ((kind is IdentityInput.PublicKey || kind is IdentityInput.SecretKey) && !checksumOK) {
-        return ModeLine(
-            ModeTone.ERROR, "That doesn't look complete",
-            "Check that you copied the whole key. npub and nsec keys are 63 characters.",
-        )
-    }
-    return when (kind) {
-        IdentityInput.Empty -> null
-        is IdentityInput.PublicKey -> ModeLine(
-            ModeTone.READ, "Read-only",
-            "You can see your feed, notes and follows. Add your private key later in Settings to post.",
-        )
-        is IdentityInput.Nip05 -> ModeLine(
-            ModeTone.READ, "${kind.name} · read-only",
-            "We'll look this up when you continue. Add your private key later in Settings to post.",
-        )
-        is IdentityInput.SecretKey -> ModeLine(
-            ModeTone.POST, "You can post",
-            "Post, reply, DM and zap. Your key is saved encrypted on this device.",
-        )
-        is IdentityInput.EncryptedSecretKey -> ModeLine(
-            ModeTone.POST, "Encrypted key · you can post", "Enter the password you locked it with.",
-        )
-        is IdentityInput.RemoteSigner -> ModeLine(
-            ModeTone.POST, "Signer link · you can post", "Continue connects to your signer app. It approves each post.",
-        )
-        IdentityInput.HexKey, IdentityInput.Unrecognised -> ModeLine(ModeTone.ERROR, "That doesn't look right", kind.hint.orEmpty())
-    }
-}
-
-@Composable
-private fun ModeCard(line: ModeLine) {
-    val color = when (line.tone) {
-        ModeTone.READ -> SecondaryText
-        ModeTone.POST -> SuccessGreen
-        ModeTone.ERROR -> ErrorRed
-    }
-    val icon = when (line.tone) {
-        ModeTone.READ -> Icons.Default.Visibility
-        ModeTone.POST -> Icons.Default.CheckCircle
-        ModeTone.ERROR -> Icons.Default.ErrorOutline
-    }
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(WizardBgCard)
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .padding(12.dp)
-            .semantics(mergeDescendants = true) {},
-    ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(line.title, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(3.dp))
-            Text(line.detail, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp)
-        }
     }
 }
 
