@@ -39,6 +39,7 @@ import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Restoring a follow list from List backups, a copy saved on this phone included: only for the open account, the list
@@ -722,6 +723,61 @@ class FollowListRestoreTest {
         assertTrue(lists.previewNow(copy()).isFailure)
         val next = throwaway()
         assertEquals(listOf(y, w, next), follow(next))
+    }
+
+    @Test
+    fun `a nuclear unfollow every relay refuses says so and changes nothing`() = runBlocking {
+        onRelays = follows("relay", now - 1000, y, z)
+        feed._followedPubkeys.value = listOf(y, z)
+        outcomes += BroadcastTally.Outcome.REFUSED
+        var kept: ListVersion? = null
+        val said = lists.unfollowMany(setOf(z)) { kept = it }
+        assertEquals(ListVersionSave.Outcome.Refused(FollowListCopies.UNFOLLOW_NOT_TAKEN), said)
+        assertEquals("relay", kept?.id)
+        assertEquals(listOf(y, z), feed.followedPubkeys.value)
+        assertEquals("the list before it is the real one", onRelays!!.asListCopy(), feed.refusedLists.settled(posted.single().asListCopy()))
+        relaunch()
+        assertEquals("not the refused one, which the vault has", "relay", shown(copy()).current?.id)
+        // The next one goes out, on the same list.
+        assertTrue(lists.unfollowMany(setOf(z)) {} is ListVersionSave.Outcome.Saved)
+        assertEquals(listOf(y), people(posted.last()))
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+    }
+
+    @Test
+    fun `a merge of follows every relay refuses says so and changes nothing`() = runBlocking {
+        vault += follows("old", now - 3000, x)
+        suspend fun merge(): ListVersionSave.Outcome {
+            lists.load()
+            val start = lists.mergeStart(FollowListCopies.key)
+            val rows = ListVersionMerge.buildMerge(start.current, start.versions.filter { it.v.id == "old" }, start.versions).map { it.copy(ticked = true) }
+            return lists.saveMerge(FollowListCopies.key, start.current, setOf(me), rows)
+        }
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(ListVersionSave.Outcome.Refused(FollowListCopies.MERGE_NOT_TAKEN), merge())
+        assertEquals(setOf(x, y), people(posted.single()).toSet())
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+        assertEquals("the list before it is the real one", onRelays!!.asListCopy(), feed.refusedLists.settled(posted.single().asListCopy()))
+        assertTrue(merge() is ListVersionSave.Outcome.Saved)
+        assertEquals(setOf(x, y), feed.followedPubkeys.value.toSet())
+    }
+
+    @Test
+    fun `a follow tapped during a nuclear unfollow waits for it`() = runBlocking {
+        onRelays = follows("relay", now - 1000, y, z)
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        val answers = LinkedBlockingQueue<(BroadcastTally.Outcome) -> Unit>()
+        every { nostr.postEvent(any(), any()) } answers { posted += firstArg<NostrEvent>(); onRelays = firstArg(); answers.put(secondArg()) }
+        val cut = async(Dispatchers.IO) { lists.unfollowMany(setOf(z)) {} }
+        val answer = withContext(Dispatchers.IO) { answers.poll(5, TimeUnit.SECONDS)!! }
+        feed.followUser(x)
+        delay(300)
+        assertEquals("only the unfollow so far", 1, posted.size)
+        answer(BroadcastTally.Outcome.ACCEPTED)
+        assertTrue(cut.await() is ListVersionSave.Outcome.Saved)
+        withContext(Dispatchers.IO) { answers.poll(5, TimeUnit.SECONDS)!! }(BroadcastTally.Outcome.ACCEPTED)
+        assertEquals(listOf(y, x), people(posted.last()))
     }
 
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */

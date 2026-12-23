@@ -256,19 +256,35 @@ class ListBackupService @Inject constructor(
      * kind 3 keeps the newest content. Never called without a tap.
      */
     suspend fun restore(old: ListVersion, shown: Preview): String? {
-        // One follow list signed at a time: a follow tapped just before goes out first, one tapped now waits.
-        val error = if (old.kind == 3) feedService.contactListPublishMutex.withLock { restoreList(old, shown) } else restoreList(old, shown)
+        val error = oneAtATime(old.kind) { restoreList(old, shown) }
         load()
         return error
     }
 
-    private suspend fun restoreList(old: ListVersion, shown: Preview): String? {
+    /** One follow list signed at a time: a follow tapped just before goes out first, one tapped now waits. */
+    private suspend fun <T> oneAtATime(kind: Int, save: suspend () -> T): T =
+        if (kind == 3) feedService.contactListPublishMutex.withLock { save() } else save()
+
+    /** Sends a save's new list. A follow list waits for a relay to take it ([postFollows]); [taken] is false when none did. */
+    private inner class Sending {
         var taken = true
-        var replaced: NostrEvent? = null
-        val saverFor = saver(old.pubkey, feedRelays(old.kind)) { signed ->
+
+        /** The list the new one takes the place of, null for none. */
+        var replaced: ContactManager.ListCopy? = null
+
+        suspend fun post(signed: NostrEvent): Boolean {
             if (signed.kind == 3) taken = postFollows(signed, replaced) else nostrService.postEvent(signed)
-            taken
-        }.getOrElse { return it.message }
+            return taken
+        }
+
+        /** [outcome], or what to say ([notTaken]) when no relay took the list. */
+        fun said(outcome: ListVersionSave.Outcome, notTaken: String): ListVersionSave.Outcome =
+            if (outcome is ListVersionSave.Outcome.Saved && !taken) ListVersionSave.Outcome.Refused(notTaken) else outcome
+    }
+
+    private suspend fun restoreList(old: ListVersion, shown: Preview): String? {
+        val sending = Sending()
+        val saverFor = saver(old.pubkey, feedRelays(old.kind), sending::post).getOrElse { return it.message }
         val outcome = saverFor(old).save(
             old.pubkey, old.kind, shown.current?.id, "restore",
             refuse = { current ->
@@ -280,13 +296,12 @@ class ListBackupService @Inject constructor(
                 }
             },
         ) { current ->
-            replaced = current
+            sending.replaced = current?.asListCopy()
             val now = current?.let(ListVersion::of)
             val (tags, content) = ListHistory.restored(FollowListCopies.restoring(old, now), now)
             ListVersionSave.Build.Ready(tags, content)
         }
-        if (outcome is ListVersionSave.Outcome.Saved && !taken) return FollowListCopies.NOT_TAKEN
-        return (outcome as? ListVersionSave.Outcome.Refused)?.message
+        return (sending.said(outcome, FollowListCopies.NOT_TAKEN) as? ListVersionSave.Outcome.Refused)?.message
     }
 
     /** Whether this phone saved a newer follow list than the person was [shown]. */
@@ -296,11 +311,11 @@ class ListBackupService @Inject constructor(
     }
 
     /**
-     * Sends a restored follow list and waits until a relay takes it; false when every one refused. Until then a reload
-     * can't put the vault's copy on screen, so one nobody took is never shown as restored (bug 10). Refused, it is
+     * Sends a new follow list and waits until a relay takes it; false when every one refused. Until then a reload
+     * can't put the vault's copy on screen, so one nobody took is never shown as saved (bug 10). Refused, it is
      * kept as such with the list it [replaced], so no later follow or restore takes it for the real one.
      */
-    private suspend fun postFollows(signed: NostrEvent, replaced: NostrEvent?): Boolean {
+    private suspend fun postFollows(signed: NostrEvent, replaced: ContactManager.ListCopy?): Boolean {
         feedService.refusedContactListCreatedAt = signed.createdAt
         val before = feedService.followedPubkeys.value
         val outcome = CompletableDeferred<BroadcastTally.Outcome>()
@@ -308,7 +323,7 @@ class ListBackupService @Inject constructor(
         val taken = withTimeoutOrNull(POST_WAIT_MS) { outcome.await() } == BroadcastTally.Outcome.ACCEPTED
         if (!taken) {
             val refused = signed.asListCopy()
-            feedService.listRefused(refused, replaced?.asListCopy() ?: ContactManager.ListCopy(signed.pubkey, emptyList(), "", 0L))
+            feedService.listRefused(refused, replaced ?: ContactManager.ListCopy(signed.pubkey, emptyList(), "", 0L))
             feedService.showAfterRefusedRestore(refused, before)
         }
         feedService.refusedContactListCreatedAt = null
@@ -319,21 +334,31 @@ class ListBackupService @Inject constructor(
      * Nuclear unfollow ([NuclearUnfollow]): one new follow list without [remove], built on the
      * newest list, through the one safe save ([ListVersionSave]): the vault keeps the current
      * list first, and nothing is signed if it can't. [onBackedUp] gets that kept list once it
-     * is safe (for "Backup saved" and Undo), before signing. Never called without a tap.
+     * is safe (for "Backup saved" and Undo), before signing. Refused by every relay, nothing has changed. Never called
+     * without a tap.
      */
     suspend fun unfollowMany(remove: Set<String>, onBackedUp: suspend (ListVersion) -> Unit): ListVersionSave.Outcome {
         val me = configStore.activeAccountHexPubkey.value
         if (me.isEmpty()) return ListVersionSave.Outcome.Refused("No account is signed in. Nothing was changed.")
         load()
+        val outcome = oneAtATime(3) { unfollowList(me, remove, onBackedUp) }
+        load()
+        return outcome
+    }
+
+    private suspend fun unfollowList(me: String, remove: Set<String>, onBackedUp: suspend (ListVersion) -> Unit): ListVersionSave.Outcome {
         val ref = ListVersion(id = "", pubkey = me, kind = 3, createdAt = 0, tags = emptyList(), content = "")
         // Starts from the newest list found now, never from the app's copy.
         val shown = currentList(ref).getOrElse {
             return ListVersionSave.Outcome.Refused(it.message ?: "Your newest follow list can't be checked. Nothing was changed.")
         }
-        val saverFor = saver(me).getOrElse { return ListVersionSave.Outcome.Refused(it.message.orEmpty()) }
-        val outcome = NuclearUnfollow.save(saverFor(ref), me, shown?.id, remove, onBackedUp)
-        load()
-        return outcome
+        val sending = Sending()
+        val saverFor = saver(me, post = sending::post).getOrElse { return ListVersionSave.Outcome.Refused(it.message.orEmpty()) }
+        val outcome = NuclearUnfollow.save(saverFor(ref), me, shown?.id, remove) { kept ->
+            sending.replaced = ContactManager.ListCopy(kept.pubkey, kept.tags, kept.content, kept.createdAt)
+            onBackedUp(kept)
+        }
+        return sending.said(outcome, FollowListCopies.UNFOLLOW_NOT_TAKEN)
     }
 
     /**
@@ -403,16 +428,20 @@ class ListBackupService @Inject constructor(
         val list = current?.v ?: _groups.value[key]?.firstOrNull()
             ?: return ListVersionSave.Outcome.Refused("No versions of this list are kept. Nothing was changed.")
         ListMergeSave.authorRefusal(list.pubkey, authors)?.let { return ListVersionSave.Outcome.Refused(it) }
-        val saverFor = saver(list.pubkey).getOrElse { return ListVersionSave.Outcome.Refused(it.message.orEmpty()) }
-        val outcome = saverFor(list).save(list.pubkey, key.kind, current?.v?.id, "merge") { now ->
-            ListMergeSave.build(
-                key.kind, now, tags, privateTags,
-                encrypt = { text, nip04 -> nostrService.encryptOwnList(list.pubkey, text, nip04) },
-                decrypt = { text, nip04 -> nostrService.decryptOwnList(list.pubkey, text, nip04) },
-            )
+        val sending = Sending()
+        val saverFor = saver(list.pubkey, post = sending::post).getOrElse { return ListVersionSave.Outcome.Refused(it.message.orEmpty()) }
+        val outcome = oneAtATime(key.kind) {
+            saverFor(list).save(list.pubkey, key.kind, current?.v?.id, "merge") { now ->
+                sending.replaced = now?.asListCopy()
+                ListMergeSave.build(
+                    key.kind, now, tags, privateTags,
+                    encrypt = { text, nip04 -> nostrService.encryptOwnList(list.pubkey, text, nip04) },
+                    decrypt = { text, nip04 -> nostrService.decryptOwnList(list.pubkey, text, nip04) },
+                )
+            }
         }
         load()
-        return outcome
+        return sending.said(outcome, FollowListCopies.MERGE_NOT_TAKEN)
     }
 
     /** Profiles already known to the app, for naming people in a merge. */
