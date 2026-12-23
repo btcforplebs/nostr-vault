@@ -195,6 +195,7 @@ struct LinkPreviewCard: View {
 
 extension Font {
     /// The app font as `CardSpace` takes it.
+    @MainActor
     static func card(_ size: CGFloat, _ weight: Font.Weight) -> Font { .appSystem(size: size, weight: weight) }
 }
 
