@@ -197,6 +197,10 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   useEffect(() => () => countdown.current?.cancel(), [])
   // Read on every render: going from a reply to the Post button keeps this screen mounted and only changes the hash.
   const target = fixed ?? composeTarget()
+  // What the composer shows, as of the last render: the countdown posts this when it ends, not what was there at the tap.
+  const shown = useRef(null)
+  // While the note is being signed and sent nothing in it can change: the note is already built.
+  const sending = useRef(false)
   // A new note from the Relays feed goes to its relays only (net/publish-only.js); replies and quotes go the usual way.
   const onlyTo = !fixed && !inline && !target ? composeRelays(undefined, ctx.session.pubkey) : null
   const [note, setNote] = useState(null) // { id, event } once looked up; event null when not found
@@ -222,6 +226,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const [loaded, setLoaded] = useState(null) // the key whose draft is in the box
   useEffect(() => {
     let live = true
+    // A countdown for the note that was here stops with it (its draft is kept): it would post the next target's text.
+    if (countdown.current?.cancel()) { countdown.current = null; setPending(null) }
     setLoaded(null); clearDraft(); setMention(null); setWaitPost(false)
     // A new post handed text by "Post about this" (compose-seed.js) starts with it, under the draft.
     const seed = target ? null : takeSeed()
@@ -286,6 +292,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // emoji), else the reaction picker's sheet. A pick goes in at the caret; a custom one keeps its picture for the tag.
   const [emojiOpen, setEmojiOpen] = useState(false)
   const addEmoji = ({ text: piece, tag }) => {
+    if (sending.current) return
     const el = box.current
     setDraft(d => {
       const at = el?.selectionStart ?? d.text.length
@@ -330,8 +337,9 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     })
   }
   // The organizer's drag or Alt+arrow: photo `id` to position `to` of the post order (compose/draft-model.js movePhoto).
-  const movePhotoTo = (id, to) => setDraft(d => movePhoto(d, id, to))
+  const movePhotoTo = (id, to) => { if (!sending.current) setDraft(d => movePhoto(d, id, to)) }
   const removePhoto = id => {
+    if (sending.current) return
     stops.current.get(id)?.abort(); stops.current.delete(id)
     const p = photos.find(x => x.id === id)
     if (p?.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview)
@@ -352,7 +360,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const track = el => setMention(mentionAt(el.value, el.selectionStart))
   const pick = useCallback(pk => {
     const el = box.current, at = mentionAt(el.value, el.selectionStart)
-    if (!at) return setMention(null)
+    if (sending.current || !at) return setMention(null)
     const token = uniqueToken(getProfile(pk)?.name, pk, mentions)
     const next = el.value.slice(0, at.start) + token + " " + el.value.slice(at.end)
     const caret = at.start + token.length + 1
@@ -367,33 +375,46 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // Post waits only on uploads still going: tapped meanwhile, it posts by itself once they're up.
   const canPost = !busy && !pending && !waitPost && hasSomethingToPost(text, photos) && (!target || parent)
   const notReady = photos.filter(p => p.status !== "done").map(p => p.id)
-  const failed = photos.filter(p => p.status === "failed").length
   useEffect(() => {
     if (!waitPost || uploading) return
     setWaitPost(false)
     // ✕ on the only photo while Post waited backs out of the post: with nothing left, nothing is sent (Tron, #1510).
     if (!hasSomethingToPost(text, photos)) return
-    if (failed) setErr(failed === 1 ? "A photo didn't upload. Retry it or remove it, then post." : `${failed} photos didn't upload. Retry or remove them, then post.`)
-    else post()
+    post()
   }, [waitPost, uploading])
 
-  // The iPhone's send delay: the note as it is now waits a few seconds (Settings › Send Delay), then is signed and sent.
+  // The note as the composer shows it now, ready to sign, or null with why not under the box.
+  shown.current = { text, mentions, photos, emojis, target, parent }
+  const buildShown = () => {
+    const now = shown.current, isUp = p => p.status === "done"
+    const failed = now.photos.filter(p => p.status === "failed").length
+    let built
+    try { built = buildPost({ ...now, photos: now.photos.filter(isUp), drop: now.photos.filter(p => !isUp(p)).map(p => p.id) }) } catch (e) { setErr(String(e?.message ?? e)); return null }
+    const why = failed ? (failed === 1 ? "A photo didn't upload. Retry it or remove it, then post." : `${failed} photos didn't upload. Retry or remove them, then post.`)
+      // Never an empty kind 1, whatever led here (Tron, #1510).
+      : !built.content.trim() || !hasSomethingToPost(now.text, now.photos) ? "There's nothing to post yet."
+      // A secret key is never posted; the text stays so it can be taken out (net/secret-key-leak.js). The signer checks too.
+      : eventHasSecretKey(built) ? SECRET_KEY_BLOCKED : ""
+    if (why) setErr(why)
+    return why ? null : built
+  }
+  // The iPhone's send delay: a few seconds' wait (Settings › Send Delay), then the note as it is by then is signed and
+  // sent. The tray stays open meanwhile, so it is built again when the countdown ends.
   const post = () => {
     setErr(""); setResult(null); setUndone(false)
     if (uploading) return setWaitPost(true)
-    let built
-    try { built = buildPost({ text, mentions, photos: ready, target, parent, drop: notReady, emojis }) } catch (e) { return setErr(String(e?.message ?? e)) }
-    // Never an empty kind 1, whatever led here (Tron, #1510).
-    if (!built.content.trim()) return setErr("There's nothing to post yet.")
-    // A secret key is never posted; the text stays so it can be taken out (net/secret-key-leak.js). The signer checks too.
-    if (eventHasSecretKey(built)) return setErr(SECRET_KEY_BLOCKED)
+    if (!buildShown()) return
     const action = sendAction(target), seconds = sendDelaySeconds()
     if (seconds > 0) setPending({ action, total: seconds, remaining: seconds })
     countdown.current = startCountdown({
       seconds,
       onTick: remaining => setPending(p => p && { ...p, remaining }),
-      onDone: () => { countdown.current = null; setPending(null); send(built) },
+      onDone: () => { countdown.current = null; setPending(null); finish() },
     })
+  }
+  const finish = () => {
+    const built = buildShown()
+    if (built) send(built)
   }
   // Cancel: an empty box just closes; one with a note asks, as the iPhone does. The draft is already saved, so Save
   // Draft only closes; Discard deletes it first. A countdown running is stopped either way.
@@ -416,7 +437,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // (inline) stays, empty, for the next reply. A note no relay took, or a send that failed, keeps its text and
   // attachments here with its errors, to try again.
   const send = async ({ content, tags }) => {
-    setBusy(true)
+    setBusy(true); sending.current = true
     try {
       // The same note again after no relay took it: that signed note is sent again, not a second one (it's already in
       // this browser's vault).
@@ -433,7 +454,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       else if (inline) setLoaded(key) // saving again, for the next reply
       else if (canGoBack()) history.back()
       else setFinished(true)
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false); sending.current = false }
   }
 
   const title = !target ? "New Note" : target.mode === "reply" ? "Reply" : "Quote"
@@ -476,7 +497,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
           onKeyUp={e => { if (e.key.startsWith("Arrow") && !mention) track(e.currentTarget) }} onClick={e => track(e.currentTarget)}
           onPaste={e => { const files = [...(e.clipboardData?.files ?? [])]; if (files.some(isMedia)) { e.preventDefault(); addFiles(files) } }} />
         {mention && <MentionPicker ctx={ctx} query={mention.query} onPick={pick} onClose={closePicker} input={box} thread={threadPeople(parent)} />}
-        <ComposeAttachments photos={slotOrder(text, photos)} onMove={movePhotoTo} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file) upload(id, p.file) }} onRemove={removePhoto} />
+        <ComposeAttachments photos={slotOrder(text, photos)} locked={busy} onMove={movePhotoTo} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file && !sending.current) upload(id, p.file) }} onRemove={removePhoto} />
         {photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small compose-photo-error">{p.error}</p>)}
         <div class="compose-tools">
           <ComposeToolbar full={photos.length >= MAX_PHOTOS} off={!!pending || busy} onPhoto={() => setVaultOpen(true)} addFiles={addFiles} addReady={addReady}
