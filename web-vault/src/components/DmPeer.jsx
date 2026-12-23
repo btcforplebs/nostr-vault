@@ -2,7 +2,7 @@
 // and the names). A stranger's picture still waits until you follow them: drawn, it would tell their server your IP.
 import { Fragment } from "preact"
 import { Avatar } from "./Avatar.jsx"
-import { AuthorName } from "./NoteCard.jsx"
+import { MessageName } from "./MessageName.jsx"
 import { isRoom, membersOf } from "../net/dm-room.js"
 
 /** Whether to load a picture for `pk`: only for someone you follow. */
@@ -22,10 +22,10 @@ export function PeerFace({ id, size, follows }) {
 
 /** "Alice, Bob and Carol" for a room; the person's name for a one-to-one. */
 export function PeerName({ id }) {
-  if (!isRoom(id)) return <AuthorName pubkey={id} />
+  if (!isRoom(id)) return <MessageName pubkey={id} />
   const pks = membersOf(id)
-  return <span class="dm-room-name">{pks.map((pk, i) => <Fragment key={pk}>{i ? (i === pks.length - 1 ? " and " : ", ") : ""}<AuthorName pubkey={pk} /></Fragment>)}</span>
+  return <span class="dm-room-name">{pks.map((pk, i) => <Fragment key={pk}>{i ? (i === pks.length - 1 ? " and " : ", ") : ""}<MessageName pubkey={pk} /></Fragment>)}</span>
 }
 
 /** Who a failed room message missed, under its bubble: "Not sent to Bob, Carol". */
-export const MissedNames = ({ missed }) => (missed?.length ? <> to {missed.map((pk, i) => <Fragment key={pk}>{i ? ", " : ""}<AuthorName pubkey={pk} /></Fragment>)}</> : null)
+export const MissedNames = ({ missed }) => (missed?.length ? <> to {missed.map((pk, i) => <Fragment key={pk}>{i ? ", " : ""}<MessageName pubkey={pk} /></Fragment>)}</> : null)

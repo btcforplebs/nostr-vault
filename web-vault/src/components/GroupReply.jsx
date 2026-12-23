@@ -2,7 +2,7 @@
 // reply's bubble, and the "Replying to" bar over the box. Same look as a DM's (DmReply.jsx, dms.css). A parent still
 // folded behind Reveal (group-web-fold.js) shows no words and no NIP-30 name pictures, as its folded row doesn't.
 import { npubEncode } from "nostr-tools/nip19"
-import { AuthorName } from "./NoteCard.jsx"
+import { MessageName } from "./MessageName.jsx"
 import { ReplyArrow } from "./BubbleReact.jsx"
 import { jumpTo } from "./DmReply.jsx"
 import { useProfile } from "./useProfile.js"
@@ -18,7 +18,7 @@ function PlainName({ pubkey }) {
   return <span class="author-name">{p?.display_name || p?.name || npubEncode(pubkey).slice(0, 12) + "…"}</span>
 }
 const Who = ({ pubkey, me, hidden }) =>
-  pubkey === me ? <span class="author-name">You</span> : hidden ? <PlainName pubkey={pubkey} /> : <AuthorName pubkey={pubkey} />
+  pubkey === me ? <span class="author-name">You</span> : hidden ? <PlainName pubkey={pubkey} /> : <MessageName pubkey={pubkey} />
 
 /** The quote on a reply's bubble. `parent` null: the message it answers isn't loaded (older, deleted, or blocked).
  *  `hidden`: the parent is folded; tapping still shows where it is, its Reveal pill. */

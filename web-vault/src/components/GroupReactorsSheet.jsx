@@ -4,7 +4,7 @@
 // the chat is caught here (useReactorTaps), so the chips stay the same component the DMs use.
 import { useEffect, useRef } from "preact/hooks"
 import { Avatar } from "./Avatar.jsx"
-import { AuthorName } from "./NoteCard.jsx"
+import { MessageName } from "./MessageName.jsx"
 import { EmojiImg } from "./CustomEmoji.jsx"
 import { reactionCode } from "../net/custom-emoji.js"
 import { fetchProfiles, getProfile } from "../net/profiles.js"
@@ -71,7 +71,7 @@ export function GroupReactorsSheet({ ctx, chips, me, follows, load = () => false
                 {c.from.map(pk => (
                   <li key={pk}>
                     <Avatar pubkey={pk} size={28} load={pk === me || follows.has(pk)} liveTap={false} />
-                    {pk === me ? <span class="author-name">You</span> : <AuthorName pubkey={pk} />}
+                    {pk === me ? <span class="author-name">You</span> : <MessageName pubkey={pk} />}
                   </li>
                 ))}
               </ul>
