@@ -1,5 +1,7 @@
 package com.nostrvault.service
 
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelStore
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.BlockedPeople
@@ -176,5 +178,75 @@ class UnpublishedBlockTest {
         lookup.complete("Block saved on this device only: test")
         coVerify(exactly = 1) { nostr.publishMuteListChange(any(), any(), any(), any(), any(), any(), any()) }
         verify(timeout = 2_000, exactly = 1) { notifications.showError("Block saved on this device only: test", any(), any()) }
+    }
+
+    /** The list on the relays, read as at launch or on a return to the app. */
+    private fun readFromRelays(list: NostrEvent) = runBlocking { published = list; nostr.syncMuteList(alice) }
+
+    @Test fun `a block a relay has without saying so stops waiting, and another app's unblock stays`() {
+        outcome = null
+        block("npub1dave")
+        readFromRelays(list(300, "npub1carol", "npub1dave"))
+        assertEquals(emptyMap<String, List<String>>(), config.value.unpublishedBlocksPerAccount)
+        readFromRelays(list(400, "npub1carol"))
+        assertEquals(setOf("npub1carol"), blocked())
+        outcome = BroadcastTally.Outcome.ACCEPTED
+        block("npub1erin")
+        assertEquals(setOf("npub1carol", "npub1erin").map(::hex).toSet(), sent.last().tags.map { it[1] }.toSet())
+    }
+
+    @Test fun `an older list from a relay doesn't end the wait`() {
+        outcome = BroadcastTally.Outcome.REFUSED
+        block("npub1dave")
+        readFromRelays(list(100, "npub1carol", "npub1dave"))
+        assertEquals(listOf("npub1dave"), config.value.unpublishedBlocksPerAccount["npub1alice"])
+    }
+
+    private fun unblockDuringLookup(answer: NostrService.ReplaceableLookup) = runBlocking {
+        answered = 0
+        block("npub1dave")
+        val gate = CompletableDeferred<Unit>()
+        coEvery { nostr.lookupNewestReplaceable(10000, alice, any(), any(), any()) } coAnswers { gate.await(); answer }
+        store.blockProfile("npub1erin")
+        val next = launch {
+            nostr.publishMuteListChangeImpl("npub1alice", add = listOf("npub1erin"), remove = emptyList(),
+                localBlocks = config.value.blockedForActiveAccount())
+        }
+        yield()
+        store.unblockProfile("npub1dave")
+        gate.complete(Unit)
+        next.join()
+    }
+
+    private val everyone = own.toSet() + "wss://purplepag.es"
+
+    @Test fun `someone unblocked while the next block looks the list up isn't published`() {
+        unblockDuringLookup(NostrService.ReplaceableLookup(published, asked = 2, answered = 2, answeredBy = everyone, from = own.toSet()))
+        assertEquals(setOf("npub1carol", "npub1erin").map(::hex).toSet(), sent.last().tags.map { it[1] }.toSet())
+        assertEquals(setOf("npub1carol", "npub1erin"), blocked())
+    }
+
+    @Test fun `nor when the account has no list yet`() {
+        unblockDuringLookup(NostrService.ReplaceableLookup(null, asked = 2, answered = 2, answeredBy = everyone))
+        assertEquals(setOf(hex("npub1erin")), sent.last().tags.map { it[1] }.toSet())
+    }
+
+    @Test fun `a refused private block never goes out in public later`() {
+        config.value = config.value.copy(signingMode = "amber")
+        val amber = mockk<AmberSignerService>(relaxed = true)
+        every { nostr.amberSignerService } returns amber
+        coEvery { amber.nip44Encrypt(any(), any()) } answers { firstArg() }
+        coEvery { amber.nip44Decrypt(any(), any(), any()) } answers { firstArg() }
+        answered = 0
+        block("npub1dave")
+        answered = 2
+        outcome = BroadcastTally.Outcome.REFUSED
+        runBlocking {
+            nostr.publishMuteListChangeImpl("npub1alice", add = listOf("npub1dave"), remove = emptyList(), localBlocks = emptyList(), privately = true)
+        }
+        relaunch()
+        outcome = BroadcastTally.Outcome.ACCEPTED
+        block("npub1erin")
+        assertEquals(setOf("npub1carol", "npub1erin").map(::hex).toSet(), sent.last().tags.map { it[1] }.toSet())
     }
 }

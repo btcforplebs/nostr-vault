@@ -321,6 +321,11 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             return switched
         }
         val cfg = configStore.config.value
+        val account = accountNpub.ifEmpty { cfg.ownerNpub }
+        // Asked for in private: a public block of them still waiting must never go out, whatever happens to this one.
+        if (privately) configStore.update {
+            it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, add.toSet()))
+        }
         // The relays the mute list is read from at sign-in, so a block builds
         // on the list another app last wrote, not an older copy, and the
         // write relays editBase needs to hear from.
@@ -333,7 +338,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val editBase = ListMerge.editBase(lookup, heldMuteList(author), own)
         val (baseTags, baseContent) = when (val base = editBase) {
             is ListMerge.EditBase.Found -> base.event.tags to base.event.content
-            ListMerge.EditBase.None -> localBlocks.filter { it !in private }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
+            ListMerge.EditBase.None -> localBlocks.filter { it !in private && it !in unblockedSince(cfg, account) }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
             is ListMerge.EditBase.Unknown -> {
                 Log.w(TAG, "kind 10000: list not known (${lookup.answered}/${lookup.asked} relays answered, ${own.size} own); not published")
                 if (base.why == ListMerge.NO_RELAY_LIST) return "$notSaved. ${ListMerge.NO_RELAY_LIST}"
@@ -342,17 +347,12 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             }
         }
         val removeHex = remove.mapNotNull { npubToHex(it) }
-        // Blocks that never went out go with this one (UnpublishedBlocks).
-        val account = accountNpub.ifEmpty { cfg.ownerNpub }
-        val unpublished = if (privately) emptyList()
-        else cfg.unpublishedBlocksPerAccount[account].orEmpty().filter { it !in private && it !in remove }
-        val addHex = (add + unpublished).distinct().mapNotNull { npubToHex(it) }
         // A private block goes in the encrypted part. An unblock takes the
         // person out of it too, or reading the published list back blocks
         // them again.
         val privateEdit = if (privately) {
             ListMerge.addingPrivate(
-                baseContent, addHex,
+                baseContent, add.mapNotNull { npubToHex(it) },
                 decrypt = { text, nip04 -> decryptOwnList(author, text, nip04) },
                 encrypt = { text, nip04 -> encryptOwnList(author, text, nip04) },
             )
@@ -368,6 +368,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             ListMerge.PrivateEdit.Failed -> return "$notSaved: your private blocks couldn't be updated"
             is ListMerge.PrivateEdit.Done -> privateEdit.content
         }
+        // Blocks that never went out go with this one (UnpublishedBlocks). Read now, after the lookup and the signer:
+        // anyone unblocked or blocked privately meanwhile is off it.
+        val unpublished = if (privately) emptyList() else configStore.config.value.let { now ->
+            val privateNow = now.privateBlockedNpubsPerAccount[account].orEmpty()
+            now.unpublishedBlocksPerAccount[account].orEmpty().filter { it !in private && it !in privateNow && it !in remove }
+        }
+        val addHex = (add + unpublished).distinct().mapNotNull { npubToHex(it) }
         // A private block also comes out of the public tags.
         val tags = if (privately) ListMerge.edit("p", baseTags, emptyList(), addHex)
         else ListMerge.edit("p", baseTags, addHex, removeHex)
@@ -401,6 +408,10 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         applyMuteList(author, event.id, event.tags, event.content, event.createdAt)
         return null
     }
+
+    /** Who was publicly blocked in [before] and no longer is. */
+    private fun NostrService.unblockedSince(before: com.nostrvault.relay.HavenConfig, account: String): Set<String> =
+        before.publicBlockedFor(account).toSet() - configStore.config.value.publicBlockedFor(account).toSet()
 
     /**
      * Publishes [kind] for [author] built by [build] from the newest
