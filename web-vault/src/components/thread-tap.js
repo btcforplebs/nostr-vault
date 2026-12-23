@@ -100,7 +100,7 @@ export function useReplyTap(id, ids) {
   const onClick = e => {
     const card = e.target.closest?.(".note-card[data-note-id]"), to = card?.dataset.noteId
     if (!to || !screen.current?.contains(card) || e.metaKey || e.ctrlKey || !location.hash.startsWith(`#/thread/${to}`)) return
-    if (e.target.closest("a, button, video, audio, input, textarea, .media-box :not(.media-one)")) return
+    if (e.target.closest("a, button, video, audio, input, textarea, .media-box :not(.media-one, .held-media)")) return
     const t = { id: to, top: card.getBoundingClientRect().top }
     if (to === id) centre(t)
     else tap.current = t

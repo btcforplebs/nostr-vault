@@ -6,6 +6,7 @@
 // a picture reuses it instead of fetching it again, and an idle one is evicted when the cache goes over.
 import { useEffect, useState } from "preact/hooks"
 import { releaseBlossom, retainBlossom } from "../net/blossom-uri.js"
+import { HeldMedia } from "./HeldMedia.jsx"
 import { quoteSource } from "../net/quotes.js"
 
 export function BlossomMedia({ b, author, images = true, dm = false }) {
@@ -20,8 +21,13 @@ export function BlossomMedia({ b, author, images = true, dm = false }) {
     return () => { live = false; releaseBlossom(b.sha256) }
   }, [b.sha256, asked])
   if (!asked) return <button type="button" class="small tap-image" onClick={e => { e.stopPropagation(); setAsked(true) }}>Show media</button>
+  if (dm) return drawn(got, dm)
+  return <HeldMedia url={`blossom:${b.sha256}`} cls="text" own>{drawn(got)}</HeldMedia> // its height held from the first draw
+}
+
+function drawn(got, dm = false) {
   if (got === undefined) return <span class="blossom-media pending muted small" role="status">Loading media…</span>
   if (!got) return <span class="blossom-media missing muted small">Media unavailable</span>
-  if (got.kind === "video") return dm ? <a href={got.url} target="_blank" rel="noopener">Video</a> : <video class="note-media" src={got.url} controls preload="metadata" playsinline />
-  return <img class="note-media" src={got.url} alt="" loading="lazy" />
+  if (got.kind === "video") return dm ? <a href={got.url} target="_blank" rel="noopener">Video</a> : <video src={got.url} controls preload="metadata" playsinline />
+  return <img class={dm ? "note-media" : undefined} src={got.url} alt="" loading="lazy" />
 }
