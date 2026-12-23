@@ -1367,6 +1367,7 @@
 		5AC89111C3D091563120336A /* TrustChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92561A0FA047F21702F14024 /* TrustChain.swift */; };
 		5ACED3DC08D71D9754190597 /* MyProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C0A5C932EB95B83B6288BD1 /* MyProfileView.swift */; };
 		5AEA663D4C925CFBB1E13E82 /* MosaicWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 618885CB514523D351B723B4 /* MosaicWidget.swift */; };
+		5AECCA8D2F91E1382F2049B8 /* BackupFileReplace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB6D40127D50133423C61B9 /* BackupFileReplace.swift */; };
 		5AF9A32E81BD65043E5DF3D7 /* MediaRowDetailLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 492AD9D9C51E88247B6B97F7 /* MediaRowDetailLine.swift */; };
 		5AFD09F5A22D8DD9BB5DEF4B /* FillYourFeedGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 093D54B83D57F902ED44E397 /* FillYourFeedGuide.swift */; };
 		5B07BFDA06391523898B1946 /* NVDeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9537B19D8281AE9ABF41514C /* NVDeepLink.swift */; };
@@ -2916,6 +2917,7 @@
 		C0B9F2FE9E1B16B2EDA3FA29 /* QuotedEventsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB87D6F419A5756C1655631 /* QuotedEventsView.swift */; };
 		C0CEDCB0A767F845E505CE77 /* DeleteHereGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E59A9613BF3938FBFEE6211 /* DeleteHereGate.swift */; };
 		C0CFE203CCC8B542BFD2541C /* OtherResponseCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14FAD736D401196122276352 /* OtherResponseCard.swift */; };
+		C0DF3DFA6A4D791C63B9B178 /* BackupFileReplace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EB6D40127D50133423C61B9 /* BackupFileReplace.swift */; };
 		C0E6400FEDD07B023CE4D154 /* PostActionNotificationBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F67B70956B68FD2DA8E0598 /* PostActionNotificationBanner.swift */; };
 		C127A8564C70DC65F2FCFAB6 /* HashtagFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4A4333DC0FDB846ED35D74 /* HashtagFeedView.swift */; };
 		C156BE0570B3F47B65D0BB08 /* ByPersonStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00EEBBD053BF926D80B3A2E3 /* ByPersonStore.swift */; };
@@ -4148,6 +4150,7 @@
 		1E59A9613BF3938FBFEE6211 /* DeleteHereGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteHereGate.swift; sourceTree = "<group>"; };
 		1E83177BDCD1A07F9C1080ED /* MoveSpring.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveSpring.swift; sourceTree = "<group>"; };
 		1EA2FCD67EDBE04915305C51 /* MediaGalleryTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGalleryTypes.swift; sourceTree = "<group>"; };
+		1EB6D40127D50133423C61B9 /* BackupFileReplace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFileReplace.swift; sourceTree = "<group>"; };
 		1ECED715E2EC0C931DEF8896 /* RailAccountButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailAccountButton.swift; sourceTree = "<group>"; };
 		1EE4A76F3D64D98E70FB8BFE /* VaultNewsDot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultNewsDot.swift; sourceTree = "<group>"; };
 		1EE7E15DCEABF7CF47A037DD /* GroupCreateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupCreateSheet.swift; sourceTree = "<group>"; };
@@ -7402,6 +7405,7 @@
 				5DB6B148D5ECDEFEA102655C /* AvatarFetchFailure.swift */,
 				0802E590CDCCA7978BB8D2C6 /* AvatarThumbnail.swift */,
 				958E089A3CC8BFBB0DAB5413 /* BackgroundModePolicy.swift */,
+				1EB6D40127D50133423C61B9 /* BackupFileReplace.swift */,
 				26FD42DE3F81B42839907CD4 /* BackupRestoreCode.swift */,
 				54E29020BA039397A6D8AFB8 /* BitcoinAddress.swift */,
 				93478F128B3552096C953E1B /* BitcoinSweepEstimate.swift */,
@@ -9033,6 +9037,7 @@
 				6DCC887966E76402C4A29E22 /* AvatarView.swift in Sources */,
 				42232767A4B2F315628A9177 /* BackgroundMode.swift in Sources */,
 				367A6B3359A6966389CED744 /* BackgroundModePolicy.swift in Sources */,
+				5AECCA8D2F91E1382F2049B8 /* BackupFileReplace.swift in Sources */,
 				D740AE7BF727B9F50031F148 /* BackupRestoreCode.swift in Sources */,
 				88BF1B94F99F153E14977D4A /* BackupSettingsView.swift in Sources */,
 				28993FA0FE92AAC3FBC75ECA /* Bech32.swift in Sources */,
@@ -10979,6 +10984,7 @@
 				741FA84BBE033DB172644990 /* AvatarView.swift in Sources */,
 				A83A4C4B2E5541D9F046C1C5 /* BackgroundMode.swift in Sources */,
 				294CE1D40485A9C7AAC0AB20 /* BackgroundModePolicy.swift in Sources */,
+				C0DF3DFA6A4D791C63B9B178 /* BackupFileReplace.swift in Sources */,
 				CEF852B80B0C6831D4FEDD9A /* BackupRestoreCode.swift in Sources */,
 				66B5CBCC95F622159DE7BA4F /* BackupSettingsView.swift in Sources */,
 				8747E944EF90675066FDBCA6 /* Bech32.swift in Sources */,
