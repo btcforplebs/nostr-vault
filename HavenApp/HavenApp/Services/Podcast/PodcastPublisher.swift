@@ -51,8 +51,12 @@ enum PodcastPublisher {
             var missing: Set<Int> = []
             if let known = await PodcastShowDetails.relays(of: showKey, nostr: nostr) {
                 missing = await PodcastShowDetails.missingLists(show: showKey, relays: known, nostr: nostr)
-                let mine = Set(ConfigService.shared.config.writeRelays.map(ListMerge.relayKey))
-                showRelays = known.own.filter { !mine.contains(ListMerge.relayKey($0)) }
+                // Only from the show's own list: without one, `own` is the
+                // main account's relays, which would link another account to it.
+                if known.listed {
+                    let mine = Set(ConfigService.shared.config.writeRelays.map(ListMerge.relayKey))
+                    showRelays = known.own.filter { !mine.contains(ListMerge.relayKey($0)) }
+                }
             }
             templates = ShowPublishFlow.editTemplates(templates, of: original, missing: missing)
         }

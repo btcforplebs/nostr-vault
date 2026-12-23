@@ -33,6 +33,9 @@ final class ShowPublishAsMeTests: XCTestCase {
         // Only an edit of a show that is out: a new one sends all four.
         let publish = try AppSource.part(of: "Services/Podcast/PodcastPublisher.swift", from: "static func publishShow(", to: "\n    }\n")
         XCTAssertTrue(publish.contains("if let original = show.original, signer == .ownKey {"))
+        // A show with no list of its own: `own` is then the main account's
+        // relays, and sending there would link another account to it.
+        XCTAssertTrue(publish.contains("if known.listed {"))
     }
 
     func testAsMeIsTheDefaultOnlyWhileTheSlotIsFree() {
