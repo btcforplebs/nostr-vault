@@ -245,8 +245,11 @@ test("Settings' link opens the sheet once, and the sheet says which hops a ranki
   assert.match(opened(to(2)), /nobody past Hop 2/)
 })
 
-test("the words send nobody to a button the apps don't have yet", () => {
+test("the sheet says where the apps' button is, and promises none on a box", () => {
   const src = readFileSync(new URL("../src/components/RankFileRow.jsx", import.meta.url), "utf8")
-  assert.match(src, /The apps can't save it as a file yet/)
-  assert.doesNotMatch(src, /(tap|choose|press) [^.]*(Save|Export) ranking/i)
+  assert.doesNotMatch(src, /can't save it as a file yet/)
+  assert.match(src, /newest version and look for “Save ranking for the web”/)
+  assert.match(src, /iPhone, iPad and Android: WoT tab › My Web › Desktop Vault\. Mac: beside your feed, Your space › Trust ranking\./)
+  assert.match(src, /A box has no button of its own/)
+  assert.match(src, /If people at Hop 2 are missing, let your web finish loading, then add the file again\./)
 })
