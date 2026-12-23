@@ -6,16 +6,26 @@ import Foundation
 /// doesn't show is lost.
 @MainActor
 enum PodcastShowDetails {
-    static func load(show: String, owner: String, nostr: NostrService = .shared) async -> PodcastShowOriginal? {
+    /// `known`: this device has seen the show out.
+    static func load(show: String, owner: String, known: Bool, nostr: NostrService = .shared) async -> PodcastShowReading {
         let key = show.lowercased()
+        let asMe = ShowPublishFlow.isAsMe(show: key, owner: owner)
         let read = ConfigService.shared.config.readRelays
         let meta = await nostr.lookupNewestReplaceable(kind: PodcastDiscoveryKind.nativeShow, for: key, alsoAsk: read)
-        guard let event = meta.event else { return nil }
-        var profile: PodcastShowOriginal.Profile?
-        if !ShowPublishFlow.isAsMe(show: key, owner: owner) {
-            let found = await nostr.lookupNewestReplaceable(kind: 0, for: key, alsoAsk: read)
-            profile = found.event.map { .init(content: $0.content, tags: $0.tags) }
+        guard let event = meta.event else {
+            let list = try? await PodcastPublisher.currentOwnerList(owner, nostr: nostr)
+            return .missing(answered: meta.answered, listed: list.map { $0.contains(key) },
+                            known: known || meta.ahead || (asMe && AsMeShowStore.has(owner)))
         }
-        return PodcastShowOriginal(tags: event.tags, content: event.content, profile: profile)
+        var profile: PodcastShowOriginal.Profile?
+        if !asMe {
+            let found = await nostr.lookupNewestReplaceable(kind: 0, for: key, alsoAsk: read)
+            if let e = found.event {
+                profile = .init(content: e.content, tags: e.tags)
+            } else if !PodcastShowReading.hasNoProfile(showFrom: meta.from, profileAnsweredBy: found.answeredBy, ahead: found.ahead) {
+                return .unread
+            }
+        }
+        return .found(PodcastShowOriginal(tags: event.tags, content: event.content, profile: profile))
     }
 }

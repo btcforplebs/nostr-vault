@@ -28,6 +28,8 @@ struct PodcastShowEditorView: View {
     /// The show being edited, as it is out now.
     @State private var original: PodcastShowOriginal?
     @State private var loading = false
+    /// The show couldn't be read, so there is nothing safe to edit.
+    @State private var unread = false
     @State private var step: ShowPublishFlow.Step = .details
     @State private var error: String?
     @State private var signer: ShowPublishFlow.Signer = .asMe
@@ -44,8 +46,13 @@ struct PodcastShowEditorView: View {
                 .accessibilityAddTraits(.isHeader)
             switch step {
             case .details:
-                if loading {
+                if loading || (editing != nil && showKey == nil) {
                     HStack(spacing: 8) { ProgressView(); Text("Loading your show…") }
+                } else if unread {
+                    Text("Couldn't load this show from your relays, so it can't be edited right now. Nothing has changed.")
+                        .font(.appSystem(size: 14))
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(.bordered)
                 } else {
                     form
                 }
@@ -114,18 +121,24 @@ struct PodcastShowEditorView: View {
     }
 
     private func load() async {
-        guard let editing, showKey == nil else { return }
+        guard let editing, !loading, showKey == nil || unread else { return }
         showKey = editing
+        unread = false
         loading = true
         defer { loading = false }
         let saved = ShowDraftStore.draft(show: editing, owner: owner)
-        if let found = await PodcastShowDetails.load(show: editing, owner: owner) {
+        let known = saved?.original != nil || PodcastNostrShowLoader.shared.hasDetails(editing)
+        switch await PodcastShowDetails.load(show: editing, owner: owner, known: known) {
+        case .found(let found):
             let resumed = saved.map(found.resuming)
             original = resumed?.original ?? found
             apply(resumed?.fields ?? found.opened)
-        } else if let saved {
+        case .notOut:
+            guard let saved else { return }
             apply(PodcastShowOriginal.fields(saved))
             guid = saved.guid
+        case .unread:
+            unread = true
         }
     }
 
