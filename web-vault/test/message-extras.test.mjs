@@ -115,29 +115,6 @@ test("in a request the invoice shows its amount and Copy only", async () => {
   }
 })
 
-test("a conversation offers Pay once it isn't a request: someone in your web, or anyone you wrote to", async () => {
-  const { ConversationScreen } = await load("/src/screens/ConversationScreen.jsx"), dms = await load("/src/net/dms.js")
-  // What the real screen measures and listens to.
-  Object.assign(document, { documentElement: { clientHeight: 800 }, querySelector: () => null, querySelectorAll: () => [] })
-  Object.assign(Node.prototype, { querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, height: 0 }), scrollIntoView() {}, focus() {} })
-  globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {}; globalThis.getComputedStyle ??= () => ({})
-  const mine = generateSecretKey(), me = getPublicKey(mine), them = "b".repeat(64), text = invoice()
-  // Kind 4 messages, "encrypted" as plain text: no signer is needed to open one here.
-  const msg = (from, to, content, at) => ({ id: at.toString(16).padStart(64, "0"), kind: 4, pubkey: from, content, created_at: at, tags: [["p", to]] })
-  const crypto = { decrypt04: async (_, c) => c, encrypt: async (_, c) => c, decrypt: async (_, c) => c }
-  const pays = async (follows, msgs) => {
-    const ctx = { me, session: { pubkey: me, method: "local" }, signer: {}, vault, account: { relays: { read: [], write: [] }, follows, mutes: [] } }
-    dms.resetMessages(me)
-    await dms.loadMessages(ctx, [], { crypto, chat: { query: async () => msgs, event: async () => ({ ok: true }) }, cache: false })
-    const host = await draw(h(ConversationScreen, { ctx, peer: them }))
-    assert.equal(host.cls("msg-invoice").length, 1)
-    return buttons(host, "Pay").length
-  }
-  assert.equal(await pays([], [msg(them, me, text, 1000)]), 0, "a request")
-  assert.equal(await pays([], [msg(them, me, text, 1000), msg(me, them, "hello", 1001)]), 1, "you answered")
-  assert.equal(await pays([them], [msg(them, me, text, 1000)]), 1, "someone you follow")
-})
-
 test("Pay never pays: the wallet's own Send opens with the invoice in it, and only its confirm step sends", async () => {
   wallet.ensureWallet(PK); await wait(10)
   const secret = "1".repeat(64), uri = `nostr+walletconnect://${"2".repeat(64)}?relay=${encodeURIComponent("wss://wallet.example")}&secret=${secret}`
@@ -321,4 +298,28 @@ test("very long invoices, tokens and runs of emoji draw in time", async () => {
   }
   assert.ok((await draw(dm(long.emoji, { tags: EMOJI }))).cls("custom-emoji").length <= 200)
   assert.deepEqual(asked, [])
+})
+
+// Last: the real screen looks its people's names up as it opens, which would count in a test after it.
+test("a conversation offers Pay once it isn't a request: someone in your web, or anyone you wrote to", async () => {
+  const { ConversationScreen } = await load("/src/screens/ConversationScreen.jsx"), dms = await load("/src/net/dms.js")
+  // What the real screen measures and listens to.
+  Object.assign(document, { documentElement: { clientHeight: 800 }, querySelector: () => null, querySelectorAll: () => [] })
+  Object.assign(Node.prototype, { querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, height: 0 }), scrollIntoView() {}, focus() {} })
+  globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {}; globalThis.getComputedStyle ??= () => ({})
+  const mine = generateSecretKey(), me = getPublicKey(mine), them = "b".repeat(64), text = invoice()
+  // Kind 4 messages, "encrypted" as plain text: no signer is needed to open one here.
+  const msg = (from, to, content, at) => ({ id: at.toString(16).padStart(64, "0"), kind: 4, pubkey: from, content, created_at: at, tags: [["p", to]] })
+  const crypto = { decrypt04: async (_, c) => c, encrypt: async (_, c) => c, decrypt: async (_, c) => c }
+  const pays = async (follows, msgs) => {
+    const ctx = { me, session: { pubkey: me, method: "local" }, signer: {}, vault, account: { relays: { read: [], write: [] }, follows, mutes: [] } }
+    dms.resetMessages(me)
+    await dms.loadMessages(ctx, [], { crypto, chat: { query: async () => msgs, event: async () => ({ ok: true }) }, cache: false })
+    const host = await draw(h(ConversationScreen, { ctx, peer: them }))
+    assert.equal(host.cls("msg-invoice").length, 1)
+    return buttons(host, "Pay").length
+  }
+  assert.equal(await pays([], [msg(them, me, text, 1000)]), 0, "a request")
+  assert.equal(await pays([], [msg(them, me, text, 1000), msg(me, them, "hello", 1001)]), 1, "you answered")
+  assert.equal(await pays([them], [msg(them, me, text, 1000)]), 1, "someone you follow")
 })
