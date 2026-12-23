@@ -11,6 +11,9 @@ import { boostedRows } from "./podcast-boosts.js"
 
 export const STALE_AFTER_MS = 15 * 60_000
 let held = null // { key, at, index: Promise }
+let found = null // the newest judged result
+/** What the Podcasts page found this page load, or null (boost-lookup.js). */
+export const foundPodcasts = () => found
 
 export function usePodcastDiscovery(ctx) {
   const { blocked } = useBlocks(ctx)
@@ -32,7 +35,7 @@ export function usePodcastDiscovery(ctx) {
     held.index.then(i => live && setIndex(i))
     return () => { live = false }
   }, [key, tick])
-  const result = useMemo(() => (index ? discoveryResult(index, gate) : null), [index, gate])
+  const result = useMemo(() => (index ? (found = discoveryResult(index, gate)) : null), [index, gate])
   const boosted = useMemo(() => (index ? boostedFrom(index, follows, gate) : []), [index, gate, key])
   return { result, boosted, loading: !index, refresh: () => setTick(t => t + 1), gate }
 }
@@ -44,4 +47,4 @@ export function boostedFrom(index, follows, gate, now) {
 }
 
 /** For tests: forget the held discovery. */
-export const forgetPodcastDiscovery = () => { held = null }
+export const forgetPodcastDiscovery = () => { held = null; found = null }

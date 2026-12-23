@@ -40,6 +40,7 @@ export class RelayBook extends Map {
   trusted = new Set() // ids on the list when it had no gap
   kept = null // how far down that was in an earlier page load (wholePart), until this one knows for itself
   keep = null // (list) => void: gets the list each time it has no gap, to keep for the next page load
+  recall = null // () => the part kept from a visit with their own relay list, or null
   old = new Map() // the relays as they were before it was opened again
   forget() { this.clear(); this.old.clear(); this.trusted.clear(); this.kept = null; this.shown = 0; this.last = null; this.silent = false; this.more = true; this.turn++ }
 }
@@ -57,6 +58,14 @@ function plan(book, relays) {
     if (c.below?.state === "open" && c.below.until == null) delete c.below
     book.set(k, c)
   }
+}
+
+/** Opened again with a relay it didn't have: what had no gap without that relay says nothing now. What an earlier visit
+ *  read from the right relays still does. */
+function widened(book, relays) {
+  if (!book.old.size || relays.every(u => book.old.has(key(u)))) return
+  book.trusted.clear()
+  book.kept = book.recall?.() ?? null
 }
 
 /** One relay's page into its point. `until` / `since`: what it was asked for. */
@@ -125,22 +134,24 @@ export function run(list, trusted = new Set(), now = nowS()) {
 export const WHOLE_IDS = 50
 const short = id => id.slice(0, 12)
 /** A list that has no gap, as kept for the next page load: from when to when. `ids`: also which notes, for a store that
- *  may not have them all by then. */
-export function wholeMark(list, { ids = false } = {}) {
-  const top = ids ? list.slice(0, WHOLE_IDS) : list
-  return top.length ? { to: top[0].created_at, from: top.at(-1).created_at, ...(ids ? { ids: top.map(e => short(e.id)) } : {}) } : null
+ *  may not have them all by then. `ahead`: the ones dated after `now`, by id: the time up to there says nothing about a
+ *  note that comes later. */
+export function wholeMark(list, { ids = false, now = nowS() } = {}) {
+  const top = ids ? list.slice(0, WHOLE_IDS) : list, ahead = top.filter(e => e.created_at > now).map(e => short(e.id))
+  return top.length ? { to: Math.min(top[0].created_at, now), from: top.at(-1).created_at, ...(ids ? { ids: top.map(e => short(e.id)) } : {}), ...(ahead.length ? { ahead } : {}) } : null
 }
 /** The notes of `held` in the part `mark` stands for; with `ids`, down to the first of them that isn't held. -> Set(id) */
 export function wholePart(held, mark) {
-  let { to, from, ids } = mark
+  let { to, from, ids, ahead = [] } = mark
   if (ids) {
     const has = new Map(held.map(e => [short(e.id), e])), top = ids.findIndex(i => has.has(i))
     if (top < 0) return new Set()
     let i = top
     while (i + 1 < ids.length && has.has(ids[i + 1])) i++
-    to = has.get(ids[top]).created_at; from = has.get(ids[i]).created_at
+    to = Math.min(to, has.get(ids[top]).created_at); from = has.get(ids[i]).created_at
+    ahead = ahead.filter(a => { const at = ids.indexOf(a); return at >= top && at <= i })
   }
-  return new Set(held.filter(e => e.created_at <= to && e.created_at >= from).map(e => e.id))
+  return new Set(held.filter(e => (e.created_at <= to && e.created_at >= from) || ahead.includes(short(e.id))).map(e => e.id))
 }
 
 /** What may show of the notes held: down to the frontier, or, while a relay hasn't been heard, the unbroken run at the
@@ -227,6 +238,7 @@ export async function openPages(book, { first, rest, page, read, limit, show = (
   book.old = new Map(book)
   book.clear()
   book.silent = false; book.waiting = !!rest
+  widened(book, first)
   plan(book, first)
   const want = Math.max(limit, again)
   const draw = async () => {
@@ -240,7 +252,7 @@ export async function openPages(book, { first, rest, page, read, limit, show = (
   let late = null
   if (rest) {
     const urls = (await rest).filter(u => ours() && !book.has(key(u)))
-    if (ours()) { plan(book, urls); book.waiting = false }
+    if (ours()) { widened(book, urls); plan(book, urls); book.waiting = false }
     late = urls.length ? page(urls, { onNotes }) : null
   }
   await Promise.all([early, late])

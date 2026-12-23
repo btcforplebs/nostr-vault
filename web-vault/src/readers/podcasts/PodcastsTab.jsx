@@ -3,7 +3,8 @@
 // Shared by your follows, Podcasters to follow, New shows to try, New episodes and Your shows. No filter menu: the
 // shelves are the order (Logen 2026-12-01). "Share my shows" lives in Settings › Privacy. Show and episode pages open
 // in place. Episodes play in the app's one player (B2: speed, back 15 / forward 30, resume).
-import { useState } from "preact/hooks"
+import { useEffect, useState } from "preact/hooks"
+import { onReveal, takeReveal } from "../audio-tabs.js"
 import { PlayerBar } from "../PlayerBar.jsx"
 import { PodcastAddFeed } from "./PodcastAddFeed.jsx"
 import { PodcastEpisodePage } from "./PodcastEpisodePage.jsx"
@@ -21,7 +22,9 @@ if (import.meta.env) import("./podcasts.css")
 export function PodcastsTab({ ctx }) {
   const [query, setQuery] = useState("")
   const [allNew, setAllNew] = useState(false)
-  const [path, setPath] = useState([]) // [{ type: "show", show } | { type: "episode", episode } | { type: "add" }]
+  const [path, setPath] = useState(() => takeReveal() ?? []) // [{ type: "show", show } | { type: "episode", episode } | { type: "add" }]
+  // A boost post's Play, while this tab is already up.
+  useEffect(() => { const f = () => { const p = takeReveal(); if (p) setPath(p) }; f(); return onReveal(f) }, [])
   const subs = usePodcastSubscriptions(ctx)
   const discovery = usePodcastDiscovery(ctx)
   const readOnly = !!ctx?.signer?.readOnly
