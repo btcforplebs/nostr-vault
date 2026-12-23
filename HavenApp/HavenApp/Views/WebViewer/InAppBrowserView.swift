@@ -48,10 +48,33 @@ struct InAppBrowserView: View {
         } message: { url in
             Text("\(url.host ?? url.absoluteString) is on the internet. It will see your IP address, as in any browser.")
         }
+        .alert("Open this mesh site?", isPresented: shown(\.openingMesh), presenting: model.openingMesh) { _ in
+            Button("Open site", action: model.openMesh)
+            Button("Cancel", role: .cancel) {}
+        } message: { url in
+            Text("This page wants to open \(siteText(url)). The site will see this device's mesh key.")
+        }
+        .alert("Trust the FIPS Node that answers now?", isPresented: $model.otherNode) {
+            Button("Trust it", action: model.trustNode)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its key isn't the one Nostr Vault knows. Only do this if you reset or reinstalled FIPS Node.")
+        }
+        .alert("Type this address to open it", isPresented: shown(\.mustType), presenting: model.mustType) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { url in
+            Text("\(siteText(url)) is one of your own devices, on a port other than 80. Links can't open it. Type the address in the bar above.")
+        }
     }
 
-    private var leaving: Binding<Bool> {
-        Binding(get: { model.leavingMesh != nil }, set: { if !$0 { model.leavingMesh = nil } })
+    private var leaving: Binding<Bool> { shown(\.leavingMesh) }
+
+    private func shown(_ question: ReferenceWritableKeyPath<InAppBrowserModel, URL?>) -> Binding<Bool> {
+        Binding(get: { model[keyPath: question] != nil }, set: { if !$0 { model[keyPath: question] = nil } })
+    }
+
+    private func siteText(_ viewer: URL) -> String {
+        InAppBrowser.handOffText(FipsURL.siteURL(forViewer: viewer) ?? viewer)
     }
 
     // MARK: Top: close, badge, address, reload

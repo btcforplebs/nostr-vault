@@ -1,8 +1,8 @@
 import Foundation
 import CryptoKit
 
-/// The pure parts of Nostr Vault's one checked link to FIPS Node (the Mac
-/// for now): the v2 bridge `hello` the node key signs, and the node npub
+/// The pure parts of Nostr Vault's one checked link to FIPS Node (both
+/// apps): the v2 bridge `hello` the node key signs, and the node npub
 /// pinned on first sight, as Meshign does (fips-apple
 /// docs/BRIDGE_CONTRACT.md `hello`; Meshign Clave/Fips/FipsSignerNode.swift).
 /// A bridge reply counts only when the node key signed this hello's fresh
