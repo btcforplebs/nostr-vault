@@ -12,7 +12,7 @@ import { COMPOSE_SENT, readerIntents } from "./reader-intents.js"
 import { useLiveCtx } from "./usePaneNapplet.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { repostWithUndo } from "../components/repost-undo.js"
-import { ZapSheet, MenuSheet } from "./NoteSheets.jsx"
+import { ZapSheet, MenuSheet, BookmarkSheet } from "./NoteSheets.jsx"
 import { loadPreview } from "../components/link-preview.js"
 import { outsideReplies } from "./outside-count.js"
 import { globalTrust, TRUSTED_AUTHORS_CAP } from "../readers/trust.js"
@@ -50,7 +50,8 @@ import { rowHref, verb as notifVerb } from "../screens/NotificationsScreen.jsx"
 import { aboutYourPost } from "../screens/useNotifications.js"
 import { aboutPreview } from "../net/notifications.js"
 import { whoText } from "../net/notify-watch.js"
-import { loadBookmarks, onBookmarks, entries as bookmarkEntries } from "../net/bookmarks.js"
+import { loadBookmarks, bookmarksState, onBookmarks } from "../net/bookmarks.js"
+import { entries as bookmarkEntries } from "../net/bookmark-entries.js"
 import { fetchEntries, fetchPrivateEntries } from "../net/bookmark-notes.js"
 import { npubEncode } from "nostr-tools/nip19"
 import { getProfile, fetchProfiles } from "../net/profiles.js"
@@ -178,12 +179,16 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
     let askedTotal = false // every follower Vertex counts (fetchFollowers), asked once per pane while Follower Counts from Vertex is on
     // Your bookmarks in the Reader (plan step 6a, reader-bookmarks.js): the list opened here, signed notes handed over.
     const offBookmarks = bookmarkIntents({
-      bus, me: wire.me, verify: verifyEvent, onChange: onBookmarks,
+      bus, me: wire.me, verify: verifyEvent,
+      onChange: cb => { let seen = bookmarksState(); return onBookmarks(() => { if (seen !== bookmarksState()) { seen = bookmarksState(); cb() } }) },
+      has: entry => { const s = bookmarksState(); return s.privateSet.has(entry) || bookmarkEntries(s.event?.tags ?? []).includes(entry) },
+      onMenu: entry => setSheet({ kind: "bookmark", entry }),
       read: async () => {
-        const s = await loadBookmarks(liveCtx)
+        const s = await loadBookmarks(liveCtx, { retry: true })
         const relays = uniq([...liveCtx.account.relays.read, ...DEFAULT_RELAYS])
-        const [pub, priv] = await Promise.all([fetchEntries(liveCtx, bookmarkEntries(s.event?.tags ?? []), relays), fetchPrivateEntries(liveCtx, [...s.privateSet])])
-        return { public: pub, private: priv, privateNote: s.privateNote }
+        const entries = { public: bookmarkEntries(s.event?.tags ?? []), private: [...s.privateSet] }
+        const [pub, priv] = await Promise.all([fetchEntries(liveCtx, entries.public, relays), fetchPrivateEntries(liveCtx, entries.private)])
+        return { public: pub, private: priv, entries, privateNote: s.privateNote }
       },
     })
     notifPipe.tell = () => bus.emit(wire.me, NOTIF_TOPIC, {})
@@ -285,6 +290,7 @@ export function ReaderPane({ ctx, open = null, hidden = false, beside = null, op
       {note && <p class="muted small napplet-note" role="status">{note}</p>}
       <div class="napplet-host reader-host" ref={host} />
       {sheet?.kind === "zap" && <ZapSheet ctx={ctx} note={sheet.note} quick={!!sheet.quick} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "bookmark" && <BookmarkSheet ctx={ctx} entry={sheet.entry} onClose={() => setSheet(null)} />}
       {sheet?.kind === "menu" && <MenuSheet ctx={ctx} note={sheet.note} onClose={() => setSheet(null)}
         onDeleted={id => { const l = live.current; if (l?.reader) l.bus.invoke(l.me, { archetype: "note", action: "removed", payload: { id } }) }} />}
       {sheet?.kind === "article" && <div class="reader-article screen"><ArticleReader event={sheet.event} ctx={ctx} onBack={() => setSheet(null)} /></div>}
