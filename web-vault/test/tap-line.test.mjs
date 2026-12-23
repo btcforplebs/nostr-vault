@@ -1,11 +1,11 @@
 // The tap line (src/components/tap-line.js), as the iPhone's TapLandingLine: a tapped post's top lands 20 px under the
-// top bar's buttons, in the Feed and on the thread screen, whatever its height; and the room under a list that lets
-// the last posts reach it is the phone's only (styles/feeds.css).
+// top bar's buttons, in the Feed and on the thread screen, whatever its height, in the window or the desktop's
+// pane; and there is room under a list that lets the last posts reach it (styles/feeds.css).
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { TAP_GAP, landingScroll, tapLine } from "../src/components/tap-line.js"
-import { feedPostOpen } from "../src/components/feed-tap.js"
+import { feedLine, feedPostOpen } from "../src/components/feed-tap.js"
 
 const rect = (top, bottom) => ({ top, bottom, height: bottom - top })
 const bar = (top, buttons, stick = "0px") => ({
@@ -42,8 +42,17 @@ test("no post is open in the Feed before a tap", () => {
   assert.equal(feedPostOpen(), false)
 })
 
-test("room under the list on the phone only", () => {
+test("the desktop's line is in the pane its list scrolls in, under that pane's own head", () => {
+  const own = bar(40, [[50, 90]]), other = bar(0, [[9, 53]])
+  globalThis.document = { querySelector: () => other }
+  const pane = { getBoundingClientRect: () => rect(40, 900), querySelector: sel => (sel === ".feed-head" ? own : null) }
+  assert.equal(feedLine(pane), 110) // 40 down the window, then the head's 50 and the gap
+  assert.equal(feedLine(null), 73)
+  delete globalThis.document
+})
+
+test("room under the list on both layouts: the last post can reach the line", () => {
   const css = readFileSync(new URL("../src/styles/feeds.css", import.meta.url), "utf8")
   assert.match(css, /\.tap-room \{ height: calc\(100dvh - 75px\); \}/)
-  assert.match(css, /\.desk-app \.tap-room \{ display: none; \}/)
+  assert.doesNotMatch(css, /tap-room[^{]*\{[^}]*display: none/)
 })

@@ -137,9 +137,8 @@ a.condensed-link:hover { text-decoration: underline; }
 .condensed-mark.poll { color: rgb(100 210 255 / .7); }
 
 /* While a post is open in place, room under the list so one near the end can still glide up to the tap line
-   (components/feed-tap.js, the iPhone's TapLandingLine.bottomRoom). The desktop pane doesn't glide. */
+   (components/feed-tap.js, the iPhone's TapLandingLine.bottomRoom). The desktop pane is never taller than the window. */
 .tap-room { height: calc(100dvh - 75px); }
-.desk-app .tap-room { display: none; }
 /* Edit Feeds, the picker's last item (components/EditFeeds.jsx). */
 .feed-mode-sep { height: 1px; margin: 4px 6px; background: var(--hair); }
 

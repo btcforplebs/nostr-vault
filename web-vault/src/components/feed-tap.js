@@ -20,15 +20,17 @@ export const savedFeedSpot = key => spots.get(key) ?? null
 /** Is a post open in place in the Feed on screen now? New notes don't go in above it while one is (the iPhone holds auto-load). */
 export const feedPostOpen = () => !!kept.openId && !!globalThis.document?.querySelector("[data-tap-open]")
 
-const head = () => document.querySelector(".feed-head")
+const head = (within = document) => within.querySelector(".feed-head")
+/** The tap line's window y: under the Feed's head, in the window or in the desktop `pane` the list scrolls in. */
+export const feedLine = pane => (pane ? pane.getBoundingClientRect().top + tapLine(head(pane)) : tapLine(head()))
 const lineOf = id => document.querySelector(`.condensed[data-note-id="${CSS.escape(id)}"]`)
 const openOf = id => document.querySelector(`[data-tap-open="${CSS.escape(id)}"]`)
 
 /**
  * The open post's id and the tap that opens one. One tap is one move, on one spring (motion.js MOVE, the iPhone's
  * FeedTapOpen): the line grows into the full post, the post that was open closes, the bars come back, and the tapped
- * post's top travels from where it was tapped to the tap line. A finger stops the travel; the sizes finish. On the
- * desktop layout the list scrolls in its own pane: the tapped post opens where it is, and doesn't travel.
+ * post's top travels from where it was tapped to the tap line. A finger stops the travel; the sizes finish. The desktop
+ * layout does the same in the pane its list scrolls in (Logen 2026-12-22: it should match the phone).
  */
 export function useFeedTap() {
   const [openId, setOpenId] = useState(kept.openId)
@@ -48,9 +50,9 @@ export function useFeedTap() {
     const pane = el.closest(".desk-list")
     // Sizes first: the scroll reads where the post is after them, in the same frame.
     morphPosts([[el, t.line], [t.open && lineOf(t.was), t.open]])
-    const line = pane ? t.line?.top ?? null : tapLine(head())
+    const line = feedLine(pane)
     unfold()
-    if (line != null) scrollMove(pane, () => (el.isConnected ? el.getBoundingClientRect().top - line : null), { from: t.line ? t.line.top - line : undefined })
+    scrollMove(pane, () => (el.isConnected ? el.getBoundingClientRect().top - line : null), { from: t.line ? t.line.top - line : undefined })
   }, [openId])
   return [openId, open]
 }
