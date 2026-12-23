@@ -94,6 +94,12 @@ final class HeldMediaShapes {
         held[url] = ratio
         return ratio
     }
+
+    /// Links whose file type wasn't known when they were first drawn. What
+    /// they turn out to be stays in the box they waited in.
+    private var waited: Set<URL> = []
+    func waitForType(of url: URL) { waited.insert(url) }
+    func waitedForType(of url: URL) -> Bool { waited.contains(url) }
 }
 
 /// Where a picture of `ratio` sits when fitted whole in a box: a tap on the
