@@ -196,4 +196,18 @@ final class MutedWordsEditTests: XCTestCase {
         }
         XCTAssertEqual(MuteList(publicTags: []).keepingPrivate(of: known).privatePubkeys, [], "an opened list replaces them")
     }
+
+    func testAnUnopenedPartKeepsThePrivateHashtagsAndThreads() {
+        let thread = String(repeating: "e", count: 64), old = String(repeating: "d", count: 64)
+        let known = MuteList(publicTags: [["t", "gone"], ["e", old]], privateTags: [["t", "#Secret"], ["e", thread]])
+        // As the app does it: the public part first, then the read that failed.
+        let first = MuteList.publicFirst(publicTags: [["t", "new"]], previous: known)
+        for previous in [known, first] {
+            let read = MuteList(publicTags: [["t", "new"]], privateNote: "signer off").keepingPrivate(of: previous)
+            XCTAssertEqual(read.hashtags, ["new", "secret"], "a public one that was removed goes")
+            XCTAssertEqual(read.threads, [thread])
+            XCTAssertEqual(read.keepingPrivate(of: read).hashtags, ["new", "secret"], "and after the next try")
+        }
+        XCTAssertEqual(MuteList(publicTags: []).keepingPrivate(of: known).hashtags, [])
+    }
 }
