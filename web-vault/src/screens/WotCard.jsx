@@ -12,6 +12,7 @@ import { setFollow } from "../net/follows.js"
 import { trustPath, trustPathText } from "../net/wot.js"
 import { WOT_GLOBE } from "../components/wot-glyph.js"
 import { brainstormLink } from "../net/person.js"
+import { WotLiveCardRow } from "./WotLiveCardRow.jsx"
 
 const nameOf = pk => getProfile(pk)?.name || npubEncode(pk).slice(0, 12) + "…"
 // SF Symbol look-alikes for the card's buttons: person.badge.plus / .minus, person.crop.circle, xmark.
@@ -25,8 +26,8 @@ const CardIcon = ({ d, size = 13 }) => <svg viewBox="0 0 24 24" width={size} hei
 
 /** The trust card (TrustWebView+TrustCard): who they are, the faces of the people you follow who follow them with how
  *  they reach you, and Follow, Profile, See their web, then Message, Brainstorm and Block or Unblock behind "…", in the
- *  iPhone's order. */
-export function TrustCard({ ctx, web, built, root, pubkey, onPick, onSeeWeb, onClose }) {
+ *  iPhone's order. `live`: the stream or room they are in right now (net/wot-live-sessions.js), or undefined. */
+export function TrustCard({ ctx, web, built, root, pubkey, live, onPick, onSeeWeb, onClose }) {
   const { vault, account, session, signer } = ctx
   const [, bump] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -76,6 +77,7 @@ export function TrustCard({ ctx, web, built, root, pubkey, onPick, onSeeWeb, onC
         </span>}
         <p class={outside ? "wot-path outside" : "wot-path"}>{trustPathText(pathWeb, pubkey, nameOf)}</p>
       </div>
+      {live && <WotLiveCardRow session={live} pubkey={pubkey} />}
       {!isMe && (
         <div class="wot-actions">
           <button type="button" class={iFollow ? "wot-action" : "wot-action filled"} disabled={busy || !account.loaded} onClick={toggle} aria-busy={busy || undefined}>
