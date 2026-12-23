@@ -67,7 +67,7 @@ enum PodcastPublisher {
         if signer == .asMe { AsMeShowStore.mark(owner) }
 
         let shows = PodcastEventBuilder.adding(showKey, to: current)
-        sent += try await publishOwnerLists(shows: shows, nostr: nostr)
+        sent += try await publishOwnerLists(shows: shows, owner: owner, nostr: nostr)
         return sent
     }
 
@@ -122,14 +122,13 @@ enum PodcastPublisher {
         } catch { throw PublishError.owner }
     }
 
-    /// The owner's authored-podcasts list, written under 10064 and 10164.
-    static func publishOwnerLists(shows: [String], nostr: NostrService = .shared) async throws -> [NostrEvent] {
+    /// `owner`'s authored-podcasts list, written under 10064 and 10164, only
+    /// while `owner` is still the active account: a publish takes a while, and
+    /// after a switch this used to replace the other account's list.
+    static func publishOwnerLists(shows: [String], owner: String, nostr: NostrService = .shared) async throws -> [NostrEvent] {
         var out: [NostrEvent] = []
         for t in PodcastEventBuilder.ownerLists(shows: shows) {
-            do {
-                out.append(try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
-                                                               nostrService: nostr))
-            } catch { throw PublishError.owner }
+            out.append(try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr))
         }
         return out
     }

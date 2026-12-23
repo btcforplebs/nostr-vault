@@ -102,11 +102,14 @@ struct PodcastManageShowPage: View {
     private func remove() {
         working = true
         message = nil
+        // The account whose list this is, taken now: the page follows a switch.
+        let owner = owner, asMe = asMe
         Task {
             defer { working = false }
             do {
                 let current = try await PodcastPublisher.currentOwnerList(owner)
-                _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current))
+                _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current),
+                                                                 owner: owner)
                 message = asMe ? "Removed from your list." : "Removed from your list. The key is still on this device."
             } catch {
                 message = PodcastShowEditorView.message(error)
