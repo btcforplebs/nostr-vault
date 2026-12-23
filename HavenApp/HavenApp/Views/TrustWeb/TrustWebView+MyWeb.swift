@@ -85,7 +85,7 @@ extension TrustWebView {
         return MyWebDashboardView(
             me: me,
             counts: layerCounts,
-            layers: TrustMap.layers(hasVouches: vouches != nil),
+            layers: TrustMap.layers(hasVouches: vouches != nil, outer: outerWatch.outer),
             hasVouches: vouches != nil,
             follows: myFollows.subtracting([me]).count,
             talk: matches[.talk]?.count ?? 0,
@@ -136,7 +136,7 @@ struct MyWebDashboardView: View {
     let rebuiltAt: Date?
     let rebuilding: Bool
     let layer: TrustMap.Layer
-    /// Hops greyed out until a desktop Vault ranks them.
+    /// Listed hops greyed out until a desktop Vault ranks them.
     let locked: [TrustMap.Layer]
     let filters: Set<TrustMap.Filter>
     let onLayer: (TrustMap.Layer) -> Void

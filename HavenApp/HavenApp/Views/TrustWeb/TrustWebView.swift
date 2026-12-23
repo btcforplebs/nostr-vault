@@ -269,6 +269,9 @@ struct TrustWebView: View {
         // The WoT tab's swipe-up menu: a level picked there, and what shows.
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenWOTLayer)) { _ in takeDockLayer() }
         .onAppear { takeDockLayer() }
+        // A ranking that came over the mesh while the app stayed open: its
+        // hops show now, not at the next trip to the background.
+        .onAppear { if isWOTTab { DiscoveryReachStore.shared.refresh() } }
         .onChange(of: "\(layer.rawValue)|\(vouches != nil)", initial: true) { _, _ in reportDockLayer() }
         .onReceive(NotificationCenter.default.publisher(for: .wotTabReselected)) { _ in
             guard isWOTTab else { return }

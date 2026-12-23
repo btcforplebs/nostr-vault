@@ -30,7 +30,8 @@ enum GlobeOuterRings {
         let base = outline(size: size, zoom: zoom, phone: phone)
         guard base.isFinite else { return }
         let faint = outer.isFaint
-        for ring in outer.rings {
+        // With no ranking, only the hops the picker lists: never Hop 5.
+        for ring in outer.rings where !faint || ring.hop <= TrustMap.lastLockedHop {
             let shown = GlobeRingZoom.visibility(hop: ring.hop, level: level)
             guard shown > 0.01 else { continue }
             let picked = GlobeRingZoom.emphasis(hop: ring.hop, level: level)

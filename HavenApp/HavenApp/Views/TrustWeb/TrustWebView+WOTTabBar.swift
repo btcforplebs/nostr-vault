@@ -73,7 +73,7 @@ extension TrustWebView {
     /// after the picker as buttons that say what unlocks them.
     private var layerMenu: some View {
         let counts = layerCounts
-        let items = TrustMap.layers(hasVouches: vouches != nil)
+        let items = TrustMap.layers(hasVouches: vouches != nil, outer: outerWatch.outer)
         return Menu {
             Picker(selection: Binding(get: { layer }, set: { pickLayer($0) })) {
                 ForEach(items.filter { !isLocked($0) }, id: \.self) { item in
