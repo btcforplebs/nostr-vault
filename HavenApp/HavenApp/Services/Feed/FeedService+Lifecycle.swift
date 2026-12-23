@@ -259,15 +259,20 @@ extension FeedService {
                 self.loadWotPubkeys()
                 self.recomputeFilteredNotes()
                 self.pollForCuratedGraph()
+                self.lastEventTimestamp = 0
                 self.subscribeToAllRelays()
                 return
             }
 
             if self.feedMode == .discovery {
                 self.loadExtendedNetwork { [weak self] in
+                    self?.lastEventTimestamp = 0
                     self?.subscribeToAllRelays()
                 }
             } else {
+                // Again: a batch already on its way when the refresh began can
+                // have moved the time while contacts loaded.
+                self.lastEventTimestamp = 0
                 self.subscribeToAllRelays()
             }
         }
@@ -509,7 +514,7 @@ extension FeedService {
         guard !isPaused else { return }
         isPaused = true
         // Cut off mid-load: the return asks for the full window again.
-        if isFullLoadRunning { lastEventTimestamp = 0 }
+        if isFullLoadRunning || refreshQueuedForMode != nil { lastEventTimestamp = 0 }
         disconnectFeedClients()
         disconnectInjectionClients()
         cancellables.removeAll()
@@ -547,9 +552,9 @@ extension FeedService {
             eoseCount = 0
             primaryEoseRelays.removeAll()
             subscriptionRoundSince = lastEventTimestamp
-            // Only marks the load as running (`isFullLoadRunning`).
-            if subscriptionRoundSince == 0 {
-                feedLoadingTimeout?.invalidate()
+            // Only marks the load as running (`isFullLoadRunning`). One that
+            // began while paused keeps its own timer: that one ends the load.
+            if subscriptionRoundSince == 0, feedLoadingTimeout?.isValid != true {
                 feedLoadingTimeout = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in }
             }
             // Route through the idempotent reconciler so resume reconnects the
