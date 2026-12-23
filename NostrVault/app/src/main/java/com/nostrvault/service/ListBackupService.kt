@@ -33,7 +33,8 @@ class ListBackupService @Inject constructor(
     private val feedService: FeedService,
     private val followingBackupService: FollowingBackupService,
 ) {
-    enum class State { IDLE, LOADING, LOADED, UNAVAILABLE }
+    /** [EXTERNAL]: the app uses another relay, so its own vault, which keeps the versions, is off. */
+    enum class State { IDLE, LOADING, LOADED, UNAVAILABLE, EXTERNAL }
 
     /** What a restore would change, against the newest list known when the page opened. */
     data class Preview(
@@ -78,7 +79,7 @@ class ListBackupService @Inject constructor(
     suspend fun load(): Boolean {
         val hex = configStore.activeAccountHexPubkey.value
         if (hex.isEmpty() || !vaultReady()) {
-            _state.value = State.UNAVAILABLE
+            _state.value = if (configStore.config.value.useExternalRelay) State.EXTERNAL else State.UNAVAILABLE
             return false
         }
         if (author != hex) {
@@ -219,6 +220,7 @@ class ListBackupService @Inject constructor(
         val answered = load()
         if (configStore.activeAccountHexPubkey.value != old.pubkey) return Result.failure(IllegalStateException(OTHER_ACCOUNT))
         if (!answered) {
+            if (configStore.config.value.useExternalRelay) return Result.failure(IllegalStateException(EXTERNAL_RELAY))
             return Result.failure(IllegalStateException(
                 "Your vault didn't answer, so your newest ${ListShrinkRule.name(old.kind)} can't be checked. Nothing was changed. Try again in a moment.",
             ))
@@ -452,6 +454,11 @@ class ListBackupService @Inject constructor(
     internal companion object {
         private const val TAG = "ListBackupService"
         private const val DISMISSED = "dismissed_wipes"
+        /** Trying again never helps: said instead of "your vault didn't answer". */
+        const val EXTERNAL_RELAY =
+            "You use an external relay, so this app's own vault is off. Restoring a list or re-following from here needs it, " +
+                "to keep a copy of the list being replaced. Nothing was changed. To use them, turn off Use External Relay in " +
+                "Settings › Database & Reset. You can still follow anyone from their profile."
         const val OTHER_ACCOUNT = "This list belongs to another account. Switch to it first."
 
         /** Longer than the broadcast's own three tries (about 41 s), which always end in an answer. */

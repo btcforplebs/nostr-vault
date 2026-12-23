@@ -122,6 +122,7 @@ private fun NoVersions(state: ListBackupService.State, onRetry: () -> Unit) = wh
         Text("Your vault didn't answer. Make sure it is running, then try again.", color = SecondaryText)
         TextButton(onClick = onRetry) { Text("Try again") }
     }
+    ListBackupService.State.EXTERNAL -> Text(ListVersionText.EXTERNAL_RELAY, color = SecondaryText)
     ListBackupService.State.LOADED -> Text("Your vault has no versions of this list yet.", color = SecondaryText)
     else -> ReadingVault()
 }

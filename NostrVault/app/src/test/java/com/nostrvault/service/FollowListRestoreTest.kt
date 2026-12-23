@@ -217,6 +217,17 @@ class FollowListRestoreTest {
     }
 
     @Test
+    fun `with an external relay the page says why, not to try again`() = runBlocking {
+        val old = copy()
+        config.value = config.value.copy(useExternalRelay = true, externalRelayURL = "wss://mine.example")
+        val why = lists.previewNow(old).exceptionOrNull()!!.message!!
+        assertEquals(ListBackupService.EXTERNAL_RELAY, why)
+        assertFalse(why.contains("again"))
+        assertEquals(ListBackupService.State.EXTERNAL, lists.state.value)
+        assertTrue(steps.isEmpty())
+    }
+
+    @Test
     fun `a list only the vault has counts as the one replaced`() = runBlocking {
         val old = copy()
         vault += follows("vaultonly", now - 10, y, z)
