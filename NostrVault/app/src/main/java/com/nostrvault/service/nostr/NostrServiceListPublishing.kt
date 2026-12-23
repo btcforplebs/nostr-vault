@@ -323,6 +323,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val cfg = configStore.config.value
         val account = accountNpub.ifEmpty { cfg.ownerNpub }
         // Asked for in private: a public block of them still waiting must never go out, whatever happens to this one.
+        val wasWaiting = privately && cfg.unpublishedBlocksPerAccount[account].orEmpty().any { it in add }
+        // That public block was all that held them, so say what a failure means.
+        fun failed(why: String) = if (wasWaiting) "${why.removeSuffix(".")}. ${UnpublishedBlocks.UNBLOCKED_SOON}" else why
         if (privately) configStore.update {
             it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, add.toSet()))
         }
@@ -341,9 +344,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             ListMerge.EditBase.None -> localBlocks.filter { it !in private && it !in unblockedSince(cfg, account) }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
             is ListMerge.EditBase.Unknown -> {
                 Log.w(TAG, "kind 10000: list not known (${lookup.answered}/${lookup.asked} relays answered, ${own.size} own); not published")
-                if (base.why == ListMerge.NO_RELAY_LIST) return "$notSaved. ${ListMerge.NO_RELAY_LIST}"
-                return "$notSaved: your relays didn't send your mute list, " +
-                    "and publishing without it would erase blocks set in other apps. Try again later."
+                if (base.why == ListMerge.NO_RELAY_LIST) return failed("$notSaved. ${ListMerge.NO_RELAY_LIST}")
+                return failed("$notSaved: your relays didn't send your mute list, " +
+                    "and publishing without it would erase blocks set in other apps. Try again later.")
             }
         }
         val removeHex = remove.mapNotNull { npubToHex(it) }
@@ -365,7 +368,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             )
         }
         val content = when (privateEdit) {
-            ListMerge.PrivateEdit.Failed -> return "$notSaved: your private blocks couldn't be updated"
+            ListMerge.PrivateEdit.Failed -> return failed("$notSaved: your private blocks couldn't be updated")
             is ListMerge.PrivateEdit.Done -> privateEdit.content
         }
         // Blocks that never went out go with this one (UnpublishedBlocks). Read now, after the lookup and the signer:
@@ -386,19 +389,19 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         } catch (e: CancellationException) {
             throw e
         } catch (e: com.nostrvault.data.model.PostingAccount.AccountChangedException) {
-            return switched
+            return failed(switched)
         } catch (e: Exception) {
             Log.e(TAG, "kind 10000 not signed: ${e.message}")
             null
-        } ?: return "$notSaved: your signer didn't answer"
+        } ?: return failed("$notSaved: your signer didn't answer")
         // Only the list of the account it was fetched for, whatever the signer did.
         if (!event.pubkey.equals(author, ignoreCase = true)) {
             Log.w(TAG, "kind 10000 signed as ${event.pubkey.take(8)}, list is ${author.take(8)}'s; not published")
-            return switched
+            return failed(switched)
         }
         postEvent(event) { outcome ->
             val out = (add + unpublished).toSet()
-            if (outcome != BroadcastTally.Outcome.ACCEPTED) onRefused("$notSaved: no relay accepted it. Try again later.")
+            if (outcome != BroadcastTally.Outcome.ACCEPTED) onRefused(failed("$notSaved: no relay accepted it. Try again later."))
             else if (out.isNotEmpty()) configStore.update {
                 it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, out))
             }

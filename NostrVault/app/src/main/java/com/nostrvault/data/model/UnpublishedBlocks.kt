@@ -8,6 +8,9 @@ import com.nostrvault.relay.HavenConfig
  * unblock anyone whose block never went out.
  */
 object UnpublishedBlocks {
+    /** Added when a private block fails and took the person's waiting public block with it. */
+    const val UNBLOCKED_SOON = "They'll be unblocked when the app next opens."
+
     fun adding(config: HavenConfig, account: String, npub: String): Map<String, List<String>> =
         config.unpublishedBlocksPerAccount + (account to (config.unpublishedBlocksPerAccount[account].orEmpty() + npub).distinct())
 
