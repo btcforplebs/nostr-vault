@@ -30,6 +30,7 @@ import com.nostrvault.service.LNURLPayResponse
 import com.nostrvault.service.LNURLResolved
 import com.nostrvault.service.LNURLService
 import com.nostrvault.service.LNURLWithdrawResponse
+import com.nostrvault.service.WalletPayments
 import com.nostrvault.ui.components.DestructiveConfirmDialog
 import com.nostrvault.ui.screens.WalletCaption
 import com.nostrvault.ui.screens.WalletQr
@@ -319,11 +320,15 @@ fun WalletLightningTab(
         Spacer(Modifier.height(32.dp))
     }
 
+    // The last payment was never confirmed: say so before another goes out.
+    val unclear by viewModel.unclearPayment.collectAsState()
+    val warning = unclear?.let { WalletPayments.warning(it) + "\n\n" }.orEmpty()
+
     if (showPayConfirm) {
         val bolt11 = (payTarget as? LightningPayTarget.Invoice)?.bolt11
         DestructiveConfirmDialog(
             title = "Pay Invoice",
-            consequence = when (pastedAmount) {
+            consequence = warning + when (pastedAmount) {
                 is Bolt11Amount.Sats ->
                     "This sends ${formatSats(pastedAmount.sats)} sats from your wallet. " +
                         "Lightning payments cannot be reversed."
@@ -335,8 +340,8 @@ fun WalletLightningTab(
                         "cost. Your wallet will pay whatever it says. Lightning payments cannot " +
                         "be reversed."
             },
-            confirmLabel = "Pay",
-            onConfirm = { if (bolt11 != null) { viewModel.payInvoice(bolt11); sendText = "" } },
+            confirmLabel = if (unclear == null) "Pay" else "Pay anyway",
+            onConfirm = { if (bolt11 != null) { viewModel.payInvoice(bolt11, warned = unclear != null); sendText = "" } },
             onDismiss = { showPayConfirm = false },
         )
     }
@@ -349,11 +354,11 @@ fun WalletLightningTab(
             val name = counterparty
             DestructiveConfirmDialog(
                 title = "Send Payment",
-                consequence = "This sends ${formatSats(check.msat / 1000)} sats from your wallet to " +
+                consequence = warning + "This sends ${formatSats(check.msat / 1000)} sats from your wallet to " +
                     "$name. Lightning payments cannot be reversed.",
-                confirmLabel = "Send",
+                confirmLabel = if (unclear == null) "Send" else "Send anyway",
                 onConfirm = {
-                    viewModel.payLnurl(pay, check.msat, name, lnurlComment) { sendText = "" }
+                    viewModel.payLnurl(pay, check.msat, name, lnurlComment, warned = unclear != null) { sendText = "" }
                 },
                 onDismiss = { showLnurlPayConfirm = false },
             )
