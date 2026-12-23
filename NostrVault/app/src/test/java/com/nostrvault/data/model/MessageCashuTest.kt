@@ -19,6 +19,13 @@ class MessageCashuTest {
         assertEquals(listOf<MessageLinks.Token>(MessageLinks.Token.Text("Take and or again")), parsed.words)
     }
 
+    @Test fun oneRightAfterASignIsATokenToo() {
+        for (sign in listOf("@", "=", "/", "token=", "wallet.example/?token=", "-", "_", "+", "(")) {
+            assertEquals(sign, listOf(a), MessageLinks.parse(sign + a).items.filterIsInstance<MessageLinks.Token.Cashu>().map { it.token })
+            assertEquals(sign + "Cashu token", MessageLine.of(sign + a))
+        }
+    }
+
     @Test fun wordsAndLinksAreLeftAlone() {
         for (written in listOf("cashu", "cashuAnother day", "cashuA1", "CASHUA" + a.drop(6), "x$a")) {
             assertEquals(written, listOf<MessageLinks.Token>(MessageLinks.Token.Text(written)), MessageLinks.parse(written).words)
