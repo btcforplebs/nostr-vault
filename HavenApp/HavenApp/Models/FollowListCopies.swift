@@ -35,6 +35,30 @@ enum FollowListCopies {
                            tags: tags, content: event["content"] as? String ?? "")
     }
 
+    /// The newest of this device's `copies`, when a restore of `old` would
+    /// leave it behind unseen: newer than both `old` and the list the vault
+    /// and relays gave (`current`), with other people on it than either. The
+    /// feed reads more relays than a restore asks, so it can know a list
+    /// they don't.
+    static func newerOnDevice(_ copies: [ListVersion], restoring old: ListVersion, current: ListVersion?) -> ListVersion? {
+        guard let newest = copies.max(by: { $0.createdAt < $1.createdAt }),
+              newest.createdAt > max(old.createdAt, current?.createdAt ?? .min) else { return nil }
+        let people = ListShrinkRule.items(newest).filter { $0.hasPrefix("p\u{0}") }
+        let same = [old, current].compactMap { $0 }.contains { ListShrinkRule.items($0).filter { $0.hasPrefix("p\u{0}") } == people }
+        return same ? nil : newest
+    }
+
+    /// Said before the tap for `newerOnDevice`.
+    static func newerLine(_ copy: ListVersion, date: (Int64) -> String) -> String {
+        "This device has a newer copy of your follows, from \(date(copy.createdAt)): \(ListVersionWording.count(copy)). "
+            + "It wasn't found in your vault or on your relays, so the changes below don't count it. A restore replaces that list too; the copy stays under Saved on this device."
+    }
+
+    /// Said once restored. Only a list that was found is in the vault.
+    static func restoredLine(replacedAList: Bool) -> String {
+        replacedAList ? "Restored. Your vault still keeps the list it replaced." : "Restored."
+    }
+
     /// What a finished scan says: how many lists it found, how many of them
     /// the vault keeps already, and whether every relay answered.
     static func scanSummary(found: Int, held: Int, answered: Int, asked: Int) -> String {

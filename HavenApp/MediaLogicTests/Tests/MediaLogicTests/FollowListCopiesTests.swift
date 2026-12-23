@@ -127,6 +127,34 @@ final class FollowListCopiesTests: XCTestCase {
         XCTAssertNil(ListVersionWording.replaces(nil, restoring: old, date: day))
     }
 
+    /// The feed reads more relays than a restore asks, so the newest list can
+    /// be only on this device (Tron, #4121).
+    func testARestoreSaysWhenOnlyThisDeviceHasANewerList() throws {
+        func list(_ at: Int64, _ people: String...) -> ListVersion {
+            ListVersion(id: "\(at)", pubkey: me, kind: 3, createdAt: at, tags: people.map { ["p", $0] }, content: "")
+        }
+        let old = list(1000, "p1"), here = list(2000, "p1", "p2", "p3")
+        func newer(_ current: ListVersion?, copies: [ListVersion]? = nil) -> ListVersion? {
+            FollowListCopies.newerOnDevice(copies ?? [old, here], restoring: old, current: current)
+        }
+        XCTAssertEqual(newer(nil), here, "nothing in the vault or on relays")
+        XCTAssertEqual(newer(list(500, "p9")), here, "they only have an older one")
+        XCTAssertEqual(newer(nil, copies: [here, old]), here, "newest by date, not by place")
+        XCTAssertNil(newer(list(3000, "p9")), "the newest list was found: the usual line says so")
+        XCTAssertNil(newer(list(500, "p3", "p2", "p1")), "same people as the list found")
+        XCTAssertNil(newer(nil, copies: [list(2000, "p1")]), "same people as the one restored")
+        XCTAssertNil(newer(nil, copies: [old]))
+        XCTAssertNil(newer(nil, copies: []))
+        XCTAssertTrue(FollowListCopies.newerLine(here) { "day \($0)" }
+            .hasPrefix("This device has a newer copy of your follows, from day 2000: 3 follows. "))
+        XCTAssertTrue(FollowListCopies.restoredLine(replacedAList: true).contains("vault still keeps"))
+        XCTAssertEqual(FollowListCopies.restoredLine(replacedAList: false), "Restored.")
+        let sheet = try source("Views/ListBackup/ListRestoreView.swift")
+        for wired in ["newerHere = FollowListCopies.newerOnDevice(", "FollowListCopies.newerLine(newerHere", "restoredLine(replacedAList: preview?.current != nil)"] {
+            XCTAssertTrue(sheet.contains(wired), wired)
+        }
+    }
+
     /// One way to restore follows: restoreList, which checks the account,
     /// fetches the newest list and keeps it in the vault first.
     func testEveryFollowRestoreGoesThroughTheListRestore() throws {
