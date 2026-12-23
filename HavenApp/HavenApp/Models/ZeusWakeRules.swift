@@ -12,6 +12,9 @@ enum ZeusWakeRules {
     static let offerAfter: TimeInterval = 5
     /// After the request goes out again on return. Zeus is open by then.
     static let afterReturn: TimeInterval = 30
+    /// After a second copy went out, how long a refusal waits for proof that
+    /// the first copy paid (Android: `ERROR_HOLD_MS`).
+    static let refusalHold: TimeInterval = 10
 
     /// Words shared byte for byte with Android.
     static let waitingText = "Waiting for Zeus…"
@@ -27,6 +30,11 @@ enum ZeusWakeRules {
     /// Zeus that did get the first one sees the same id, and the invoice can
     /// only be paid once.
     static func resendsOnReturn(sent: Bool, answered: Bool) -> Bool { sent && !answered }
+
+    /// Whether a refusal, from the wallet or from Zeus's door, proves nothing
+    /// was paid. Only while one copy of the request is out: a refusal can be
+    /// about the second copy while the first is still paying.
+    static func refusalIsFinal(copiesSent: Int) -> Bool { copiesSent < 2 }
 
     /// While the person is away (in Zeus), neither the reply timer nor the
     /// socket dropping ends the wait; the return decides. A Mac left in the
