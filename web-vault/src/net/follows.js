@@ -9,7 +9,7 @@ import { checkSigned } from "./sync.js"
 import { firstTaken } from "./actions.js"
 import { followError } from "./follow-failure.js"
 import { refreshOwnRelays } from "./own-relay-refresh.js"
-import { inTurn } from "./in-turn.js"
+import { inTurn, timedSigner } from "./in-turn.js"
 
 /** The one index relay that may stand in as a one-relay account's second answer (followListKnown). */
 export const INDEX_RELAY = "wss://purplepag.es"
@@ -214,7 +214,7 @@ export function guardRefusal({ base, tags, target, follow, seen = [], appCount =
  * One change at a time (in-turn.js): a second follow waits for the first, so it is built on the list with it in.
  * -> { event, follows, taken: the first network relay's URL, settled: Promise<[{url, ok, message, local}]> }
  */
-export const setFollow = change => inTurn(`3:${change.pubkey}`, () => changeFollow(change))
+export const setFollow = change => inTurn(`3:${change.pubkey}`, () => changeFollow({ ...change, signer: timedSigner(change.signer) }))
 
 async function changeFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays }) {
   if (!HEX.test(target ?? "")) throw new Error("That isn't a profile that can be followed.")

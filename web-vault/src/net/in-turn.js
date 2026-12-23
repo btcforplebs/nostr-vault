@@ -11,3 +11,27 @@ export function inTurn(list, change) {
   last.set(list, ended)
   return mine
 }
+
+/** How long a signer gets to answer inside a change, as a bunker does (signer/nip46.js). */
+export const ANSWER_MS = 60_000
+
+/**
+ * `signer` for a change in the queue: an extension's prompt nobody answers would hold every later change to that list
+ * until a reload (Tron, PR 4131), so each request to it gets `ANSWER_MS`. After that the change fails, and an answer
+ * that still comes is dropped, never published. A bunker has its own limit, with its own words, and is given back as it is.
+ */
+export function timedSigner(signer) {
+  if (!signer || signer.method === "nip46") return signer
+  const inTime = (ask, late) => (...args) => {
+    let timer
+    const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(late)), ANSWER_MS) })
+    return Promise.race([Promise.resolve().then(() => ask(...args)), limit]).finally(() => clearTimeout(timer))
+  }
+  const unchanged = "Your signer didn't answer within a minute, so nothing was changed. Check your signer, then try again."
+  const c = signer.crypto, crypto = c && { ...c }
+  for (const f of ["encrypt", "encrypt04"]) if (c?.[f]) crypto[f] = inTime((peer, text) => c[f](peer, text), unchanged)
+  for (const f of ["decrypt", "decrypt04"]) if (c?.[f]) crypto[f] = inTime((peer, text) => c[f](peer, text), "your signer didn't answer within a minute")
+  return { ...signer, crypto, signEvent: inTime(template => signer.signEvent(template), unchanged) }
+}
+/** `ctx` with timedSigner; everything else is read from `ctx` as it is at the time. */
+export const timedCtx = ctx => Object.create(ctx, { signer: { value: timedSigner(ctx.signer), enumerable: true } })
