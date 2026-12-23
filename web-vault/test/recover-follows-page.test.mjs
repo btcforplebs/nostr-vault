@@ -193,6 +193,23 @@ test("Re-follow: one person is followed, the row stays with a tick, and the app 
   p.unmount()
 })
 
+test("another app's newer list, found by a Re-follow: everyone Restore would unfollow is listed", async () => {
+  const sk = generateSecretKey(), list = listBy(sk)
+  const old = list([1, 2, 3], now() - 9 * 86400), current = list([1, 9], now() - 3600)
+  const p = await open({ sk, saved: [old], current })
+  await p.press("Restore")
+  await until("the check", () => /: 2 follows\. That one/.test(p.text()) && /Will unfollow \(1\)/.test(p.text()))
+  net.events.push(list([1, 9, 7, 8], now() - 60)) // another app followed two more
+  await p.press("Re-follow")
+  await until("the new list", () => /: 5 follows\./.test(p.text()))
+  assert.match(p.text(), /Will unfollow \(3\)/)
+  assert.match(p.text(), /Will follow again \(2\)/, "the followed row stays")
+  await p.press("Restore This List")
+  await until("the restore", () => /Restored: 3 follows/.test(p.text()))
+  assert.equal(p.signed[0].tags.filter(t => !p.signed[1].tags.some(x => x[1] === t[1])).length, 3, "as many as it said")
+  p.unmount()
+})
+
 test("with 2 live and 2 dead relays Restore stays blocked, Re-follow works, and Back shows the new list", async () => {
   const sk = generateSecretKey(), list = listBy(sk)
   const old = list([1, 2, 3], now() - 9 * 86400), current = list([1, 9], now() - 3600)
