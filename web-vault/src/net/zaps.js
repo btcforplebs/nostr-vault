@@ -14,6 +14,7 @@ import { freshLightningAddress } from "./profile-reach.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
 import { WalletTimeout, isMinibits, mayBePaid, payInvoice, walletApp, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
+import { untilCancelled } from "../signer/signer-retry.js"
 
 export { invoiceMsat }
 
@@ -191,6 +192,7 @@ export const zapRequestTemplate = ({ recipient, noteId, address, amountMsat, rel
  * invoice asks for exactly the amount the user chose. -> { preimage }
  */
 export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => freshLightningAddress(ctx, pk, lightningOf) } = {}) {
+  const signer = untilCancelled(ctx.signer)
   // The address is read fresh from their write relays and the profile indexers, not the copy held: a changed lud16
   // paid the old one (net/profile-reach.js).
   if (wallet.status !== "ready") throw new Error("Connect a wallet first.")
@@ -205,7 +207,7 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   // `item`: what an Audio zap is about (Audio plan B8): the song (a), the podcast item (i/k), the comment (e).
   const noteId = note?.id ?? item?.commentId ?? undefined
   const template = zapRequestTemplate({ recipient, noteId, address, amountMsat, relays: receiptRelays(ctx.account), lnurl: lnurl.lnurl, content: zapComment(comment), itemTags: item?.tags ?? [] })
-  const request = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
+  const request = checkSigned(await signer.signEvent(template), template, ctx.session.pubkey)
   const cb = new URL(lnurl.callback)
   // The one JSON string of the request: the zap service hashes it into the invoice, and the wallet gets the same bytes
   // (payInvoice zapRequest), or its hash check drops the note.

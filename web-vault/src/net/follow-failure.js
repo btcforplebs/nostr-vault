@@ -12,6 +12,7 @@
  *  - "noRelayList": no own write relays were known, and a fresh lookup of the 10002 confirmed none (or none usable).
  *  - "relayListUnknown": that lookup found no list and not every relay answered, after its retries.
  *  - "signer": the signer threw or returned nothing. "signerKey": it signed with another key.
+ *  - "cancelled": you tapped Cancel while the signer was being asked, or while this waited its turn.
  *  - "refused": no network relay took it. "vault": a relay took it but this browser's vault refused it.
  *  - "shrink": the result would drop most follows. "empty": it would publish an empty list.
  *  - "noOwnRelays", "notFound", "staleLocal", "signerChanged": `detail` is the guard's own sentence.
@@ -31,6 +32,7 @@ export function followFailure(code, { follow = true, answered = 0, asked = 0, de
     case "noRelayList": return `${head}: your account has no relay list yet, so your follow list has nowhere to go. Nothing changed. Add a relay in Settings › Relays, then try again.`
     case "relayListUnknown": return `${head}: your relay list couldn't be checked because your relays didn't answer. Nothing changed. Try again in a moment.`
     case "signer": return `${head}: your signer didn't sign it. Nothing changed. Check your signer, then try again.`
+    case "cancelled": return `${head}: you stopped waiting for your signer. Nothing changed.`
     case "signerKey": return `${head}: your signer signed with a different key. Nothing changed. Check which account your signer is on.`
     case "refused": return `${head}: every relay refused it. Nothing changed. Check your relays in Settings › Relays.`
     case "shrink": return `${head}: the new list would have less than half the people of your last one, so it was stopped to protect your follows. Nothing changed.`
