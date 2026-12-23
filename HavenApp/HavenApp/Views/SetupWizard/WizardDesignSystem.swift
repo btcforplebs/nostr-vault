@@ -39,6 +39,9 @@ enum WizardAnimations {
     static var springGentle: Animation { Motion.custom(response: 0.8, dampingFraction: 0.9) }
     static let fadeIn: Animation = .easeOut(duration: 0.4)
     static let staggerDelay: Double = 0.08
+    /// Something changing size or making room, on the wizard's own speed. Nil
+    /// under Reduce Motion: it is there at once.
+    static var move: Animation? { Motion.moving(springGentle) }
 }
 
 // MARK: - Shared Components
@@ -62,7 +65,7 @@ struct WizardPrimaryButton: View {
                 .shadow(color: WizardColors.accentGlow, radius: 8, y: 2)
         }
         .buttonStyle(.plain)
-        .scaleEffect(isPressed ? 0.97 : 1.0)
+        .scaleEffect(isPressed ? Motion.scale(0.97) : 1.0)
         .opacity(disabled ? 0.4 : 1.0)
         .disabled(disabled)
         .animation(WizardAnimations.springGentle, value: isPressed)

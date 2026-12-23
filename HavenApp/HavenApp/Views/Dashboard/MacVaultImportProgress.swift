@@ -83,7 +83,7 @@ struct MacVaultImportProgress: View {
             .background(Color.platformTertiaryGroupedBackground, in: RoundedRectangle(cornerRadius: 6))
             .onChange(of: mirrorService.logEntries.count) { _, _ in
                 if let lastId = mirrorService.logEntries.last?.id {
-                    withAnimation { proxy.scrollTo(lastId, anchor: .bottom) }
+                    withAnimation(Motion.moving(Motion.toggle)) { proxy.scrollTo(lastId, anchor: .bottom) }
                 }
             }
         }

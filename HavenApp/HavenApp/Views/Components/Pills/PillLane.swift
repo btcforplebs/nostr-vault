@@ -131,6 +131,11 @@ struct PillSlot<Content: View>: View {
         self.content = content
     }
 
+    /// `Motion.pillTransition`'s way out.
+    private static var exit: AnyTransition {
+        Motion.isReduced ? .opacity : .opacity.combined(with: .scale(scale: 0.8))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Always present, so appear/disappear track the manager, not the lane.
@@ -141,7 +146,12 @@ struct PillSlot<Content: View>: View {
                     .transition(Motion.pillTransition)
             }
         }
-        .animation(Motion.bannerIn, value: lane.visible.contains(id))
+        // In and out each at their own speed: the speed belongs to where the
+        // pill is going, or a leaving pill left at the arriving one's.
+        .animation(lane.visible.contains(id) ? Motion.bannerIn : Motion.bannerOut, value: lane.visible.contains(id))
+        // When its manager drops it, the whole slot goes, and a transition
+        // inside something that goes never runs. Arriving is the content's own.
+        .transition(.asymmetric(insertion: .identity, removal: Self.exit))
         .onAppear { lane.enter(id, level) }
         .onDisappear { lane.leave(id) }
         // A sending pill that fails moves up to an error.

@@ -77,7 +77,7 @@ struct LogsView: View {
             }
             .onChange(of: filteredLogs.count) { _, _ in
                 if let lastId = filteredLogs.last?.id {
-                    withAnimation {
+                    withAnimation(Motion.moving(Motion.toggle)) {
                         proxy.scrollTo(lastId, anchor: .bottom)
                     }
                 }

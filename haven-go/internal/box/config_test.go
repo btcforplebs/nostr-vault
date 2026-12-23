@@ -3,6 +3,7 @@ package box
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,5 +191,19 @@ func TestMeshNpubReachesTheEngine(t *testing.T) {
 	}
 	if got := EngineEnv(c, "/v")["HAVEN_MESH_NPUB_FILE"]; got != c.MeshNpubFile {
 		t.Fatalf("HAVEN_MESH_NPUB_FILE = %q, want %q", got, c.MeshNpubFile)
+	}
+}
+
+// The box looks for the owner's 10063 on primal, btcforplebs and purplepag.es,
+// not damus; NV_DIRECTORY_RELAYS still replaces the whole list.
+func TestDirectoryRelays(t *testing.T) {
+	k := newTestKey(t)
+	c, err := ConfigFromEnv(envOf(map[string]string{"NV_OWNER": k.pk}))
+	if want := []string{"wss://relay.primal.net", "wss://relay.btcforplebs.com", "wss://purplepag.es"}; err != nil || !slices.Equal(c.DirectoryRelays, want) {
+		t.Fatalf("default: %v %v, want %v", c.DirectoryRelays, err, want)
+	}
+	c, err = ConfigFromEnv(envOf(map[string]string{"NV_OWNER": k.pk, "NV_DIRECTORY_RELAYS": " wss://a.example, ,wss://relay.damus.io "}))
+	if want := []string{"wss://a.example", "wss://relay.damus.io"}; err != nil || !slices.Equal(c.DirectoryRelays, want) {
+		t.Fatalf("NV_DIRECTORY_RELAYS: %v %v, want %v", c.DirectoryRelays, err, want)
 	}
 }

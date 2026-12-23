@@ -35,6 +35,6 @@ final class GuideTopicOrderTests: XCTestCase {
 """))
         XCTAssertTrue(src.contains("if !guideOrder { model.rowAppeared(note, in: .follows) }"))
         // Someone followed after the feed loaded leaves the strangers at once.
-        XCTAssertTrue(src.contains("model.fromOthers.filter { !followed.contains($0.pubkey) }"))
+        XCTAssertTrue(src.contains("hold.shown.others.filter { !followed.contains($0.pubkey) }"))
     }
 }

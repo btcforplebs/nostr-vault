@@ -2,10 +2,9 @@ import SwiftUI
 
 /// Renders a photo with proper caching and aspect ratio.
 ///
-/// When not in thumbnail mode, the view sizes itself to the image's natural
-/// aspect ratio so portrait photos fill the available width instead of being
-/// letterboxed inside a square/landscape container. A separate portrait cap
-/// keeps extreme aspect ratios from dominating the feed.
+/// In a post the photo is fitted in the box its caller holds (`boxRatio`),
+/// loading, failed or drawn, so the row never changes height. A separate
+/// portrait cap keeps extreme aspect ratios from dominating the feed.
 struct FeedPhotoView: View {
     let url: URL
     let isThumbnail: Bool
@@ -17,6 +16,10 @@ struct FeedPhotoView: View {
     var light: Bool = false
     var landscapeMaxHeight: CGFloat = 400
     var portraitMaxHeight: CGFloat = 600
+    /// The shape of the box in a post; nil for a thumbnail or carousel page.
+    var boxRatio: CGFloat?
+    /// Says the photo's own shape once it is drawn.
+    var onShape: ((CGFloat) -> Void)?
 
     @State private var image: PlatformImage?
     @State private var aspectRatio: CGFloat?
@@ -27,10 +30,14 @@ struct FeedPhotoView: View {
     @State private var waitsForTap: Int64?? = nil
     @State private var tapped = false
     @State private var attempt = 0
+    /// The small copy its line's thumbnail drew, under the photo until that
+    /// has landed: a post opening from a line never flashes a grey box.
+    private let standIn: PlatformImage?
     @Environment(\.meshMediaNote) private var meshNote
 
     init(url: URL, isThumbnail: Bool, fillsFrame: Bool = false, fits: Bool = false, light: Bool = false,
-         landscapeMaxHeight: CGFloat = 400, portraitMaxHeight: CGFloat = 600) {
+         landscapeMaxHeight: CGFloat = 400, portraitMaxHeight: CGFloat = 600,
+         boxRatio: CGFloat? = nil, onShape: ((CGFloat) -> Void)? = nil) {
         self.url = url
         self.isThumbnail = isThumbnail
         self.fillsFrame = fillsFrame
@@ -38,6 +45,8 @@ struct FeedPhotoView: View {
         self.light = light
         self.landscapeMaxHeight = landscapeMaxHeight
         self.portraitMaxHeight = portraitMaxHeight
+        self.boxRatio = boxRatio
+        self.onShape = onShape
         // A photo already decoded (prefetched, or seen before) is drawn on the
         // first frame. Set later in onAppear it was an insertion, and the
         // image's fade-in showed the grey placeholder under every carousel
@@ -47,6 +56,12 @@ struct FeedPhotoView: View {
             ?? MediaEngine.shared.memoryImage(request, lowData: LightMediaMode.shared.lowData) {
             _image = State(initialValue: cached)
             _aspectRatio = State(initialValue: Self.ratioFor(cached))
+            standIn = nil
+        } else if !isThumbnail {
+            let small = Self.request(url: url, isThumbnail: true, light: light, tapped: false)
+            standIn = MediaEngine.shared.memoryImage(small, lowData: LightMediaMode.shared.lowData)
+        } else {
+            standIn = nil
         }
     }
 
@@ -56,6 +71,13 @@ struct FeedPhotoView: View {
             if (isThumbnail && !fits) || image == nil {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color.platformTertiaryGroupedBackground)
+            }
+
+            if let standIn, image == nil {
+                Image(platformImage: standIn)
+                    .resizable()
+                    .aspectRatio(contentMode: fillsFrame ? .fill : .fit)
+                    .transition(MediaLoadingPlaceholder.removal)
             }
 
             if let image = image {
@@ -72,8 +94,10 @@ struct FeedPhotoView: View {
             } else if loadFailed {
                 MediaFailedPlaceholder(url: url, compact: isThumbnail)
             } else {
-                MediaLoadingPlaceholder(url: url, isLoading: isLoading && phase == .loading)
-                    .transition(MediaLoadingPlaceholder.removal)
+                if standIn == nil {
+                    MediaLoadingPlaceholder(url: url, isLoading: isLoading && phase == .loading)
+                        .transition(MediaLoadingPlaceholder.removal)
+                }
                 MeshMediaStatusView(phase: phase)
             }
         }
@@ -90,23 +114,30 @@ struct FeedPhotoView: View {
         .task(id: attempt) { await loadImage() }
     }
 
-    /// The decoded image's ratio, or the note's `imeta` `dim` until it lands,
-    /// so the row is already the right height when the pixels arrive.
+    /// In a post, the box's shape, whatever the photo turns out to be. For a
+    /// thumbnail, the decoded image's ratio, or the note's `imeta` `dim`
+    /// until it lands.
     private var displayAspectRatio: CGFloat? {
-        aspectRatio ?? Self.knownRatios[url] ?? MediaHints.shared.hint(for: url)?.aspectRatio
-            ?? (loadFailed ? 16 / 9 : nil)
+        if let boxRatio { return boxRatio }
+        let known = aspectRatio ?? standIn.flatMap(Self.ratioFor) ?? MediaShapes.shared[url]
+            ?? MediaHints.shared.hint(for: url)?.aspectRatio
+        return known ?? (loadFailed ? 16 / 9 : nil)
     }
-
-    /// Ratios of photos already decoded this session. A row that scrolls off
-    /// and back comes back as a new view; without this it opened at the
-    /// placeholder height and snapped to the photo's shape again, moving
-    /// everything below it.
-    @MainActor private static var knownRatios: [URL: CGFloat] = [:]
 
     private var heightCap: CGFloat {
         if isThumbnail { return .infinity }
         guard let ratio = displayAspectRatio else { return landscapeMaxHeight }
         return ratio < 1 ? portraitMaxHeight : landscapeMaxHeight
+    }
+
+    /// The shape of a copy already decoded (prefetched, or its line's
+    /// thumbnail), which this view draws on its first frame.
+    static func decodedRatio(url: URL, light: Bool) -> CGFloat? {
+        let lowData = LightMediaMode.shared.lowData
+        let image = MediaCacheService.shared.cachedImage(for: url)
+            ?? MediaEngine.shared.memoryImage(request(url: url, isThumbnail: false, light: light, tapped: false), lowData: lowData)
+            ?? MediaEngine.shared.memoryImage(request(url: url, isThumbnail: true, light: light, tapped: false), lowData: lowData)
+        return image.flatMap(ratioFor)
     }
 
     /// What the engine is asked for: a feed photo at 800 pt (300 in light
@@ -118,12 +149,12 @@ struct FeedPhotoView: View {
     }
 
     private func show(_ loaded: PlatformImage) {
-        // No `withAnimation`: the row must take its final height in one
-        // frame. Animating `aspectRatio` grew the row over 0.18s and slid
-        // every post below it mid-scroll. The image's own `.transition`
-        // still fades the pixels in.
+        // The box stays as it is (`boxRatio`); the photo is fitted in it and
+        // its own `.transition` fades the pixels in. Its shape is kept for
+        // the next time the row is drawn.
         image = loaded
-        aspectRatio = ratioFor(loaded); Self.knownRatios[url] = aspectRatio
+        aspectRatio = ratioFor(loaded); MediaShapes.shared[url] = aspectRatio
+        if let aspectRatio { onShape?(aspectRatio) }
         isLoading = false
     }
 
@@ -132,7 +163,11 @@ struct FeedPhotoView: View {
     /// cancel off screen. A link that gives up is read from the author's
     /// vault on the mesh, as before.
     private func loadImage() async {
-        guard image == nil else { return }
+        if let image {
+            // Drawn from memory on the first frame.
+            if let ratio = ratioFor(image) { MediaShapes.shared[url] = ratio; onShape?(ratio) }
+            return
+        }
         loadFailed = false
 
         // A photo read by the note's own imeta hash is cached under that hash.

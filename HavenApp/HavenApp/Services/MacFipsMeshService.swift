@@ -235,6 +235,8 @@ final class MacFipsMeshService: ObservableObject {
 
     /// `ingressURL`, saying why when there is none (the in-app browser's copy).
     func siteIngress(meshNpub: String) async -> MeshSiteIngress {
+        // A vault on Archy: FIPS Node's way or none, whatever this switch says.
+        if let archy = await ArchyVaultRoute.ingress(peer: meshNpub) { return archy }
         guard enabled else {
             MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: Mesh switch is off")
             return .meshOff

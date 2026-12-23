@@ -257,10 +257,10 @@ extension FeedView {
     /// player can open. Never cached — a stream is only interesting while it is
     /// live, and a saved one is a gravestone.
     @ViewBuilder
-    /// One conversation card for the threaded layout. `proxy` keeps the
-    /// thread line still when a note opens in place; the Hashtags feed has no
-    /// line tracking of its own and passes nil.
-    func feedThreadCard(_ thread: FeedThread<FeedNote>, proxy: ScrollViewProxy?) -> some View {
+    /// One conversation card for the threaded layout. `opensAtTop`: a tapped
+    /// line goes to the top as it opens; in the Hashtags feed it opens where
+    /// it is.
+    func feedThreadCard(_ thread: FeedThread<FeedNote>, proxy: ScrollViewProxy, opensAtTop: Bool = true) -> some View {
         // Skipped when nothing it draws changed (Feed perf review 11-27 #3).
         let rootUnavailable = feedService.unavailableNoteIds.contains(thread.rootId)
         // Only the card holding the open note gets its id: given to all of
@@ -282,24 +282,7 @@ extension FeedView {
             openNoteId: input.openNoteId,
             setOpenNoteId: { expandedNoteId = $0 },
             isExpanded: input.isExpanded,
-            setExpanded: { isOpen in
-                if isOpen {
-                    expandedThreadIds.insert(thread.rootId)
-                } else {
-                    expandedThreadIds.remove(thread.rootId)
-                    // Show fewer sits at the card's bottom: the rows it folds
-                    // are above the screen, so without a scroll the whole
-                    // card left the screen and the next posts took its place.
-                    // Bring the card's first line to the landing line in the
-                    // same transaction (the button's own animation).
-                    let height = threadLineTops.viewportHeight
-                    if let proxy, height > 0, let id = FeedThreadCard.foldLandingId(of: thread) {
-                        let gap = TapLandingLine.lineGap(underFloatBottom: showsNewPostsButton ? threadLineTops.floatBottom : 0)
-                        proxy.scrollTo(ThreadLineTops.anchorId(for: id),
-                                       anchor: UnitPoint(x: 0.5, y: TapLandingLine.anchorY(viewportHeight: height, lineGap: gap)))
-                    }
-                }
-            },
+            setExpanded: { fold(thread.rootId, isOpen: $0, closesOpen: $1, proxy: proxy) },
             profileFor: { nostrService.profiles[$0] },
             rowDataFor: { note in rowData(for: note) },
             onOpen: { openNoteDetail($0) },
@@ -315,8 +298,8 @@ extension FeedView {
                 showingMediaUrl = IdentifiableURL(url: url, allURLs: urls)
             },
             rootUnavailable: rootUnavailable,
-            lineTops: proxy == nil ? nil : threadLineTops,
-            onOpenInPlace: proxy.map { proxy in { openInPlace($0, proxy: proxy) } },
+            lineTops: threadLineTops,
+            onOpenInPlace: opensAtTop ? { openInPlace($0, proxy: proxy) } : nil,
             isOLED: input.isOLED
         ))
         .equatable()
@@ -325,7 +308,7 @@ extension FeedView {
 
     /// Followed hashtags; rows open and act like the main timeline's, in
     /// whichever layout the feed's layout button picked.
-    var hashtagsFeedView: some View {
+    func hashtagsFeedView(_ proxy: ScrollViewProxy) -> some View {
         HashtagsFeedSection(threaded: isThreadedModeActive) { note in
             let row = feedNoteRowContent(
                 note: note,
@@ -345,7 +328,7 @@ extension FeedView {
             row.cleanTap { showingNoteId = note.id }
             #endif
         } threadRow: { thread in
-            feedThreadCard(thread, proxy: nil)
+            feedThreadCard(thread, proxy: proxy, opensAtTop: false)
                 .padding(.horizontal, 12)
                 .onAppear {
                     nostrService.fetchMissingProfiles(for: thread.entries.map(\.note.pubkey))

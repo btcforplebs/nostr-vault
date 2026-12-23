@@ -30,10 +30,10 @@ struct KeyCopyButton: View {
         PlatformClipboard.copySecret(nsec)
         let token = UUID()
         copyToken = token
-        withAnimation(WizardAnimations.springGentle) { copied = true }
+        withAnimation(WizardAnimations.move) { copied = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + PlatformClipboard.secretLifetime) {
             guard copyToken == token else { return }  // a later tap restarted the 60 s
-            withAnimation(WizardAnimations.springGentle) { copied = false }
+            withAnimation(WizardAnimations.move) { copied = false }
         }
     }
 }

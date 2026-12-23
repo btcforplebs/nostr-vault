@@ -196,7 +196,7 @@ struct FeedMediaViewer: View {
                             let carried = value.predictedEndTranslation.height
                             let sameWay = (pulled >= 0) == (carried >= 0)
                             if sameWay && (abs(pulled) > 100 || abs(carried) > 260) {
-                                withAnimation(.smooth(duration: 0.3)) {
+                                withAnimation(Motion.dismiss) {
                                     isClosing = true
                                 }
                                 performDismiss()
@@ -216,7 +216,7 @@ struct FeedMediaViewer: View {
                     }
             )
             .onTapGesture(count: 2) {
-                withAnimation(Motion.snapBack) {
+                withAnimation(Motion.moving(Motion.snapBack)) {
                     if scale > 1.0 {
                         scale = 1.0
                         offset = .zero

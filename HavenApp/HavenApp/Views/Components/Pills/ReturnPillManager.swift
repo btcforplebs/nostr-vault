@@ -14,7 +14,11 @@ final class ReturnPillManager: ObservableObject {
     private init() {}
 
     @Published private(set) var summary = ReturnSummary()
+    /// On screen, or about to be: it is laid out unseen first, since how far
+    /// the Post button makes way depends on how tall it turns out.
     @Published private(set) var isShowing = false
+    /// Risen into view.
+    @Published private(set) var isUp = false
 
     private var window: ReturnWindow?
     /// Each gathered group's alert extras (relay and group id), by the name
@@ -39,7 +43,7 @@ final class ReturnPillManager: ObservableObject {
         window = ReturnWindow(returnedAt: now)
         summary = ReturnSummary()
         groupCarried = [:]
-        setShowing(false)
+        hide()
     }
 
     /// The app left the foreground: nothing more is gathered into a pill
@@ -47,7 +51,7 @@ final class ReturnPillManager: ObservableObject {
     func endReturn() {
         hideTask?.cancel()
         window = nil
-        setShowing(false)
+        hide()
     }
 
     /// Called for every arrival pill before it is drawn. `createdAt` is
@@ -63,11 +67,7 @@ final class ReturnPillManager: ObservableObject {
         if type == GroupAlertRule.type { groupCarried[GroupAlertRule.title(groupName: group)] = carried }
         if !isShowing {
             // First, or a late one bringing the pill back (silently).
-            setShowing(true)
-            #if os(iOS)
-            // The full tab bar, so the tab is there to point at.
-            ChromeCollapse.shared.reset()
-            #endif
+            isShowing = true
         }
         scheduleHide(now: now)
         return first ? .first : .added
@@ -95,13 +95,30 @@ final class ReturnPillManager: ObservableObject {
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSince(now))))
             guard !Task.isCancelled else { return }
-            self?.setShowing(false)
+            self?.hide()
         }
     }
 
-    private func setShowing(_ showing: Bool) {
-        guard showing != isShowing else { return }
-        withAnimation(Motion.bannerIn) { isShowing = showing }
-        if !showing { FloatingButtonRow.shared.setLift(0) }
+    /// The pill has been measured: it rises, the Post button makes way and
+    /// the bars come back, from one frame on one spring.
+    func rise(lift: CGFloat) {
+        guard isShowing, !isUp else { return }
+        withAnimation(Motion.tapOpen) {
+            isUp = true
+            FloatingButtonRow.shared.setLift(lift)
+        }
+        #if os(iOS)
+        // The full tab bar, so the tab is there to point at.
+        ChromeCollapse.shared.returnUnasked()
+        #endif
+    }
+
+    private func hide() {
+        guard isShowing else { return }
+        withAnimation(Motion.tapOpen) {
+            isShowing = false
+            isUp = false
+            FloatingButtonRow.shared.setLift(0)
+        }
     }
 }

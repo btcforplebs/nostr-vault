@@ -33,7 +33,7 @@ struct AuthorQuickMenu: View {
             .accessibilityHint("Shows how you're connected to \(displayName)")
             // Block last and set apart, so it's never a slip from the globe.
             Divider().frame(width: 20).padding(.vertical, 2)
-                .scaleEffect(expanded ? 1 : 0.01)
+                .scaleEffect(expanded ? 1 : Motion.scale(0.01))
                 .opacity(expanded ? 1 : 0)
             glassIcon("hand.raised.fill", tint: .red, index: 2) {
                 actions.blockUser(pubkey)
@@ -68,7 +68,7 @@ struct AuthorQuickMenu: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .scaleEffect(expanded ? 1 : 0.01)
+        .scaleEffect(expanded ? 1 : Motion.scale(0.01))
         .opacity(expanded ? 1 : 0)
         .animation(
             Motion.staggered(Motion.pop, index: index, step: 0.06),

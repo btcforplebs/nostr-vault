@@ -120,7 +120,7 @@ type ServerListSource interface {
 // none either last time it was asked), or while the last directory
 // answer was newer than the vault's (the vault isn't getting the owner's
 // lists, so the relays stay on every poll until it catches up). Dialling the
-// vault plus 4 directory relays every 30 s was 11,520 connects a day (Tidy's
+// vault plus the 4 directory relays of the time every 30 s was 11,520 connects a day (Tidy's
 // audit 11-20, L7).
 type RelayServerLists struct {
 	VaultURL  string // ws://127.0.0.1:<engine port>

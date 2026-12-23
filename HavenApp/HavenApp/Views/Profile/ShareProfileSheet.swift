@@ -85,9 +85,9 @@ struct ShareProfileSheet: View {
         HStack(spacing: 10) {
             Button {
                 ProfileFormat.copy(link.absoluteString)
-                withAnimation { copied = true }
+                withAnimation(Motion.fade) { copied = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-                    withAnimation { copied = false }
+                    withAnimation(Motion.fade) { copied = false }
                 }
             } label: {
                 Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")

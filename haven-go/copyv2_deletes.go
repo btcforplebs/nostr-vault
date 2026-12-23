@@ -23,7 +23,9 @@ package main
 //
 // Which deletes a device takes from a peer, and for which account: one
 // signed by an own account (that account), by a device paired here or this
-// vault's own mesh key (the owner), or, from a peer, one the peer filed for
+// vault's own mesh key (the owner, unless the peer filed it for another
+// account: a paired device may delete for someone else's vault too, and that
+// delete is not the owner's), or, from a peer, one the peer filed for
 // the owner (a device paired only to the peer). The peer is trusted by its
 // live copy token and files only deletes it took itself or vetted the same
 // way. A tag the signer picks never widens it.
@@ -158,6 +160,10 @@ func copyDeleteOwner(ev *nostr.Event, peer, claimed string) string {
 	}
 	self := meshDevices.selfKey()
 	if (self != "" && ev.PubKey == self) || meshDevices.paired(ev.PubKey) {
+		// Filed for another account elsewhere: not the owner's delete.
+		if claimed != "" && claimed != owner {
+			return ""
+		}
 		return owner
 	}
 	// A device paired only to the peer: the peer vouches, and only for the
@@ -401,6 +407,16 @@ func (s *copyServer) serveSyncDeletes(w http.ResponseWriter, r *http.Request, to
 	}
 }
 
+// copyArchyPeer: what the apps call a vault on an Archy box, before its ID
+// (ArchyPeer in ArchyVault.swift): it has no mesh key to dial.
+const copyArchyPeer = "archy:"
+
+// copyPeerHex: the key a peer vouches under: its mesh key, or the vault ID
+// of a vault on an Archy box.
+func copyPeerHex(peer string) string {
+	return meshKeyHex(strings.TrimPrefix(strings.TrimSpace(peer), copyArchyPeer))
+}
+
 // syncDeletes swaps the delete lists with A: A's first (kept, applied),
 // then B's. An A from before this answers 404: nothing to take, and B's
 // own still keeps its files out of what it lists. Any other failure stops
@@ -427,7 +443,7 @@ func (c *copyClient) syncDeletes(ctx context.Context, since int64) (int, error) 
 		resp.Body.Close()
 		return 0, statusError(resp.StatusCode)
 	}
-	gone := takeCopyDeletes(ctx, theirs.Deletes, meshKeyHex(strings.TrimSpace(c.peer)))
+	gone := takeCopyDeletes(ctx, theirs.Deletes, copyPeerHex(c.peer))
 	if len(mine) == 0 {
 		return gone, nil
 	}

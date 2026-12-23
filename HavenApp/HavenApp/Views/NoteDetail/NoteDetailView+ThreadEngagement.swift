@@ -99,6 +99,17 @@ extension NoteDetailView {
 
     private func handleExpandedEngagementMessage(_ msg: String, threadIds: Set<String>, onEOSE: (String) -> Void) {
         guard let frame = RelayFrame.parse(msg) else { return }
+        // At once: the next batch is asked for on it, and the socket closes
+        // after a while. A reader who keeps scrolling must not lose the rest.
+        if frame.type == "EOSE", frame.json.count >= 2, let subId = frame.json[1] as? String {
+            onEOSE(subId)
+            return
+        }
+        // Likes make rows taller: not under a finger, a coast or a tap's move.
+        stage.whenResting { self.addExpandedEngagement(frame, threadIds: threadIds) }
+    }
+
+    private func addExpandedEngagement(_ frame: (type: String, json: [Any]), threadIds: Set<String>) {
         let type = frame.type, json = frame.json
 
         if type == "EVENT", json.count >= 3,
@@ -129,8 +140,10 @@ extension NoteDetailView {
                    let recipientPubkey = tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1] {
                     Task {
                         guard await ZapValidationService.isValidReceipt(pubkey: pubkey, recipientPubkey: recipientPubkey) else { return }
-                        if !(self.perNoteZaps[targetNoteId]?.contains(where: { $0.id == id }) ?? false) {
-                            self.perNoteZaps[targetNoteId, default: []].append(event)
+                        stage.whenResting {
+                            if !(self.perNoteZaps[targetNoteId]?.contains(where: { $0.id == id }) ?? false) {
+                                self.perNoteZaps[targetNoteId, default: []].append(event)
+                            }
                         }
                     }
                 }
@@ -148,8 +161,6 @@ extension NoteDetailView {
                nostrService.profiles[senderPubkey] == nil {
                 nostrService.fetchMissingProfiles(for: [senderPubkey])
             }
-        } else if type == "EOSE", json.count >= 2, let subId = json[1] as? String {
-            onEOSE(subId)
         }
     }
 

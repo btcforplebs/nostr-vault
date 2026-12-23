@@ -155,7 +155,7 @@ private struct MiniPlayerVideo: View {
     var body: some View {
         InlinePlayerLayer(player: player, videoGravity: .resizeAspectFill, keepsPlayingInBackground: true,
                           onReadyForDisplay: { ready in
-                              withAnimation(.easeOut(duration: 0.15)) { frameReady = ready }
+                              withAnimation(Motion.media) { frameReady = ready }
                           })
             .opacity(frameReady ? 1 : 0)
             .allowsHitTesting(false)

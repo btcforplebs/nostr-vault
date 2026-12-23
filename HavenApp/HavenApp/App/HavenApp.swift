@@ -125,25 +125,25 @@ struct MenuBarContent: View {
                         Image(systemName: "server.rack")
                             .font(.appSystem(size: 56, weight: .light))
                             .foregroundColor(.accentText)
-                            .offset(y: isVisible ? 0 : 20)
+                            .offset(y: isVisible ? 0 : Motion.away(20))
                             .opacity(isVisible ? 1 : 0)
-                            .animation(.spring(response: 0.6, dampingFraction: 0.7).delay(0.1), value: isVisible)
+                            .animation(Motion.entrance(Motion.panel, after: 0.1), value: isVisible)
                         
                         VStack(spacing: 8) {
                             Text("Welcome to Nostr Vault")
                                 .font(.system(.title2, design: .rounded).bold())
-                                .offset(y: isVisible ? 0 : 15)
+                                .offset(y: isVisible ? 0 : Motion.away(15))
                                 .opacity(isVisible ? 1 : 0)
-                                .animation(.spring(response: 0.6, dampingFraction: 0.7).delay(0.2), value: isVisible)
+                                .animation(Motion.entrance(Motion.panel, after: 0.2), value: isVisible)
                             
                             Text("Please complete the setup to start your relay.")
                                 .font(.appSubheadline)
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal)
-                                .offset(y: isVisible ? 0 : 10)
+                                .offset(y: isVisible ? 0 : Motion.away(10))
                                 .opacity(isVisible ? 1 : 0)
-                                .animation(.spring(response: 0.6, dampingFraction: 0.7).delay(0.3), value: isVisible)
+                                .animation(Motion.entrance(Motion.panel, after: 0.3), value: isVisible)
                         }
                         
                         Button("Start Setup") {
@@ -155,9 +155,9 @@ struct MenuBarContent: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.havenPurple)
                         .controlSize(.large)
-                        .scaleEffect(isVisible ? 1 : 0.9)
+                        .scaleEffect(isVisible ? 1 : Motion.scale(0.9))
                         .opacity(isVisible ? 1 : 0)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.6).delay(0.4), value: isVisible)
+                        .animation(Motion.entrance(Motion.panel, after: 0.4), value: isVisible)
                         .padding(.top, 8)
                         
                         Button("Quit") {
@@ -169,7 +169,7 @@ struct MenuBarContent: View {
                         .foregroundColor(.secondary)
                         .font(.appCaption)
                         .opacity(isVisible ? 1 : 0)
-                        .animation(.easeIn(duration: 0.3).delay(0.6), value: isVisible)
+                        .animation(Motion.entrance(Motion.fade, after: 0.6), value: isVisible)
                     }
                     .padding(.horizontal, 24)
                     .padding(.vertical, 32)
@@ -254,7 +254,7 @@ struct MenuBarContent: View {
                 .background(Color.surface0)
                 .cornerRadius(16)
                 .padding(12)
-                .transition(.scale.combined(with: .opacity))
+                .transition(Motion.travel(.scale.combined(with: .opacity)))
             }
         }
         #if os(macOS)

@@ -146,7 +146,7 @@ extension NoteRow {
                     .onPreferenceChange(SegmentHeightsKey.self) { segmentHeights = $0 }
 
                     if collapsed && plan.cut {
-                        Button(action: { withAnimation(Motion.panel) { isExpanded = true } }) {
+                        Button(action: { withAnimation(Motion.moving(Motion.panel)) { isExpanded = true } }) {
                             Text("Show more")
                                 .font(.appSystem(size: 12, weight: .semibold, design: .monospaced))
                                 .foregroundColor(.accentText)

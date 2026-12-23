@@ -10,6 +10,7 @@ struct DevicesPage: View {
     @EnvironmentObject var configService: ConfigService
     @State private var showPair = false
     @State private var showMore = false
+    @State private var showArchy = false
     /// The own devices the owner's newest 10063 lists by their domain.
     @State private var publicOnWeb: Set<String> = []
     /// What the last drag's republish said, when it didn't all go out.
@@ -32,7 +33,8 @@ struct DevicesPage: View {
         DevicesPageLogic.entries(devices: FipsMeshDevices.current(configService.config),
                                  vaults: configService.config.desktopVaultsInEffect)
         #else
-        DevicesPageLogic.entries(devices: configService.config.meshDevices.filter { $0.npub != mesh.ownNpub }, vaults: [])
+        DevicesPageLogic.entries(devices: configService.config.meshDevices.filter { $0.npub != mesh.ownNpub },
+                                 vaults: configService.config.archyVaults)
         #endif
     }
 
@@ -40,6 +42,9 @@ struct DevicesPage: View {
         content
             .sheet(isPresented: $showPair) {
                 PairDeviceView().environmentObject(configService)
+            }
+            .sheet(isPresented: $showArchy) {
+                AddArchyVaultSheet().environmentObject(configService)
             }
             // Only the server lists, not all of NostrService: it changes often.
             .onReceive(NostrService.shared.$serverLists) { lists in
@@ -62,7 +67,7 @@ struct DevicesPage: View {
 
     private func row(_ entry: DevicesPageLogic.Entry) -> some View {
         DeviceListRow(kind: entry.kind, name: entry.name, status: status(entry),
-                      detail: DevicesPageLogic.detail(entry.kind, copiedAt: DeviceLive.copiedAt(entry.meshNpub),
+                      detail: DevicesPageLogic.detail(entry.kind, copiedAt: DeviceLive.copiedAt(entry.peer),
                                                       waiting: waiting(entry), now: Int(Date().timeIntervalSince1970)),
                       isPublicOnWeb: entry.meshNpub.map(publicOnWeb.contains) ?? false)
     }
@@ -71,6 +76,12 @@ struct DevicesPage: View {
         Section {
             Button(action: add) {
                 Label("Add a device", systemImage: "plus.circle.fill")
+                    .font(.appBody)
+                    .foregroundColor(.accentText)
+            }
+            .buttonStyle(.borderless)
+            Button { showArchy = true } label: {
+                Label("Add a vault on Archy", systemImage: "server.rack")
                     .font(.appBody)
                     .foregroundColor(.accentText)
             }
@@ -137,7 +148,7 @@ struct DevicesPage: View {
     }
 
     private func status(_ entry: DevicesPageLogic.Entry) -> DevicesPageLogic.Status {
-        DeviceLive.status(entry.meshNpub, connected: DeviceLive.connected(entry.meshNpub),
+        DeviceLive.status(entry.peer, connected: DeviceLive.connected(entry.meshNpub),
                           adverts: entry.meshNpub.flatMap { model.adverts[$0] } ?? [], checked: model.checked)
     }
 
@@ -217,7 +228,7 @@ struct DevicesPage: View {
     }
 
     private func status(_ entry: DevicesPageLogic.Entry) -> DevicesPageLogic.Status {
-        DeviceLive.status(entry.meshNpub, connected: DeviceLive.connected(entry.meshNpub), adverts: [], checked: false)
+        DeviceLive.status(entry.peer, connected: DeviceLive.connected(entry.meshNpub), adverts: [], checked: false)
     }
 
     private func waiting(_ entry: DevicesPageLogic.Entry) -> Int? { nil }

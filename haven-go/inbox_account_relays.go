@@ -36,6 +36,12 @@ func accountInboxRelays(ctx context.Context, accounts, shared []string) []string
 		return nil
 	}
 	accounts = slices.Sorted(slices.Values(accounts))
+	return pickAccountInboxRelays(accounts, accountRelayLists(ctx, accounts), shared)
+}
+
+// accountRelayLists: each account's newest 10002 and 10050, from the local
+// outbox store, or for an account with none there, from the seed relays.
+func accountRelayLists(ctx context.Context, accounts []string) map[string]map[int]*nostr.Event {
 	lists := newestRelayLists(ctx, outboxDB, accounts)
 	var missing []string
 	for _, a := range accounts {
@@ -51,7 +57,7 @@ func accountInboxRelays(ctx context.Context, accounts, shared []string) []string
 		}
 		cancel()
 	}
-	return pickAccountInboxRelays(accounts, lists, shared)
+	return lists
 }
 
 // newestRelayLists reads each account's newest 10002 and 10050 from db.

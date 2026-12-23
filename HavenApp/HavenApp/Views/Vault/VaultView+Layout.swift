@@ -43,7 +43,7 @@ extension VaultView {
                 if !navigationPath.isEmpty {
                     navigationPath = NavigationPath()
                 } else {
-                    withAnimation(Motion.scrollJump) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                    withAnimation(Motion.moving(Motion.scrollJump)) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
                 }
             }
             }

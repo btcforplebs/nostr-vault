@@ -211,7 +211,7 @@ extension TrustWebView {
             .foregroundColor(.onAccent)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(refreshStep != nil ? refreshCaption : "Your web is updating")
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            .transition(Motion.travel(.opacity.combined(with: .move(edge: .top))))
         }
     }
 

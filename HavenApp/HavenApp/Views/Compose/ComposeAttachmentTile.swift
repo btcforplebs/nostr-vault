@@ -134,7 +134,7 @@ struct ComposeAttachmentTile: View {
                 Image(systemName: isPlaying ? "waveform" : "waveform.circle.fill")
                     .font(.appSystem(size: 34))
                     .foregroundColor(.accentText)
-                    .symbolEffect(.variableColor.iterative, isActive: isPlaying)
+                    .symbolEffect(.variableColor.iterative, isActive: isPlaying && !Motion.isReduced)
                 Text(VideoPlayerControls.clock(isCurrent ? playback.elapsed : 0))
                     .font(.appCaption2.monospacedDigit())
                     .foregroundColor(.secondary)

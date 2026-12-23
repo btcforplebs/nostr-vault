@@ -78,14 +78,31 @@ struct ReturnPillLayer: View {
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { pillSize = $0 }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame($0) }
                     .offset(x: place.origin.x, y: place.origin.y)
-                    .opacity(pillSize == .zero ? 0 : 1)
-                    .transition(.move(edge: place.arrow == .leading ? .leading : .bottom).combined(with: .opacity))
-                    .onAppear { liftButtons() }
-                    .onChange(of: pillSize) { _, _ in liftButtons() }
+                    .offset(manager.isUp ? .zero : hiddenBy(place.arrow))
+                    .opacity(manager.isUp ? 1 : 0)
+                    .allowsHitTesting(manager.isUp)
+                    // In: laid out unseen, then `rise`. Out: back the same way.
+                    .transition(.asymmetric(insertion: .identity, removal: Self.exit(place.arrow)))
+                    .onChange(of: buttonLift) { _, lift in
+                        if manager.isUp { row.setLift(lift) }
+                    }
                     .onDisappear { onFrame(nil) }
             }
         }
-        .animation(Motion.bannerIn, value: manager.isShowing)
+        .onChange(of: manager.isShowing, initial: true) { _, showing in
+            // A turn later, so it rises from where its own size puts it.
+            if showing { Task { @MainActor in manager.rise(lift: buttonLift) } }
+        }
+    }
+
+    /// Where it waits before it rises: its own size back towards its edge.
+    private func hiddenBy(_ arrow: Arrow) -> CGSize {
+        if Motion.isReduced { return .zero }
+        return arrow == .leading ? CGSize(width: -pillSize.width, height: 0) : CGSize(width: 0, height: pillSize.height)
+    }
+
+    private static func exit(_ arrow: Arrow) -> AnyTransition {
+        Motion.isReduced ? .opacity : .move(edge: arrow == .leading ? .leading : .bottom).combined(with: .opacity)
     }
 
     // MARK: - Placement
@@ -109,11 +126,16 @@ struct ReturnPillLayer: View {
     /// Only messages: Messages; anything else: the Vault.
     private var anchor: VaultAnchor { manager.summary.onlyMessages ? messagesAnchor : vaultAnchor }
 
+    /// Nil while the keyboard has the dock's place: no tab to point at.
+    private var anchorFrame: CGRect? {
+        anchor.edge == .bottom && row.keyboard.isUp ? nil : anchor.frame
+    }
+
     private func placement(in geo: GeometryProxy, origin: CGPoint) -> Placement {
         let size = geo.size
         let w = pillSize.width, h = pillSize.height
         let margin = PillStyle.sideMargin
-        if let frame = anchor.frame, anchor.edge == .leading {
+        if let frame = anchorFrame, anchor.edge == .leading {
             // Beside the sidebar, level with the Vault row, arrow pointing left.
             let x = frame.maxX - origin.x + 6
             let y = min(max(frame.midY - origin.y - h / 2, margin), size.height - h - margin)
@@ -122,7 +144,7 @@ struct ReturnPillLayer: View {
         }
         // The arrow hangs below the pill, so its tip sits the gap above the bar.
         let y = size.height - bottomInset - Self.arrowLength - h
-        guard let frame = anchor.frame else {
+        guard let frame = anchorFrame else {
             return Placement(origin: CGPoint(x: (size.width - w) / 2, y: y), arrow: .none, arrowAt: 0)
         }
         // Over the Vault tab as far as the screen's edge allows; the arrow
@@ -132,14 +154,13 @@ struct ReturnPillLayer: View {
         return Placement(origin: CGPoint(x: x, y: y), arrow: .down, arrowAt: target - x)
     }
 
-    /// Moves the screen's floating button (Post) up clear of the pill while
-    /// it shows; `ReturnPillManager` settles it back as the pill goes.
-    private func liftButtons() {
-        guard row.chromeHeight > 0, pillSize.height > 0 else { return }
+    /// How far the screen's floating button (Post) goes up to clear the pill.
+    private var buttonLift: CGFloat {
+        guard row.chromeHeight > 0, pillSize.height > 0 else { return 0 }
         // The pill's top against the button's usual bottom, both above the
         // bottom of the safe area.
         let pillTop = bottomInset + Self.arrowLength + pillSize.height
-        row.setLift(max(0, pillTop + Self.gap - row.buttonBottom))
+        return max(0, pillTop + Self.gap - row.buttonBottom)
     }
 
     // MARK: - Drawing

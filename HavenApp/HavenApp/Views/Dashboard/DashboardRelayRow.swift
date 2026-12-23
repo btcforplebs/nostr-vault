@@ -45,7 +45,7 @@ struct RelayRow: View {
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(copied ? Color.green.opacity(0.6) : Color.havenPurple.opacity(0.3), lineWidth: 1)
                 )
-                .scaleEffect(copied ? 1.05 : 1.0)
+                .scaleEffect(copied ? Motion.scale(1.05) : 1.0)
                 .animation(Motion.pop, value: copied)
 
             Button(action: {

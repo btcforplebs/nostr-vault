@@ -35,23 +35,22 @@ final class FloatingButtonRow: ObservableObject {
     /// placed from that edge takes it off, or it sits a whole dock too high.
     @Published private(set) var band: CGFloat = 0
 
+    /// The keyboard, when it is for a text box on the page itself. The dock
+    /// reads it here too, so dock and buttons change in one move.
+    @Published private(set) var keyboard = PageKeyboard()
+
     private var widths: [UUID: CGFloat] = [:]
-    private var keyboardUp = false
-    private var keyboardObservers: [NSObjectProtocol] = []
+    /// The dock as measured, whether or not the keyboard hides it.
+    private var dockHeight: CGFloat = 0
+    #if os(iOS)
+    private var keyboardWatch: PageKeyboardWatch?
+    #endif
 
     init() {
         #if os(iOS)
-        // The dock leaves the root's safe area while the keyboard is up
-        // (`DockInset.placement`), on the same notifications the dock uses.
-        let center = NotificationCenter.default
-        keyboardObservers = [
-            center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.setKeyboardUp(true) }
-            },
-            center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.setKeyboardUp(false) }
-            },
-        ]
+        keyboardWatch = PageKeyboardWatch { [weak self] move, shows, onPage in
+            self?.keyboardMoves(move, shows: shows, onPage: onPage)
+        }
         #endif
     }
 
@@ -74,17 +73,27 @@ final class FloatingButtonRow: ObservableObject {
     }
 
     func update(chromeHeight: CGFloat) {
+        dockHeight = chromeHeight
+        updateDock()
+    }
+
+    /// The keyboard opens or closes: everything that makes way for it does so
+    /// on the keyboard's own timing. One in a sheet changes nothing here.
+    func keyboardMoves(_ move: KeyboardMove, shows: Bool, onPage: Bool) {
+        var next = keyboard
+        if shows { next.willShow(onPage: onPage, height: move.height) } else { next.willHide() }
+        guard next != keyboard else { return }
+        withAnimation(move.animation) {
+            keyboard = next
+            updateDock()
+        }
+    }
+
+    private func updateDock() {
+        // Typing, there is no dock to clear.
+        let chromeHeight = keyboard.isUp ? 0 : dockHeight
         if self.chromeHeight != chromeHeight { self.chromeHeight = chromeHeight }
-        updateBand()
-    }
-
-    private func setKeyboardUp(_ up: Bool) {
-        keyboardUp = up
-        updateBand()
-    }
-
-    private func updateBand() {
-        let band = DockClearance.band(dockHeight: chromeHeight, keyboardUp: keyboardUp)
+        let band = DockClearance.band(dockHeight: chromeHeight, keyboardUp: keyboard.isUp)
         if self.band != band { self.band = band }
     }
 
@@ -118,9 +127,39 @@ struct FloatingButtonSlot: ViewModifier {
             // From the safe area's bottom, which already holds the dock's
             // band; level with the mini player either way.
             .padding(.bottom, sharesRow ? row.buttonBottom + row.lift - row.band : 20)
-            .animation(Motion.chrome, value: row.buttonBottom)
-            .animation(Motion.chrome, value: row.lift)
+            // The engine's spring, as the bars and the return pill.
+            .animation(Motion.tapOpen, value: row.buttonBottom)
+            .animation(Motion.tapOpen, value: row.lift)
     }
+}
+
+/// Keeps a floating button where it is while a keyboard is up for something
+/// other than the page: SwiftUI moves everything on the page clear of any
+/// keyboard, an alert's or a sheet's too. It fills the page, so its bottom is
+/// the one the keyboard pushes; touches beside the button go through.
+struct OffOtherKeyboards: ViewModifier {
+    var isOn = true
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if isOn { Layer(content: content) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    #if os(iOS)
+    private struct Layer: View {
+        let content: Content
+        @ObservedObject private var row = FloatingButtonRow.shared
+
+        var body: some View {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)
+        }
+    }
+    #endif
 }
 
 /// Docks the mini player at the bottom of a screen when no iPhone tab bar

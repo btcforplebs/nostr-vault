@@ -38,7 +38,7 @@ struct ByPersonSwipeBack: ViewModifier {
             withAnimation(Motion.snapBack) { offset = 0 }
             return
         }
-        withAnimation(.easeOut(duration: 0.16)) {
+        withAnimation(Motion.dismiss) {
             offset = width
         } completion: {
             var transaction = Transaction()

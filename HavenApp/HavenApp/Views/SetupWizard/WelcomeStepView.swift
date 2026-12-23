@@ -47,11 +47,7 @@ struct WelcomeStepView: View {
             WhatsInsideSheet()
         }
         .onAppear {
-            if Motion.isReduced {
-                appeared = true
-            } else {
-                withAnimation(.easeOut(duration: 0.45)) { appeared = true }
-            }
+            withAnimation(WizardAnimations.fadeIn) { appeared = true }
         }
     }
 
@@ -60,7 +56,7 @@ struct WelcomeStepView: View {
     private func hero(iconSize: CGFloat) -> some View {
         VStack(spacing: 0) {
             vaultMark(size: iconSize)
-                .scaleEffect(appeared ? 1 : 0.92)
+                .scaleEffect(appeared ? 1 : Motion.scale(0.92))
                 .accessibilityHidden(true)
 
             Text("Nostr Vault")
@@ -221,7 +217,7 @@ private struct FrontDoorButtonStyle: ButtonStyle {
                 }
             }
             .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed ? Motion.scale(0.97) : 1)
             .animation(WizardAnimations.springGentle, value: configuration.isPressed)
     }
 }

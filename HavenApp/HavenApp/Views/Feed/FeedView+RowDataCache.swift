@@ -53,7 +53,7 @@ extension FeedView {
                 rowStore.appliedThreadGeneration = generation
                 applyThreads(Self.groupThreads(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
                                                mutes: mutes, parents: parents, index: index),
-                             keepFeedOrder: keepFeedOrder)
+                             keepFeedOrder: keepFeedOrder, atOnce: true)
                 return
             }
             // Grouping the whole feed was the biggest main-thread cost while
@@ -109,19 +109,21 @@ extension FeedView {
     /// Shows a grouping: ordered by activity, but frozen while the feed is
     /// on screen. A loading feed sorts freely: it is being refilled anyway.
     /// A feed kept in its own order (Global, DVM feeds, replies off) is shown as built.
-    private func applyThreads(_ built: [FeedThread<FeedNote>], keepFeedOrder: Bool) {
-        // A tap's spring is moving the list: a regroup now would change
-        // heights under it. Land it when the spring has settled, unless a
-        // newer grouping has been applied by then, or the feed was cleared
-        // (a feed or layout switch raises the floor past this grouping).
-        let wait = FeedTapOpen.remaining
-        if wait > 0 {
+    private func applyThreads(_ built: [FeedThread<FeedNote>], keepFeedOrder: Bool, atOnce: Bool = false) {
+        // Something moves the list (a finger, a fling, one of our springs): a
+        // regroup now would change heights under it. Land it when the list
+        // rests, unless a newer grouping has been applied by then, or the
+        // feed was cleared (a feed or layout switch raises the floor past
+        // this grouping). An empty feed has nothing to disturb, and a move's
+        // own regroup (`atOnce`) is part of it.
+        guard atOnce || feedThreads.isEmpty || MotionStage.feed.isResting else {
             let generation = rowStore.appliedThreadGeneration
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            MotionStage.feed.whenStill {
                 guard rowStore.appliedThreadGeneration == generation, generation >= rowStore.threadFloor,
                       isThreadedModeActive else { return }
                 applyThreads(built, keepFeedOrder: keepFeedOrder)
             }
+            showOlderThreads(built, keepFeedOrder: keepFeedOrder)
             return
         }
         let place = {
@@ -129,13 +131,34 @@ extension FeedView {
                 built, frozenKeys: frozenThreadKeys,
                 keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed)
         }
+        if !atOnce, !newPostsDropping { holdOpenPost() }
         // New posts dropping in at the top: the new cards come down with them.
-        if newPostsDropping { withAnimation(Motion.dropIn, place) } else { place() }
+        if newPostsDropping, !atOnce { MotionStage.feed.move(place) } else { place() }
+        if let expandedNoteId, !atOnce {
+            findOpenPost(in: feedThreads.first { $0.entries.contains { $0.note.id == expandedNoteId } }?.id)
+        }
+        fetchMissingRoots(of: feedThreads)
+    }
+
+    /// An older page that came in while the list moves goes on under the
+    /// last card now, where it disturbs nothing: held back, a fling would run
+    /// into the end of the list. The full regroup still follows at rest.
+    private func showOlderThreads(_ built: [FeedThread<FeedNote>], keepFeedOrder: Bool) {
+        let placed = FeedThreadGrouping.placeThreads(
+            built, frozenKeys: frozenThreadKeys,
+            keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed).threads
+        let older = FeedThreadRegroup.older(in: placed, than: feedThreads, keepsFeedOrder: keepFeedOrder)
+        guard !older.isEmpty else { return }
+        feedThreads += older
+        fetchMissingRoots(of: older)
+    }
+
+    private func fetchMissingRoots(of threads: [FeedThread<FeedNote>]) {
         // Ask for every missing root now, in one batch, rather than from
         // each card's onAppear: a fast scroll reaches cards faster than a
         // relay round trip, so each one sat on its loading header.
         // fetchMissingNote dedupes, so a rebuild re-asks nothing in flight.
-        for thread in feedThreads where thread.root == nil {
+        for thread in threads where thread.root == nil {
             feedService.fetchMissingNote(id: thread.rootId)
         }
     }
@@ -396,16 +419,19 @@ extension FeedView {
     func scheduleAutoLoad(delay: Double) {
         autoLoadWork?.cancel()
         let work = DispatchWorkItem { [self] in
-            guard FeedStayPut.autoLoads(enabled: configService.config.autoLoadNewPosts,
-                                        waiting: feedService.pendingNotes.count,
-                                        isLoading: feedService.isLoadingFeed,
-                                        postOpen: expandedNoteId != nil) else { return }
-            // At the top the new posts drop in and push the feed down.
-            if FeedStayPut.dropsIn(isAtTop: isAtTop) {
-                dropInPendingNotes()
-                return
+            // Nobody asked for these: not under a finger, a fling or a move.
+            MotionStage.feed.whenResting {
+                guard FeedStayPut.autoLoads(enabled: configService.config.autoLoadNewPosts,
+                                            waiting: feedService.pendingNotes.count,
+                                            isLoading: feedService.isLoadingFeed,
+                                            postOpen: expandedNoteId != nil) else { return }
+                // At the top the new posts drop in and push the feed down.
+                if FeedStayPut.dropsIn(isAtTop: isAtTop) {
+                    dropInPendingNotes()
+                    return
+                }
+                applyPendingKeepingPlace()
             }
-            applyPendingKeepingPlace()
         }
         autoLoadWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -439,15 +465,19 @@ extension FeedView {
     }
 
     /// At the top: the waiting posts drop in from behind the top bar and push
-    /// the feed down. In the threaded layout the cards regroup a moment
-    /// later; `applyThreads` animates that too while the drop-in is armed.
+    /// the feed down. In the threaded layout nothing moves until the cards
+    /// regroup a moment later, so the move is `applyThreads`'s then; only the
+    /// New Posts pill leaves at once.
     func dropInPendingNotes() {
         newPostsDropWork?.cancel()
-        withAnimation(Motion.dropIn) {
-            newPostsDropping = true
-            feedService.applyPendingNotes()
+        newPostsDropping = true
+        if isThreadedModeActive {
+            withAnimation(Motion.tapOpen) { feedService.applyPendingNotes() }
+        } else {
+            MotionStage.feed.move { feedService.applyPendingNotes() }
         }
-        let work = DispatchWorkItem { newPostsDropping = false }
+        // A regroup that waits for a finger still drops in: it goes first.
+        let work = DispatchWorkItem { MotionStage.feed.whenResting { newPostsDropping = false } }
         newPostsDropWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + NewPostsDropIn.window, execute: work)
     }
