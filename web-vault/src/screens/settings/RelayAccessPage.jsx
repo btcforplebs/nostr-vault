@@ -9,6 +9,7 @@ import { followDistanceNote } from "./follow-distance-note.js"
 import { rankCopyFor, onRankCopy } from "../../net/rank-copy-store.js"
 import { SettingInfo } from "../../components/SettingInfo.jsx"
 import { Section } from "./Section.jsx"
+import { RankFileLink } from "../../components/RankFileRow.jsx"
 
 export const RELAY_ACCESS_NOTE = "Someone is in your web when at least this many of the people you follow follow them. Notes, replies, mentions and messages from outside your web are folded away or held back."
 
@@ -40,6 +41,7 @@ export function RelayAccessPage({ me = null }) {
         </span>
       </div>
       <p class="muted small settings-row-note">{followDistanceNote(hops, reachesPastTwo(copy))}</p>
+      <RankFileLink me={me} />
       <label class="settings-row static">
         <span class="settings-title">Refresh Trust List<SettingInfo topic="relay.wotRefresh" /></span>
         <select class="settings-select" value={refresh} onChange={e => setRefresh(setRefreshChoice(e.currentTarget.value))}>

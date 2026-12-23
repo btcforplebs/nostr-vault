@@ -1,6 +1,6 @@
 // The layer picker's Hop 3, 4 and 5: always in the list, greyed out until a desktop Vault's rank with that ring is in
-// this browser (trust-map-outer.js unlocks), as the reason to run one. A greyed hop says so in one line; an unlocked one
-// zooms your globe out to its ring (globe-ring-zoom.js). The web twin of Apple TrustWebView+HopLayers.swift and
+// this browser (trust-map-outer.js unlocks), as the reason to run one. A greyed hop opens the sheet that says what it
+// needs and takes the ranking file (components/RankFileRow.jsx); an unlocked one zooms your globe out to its ring (globe-ring-zoom.js). The web twin of Apple TrustWebView+HopLayers.swift and
 // TrustMap.Layer's hop cases. Pure.
 import { unlocks, ringOf, shownCount, LOCKED_LINE } from "./trust-map-outer.js"
 

@@ -4,7 +4,7 @@
 // keeps no history of who you talk with, and has no relay of its own streaming new notes to fly.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { LAYERS } from "../net/wot.js"
-import { HOP_LAYERS } from "../net/wot-hop-layers.js"
+import { HOP_LAYERS, LOCKED_LINE } from "../net/wot-hop-layers.js"
 import { WotIcon } from "./wot-icons.jsx"
 export { WOT_ICON, WotIcon } from "./wot-icons.jsx"
 
@@ -23,9 +23,9 @@ function useDismiss(open, setOpen, ref) {
 }
 
 /** The left pill (layerMenu): the picked layer; its menu lists each with "Title · 15K", then Hop 3, 4 and 5 (greyed while
- *  `locked(id)`: picking one calls `onLocked` instead), then Rebuild your web. A count that is null shows no number.
+ *  `locked(id)`: picking one calls `onLocked` instead), then Your ranking and Rebuild your web. A count that is null shows no number.
  *  `missing` is how many follows' lists didn't come back, said under Rebuild. */
-export function LayerMenu({ layer, counts, onPick, onRebuild, rebuilding, missing, locked = () => true, onLocked = () => {} }) {
+export function LayerMenu({ layer, counts, onPick, onRebuild, rebuilding, missing, locked = () => true, onLocked = () => {}, onRanking }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useDismiss(open, setOpen, ref)
@@ -51,8 +51,8 @@ export function LayerMenu({ layer, counts, onPick, onRebuild, rebuilding, missin
         {HOP_LAYERS.map(([id, name]) => {
           const off = locked(id)
           return (
-            <button key={id} type="button" role="menuitemradio" aria-checked={layer === id} aria-disabled={off || undefined}
-              class={[layer === id && "on", off && "locked"].filter(Boolean).join(" ")} title={off ? "A desktop Vault unlocks the far rings" : undefined}
+            <button key={id} type="button" role="menuitemradio" aria-checked={layer === id}
+              class={[layer === id && "on", off && "locked"].filter(Boolean).join(" ")} title={off ? LOCKED_LINE : undefined}
               onClick={() => { setOpen(false); off ? onLocked(id) : onPick(id) }}>
               <span class="check" aria-hidden="true">{layer === id ? "✓" : ""}</span>
               <WotIcon name={id} size={17} /><span>{name}{!off && counts?.[id] != null ? ` · ${compact(counts[id])}` : ""}</span>
@@ -60,6 +60,9 @@ export function LayerMenu({ layer, counts, onPick, onRebuild, rebuilding, missin
           )
         })}
         <span class="wot-menu-sep" role="separator" />
+        {onRanking && <button type="button" role="menuitem" onClick={() => { setOpen(false); onRanking() }}>
+          <span class="check" aria-hidden="true" /><WotIcon name="everyone" size={17} /><span>Your ranking</span>
+        </button>}
         <button type="button" role="menuitem" disabled={rebuilding} onClick={() => { setOpen(false); onRebuild() }}>
           <span class="check" aria-hidden="true" />
           <WotIcon name="rebuild" size={17} />
