@@ -8,7 +8,7 @@ import { isShape, mediaShapes } from "../net/media-shapes.js"
 if (import.meta.env) import("../styles/held-media.css")
 
 export const UNKNOWN = { width: 4, height: 3 }
-const SMALL = 16 // px: a post saying its photo is shorter than this isn't believed about how tall it may be drawn
+const SMALL = 100 // px: a post saying its photo is shorter than this isn't believed: 24x16 drew a full photo as a speck
 
 // Back draws the Feed again. A box that was on screen when a tap left it comes back as it was, once, so nothing the
 // reader sees moves; the rows out of sight take their own shape.
@@ -25,9 +25,9 @@ export function keepLeft(url, box, el) {
  *  taller than it is (a video fills the width). */
 export function heldShape(url, said, { photo = false, shapes = mediaShapes } = {}) {
   const saved = shapes.get(url)
-  const s = saved ?? (isShape(said?.width, said?.height) ? said : null)
+  const s = saved ?? (isShape(said?.width, said?.height) && !(photo && said.height < SMALL) ? said : null)
   if (!s) return { ...UNKNOWN, known: false }
-  return { width: s.width, height: s.height, known: true, ...(photo && (saved || s.height >= SMALL) ? { tallest: s.height } : {}) }
+  return { width: s.width, height: s.height, known: true, ...(photo ? { tallest: s.height } : {}) }
 }
 
 /** `url`: what the size is kept under. `cls`: "one" (under the text), "text" (in it), "parent" (a reply's preview); each

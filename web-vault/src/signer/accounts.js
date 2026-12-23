@@ -3,6 +3,7 @@
 import { loadSession, saveSession, forgetAccount, checkedPubkey } from "../session.js"
 import { storeNames, forgetAccountKeys } from "../haven/vault.js"
 import { mediaShapes } from "../net/media-shapes.js"
+import { clearGridShapes } from "../net/media-mosaic.js"
 import { findExtension } from "./nip07.js"
 import { bunkerSigner } from "./nip46.js"
 
@@ -39,6 +40,7 @@ export async function removeAccount({ account, pool, storage = localStorage, idb
   forgetAccount(account.pubkey, storage)
   forgetAccountKeys(account.pubkey, { storage, session })
   mediaShapes.clear({ from: storage }) // whose pictures they were isn't kept, so all go
+  clearGridShapes({ from: storage })
   const failed = []
   await Promise.all((await storeNames(account.pubkey, idb)).filter(n => n.startsWith(`haven:${account.pubkey}:`)).map(name => new Promise(resolve => {
     const timer = setTimeout(() => { failed.push(name); resolve() }, waitMs)

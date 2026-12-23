@@ -3,7 +3,7 @@
 // MAX, each link as a short hash; sign-out clears it for good, a save still waiting included (haven/vault.js).
 import { SESSION_KEY, loadSession } from "../session.js"
 
-export const SHAPES_KEY = "nv-media-shapes"
+export const SHAPES_KEY = "nv-post-shapes" // not "nv-media-shapes": that is the Media grid's (media-mosaic.js)
 /** Width / height, from a very long screenshot to a wide banner (Apple's SavedMediaShapes.shapes). A size outside it
  *  counts as unknown: a post saying 100000x1 made a box with no height, and its picture was never seen. */
 export const SHAPES = { min: 0.05, max: 10 }
