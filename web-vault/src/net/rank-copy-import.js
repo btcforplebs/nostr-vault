@@ -6,9 +6,11 @@
 //  1. its size, before it is read;
 //  2. the engine's own checks (trust-rank-copy.js parse): your account, the version, every row;
 //  3. its date: not ahead of now;
-//  4. ring 1 is who you follow, and ring 2 is people your follows follow, by the lists kept here.
-// Rings 3 to 5 can't be checked here. Whoever ring 1 or 2 names without a follow behind it is left out even when the
-// file passes. Then the cut a phone's copy has (haven-go trustrank.Handoff): a Mac's own file holds everyone, and
+//  4. ring 1 is who you follow, and ring 2 is people your follows follow, by the lists kept here. Whoever they name
+//     without a follow behind them is left out. That cut, not a refusal, is what keeps strangers out of these rings: an
+//     honest file differs a lot (new follows, changed lists, lists the relays didn't have), so one is refused only when
+//     almost nothing matches.
+// Rings 3 to 5 can't be checked here. Then the cut a phone's copy has (haven-go trustrank.Handoff): a Mac's own file holds everyone, and
 // Messages must not let in more people here than on a phone.
 //
 // Pure: checkRankText(text, known) -> { data } (what to keep) or { error } (why not, in plain words).
@@ -20,10 +22,10 @@ export const MAX_FILE_BYTES = 40 * 1024 * 1024
 export const HANDOFF_FLOOR = 45
 /** How far ahead of this device's clock a ranking may be dated, in seconds. */
 export const MAX_AHEAD_S = 5 * 60
-/** How much of a ring may differ (follows and lists change after a ranking is made), and never fewer than SLACK_MIN. */
-const SLACK = 0.1, SLACK_MIN = 3
-/** Ring 2 can be checked only when at least this share of your follows' lists is here. */
-const MIN_LISTS = 0.5
+/** The least of a ring that must match, and never nobody. For ring 2 it shrinks with the square of the share of your
+ *  follows' lists that is here: the longest lists hold most of the ring, and they are as likely to be the missing ones
+ *  (files from the real engine, half the lists here: as little as 8% of ring 2 matched). */
+const MIN_MATCH = 0.05
 
 export const RANK_ERRORS = {
   tooBig: "That file is too big to be a ranking.",
@@ -36,11 +38,11 @@ export const RANK_ERRORS = {
   loading: "Your follow list hasn't loaded yet, so the file can't be checked. Try again in a moment.",
   noFollows: "You don't follow anyone yet, so there's nothing to check the ranking against.",
   follows: "That ranking doesn't match who you follow, so it wasn't added. It may be old, or not from your Vault.",
-  noLists: "Too few of your follows' lists are here to check the ranking. Choose Rebuild your web, then try again.",
+  noLists: "None of your follows' lists are here yet, so the ranking can't be checked. Choose Rebuild your web, then try again.",
   circle: "That ranking doesn't match who your follows follow, so it wasn't added. It may be old, or not from your Vault.",
 }
 const refuse = why => ({ error: RANK_ERRORS[why], why })
-const slack = n => Math.max(SLACK_MIN, Math.ceil(n * SLACK))
+const enough = (matched, of) => matched >= Math.max(1, of * MIN_MATCH)
 
 /** `account`: hex. `follows`: who you follow. `lists`: Map(follow -> their kind 3 or FollowList), as wot.js followLists
  *  hands out. `now`: unix seconds. */
@@ -58,24 +60,24 @@ export function checkRankText(text, { account, follows = [], loaded = true, list
   if (!loaded) return refuse("loading")
   const mine = new Set(follows.filter(pk => pk !== me))
   if (!mine.size) return refuse("noFollows")
-  // Ring 1 holds every follow, whatever their score (Handoff), so it should match both ways.
+  // Against the smaller side, so following or unfollowing many people since the ranking was made is no reason to refuse.
   const rows = raw.people, globe = raw.globe ?? []
   const ones = new Set(rows.filter(r => r[2] === 1).map(r => r[0]))
   const shared = [...ones].filter(pk => mine.has(pk)).length
-  if (!shared || ones.size - shared > slack(ones.size) || mine.size - shared > slack(mine.size)) return refuse("follows")
+  if (!enough(shared, Math.min(ones.size, mine.size))) return refuse("follows")
 
   const held = [...mine].filter(pk => lists.has(pk))
   const share = held.length / mine.size
-  if (share < MIN_LISTS) return refuse("noLists")
   const near = new Set(mine)
   for (const pk of held) { const l = lists.get(pk); for (const p of l.ps ?? l.tags.map(t => t[1])) near.add(p) }
   const twos = new Set([...rows, ...globe].filter(r => r[2] === 2).map(r => r[0]))
   const known = [...twos].filter(pk => near.has(pk)).length
   const far = copy.haze.size > 0 || [...rows, ...globe].some(r => r[2] > 2)
-  // Far rings hang off ring 2, so a file with some and no ring 2 isn't the engine's. A follow whose list isn't here
-  // may be the only one behind a person, so their share is allowed for.
-  if ((far || twos.size) && !known) return refuse("circle")
-  if (twos.size - known > slack(twos.size) + Math.ceil(twos.size * (1 - share))) return refuse("circle")
+  // Far rings hang off ring 2, so a file with some and no ring 2 isn't the engine's.
+  if (far || twos.size) {
+    if (!held.length) return refuse("noLists")
+    if (!enough(known, twos.size * share ** 2)) return refuse("circle")
+  }
 
   const inPlace = ([pk, , hop]) => (hop === 1 ? mine.has(pk) : hop === 2 ? near.has(pk) : true)
   return { data: {

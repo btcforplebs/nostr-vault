@@ -71,31 +71,38 @@ test("a date ahead of now is refused past five minutes", () => {
   assert.equal(why(file(f => { f.builtAt = NOW + MAX_AHEAD_S + 1 })), "future")
 })
 
-test("ring 1 must be who you follow, with room for a few changes, and strangers in it are left out", () => {
+test("ring 1 is cut to who you follow, and refused only when almost nobody matches", () => {
   const swap = n => file(f => { for (let i = 0; i < n; i++) f.people[i][0] = stranger(i) })
-  assert.equal(why(swap(5)), "follows")
-  const { data } = checkRankText(swap(4), known)
-  assert.equal(data.people.filter(r => r[2] === 1).length, 36)
+  assert.equal(why(swap(39)), "follows")
+  assert.equal(why(swap(38)), "ok")
+  const { data } = checkRankText(swap(20), known)
+  assert.equal(data.people.filter(r => r[2] === 1).length, 20)
   assert.ok(!data.people.some(r => r[0] === stranger(0)))
   assert.equal(why(file(f => { f.people = f.people.filter(r => r[2] !== 1) })), "follows", "no ring 1")
-  assert.equal(why(file(f => { f.people = f.people.filter((r, i) => r[2] !== 1 || i > 4) })), "follows", "five follows missing")
+  const more = Array.from({ length: 400 }, (_, i) => fakeKey("new", i))
+  assert.equal(why(file(), { follows: [...follows, ...more] }), "ok", "many new follows")
+  assert.equal(why(file(), { follows: follows.slice(0, 2) }), "ok", "most unfollowed since")
   assert.equal(why(file(), { follows: [fakeKey("x", 1)] }), "follows", "a small account still needs a match")
 })
 
-test("ring 2 must be people your follows follow, in people and in the globe list", () => {
+test("ring 2 is cut to people your follows follow, in people and in the globe list", () => {
   const lie = (n, part) => file(f => { let left = n; for (const r of f[part]) if (r[2] === 2 && left-- > 0) r[0] = stranger(left) })
-  assert.equal(why(lie(6, "people")), "circle")
-  assert.equal(why(lie(6, "globe")), "circle")
-  const { data } = checkRankText(lie(3, "people"), known)
-  assert.equal(data.people.filter(r => r[2] === 2).length, 37)
+  for (const part of ["people", "globe"]) {
+    const { data } = checkRankText(lie(30, part), known)
+    assert.equal(data[part].filter(r => r[2] === 2).length, JSON.parse(file())[part].filter(r => r[2] === 2).length - 30, part)
+    assert.ok(!data[part].some(r => r[2] === 2 && !TWOS.includes(r[0])), part)
+  }
+  const crowd = n => file(f => { for (let i = 0; i < n; i++) f.people.push([stranger(i), 100, 2]) })
+  assert.equal(why(crowd(700)), "ok")
+  assert.equal(why(crowd(900)), "circle", "under 5% of ring 2 matches")
   assert.equal(why(file(f => { for (const k of ["people", "globe"]) f[k] = f[k].filter(r => r[2] !== 2) })), "circle", "far rings with no ring 2")
 })
 
 test("it isn't taken when there is nothing to check it against", () => {
   assert.equal(why(file(), { loaded: false }), "loading")
   assert.equal(why(file(), { follows: [] }), "noFollows")
-  assert.equal(why(file(), { lists: new Map([...lists].slice(0, 19)) }), "noLists")
-  assert.equal(why(file(), { lists: new Map([...lists].slice(0, 30)) }), "ok", "a few lists missing is allowed for")
+  assert.equal(why(file(), { lists: new Map() }), "noLists")
+  for (const n of [1, 4, 19, 30]) assert.equal(why(file(), { lists: new Map([...lists].slice(0, n)) }), "ok", `${n} of 40 lists here`)
 })
 
 test("a Mac's whole file is cut to what a phone gets: 45 and up, and every follow", () => {
@@ -157,9 +164,53 @@ test("a slow read never undoes a ranking added meanwhile", async () => {
 test("a browser that won't save says so, and a Remove that fails keeps the ranking showing", async () => {
   useRankDisk({ read: async () => null, write: async () => { throw new Error("full") } })
   const { data } = checkRankText(file(), known)
-  assert.deepEqual(await keepRankCopy(ME, data), { shown: true, kept: false })
+  assert.deepEqual(await keepRankCopy(ME, data), { shown: true, kept: false, older: false })
   await assert.rejects(removeRankCopy(ME))
   assert.ok(rankCopyFor(ME))
+  useRankDisk({ read: async () => file(), write: async () => { throw new Error("full") } })
+  assert.deepEqual(await keepRankCopy(ME, data), { shown: true, kept: false, older: true }, "an earlier one is still stored")
+  useRankDisk(memDisk())
+})
+
+/** One IndexedDB, as far as rankDisk uses it; `at(step)` runs as each step is reached. */
+const fakeIdb = (at = () => {}) => {
+  const dbs = new Map(), soon = f => setTimeout(f)
+  return { dbs,
+    open(name) {
+      const req = {}
+      soon(() => {
+        const fresh = !dbs.has(name)
+        if (fresh) dbs.set(name, new Map())
+        const m = dbs.get(name)
+        req.result = { createObjectStore() {}, close() {}, transaction() {
+          const t = { objectStore: () => ({ get: k => ({ result: m.get(k) }), put: (v, k) => { m.set(k, v); return {} }, delete: k => { m.delete(k); return {} } }) }
+          soon(() => { at("written"); t.oncomplete() })
+          return t
+        } }
+        if (fresh) req.onupgradeneeded()
+        at("open"); req.onsuccess()
+      })
+      return req
+    },
+    deleteDatabase(name) { const req = {}; soon(() => { dbs.delete(name); req.onsuccess() }); return req },
+  }
+}
+
+test("another tab signing out while a ranking is being added leaves none behind; switching accounts keeps it", async () => {
+  const { data } = checkRankText(file(), known)
+  for (const when of ["open", "written"]) {
+    let here = true
+    const idb = fakeIdb(step => { if (step === when) here = false })
+    useRankDisk(rankDisk(idb, () => ME, () => here))
+    assert.deepEqual(await keepRankCopy(ME, data), { shown: false, kept: false }, when)
+    assert.equal(idb.dbs.size, 0, when)
+    assert.equal(rankCopyFor(ME), null, when)
+  }
+  let active = ME
+  const idb = fakeIdb(step => { if (step === "open") active = OTHER })
+  useRankDisk(rankDisk(idb, () => active, () => true))
+  assert.deepEqual(await keepRankCopy(ME, data), { shown: true, kept: true })
+  assert.ok(idb.dbs.get(rankDbName(ME)).get("file"))
   useRankDisk(memDisk())
 })
 
