@@ -55,6 +55,18 @@ final class PostLandingTests: XCTestCase {
                                           isLoopback: local), ["wss://a"])
     }
 
+    func testAVaultThatOnlyKeepsACopyDoesNotCount() async {
+        let keeps = "wss://vault.example?pulled=1"
+        let r = await post([keeps, "wss://a"], [keeps: true, "wss://a": false])
+        XCTAssertFalse(r.landed)
+        XCTAssertEqual(r.kept, 0)
+        let alone = await post([keeps], [keeps: true])
+        XCTAssertFalse(alone.landed)
+        let both = await post([keeps, "wss://a"], [keeps: true, "wss://a": true])
+        XCTAssertTrue(both.landed)
+        XCTAssertTrue(PostLanding.counts("wss://vault.example"), "the owner's own list has it unmarked: it sends")
+    }
+
     func testTryingAgainUnchangedSendsTheSameEvent() {
         let then = Date(timeIntervalSince1970: 1000)
         let held = UntakenPost(form: "text", event: "id1", at: then)

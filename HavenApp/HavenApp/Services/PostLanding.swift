@@ -5,8 +5,8 @@ import Foundation
 /// (NV_HIDDEN_BUG_HUNT_APPLE_MEDIA 14).
 @MainActor
 enum PostLanding {
-    /// The relays whose OK means "posted". The owner's own vault is one: it
-    /// stores the post, sends it on and keeps trying for days
+    /// Where the post goes; `counts` says whose OK means "posted". The
+    /// owner's own vault is one: it stores the post, sends it on and keeps trying for days
     /// (haven-go blast_pending.go), so the owner can post offline. For any
     /// other account it only stores the post and never sends it, so an
     /// outside relay has to take it. `ownVault`: this device's relay, nil
@@ -19,14 +19,22 @@ enum PostLanding {
         return out
     }
 
-    /// Sends to `relays` and waits for the first to take it. Only then does
-    /// `keep` run (the local copy, the tagged people's inboxes), so a post
+    /// Whether `relay`'s OK means "posted". A Vault written to with
+    /// `?pulled=1` (the owner's, in another account's list) keeps a copy and
+    /// never sends it on, so nobody would get the post.
+    static func counts(_ relay: String) -> Bool { !PulledInjection.marks(relay) }
+
+    /// Sends to `relays` and waits for the first that `counts` to take it.
+    /// Only then does `keep` run (the local copy, the tagged people's inboxes), so a post
     /// nobody got never looks posted here.
     static func deliver(to relays: [String], cap: TimeInterval = 30,
                         broadcast: ([String], @escaping (String, Bool, String) -> Void) -> Void,
                         keep: () -> Void) async -> Bool {
-        let landed = ShowKeyRelayOK(relays: relays)
-        broadcast(relays) { landed.record(relay: $0, success: $1, message: $2) }
+        let landed = ShowKeyRelayOK(relays: relays.filter(counts))
+        broadcast(relays) { relay, success, message in
+            guard counts(relay) else { return }
+            landed.record(relay: relay, success: success, message: message)
+        }
         guard await landed.outcome(cap: cap) == .accepted else { return false }
         keep()
         return true
