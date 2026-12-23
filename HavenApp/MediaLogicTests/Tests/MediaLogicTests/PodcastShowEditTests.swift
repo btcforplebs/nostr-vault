@@ -88,4 +88,31 @@ final class PodcastShowEditTests: XCTestCase {
                                        website: "https://a.example", category: "music"))
         XCTAssertEqual(r.original.guid, "keep-me")
     }
+
+    // MARK: - The show changed elsewhere while the form was open
+
+    private func copy(_ tags: [[String]], at: Int64, name: String = "Streets") -> PodcastShowOriginal {
+        .init(tags: tags, content: "", createdAt: at, profile: .init(content: #"{"name":"\#(name)"}"#, tags: [], createdAt: at))
+    }
+
+    func testASaveGoesOnTheNewestCopy() throws {
+        let opened = copy(tags, at: 10)
+        var f = opened.opened
+        f.title = "Sand"
+        let newer = copy(tags.map { $0[0] == "description" ? ["description", "Newer."] : $0 } + [["t", "city"]], at: 20)
+        let d = newer.newest(with: opened).saving(form(opened, f))
+        XCTAssertEqual(d.title, "Sand")
+        XCTAssertEqual(d.guid, "keep-me")
+        let want = newer.tags.map { $0 == ["title", "Streets"] ? ["title", "Sand"] : $0 == ["alt", "Podcast: Streets"] ? ["alt", "Podcast: Sand"] : $0 }
+        XCTAssertEqual(PodcastEventBuilder.show(d).tags, want)
+        // A failed send tried again still knows the one edit.
+        XCTAssertEqual(PodcastEventBuilder.show(newer.saving(d)).tags, want)
+    }
+
+    func testAnOlderCopyFromARelayDoesNotWin() {
+        let opened = copy(tags, at: 10, name: "Now")
+        let stale = copy([["title", "Old name"]], at: 5, name: "Then")
+        XCTAssertEqual(PodcastEventBuilder.show(stale.newest(with: opened).saving(form(opened))).tags, tags)
+        XCTAssertEqual(PodcastEventBuilder.profile(stale.saving(form(opened))).content, #"{"name":"Now"}"#)
+    }
 }

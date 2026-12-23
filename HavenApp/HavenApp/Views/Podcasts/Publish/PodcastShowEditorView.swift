@@ -184,9 +184,16 @@ struct PodcastShowEditorView: View {
     private func publish() {
         guard let showKey else { return }
         step = .publishing
-        let d = draft
+        var d = draft
         let isNew = editing == nil
         Task {
+            if let opened = original {
+                // The edits go on the newest copy, not over a change made elsewhere.
+                d = await PodcastShowDetails.reread(opened, show: showKey, owner: d.owner).saving(d)
+                original = d.original
+                apply(PodcastShowOriginal.fields(d))
+                ShowDraftStore.save(d, show: showKey, owner: d.owner)
+            }
             do {
                 try await PodcastPublisher.publishShow(d, showKey: showKey, servers: config.config.activeBlossomMirrors,
                                                        isNew: isNew)

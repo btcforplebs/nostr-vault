@@ -20,18 +20,21 @@ struct PodcastShowOriginal: Codable, Equatable, Sendable {
     struct Profile: Codable, Equatable, Sendable {
         var content: String
         var tags: [[String]]
+        var createdAt: Int64 = 0
     }
 
     /// The newest 10154.
     var tags: [[String]]
     var content: String
+    var createdAt: Int64
     /// nil: "as me" (the owner's profile is never touched), or the key has none.
     var profile: Profile?
     var opened: Fields
 
-    init(tags: [[String]], content: String, profile: Profile? = nil) {
+    init(tags: [[String]], content: String, createdAt: Int64 = 0, profile: Profile? = nil) {
         self.tags = tags
         self.content = content
+        self.createdAt = createdAt
         self.profile = profile
         opened = Self.fields(tags: tags, content: content)
     }
@@ -52,12 +55,35 @@ struct PodcastShowOriginal: Codable, Equatable, Sendable {
                website: s.websites.first ?? "", category: s.categories.first ?? "")
     }
 
+    /// The newer of the show's two copies, and of its profile's: a relay may
+    /// answer with an older one than was read before.
+    func newest(with other: PodcastShowOriginal) -> PodcastShowOriginal {
+        let show = other.createdAt > createdAt ? other : self
+        let profiles = [profile, other.profile].compactMap { $0 }
+        let newestProfile = profiles.dropFirst().reduce(profiles.first) { $1.createdAt > ($0?.createdAt ?? 0) ? $1 : $0 }
+        return PodcastShowOriginal(tags: show.tags, content: show.content, createdAt: show.createdAt, profile: newestProfile)
+    }
+
+    /// `draft` as a save sends it: its edits, on this copy of the show.
+    func saving(_ draft: PodcastEventBuilder.Show) -> PodcastEventBuilder.Show {
+        let (base, form) = resuming(draft)
+        var out = draft
+        out.title = Self.trim(form.title)
+        out.description = form.description
+        out.image = form.image.isEmpty ? nil : form.image
+        out.websites = form.website.isEmpty ? [] : [form.website]
+        out.categories = form.category.isEmpty ? [] : [form.category]
+        out.guid = base.guid
+        out.original = base
+        return out
+    }
+
     /// The form for an unfinished edit (`draft`) of this show. A draft saved
     /// before drafts carried the original lost fields to the old form, so
     /// its blanks are not edits.
     func resuming(_ draft: PodcastEventBuilder.Show) -> (original: PodcastShowOriginal, fields: Fields) {
-        var next = self
-        var form = opened
+        var next = draft.original.map(newest) ?? self
+        var form = next.opened
         let typed = Self.fields(draft), before = draft.original?.opened
         for k in [\Fields.title, \.description, \.image, \.website, \.category] {
             let was = before?[keyPath: k] ?? ""

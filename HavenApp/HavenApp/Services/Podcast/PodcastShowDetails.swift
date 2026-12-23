@@ -23,11 +23,29 @@ enum PodcastShowDetails {
         if !asMe {
             let found = await nostr.lookupNewestReplaceable(kind: 0, for: key, alsoAsk: read)
             if let e = found.event {
-                profile = .init(content: e.content, tags: e.tags)
+                profile = Self.profile(e)
             } else if !PodcastShowReading.hasNoProfile(showFrom: meta.from, profileAnsweredBy: found.answeredBy, ahead: found.ahead) {
                 return .unread
             }
         }
-        return .found(PodcastShowOriginal(tags: event.tags, content: event.content, profile: profile))
+        return .found(PodcastShowOriginal(tags: event.tags, content: event.content, createdAt: event.created_at, profile: profile))
+    }
+
+    /// Right before a save: the newest copy of a show the form has open, in
+    /// case it changed elsewhere. What can't be read stays as it was opened.
+    static func reread(_ have: PodcastShowOriginal, show: String, owner: String,
+                       nostr: NostrService = .shared) async -> PodcastShowOriginal {
+        let key = show.lowercased()
+        let read = ConfigService.shared.config.readRelays
+        async let meta = nostr.lookupNewestReplaceable(kind: PodcastDiscoveryKind.nativeShow, for: key, alsoAsk: read).event
+        async let kind0 = ShowPublishFlow.isAsMe(show: key, owner: owner)
+            ? nil : nostr.lookupNewestReplaceable(kind: 0, for: key, alsoAsk: read).event
+        let (event, profile) = await (meta, kind0.map(Self.profile))
+        return PodcastShowOriginal(tags: event?.tags ?? have.tags, content: event?.content ?? have.content,
+                                   createdAt: event?.created_at ?? have.createdAt, profile: profile).newest(with: have)
+    }
+
+    private static func profile(_ e: NostrEvent) -> PodcastShowOriginal.Profile {
+        .init(content: e.content, tags: e.tags, createdAt: e.created_at)
     }
 }
