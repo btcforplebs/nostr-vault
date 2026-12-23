@@ -63,4 +63,12 @@ final class ShellMotionTests: XCTestCase {
         let restore = try XCTUnwrap(body.range(of: "restored = restoreSnapshot(forKey: newKey)"))
         XCTAssertFalse(body[key.upperBound..<restore.lowerBound].contains("await"))
     }
+
+    /// The threaded cards are the view's own copy: dropped at the root, which
+    /// is there even while the new account has no list yet.
+    func testAnAccountSwitchDropsTheThreadedCards() throws {
+        let root = try MotionBarsSource.read("HavenApp/Views/Feed/FeedView+RootContent.swift")
+        let watch = try XCTUnwrap(root.range(of: ".onChange(of: feedService.loadedSnapshotNpub)"))
+        XCTAssertTrue(root[watch.upperBound...].prefix(120).contains("regroupForFeedSwitch()"))
+    }
 }
