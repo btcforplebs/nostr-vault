@@ -114,6 +114,8 @@ enum GroupList10009 {
         }
         for entry in joins where !leaves.contains(entry.ref) {
             if hidden(entry.ref) {
+                // It can't go in the private part, so its public entry (if any) stays.
+                guard move else { continue }
                 pub = removing(entry.ref, from: pub)
                 priv = adding(entry, to: priv)
             } else if !priv.contains(where: { names($0, entry.ref) }) {
@@ -135,15 +137,49 @@ enum GroupList10009 {
         entries(tags: tags, allowLoopbackWS: true).contains { hidden($0.ref) }
     }
 
-    /// The decrypted content as tags: a JSON array of tags. Empty text is no
-    /// tags; anything else that isn't a tag array is nil, so a write never
-    /// replaces a private part it couldn't read.
+    /// The decrypted content as tags: a JSON array of tags. Anything else
+    /// is nil, so a write never replaces a private part it couldn't read.
+    /// Blank is nil too, not "no entries" (that is "[]"): a signer can answer
+    /// with nothing, and taking that for an empty list would write over every
+    /// private entry.
     static func privateTags(plaintext: String) -> [[String]]? {
         let t = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { return [] }
+        if t.isEmpty { return nil }
         guard let data = t.data(using: .utf8),
               let tags = try? JSONDecoder().decode([[String]].self, from: data) else { return nil }
         return tags
+    }
+
+    /// The private part of `content`: [] when there is none, nil when it can't
+    /// be opened. `decrypt` takes the text and whether it is NIP-04.
+    static func openPrivate(_ content: String, decrypt: (String, Bool) async throws -> String) async -> [[String]]? {
+        guard !content.isEmpty else { return [] }
+        guard let plain = try? await decrypt(content, content.contains("?iv=")) else { return nil }
+        return privateTags(plaintext: plain)
+    }
+
+    /// The joins and leaves made to the newest list's `tags` and encrypted
+    /// `content` (`edit`), with the private part as it then is (nil when it
+    /// couldn't be opened). The content goes back as it was when it couldn't
+    /// be opened or didn't change; when it can't be sealed, nothing changes.
+    ///
+    /// `hidden` is nil for a group whose details (39000) haven't come in: a
+    /// join of it waits, since its public tag would show a private group's
+    /// name to everyone.
+    static func rewritten(tags: [[String]], content: String, joins: [Entry], leaves: Set<GroupRef>,
+                          hidden: (GroupRef) -> Bool?,
+                          decrypt: (String, Bool) async throws -> String,
+                          encrypt: (String, Bool) async throws -> String) async
+        -> (tags: [[String]], content: String, privateTags: [[String]]?) {
+        let base = await openPrivate(content, decrypt: decrypt)
+        let edit = edit(tags: tags, privateTags: base ?? [], joins: joins.filter { hidden($0.ref) != nil }, leaves: leaves,
+                        move: base != nil, hidden: { hidden($0) ?? false })
+        guard let base, edit.privateTags != base else { return (edit.tags, content, base) }
+        if edit.privateTags.isEmpty { return (edit.tags, "", []) }
+        guard let data = try? JSONEncoder().encode(edit.privateTags),
+              let sealed = await ListMerge.sealed(String(decoding: data, as: UTF8.self), nip04: false,
+                                                  decrypt: decrypt, encrypt: encrypt) else { return (tags, content, base) }
+        return (edit.tags, sealed, edit.privateTags)
     }
 
     /// The rows to show: the published list without the groups left here,

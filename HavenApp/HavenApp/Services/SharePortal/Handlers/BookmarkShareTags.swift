@@ -40,10 +40,12 @@ enum BookmarkShareTags {
     }
 
     /// The private part's tags: nil when it isn't a JSON array of string
-    /// arrays, so a part this device can't read is never written over. An
-    /// empty or blank part is no private entries.
+    /// arrays, so a part this device can't read is never written over.
+    /// Blank is nil too, not "no entries" (that is "[]"): a signer can answer
+    /// with nothing, and taking that for an empty list would write over every
+    /// private entry.
     static func privateTags(plaintext: String) -> [[String]]? {
-        if plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+        if plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let data = plaintext.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
         var out: [[String]] = []
@@ -54,6 +56,43 @@ enum BookmarkShareTags {
             out.append(strings)
         }
         return out
+    }
+
+    /// The private part of `content`: [] when there is none, nil when it can't
+    /// be opened. `decrypt` takes the text and whether it is NIP-04.
+    static func openPrivate(_ content: String, decrypt: (String, Bool) async throws -> String) async -> [[String]]? {
+        guard !content.isEmpty else { return [] }
+        guard let plain = try? await decrypt(content, content.contains("?iv=")) else { return nil }
+        return privateTags(plaintext: plain)
+    }
+
+    enum Saved: Equatable {
+        case list(tags: [[String]], content: String)
+        case alreadyPublic
+        case alreadyPrivate
+        /// The private part couldn't be opened.
+        case cannotOpen
+        /// The new private part couldn't be encrypted and opened again.
+        case cannotSeal
+    }
+
+    /// `url` added to the newest list's `tags` and encrypted `content`.
+    /// Anything but `.list` means nothing may be published. `decrypt` and
+    /// `encrypt` take the text and whether it is NIP-04.
+    static func saving(_ url: String, tags: [[String]], content: String, privately: Bool,
+                       decrypt: (String, Bool) async throws -> String,
+                       encrypt: (String, Bool) async throws -> String) async -> Saved {
+        guard let held = await openPrivate(content, decrypt: decrypt) else { return .cannotOpen }
+        switch adding(url, publicTags: tags, privateTags: held, privately: privately) {
+        case .alreadyPublic: return .alreadyPublic
+        case .alreadyPrivate: return .alreadyPrivate
+        case .publicTags(let next): return .list(tags: next, content: content)
+        case .privateTags(let next):
+            // To self, in the scheme the part already uses (NIP-44 for a new one), as the mute list path.
+            guard let sealed = await ListMerge.sealed(json(next), nip04: sealsAsNip04(existingContent: content),
+                                                      decrypt: decrypt, encrypt: encrypt) else { return .cannotSeal }
+            return .list(tags: tags, content: sealed)
+        }
     }
 
     /// Whether a private part is sealed again with NIP-04: when the list's

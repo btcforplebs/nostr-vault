@@ -98,15 +98,25 @@ struct PodcastSubscriptionList: Equatable, Sendable {
         return list
     }
 
-    /// NIP-51's private part: a JSON array of tags. Empty text is no tags;
-    /// anything else that isn't a tag array is nil, so a write never
-    /// replaces a private part it couldn't read.
+    /// NIP-51's private part: a JSON array of tags. Anything else
+    /// is nil, so a write never replaces a private part it couldn't read.
+    /// Blank is nil too, not "no entries" (that is "[]"): a signer can answer
+    /// with nothing, and taking that for an empty list would write over every
+    /// private entry.
     static func privateTags(plaintext: String) -> [[String]]? {
         let t = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { return [] }
+        if t.isEmpty { return nil }
         guard let data = t.data(using: .utf8),
               let tags = try? JSONDecoder().decode([[String]].self, from: data) else { return nil }
         return tags
+    }
+
+    /// The private part of `content`: [] when there is none, nil when it can't
+    /// be opened. `decrypt` takes the text and whether it is NIP-04.
+    static func openPrivate(_ content: String, decrypt: (String, Bool) async throws -> String) async -> [[String]]? {
+        guard !content.isEmpty else { return [] }
+        guard let plain = try? await decrypt(content, content.contains("?iv=")) else { return nil }
+        return privateTags(plaintext: plain)
     }
 
     /// Public first, then private, each once.
@@ -190,5 +200,27 @@ extension PodcastSubscriptionList {
             shared = on
         }
         return Edit(list: list, shared: shared, keepContent: list.privateTagList == before)
+    }
+
+    enum Rewrite: Equatable {
+        case list(tags: [[String]], content: String)
+        /// The private part couldn't be opened: nothing may be published.
+        case cannotOpen
+        /// The new private part couldn't be encrypted and opened again: nothing may be published.
+        case cannotSeal
+    }
+
+    /// `change` made to the newest list's `tags` and encrypted `content`.
+    /// `decrypt` and `encrypt` take the text and whether it is NIP-04.
+    static func rewritten(tags: [[String]], content: String, change: Change, shareWhenEmpty: Bool,
+                          decrypt: (String, Bool) async throws -> String,
+                          encrypt: (String, Bool) async throws -> String) async -> Rewrite {
+        guard let held = await openPrivate(content, decrypt: decrypt) else { return .cannotOpen }
+        let edit = edit(tags: tags, privateTags: held, change: change, shareWhenEmpty: shareWhenEmpty)
+        if edit.keepContent { return .list(tags: edit.list.publicTags, content: content) }
+        guard let plain = edit.list.privatePlaintext else { return .list(tags: edit.list.publicTags, content: "") }
+        guard let sealed = await ListMerge.sealed(plain, nip04: false, decrypt: decrypt, encrypt: encrypt)
+        else { return .cannotSeal }
+        return .list(tags: edit.list.publicTags, content: sealed)
     }
 }
