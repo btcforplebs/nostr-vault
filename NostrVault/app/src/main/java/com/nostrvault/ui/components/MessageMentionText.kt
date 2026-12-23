@@ -44,7 +44,22 @@ object MessageMentions {
 
     fun pieces(text: String, profiles: Map<String, FeedProfile>): List<Piece> = pieces(MessageLinks.tokens(text), profiles)
 
-    fun pieces(tokens: List<MessageLinks.Token>, profiles: Map<String, FeedProfile>): List<Piece> = tokens.map { token ->
+    /** At most this many links and names in one message open something; the rest show the same words. */
+    const val MAX_TAPPABLE = 200
+
+    fun pieces(tokens: List<MessageLinks.Token>, profiles: Map<String, FeedProfile>): List<Piece> {
+        var tappable = 0
+        return tokens.map { token ->
+            val piece = piece(token, profiles)
+            when {
+                piece is Piece.Link && ++tappable > MAX_TAPPABLE -> Piece.Plain(piece.label)
+                piece is Piece.Mention && piece.pubkey != null && ++tappable > MAX_TAPPABLE -> piece.copy(pubkey = null)
+                else -> piece
+            }
+        }
+    }
+
+    private fun piece(token: MessageLinks.Token, profiles: Map<String, FeedProfile>): Piece =
         when (token) {
             is MessageLinks.Token.Text -> Piece.Plain(token.text)
             // Our own share link of a profile opens it whoever it is; the tap is what fetches.
@@ -55,7 +70,6 @@ object MessageMentions {
             is MessageLinks.Token.Web -> Piece.Link(token.url, token.url)
             is MessageLinks.Token.Unreadable -> Piece.Plain("${token.code.take(12)}…")
         }
-    }
 
     private fun name(pubkey: String, profiles: Map<String, FeedProfile>): String? =
         profiles[pubkey]?.bestName?.takeIf { it.isNotBlank() }
