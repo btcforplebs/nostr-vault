@@ -23,6 +23,11 @@ extension ArchyVaultRoute {
         guard let id = ArchyPeer.vaultID(peer) else { return nil }
         guard let link = ConfigService.shared.config.archyLink(vaultID: id) else { return .failed }
         let base = await Task.detached(priority: .userInitiated) { shared.base(for: link) }.value
+        // Removed while this dialled: its port, opened just now, closes again.
+        guard ConfigService.shared.config.archyLink(vaultID: id) != nil else {
+            shared.release(vaultID: id)
+            return .failed
+        }
         return base.map(MeshSiteIngress.ready) ?? .failed
     }
 }
