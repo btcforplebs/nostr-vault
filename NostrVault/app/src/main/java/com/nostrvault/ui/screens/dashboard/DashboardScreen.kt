@@ -1,7 +1,6 @@
 package com.nostrvault.ui.screens.dashboard
 
 import android.util.Log
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
@@ -19,6 +18,7 @@ import com.nostrvault.ui.components.rememberFilterNoteState
 import com.nostrvault.ui.components.countNote
 import com.nostrvault.ui.components.VaultRightPill
 import com.nostrvault.ui.components.FilterNote
+import com.nostrvault.ui.components.scrollToCentre
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
@@ -288,12 +288,7 @@ fun DashboardScreen(
                     delay(150) // let the list lay the row out
                     val index = focusShownNotes(viewModel).indexOfFirst { it.id == id }
                     if (index >= 0) {
-                        currentListState.animateScrollToItem(index)
-                        val layout = currentListState.layoutInfo
-                        layout.visibleItemsInfo.firstOrNull { it.key == id }?.let { item ->
-                            val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-                            currentListState.animateScrollBy((item.offset + item.size / 2 - center).toFloat())
-                        }
+                        currentListState.scrollToCentre(index, key = id)
                         focusedEventId = id
                         delay(3_000)
                         focusedEventId = null
