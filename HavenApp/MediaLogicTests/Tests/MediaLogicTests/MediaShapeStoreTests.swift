@@ -78,10 +78,12 @@ final class MediaShapeStoreTests: XCTestCase {
 
     func testNonsenseShapesInTheFileAreUnknown() async throws {
         let key = SavedMediaShapes.key(for: url), good = SavedMediaShapes.key(for: other)
-        try write(#"{"entries":{"\#(key)":{"ratio":-1,"at":1},"\#(good)":{"ratio":2,"at":1}}}"#)
-        let saved = await MediaShapeStore(file: file).load()
-        XCTAssertNil(saved.ratio(for: url))
-        XCTAssertEqual(saved.ratio(for: other), 2)
+        for bad in ["-1", "0", "1e-300", "1e300", "100000"] {
+            try write(#"{"entries":{"\#(key)":{"ratio":\#(bad),"at":1},"\#(good)":{"ratio":2,"at":1}}}"#)
+            let saved = await MediaShapeStore(file: file).load()
+            XCTAssertNil(saved.ratio(for: url), bad)
+            XCTAssertEqual(saved.ratio(for: other), 2, bad)
+        }
     }
 
     func testOversizedFileIsNotRead() async throws {
@@ -127,5 +129,68 @@ final class MediaShapeStoreTests: XCTestCase {
         shapes[url] = 1.5
         await shapes.saving?.value
         XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("example"))
+    }
+
+    // MARK: Delete Account
+
+    /// The file as it is long after any save that was due.
+    private func settled(_ shapes: MediaShapes) async throws -> SavedMediaShapes {
+        await shapes.loading?.value
+        try await Task.sleep(for: .milliseconds(150))
+        return await MediaShapeStore(file: file).load()
+    }
+
+    private func saveOld(_ count: Int) async {
+        var old = SavedMediaShapes()
+        for i in 0..<count { old.store(1.5, for: URL(string: "https://example.com/old\(i)")!) }
+        await MediaShapeStore(file: file).save(old)
+    }
+
+    func testForgetWithAWritePendingClearsTheFile() async throws {
+        await saveOld(200)
+        let shapes = launch()
+        await shapes.loading?.value
+        shapes[url] = 0.75
+        XCTAssertNotNil(shapes.saving)
+        shapes.forget()
+        let left = try await settled(shapes)
+        XCTAssertEqual(left.entries.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(shapes[url])
+        XCTAssertNil(shapes[URL(string: "https://example.com/old1")!])
+    }
+
+    /// Whatever the save is doing when the account is deleted.
+    func testForgetAtAnyMomentOfASaveClearsTheFile() async throws {
+        for wait in stride(from: 16, through: 40, by: 2) {
+            await saveOld(3000)
+            let shapes = launch()
+            await shapes.loading?.value
+            shapes[url] = 0.75
+            try await Task.sleep(for: .milliseconds(wait))
+            shapes.forget()
+            let left = try await settled(shapes)
+            XCTAssertEqual(left.entries.count, 0, "\(wait) ms")
+        }
+    }
+
+    func testForgetWhileTheFileIsStillBeingRead() async throws {
+        await saveOld(3000)
+        let shapes = launch()
+        shapes.forget()
+        let left = try await settled(shapes)
+        XCTAssertEqual(left.entries.count, 0)
+        XCTAssertNil(shapes[URL(string: "https://example.com/old1")!])
+    }
+
+    func testAPictureAfterForgetSavesOnlyItself() async throws {
+        await saveOld(200)
+        let shapes = launch()
+        await shapes.loading?.value
+        shapes.forget()
+        shapes[other] = 2
+        let left = try await settled(shapes)
+        XCTAssertEqual(left.entries.count, 1)
+        XCTAssertEqual(left.ratio(for: other), 2)
     }
 }

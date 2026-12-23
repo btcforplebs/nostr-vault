@@ -20,7 +20,12 @@ struct SavedMediaShapes: Codable, Equatable {
         return String(hash.prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }, radix: 16)
     }
 
-    static func isShape(_ ratio: Double) -> Bool { ratio > 0 && ratio.isFinite }
+    /// From a very long screenshot to a wide banner. A shape outside this is
+    /// treated as unknown: a post saying `100000x1` made a box with no height,
+    /// and the picture in it was never seen.
+    static let shapes: ClosedRange<Double> = 0.05...10
+
+    static func isShape(_ ratio: Double) -> Bool { shapes.contains(ratio) }
 
     func ratio(for url: URL) -> Double? {
         entries.isEmpty ? nil : entries[Self.key(for: url)]?.ratio
@@ -73,6 +78,8 @@ actor MediaShapeStore {
               let saved = try? JSONDecoder().decode(SavedMediaShapes.self, from: data) else { return SavedMediaShapes() }
         return saved.pruned()
     }
+
+    func remove() { try? FileManager.default.removeItem(at: file) }
 
     func save(_ shapes: SavedMediaShapes) {
         guard let data = try? JSONEncoder().encode(shapes.pruned()) else { return }
