@@ -41,7 +41,7 @@ export async function setMutedWord(ctx, word, { mute = true, isPrivate = true, a
     if (problem) throw new Error(problem)
   }
   if (isPrivate && mute && !ctx.signer?.crypto) throw new Error("Couldn't mute it privately: your signer can't encrypt.")
-  return publishMuteList(ctx, base => editedWordList(base, { word, mute, isPrivate, crypto: ctx.signer.crypto, me: ctx.session.pubkey }), { ask, publish })
+  return publishMuteList(ctx, (base, crypto) => editedWordList(base, { word, mute, isPrivate, crypto, me: ctx.session.pubkey }), { ask, publish })
 }
 
 /** Settings › Muted Words' two sections: the public part's words, then those only in the private part. A word in both

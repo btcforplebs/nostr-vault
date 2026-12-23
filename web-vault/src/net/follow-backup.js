@@ -4,6 +4,7 @@
 import { pool, publishRelays } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { followsOf, findLatestList, ownMajority, NO_OWN_RELAYS } from "./follows.js"
+import { inTurn, timedCtx } from "./in-turn.js"
 import { verifyEvent } from "nostr-tools/pure"
 
 export const MAX_SNAPSHOTS = 50
@@ -92,9 +93,12 @@ export async function restoreBase({ ctx, ask }) {
  * (restoreBase): if your newest list is another one by now, nothing is published. The newest list is kept as a
  * snapshot first, so a restore can itself be undone, and nothing is published if it can't be kept. The restored list
  * keeps the newest one's content (where many apps keep your relays) and is dated after it so no relay keeps the newer one.
+ * In turn with follows and every other change to the list (in-turn.js), so neither drops the other's.
  * -> { event, relays: [{ url, ok, message }] }
  */
-export async function restoreList({ ctx, old, shown, store, ask }) {
+export const restoreList = o => inTurn(`3:${o.ctx.session.pubkey}`, () => putListBack({ ...o, ctx: timedCtx(o.ctx) }))
+
+async function putListBack({ ctx, old, shown, store, ask }) {
   const me = ctx.session.pubkey
   if (!ownList(old, me)) throw new Error("That list isn't one you signed, so it can't be restored.")
   if (!followsOf(old).length) throw new Error("That list follows nobody, so it wasn't restored.")

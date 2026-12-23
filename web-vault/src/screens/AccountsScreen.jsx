@@ -7,7 +7,7 @@
 import { useState } from "preact/hooks"
 import { npubEncode } from "nostr-tools/nip19"
 import { loadAccounts, rememberAccount } from "../session.js"
-import { switchAccount, removeAccount } from "../signer/accounts.js"
+import { switchAccount, removeAccount, updateSignIn } from "../signer/accounts.js"
 import { pool } from "../net/pool.js"
 import { Avatar } from "../components/Avatar.jsx"
 import { useProfile } from "../components/useProfile.js"
@@ -26,13 +26,19 @@ export function AccountsScreen({ ctx }) {
   const [note, setNote] = useState("")
   const active = ctx.session.pubkey
 
-  // Adding doesn't switch (as on the iPhone): the new account is remembered, and its sign-in signer is closed.
+  // Adding doesn't switch (as on the iPhone): the new account is remembered, and its sign-in signer is closed. The
+  // account in use, signed in another way, does: the page reloads into its new sign-in.
   const added = async ({ signer, session }) => {
     signer?.close?.()
+    if (session.pubkey === active) {
+      const updated = await updateSignIn({ session, vault: ctx.vault, signer: ctx.signer })
+      setAdding(false)
+      return setNote(updated ? "Its sign-in is updated. Reloading…" : "That's the account you're already using. Nothing changed.")
+    }
     rememberAccount(session)
     setAccounts(loadAccounts())
     setAdding(false)
-    setNote(session.pubkey === active ? "That's the account you're using; its sign-in is updated." : "Account added. Switch to it any time.")
+    setNote("Account added. Switch to it any time.")
   }
 
   return (

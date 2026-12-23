@@ -30,6 +30,19 @@ export async function switchAccount({ account, vault, signer, storage = localSto
 }
 
 /**
+ * The active account signed in again, another way (Accounts › Add Account): `session` becomes how it signs, and the page
+ * reloads into it, as a switch does. Only remembering it left this page, and every reload, on the old sign-in (web bug
+ * hunt 2026-12-22, #35). Nothing is saved when the extension has moved to another account since, or when another tab
+ * has. A read-only sign-in takes nothing away from the account: false, and nothing changes. -> whether it switched
+ */
+export async function updateSignIn({ session, vault, signer, storage = localStorage, ...rest }) {
+  if (session.method === "readonly") return false
+  if (loadSession(storage)?.pubkey !== session.pubkey) throw new Error("Another tab switched accounts, so this sign-in wasn't changed. Reload the page and try again.")
+  await switchAccount({ account: session, vault, signer, storage, ...rest })
+  return true
+}
+
+/**
  * Remove an account that isn't the active one: ask its bunker to drop this browser's grant, delete its relay stores
  * here, and forget it. -> { failed: store names not deleted, revoked: true | false | null (no bunker) }
  * Its stores aren't open (only the active account's Haven runs), unless another tab is mid-switch.

@@ -12,7 +12,13 @@ import { fetchProfiles } from "../net/profiles.js"
 import { AudioZap } from "./AudioZap.jsx"
 import { commentTemplate, likeTemplate, loadCommentEvents, tallyComments } from "./audio-comments.js"
 
-export function AudioComments({ target }) {
+/** `title`: said above the box when these aren't the comments of what is playing now; `onClose` then closes them. */
+export function AudioComments({ target, title = "", onClose = null }) {
+  // One box per song or episode: a draft, a reply and a like never carry over to another.
+  return target ? <Comments key={target.value} target={target} title={title} onClose={onClose} /> : null
+}
+
+function Comments({ target, title, onClose }) {
   const ctx = actionContext()
   const { blocked } = useBlocks(ctx)
   const web = useGateWeb(ctx, blocked)
@@ -28,7 +34,6 @@ export function AudioComments({ target }) {
   const canSign = !!ctx?.signer && !ctx.signer.readOnly
 
   useEffect(() => {
-    if (!target) return
     let live = true
     setLoading(true)
     ;(async () => {
@@ -42,9 +47,8 @@ export function AudioComments({ target }) {
       if (people.length && ctx) fetchProfiles(ctx.vault, people, read, { save: false }).catch(() => {})
     })()
     return () => { live = false }
-  }, [target?.value])
+  }, [target.value])
 
-  if (!target) return null
   const tally = tallyComments(events, target, web)
   const liked = likedHere || tally.likers.has(me)
   const likes = tally.likers.size + (likedHere && !tally.likers.has(me) ? 1 : 0)
@@ -73,6 +77,7 @@ export function AudioComments({ target }) {
         <button type="button" class={`small ${liked ? "on" : ""}`} onClick={like} disabled={!canSign || liked}
           aria-label={liked ? `Liked, ${likes}` : `Like, ${likes}`}>{liked ? "♥" : "♡"} {likes || "Like"}</button>
       </div>
+      {title && <p class="muted small audio-comments-for">On “{title}”, which isn't playing now. {onClose && <button type="button" class="link small" onClick={onClose}>Close</button>}</p>}
       {canSign ? (
         <div class="audio-comments-box">
           {replyTo && <p class="muted small">Replying to <AuthorName pubkey={replyTo.pubkey} /> <button type="button" class="link small" onClick={() => setReplyTo(null)}>Cancel</button></p>}
