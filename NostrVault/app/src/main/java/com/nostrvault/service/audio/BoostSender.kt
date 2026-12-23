@@ -27,6 +27,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -140,11 +142,22 @@ class BoostSender internal constructor(
 
     internal suspend fun send(payments: List<BoostPlan.Payment>, context: Context): Map<String, Result> {
         val out = LinkedHashMap<String, Result>()
-        for (p in payments) out[p.recipient.address] = send(p, context)
+        for (p in payments) {
+            var asked = false
+            out[p.recipient.address] = try {
+                send(p, context) { asked = true }
+            } catch (e: Exception) {
+                // A signer's wait is cancelled when Android closes our screen behind it. That, or anything unexpected,
+                // ends this one payment, not the boost, unless the boost itself was cancelled.
+                currentCoroutineContext().ensureActive()
+                if (asked) Result.MayStillSettle else Result.Failed(STOPPED)
+            }
+        }
         return out
     }
 
-    private suspend fun send(p: BoostPlan.Payment, context: Context): Result {
+    /** [asking] is called right before the wallet is asked: from then on it may pay, whatever goes wrong here. */
+    private suspend fun send(p: BoostPlan.Payment, context: Context, asking: () -> Unit): Result {
         val msat = p.sats * 1000
         // No wallet: refuse before any lookup, as ZapSendService does.
         if (!walletStatus.current().hasWallet) return Result.Failed(NO_WALLET)
@@ -197,6 +210,7 @@ class BoostSender internal constructor(
         }
         // Never pay more than was asked.
         if (!ValueStreamPayer.invoiceMatches(invoice, msat)) return Result.Failed("their invoice didn't match")
+        asking()
         return try {
             nwcService.payInvoice(invoice)
             Result.Paid
@@ -218,6 +232,9 @@ class BoostSender internal constructor(
 
         /** Why a boost was refused with no wallet to pay from. */
         const val NO_WALLET = "no wallet connected"
+
+        /** Something went wrong before the wallet was asked. */
+        const val STOPPED = "it stopped before it was sent"
 
         /** The account was switched after the tap: this zap isn't signed as the other one. */
         const val ACCOUNT_CHANGED = "not sent: you switched accounts"
