@@ -215,6 +215,7 @@ export function guardRefusal({ base, tags, target, follow, seen = [], appCount =
  * -> { event, follows, taken: the first network relay's URL, settled: Promise<[{url, ok, message, local}]> }
  */
 export const setFollow = change => inTurn(`3:${change.pubkey}`, () => changeFollow({ ...change, signer: timedSigner(change.signer) }))
+  .catch(e => { throw e?.cancelled ? followError("cancelled", change) : e }) // Cancel while it waited its turn
 
 async function changeFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays }) {
   if (!HEX.test(target ?? "")) throw new Error("That isn't a profile that can be followed.")
@@ -252,7 +253,7 @@ async function changeFollow({ vault, signer, pubkey, target, follow, readRelays,
 export async function publishFollowList({ vault, signer, pubkey, template, writeRelays, publish = (urls, ev) => pool.publish(urls, ev) }) {
   const tagged = (e, code) => Object.assign(e instanceof Error ? e : new Error(String(e)), { code })
   let signed
-  try { signed = await signer.signEvent(template) } catch (e) { throw tagged(e, "signer") }
+  try { signed = await signer.signEvent(template) } catch (e) { throw tagged(e, e?.cancelled ? "cancelled" : "signer") }
   if (!signed) throw tagged(new Error("Your signer didn't sign it."), "signer")
   let event
   try { event = checkSigned(signed, template, pubkey) } catch (e) { throw tagged(e, signed.pubkey !== pubkey ? "signerKey" : "signerChanged") }

@@ -22,6 +22,7 @@ import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSigne
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
 import { settleWatch } from "./settle-early.js"
 import { fileContentOf } from "./dm-file.js"
+import { cancelMark, cancelledSince, stopped, untilCancelled } from "../signer/signer-retry.js"
 import { messageLine } from "./message-line.js"
 import { replyOf, replyTags } from "./dm-reply.js"
 import { messageEmojiTags } from "./message-emoji.js"
@@ -549,6 +550,7 @@ export const thread = (messages, peer) => [...messages.values()].filter(m => m.p
 export const SEND_FAILED = {
   signer: "Your signer didn't seal the message, so it wasn't sent.",
   unreachable: "Your signer didn't answer, or its relay couldn't be reached, so the message wasn't sent.",
+  cancelled: "You stopped waiting for your signer, so this message wasn't sent.",
   other: "The message wasn't sent. Try again.",
 }
 const sendError = message => Object.assign(new Error(message), { fixed: true })
@@ -642,7 +644,8 @@ export function sendRefusal(ctx, peer, text, c = cryptoFor(ctx.session, { signer
   return reason ? sendError(reason) : null
 }
 
-export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null, replyTo = null } = {}) {
+export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null, replyTo = null, halted = false } = {}) {
+  const mark = cancelMark(), sealing = new AbortController(), signer = untilCancelled(ctx.signer, { signal: sealing.signal })
   const me = ctx.session.pubkey
   const c = crypto ?? cryptoFor(ctx.session, { signer: ctx.signer })
   const refused = sendRefusal(ctx, peer, text, c)
@@ -660,10 +663,12 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // `again`: a photo that never uploaded is uploaded again on Try again; once it has, the message with its link is resent.
   // A room bubble keeps who it missed (`missed`, the screen names them) and resends to them alone.
   const fail = (err, content, again = {}) => {
-    const failed = sendFailure(err)
+    const failed = err?.cancelled ? SEND_FAILED.cancelled : sendFailure(err)
     putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...(again.file ? {} : re), ...again }) } })
-    throw Object.assign(sendError(failed), { failedId: pid })
+    throw Object.assign(sendError(failed), { failedId: pid }, err?.cancelled ? { cancelled: true } : {})
   }
+  // Cancelled while it waited behind another (dm-multi-send.js): kept as "Not sent", nothing uploaded or asked.
+  if (halted) return fail(stopped(), text, prepare ? { prepare, preview } : {})
   let content = text
   // What the bubble says for the file once its words are out: (video) for a video (the preview names it), else (photo).
   const word = /\(video\)$/.test(preview ?? "") ? "video" : "photo", fileOnly = `(${word})`
@@ -671,6 +676,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // reach them dead. Its failure is the screen's own sentence.
   if (prepare) {
     try { const got = await prepare(); if (got && typeof got === "object") file = got; else content = got } catch (e) { return fail(sendError(e?.fixed ? e.message : `The ${word} didn't upload, so nothing was sent.`), text, { prepare, preview }) }
+    if (cancelledSince(mark)) return fail(stopped(), content, file ? { prepare: async () => file, preview } : {}) // Try again uses this upload, with its words
   }
   let rumor
   if (room) rumor = room.rumor
@@ -688,7 +694,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   } else rumor = rumorFor(me, members ?? peer, content, at, { tags: replyTags(replyTo) })
   // A room's Try again keeps its rumor whatever failed: a signer refusal included, it resends to the same people.
   const again = room ? { room } : file ? { file, preview: fileOnly } : members ? { room: { rumor, only: members } } : {}
-  const env = { signer: ctx.signer, crypto: c, me }
+  const env = { signer, crypto: c, me }
   const lookup = lookupFor(ctx)
   // Tests hand in `query`: those look up afresh; the app uses the kept lookups.
   const relaysOf = pk => query ? dmRelaysFor(pk, lookup, { query, fallback: ctx.account.relays.write }) : cachedDmRelays(pk, lookup, { fallback: ctx.account.relays.write, own: pk === me })
@@ -734,7 +740,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
       // Both seals at once, as the iPhone makes both wraps concurrently.
       ;[toMe, toThem] = await Promise.all([wrapFor(rumor, env, me), self ? null : wrapFor(rumor, env, peer)])
       if (self) toThem = toMe
-    } catch (e) { return fail(e?.fixed ? e : sendError(e?.wrongAccount ? WRONG_ACCOUNT : e?.unreachable ? SEND_FAILED.unreachable : SEND_FAILED.signer), content, again) }
+    } catch (e) { sealing.abort(); return fail(e?.fixed ? e : sendError(e?.wrongAccount ? WRONG_ACCOUNT : e?.unreachable ? SEND_FAILED.unreachable : SEND_FAILED.signer), content, again) }
     // Their wrap first: the self-copy goes out only once a recipient relay took theirs, so a refused message never
     // comes back from my own relay looking sent. It goes the moment the first one does, not after the slowest.
     // 3 relays of one source each way (W-O5); your own extra DM relays (Settings) are your choice and stay on top.

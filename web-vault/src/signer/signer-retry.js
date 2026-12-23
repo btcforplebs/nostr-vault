@@ -27,8 +27,13 @@ const tell = () => { for (const cb of listeners) cb() }
 export const onSignerRetries = cb => { listeners.add(cb); return () => listeners.delete(cb) }
 /** A request got no answer yet and is being asked again. */
 export const stillTrying = () => [...running].some(r => r.retrying)
-/** Cancel: stop asking. Whatever the signer answers from now on is dropped, and nothing is sent. */
-export const cancelSignerRetries = () => { for (const r of [...running]) r.cancel() }
+let cancels = 0
+/** Cancel: stop asking. Whatever the signer answers from now on is dropped, and nothing is sent. What was waiting its
+ *  turn, or still getting ready to ask, ends too (`cancelMark`): Cancel means nothing more goes out by itself. */
+export const cancelSignerRetries = () => { cancels++; for (const r of [...running]) r.cancel() }
+/** Taken when something starts; `cancelledSince(mark)` says whether Cancel was tapped after that. */
+export const cancelMark = () => cancels
+export const cancelledSince = mark => cancels !== mark
 /** You came back to the page, or the network did: ask now instead of waiting. */
 export const nudgeSignerRetries = () => { for (const r of [...running]) r.nudge() }
 
@@ -41,7 +46,7 @@ function watchReturn() {
 }
 
 // Our own sentences, the iPhone's; `fixed`: safe to show as they are (dms.js sendFailure).
-const stopped = () => Object.assign(new Error("You stopped waiting for your signer, so nothing was sent."), { cancelled: true, fixed: true })
+export const stopped = () => Object.assign(new Error("You stopped waiting for your signer, so nothing was sent."), { cancelled: true, fixed: true })
 const noAnswerIn = ms => Object.assign(new Error(`Your signer didn't answer in ${Math.round(ms / 60_000)} minutes, so nothing was sent. Check that your signer is on and reachable, then try again.`), { unreachable: true })
 
 /**
@@ -104,3 +109,19 @@ export function askAgain(attempt, { plan = PLAN, signals = [] } = {}) {
     ask()
   })
 }
+
+/**
+ * `signer` for one thing you did, from its start: once Cancel is tapped (or `signal` aborts) it asks for nothing more
+ * and hands nothing back, however far that thing had got. Taken before the first wait, not just before signing.
+ */
+export function untilCancelled(signer, { signal } = {}) {
+  if (!signer?.signEvent) return signer
+  const mark = cancelMark()
+  const check = () => { if (signal?.aborted || cancelledSince(mark)) throw stopped() }
+  const checked = ask => async (...args) => { check(); const got = await ask(...args); check(); return got }
+  const c = signer.crypto, crypto = c && { ...c }
+  for (const f of ["encrypt", "encrypt04"]) if (c?.[f]) crypto[f] = checked((peer, text) => c[f](peer, text))
+  return { ...signer, ...(c ? { crypto } : {}), signEvent: checked((template, opts) => signer.signEvent(template, signal ? { ...opts, signal } : opts)) }
+}
+/** `ctx` with untilCancelled; everything else is read from `ctx` as it is at the time. */
+export const untilCancelledCtx = ctx => Object.create(ctx, { signer: { value: untilCancelled(ctx.signer), enumerable: true } })
