@@ -65,9 +65,6 @@ class ListBackupService @Inject constructor(
     val importedIds: StateFlow<Set<String>> = _importedIds.asStateFlow()
     @Volatile private var author = ""
 
-    /** Restored follow lists every relay refused: only the vault has them, so they aren't the list now. */
-    private val refusedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
     private suspend fun signAuth(url: String, challenge: String): NostrEvent? = runCatching {
         nostrService.signEventAsync(
             kind = 22242,
@@ -184,7 +181,10 @@ class ListBackupService @Inject constructor(
                 dTag = if (old.kind >= 30000) old.d else null,
             )
         }.getOrElse { NostrService.ReplaceableLookup(null, 0, 0) }
-        return when (val base = ListMerge.editBase(lookup, vaultEvents(old).firstOrNull { it.id !in refusedIds }, own)) {
+        // Never a follow list every relay refused: the vault keeps it, and another relay may.
+        val refused = feedService.refusedLists
+        val real = if (lookup.event?.let { refused.isRefused(it.asListCopy()) } == true) lookup.copy(event = null, from = emptySet()) else lookup
+        return when (val base = ListMerge.editBase(real, vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
             is ListMerge.EditBase.Found -> Result.success(base.event)
             ListMerge.EditBase.None -> Result.success(null)
             is ListMerge.EditBase.Unknown -> Result.failure(IllegalStateException(base.why))
@@ -248,8 +248,9 @@ class ListBackupService @Inject constructor(
 
     private suspend fun restoreList(old: ListVersion, shown: Preview): String? {
         var taken = true
+        var replaced: NostrEvent? = null
         val saverFor = saver(old.pubkey, feedRelays(old.kind)) { signed ->
-            if (signed.kind == 3) taken = postFollows(signed) else nostrService.postEvent(signed)
+            if (signed.kind == 3) taken = postFollows(signed, replaced) else nostrService.postEvent(signed)
             taken
         }.getOrElse { return it.message }
         val outcome = saverFor(old).save(
@@ -263,6 +264,7 @@ class ListBackupService @Inject constructor(
                 }
             },
         ) { current ->
+            replaced = current
             val now = current?.let(ListVersion::of)
             val (tags, content) = ListHistory.restored(FollowListCopies.restoring(old, now), now)
             ListVersionSave.Build.Ready(tags, content)
@@ -279,19 +281,19 @@ class ListBackupService @Inject constructor(
 
     /**
      * Sends a restored follow list and waits until a relay takes it; false when every one refused. Until then a reload
-     * can't put the vault's copy on screen, so one nobody took is never shown as restored (bug 10).
+     * can't put the vault's copy on screen, so one nobody took is never shown as restored (bug 10). Refused, it is
+     * kept as such with the list it [replaced], so no later follow or restore takes it for the real one.
      */
-    private suspend fun postFollows(signed: NostrEvent): Boolean {
-        val before = feedService.refusedContactListCreatedAt
+    private suspend fun postFollows(signed: NostrEvent, replaced: NostrEvent?): Boolean {
         feedService.refusedContactListCreatedAt = signed.createdAt
         val outcome = CompletableDeferred<BroadcastTally.Outcome>()
         nostrService.postEvent(signed) { outcome.complete(it) }
-        if (withTimeoutOrNull(POST_WAIT_MS) { outcome.await() } != BroadcastTally.Outcome.ACCEPTED) {
-            refusedIds += signed.id
-            return false
+        val taken = withTimeoutOrNull(POST_WAIT_MS) { outcome.await() } == BroadcastTally.Outcome.ACCEPTED
+        if (!taken) {
+            feedService.listRefused(signed.asListCopy(), replaced?.asListCopy() ?: ContactManager.ListCopy(signed.pubkey, emptyList(), "", 0L))
         }
-        feedService.refusedContactListCreatedAt = before
-        return true
+        feedService.refusedContactListCreatedAt = null
+        return taken
     }
 
     /**
@@ -418,7 +420,8 @@ class ListBackupService @Inject constructor(
                 override suspend fun keepUndoCopy(current: NostrEvent) =
                     vaultEvents(list).any { it.id == current.id } || VaultSocket.publish(vaultUrl, current, { signAuth(vaultUrl, it) })
                 override suspend fun sign(kind: Int, content: String, tags: List<List<String>>, notBefore: Long) = try {
-                    nostrService.signEventAsync(kind = kind, content = content, tags = tags, forceOwner = forceOwner, notBefore = notBefore)
+                    val after = if (kind == 3) feedService.refusedLists.notBefore(pubkey, notBefore - 1) else notBefore
+                    nostrService.signEventAsync(kind = kind, content = content, tags = tags, forceOwner = forceOwner, notBefore = after)
                 } catch (e: Exception) {
                     Log.e(TAG, "new version of kind $kind not signed: ${e.message}")
                     null

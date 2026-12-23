@@ -621,10 +621,7 @@ class FeedService @Inject constructor(
     // thread (guard prime / sync bump) and the IO publish coroutine.
     @Volatile
     internal var ownContactListCreatedAt: Long = 0L
-    /**
-     * created_at of a contact list every relay refused and that was rolled
-     * back. The local relay still holds it, so a reload must not take it.
-     */
+    /** created_at of a restored list no relay has answered for yet: the vault holds it, but a reload must not show it. */
     @Volatile internal var refusedContactListCreatedAt: Long? = null
     // Account key `ownContactListCreatedAt` belongs to; reset across account
     // switches so a previous account's timestamp can't block the new account.

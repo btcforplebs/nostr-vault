@@ -88,7 +88,7 @@ import java.util.concurrent.ConcurrentHashMap
                     return@withContext
                 }
                 if (result != null && result.createdAt >= ownContactListCreatedAt &&
-                    result.createdAt != refusedContactListCreatedAt
+                    result.createdAt != refusedContactListCreatedAt && !refusedLists.isRefused(result.asListCopy(nostrService.activeHexPubkey))
                 ) {
                     val (pubkeys, content, createdAt, tags) = result
                     if (BuildConfig.DEBUG) Log.d(TAG, "loadContactList: committing ${pubkeys.size} followed pubkeys (created_at=$createdAt)")
@@ -131,7 +131,7 @@ import java.util.concurrent.ConcurrentHashMap
                         // After a relaunch the local list's other tags are not in
                         // memory; the relay copy's are the newest known.
                         // Never one every relay refused, which the vault's own relay can still hold.
-                        val copy = ContactManager.ListCopy(nostrService.activeHexPubkey, result.tags, result.content, result.createdAt)
+                        val copy = result.asListCopy(nostrService.activeHexPubkey)
                             .let { refusedLists.settled(it) ?: it }
                         if (contactListTags.isEmpty()) contactListTags = copy.tags
                         val known = knownContactList
@@ -178,7 +178,9 @@ import java.util.concurrent.ConcurrentHashMap
     private data class ContactFetch(val best: ContactListCopy?, val confirmed: Boolean)
 
     /** One relay copy of the list: its follows, content, created_at and every tag. */
-    private data class ContactListCopy(val pubkeys: List<String>, val content: String, val createdAt: Long, val tags: List<List<String>>)
+    private data class ContactListCopy(val pubkeys: List<String>, val content: String, val createdAt: Long, val tags: List<List<String>>) {
+        fun asListCopy(owner: String) = ContactManager.ListCopy(owner, tags, content, createdAt)
+    }
 
     private suspend fun FeedService.fetchContactListFromRelays(): ContactFetch? {
         val config = configStore.config.value

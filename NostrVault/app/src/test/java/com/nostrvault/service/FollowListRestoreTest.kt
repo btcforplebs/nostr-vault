@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.DeletedNotesStore
+import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.relay.RelayForegroundService
@@ -35,6 +36,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Restoring a follow list from List backups, a copy saved on this phone included: only for the open account, the list
@@ -69,8 +71,14 @@ class FollowListRestoreTest {
     private val vault = mutableListOf<NostrEvent>()
     private var vaultTakes = true
     private var outcome = BroadcastTally.Outcome.ACCEPTED
-    private val steps = mutableListOf<String>()
-    private val posted = mutableListOf<NostrEvent>()
+
+    /** The next answers in turn, before [outcome]. */
+    private val outcomes = ConcurrentLinkedQueue<BroadcastTally.Outcome>()
+
+    /** A Write relay of the app or a desktop Vault takes a list every relay that counts refused. */
+    private var sideRelayTakes = false
+    private val steps = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val posted = java.util.concurrent.CopyOnWriteArrayList<NostrEvent>()
 
     private fun follows(id: String, at: Long, vararg people: String, by: String = me) =
         NostrEvent(id, by, at, 3, people.map { listOf("p", it) } + listOf(listOf("t", "nostr")), "content", "sig")
@@ -87,6 +95,7 @@ class FollowListRestoreTest {
             every { accountSwitches } returns MutableSharedFlow()
         }
         every { nostr.configStore } returns store
+        every { nostr.lockPostingAccount() } returns PostingAccount.Lock(npub = npub, hex = me)
         every { nostr.activeHexPubkey } answers { active.value }
         every { nostr.profiles } returns MutableStateFlow(emptyMap())
         coEvery { nostr.ownListRelays(any()) } returns listOf("wss://own.example", "wss://own2.example")
@@ -103,8 +112,9 @@ class FollowListRestoreTest {
         every { nostr.postEvent(any(), any()) } answers {
             steps += "post"
             posted += firstArg<NostrEvent>()
-            if (outcome == BroadcastTally.Outcome.ACCEPTED) onRelays = firstArg()
-            secondArg<((BroadcastTally.Outcome) -> Unit)?>()?.invoke(outcome)
+            val answer = outcomes.poll() ?: outcome
+            if (answer == BroadcastTally.Outcome.ACCEPTED || sideRelayTakes) onRelays = firstArg()
+            secondArg<((BroadcastTally.Outcome) -> Unit)?>()?.invoke(answer)
         }
         mockkObject(VaultSocket)
         coEvery { VaultSocket.queryAll(any(), any(), any(), any()) } answers {
@@ -142,7 +152,8 @@ class FollowListRestoreTest {
 
     private fun reload() {
         val newest = (vault + listOfNotNull(onRelays)).maxByOrNull { it.createdAt } ?: return
-        if (newest.createdAt != feed.refusedContactListCreatedAt) feed._followedPubkeys.value = ContactManager.parseContactList(newest.tags).pubkeys
+        val list = ContactManager.ListCopy(newest.pubkey, newest.tags, newest.content, newest.createdAt)
+        if (newest.createdAt != feed.refusedContactListCreatedAt && feed.refusedLists.settled(list) == list) feed._followedPubkeys.value = ContactManager.parseContactList(newest.tags).pubkeys
     }
 
     @After
@@ -339,6 +350,63 @@ class FollowListRestoreTest {
         assertNull(restoring.await())
         assertEquals(listOf(x), feed.followedPubkeys.value)
         assertFalse(feed.contactListPublishMutex.isLocked)
+    }
+
+    /** Restores the oldest copy, refused by every relay that counts, then follows [z]: who that follow published. */
+    private suspend fun refusedThenFollow(): List<String> {
+        val old = copy()
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, shown(old)))
+        assertEquals(listOf(y), feed.followedPubkeys.value)
+        return follow(z)
+    }
+
+    /** Follows [person] once the feed has loaded; who the list it published names. */
+    private fun follow(person: String): List<String> {
+        val before = posted.size
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        assertTrue(feed.followUser(person).isSuccess)
+        waitFor("no follow published") { posted.size > before }
+        return people(posted.last())
+    }
+
+    private fun waitFor(what: String, met: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!met()) { check(System.currentTimeMillis() < until) { what }; Thread.sleep(10) }
+    }
+
+    @Test
+    fun `a follow after a refused restore keeps the real list`() = runBlocking {
+        assertEquals(listOf(y, z), refusedThenFollow())
+    }
+
+    @Test
+    fun `also when another relay kept the refused list`() = runBlocking {
+        sideRelayTakes = true
+        assertEquals("never the refused list with one more person", listOf(y, z), refusedThenFollow())
+        assertTrue("or that relay would keep the refused one", posted.last().createdAt > posted.first().createdAt)
+    }
+
+    @Test
+    fun `a follow after a restore that went out builds on it`() = runBlocking {
+        val old = copy()
+        assertNull(lists.restore(old, shown(old)))
+        assertEquals(listOf(x, z), follow(z))
+    }
+
+    @Test
+    fun `a refused restore another relay kept can be restored again`() = runBlocking {
+        val old = copy()
+        vault += onRelays!!
+        sideRelayTakes = true
+        outcomes += BroadcastTally.Outcome.REFUSED
+        assertEquals(FollowListCopies.NOT_TAKEN, lists.restore(old, shown(old)))
+        val again = shown(old)
+        assertEquals("what it replaces is the real list, not the refused one", "relay", again.current?.id)
+        assertTrue(again.changesSomething)
+        assertNull(lists.restore(old, again))
+        assertTrue(posted.last().createdAt > posted.first().createdAt)
     }
 
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
