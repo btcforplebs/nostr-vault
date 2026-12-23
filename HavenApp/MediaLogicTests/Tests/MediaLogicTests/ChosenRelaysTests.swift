@@ -32,8 +32,8 @@ final class ChosenRelaysTests: XCTestCase {
 
     func testTheQueueSendsByTheRouteAndTheComposerHandsItOver() throws {
         let attempt = try AppSource.part(of: "Services/MediaPostQueue.swift", from: "private func attempt(", to: "private func update(")
-        let route = try XCTUnwrap(attempt.range(of: "switch PostRoute.decide(targetRelays: post.targetRelays)"))
-        let everywhere = try XCTUnwrap(attempt.range(of: "NostrService.shared.postEvent(event)"))
+        let route = try XCTUnwrap(attempt.range(of: "let route = PostRoute.decide(targetRelays: post.targetRelays)"))
+        let everywhere = try XCTUnwrap(attempt.range(of: "nostr.postEvent(event)"))
         XCTAssertLessThan(route.lowerBound, everywhere.lowerBound)
         XCTAssertEqual(attempt.components(separatedBy: "postEvent(event)").count, 2, "one normal send, inside the route")
         let queued = try AppSource.part(of: "Views/Compose/ComposeView+Posting.swift", from: "let queued = QueuedMediaPost(", to: "enqueue(queued)")

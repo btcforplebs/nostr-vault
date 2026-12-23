@@ -302,6 +302,7 @@
 		140F3D5A76813B47967BA63B /* MeshDeviceSetSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97020BD72A959C0373440242 /* MeshDeviceSetSync.swift */; };
 		145550C2818ECE5A18FF440B /* VaultFetchFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81A76C46C04ED66C3474459A /* VaultFetchFilters.swift */; };
 		145DED9647DAEAA0E3790628 /* CleanModeDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C81595547A52340F30BD34AF /* CleanModeDisplay.swift */; };
+		146EDA7F0ED4056A12192E73 /* QueuedPostDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63E02D45F62C65023A5C6E2F /* QueuedPostDelivery.swift */; };
 		146F984FD58E2303528869C8 /* ReturnPillManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A760EE9AFBDB368CEFB3ECB3 /* ReturnPillManager.swift */; };
 		148C7115428F9C8859D8EB67 /* NostrSongZapTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CDB411EDEC8B94DEBB90D31 /* NostrSongZapTags.swift */; };
 		14A0DBD8CBFCE10ECA53C485 /* DockHoldHover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CDF611BAF6CCE90B919C8C8 /* DockHoldHover.swift */; };
@@ -836,6 +837,7 @@
 		372DC81DD5E2474177F0AE1B /* ThreadEngagementQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B6DE9563AEAC1E8BF203EA /* ThreadEngagementQuery.swift */; };
 		37341C0CF8AD63224BF4CE17 /* SignInWithMeshignView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FC58985EE957D14AA5BC9EB /* SignInWithMeshignView.swift */; };
 		3744333FCDE99AEC5B1D2B0B /* MeshDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2967E3C73285483C276E373D /* MeshDiagnostics.swift */; };
+		3749E38C850B894C363BD0F0 /* QueuedPostDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63E02D45F62C65023A5C6E2F /* QueuedPostDelivery.swift */; };
 		37938BF8947EB5302F14EB7C /* TrustMapOuterWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE2A1503A5F10A51FEFC4FD /* TrustMapOuterWatch.swift */; };
 		379E487BDFB81D871C26B84F /* GlobeOuterRings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B606E20973DDDD0093737DF /* GlobeOuterRings.swift */; };
 		37AC3A7354769DFD6514EE28 /* AudioPublishSheetState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1760F9939F42D13A47FECBF /* AudioPublishSheetState.swift */; };
@@ -4678,6 +4680,7 @@
 		631AFB9025B6E495D9B772BD /* PublishCoverPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublishCoverPicker.swift; sourceTree = "<group>"; };
 		633F5872F2EDC3ADF1131BA6 /* MemeTextBoxHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemeTextBoxHandle.swift; sourceTree = "<group>"; };
 		63656F79DB488FE9FB6ACC67 /* DMBlockedNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMBlockedNotice.swift; sourceTree = "<group>"; };
+		63E02D45F62C65023A5C6E2F /* QueuedPostDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedPostDelivery.swift; sourceTree = "<group>"; };
 		64074B113CDD8831C2CD4942 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		643843738CB04BE19E899920 /* DesktopVaultEntryRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVaultEntryRows.swift; sourceTree = "<group>"; };
 		64608CF1EFDCD7211E9AAE04 /* ShareInboxTrigger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareInboxTrigger.swift; sourceTree = "<group>"; };
@@ -7749,6 +7752,7 @@
 				E02263EA7B83AAC9AB47B12A /* PullDownToCloseRule.swift */,
 				A1AF63C93CE13871F10954F1 /* PulledInjection.swift */,
 				32EA96B6514D35753903D9D6 /* QueuedMediaPost.swift */,
+				63E02D45F62C65023A5C6E2F /* QueuedPostDelivery.swift */,
 				970FDDA6C665527B23121662 /* QuitGuard.swift */,
 				0B9C789185D79B88E229ACD9 /* QuoteFetchRelays.swift */,
 				17CB11AAC3F426E79C226AE5 /* QuoteOfMine.swift */,
@@ -10403,6 +10407,7 @@
 				D4CBE6AF3405EF25C9A0AD6C /* PushNotificationStep.swift in Sources */,
 				2644A473BAF426830EE61E6F /* QRScannerView.swift in Sources */,
 				3B87F862800C34B5D341E481 /* QueuedMediaPost.swift in Sources */,
+				3749E38C850B894C363BD0F0 /* QueuedPostDelivery.swift in Sources */,
 				7E214E76C9C2598A10793820 /* QuickBarRow.swift in Sources */,
 				4977B8CF6B918F5EA4F70BF1 /* QuietNavigationTitle.swift in Sources */,
 				AA1CE1E98B83995BB46C09A3 /* QuitGuard.swift in Sources */,
@@ -12317,6 +12322,7 @@
 				A036232BAFC92A70B8441CCB /* PushNotificationStep.swift in Sources */,
 				1C3C7BC7F17020B4B6BEA795 /* QRScannerView.swift in Sources */,
 				E06E050A55097E0E672B9C3F /* QueuedMediaPost.swift in Sources */,
+				146EDA7F0ED4056A12192E73 /* QueuedPostDelivery.swift in Sources */,
 				6FADE7F1EE93ECA61C279770 /* QuickBarRow.swift in Sources */,
 				0FE8F2D3C4275D9A807D6DFF /* QuietNavigationTitle.swift in Sources */,
 				7C08178B71259541EEB6E414 /* QuitGuard.swift in Sources */,

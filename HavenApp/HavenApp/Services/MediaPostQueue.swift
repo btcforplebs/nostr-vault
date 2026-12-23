@@ -141,6 +141,8 @@ final class MediaPostQueue: ObservableObject {
 
         for index in post.media.indices where post.media[index].url == nil {
             guard let sha256 = post.media[index].sha256 else { continue }
+            // Discarded while the one before it uploaded: put nothing more up.
+            guard isWaiting(id) else { return true }
             BlossomRefusals.shared.clear(sha256: sha256)
             guard let url = await blossom.hostLocalBlob(
                 sha256: sha256,
@@ -184,55 +186,65 @@ final class MediaPostQueue: ObservableObject {
         }
         let lockedHex = NostrService.shared.activeHexPubkey
 
-        var signed = signedForChosen[id]
-        if signed == nil {
-            signed = await NostrService.shared.mineAndSignEventAsync(
+        let nostr = NostrService.shared
+        let route = PostRoute.decide(targetRelays: post.targetRelays)
+        let outcome = await QueuedPostDelivery.run(isWaiting: { self.isWaiting(id) }, sign: {
+            if let signed = self.signedForChosen[id] { return signed }
+            return await nostr.mineAndSignEventAsync(
                 kind: post.kind ?? 1, content: content, tags: tags, difficulty: post.powDifficulty
             )
-        }
-        guard let event = signed else {
+        }, isRightAccount: { event in
+            PostingAccount.signedAsLocked(
+                lockedNpub: lockedNpub,
+                lockedHex: lockedHex,
+                activeNow: ConfigService.shared.config.activeAccountNpub,
+                owner: owner,
+                eventPubkey: event.pubkey
+            )
+        }, send: { event in
+            let note = FeedNote(
+                id: event.id,
+                pubkey: event.pubkey,
+                content: event.content,
+                createdAt: Date(timeIntervalSince1970: TimeInterval(event.created_at)),
+                tags: event.tags,
+                kind: event.kind
+            )
+            switch route {
+            case .normal:
+                nostr.postEvent(event)
+                FeedService.shared.addNote(note)
+            case .only(let relays):
+                self.signedForChosen[id] = event
+                guard await StrictRelayPost.accepted(event, by: relays, nostrService: nostr) else { return false }
+                self.signedForChosen[id] = nil
+                RelaysFeedModel.shared.insertPosted(note)
+            }
+            return true
+        })
+
+        switch outcome {
+        case .discarded:
+            log("waiting post \(id.prefix(8)): discarded while it was being sent — not sent")
+            return true
+        case .notSigned:
             log("waiting post \(id.prefix(8)): media is hosted but signing failed — will retry", level: "ERROR")
             update(post)
             return false
-        }
-
-        guard PostingAccount.signedAsLocked(
-            lockedNpub: lockedNpub,
-            lockedHex: lockedHex,
-            activeNow: ConfigService.shared.config.activeAccountNpub,
-            owner: owner,
-            eventPubkey: event.pubkey
-        ) else {
+        case .wrongAccount:
             log("waiting post \(id.prefix(8)): account changed while signing — not sent, holding it", level: "ERROR")
             update(post)
             return false
-        }
-
-        let note = FeedNote(
-            id: event.id,
-            pubkey: event.pubkey,
-            content: event.content,
-            createdAt: Date(timeIntervalSince1970: TimeInterval(event.created_at)),
-            tags: event.tags,
-            kind: event.kind
-        )
-        switch PostRoute.decide(targetRelays: post.targetRelays) {
-        case .normal:
-            NostrService.shared.postEvent(event)
-            FeedService.shared.addNote(note)
-        case .only(let relays):
-            signedForChosen[id] = event
-            guard await StrictRelayPost.accepted(event, by: relays, nostrService: NostrService.shared) else {
-                log("waiting post \(id.prefix(8)): none of its \(relays.count) chosen relay(s) took it — holding it")
-                update(post)
-                return true
-            }
-            signedForChosen[id] = nil
-            RelaysFeedModel.shared.insertPosted(note)
+        case .notTaken:
+            log("waiting post \(id.prefix(8)): none of its chosen relays took it — holding it")
+            update(post)
+            return true
+        case .sent:
+            break
         }
         posts.removeAll { $0.id == id }
         saveToDisk()
-        log("sent waiting post \(id.prefix(8)) as \(event.id.prefix(8)) after \(post.attempts) attempt(s)")
+        log("sent waiting post \(id.prefix(8)) after \(post.attempts) attempt(s)")
         ErrorNotificationManager.shared.show(
             "Your waiting post was sent.",
             icon: "checkmark.icloud.fill",
@@ -240,6 +252,9 @@ final class MediaPostQueue: ObservableObject {
         )
         return true
     }
+
+    /// Still in the queue: not discarded since the send began.
+    private func isWaiting(_ id: String) -> Bool { posts.contains { $0.id == id } }
 
     private func update(_ post: QueuedMediaPost) {
         guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
