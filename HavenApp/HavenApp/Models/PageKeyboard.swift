@@ -11,6 +11,9 @@ struct PageKeyboard: Equatable {
 
     /// - Parameter onPage: the text box is on the page, not in a sheet.
     mutating func willShow(onPage: Bool, height: CGFloat) {
+        // Leave a chat as its box takes focus and iOS says a keyboard of no
+        // height shows, and never that it hides: that is a closed one.
+        guard height > 0 else { return willHide() }
         guard onPage else { return }
         isUp = true
         self.height = height

@@ -19,7 +19,7 @@ private struct ScrollChromeModifier: ViewModifier {
         var lastOffset: CGFloat?
         /// Direction of the finger's most recent movement, +1 = down the list.
         var lastDirection: CGFloat = 0
-        /// Set when a fling has already chosen where the bars go; the rest
+        /// Set when a fling or a tap has already chosen where the bars go; the rest
         /// of that deceleration no longer moves them.
         var committed = false
     }
@@ -78,6 +78,10 @@ private struct ScrollChromeModifier: ViewModifier {
             if chrome.destination != 0 { chrome.track(0) }
             return
         }
+
+        // Asked for in the middle of a coast (the folded avatar, the return
+        // pill), they get there: the rest of that coast leaves them alone.
+        if tracker.phase == .decelerating, chrome.isSettling { tracker.committed = true }
 
         switch tracker.phase {
         case .interacting, .decelerating:

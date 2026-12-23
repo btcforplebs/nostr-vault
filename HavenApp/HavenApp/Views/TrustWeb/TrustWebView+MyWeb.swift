@@ -12,7 +12,7 @@ extension TrustWebView {
         let shown = card == nil && !wotSheetOpen && !searchOpen
         return ZStack(alignment: .bottomTrailing) {
             if shown {
-                ChromeFold(anchor: .bottomTrailing) { myWebButton }
+                ChromeFold(anchor: .bottomTrailing, holdsItsPlace: false) { myWebButton }
                     .transition(.scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }

@@ -133,6 +133,35 @@ struct FloatingButtonSlot: ViewModifier {
     }
 }
 
+/// Keeps a floating button where it is while a keyboard is up for something
+/// other than the page: SwiftUI moves everything on the page clear of any
+/// keyboard, an alert's or a sheet's too. It fills the page, so its bottom is
+/// the one the keyboard pushes; touches beside the button go through.
+struct OffOtherKeyboards: ViewModifier {
+    var isOn = true
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if isOn { Layer(content: content) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    #if os(iOS)
+    private struct Layer: View {
+        let content: Content
+        @ObservedObject private var row = FloatingButtonRow.shared
+
+        var body: some View {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)
+        }
+    }
+    #endif
+}
+
 /// Docks the mini player at the bottom of a screen when no iPhone tab bar
 /// is carrying it (`floatingTabBarHeight` is 0 on iPad and Mac).
 struct MiniPlayerInset: ViewModifier {
