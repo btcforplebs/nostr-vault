@@ -41,22 +41,23 @@ final class FeedLoadResumeTests: XCTestCase {
         XCTAssertTrue(snaps.contains("return min(subscriptionRoundSince, lastEventTimestamp)"))
     }
 
-    /// A tab left mid-load keeps its posts and resumes from where that load
-    /// began, also when it was kept on disk (Discover).
-    func testATabLeftMidLoadRemembersIt() throws {
+    /// A tab keeps its own time, also when paused or not asked for yet, and
+    /// also on disk (Discover). It resumes from that or its newest post,
+    /// whichever is lower.
+    func testASavedTabKeepsItsOwnTime() throws {
         let tabs = "Services/Feed/FeedService+ModeCache.swift"
-        XCTAssertTrue(try function("captureModeCache", in: tabs).contains("unfinishedSince: unfinishedSince\n"))
-        XCTAssertTrue(try function("restoreModeCache", in: tabs).contains("lastEventTimestamp = cache.unfinishedSince ?? cache.notes.map"))
-        XCTAssertTrue(try function("saveDiskModeCache", in: tabs).contains("unfinishedSince: cache.unfinishedSince)"))
-        XCTAssertTrue(try function("loadDiskModeCache", in: tabs).contains("unfinishedSince: disk.unfinishedSince)"))
-        XCTAssertTrue(try source(tabs).contains("var unfinishedSince: Int64?\n"), "older files have none")
+        XCTAssertTrue(try function("captureModeCache", in: tabs).contains("resumeFrom: unfinishedSince ?? lastEventTimestamp\n"))
+        XCTAssertTrue(try function("restoreModeCache", in: tabs).contains("lastEventTimestamp = min(newest, cache.resumeFrom ?? newest)"))
+        XCTAssertTrue(try function("saveDiskModeCache", in: tabs).contains("resumeFrom: cache.resumeFrom)"))
+        XCTAssertTrue(try function("loadDiskModeCache", in: tabs).contains("resumeFrom: disk.resumeFrom)"))
+        XCTAssertTrue(try source(tabs).contains("var resumeFrom: Int64?\n"), "older files have none")
     }
 
     /// The load is over once its last posts are merged, not at the last answer.
     func testTheLoadEndsAfterItsLastPostsAreMerged() throws {
         let finish = try function("finishFeedLoad", in: "Services/Feed/FeedService+NoteBatching.swift")
         let merged = try XCTUnwrap(finish.range(of: "flushNoteBuffer(asLoad: true)"))
-        XCTAssertNotNil(finish.range(of: "== load { self.feedLoadingTimeout?.invalidate() }", range: merged.upperBound..<finish.endIndex))
+        XCTAssertNotNil(finish.range(of: "== load, self.pageLoadTimeout?.isValid != true { self.feedLoadingTimeout?.invalidate() }", range: merged.upperBound..<finish.endIndex))
         let ends = try source("Services/Feed/FeedService+NoteBatching.swift").components(separatedBy: "feedLoadingTimeout?.invalidate()")
         XCTAssertEqual(ends.count, 2, "nothing else in the file may end it sooner")
     }
