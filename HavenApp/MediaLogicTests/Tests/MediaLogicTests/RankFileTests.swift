@@ -31,7 +31,11 @@ final class RankFileTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), ranking(me))
         XCTAssertFalse(file.lastPathComponent.contains(me))
         XCTAssertEqual(file.pathExtension, "json", "the web app's picker takes .json")
-        RankFile.discard(file)
+        XCTAssertNotNil(TempFileSweep.kind(of: file.deletingLastPathComponent().lastPathComponent), "a killed app's copy is cleared later")
+        XCTAssertEqual(TempFileSweep.sweep(directory: temp).removed, 0, "not while it may be in use")
+        XCTAssertEqual(TempFileSweep.sweep(directory: temp, now: Date().addingTimeInterval(2 * 86_400)).removed, 1)
+        XCTAssertEqual(left, [])
+        RankFile.discard(try XCTUnwrap(RankFile.prepare(account: me, in: dir, temp: temp)))
         XCTAssertEqual(left, [])
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(TrustRankCopy.fileName(account: me)).path),
                       "the Vault's own file stays")

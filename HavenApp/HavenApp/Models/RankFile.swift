@@ -5,12 +5,13 @@ import Foundation
 /// engine's own `wot_rank_<account>.json`, byte for byte.
 enum RankFile {
     /// `account`'s file in `dir`, when it checks out (`TrustRankCopy.parse`),
-    /// written to a folder of its own under `temp`. nil: nothing to save.
+    /// written to a folder of its own under `temp`, named so
+    /// `TempFileSweep` clears one left behind by a killed app. nil: nothing to save.
     static func prepare(account: String, in dir: URL, temp: URL = FileManager.default.temporaryDirectory) -> URL? {
         guard account.count == 64,
               let data = try? Data(contentsOf: dir.appendingPathComponent(TrustRankCopy.fileName(account: account))),
               let copy = TrustRankCopy.parse(data, account: account) else { return nil }
-        let folder = temp.appendingPathComponent("ranking-\(UUID().uuidString)", isDirectory: true)
+        let folder = temp.appendingPathComponent("share-ranking-\(UUID().uuidString)", isDirectory: true)
         let file = folder.appendingPathComponent(name(builtAt: copy.builtAt))
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
