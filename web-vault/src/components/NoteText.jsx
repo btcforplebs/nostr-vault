@@ -31,17 +31,15 @@ import { liveDrops, liveRefs, trimAroundLive } from "../net/live-note.js"
 import { emojiMap } from "../net/custom-emoji.js"
 import { emojiNodes } from "./CustomEmoji.jsx"
 import { clean } from "../net/clean-mode.js"
+import { MESSAGE_TOKEN, NOTE_TOKEN, messageRef, trimAroundCards } from "../net/message-refs.js"
+import { MessageCard } from "./MessageCard.jsx"
 
-// A BUD-10 blossom:<sha256>.<ext>?… link is one token too, so its query never reads as text (BlossomMedia).
-// An htree://nhash1…/<name> link (Iris hashtree) is one token as well (HtreeMedia).
-// A group's app link (nostrvault://group?ref=…) is one token too, so it opens the group (postGroupLink).
-const TOKEN = /(https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+|nostr:[a-z0-9]+|blossom:[0-9a-fA-F]{64}\.[A-Za-z0-9]{1,10}(?:\?[^\s<>"]*)?|htree:\/\/nhash1[02-9ac-hj-np-z]{20,}(?:\/[^\s<>"]*)?)/gi
 const MAX_QUOTE_DEPTH = 1
 
 /** `dm`: the text is a private message, so nothing in it reaches the network on its own: video links stay links
  *  (no preload), nostr:npub / nprofile show a name only for someone already in memory (KnownMention: no profile
- *  fetch, a stranger stays a short stub), and an image waits for a tap unless
- *  `images` says the sender is trusted (a follow, or you). Otherwise any stranger's DM would be a tracking pixel:
+ *  fetch, a stranger stays a short npub), a linked post is a card that waits for a tap (MessageCard), and an image waits
+ *  for a tap unless `images` says the sender is trusted (a follow, or you). Otherwise any stranger's DM would be a tracking pixel:
  *  opening it would tell their server your IP and when you read it.
  *  `memoryOnly`: a stranger's note (Global, Hashtag): quotes and @names it loads aren't written to Haven /feed.
  *  `tags`: the note's tags, for its NIP-92 imeta media. Outside a DM, with images on, the note's media (text links
@@ -56,7 +54,7 @@ export function NoteText(props) {
   const { content, tags, author, depth = 0, dm = false, memoryOnly = false, images = !dm, linkCards = false, streams, trusted } = props
   const lives = depth < MAX_QUOTE_DEPTH ? liveRefs(content) : []
   if (lives.length && !streams) return <LiveNoteText {...props} refs={lives} />
-  let parts = String(content).split(TOKEN)
+  let parts = String(content).split(dm ? MESSAGE_TOKEN : NOTE_TOKEN)
   // Punctuation that ends a sentence goes back into the text after the link.
   for (let i = 1; i < parts.length; i += 2) {
     const url = trimUrl(parts[i])
@@ -77,13 +75,19 @@ export function NoteText(props) {
     const keys = new Set(lives.map(r => r.ref.toLowerCase()))
     parts = trimAroundLive(parts, s => /^nostr:/i.test(s) && keys.has(s.slice(6).toLowerCase()))
   }
+  if (dm) parts = trimAroundCards(parts, isCard)
   // NIP-30: a :shortcode: the note's emoji tags give a picture for is drawn as it, unless pictures wait (images off).
   const emoji = images ? emojiMap(tags) : null
   return (
     <div class="note-text">
       {parts.map((s, i) => {
         if (i % 2 === 0) return withMarks(s, i, emoji)
-        if (s.startsWith("nostr:")) return nostrRef(s.slice(6), i, depth, dm, memoryOnly, trusted)
+        if (dm) {
+          const r = messageRef(s)
+          if (r) return messageNode(r, i)
+          if (/^@?nostr:/i.test(s)) return <span key={i} class="mention">{shortRef(s.replace(/^@?nostr:/i, ""))}</span>
+        }
+        if (s.startsWith("nostr:")) return nostrRef(s.slice(6), i, depth, memoryOnly, trusted)
         // A group link (the site's /g/ page or the app link): this page's group preview, whose one Join opens the chat.
         const gl = postGroupLink(s, groupRefOptions())
         if (gl) return groupLinkNode(gl, i)
@@ -172,14 +176,24 @@ export function TapImage({ src, dm = false }) {
   return <button type="button" class="small tap-image" title={src} onClick={e => { e.stopPropagation(); setOn(true) }}>Show image{host ? ` from ${host}` : ""}</button>
 }
 
-function nostrRef(ref, key, depth, dm, memoryOnly, trusted) {
+function nostrRef(ref, key, depth, memoryOnly, trusted) {
   const q = parseRef(ref)
   // A NIP-29 group's naddr (kind 39000, what other clients share): its page here, with Join (one-tap join).
   if (q?.type === "addr" && q.kind === GROUP_KINDS.metadata) { const g = parseGroupRef(ref, groupRefOptions()); if (g.ref) return groupLinkNode({ ref: g.ref, code: "" }, key) }
-  if (q?.type === "profile") return dm ? <KnownMention key={key} pubkey={q.pubkey} /> : <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
+  if (q?.type === "profile") return <Mention key={key} pubkey={q.pubkey} memoryOnly={memoryOnly} />
   if (q && depth < MAX_QUOTE_DEPTH) return <QuotedNote key={key} q={q} short={shortRef(ref)} depth={depth} memoryOnly={memoryOnly} trusted={trusted} />
   return <span key={key} class="mention">{shortRef(ref)}</span>
 }
+
+/** A Nostr link in a message (net/message-refs.js): a name, a group's page, or a card that fetches nothing until it is
+ *  tapped (MessageCard.jsx). */
+function messageNode(r, key) {
+  if (r.q.type === "profile") return <KnownMention key={key} pubkey={r.q.pubkey} />
+  const g = groupOf(r)
+  return g ? groupLinkNode({ ref: g, code: "" }, key) : <MessageCard key={`${key}:${r.ref}`} r={r} />
+}
+const groupOf = r => (r.kind === GROUP_KINDS.metadata && r.q.type === "addr" ? parseGroupRef(r.ref, groupRefOptions()).ref ?? null : null)
+const isCard = s => { const r = messageRef(s); return !!r && r.q.type !== "profile" && !groupOf(r) }
 
 /** A group link in a post: the group's page here (its preview with Join, or the chat once you're in), code kept. */
 function groupLinkNode({ ref, code }, key) {
@@ -207,14 +221,14 @@ function NamedMention({ pubkey, memoryOnly }) {
 
 /** A mention inside a private message (DM or group chat): @name, tappable to the profile, when that person's kind 0
  *  is already in memory (useProfile reads only the cache). Nothing is fetched for it, so a stranger named in a
- *  message stays a short npub stub and opening the chat tells nobody's relay anything. */
+ *  message stays a short npub, and opening the chat tells nobody's relay anything. Tapping either opens the profile. */
 export function KnownMention({ pubkey }) {
   return knownMention(pubkey, useProfile(pubkey))
 }
 
 /** KnownMention's drawing, for a known profile `p` or none. */
 export function knownMention(pubkey, p) {
-  if (!p?.name) return <span class="mention mention-stub">{npubEncode(pubkey).slice(0, 12)}…</span>
+  if (!p?.name) return <a class="mention mention-stub" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>{npubEncode(pubkey).slice(0, 12)}…</a>
   return <a class="mention" href={`#/profile/${pubkey}`} onClick={e => e.stopPropagation()}>@{emojiNodes(p.name, p.emoji)}</a>
 }
 

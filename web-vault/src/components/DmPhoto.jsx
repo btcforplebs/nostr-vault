@@ -3,6 +3,7 @@
 // (TapImage); a video also waits when it is big, showing its size, then how much has arrived.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { AUTO_SHOW_MAX, MAX_FILE, openFileLink, parseFileLink } from "../net/dm-file.js"
+import { fileLabel } from "../net/message-line.js"
 import { holdBlob, releaseBlob } from "../readers/blob-hold.js"
 import { MinimizeButton } from "./MinimizeVideo.jsx"
 
@@ -16,6 +17,9 @@ export const sizeText = n => n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1
 export function DmPhoto({ link, load }) {
   const f = parseFileLink(link)
   if (/^video\//i.test(f?.mime ?? "")) return <DmVideo link={link} load={load && !!f.size && f.size <= AUTO_VIDEO_MAX} size={f.size} />
+  // Audio and other files have no player here yet: what it is, and nothing fetched.
+  const label = f && fileLabel(link)
+  if (f && label !== "Photo") return <span class="dm-photo-loading">{label}{f.size ? ` · ${sizeText(f.size)}` : ""}</span>
   return <DmImage link={link} load={load} />
 }
 

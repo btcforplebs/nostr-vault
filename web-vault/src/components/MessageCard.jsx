@@ -1,0 +1,79 @@
+// A post, article, stream, song or list linked in a message (net/message-refs.js), as a small card. It has one height
+// from the first frame, whatever it says. Drawing it asks no relay, no profile and no picture host: it fills in only
+// when this browser already has the post. Otherwise "Tap to load" asks your own relays, and "Look on the author's
+// relays" is a second tap of its own (net/message-ref-load.js). The words are the same in every app.
+import { lazyScreen } from "../screens/lazy.jsx"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { useProfile } from "./useProfile.js"
+import { useBlocked } from "./QuotedNote.jsx"
+import { hiddenText } from "./HiddenPost.jsx"
+import { openPlan, openRef } from "./open-ref.js"
+import { hiddenWhy } from "../net/blocks.js"
+import { clean } from "../net/clean-mode.js"
+import { messageLine } from "../net/message-line.js"
+import { refLabel } from "../net/message-refs.js"
+import { heldRef, loadRef, loadRefFromAuthor, localRef, refAuthor } from "../net/message-ref-load.js"
+import { onQuotes, quoteKey, quoteSource } from "../net/quotes.js"
+import { onActionState } from "../net/actions.js"
+if (import.meta.env) import("../styles/message-card.css")
+
+const Sheet = lazyScreen("MessageRefSheet", () => import("./MessageRefSheet.jsx"), { fallback: () => null, failed: () => null })
+
+export const CARD_TEXT = { tap: "Tap to load", loading: "Loading…", missing: "Not on your relays", author: "Look on the author's relays",
+  nowhere: "Not on the author's relays", deleted: "This post was deleted" }
+
+/** A post's line on its card: its title or name, else its first words, links in words. */
+export function refText(ev) {
+  const tag = n => ev.tags?.find(t => t[0] === n && String(t[1] ?? "").trim())?.[1]
+  const s = tag("title") ?? tag("name") ?? ev.content
+  return clean(messageLine(String(s ?? "").slice(0, 600))) || "No text"
+}
+
+export function MessageCard({ r }) {
+  const { q } = r, key = quoteKey(q)
+  const [got, setGot] = useState(() => heldRef(q)) // { ev } | { deleted } | null
+  const [step, setStep] = useState("tap") // "tap" | "loading" | "missing" | "author" (being asked) | "nowhere"
+  const [sheet, setSheet] = useState(false)
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false }, [])
+  // This browser's own copy, now and again once the vault is up or a post is deleted. No relay.
+  useEffect(() => {
+    let live = true, vault = quoteSource()?.vault
+    const look = () => localRef(q).then(g => { if (live && g) setGot(g) }).catch(() => {})
+    look()
+    const a = onQuotes(() => { const v = quoteSource()?.vault; if (v !== vault) { vault = v; look() } })
+    const b = onActionState(id => { if (id === got?.ev?.id) look() })
+    return () => { live = false; a(); b() }
+  }, [key, got?.ev?.id])
+  const ev = got?.ev ?? null
+  const blocked = useBlocked()
+  const why = ev ? hiddenWhy(ev, blocked) : null
+  const author = useProfile(ev?.pubkey ?? refAuthor(q) ?? "")?.name // in memory only
+  const run = async (busy, ask, miss) => {
+    if (step === "loading" || step === "author") return
+    if (globalThis.navigator?.onLine === false) return // still "Tap to load"
+    setStep(busy)
+    const g = await ask(q).catch(() => null)
+    if (!alive.current) return
+    if (g) setGot(g)
+    setStep(g ? "tap" : miss)
+  }
+  const plan = ev && !why ? openPlan(ev) : ""
+  const label = refLabel(ev && r.kind == null ? { kind: ev.kind } : r)
+  const text = got?.deleted ? CARD_TEXT.deleted : why ? hiddenText(why, { quote: true }) : ev ? refText(ev)
+    : step === "author" ? CARD_TEXT.loading : CARD_TEXT[step]
+  const open = async () => { if ((await openRef(ev)) === "sheet") setSheet(true) }
+  const act = got?.deleted || why ? null : ev ? (plan === "ended" ? null : open) : step === "tap" ? () => run("loading", loadRef, "missing") : null
+  const tap = fn => e => { e.stopPropagation(); fn() }
+  const body = <>
+    <span class="msg-card-label">{label}{plan === "ended" ? " · Ended" : ""}{author ? ` · ${clean(author)}` : ""}</span>
+    <span class={`msg-card-text${ev && !why ? "" : " quiet"}`} role={act && !ev ? undefined : "status"}>{text}</span>
+  </>
+  return (
+    <span class="msg-card">
+      {act ? <button type="button" class="msg-card-main" onClick={tap(act)}>{body}</button> : <span class="msg-card-main">{body}</span>}
+      {!got && step === "missing" && refAuthor(q) && <button type="button" class="msg-card-more" onClick={tap(() => run("author", loadRefFromAuthor, "nowhere"))}>{CARD_TEXT.author}</button>}
+      {sheet && <Sheet event={ev} onClose={() => setSheet(false)} />}
+    </span>
+  )
+}

@@ -4,7 +4,7 @@
 // opens (dms.js, decrypted by the user's signer, held in memory only); this picks which new ones to show. Requests
 // (strangers, dm-trust.js) and blocked people never raise one, as they never raise the badge.
 
-import { isFileLink } from "./dm-file.js"
+import { messageLine } from "./message-line.js"
 import { convHidden, isPeerId } from "./dm-room.js"
 
 const MARK = "nv-notify-dm-mark"
@@ -20,11 +20,11 @@ export function setShowDmText(on, storage = globalThis.localStorage) {
   return showDmText(storage)
 }
 
-/** A message as notification text: one line, cut to `limit` (NotificationPolicy.dmPreview), any file link in it
- *  replaced by "a file". "" when there's nothing to read, so the caller keeps "From X". */
+/** A message as notification text: one line, cut to `limit` (NotificationPolicy.dmPreview), its links and files in
+ *  words (message-line.js: "Article", "Photo"). A file link carries the key that opens it, so it never goes in.
+ *  "" when there's nothing to read, so the caller keeps "From X". */
 export function dmPreview(content, limit = 160) {
-  // A file link carries the key that opens the file: one pasted among other words goes too, not just a link alone.
-  const line = String(content ?? "").replace(/https:\/\/\S+#nv-dm=\S+/g, "a file").split(/\s+/).filter(Boolean).join(" ")
+  const line = messageLine(content)
   if (line.length <= limit) return line
   return line.slice(0, limit - 1).trim() + "…"
 }
@@ -57,10 +57,10 @@ export function dmNotices(messages, me, { mark, hidden = new Set(), onScreen = n
     const peers = new Set(fresh.map(m => m.peer))
     return { notices: [{ title: `${fresh.length} new messages`, body: `From ${who(fresh[0].from)}${peers.size > 1 ? ` and ${peers.size - 1} more` : ""}`, tag: "nv:dm-summary" }], mark: next }
   }
-  // With Show message text on, the sender is the title and the text the body (the iPhone's banner). A file's link carries
-  // the key that opens it, so it never goes in: "Sent a file" does. An empty message keeps "From X".
+  // With Show message text on, the sender is the title and the text the body (the iPhone's banner).
+  // An empty message keeps "From X".
   const notice = m => {
-    const text = showText ? dmPreview(isFileLink(String(m.content ?? "").trim()) ? "Sent a file" : m.content) : ""
+    const text = showText ? dmPreview(m.content) : ""
     return text ? { title: who(m.from), body: text } : { title: "New message", body: `From ${who(m.from)}` }
   }
   return { notices: fresh.map(m => ({ ...notice(m), tag: `nv:dm:${m.id}` })), mark: next }
