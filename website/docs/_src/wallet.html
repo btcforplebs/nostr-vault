@@ -8,7 +8,7 @@
   "h1": "Zaps from <span>your own wallet</span>.",
   "lede": "Connect your own Lightning wallet with a Nostr Wallet Connect link and zap from it. Nostr Vault never holds your money.",
   "description": "Connect a Lightning wallet to Nostr Vault with a Nostr Wallet Connect (NWC) link on the Wallet & Zaps screen, set up Zeus (the recommended wallet), set your zap amount, turn on zap buttons, disconnect, move sats out of the old built-in wallet, and use the on-chain Bitcoin address under Advanced.",
-  "checked": "3.5.0",
+  "checked": "3.5.3 (iPhone, iPad and Mac 150; Android 167) and the web app",
   "labels": {
     "ios": ["Account",  "Wallet",  "Wallet & Zaps",  "Your own wallet",  "Other wallet",  "Paste",  "Scan",  "Connect",  "Send",  "Receive",  "Connection & backup",  "Built-in wallet",  "Move your sats out",  "Zaps",  "Zap buttons on posts",  "Default amount",  "Other",  "Pay zaps from",  "Connect a wallet to zap.",  "Disconnect",  "Save wallet to my Nostr account",  "Use saved wallet",  "Remove from my account",  "Advanced",  "Bitcoin On-Chain",  "Bitcoin Address",  "Copy Address",  "Sweep Wallet",  "Help",  "Tutorials",  "Wallet Connect",  "Sent, waiting for your wallet",  "Pay in wallet app",  "Zap again?",  "Zapped",  "Zeus",  "Get Zeus",  "Connect Zeus",  "Paste link from Zeus",  "Checking Zeus…",  "Use it",  "Not now",  "Waiting for Zeus…",  "Open Zeus"],
     "mac": ["Account",  "Wallet",  "Wallet & Zaps",  "Your own wallet",  "Other wallet",  "Paste",  "Connect",  "Send",  "Receive",  "Connection & backup",  "Built-in wallet",  "Move your sats out",  "Zaps",  "Zap buttons on posts",  "Default amount",  "Other",  "Pay zaps from",  "Connect a wallet to zap.",  "Disconnect",  "Save wallet to my Nostr account",  "Use saved wallet",  "Remove from my account",  "Advanced",  "Bitcoin On-Chain",  "Bitcoin Address",  "Copy Address",  "Sweep Wallet",  "Sent, waiting for your wallet",  "Pay in wallet app",  "Zap again?",  "Zap…",  "Zeus",  "Get Zeus",  "Connect Zeus",  "Paste link from Zeus",  "Checking Zeus…",  "Use it",  "Not now",  "Waiting for Zeus…",  "Open Zeus"],
@@ -117,6 +117,8 @@
         connect your first wallet. If you turn it off, it stays off.</li>
     <li><strong>Default amount</strong> is what one tap sends: 21, 100, 500, 1K, or your own amount
         (<strong>Custom</strong> on Android and the web, <strong>Other</strong> on iPhone, iPad and Mac).</li>
+    <li>When you type an amount for one zap, that is what is sent. If it can't be read as an amount, Zap stays off
+        (iPhone, iPad, Mac and Android).</li>
     <li><strong>Pay zaps from</strong> shows which wallet pays (web: <strong>Pays from</strong>). Since 3.5 that is
         always your own wallet.</li>
     <li>With no wallet, the card is greyed out and says <strong>Connect a wallet to zap.</strong> No bolts show on
@@ -137,14 +139,18 @@
     <li><strong>Sent, waiting for your wallet</strong> (Android: "Sent. Your wallet hasn't confirmed yet, so it may
         still arrive.") means it may still pay, not that it failed.</li>
     <li>When the receipt arrives, the bolt lights and says <strong>Zapped</strong>.</li>
-    <li>Zapping the same post again while the first is pending asks first (<strong>Zap again?</strong> on iPhone, iPad
-        and Mac), so you don't pay twice.</li>
+    <li>Zapping the same post again while the first may still be on its way doesn't send right away. iPhone, iPad and
+        Mac ask <strong>Zap again?</strong>, and the web asks too. Android says your last zap may still be on its way;
+        tap zap again to send another.</li>
+    <li>If a payment's result is unclear, look at your wallet's history before you pay again.</li>
+    <li>If you switch account before a zap is paid, it isn't sent, and the app tells you (iPhone, iPad, Mac and
+        Android).</li>
     <li>A real wallet error still shows as a failure.</li>
 </ul>
 <p><span class="tag tag-test">3.5</span> With a Zeus link (iPhone, iPad, Mac and Android), a zap Zeus hasn't
     answered within a few seconds shows <strong>Waiting for Zeus…</strong> with <strong>Open Zeus</strong>. Zeus
     only answers while it runs, so this opens it; when you come back, Nostr Vault sends the same request again,
-    only if nothing answered it, so it can't pay twice.</p>
+    only if nothing answered it.</p>
 <p>Zaps go straight from your wallet to the author; Nostr Vault takes no cut. Before your wallet pays, the app checks the
     invoice is for exactly your amount, and refuses one asking for more or naming no amount (Android).</p>
 </section>
