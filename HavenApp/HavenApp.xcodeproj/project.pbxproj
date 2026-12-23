@@ -871,6 +871,7 @@
 		3C338C38A4CA9A0DC3525F10 /* NostrService+NewestProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88AA416EB5DF994BC0B61C45 /* NostrService+NewestProfile.swift */; };
 		3C3F1D061206D96B9D766B56 /* NIP46Service+NostrConnect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0223D84738942A0EB44A1364 /* NIP46Service+NostrConnect.swift */; };
 		3C42876A6775C3606D55D919 /* VaultContents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD9598AC95E957F23D982BBE /* VaultContents.swift */; };
+		3C4294BF096BB7CD89EF3624 /* SignerPortKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41FE4DFE0C84A9286A8C0D5B /* SignerPortKeeper.swift */; };
 		3C5F46670625E1D4A6CB3391 /* CopySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA156FC0C0969693F67E9704 /* CopySettings.swift */; };
 		3C6E786965708E27B9C1EEE0 /* UploadAuthCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1450181E9BA44C1EA1E766D5 /* UploadAuthCache.swift */; };
 		3C763EAE43BA54A88B82CEB9 /* SnoScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04E0F5ADF9DEBE1B0772D48 /* SnoScene.swift */; };
@@ -889,6 +890,7 @@
 		3D00F9E30D5216784C53ADDD /* TrustMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8222A5F6E491EA57892ADC3 /* TrustMap.swift */; };
 		3D0E3867508389D59F2DBE94 /* AddHashtagsField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34AD262383BBB041A1931EF8 /* AddHashtagsField.swift */; };
 		3D257EF8A517104B084BC394 /* AccountAdder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1FBE0F8FFDF6AB150C82C0 /* AccountAdder.swift */; };
+		3D2BB847E040B40D0334BBE2 /* SignerPortKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41FE4DFE0C84A9286A8C0D5B /* SignerPortKeeper.swift */; };
 		3D397B3318BFD5345992D77F /* GroupService+List.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9136D6FECF1FC57CDFA989FA /* GroupService+List.swift */; };
 		3D532D1A87EDA357C0BEB97D /* FipsNodeLinkLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2D741A34E70445CF6D9BBB4 /* FipsNodeLinkLogic.swift */; };
 		3D5C1CB59A365429AD016787 /* VaultAuthGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AFAEE59EB5CE1816CDEE9B /* VaultAuthGate.swift */; };
@@ -4318,6 +4320,7 @@
 		41B4C68058B0A3C980A74B64 /* PodcastNostrShowBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastNostrShowBuilder.swift; sourceTree = "<group>"; };
 		41BB4D635FA3B4810A7E0A16 /* PeerCheckingDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerCheckingDelegate.swift; sourceTree = "<group>"; };
 		41CF6E91B459C440D659F195 /* MeshCopyV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshCopyV2.swift; sourceTree = "<group>"; };
+		41FE4DFE0C84A9286A8C0D5B /* SignerPortKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignerPortKeeper.swift; sourceTree = "<group>"; };
 		42618EABE78BF42B09FC532E /* DevicePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePage.swift; sourceTree = "<group>"; };
 		427E36EC7A40E85FF4710BBD /* InterestListService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterestListService.swift; sourceTree = "<group>"; };
 		429BA3E5D0E9C89079389857 /* MusicComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicComponents.swift; sourceTree = "<group>"; };
@@ -6282,6 +6285,7 @@
 				B58148EDE3925BC126E4B342 /* FipsNodeStreamProxy.swift */,
 				0B3C13A3749650C5A957B333 /* FipsNodeSwitch.swift */,
 				E5851FB3AE256CBB74CC762B /* FipsSignerStateLogic.swift */,
+				41FE4DFE0C84A9286A8C0D5B /* SignerPortKeeper.swift */,
 			);
 			path = FipsNode;
 			sourceTree = "<group>";
@@ -10385,6 +10389,7 @@
 				F34E2131558134F8708AB50E /* SignInWithClaveView.swift in Sources */,
 				3232C13C18415128B9C105B5 /* SignInWithMeshignView.swift in Sources */,
 				B0B178175DA20FC9D770C8EB /* SignerAnswerDeadline.swift in Sources */,
+				3D2BB847E040B40D0334BBE2 /* SignerPortKeeper.swift in Sources */,
 				E14BF5C1A2F873D5D4026197 /* SignerPostFailure.swift in Sources */,
 				2D64BAF82A0A8FF79F93CF1B /* SignerRequestGate.swift in Sources */,
 				6B9A167ACEAD52AEE093D72A /* SignerRetry.swift in Sources */,
@@ -12252,6 +12257,7 @@
 				D4CBD50DD844C82D618664BA /* SignInWithClaveView.swift in Sources */,
 				37341C0CF8AD63224BF4CE17 /* SignInWithMeshignView.swift in Sources */,
 				497500EE7190758702659985 /* SignerAnswerDeadline.swift in Sources */,
+				3C4294BF096BB7CD89EF3624 /* SignerPortKeeper.swift in Sources */,
 				77ACD384D0A757C8C0DE0043 /* SignerPostFailure.swift in Sources */,
 				A3F1C6042EDEF326CAFB8963 /* SignerRequestGate.swift in Sources */,
 				D630F27CB694F71ED590C521 /* SignerRetry.swift in Sources */,
