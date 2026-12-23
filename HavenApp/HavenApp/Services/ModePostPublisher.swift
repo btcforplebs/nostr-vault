@@ -18,12 +18,15 @@ enum ModePostPublisher {
         case upload(String)
         case signing
         case accountChanged
+        /// No relay took it (`publishLanded`). The composer keeps its draft.
+        case notTaken
 
         var errorDescription: String? {
             switch self {
             case .upload(let message): return message
             case .signing: return "Couldn't sign the post. Check your key or remote signer in Settings."
             case .accountChanged: return "The account changed while this was posting, so it was not sent. Switch back and post again."
+            case .notTaken: return "No relay took your post, so it isn't out yet. Your draft is kept. Check your connection and try again."
             }
         }
     }
@@ -92,6 +95,36 @@ enum ModePostPublisher {
                         nostrService: NostrService,
                         lockedTo lock: PostingAccount.Lock? = nil,
                         onRelayResult: ((String, Bool, String) -> Void)? = nil) async throws -> NostrEvent {
+        let event = try await signed(kind: kind, content: content, tags: tags, nostrService: nostrService, lockedTo: lock)
+        nostrService.postEvent(event, directBroadcast: false)
+        nostrService.broadcastRawEvent(rawDict(event), extraRelays: extraRelays, onRelayResult: onRelayResult)
+        return event
+    }
+
+    /// Sends a signed article, recipe or poll and returns once a relay has
+    /// taken it, or throws `.notTaken` (`PostLanding` says which relays
+    /// count). `publish` returns without waiting.
+    static func publishLanded(_ event: NostrEvent, extraRelays: [String] = [], nostrService: NostrService,
+                              lockedTo lock: PostingAccount.Lock) async throws {
+        let config = ConfigService.shared.config
+        guard PostingAccount.signedAsLocked(lockedNpub: lock.npub, lockedHex: lock.hex, activeNow: config.activeAccountNpub,
+                                            owner: config.ownerNpub, eventPubkey: event.pubkey) else {
+            throw PublishError.accountChanged
+        }
+        let vault = RelayProcessManager.shared
+        let relays = PostLanding.relays(
+            outside: config.writeRelays(forAuthor: event.pubkey) + extraRelays,
+            ownVault: vault.isRunning && !vault.isBooting ? config.nostrURL : nil,
+            vaultSendsForAuthor: config.ownRelayBlasts(author: event.pubkey), isLoopback: NostrService.isLoopbackRelay)
+        let landed = await PostLanding.deliver(to: relays, broadcast: { to, answer in
+            nostrService.broadcastRawEvent(rawDict(event), to: to, onRelayResult: answer)
+        }, keep: { nostrService.postEvent(event, directBroadcast: false) })
+        guard landed else { throw PublishError.notTaken }
+    }
+
+    /// Signs without sending. With `lockedTo`, only as that account.
+    static func signed(kind: Int, content: String, tags: [[String]], nostrService: NostrService,
+                       lockedTo lock: PostingAccount.Lock?) async throws -> NostrEvent {
         // Thrown, not just refused by the signer, so the composer shows why
         // and keeps its fields (SecretKeyLeak).
         if SecretKeyLeak.containsSecretKey(content: content, tags: tags) { throw SecretKeyLeak.Blocked() }
@@ -107,8 +140,6 @@ enum ModePostPublisher {
                                                     eventPubkey: event.pubkey) {
             throw PublishError.accountChanged
         }
-        nostrService.postEvent(event, directBroadcast: false)
-        nostrService.broadcastRawEvent(rawDict(event), extraRelays: extraRelays, onRelayResult: onRelayResult)
         return event
     }
 

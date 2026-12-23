@@ -32,6 +32,8 @@ struct LongFormComposeView: View {
     @State private var openedAs: PostingAccount.Lock?
     @State private var status: String?
     @State private var error: String?
+    /// Signed, but no relay took it.
+    @State private var untaken: UntakenPost<Tapped, NostrEvent>?
     @StateObject private var drafts: ComposerDraftKeeper
     @State private var showingDrafts = false
     @State private var confirmingCancel = false
@@ -47,6 +49,12 @@ struct LongFormComposeView: View {
         self.opening = opening
         self.onDismiss = onDismiss
         _drafts = StateObject(wrappedValue: ComposerDraftKeeper(kind: flavor == .recipe ? .recipe : .article))
+    }
+
+    /// What was in the form when Publish was tapped.
+    private struct Tapped: Equatable {
+        let draft: ComposerDraft
+        let cover: Data?
     }
 
     private var isRecipe: Bool { flavor == .recipe }
@@ -83,6 +91,7 @@ struct LongFormComposeView: View {
         directions = draft.directions
         categories = draft.categories
         error = nil
+        untaken = nil
     }
 
     private func cancelTapped() {
@@ -356,8 +365,15 @@ struct LongFormComposeView: View {
         isPosting = true
         error = nil
         let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
+        let form = Tapped(draft: currentDraft, cover: coverData)
         Task {
             do {
+                if let again = untaken?.event(for: form) {
+                    status = "Publishing…"
+                    try await ModePostPublisher.publishLanded(again, nostrService: nostrService, lockedTo: lock)
+                    finishPosted()
+                    return
+                }
                 var imageURL: URL?
                 if let coverData {
                     status = "Uploading cover…"
@@ -370,17 +386,17 @@ struct LongFormComposeView: View {
                     title: title, summary: summary, body: body_, imageURL: imageURL,
                     recipe: isRecipe ? .init(prepTime: prepTime, cookTime: cookTime, servings: servings,
                                              ingredients: ingredients, directions: directions,
-                                             categories: categories) : nil)
-                try await ModePostPublisher.publish(
+                                             categories: categories) : nil,
+                    // Edited after a failed try: the same post, so this copy replaces that one.
+                    keptIdentifier: untaken?.event.tags.first { $0.first == "d" }?[safe: 1])
+                let event = try await ModePostPublisher.signed(
                     kind: 30023, content: draft.content(),
                     tags: draft.tags(publishedAt: Int(Date().timeIntervalSince1970)),
                     nostrService: nostrService,
                     lockedTo: lock)
-                if isRecipe { RecipeFeedService.shared.refresh() }
-                drafts.finish()
-                status = nil
-                isPosting = false
-                onDismiss()
+                untaken = UntakenPost(form: form, event: event, at: Date())
+                try await ModePostPublisher.publishLanded(event, nostrService: nostrService, lockedTo: lock)
+                finishPosted()
             } catch {
                 status = nil
                 isPosting = false
@@ -389,6 +405,15 @@ struct LongFormComposeView: View {
                 ErrorNotificationManager.shared.show(error.localizedDescription)
             }
         }
+    }
+
+    /// A relay took it: the draft goes and the composer closes.
+    private func finishPosted() {
+        if isRecipe { RecipeFeedService.shared.refresh() }
+        drafts.finish()
+        status = nil
+        isPosting = false
+        onDismiss()
     }
 
     static func lines(_ text: String) -> [String] {
@@ -426,11 +451,13 @@ struct LongFormDraft {
     var body: String
     var imageURL: URL?
     var recipe: Recipe?
+    /// The `d` of an earlier try no relay took.
+    var keptIdentifier: String?
 
     /// The `d` tag: a slug of the title, like zap.cooking's, plus a short
     /// random suffix so two posts with the same title don't replace each other.
     var identifier: String {
-        "\(Self.slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
+        keptIdentifier ?? "\(Self.slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
     }
 
     static func slug(_ text: String) -> String {
