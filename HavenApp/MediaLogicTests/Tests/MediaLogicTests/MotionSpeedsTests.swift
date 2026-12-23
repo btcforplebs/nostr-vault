@@ -31,7 +31,8 @@ final class MotionSpeedsTests: XCTestCase {
     func testTheseScreensUseTheNamedSpeeds() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
-        var paths = ["App/HavenApp.swift"]
+        var paths = ["App/HavenApp.swift", "Views/EventBroadcastSheet.swift", "Views/GifPickerSheet.swift", "Views/LogsView.swift",
+                     "Views/TrustPathCard.swift", "Views/Live/LiveStreamPlayerView.swift", "Views/Live/LiveStreamPlayerView+Extras.swift"]
         for folder in ["Tutorials", "Compose", "Vault", "Dashboard", "Profile", "TrustWeb", "VideoPlayer", "MediaViewer", "ByPerson"] {
             let root = app.appendingPathComponent("Views/\(folder)")
             let files = try XCTUnwrap(FileManager.default.enumerator(atPath: root.path)).compactMap { $0 as? String }

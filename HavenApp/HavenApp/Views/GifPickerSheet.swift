@@ -162,7 +162,7 @@ struct GifPickerSheet: View {
         )
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
-        .animation(.easeOut(duration: 0.15), value: searchFocused)
+        .animation(Motion.control, value: searchFocused)
     }
 
     /// Scope bar under the field, the way a search scope reads on both
@@ -199,7 +199,7 @@ struct GifPickerSheet: View {
         .overlay(Capsule().stroke(Color.platformSeparator, lineWidth: 0.8))
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: source)
+        .animation(Motion.moving(Motion.toggle), value: source)
     }
 
     @ViewBuilder
