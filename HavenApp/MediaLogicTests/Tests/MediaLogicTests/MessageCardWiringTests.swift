@@ -15,8 +15,9 @@ final class MessageCardWiringTests: XCTestCase {
         for path in ["HavenApp/Views/DM/MessageBubbleView.swift", "HavenApp/Views/Groups/GroupBubble.swift"] {
             let text = try source(path)
             XCTAssertTrue(text.contains("MessageLinks.split("), path)
-            XCTAssertTrue(text.contains("MessageLinkCard("), path)
+            XCTAssertTrue(text.contains("MessageLinkItem("), path)
         }
+        XCTAssertTrue(try source("HavenApp/Views/DM/MessageLinkItem.swift").contains("MessageLinkCard("))
         XCTAssertTrue(try source("HavenApp/Views/DM/MessageBubbleView.swift").contains("MessageLinks.attributed("))
     }
 

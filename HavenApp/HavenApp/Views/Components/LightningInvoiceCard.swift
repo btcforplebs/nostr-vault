@@ -5,6 +5,10 @@ import SwiftUI
 /// Pays through the connected wallet (NWC), the same path as a zap.
 struct LightningInvoiceCard: View {
     let match: NoteInvoices.Match
+    /// In a chat bubble: the smaller card of one height (`MessageInvoiceFace`), paid the same way.
+    var inMessage = false
+    /// False in a request not accepted yet: the amount and Copy, and nothing to pay with.
+    var canPay = true
 
     private enum PayState: Equatable { case idle, paying, paid, failed(String) }
     @State private var state: PayState = .idle
@@ -19,9 +23,14 @@ struct LightningInvoiceCard: View {
     var body: some View {
         // Re-read every 30 s so an invoice that lapses while on screen says so.
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            card(expired: details.isExpired(at: context.date), now: context.date)
+            let expired = details.isExpired(at: context.date)
+            if inMessage {
+                messageCard(expired: expired, now: context.date)
+            } else {
+                card(expired: expired, now: context.date)
+            }
         }
-        .alert("Pay this invoice?", isPresented: $confirming) {
+        .alert("Pay this invoice?", isPresented: Binding(get: { confirming && canPay }, set: { confirming = $0 })) {
             Button("Cancel", role: .cancel) {}
             Button("Pay") { pay() }
         } message: {
@@ -55,11 +64,7 @@ struct LightningInvoiceCard: View {
 
             HStack(spacing: 8) {
                 payButton(expired: expired)
-                Button {
-                    PlatformClipboard.copy(match.invoice)
-                    copied = true
-                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-                } label: {
+                Button(action: copy) {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.appSystem(size: 14, weight: .medium))
                         .frame(minHeight: 36)
@@ -89,9 +94,30 @@ struct LightningInvoiceCard: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func messageCard(expired: Bool, now: Date) -> some View {
+        let lapsed = expired && state != .paid
+        let invoice = MessageInvoice(amount: amountText, status: statusText(expired: expired, now: now),
+                                     memo: details.memo.map { CleanMode.shown($0) }, note: footnote(expired: expired),
+                                     expired: lapsed, failed: isFailed, pay: payLabel(expired: expired),
+                                     payEnabled: canPayNow(expired: expired))
+        return MessageInvoiceFace(invoice: invoice.shown(canPay: canPay, inFlight: state == .paying), copied: copied,
+                                  gold: .havenZapGold, font: { .appSystem(size: $0, weight: $1) },
+                                  onPay: { confirming = true }, onCopy: copy)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.platformTertiaryGroupedBackground))
+    }
+
+    private func copy() {
+        PlatformClipboard.copy(match.invoice)
+        copied = true
+        Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+    }
+
+    private func canPayNow(expired: Bool) -> Bool { hasWallet && !expired && (state == .idle || isFailed) }
+
     @ViewBuilder
     private func payButton(expired: Bool) -> some View {
-        let enabled = hasWallet && !expired && (state == .idle || isFailed)
+        let enabled = canPayNow(expired: expired)
         Button { confirming = true } label: {
             HStack(spacing: 6) {
                 if state == .paying {

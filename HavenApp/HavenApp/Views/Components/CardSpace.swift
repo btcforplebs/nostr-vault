@@ -65,6 +65,11 @@ struct CardShape {
     static let streamCaption = CardShape(spacing: 4, lines: [
         Line(size: 14, weight: .bold, count: 2), Line(size: 11, weight: .regular),
     ])
+    /// An invoice in a message, above its buttons: what it is, the amount, the time left, and two lines of what it is for.
+    static let messageInvoice = CardShape(spacing: 2, lines: [
+        Line(size: 11, weight: .semibold), Line(size: 20, weight: .bold), Line(size: 12, weight: .regular),
+        Line(size: 13, weight: .regular, count: 2),
+    ])
     /// A post linked in a message: a 52 pt cover, what it is, a two-line title and one line under it.
     static let messageLink = CardShape(minHeight: 52, spacing: 3, lines: [
         Line(size: 11, weight: .semibold), Line(size: 14, weight: .semibold, count: 2), Line(size: 12, weight: .regular),

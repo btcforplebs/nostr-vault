@@ -149,7 +149,7 @@ struct MessageBubbleView: View {
                         }
                     }
 
-                    if !linked.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty && linked.cards.isEmpty) {
+                    if !linked.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty && linked.items.isEmpty) {
                         // Links found as in a bio (no markdown read), and a tap
                         // opens the in-app browser by the post-link rules.
                         Text(CleanMode.shown(Self.linked(linked.text, fromMe: message.isFromMe, names: mentionNames)))
@@ -167,9 +167,9 @@ struct MessageBubbleView: View {
                                 return InAppBrowser.route(url)
                             })
                     }
-                    if !linked.cards.isEmpty {
+                    if !linked.items.isEmpty {
                         VStack(spacing: 6) {
-                            ForEach(linked.cards) { MessageLinkCard(ref: $0, names: mentionNames) }
+                            ForEach(linked.items) { MessageLinkItem(item: $0, names: mentionNames, canPay: !mediaWaits) }
                         }
                         .padding(6)
                     }

@@ -124,7 +124,7 @@ struct GroupBubble: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
-            if !linked.text.isEmpty || (all.isEmpty && linked.cards.isEmpty) {
+            if !linked.text.isEmpty || (all.isEmpty && linked.items.isEmpty) {
                 Text(CleanMode.shown(MessageBubbleView.linked(linked.text, fromMe: fromMe, names: mentionNames)))
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
@@ -151,7 +151,7 @@ struct GroupBubble: View {
                     )
                     .clipShape(shape)
             }
-            ForEach(linked.cards) { MessageLinkCard(ref: $0, names: mentionNames).frame(width: wide) }
+            ForEach(linked.items) { MessageLinkItem(item: $0, names: mentionNames, canPay: true).frame(width: wide) }
         }
         .opacity(state == nil ? 1 : 0.6)
     }

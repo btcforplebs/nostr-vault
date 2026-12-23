@@ -97,7 +97,8 @@ final class MessageLinkLoaderTests: XCTestCase {
                                                  F.nevent(kind: 1111), F.nevent(kind: 7), F.npub(F.alice), F.nprofile(F.bob)]
         codes += codes.map { "nostr:" + $0 }
         codes += ["https://nostrvault.app/thread/" + F.nevent(), "https://nostrvault.app/p/" + F.npub(F.alice),
-                  "https://nostrvault.app/g/" + F.naddr(39000), "https://example.com/page", "https://x.example/a.jpg"]
+                  "https://nostrvault.app/g/" + F.naddr(39000), "https://example.com/page", "https://x.example/a.jpg",
+                  MessageInvoiceTests.coffee]
         let loader = loader()
         var drawn = 0
         for text in codes + [codes.joined(separator: " ")] {

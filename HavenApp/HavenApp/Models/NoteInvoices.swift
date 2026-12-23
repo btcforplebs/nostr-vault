@@ -25,14 +25,19 @@ enum NoteInvoices {
     /// Every readable invoice in `content`, in order, each once. Text that
     /// only looks like an invoice stays text.
     static func find(in content: String) -> [Match] {
+        var seen = Set<String>()
+        return located(in: content).map(\.match).filter { seen.insert($0.invoice).inserted }
+    }
+
+    /// Every readable invoice in `content` and where it stands, repeats included.
+    static func located(in content: String) -> [(range: Range<String.Index>, match: Match)] {
         // Most notes have none; skip the regex for them.
         guard content.range(of: "ln", options: .caseInsensitive) != nil else { return [] }
-        let ns = content as NSString
-        var seen = Set<String>()
-        return regex.matches(in: content, range: NSRange(location: 0, length: ns.length)).compactMap { m in
-            let invoice = ns.substring(with: m.range(at: 1)).lowercased()
-            guard seen.insert(invoice).inserted, let details = Bolt11.details(invoice) else { return nil }
-            return Match(raw: ns.substring(with: m.range), invoice: invoice, details: details)
+        return regex.matches(in: content, range: NSRange(content.startIndex..., in: content)).compactMap { m in
+            guard let range = Range(m.range, in: content), let code = Range(m.range(at: 1), in: content) else { return nil }
+            let invoice = content[code].lowercased()
+            guard let details = Bolt11.details(invoice) else { return nil }
+            return (range, Match(raw: String(content[range]), invoice: invoice, details: details))
         }
     }
 
