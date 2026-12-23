@@ -69,6 +69,7 @@ object MessageMentions {
             is MessageLinks.Token.Group -> Piece.Link(GroupPostLinks.label(token.invite), token.link)
             is MessageLinks.Token.Web -> Piece.Link(token.url, token.url)
             is MessageLinks.Token.Invoice -> Piece.Plain("Lightning invoice")
+            is MessageLinks.Token.Cashu -> Piece.Plain("Cashu token")
             is MessageLinks.Token.Unreadable -> Piece.Plain("${token.code.take(12)}…")
         }
 
@@ -84,7 +85,7 @@ object MessageMentions {
 }
 
 /**
- * A message's words, and under them a card for each post and invoice it links ([MessageItem]). Drawing it fetches
+ * A message's words, and under them a card for each post, invoice and Cashu token ([MessageItem]). Drawing it fetches
  * nothing: a card fills from this device, or waits for a tap.
  */
 @Composable
@@ -143,6 +144,7 @@ private fun MessageItem(item: MessageLinks.Token, profiles: Map<String, FeedProf
     when (item) {
         is MessageLinks.Token.Post -> MessageCard(item.ref, profiles)
         is MessageLinks.Token.Invoice -> LightningInvoiceCard(item.match, inMessage = true, canPay = canPay)
+        is MessageLinks.Token.Cashu -> MessageCashuChip(item.token)
         else -> Unit
     }
 }
