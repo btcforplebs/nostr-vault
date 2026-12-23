@@ -42,4 +42,18 @@ final class FeedStayPutTests: XCTestCase {
         XCTAssertFalse(FeedStayPut.showsNewPostsPill(pillSetting: true, waiting: 0, autoLoad: false, isAtTop: false))
         XCTAssertFalse(FeedStayPut.showsNewPostsPill(pillSetting: false, waiting: 3, autoLoad: false, isAtTop: false))
     }
+
+    /// An open post keeps its place on screen through a regroup: also when the
+    /// reader is half way down it, not when it is out of sight or at the top.
+    func testAnOpenPostOnScreenIsHeld() {
+        func held(_ top: CGFloat, atTop: Bool = false) -> Bool {
+            FeedStayPut.holdsOpenPost(top: top, height: 900, viewportHeight: 780, isAtTop: atTop)
+        }
+        XCTAssertTrue(held(10))
+        XCTAssertTrue(held(-600))
+        XCTAssertTrue(held(700))
+        XCTAssertFalse(held(-900))
+        XCTAssertFalse(held(780))
+        XCTAssertFalse(held(10, atTop: true))
+    }
 }

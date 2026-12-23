@@ -131,8 +131,12 @@ extension FeedView {
                 built, frozenKeys: frozenThreadKeys,
                 keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed)
         }
+        if !atOnce, !newPostsDropping { holdOpenPost() }
         // New posts dropping in at the top: the new cards come down with them.
         if newPostsDropping, !atOnce { MotionStage.feed.move(place) } else { place() }
+        if let expandedNoteId, !atOnce {
+            findOpenPost(in: feedThreads.first { $0.entries.contains { $0.note.id == expandedNoteId } }?.id)
+        }
         fetchMissingRoots(of: feedThreads)
     }
 
