@@ -60,7 +60,7 @@ test("paging back skips no days when one relay is sparse and another busy", asyn
   noGap(list)
   // The old way would ask everyone from the sparse relay's 50th note, ~100 days back.
   for (let i = 0; i < 20 && list.length < all.length; i++) {
-    const page = await olderPersonNotes(v, pk, cursors, list.at(-1).created_at, { sync, read: readPersonNotes })
+    const page = await olderPersonNotes(v, pk, cursors, { sync, read: readPersonNotes })
     const ids = new Set(list.map(e => e.id))
     list = [...list, ...page.filter(e => !ids.has(e.id))].sort((a, b) => b.created_at - a.created_at)
     noGap(list)
@@ -98,7 +98,9 @@ test("an older page asks the relays even with plenty saved (no Haven-only shortc
   const list = await openPersonNotes(v, pk, Promise.resolve(lists), { sync, read: readPersonNotes, cursors, drawMs: 1 })
   noGap(list)
   const before = asks.length
-  const page = await olderPersonNotes(v, pk, cursors, list.at(-1).created_at, { sync, read: readPersonNotes })
+  let page = list
+  // What is held with no gap above it comes first; the notes under the gap never do.
+  for (let i = 0; i < 5 && asks.length === before; i++) { page = await olderPersonNotes(v, pk, cursors, { sync, read: readPersonNotes }); noGap(page) }
   assert.ok(asks.length > before, "the relays were asked")
-  noGap([...list, ...page])
+  assert.ok(page.length > list.length)
 })
