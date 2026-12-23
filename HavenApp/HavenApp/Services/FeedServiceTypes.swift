@@ -647,10 +647,10 @@ struct AccountFeedSnapshot {
     /// Underrated are computed: opened from its own saved copy, one carries that
     /// copy's newest post, a time relays were never asked up to. Saved as 0, so
     /// a feed restored from this asks for its full first window. The same goes
-    /// for a feed whose posts are not all in yet (`unfinished`): the first post
-    /// to arrive moves the time to now, past everything still to come.
-    static func liveTimestamp(of mode: FeedMode, lastEvent: Int64, unfinished: Bool) -> Int64 {
-        mode.isLocalDvm || unfinished ? 0 : lastEvent
+    /// for a load not finished yet, from the time it began at: the first post to
+    /// arrive moves the feed's own time to now, past everything still to come.
+    static func liveTimestamp(of mode: FeedMode, lastEvent: Int64, unfinishedSince: Int64?) -> Int64 {
+        mode.isLocalDvm ? 0 : unfinishedSince ?? lastEvent
     }
 
     /// The newest saved post, or the feed's own (`live`) time when that is

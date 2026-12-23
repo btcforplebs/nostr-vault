@@ -42,7 +42,8 @@ extension FeedService {
             parentNotesCache: parentNotesCache,
             noteStats: noteStats,
             popularNoteScores: popularNoteScores,
-            capturedAt: Date()
+            capturedAt: Date(),
+            unfinishedSince: unfinishedSince
         )
         modeCaches[modeCacheKey(mode)] = cache
         saveDiskModeCache(cache, mode: mode)
@@ -80,11 +81,12 @@ extension FeedService {
         parentNotesCache = withoutDeletedNotes(cache.parentNotesCache)
         // Seen = exactly what was kept, and resume from the newest kept note:
         // anything dropped from the cache can then come back from relays
-        // instead of being refused as already seen.
+        // instead of being refused as already seen. Left mid-load, resume from
+        // where that load began: its newest note is past what never came.
         seenIds = Set(cache.notes.map(\.id))
         noteStats = cache.noteStats
         popularNoteScores = cache.popularNoteScores
-        lastEventTimestamp = cache.notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
+        lastEventTimestamp = cache.unfinishedSince ?? cache.notes.map { FeedEventTime.seconds($0.createdAt) }.max() ?? 0
         return age
     }
 
@@ -128,6 +130,8 @@ extension FeedService {
         var noteStats: [String: NoteStats]
         var popularNoteScores: [String: Double]
         var capturedAt: Date
+        /// Optional: files from builds before this field have none.
+        var unfinishedSince: Int64?
     }
 
     private nonisolated static func diskModeCacheURL(key: String) -> URL? {
@@ -143,7 +147,8 @@ extension FeedService {
         guard FeedSpeedPolicy.persistsModeCache(mode.rawValue), !cache.notes.isEmpty,
               let url = Self.diskModeCacheURL(key: modeCacheKey(mode)) else { return }
         let disk = DiskModeFeedCache(notes: Array(cache.notes.prefix(200)), noteStats: cache.noteStats,
-                                     popularNoteScores: cache.popularNoteScores, capturedAt: cache.capturedAt)
+                                     popularNoteScores: cache.popularNoteScores, capturedAt: cache.capturedAt,
+                                     unfinishedSince: cache.unfinishedSince)
         DispatchQueue.global(qos: .utility).async {
             if let data = try? JSONEncoder().encode(disk) { try? data.write(to: url, options: .atomic) }
         }
@@ -157,7 +162,8 @@ extension FeedService {
               !disk.notes.isEmpty,
               Date().timeIntervalSince(disk.capturedAt) < FeedSpeedPolicy.modeCacheMaxAge(persisted: true) else { return nil }
         return ModeFeedCache(notes: disk.notes, parentNotesCache: [:], noteStats: disk.noteStats,
-                             popularNoteScores: disk.popularNoteScores, capturedAt: disk.capturedAt)
+                             popularNoteScores: disk.popularNoteScores, capturedAt: disk.capturedAt,
+                             unfinishedSince: disk.unfinishedSince)
     }
 
     /// A Global cache in which your web names nobody, saved while the web was
