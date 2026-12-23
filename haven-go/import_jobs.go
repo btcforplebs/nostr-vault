@@ -614,7 +614,7 @@ func runRepliesJob(ctx context.Context, res *jobResult) {
 		return
 	}
 	var relays []string
-	for _, url := range importRelays() {
+	for _, url := range importTaggedRelays(ctx) {
 		if res.cursor[url] != "done" {
 			relays = append(relays, url)
 		}

@@ -81,3 +81,22 @@ func ownerOutboxesForImport(ctx context.Context, seeds []string) []string {
 	}
 	return ownerWriteRelays(newest)
 }
+
+// importTaggedRelays are the relays the owner's old replies, zaps and
+// messages are asked from. In the apps that is importRelays alone: the app
+// already puts the owner's read relays in the Import file
+// (VaultSeedRelays.swift, VaultSeedRelays.kt). A box has no app to do that,
+// so there the owner's read and DM relays are added here, picked as for the
+// live inbox (accountInboxRelays: public wss, at most 5). BlastrFromOwnerList
+// is what says box: only havend's engine env sets it (internal/box
+// engineenv.go), for the same reason.
+func importTaggedRelays(ctx context.Context) []string {
+	relays := importRelays()
+	if !config.BlastrFromOwnerList || config.OwnerPubKey == "" {
+		return relays
+	}
+	// Skip every seed, also one that just failed the connect check: it is
+	// already reported as unreachable.
+	skip := slices.Concat(relays, importSeedRelays())
+	return slices.Concat(relays, accountInboxRelays(ctx, []string{config.OwnerPubKey}, skip))
+}
