@@ -55,6 +55,17 @@ class MessageInvoiceCardTest {
         assertTrue("a failed payment can be tried again", card(PayState.Failed("no route")).payEnabled)
     }
 
+    /** The chat bubble is what knows about requests: it alone says whether a message may be paid from. */
+    @Test fun aRequestsBubbleAllowsNoPayment() {
+        val main = File("src/main/java/com/nostrvault")
+        val allowed = Regex("""canPay = ([^,)\n]+)""")
+        fun values(file: String) = allowed.findAll(File(main, file).readText()).map { it.groupValues[1].trim() }.toList()
+        assertEquals(listOf("!holdMedia"), values("ui/screens/dm/DMMessageBubble.kt"))
+        assertTrue("held unless told otherwise", "holdMedia: Boolean = true," in File(main, "ui/screens/dm/DMMessageBubble.kt").readText())
+        assertTrue("no payment unless told otherwise", "canPay: Boolean = false," in File(main, "ui/components/MessageMentionText.kt").readText())
+        assertEquals("handed on as it is", listOf("canPay"), values("ui/components/MessageMentionText.kt"))
+    }
+
     /** One payment in the whole message drawing: the feed card's, behind its question. */
     @Test fun onlyTheFeedCardPays() {
         val folder = File("src/main/java/com/nostrvault/ui/components")
