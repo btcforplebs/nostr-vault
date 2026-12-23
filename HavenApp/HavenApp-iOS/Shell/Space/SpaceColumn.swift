@@ -134,13 +134,13 @@ struct SpaceColumn: View {
             if selected != nil {
                 foldButton
             } else if editing {
-                Button("Done") { withAnimation(ShellMotion.travel) { editing = false } }
+                Button("Done") { withAnimation(MenuMotion.panel()) { editing = false } }
                     .font(.appSystem(size: 15, weight: .semibold))
                     .foregroundColor(.accentText)
                     .padding(.horizontal, 8)
             } else {
                 barButton("pencil", label: "Edit Your space") {
-                    withAnimation(ShellMotion.travel) { editing = true }
+                    withAnimation(MenuMotion.panel()) { editing = true }
                 }
                 foldButton
             }
@@ -186,7 +186,7 @@ struct SpaceColumn: View {
                 VStack(spacing: 10) {
                     Text("Nothing here.")
                         .font(.appSystem(size: 15, weight: .semibold))
-                    Button("Edit to add panels") { withAnimation(ShellMotion.travel) { editing = true } }
+                    Button("Edit to add panels") { withAnimation(MenuMotion.panel()) { editing = true } }
                         .font(.appSystem(size: 14, weight: .semibold))
                         .foregroundColor(.accentText)
                 }
@@ -216,9 +216,9 @@ struct SpaceColumn: View {
             editing: editing,
             canMoveUp: index > 0,
             canMoveDown: index < count - 1,
-            onToggleOpen: { withAnimation(ShellMotion.travel) { store.setPanel(panel.id, open: !panel.open) } },
-            onMove: { delta in withAnimation(ShellMotion.travel) { store.movePanel(panel.id, by: delta, ids: ids) } },
-            onHide: { withAnimation(ShellMotion.travel) { store.setPanel(panel.id, on: false) } }
+            onToggleOpen: { withAnimation(MenuMotion.panel()) { store.setPanel(panel.id, open: !panel.open) } },
+            onMove: { delta in withAnimation(MenuMotion.panel()) { store.movePanel(panel.id, by: delta, ids: ids) } },
+            onHide: { withAnimation(MenuMotion.panel()) { store.setPanel(panel.id, on: false) } }
         ) {
             ScrollView { panelContent(panel.id) }
                 .scrollBounceBehavior(.basedOnSize)
@@ -244,7 +244,7 @@ struct SpaceColumn: View {
             ForEach(hidden, id: \.self) { id in
                 let info = Self.info(id)
                 Button {
-                    withAnimation(ShellMotion.travel) { store.setPanel(id, on: true) }
+                    withAnimation(MenuMotion.panel()) { store.setPanel(id, on: true) }
                 } label: {
                     Label("Add \(info.title)", systemImage: "plus")
                         .font(.appSystem(size: 14, weight: .semibold))
@@ -257,7 +257,7 @@ struct SpaceColumn: View {
                 .buttonStyle(.plain)
                 .foregroundColor(.accentText)
             }
-            Button("Reset to default") { withAnimation(ShellMotion.travel) { store.resetPanels() } }
+            Button("Reset to default") { withAnimation(MenuMotion.panel()) { store.resetPanels() } }
                 .font(.appSystem(size: 13))
                 .foregroundColor(.secondary)
                 .padding(.top, 4)
