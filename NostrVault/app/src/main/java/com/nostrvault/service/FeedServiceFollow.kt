@@ -104,8 +104,9 @@ import com.nostrvault.ui.notification.FollowKind
                     // "No list" while the screen shows follows (restored at launch, no copy held yet) is unproven, however
                     // many relays answered: building on nothing would publish just this edit and wipe the list. Same as
                     // web guardRefusal's appCount (Tron, #2612). A fresh key has none.
+                    // Nor when one found was refused and the list under it isn't kept any more (RefusedLists.lost).
                     val noneUnproven = fetched == null && knownContactList?.owner != owner && !freshKey &&
-                        (shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty()
+                        ((shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty() || asked?.event?.asListCopy()?.let(refusedLists::lost) == true)
                     val confirmedNone = lookup != null && !noneUnproven && FollowListKnown.confirmsNone(own, lookup, held = knownContactList?.owner == owner)
                     val base = ContactManager.saveBase(owner, fetched, confirmedNone, freshKey, knownContactList, why)
                     if (base == null) {
