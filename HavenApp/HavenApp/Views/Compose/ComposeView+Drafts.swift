@@ -58,6 +58,7 @@ extension ComposeView {
                     replyTo: effectiveReplyTo,
                     quoteTo: effectiveQuoteTo,
                     taggedPubkeys: taggedPubkeys,
+                    targetRelays: effectiveTargetRelays,
                     authorPubkey: draftAuthorHex
                 )
             }
@@ -106,6 +107,7 @@ extension ComposeView {
                     replyTo: effectiveReplyTo,
                     quoteTo: effectiveQuoteTo,
                     taggedPubkeys: taggedPubkeys,
+                    targetRelays: effectiveTargetRelays,
                     authorPubkey: draftAuthorHex,
                     durable: false
                 )
@@ -116,6 +118,7 @@ extension ComposeView {
     func loadDraft(_ draft: Draft) {
         draftId = draft.id
         draftLoaded = true
+        draftTargetRelays = draft.targetRelays
         content = convertNostrToMentions(draft.content)
         lastSavedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
 

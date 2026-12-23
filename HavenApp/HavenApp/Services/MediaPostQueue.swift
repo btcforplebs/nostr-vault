@@ -27,6 +27,10 @@ final class MediaPostQueue: ObservableObject {
     private var isRetrying = false
     private var started = false
     private var lastPathSatisfied: Bool?
+    /// A post for chosen relays, signed but not confirmed by any of them yet.
+    /// The next try sends the same event, so a relay that did take it (its OK
+    /// was lost) doesn't get the note twice.
+    private var signedForChosen: [String: NostrEvent] = [:]
 
     private init() {
         loadFromDisk()
@@ -93,6 +97,7 @@ final class MediaPostQueue: ObservableObject {
 
     func discard(id: String) {
         posts.removeAll { $0.id == id }
+        signedForChosen[id] = nil
         saveToDisk()
         updateTimer()
         log("discarded waiting post \(id.prefix(8))")
@@ -117,7 +122,8 @@ final class MediaPostQueue: ObservableObject {
         }
     }
 
-    /// One attempt at one post. Returns true if it was sent.
+    /// One attempt at one post. Returns true when the round can go on to the
+    /// next one: it was sent, or only its own chosen relays didn't take it.
     private func attempt(id: String) async -> Bool {
         guard var post = posts.first(where: { $0.id == id }) else { return true }
 
@@ -178,9 +184,13 @@ final class MediaPostQueue: ObservableObject {
         }
         let lockedHex = NostrService.shared.activeHexPubkey
 
-        guard let event = await NostrService.shared.mineAndSignEventAsync(
-            kind: post.kind ?? 1, content: content, tags: tags, difficulty: post.powDifficulty
-        ) else {
+        var signed = signedForChosen[id]
+        if signed == nil {
+            signed = await NostrService.shared.mineAndSignEventAsync(
+                kind: post.kind ?? 1, content: content, tags: tags, difficulty: post.powDifficulty
+            )
+        }
+        guard let event = signed else {
             log("waiting post \(id.prefix(8)): media is hosted but signing failed — will retry", level: "ERROR")
             update(post)
             return false
@@ -198,15 +208,28 @@ final class MediaPostQueue: ObservableObject {
             return false
         }
 
-        NostrService.shared.postEvent(event)
-        FeedService.shared.addNote(FeedNote(
+        let note = FeedNote(
             id: event.id,
             pubkey: event.pubkey,
             content: event.content,
             createdAt: Date(timeIntervalSince1970: TimeInterval(event.created_at)),
             tags: event.tags,
             kind: event.kind
-        ))
+        )
+        switch PostRoute.decide(targetRelays: post.targetRelays) {
+        case .normal:
+            NostrService.shared.postEvent(event)
+            FeedService.shared.addNote(note)
+        case .only(let relays):
+            signedForChosen[id] = event
+            guard await StrictRelayPost.accepted(event, by: relays, nostrService: NostrService.shared) else {
+                log("waiting post \(id.prefix(8)): none of its \(relays.count) chosen relay(s) took it — holding it")
+                update(post)
+                return true
+            }
+            signedForChosen[id] = nil
+            RelaysFeedModel.shared.insertPosted(note)
+        }
         posts.removeAll { $0.id == id }
         saveToDisk()
         log("sent waiting post \(id.prefix(8)) as \(event.id.prefix(8)) after \(post.attempts) attempt(s)")

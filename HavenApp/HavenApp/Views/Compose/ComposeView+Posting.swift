@@ -59,6 +59,7 @@ extension ComposeView {
                 replyTo: effectiveReplyTo,
                 quoteTo: effectiveQuoteTo,
                 taggedPubkeys: taggedPubkeys,
+                targetRelays: effectiveTargetRelays,
                 authorPubkey: lockedHex
             )
         }
@@ -184,6 +185,7 @@ extension ComposeView {
                     quoteSuffix: quoteSuffix,
                     baseTags: tags,
                     kind: eventKind,
+                    targetRelays: effectiveTargetRelays,
                     powDifficulty: powSnap.noteEnabled ? powSnap.noteDifficulty : 0
                 )
                 let macHost = URL(string: configService.config.macRelayHttpsURL)?.host
@@ -285,7 +287,7 @@ extension ComposeView {
                     tags: event.tags,
                     kind: event.kind
                 )
-                if self.targetRelays == nil {
+                if self.effectiveTargetRelays == nil {
                     FeedService.shared.addNote(feedNote)
                     // Your profile too, not only the feed (meshign#33).
                     NotificationCenter.default.post(name: .havenOwnNotePosted, object: feedNote)
@@ -301,7 +303,7 @@ extension ComposeView {
                     quoteTo: self.effectiveQuoteTo,
                     nostrService: self.nostrService,
                     draftId: self.draftId,
-                    targetRelays: self.targetRelays
+                    targetRelays: self.effectiveTargetRelays
                 )
 
                 // Mark content as "saved" so performDismiss won't re-save the draft

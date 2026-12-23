@@ -46,6 +46,10 @@ struct QueuedMediaPost: Codable, Identifiable, Equatable {
     /// 1 for a note or kind 1 reply, 1111 for a NIP-22 comment. Optional so
     /// posts queued by older builds still decode; nil means 1.
     var kind: Int?
+    /// Started from the Relays feed: sent to exactly these relays, never the
+    /// normal fan-out (`PostRoute`). nil for an ordinary post, and for posts
+    /// queued by older builds.
+    var targetRelays: [String]?
     var powDifficulty: Int = 0
     var attempts: Int = 0
     var lastAttempt: Date?
