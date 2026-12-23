@@ -101,6 +101,48 @@ final class ArchyVaultRouteTests: XCTestCase {
         XCTAssertNotEqual(r.base(for: link), first)
     }
 
+    // MARK: The signer's port in the same proxy
+
+    /// A replacement port is of the same kind: an Archy one still takes any
+    /// request, once, and a signer one only the signer's.
+    func testAReplacementPortStaysOfItsKind() async throws {
+        let vault = try StubVault()
+        let archy = FipsNodeStreamProxy(vault: { .direct(host: "127.0.0.1", port: vault.port, onMesh: { _ in true }) }).replacement()
+        XCTAssertNotNil(archy.start())
+        defer { archy.stop() }
+        let put = try await send("PUT /\(archy.token)/upload HTTP/1.1\r\nContent-Length: 2\r\n\r\nhi", to: archy.port)
+        XCTAssertTrue(put.hasSuffix("hi"), put)
+        let tooLong = try await send("PUT /\(archy.token)/upload HTTP/1.1\r\nContent-Length: 1\r\n\r\nhi", to: archy.port)
+        XCTAssertEqual(tooLong, "", "over its size")
+        let bare = try await send("GET /\(archy.token) HTTP/1.1\r\n\r\n", to: archy.port)
+        XCTAssertEqual(bare, "", "the signer's request")
+        XCTAssertEqual(vault.heads.count, 1)
+
+        let door = try StubDoor(wallet: "", refuse: nil), node = try StubNode(door: door.port)
+        let signer = FipsNodeStreamProxy { node.grant() }.replacement()
+        XCTAssertNotNil(signer.start())
+        defer { signer.stop() }
+        let wrong = try await send("PUT /\(signer.token)/upload HTTP/1.1\r\nContent-Length: 2\r\n\r\nhi", to: signer.port)
+        XCTAssertEqual(wrong, "")
+        XCTAssertEqual(node.tokens, [], "an Archy request never gets to the signer")
+        _ = try await send("GET /\(signer.token) HTTP/1.1\r\nHost: x\r\n\r\n", to: signer.port)
+        XCTAssertEqual(node.requestLines, ["GET / HTTP/1.1"])
+    }
+
+    /// Everything that comes back until the port hangs up, or 2 s.
+    private func send(_ text: String, to port: UInt16) async throws -> String {
+        let c = NWConnection(host: "127.0.0.1", port: .init(rawValue: port)!, using: .tcp)
+        c.start(queue: .global())
+        defer { c.cancel() }
+        c.send(content: Data(text.utf8), completion: .contentProcessed { _ in })
+        return await withCheckedContinuation { back in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { c.cancel() }
+            c.receive(minimumIncompleteLength: 4096, maximumLength: 65536) { d, _, _, _ in
+                back.resume(returning: String(decoding: d ?? Data(), as: UTF8.self))
+            }
+        }
+    }
+
     // MARK: The Mac's tunnel
 
     func testOnMeshNeedsTheTunnelsOwnAddress() {

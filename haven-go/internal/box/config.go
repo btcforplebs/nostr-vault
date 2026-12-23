@@ -90,11 +90,13 @@ type Config struct {
 	ArchyNode  string
 }
 
-// DefaultDirectoryRelays are the relays the apps write the owner's 10063 to
-// (HavenConfig.starterRelays plus purplepag.es, the server-list indexer).
+// DefaultDirectoryRelays are where a box looks for the owner's 10063:
+// HavenConfig.starterRelays, and purplepag.es, the server-list indexer the
+// apps send every 10063 to besides the owner's write relays
+// (RelayConfiguration.directBroadcastRelays). damus is out, as it is of
+// starterRelays (Logen 2026-12-22). NV_DIRECTORY_RELAYS replaces the list.
 var DefaultDirectoryRelays = []string{
 	"wss://relay.primal.net",
-	"wss://relay.damus.io",
 	"wss://relay.btcforplebs.com",
 	"wss://purplepag.es",
 }

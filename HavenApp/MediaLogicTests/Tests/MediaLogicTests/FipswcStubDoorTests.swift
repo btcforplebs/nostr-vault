@@ -134,11 +134,11 @@ final class FipswcStubDoorTests: XCTestCase {
     }
 }
 
-// MARK: - Stubs
+// MARK: - Stubs (SignerPortKeeperTests uses them too)
 
 /// The node's side of a `stream` grant: a loopback port that wants
 /// `token\n`, answers `proof\n`, then splices to the door.
-private final class StubNode: @unchecked Sendable {
+final class StubNode: @unchecked Sendable {
     let token = FipsNodeBridge.hex(FipsNodeBridge.randomBytes(16))
     let proof = FipsNodeBridge.hex(FipsNodeBridge.randomBytes(16))
     private let listener: NWListener
@@ -198,7 +198,7 @@ private final class StubNode: @unchecked Sendable {
 
 /// Zeus's door, as far as the wire goes (`FipsDoorPool`): REQ gets EOSE,
 /// EVENT gets OK and the wallet's reply to the client's #p, or OK false.
-private final class StubDoor: @unchecked Sendable {
+final class StubDoor: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "StubDoor")
     private let lock = NSLock()
