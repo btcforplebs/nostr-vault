@@ -11,6 +11,12 @@ enum OpenSwapMath {
         min(clamp(arrival * 4), clamp(departure * 4))
     }
 
+    /// How much is left of a post, by its spring's `value`. One that leaves
+    /// says so on its first frame, when `value` is still 1. One tapped again
+    /// on its way out is back at once, not when the spring ends: until then
+    /// its top was cut off.
+    static func departure(_ value: Double, isLeaving: Bool) -> Double { isLeaving ? min(value, 0.999) : 1 }
+
     /// What gives way is gone in the first quarter; what takes its place
     /// shows from there on.
     static func goingOpacity(departure: Double) -> Double { clamp(1 - (1 - departure) * 4) }
