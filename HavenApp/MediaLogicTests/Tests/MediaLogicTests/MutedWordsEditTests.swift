@@ -150,14 +150,50 @@ final class MutedWordsEditTests: XCTestCase {
         XCTAssertEqual(try privateTags(moved.content), [["p", "bb"]])
     }
 
-    /// Tron #2663 F3: a part that opens to empty text is an empty part, so a
-    /// private add works and starts it in the same scheme.
-    func testAPartThatOpensToEmptyTextTakesAPrivateAdd() async throws {
+    /// A signer that answers with nothing hasn't opened the part. It was taken
+    /// for an empty one, and the add wrote over every private block and word.
+    func testABlankAnswerIsNotAnEmptyPart() async {
         for blank in ["", "  \n"] {
-            let content = Self.seal(blank, true)
-            guard case .success(let out) = await run(content: content, add: ["spoiler"]) else { return XCTFail(blank) }
-            XCTAssertTrue(MuteList.isNip04(out.content))
-            XCTAssertEqual(try privateTags(out.content), [["word", "spoiler"]])
+            let content = Self.part([["p", "bb"], ["word", "old"]], nip04: true)
+            let added = await run(content: content, add: ["spoiler"], decrypt: { _, _ in blank })
+            XCTAssertEqual(added, .failure(.privatePart))
+            let removed = await run(tags: [["word", "old"]], content: content, remove: ["old"], known: ["old"], decrypt: { _, _ in blank })
+            XCTAssertEqual(removed, .failure(.privatePart), "a known private word can't be said removed")
+            let publicOnly = await run(tags: [["word", "w"]], content: content, remove: ["w"], decrypt: { _, _ in blank })
+            XCTAssertEqual(publicOnly, .success(.init(tags: [], content: content)), "the part stays as it was")
         }
+    }
+
+    func testAnOpenedEmptyPartStillTakesAPrivateAdd() async throws {
+        guard case .success(let out) = await run(content: Self.part([], nip04: true), add: ["spoiler"]) else { return XCTFail() }
+        XCTAssertTrue(MuteList.isNip04(out.content))
+        XCTAssertEqual(try privateTags(out.content), [["word", "spoiler"]])
+    }
+
+    func testABlankAnswerNeverSaysAPrivateBlockIsGone() async {
+        let part = Self.part([["p", "bb"]])
+        let edit = await ListMerge.removingPrivate(content: part, remove: ["bb"], knownPrivate: true,
+                                                   decrypt: { _, _ in " " }, encrypt: { try Self.seal($0, $1) })
+        XCTAssertEqual(edit, .failed)
+        let add = await ListMerge.addingPrivate(content: part, add: ["cc"],
+                                                decrypt: { _, _ in "" }, encrypt: { try Self.seal($0, $1) })
+        XCTAssertEqual(add, .failed)
+    }
+
+    func testAnUnopenedPartKeepsThePrivateBlocksKnownSoFar() async {
+        let bob = String(repeating: "b", count: 64)
+        let known = MuteList(publicTags: [["t", "old"]], privateTags: [["p", bob], ["word", "secret"]])
+        for answer in ["", nil] as [String?] {
+            let open: (String) async throws -> String = { _ in
+                guard let answer else { throw URLError(.timedOut) }
+                return answer
+            }
+            let read = await MuteList.read(tags: [["word", "pub"]], content: "v2:x", decrypt44: open, decrypt04: open).keepingPrivate(of: known)
+            XCTAssertEqual(read.privatePubkeys, [bob])
+            XCTAssertEqual(Set(read.words), ["pub", "secret"])
+            XCTAssertEqual(read.hashtags, [], "public entries follow the new list")
+            XCTAssertFalse(read.privateNote.isEmpty, "still counts as not opened, so it is tried again")
+        }
+        XCTAssertEqual(MuteList(publicTags: []).keepingPrivate(of: known).privatePubkeys, [], "an opened list replaces them")
     }
 }

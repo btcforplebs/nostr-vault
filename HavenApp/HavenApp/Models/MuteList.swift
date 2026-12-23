@@ -107,6 +107,18 @@ struct MuteList: Equatable, Codable {
         return list
     }
 
+    /// This list as read, after `previous`. When the private part couldn't be
+    /// opened, the people and words known to be private stay: a signer that is
+    /// off doesn't unblock anyone.
+    func keepingPrivate(of previous: MuteList) -> MuteList {
+        guard !privateNote.isEmpty else { return self }
+        var list = self
+        list.privatePubkeys = previous.privatePubkeys
+        for word in previous.privateWords.sorted() where !list.words.contains(word) { list.words.append(word) }
+        list.privateWords = previous.privateWords.subtracting(list.publicWords)
+        return list
+    }
+
     /// Whether the own list is asked for again when the app comes back to the
     /// foreground: at most once per `interval`, so flicking between apps
     /// doesn't ask the relays every time. A word added on another device

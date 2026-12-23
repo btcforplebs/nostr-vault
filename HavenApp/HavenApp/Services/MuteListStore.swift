@@ -212,12 +212,13 @@ final class MuteListStore {
         lock.unlock()
         guard let event, !alreadyOpen else { return }
         await applyPublicFirst(event, hex: hex)
-        let opened = await MuteList.read(
+        let read = await MuteList.read(
             tags: event.tags, content: event.content,
             decrypt44: { try await Self.decryptToSelf($0, me: hex, nip04: false) },
             decrypt04: { try await Self.decryptToSelf($0, me: hex, nip04: true) })
         lock.lock()
         guard events[hex]?.id == event.id else { lock.unlock(); return } // a newer one came in meanwhile
+        let opened = read.keepingPrivate(of: lists[hex] ?? .empty)
         let changed = lists[hex] != opened
         lists[hex] = opened
         openedID[hex] = event.id
