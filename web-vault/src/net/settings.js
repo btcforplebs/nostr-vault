@@ -59,7 +59,6 @@ export const SETTINGS_GROUPS = [
     { id: "blocked", title: "Blocked", icon: "block", color: "#ff453a", href: "#/settings/blocked" },
     { id: "muted-words", title: "Muted Words", icon: "mutedWords", color: "#ff9f0a", href: "#/settings/muted-words" },
     { id: "recently-deleted", title: "Recently Deleted", icon: "trash", color: "#8e8e93", href: "#/settings/recently-deleted" },
-    { id: "following-backup", title: "Following Backup", icon: "people", color: "#40c8e0", href: "#/settings/following-backup" },
     { id: "recover-list", title: "Recover a List", icon: "restore", color: "#64d2ff", href: "#/settings/recover-list" },
     { id: "wallet", title: "Wallet & Zaps", icon: "bolt", color: "#ff9f0a", href: "#/wallet" },
     { id: "privacy", title: "Privacy", icon: "hand", color: "#0a84ff", href: "#/settings/privacy" },

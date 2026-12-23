@@ -33,7 +33,7 @@ test("status, safety, reach: the sections' own words; a fresh vault has two thin
   const { data } = dashboardAnswer(base(), H)
   assert.equal(data.status.line, "Up 2h 5m"); assert.match(data.status.note, /no Start or Stop/)
   assert.equal(data.safety.detail, "1 of 3")
-  assert.deepEqual(data.safety.rows.map(r => [r.state, r.go ?? r.button.job]), [["done", "accounts"], ["todo", "following-backup"], ["todo", "export"]])
+  assert.deepEqual(data.safety.rows.map(r => [r.state, r.go ?? r.button.job]), [["done", "accounts"], ["todo", "follows"], ["todo", "export"]])
   assert.equal(data.safety.rows[2].button.title, "Make one")
   assert.equal(data.reach[0].title, "1,234 people can reach your inbox"); assert.equal(data.reach[1].detail, "1 person blocked.")
   assert.equal(dashboardAnswer(base({ dash: dash({ syncing: true }) }), H).data.status.line, "Updating who can reach you…")
