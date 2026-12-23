@@ -54,7 +54,8 @@ extension TrustWebView {
         myWebOpen = true
     }
 
-    private var myWebButton: some View {
+    /// Also laid out unseen beside the live button, which stops short of it.
+    var myWebButton: some View {
         Button { openMyWeb() } label: {
             HStack(spacing: 6) {
                 Image("WoTTab")

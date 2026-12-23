@@ -178,7 +178,7 @@ struct TrustWebView: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     liveHUD.padding(.bottom, -buttonRow.clearing(tabBarHeight))
-                        .modifier(OffOtherKeyboards())
+                        .modifier(OffOtherKeyboards(alignment: .bottomLeading))
                 }
                 #endif
             } else {

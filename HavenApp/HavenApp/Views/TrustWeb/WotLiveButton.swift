@@ -58,12 +58,24 @@ struct WotLiveButton: View {
             Label("Live", systemImage: "dot.radiowaves.left.and.right")
                 .foregroundStyle(.white.opacity(0.55))
         } else {
-            HStack(spacing: 10) {
-                if streams > 0 { count(streams, .stream) }
-                if rooms > 0 { count(rooms, .room) }
-                Text("Live")
+            // Short of room (a small phone, large text, 100+ live), the word
+            // goes first, then the larger text. A number never wraps or is cut.
+            ViewThatFits(in: .horizontal) {
+                WholePoints { counts(word: true) }
+                WholePoints { counts(word: false) }
+                WholePoints { counts(word: false) }
+                    .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
             }
+            .lineLimit(1)
             .foregroundStyle(.white)
+        }
+    }
+
+    private func counts(word: Bool) -> some View {
+        HStack(spacing: 10) {
+            if streams > 0 { count(streams, .stream) }
+            if rooms > 0 { count(rooms, .room) }
+            if word { Text("Live") }
         }
     }
 
@@ -92,6 +104,20 @@ struct WotLiveButton: View {
     #else
     static let height: CGFloat = 34
     #endif
+}
+
+/// Its content at its own size, the width rounded up to a whole point. The
+/// capsule offers the label its own width back, short by a rounding error in
+/// the 14th decimal: enough to wrap "10" onto two lines (Logen, 2026-12-23).
+private struct WholePoints: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let size = subviews.first?.sizeThatFits(.unspecified) else { return .zero }
+        return CGSize(width: size.width.rounded(.up), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified)
+    }
 }
 
 /// Who on your web is live: the rows of the old Live now panel, with rooms.
@@ -185,11 +211,16 @@ extension TrustWebView {
     /// steps aside with My Web, except beside the iPad's side-panel card.
     var liveHUD: some View {
         let shown = (card == nil || cardIsSidePanel) && !wotSheetOpen && !searchOpen
-        return ZStack(alignment: .bottomLeading) {
-            if shown {
-                ChromeFold(anchor: .bottomLeading, holdsItsPlace: false) { liveButton }
-                    .transition(ShellMotion.grow(from: 0.85, anchor: .bottomLeading))
+        return HStack(spacing: FloatingButtonRow.gap) {
+            ZStack(alignment: .bottomLeading) {
+                if shown {
+                    ChromeFold(anchor: .bottomLeading, holdsItsPlace: false) { liveButton }
+                        .transition(ShellMotion.grow(from: 0.85, anchor: .bottomLeading))
+                }
             }
+            Spacer(minLength: 0)
+            // My Web's own size, unseen: the live button never runs under it.
+            myWebButton.hidden().layoutPriority(1)
         }
         .modifier(WotLiveSlot())
         .animation(Motion.panel, value: shown)
@@ -205,7 +236,7 @@ private struct WotLiveSlot: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.leading, FloatingButtonRow.trailingInset)
+            .padding(.horizontal, FloatingButtonRow.trailingInset)
             .padding(.bottom, tabBarHeight > 0 ? bottom + row.lift - row.band : 20)
     }
 

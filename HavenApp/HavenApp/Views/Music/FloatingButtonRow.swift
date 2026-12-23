@@ -139,10 +139,12 @@ struct FloatingButtonSlot: ViewModifier {
 /// the one the keyboard pushes; touches beside the button go through.
 struct OffOtherKeyboards: ViewModifier {
     var isOn = true
+    /// The corner the button is in: the layer fills the page, so it says where.
+    var alignment: Alignment = .bottomTrailing
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if isOn { Layer(content: content) } else { content }
+        if isOn { Layer(content: content, alignment: alignment) } else { content }
         #else
         content
         #endif
@@ -151,11 +153,12 @@ struct OffOtherKeyboards: ViewModifier {
     #if os(iOS)
     private struct Layer: View {
         let content: Content
+        let alignment: Alignment
         @ObservedObject private var row = FloatingButtonRow.shared
 
         var body: some View {
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
                 .ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)
         }
     }
