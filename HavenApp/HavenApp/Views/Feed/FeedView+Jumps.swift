@@ -17,6 +17,7 @@ extension FeedView {
     /// place and drops the scroll.
     func jumpToTop(_ proxy: ScrollViewProxy) {
         let stage = MotionStage.feed
+        threadLineTops.foldHold.release()
         stage.jump {
             NextFrame.run {
                 // A finger may have come down on it meanwhile.
@@ -44,18 +45,17 @@ extension FeedView {
     /// Tapped again while it runs, it goes back the way it came.
     /// `proxy` is nil in the Hashtags feed, which keeps no track of its lines.
     func fold(_ rootId: String, isOpen: Bool, closesOpen: Bool, proxy: ScrollViewProxy?) {
-        let lines = threadLineTops
-        let turnsBack = MotionStage.feed.isMoving && lines.lastFold?.rootId == rootId
-        let endY = turnsBack ? lines.lastFold?.endY
-            : isOpen ? nil : lines.foldEnds[rootId].map { $0 + lines.contentTop }
-        lines.lastFold = (rootId, endY)
-        MotionStage.feed.move {
+        let lines = threadLineTops, hold = lines.foldHold, stage = MotionStage.feed
+        hold.begin(rootId, isOpen: isOpen, contentTop: lines.contentTop, turnsAround: stage.isMoving) { y in
+            guard let proxy, lines.viewportHeight > 0 else { return }
+            guard !stage.fingerIsDown else { return hold.release() }
+            proxy.scrollTo(ThreadFoldHold.markId(for: rootId), anchor: UnitPoint(x: 0.5, y: y / lines.viewportHeight))
+        }
+        stage.move {
             if closesOpen { expandedNoteId = nil }
             if isOpen { expandedThreadIds.insert(rootId) } else { expandedThreadIds.remove(rootId) }
-            guard let proxy, let endY, lines.viewportHeight > 0 else { return }
-            proxy.scrollTo(ThreadLineTops.foldEndId(for: rootId),
-                           anchor: UnitPoint(x: 0.5, y: endY / lines.viewportHeight))
         }
+        stage.whenResting { hold.release() }
     }
 }
 
