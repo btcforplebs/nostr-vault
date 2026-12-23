@@ -37,15 +37,28 @@ class MessageLengthTest {
         "many cards" to (0 until long / 70).joinToString(" ") { "nostr:" + HavenBridge.hexToNote1("%064x".format(it + 1))!! },
         "group links" to fill("https://nostrvault.app/g/x?a=1 "),
         "our own links" to fill("https://nostrvault.app/thread/note1q "),
+        "invoices" to fill("$INVOICE "),
+        "half invoices" to fill("lnbc1qqq "),
+        "invoices in one run" to fill("lnbc1"),
+        "one long invoice" to "lnbc1" + "q".repeat(long),
+        "invoice digits" to "lnbc" + "1".repeat(long),
+        "lightning" to fill("lightning:"),
+        "cashu tokens" to fill("cashuA" + "x".repeat(60) + " "),
+        "one long cashu token" to "cashuA" + "x".repeat(long),
+        "cashu in one run" to fill("cashu:"),
+        "audio links" to fill("https://a.example/a.mp3 "),
+        "emoji" to fill(":cat:"),
+        "colons" to ":".repeat(long),
         "a locked file link" to "https://x.example/a#nv-dm=" + "A".repeat(long),
     )
 
     private fun bubble(text: String) {
+        val emoji = MessageEmoji.of(text, listOf(listOf("emoji", "cat", CAT)))
         val own = MessageLinks.withoutReplyCode(text, id)
         for (parts in listOf(DMAttachment.split(own, withVideos = true), GroupChatMedia.parts(own, emptyList()))) {
             val parsed = MessageLinks.parse(parts.text)
             for (piece in MessageMentions.pieces(parsed.words, emptyMap())) {
-                if (piece is MessageMentions.Piece.Plain) CleanMode.mask(piece.text, setOf("word"))
+                if (piece is MessageMentions.Piece.Plain) MessageEmoji.runs(CleanMode.mask(piece.text, setOf("word")), emoji, setOf(CAT))
             }
         }
     }
@@ -74,5 +87,9 @@ class MessageLengthTest {
         assertTrue(MessageLinks.tokens("see $note").any { it is MessageLinks.Token.Post })
     }
 
-    private companion object { const val LIMIT_MS = 500L }
+    private companion object {
+        const val LIMIT_MS = 500L
+        const val CAT = "https://e.example/cat.png"
+        const val INVOICE = "lnbc21u1p50l9cqpp5qqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0sdq6gdhkven9v5sxvmmjypxx7em9dcxqrrssqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqsz8ap9"
+    }
 }
