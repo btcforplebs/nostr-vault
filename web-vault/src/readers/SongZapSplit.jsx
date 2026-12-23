@@ -78,6 +78,12 @@ export function SongZapSplit({ splits, address, artist, title = "", onOpen }) {
     pay: (p, { sure }) => zapWithFeedback(ctx, { recipient: p.pubkey, sats: p.sats, name: nameOf(p.pubkey), item }, undefined, sure ? { ask: () => true } : undefined),
     ask: p => globalThis.confirm?.(`${nameOf(p.pubkey)} may already have been paid ${formatSats(p.sats)} sats. Check your wallet first. Zap them again?`) ?? false,
   })
+  // Anyone who may have been paid is named first: a new zap pays them too. A no keeps this one.
+  const startNew = () => {
+    const unsure = namesIn(parts, "unclear")
+    if (unsure && !globalThis.confirm?.(`${unsure} may already have been paid. Check your wallet first. Start a new zap that pays everyone again?`)) return
+    clearRound(key)
+  }
   const toggle = () => { if (!open && !left.length) clearRound(key); setOpen(!open) } // a finished one isn't shown again
   return (
     <span class="song-split note-actions audio-zap" ref={box} onClick={e => e.stopPropagation()}>
@@ -102,7 +108,7 @@ export function SongZapSplit({ splits, address, artist, title = "", onOpen }) {
           {round && !busy && <p class="small" role="status">{!left.length ? `Sent to all ${parts.length}` : [`Sent ${parts.length - left.length} of ${parts.length}.`,
             namesIn(parts, "unpaid") && `Didn't go through: ${namesIn(parts, "unpaid")}.`,
             namesIn(parts, "unclear") && `May have been paid: ${namesIn(parts, "unclear")}. Check your wallet.`].filter(Boolean).join(" ")}</p>}
-          {left.length > 0 && !busy && <button type="button" class="link small" onClick={() => clearRound(key)}>Start a new zap for everyone</button>}
+          {left.length > 0 && !busy && <button type="button" class="link small" onClick={startNew}>Start a new zap for everyone</button>}
           <div class="zap-picker-row">
             <button type="button" onClick={() => setOpen(false)}>Close</button>
             <button type="button" class="primary" disabled={busy || (!ok && !left.length)} aria-busy={busy || undefined} onClick={send}>{busy ? "Zapping…" : left.length ? `Zap the ${left.length} left, ${leftSats.toLocaleString()} ${leftSats === 1 ? "sat" : "sats"}` : ok ? `Zap ${n.toLocaleString()} ${n === 1 ? "sat" : "sats"}` : "Zap"}</button>
