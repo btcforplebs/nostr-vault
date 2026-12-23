@@ -53,6 +53,20 @@ object FollowListCopies {
         return newest.takeIf { n -> listOfNotNull(old, current).none { people(it) == people(n) } }
     }
 
+    /**
+     * Whether [here], the last real list under a refused one, is newer than the one [found] and has something that one
+     * doesn't: another list would replace it unseen. Not when [old], the one to restore, is that very list.
+     */
+    fun onlyHere(here: ContactManager.ListCopy, old: ListVersion, found: NostrEvent?): Boolean =
+        here.createdAt > (found?.createdAt ?: 0L) && old.tags.toSet() != here.tags.toSet() && found?.tags?.containsAll(here.tags) != true
+
+    /** Said for [onlyHere]. A follow builds on that list and publishes it. */
+    fun onlyHereLine(here: ContactManager.ListCopy): String {
+        val people = ContactManager.parseContactList(here.tags).pubkeys.size
+        return "Your newest follow list (${if (people == 1) "1 person" else "$people people"}) isn't on your relays or in your vault any more, so it " +
+            "couldn't be kept first. Nothing was changed. This app still has it: follow or unfollow someone to publish it again, then try again."
+    }
+
     private fun people(v: ListVersion): Set<String> = v.tags.filter(ContactManager::isFollowTag).mapTo(mutableSetOf()) { it[1] }
 
     /** Said before the tap for [newerThanFound]. */

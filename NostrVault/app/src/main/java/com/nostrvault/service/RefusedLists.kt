@@ -87,6 +87,17 @@ internal class RefusedLists(private val folder: () -> File? = { null }) {
     @Synchronized
     fun lost(list: ListCopy): Boolean = isRefused(list) && under(of(list.owner), idOf(list)).list == null
 
+    /**
+     * The newest real list of [owner] refused ones were built on, so one this app had and no relay or vault may have any
+     * more. Not one dated too far ahead, which would win over every later list.
+     */
+    @Synchronized
+    fun lastReal(owner: String): ListCopy? {
+        val refusals = of(owner)
+        return refusals.values.filter { it.builtOnId !in refusals }.mapNotNull { it.builtOn }
+            .filter { it.createdAt > 0 && ListMerge.notAhead(it.createdAt) }.maxByOrNull { it.createdAt }
+    }
+
     private class Under(val list: ListCopy?, val id: String?)
 
     /** The first list down from the refused [id] that isn't refused. */
