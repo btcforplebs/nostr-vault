@@ -39,6 +39,8 @@ extension FeedView {
                             gridCell(for: note, url: firstMediaURL)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
+                                    // The last close left it where that swipe ended.
+                                    galleryDragOffset = .zero
                                     selectedGridMediaNoteId = note.id
                                     gridMediaViewer = GridMediaViewerRoute(notes: filteredNotes)
                                 }
@@ -126,10 +128,7 @@ extension FeedView {
     /// posted the media on screen opens, after the viewer closes.
     func openGridMediaNote() {
         let id = selectedGridMediaNoteId
-        withAnimation(Motion.dismiss) {
-            gridMediaViewer = nil
-            galleryDragOffset = .zero
-        }
+        withAnimation(Motion.dismiss) { gridMediaViewer = nil }
         guard let id else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showingNoteId = id }
     }
