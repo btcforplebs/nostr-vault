@@ -128,7 +128,11 @@ func newCopyClient(peer, base string) *copyClient {
 	return &copyClient{
 		peer: peer,
 		base: strings.TrimRight(base, "/"),
-		http: &http.Client{Timeout: 90 * time.Second},
+		// No redirect is followed: A must not be able to send the token off
+		// the mesh. The 3xx is then an answer like any other wrong one.
+		http: &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
 		dir:  filepath.Join(copyInDir, copyPeerKey(peer)),
 		free: freeBytes,
 	}

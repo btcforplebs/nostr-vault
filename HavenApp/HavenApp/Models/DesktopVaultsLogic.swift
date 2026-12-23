@@ -97,7 +97,7 @@ enum DesktopVaultsLogic {
         case .none:
             break
         }
-        out.removeAll { $0.meshNpub == nil && $0.httpsURL == nil }
+        out.removeAll { !$0.hasAddress }
         if !holds(out, new, ownNpub: ownNpub) {
             addSlot(&out, new, slot: slot, devices: devices, ownNpub: ownNpub)
         }
@@ -175,7 +175,7 @@ enum DesktopVaultsLogic {
             guard let npub = out[i].meshNpub.flatMap(HomeVaultLogic.meshNpub(fromInput:)) else { continue }
             if !holdable.contains(npub) { out[i].meshNpub = nil }
         }
-        out.removeAll { $0.meshNpub == nil && $0.httpsURL == nil }
+        out.removeAll { !$0.hasAddress }
         for npub in MeshDevicesLogic.macs(devices, macNpub: nil, ownNpub: ownNpub)
             where !out.contains(where: { $0.meshNpub.flatMap(HomeVaultLogic.meshNpub(fromInput:)) == npub }) {
             let device = devices.first { $0.npub == npub }

@@ -18,7 +18,7 @@ enum MeshKeyAuth {
     /// `u`, `method`, and `p` = A's own mesh npub. No `device` tag: A binds
     /// the token to the signer.
     static func copyStartTags(base: URL, receiver: String) -> [[String]]? {
-        let receiver = receiver.trimmingCharacters(in: .whitespacesAndNewlines)
+        let receiver = ArchyPeer.receiver(receiver.trimmingCharacters(in: .whitespacesAndNewlines))
         guard let u = MeshCopyV2.startURL(base: base), !receiver.isEmpty else { return nil }
         return [["u", u], ["method", "POST"], ["p", receiver]]
     }
@@ -30,7 +30,7 @@ enum MeshKeyAuth {
     static func blossomTags(verb: Verb, sha256s: [String], receivers: [String], now: Date = Date(),
                             lifetime: TimeInterval = blossomLifetime, size: Int? = nil) -> [[String]]? {
         let blobs = unique(sha256s.map { $0.lowercased() })
-        let named = unique(receivers)
+        let named = unique(receivers.map(ArchyPeer.receiver))
         guard !blobs.isEmpty, !named.isEmpty else { return nil }
         var tags = [["t", verb.rawValue]]
         tags += blobs.map { ["x", $0] }
@@ -46,7 +46,7 @@ enum MeshKeyAuth {
     /// vault, an expiration no more than five minutes ahead, and no blob.
     /// Nil without a receiver.
     static func publishTags(receiver: String, now: Date = Date()) -> [[String]]? {
-        guard let named = unique([receiver]).first else { return nil }
+        guard let named = unique([ArchyPeer.receiver(receiver)]).first else { return nil }
         return [["t", "publish"], ["p", named],
                 ["expiration", String(Int64(now.timeIntervalSince1970 + blossomLifetime))]]
     }

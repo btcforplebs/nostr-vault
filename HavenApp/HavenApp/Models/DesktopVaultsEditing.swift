@@ -41,7 +41,7 @@ enum DesktopVaultsEditing {
             }
             if let host = out[i].hostKey, gone.contains(removedKey(host: host)) { out[i].httpsURL = nil }
         }
-        out.removeAll { $0.meshNpub == nil && $0.httpsURL == nil }
+        out.removeAll { !$0.hasAddress }
         return DesktopVaultsLogic.ordered(out)
     }
 
@@ -74,6 +74,7 @@ enum DesktopVaultsEditing {
         case notWebAddress
         case notMeshAddress
         case ownAddress
+        case archyOnly
         case hostTaken(DesktopVault)
         case meshTaken(DesktopVault)
 
@@ -83,6 +84,7 @@ enum DesktopVaultsEditing {
             case .notWebAddress: return "That isn't a web address. Type it like https://vault.example.com"
             case .notMeshAddress: return "That isn't a mesh address."
             case .ownAddress: return "That is this device's own address."
+            case .archyOnly: return "A vault on Archy is reached only through FIPS Node."
             case .hostTaken(let vault): return DesktopVaultsLists.hostTakenMessage(vault)
             case .meshTaken(let vault): return "That device is already your Vault \(vault.displayName)."
             }
@@ -150,6 +152,7 @@ enum DesktopVaultsEditing {
     static func changingAddress(of id: String, to typed: String, in vaults: [DesktopVault],
                                 removed: [String]) -> Result<(vaults: [DesktopVault], removed: [String]), AddRefusal> {
         guard let i = vaults.firstIndex(where: { $0.id == id }) else { return .failure(.noAddress) }
+        guard vaults[i].archy == nil else { return .failure(.archyOnly) }
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         var next: String?
         if !trimmed.isEmpty {

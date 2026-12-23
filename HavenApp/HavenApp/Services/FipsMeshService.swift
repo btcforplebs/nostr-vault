@@ -441,6 +441,8 @@ final class FipsMeshService: ObservableObject {
     /// `ingressURL`, saying why when there is none: the in-app browser tells
     /// "mesh off" from "mesh not ready yet" from "no route".
     func siteIngress(meshNpub: String) async -> MeshSiteIngress {
+        // A vault on Archy: FIPS Node's way or none, whatever this switch says.
+        if let archy = await ArchyVaultRoute.ingress(peer: meshNpub) { return archy }
         guard FipsMeshSettings.enabled else { return .meshOff }
         // FIPS Node runs: its tunnel reaches the vault, no engine needed.
         if let base = FipsNodeSwitch.ingressBase(meshNpub: meshNpub) { return .ready(base) }
