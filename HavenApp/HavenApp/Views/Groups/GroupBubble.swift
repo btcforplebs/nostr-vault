@@ -30,12 +30,14 @@ struct GroupBubble: View {
     var mediaZoom: Namespace.ID? = nil
     /// Reply to it (long-press menu, swipe left); nil hides Reply.
     var onReply: (() -> Void)? = nil
+    /// The id of the message it replies to (MessageLinks.withoutParentCode).
+    var replyTo: String? = nil
     /// The message it replies to (author, first line), shown at its top; tap scrolls there.
     var quote: (name: String, line: String)? = nil
     var onQuote: (() -> Void)? = nil
 
     private var parts: (text: String, images: [URL], videos: [URL]) {
-        DMAttachment.split(text, withVideos: true, types: mediaTypes)
+        DMAttachment.split(MessageLinks.withoutParentCode(text, replyTo: replyTo), withVideos: true, types: mediaTypes)
     }
 
     private var shape: UnevenRoundedRectangle {
@@ -84,6 +86,7 @@ struct GroupBubble: View {
     /// The photos and videos (a link on its own line, GroupPhoto; or named by imeta) above the words' bubble.
     private var content: some View {
         let split = parts
+        let linked = MessageLinks.split(split.text)
         let side = min(240, containerWidth * 0.6)
         let all = split.images + split.videos
         return VStack(alignment: fromMe ? .trailing : .leading, spacing: 4) {
@@ -120,8 +123,8 @@ struct GroupBubble: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
-            if !split.text.isEmpty || all.isEmpty {
-                Text(CleanMode.shown(MessageBubbleView.linked(split.text, fromMe: fromMe, names: mentionNames)))
+            if !linked.text.isEmpty || (all.isEmpty && linked.cards.isEmpty) {
+                Text(CleanMode.shown(MessageBubbleView.linked(linked.text, fromMe: fromMe, names: mentionNames)))
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
                     .tint(fromMe ? Color.onAccent : .havenPurple)
@@ -147,6 +150,7 @@ struct GroupBubble: View {
                     )
                     .clipShape(shape)
             }
+            ForEach(linked.cards) { MessageLinkCard(ref: $0, names: mentionNames).frame(width: wide) }
         }
         .opacity(state == nil ? 1 : 0.6)
     }

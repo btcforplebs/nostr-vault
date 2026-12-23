@@ -26,6 +26,7 @@ extension MessageBubbleView: Equatable {
             && lhs.message.rumorId == rhs.message.rumorId
             && lhs.message.replyTo == rhs.message.replyTo
             && lhs.quote == rhs.quote
+            && lhs.mediaWaits == rhs.mediaWaits
             && (lhs.onReply == nil) == (rhs.onReply == nil)
             && (lhs.onQuote == nil) == (rhs.onQuote == nil)
     }
