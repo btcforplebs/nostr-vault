@@ -682,6 +682,48 @@ class FollowListRestoreTest {
         assertEquals(listOf(y, z), follow(z))
     }
 
+    /**
+     * The newest list this phone had, [y] and [w], is on no relay and not in the vault any more; every relay refused the
+     * one built on it, which only a relay that doesn't count has. One of the account's own has [theirs].
+     */
+    private fun onlyHereWhile(theirs: NostrEvent, w: String): NostrEvent {
+        val hidden = follows("hidden", now - 100, y, w)
+        val refused = follows("refused", now - 50, y, w, x)
+        feed.knownContactList = hidden.asListCopy()
+        feed.listRefused(refused.asListCopy(), hidden.asListCopy())
+        relaysHold("wss://own.example" to theirs, "wss://third.example" to refused)
+        return hidden
+    }
+
+    private suspend fun slowClock(closed: Boolean) {
+        val (w, theirsOnly) = throwaway() to throwaway()
+        onlyHereWhile(follows("theirs", now - 300, y, theirsOnly), w)
+        if (closed) relaunch()
+        val shown = shown(copy())
+        assertEquals("theirs", shown.current?.id)
+        assertEquals("the one here is named", listOf(y, w), ContactManager.parseContactList(shown.newerElsewhere!!.tags).pubkeys)
+        assertTrue("This app still has" in FollowListCopies.newerLine(shown.newerElsewhere!!, "2 people", "today"))
+        assertEquals(listOf(y, theirsOnly, z), follow(z))
+        assertTrue("or the one here would win over it", posted.last().createdAt > now - 100)
+    }
+
+    @Test
+    fun `a list from a device with a slow clock is not replaced by one only this app has`() = runBlocking { slowClock(closed = false) }
+
+    @Test
+    fun `nor after a relaunch`() = runBlocking { slowClock(closed = true) }
+
+    @Test
+    fun `an old copy of your own list on a relay doesn't win over the newer one this app has`() = runBlocking {
+        val w = throwaway()
+        save(now - 4000, y, z)
+        save(now - 100, y, w)
+        onlyHereWhile(follows("stale", now - 4000, y, z), w)
+        assertTrue(lists.previewNow(copy()).isFailure)
+        val next = throwaway()
+        assertEquals(listOf(y, w, next), follow(next))
+    }
+
     /** One way to restore follows, and every way to it goes through the page that says what it replaces. */
     @Test
     fun `the page has no other restore`() {
