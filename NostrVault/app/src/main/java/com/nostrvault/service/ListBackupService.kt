@@ -285,11 +285,14 @@ class ListBackupService @Inject constructor(
      */
     private suspend fun postFollows(signed: NostrEvent, replaced: NostrEvent?): Boolean {
         feedService.refusedContactListCreatedAt = signed.createdAt
+        val before = feedService.followedPubkeys.value
         val outcome = CompletableDeferred<BroadcastTally.Outcome>()
         nostrService.postEvent(signed) { outcome.complete(it) }
         val taken = withTimeoutOrNull(POST_WAIT_MS) { outcome.await() } == BroadcastTally.Outcome.ACCEPTED
         if (!taken) {
-            feedService.listRefused(signed.asListCopy(), replaced?.asListCopy() ?: ContactManager.ListCopy(signed.pubkey, emptyList(), "", 0L))
+            val refused = signed.asListCopy()
+            feedService.listRefused(refused, replaced?.asListCopy() ?: ContactManager.ListCopy(signed.pubkey, emptyList(), "", 0L))
+            feedService.showAfterRefusedRestore(refused, before)
         }
         feedService.refusedContactListCreatedAt = null
         return taken
