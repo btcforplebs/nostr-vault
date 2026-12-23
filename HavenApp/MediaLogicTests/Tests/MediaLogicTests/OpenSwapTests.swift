@@ -19,6 +19,14 @@ final class OpenSwapTests: XCTestCase {
         XCTAssertEqual(OpenSwapMath.pictureOpacity(arrival: 1, departure: 0), 0)
     }
 
+    /// Leaving shows on the first frame; a post tapped again while it closes
+    /// is whole again at once.
+    func testAPostTappedAgainWhileItClosesIsBackAtOnce() {
+        XCTAssertLessThan(OpenSwapMath.departure(1, isLeaving: true), 1)
+        XCTAssertEqual(OpenSwapMath.departure(0.4, isLeaving: true), 0.4)
+        for step in steps { XCTAssertEqual(OpenSwapMath.departure(step, isLeaving: false), 1) }
+    }
+
     /// Old rows are gone before new ones show in the same place.
     func testRowsTakeTurns() {
         for step in steps {

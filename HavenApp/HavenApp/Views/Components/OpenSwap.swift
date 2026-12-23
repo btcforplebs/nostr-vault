@@ -78,7 +78,7 @@ private struct Departure: ViewModifier, Animatable {
     }
     /// A row can leave on its own, or with the list it is in.
     @Environment(\.openDeparture) private var outer
-    func body(content: Content) -> some View { content.environment(\.openDeparture, (isLeaving ? min(value, 0.999) : value) * outer) }
+    func body(content: Content) -> some View { content.environment(\.openDeparture, OpenSwapMath.departure(value, isLeaving: isLeaving) * outer) }
 }
 
 extension View {
