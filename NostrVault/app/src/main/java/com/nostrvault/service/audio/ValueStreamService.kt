@@ -69,6 +69,7 @@ class ValueStreamService @Inject constructor(
 
     private var playing: Playing? = null
     private var settling = false
+    private var askedAtMs = 0L
     private var pausedAtMs: Long? = null
 
     fun update(settings: ValueStreamLedger.Settings) {
@@ -146,19 +147,23 @@ class ValueStreamService @Inject constructor(
         val p = playing
         if (settling || p == null) { save(); return }
         val due = _ledger.value.due(flush, emptyMap())
-        if (due.isEmpty()) { save(); return }
+        // Nothing is being settled now, so whatever is in flight never got its answer (the app stopped, or the wallet
+        // wasn't sure).
+        val unanswered = if (System.currentTimeMillis() - askedAtMs >= ASK_EVERY_MS) _ledger.value.inFlight else emptyList()
+        if (due.isEmpty() && unanswered.isEmpty()) { save(); return }
         settling = true
         val pay: (suspend (String) -> Unit)? =
             if (walletStatus.current().hasWallet) { bolt11 -> nwcService.payInvoice(bolt11, personAsked = false) } else null
         val day = ValueStreamLedger.day(now())
         // In flight before paying: a settle is never paid twice.
-        _ledger.value = due.fold(_ledger.value) { l, d -> l.markInFlight(d.address, d.msat) }
+        val out = ValueStreamLedger.Sent(episode = p.id, day = day, at = now())
+        _ledger.value = due.fold(_ledger.value) { l, d -> l.markInFlight(d.address, d.msat, out) }
         save()
         scope.launch {
             try {
                 for (d in due) {
                     val outcome = withContext(Dispatchers.IO) {
-                        ValueStreamPayer.settle(d.address, d.msat, p.show, p.title, pay)
+                        ValueStreamPayer.settle(d.address, d.msat, p.show, p.title, willPay = { willPay(d.address, it) }, pay = pay)
                     }
                     _ledger.value = when (outcome) {
                         is ValueStreamPayer.Outcome.Paid -> _ledger.value.settled(d.address, d.msat, outcome.feeSat, p.id, day)
@@ -167,18 +172,41 @@ class ValueStreamService @Inject constructor(
                     }
                     save()
                 }
+                if (unanswered.isNotEmpty()) ask(unanswered)
             } finally {
                 settling = false
             }
         }
     }
 
-    private fun save() {
-        prefs.edit()
-            .putString(SETTINGS_KEY, json.encodeToString(ValueStreamLedger.Settings.serializer(), _settings.value))
-            .putString(LEDGER_KEY, json.encodeToString(ValueStreamLedger.serializer(), _ledger.value))
-            .apply()
+    /** On disk before the wallet is asked, or a stopped app would think this was never paid and pay it again. */
+    private suspend fun willPay(address: String, paymentHash: String): Boolean = withContext(Dispatchers.Main.immediate) {
+        _ledger.value = _ledger.value.paying(address, paymentHash)
+        edit().commit()
     }
+
+    /** How the settles to [addresses] ended, from the wallet's history. */
+    private suspend fun ask(addresses: List<String>) {
+        askedAtMs = System.currentTimeMillis()
+        val sent = addresses.mapNotNull { _ledger.value.sent[it] }.filter { it.paymentHash != null }
+        val history = withContext(Dispatchers.IO) {
+            ValueStreamPayer.inHistory(sent.mapNotNull { it.paymentHash }.toSet(), sent.minOfOrNull { it.at } ?: 0) { offset ->
+                nwcService.listTransactions(offset = offset)
+            }
+        }
+        for (address in addresses) {
+            val out = _ledger.value.sent[address]
+            val rows = out?.paymentHash?.let(history::get).orEmpty()
+            _ledger.value = _ledger.value.ended(address, ValueStreamLedger.answer(out, rows, now()), rows.maxOfOrNull { it.feeSats } ?: 0)
+        }
+        save()
+    }
+
+    private fun save() = edit().apply()
+
+    private fun edit() = prefs.edit()
+        .putString(SETTINGS_KEY, json.encodeToString(ValueStreamLedger.Settings.serializer(), _settings.value))
+        .putString(LEDGER_KEY, json.encodeToString(ValueStreamLedger.serializer(), _ledger.value))
 
     private inline fun <reified T> read(key: String): T? =
         prefs.getString(key, null)?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
@@ -186,6 +214,8 @@ class ValueStreamService @Inject constructor(
     companion object {
         private const val SETTINGS_KEY = "settings"
         private const val LEDGER_KEY = "ledger"
+        /** How often the wallet's history is asked about settles with no answer: a phone wallet is woken for it. */
+        private const val ASK_EVERY_MS = 5 * 60 * 1000L
         private const val PAUSE_FLUSH_MS = 10 * 60 * 1000L
 
         fun now(): Long = System.currentTimeMillis() / 1000
