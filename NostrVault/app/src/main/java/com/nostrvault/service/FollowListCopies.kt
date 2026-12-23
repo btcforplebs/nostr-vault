@@ -65,11 +65,11 @@ object FollowListCopies {
     fun onlyHere(here: ContactManager.ListCopy, old: ListVersion, found: NostrEvent?): Boolean =
         here.createdAt > (found?.createdAt ?: 0L) && old.tags.toSet() != here.tags.toSet() && found?.tags?.containsAll(here.tags) != true
 
-    /** Said for [onlyHere]. A follow builds on that list and publishes it. */
+    /** Said for [onlyHere]. A follow builds on that list and publishes it, but one of someone already on it has nothing to sign. */
     fun onlyHereLine(here: ContactManager.ListCopy): String {
         val people = ContactManager.parseContactList(here.tags).pubkeys.size
         return "Your newest follow list (${if (people == 1) "1 person" else "$people people"}) isn't on your relays or in your vault any more, so it " +
-            "couldn't be kept first. Nothing was changed. This app still has it: follow or unfollow someone to publish it again, then try again."
+            "couldn't be kept first. Nothing was changed. This app still has it: follow someone new, or unfollow someone, to publish it again. Then try again."
     }
 
     private fun people(v: ListVersion): Set<String> = v.tags.filter(ContactManager::isFollowTag).mapTo(mutableSetOf()) { it[1] }

@@ -673,7 +673,7 @@ class FollowListRestoreTest {
         for (closed in listOf(false, true)) {
             if (closed) relaunch()
             val said = lists.previewNow(copy()).exceptionOrNull()?.message
-            assertTrue("$said", said != null && "Nothing was changed" in said && "1 person" in said)
+            assertTrue("$said", said != null && "Nothing was changed" in said && "1 person" in said && "follow someone new, or unfollow someone" in said)
         }
         assertTrue(steps.isEmpty())
         // That very list can be restored: nothing else is replaced.
