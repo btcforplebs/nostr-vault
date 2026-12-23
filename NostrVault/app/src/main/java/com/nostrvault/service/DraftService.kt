@@ -152,11 +152,10 @@ class DraftService @Inject constructor(
      * Delete a draft by ID. Removes from disk and attempts relay deletion.
      */
     fun deleteDraft(draftId: String) {
-        val current = _drafts.value.toMutableList()
-        val owner = current.firstOrNull { it.id == draftId }?.pubkey?.ifEmpty { null }
+        val owner = findDraft(draftId)?.pubkey?.ifEmpty { null }
             ?: configStore.activeAccountHexPubkey.value
-        current.removeAll { it.id == draftId }
-        _drafts.value = current
+        // update, not read-then-write: what a fetch merges into other drafts meanwhile is kept.
+        val current = _drafts.updateAndGet { all -> all.filterNot { it.id == draftId } }
         deletedThisRun.add(draftId)
         pendingSyncQueue.remove(draftId)
         val coordinate = DraftEvents.coordinate(owner, draftId)

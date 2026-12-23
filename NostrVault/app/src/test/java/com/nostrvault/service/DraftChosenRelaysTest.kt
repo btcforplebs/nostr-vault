@@ -10,6 +10,7 @@ import com.nostrvault.ui.screens.ComposeRelaysTarget
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -21,6 +22,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CyclicBarrier
+import kotlin.concurrent.thread
 
 /** Where a draft's chosen relays are kept: its sealed tags and the drafts file. iOS: ChosenRelaysTests. */
 class DraftChosenRelaysTest {
@@ -78,6 +81,26 @@ class DraftChosenRelaysTest {
         assertEquals("gm, edited", again.content)
         assertEquals(relays, again.targetRelays)
         assertEquals(listOf(again), drafts.allDrafts.value)
+    }
+
+    /** Deleting one draft while a fetch lands must not drop what the fetch merged into another. */
+    @Suppress("UNCHECKED_CAST")
+    @Test fun deletingADraftDuringAFetchKeepsAnothersRelays() {
+        val drafts = service()
+        val list = DraftService::class.java.getDeclaredField("_drafts").apply { isAccessible = true }
+            .get(drafts) as MutableStateFlow<List<Draft>>
+        val copy = Draft(id = "kept", content = "gm", pubkey = "alice", updatedAt = 500, targetRelays = relays)
+        var lost = 0
+        repeat(5_000) { i ->
+            list.value = listOf(Draft(id = "x$i", content = "gone", pubkey = "alice"), copy.copy(updatedAt = 1_000, targetRelays = null))
+            val together = CyclicBarrier(2)
+            val fetch = thread { together.await(); list.updateAndGet { DraftEvents.merge(it, listOf(copy)) } }
+            together.await()
+            drafts.deleteDraft("x$i")
+            fetch.join()
+            if (list.value.map { it.id } != listOf("kept") || list.value[0].targetRelays != relays) lost++
+        }
+        assertEquals("lost in $lost of 5000 races", 0, lost)
     }
 
     @Test fun anOrdinaryDraftIsSavedAsBefore() {
