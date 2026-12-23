@@ -217,6 +217,24 @@ class ComposeChosenRelaysTest {
         assertEquals(listOf(listOf(a)), sentOnlyTo)
     }
 
+    /** The composer showed one relay at the tap; a newer copy naming more must not widen the send. */
+    @Test fun aNewerListDuringTheCountdownDoesNotChangeTheSend() {
+        open(fetched(listOf(tag, a))).publish { }
+        saved.value = listOf(fetched(listOf(tag, a, b), at = 1_793_000_100))
+        goOut!!()
+        postsEverywhere(0)
+        assertEquals(listOf(listOf(a)), sentOnlyTo)
+    }
+
+    /** The same when the relays came from the Relays feed, not the draft. */
+    @Test fun aLateDraftListDoesNotReplaceTheComposersRelays() {
+        open(fetched(), "relays" to b).publish { }
+        saved.value = listOf(fetched(listOf(tag, a), at = 1_793_000_100))
+        goOut!!()
+        postsEverywhere(0)
+        assertEquals(listOf(listOf(b)), sentOnlyTo)
+    }
+
     /** A switch of account hides the draft from the list; the post must not widen for it. */
     @Test fun aDraftThatLeavesTheListKeepsItsRelays() {
         val vm = open(fetched(listOf(tag, a)))
