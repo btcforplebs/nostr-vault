@@ -70,6 +70,28 @@ struct FeedMediaView: View {
     /// and threaded feed lines, Logen 11-01).
     var thumbnailFits: Bool = false
 
+    var body: some View {
+        // A row that switches to another link on screen starts over.
+        FeedMediaContent(url: url, onTap: onTap, maxHeight: maxHeight,
+                         portraitMaxHeight: portraitMaxHeight, isThumbnail: isThumbnail,
+                         animatesThumbnail: animatesThumbnail, fillsFrame: fillsFrame,
+                         thumbnailFits: thumbnailFits)
+            .id(url)
+    }
+}
+
+/// One link's media, from its first frame until it leaves the screen or its
+/// row switches to another link. The settings are `FeedMediaView`'s.
+private struct FeedMediaContent: View {
+    let url: URL
+    let onTap: (() -> Void)?
+    let maxHeight: CGFloat
+    let portraitMaxHeight: CGFloat
+    let isThumbnail: Bool
+    let animatesThumbnail: Bool
+    let fillsFrame: Bool
+    let thumbnailFits: Bool
+
     @ObservedObject private var lightMedia = LightMediaMode.shared
     @Environment(\.mediaZoomNamespace) private var zoomNamespace
     @Environment(\.meshMediaNote) private var meshNote
@@ -140,7 +162,8 @@ struct FeedMediaView: View {
             landscapeMaxHeight: maxHeight,
             portraitMaxHeight: portraitMaxHeight,
             boxRatio: boxRatio,
-            onShape: pictureDrawn
+            onShape: pictureDrawn,
+            keepsGrey: !holdsBox
         )
         .pictureFrame(self)
     }
@@ -372,6 +395,8 @@ private struct FeedGIFView: View {
     var boxRatio: CGFloat?
     /// Says the GIF's own shape once it is drawn.
     var onShape: ((CGFloat) -> Void)?
+    /// A thumbnail or carousel page, which the GIF may not fill.
+    var keepsGrey = false
 
     @State private var aspectRatio: CGFloat?
     @State private var isLoading = true
@@ -379,8 +404,8 @@ private struct FeedGIFView: View {
 
     var body: some View {
         ZStack {
-            // In a post only while loading: no grey beside a fitted GIF.
-            if isThumbnail || isLoading {
+            // A picture in a post has it only while loading.
+            if keepsGrey || isLoading {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color.platformTertiaryGroupedBackground)
                     .transition(MediaLoadingPlaceholder.removal)
@@ -705,7 +730,7 @@ struct FeedAudioCard: View {
 }
 
 private extension View {
-    func pictureFrame(_ media: FeedMediaView) -> some View {
+    func pictureFrame(_ media: FeedMediaContent) -> some View {
         media.framePicture(self)
     }
 
