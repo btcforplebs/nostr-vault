@@ -49,6 +49,10 @@ class MessageLengthTest {
         "audio links" to fill("https://a.example/a.mp3 "),
         "emoji" to fill(":cat:"),
         "colons" to ":".repeat(long),
+        "locked file links" to fill("(https://x.example/a#nv-dm=AAAA) "),
+        "locked file links in one run" to fill("https://x.example/a#nv-dm=AAAA;"),
+        "marks" to fill("#nv-dm="),
+        "brackets before a locked file link" to "(".repeat(long) + "https://x.example/a#nv-dm=AAAA" + ")".repeat(long),
         "a locked file link" to "https://x.example/a#nv-dm=" + "A".repeat(long),
     )
 

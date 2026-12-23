@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.dm
 
+import com.nostrvault.service.DMFileText
 import java.net.URI
 
 /**
@@ -49,7 +50,8 @@ object DMAttachment {
         val images = mutableListOf<String>()
         val videos = mutableListOf<String>()
         val files = mutableListOf<String>()
-        val lines = content.split("\n").mapNotNull { line ->
+        // A locked file's link counts in brackets, after a tab or before punctuation too.
+        val lines = (if (withVideos) DMFileText.apart(content) else content).split("\n").mapNotNull { line ->
             val kept = mutableListOf<String>()
             var removedAny = false
             for (word in line.split(" ")) {
