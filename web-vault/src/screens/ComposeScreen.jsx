@@ -30,6 +30,7 @@ import { PostResult } from "./compose/PostResult.jsx"
 import { canGoBack } from "../components/nav-depth.js"
 import { takeKeyboard } from "./compose/keyboard.js"
 import { draftKey, forgetIfSent, idbDrafts, reachedRelay } from "./compose/drafts.js"
+import { stoppable } from "./compose/stoppable-signer.js"
 import { seeded, takeSeed } from "./compose/compose-seed.js"
 import { songQuoteTags } from "../readers/song-share.js"
 import { ComposeKinds, composeType } from "./compose/ComposeKinds.jsx"
@@ -201,6 +202,9 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const shown = useRef(null)
   // While the note is being signed and sent nothing in it can change: the note is already built.
   const sending = useRef(false)
+  const run = useRef(null) // the send under way: stop() keeps it from going out while the signer still has it
+  const here = useRef(true) // false once this composer is gone: a send that ends later moves nobody's page
+  useEffect(() => () => { here.current = false }, [])
   // A new note from the Relays feed goes to its relays only (net/publish-only.js); replies and quotes go the usual way.
   const onlyTo = !fixed && !inline && !target ? composeRelays(undefined, ctx.session.pubkey) : null
   const [note, setNote] = useState(null) // { id, event } once looked up; event null when not found
@@ -417,13 +421,15 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     if (built) send(built)
   }
   // Cancel: an empty box just closes; one with a note asks, as the iPhone does. The draft is already saved, so Save
-  // Draft only closes; Discard deletes it first. A countdown running is stopped either way.
+  // Draft only closes; Discard deletes it first. A countdown running is stopped either way, and so is a note still
+  // waiting for the signer: approved later, it isn't sent (compose/stoppable-signer.js).
   const cancel = () => {
     undo(); setWaitPost(false)
     if (text.trim() || ready.length) setLeaving(true)
     else history.back()
   }
   const discard = async () => {
+    run.current?.stop()
     await saving.current
     await drafts.current.delete(key).catch(() => {})
     setLoaded(null) // so the cleared box isn't saved back over it
@@ -438,23 +444,25 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // attachments here with its errors, to try again.
   const send = async ({ content, tags }) => {
     setBusy(true); sending.current = true
+    const signer = run.current = stoppable(ctx.signer)
     try {
       // The same note again after no relay took it: that signed note is sent again, not a second one (it's already in
       // this browser's vault).
       const again = sameUnsent(unsent.current, { content, tags }) ? unsent.current : null
-      const sent = onlyTo ? await (again ? republishOnly(again, onlyTo) : publishOnly(ctx.vault, ctx.signer, ctx.session.pubkey, 1, content, onlyTo, tags))
+      const sent = onlyTo ? await (again ? republishOnly(again, onlyTo) : publishOnly(ctx.vault, signer, ctx.session.pubkey, 1, content, onlyTo, tags))
         : again ? await republish(again, ctx.account.relays.write)
-        : await publishNote(ctx.vault, ctx.signer, ctx.session.pubkey, content, ctx.account.relays.write, tags)
+        : await publishNote(ctx.vault, signer, ctx.session.pubkey, content, ctx.account.relays.write, tags)
       unsent.current = reachedRelay(sent) ? null : sent.event
       setResult(sent)
       setMention(null)
       if (reachedRelay(sent) && sent.event) globalThis.dispatchEvent?.(new CustomEvent(NOTE_SENT_EVENT, { detail: sent.event }))
       const cleared = await forgetIfSent(sent, { stopSaving: () => setLoaded(null), clear: clearSent, saving, drafts: drafts.current, key })
+      if (!here.current) return // they left while it was going out
       if (!cleared) setErr(NOT_SENT)
       else if (inline) setLoaded(key) // saving again, for the next reply
       else if (canGoBack()) history.back()
       else setFinished(true)
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false); sending.current = false }
+    } catch (e) { if (!signer.stopped()) setErr(String(e?.message ?? e)) } finally { setBusy(false); sending.current = false; run.current = null }
   }
 
   const title = !target ? "New Note" : target.mode === "reply" ? "Reply" : "Quote"
@@ -522,7 +530,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
         <Dialog label="Save this note as a draft?" onClose={() => setLeaving(false)}>
           <h3>Save this note as a draft?</h3>
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { setLeaving(false); history.back() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); history.back() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
           </div>
         </Dialog>

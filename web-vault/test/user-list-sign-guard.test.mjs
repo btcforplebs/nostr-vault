@@ -57,6 +57,7 @@ test("only these files sign anything", () => {
     "src/net/list-edit.js", "src/net/list-merge-save.js" /* Recover a List: Save on a merge, kind from list-version-merge MERGE_KINDS (no 0, no 10002) */, "src/net/new-account.js", "src/net/nwc-backup.js" /* kind 30078 wallet backup only; signEvent wrapped to re-check the account and the ciphertext */, "src/net/profile-edit.js", "src/net/publish-only.js" /* Relays feed posts: kind 1 or 1068 from Compose, checkSigned; no list kind */, "src/net/relay-auth.js" /* NIP-42 sign-in to the user's own relays: kind 22242 from makeAuthEvent only, checkAuth on the result */, "src/net/reports.js",
     "src/net/sync.js", "src/net/upload.js", "src/net/vertex.js" /* Follower Counts from Vertex: kind 5312 from requestTemplate only, local key only, kind re-checked */, "src/net/zaps.js", "src/readers/LiveChat.jsx",
     "src/readers/useLiveReactions.js" /* livestream reactions: kind 7 from reactionTemplate only (a/p/k on the 30311, emoji content), checkSigned; no list kind */,
+    "src/screens/compose/stoppable-signer.js" /* Compose's Discard: hands the caller's template to the account's own signer unchanged, or refuses once stopped; builds no event */,
     "src/signer/nip07.js", "src/signer/nip46.js", "src/signer/readonly.js",
   ])
 })
