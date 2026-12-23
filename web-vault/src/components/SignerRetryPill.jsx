@@ -14,7 +14,7 @@ export function SignerRetryPill() {
   return (
     <div class="toasts signer-retry">
       <div class="toast toast-has-action" role="status">
-        <span class="signer-spin" aria-hidden="true" />
+        <span class="nv-spin" aria-hidden="true" />
         <span aria-label="Your signer hasn't answered yet. Still trying.">Still trying your signer…</span>
         <button type="button" class="toast-action" title="Stops asking your signer. Nothing is sent." onClick={e => { e.stopPropagation(); cancelSignerRetries() }}>Cancel</button>
       </div>
