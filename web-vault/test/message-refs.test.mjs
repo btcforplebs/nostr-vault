@@ -3,7 +3,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import * as nip19 from "nostr-tools/nip19"
-import { MAX_CARDS, MESSAGE_TOKEN, kindLabel, messageRef, refLabel, takeCards, withoutReplyCode } from "../src/net/message-refs.js"
+import { MAX_CARDS, kindLabel, messageParts, messageRef, refLabel, takeCards, withoutReplyCode } from "../src/net/message-refs.js"
 import { fileLabel, messageLine, splitTrailingMedia } from "../src/net/message-line.js"
 import { lastPreview } from "../src/net/dms.js"
 import { dmNotices, dmPreview } from "../src/net/dm-notify.js"
@@ -13,7 +13,7 @@ const PK = "ab".repeat(32), ID = "cd".repeat(32), HINT = "wss://hint.example"
 const naddr = kind => nip19.naddrEncode({ kind, pubkey: PK, identifier: "x", relays: [HINT] })
 const note = nip19.noteEncode(ID), npub = nip19.npubEncode(PK), nprofile = nip19.nprofileEncode({ pubkey: PK, relays: [HINT] })
 const nevent = kind => nip19.neventEncode({ id: ID, author: PK, relays: [HINT], ...(kind == null ? {} : { kind }) })
-const refs = t => t.split(MESSAGE_TOKEN).filter((_, i) => i % 2).map(messageRef).filter(Boolean)
+const refs = t => messageParts(t).filter((_, i) => i % 2).map(messageRef).filter(Boolean)
 const named = { nameOf: pk => (pk === PK ? "Alice" : "") }
 
 test("a code counts with or without nostr:, in any case, with an @, next to punctuation, and twice in a message", () => {
@@ -92,14 +92,14 @@ test("a reply's own parent code comes off its text; another post's stays", () =>
 })
 
 test("a linked post leaves the words, with a full stop or comma after it; twice is one card; past ten it is its label", () => {
-  const take = t => { const { parts, cards } = takeCards(t.split(MESSAGE_TOKEN), messageRef); return [parts.join(""), cards.length] }
+  const take = t => { const { parts, cards } = takeCards(messageParts(t), messageRef); return [parts.join(""), cards.length] }
   const a = naddr(30023), n = nevent(1)
   assert.deepEqual(take(`read ${a}, tonight`), ["read tonight", 1])
   assert.deepEqual(take(`see nostr:${a}.`), ["see", 1])
   assert.deepEqual(take(`look\nnostr:${a}\nbye`), ["look\nbye", 1])
   assert.deepEqual(take(a), ["", 1])
   assert.deepEqual(take(`${n} and nostr:${note} and ${n}`), ["and and", 1], "one post, whichever code names it")
-  const { parts } = takeCards(`hi ${npub} ${a} ok`.split(MESSAGE_TOKEN), s => { const r = messageRef(s); return r?.q.type === "profile" ? null : r })
+  const { parts } = takeCards(messageParts(`hi ${npub} ${a} ok`), s => { const r = messageRef(s); return r?.q.type === "profile" ? null : r })
   assert.deepEqual(parts, ["hi ", npub, " ok"], "the space after a name stays")
   assert.deepEqual(take("  no links, here.  "), ["  no links, here.  ", 0])
   const many = Array.from({ length: 12 }, (_, i) => nip19.naddrEncode({ kind: 30023, pubkey: PK, identifier: `n${i}`, relays: [] }))

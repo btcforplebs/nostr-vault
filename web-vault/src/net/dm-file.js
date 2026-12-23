@@ -56,8 +56,13 @@ export function autoLink(link) {
   try { return `${link.slice(0, i)}${MARK}${b64url(JSON.stringify({ ...JSON.parse(unb64url(link.slice(i + MARK.length))), a: 1 }))}` } catch { return link }
 }
 
-/** A file link inside a message's words. It ends with its own letters, so a bracket, quote or star after it stays text. */
-export const FILE_LINK = String.raw`https:\/\/[^\s<>"#]+#nv-dm=[A-Za-z0-9_-]*[A-Za-z0-9]`
+// A file link inside a message's words: from its own https:// to its last letter, whatever stands either side. What is
+// left of one with no address is a token too, so it reads as a file and not as text.
+const FILE_IN_TEXT = /(https?:\/\/(?:(?!https?:\/\/)[^\s<>"#])+#nv-dm=[A-Za-z0-9_-]*[A-Za-z0-9]|#nv-dm=[A-Za-z0-9_-]*)/gi
+/** Text -> [text, file link, text, …]. "http:" and "HTTPS:" links come back as https. */
+export const splitFiles = text => text.split(FILE_IN_TEXT).map((s, i) => (i % 2 ? s.replace(/^https?:/i, "https:") : s))
+/** Whether `s` holds any of a file link's own part, which is never shown. */
+export const hasFilePart = s => /#nv-dm=/i.test(s)
 
 export const isFileLink = s => typeof s === "string" && /^https:\/\/[^\s#]+#nv-dm=[A-Za-z0-9_-]+$/.test(s)
 

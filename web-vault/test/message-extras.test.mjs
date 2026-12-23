@@ -332,22 +332,23 @@ test("a file reads as the file whatever is typed around it: in the chat, in one 
   try {
     for (const [mime, word, cls] of [["image/jpeg", "Photo", "tap-image"], ["video/mp4", "Video", "tap-image"], ["audio/mpeg", "Audio", "msg-audio"], ["application/pdf", "File", "dm-photo-loading"]]) {
       const f = lockedAs(mime)
-      for (const [a, b] of [["", ""], ["(", ")"], ["[", "]"], ["{", "}"], ["'", "'"], ["**", "**"], ["*", "*"], ["_", "_"], ["__", "__"], ["~~", "~~"], ["`", "`"], ["“", "”"], ["see\t", "\tthere"], ["", "."], ["", "]."], ["", "…"], ["", "|"], ["<", ">"], ["x", ""]]) {
+      for (const [a, b] of [["", ""], ["(", ")"], ["[", "]"], ["{", "}"], ["'", "'"], ["**", "**"], ["*", "*"], ["_", "_"], ["__", "__"], ["~~", "~~"], ["`", "`"], ["“", "”"], ["see\t", "\tthere"], ["", "."], ["", "]."], ["", "…"], ["", "|"], ["<", ">"], ["x", ""], ["", "/"], ["［", "］"], ["\u200b", "\u200b"], ["", "%"], ["", "&a=1"], ["", "="], ["", "#x"], ["nostr:", ""], ["@nostr:", ""], [`${TOKEN}`, ""], ["https://x.example/", ""], ["nostrvault://group?ref=", ""]]) {
         const t = `${a}${f}${b}`
         // Every form drawn for one kind of file, and as a stranger's; the brackets for the others.
         if (word === "Photo" || a === "[") for (const v of [dm(t, { images: false }), ...(a === "[" ? [dm(t), group(t), group(t, false)] : [])]) {
           const host = await draw(v)
           assert.equal(host.all(n => [cls, "dm-photo-loading", "dm-photo-failed"].some(c => String(n.attributes?.class ?? "").split(" ").includes(c))).length, 1, JSON.stringify([a, b, word]))
-          assert.doesNotMatch(host.text, /nv-dm|eyJ/); assert.equal(host.all(n => n.localName === "a").length, 0)
+          assert.doesNotMatch(host.text, /nv-dm|eyJ/); assert.ok(host.all(n => n.localName === "a").every(n => [a, "#/feed?tag=x"].includes(n.attributes.href)), `no link holds it: ${JSON.stringify([a, b, host.all(n => n.localName === "a").map(n => n.attributes.href)])}`)
         }
         const line = s => s.replace(/\s+/g, " ").trim()
-        assert.equal(messageLine(t), line(`${a}${word}${b}`)); assert.equal(copyText(t), `${a}${word}${b}`)
+        assert.equal(messageLine(t), line(`${a === TOKEN ? "Cashu token" : a}${word}${b}`)); assert.equal(copyText(t), `${a}${word}${b}`)
       }
     }
     const t = `[${lockedAs("image/png")}] and ${MP3}`, host = await draw(h(BubbleReactBar, { chips: [], copyText: t, onClose() {} }))
     await click(buttons(host, "Copy")[0])
     assert.deepEqual(wrote, [`[Photo] and ${MP3}`], "the Copy button's own")
     // Never the file's own text, even in a form that can't be opened.
+    for (const s of [lockedAs("image/png").replace("https", "http"), lockedAs("image/png").replace("https", "HTTPS")]) { assert.equal(messageLine(s), "Photo"); assert.equal((await draw(dm(s, { images: false }))).text, "Show photo from files.example") }
     for (const odd of [`http://f.example/a#nv-dm=${"e".repeat(60)}`, lockedAs("image/png").replace("https", "HTTPS"), `https://f.example/a#b#nv-dm=${"e".repeat(60)}`]) for (const s of [odd, `[${odd}]`]) {
       assert.doesNotMatch((await draw(dm(s))).text + messageLine(s) + copyText(s), /nv-dm|e{20}|eyJ/)
     }
@@ -375,7 +376,7 @@ test("very long invoices, tokens and runs of emoji draw in time", async () => {
     invoice: `lnbc10u1${"q".repeat(n)}`, digits: `lnbc${"1".repeat(n)}`, digits2: `lnbc${"12".repeat(n / 2)}`, starts: "lnbc1".repeat(n / 5), ln: "lntb1q".repeat(n / 6), prefix: "lightning:".repeat(n / 10),
     fields: `lnbc10u1${"q".repeat(n / 8)}${"dqq".repeat(n / 12)}`, invoices: Array.from({ length: 100 }, (_, i) => invoice({ at: 1000 + i })).join(" "),
     token: `cashuA${"e".repeat(n)}`, tokens: `${TOKEN} `.repeat(n / 104), cashu: "cashu:".repeat(n / 6), cashuA: "cashuA".repeat(n / 6),
-    files: `[${lockedAs("image/png")}]`.repeat(100), mark: `https://a.example/x#nv-dm=${"_".repeat(n)}`, marks: "https://a#nv-dm=_".repeat(n / 16), https: "https://".repeat(n / 8),
+    files: `[${lockedAs("application/pdf")}]`.repeat(100), mark: `https://a.example/x#nv-dm=${"_".repeat(n)}`, marks: "https://a#nv-dm=_".repeat(n / 16), https: "https://".repeat(n / 8),
     emoji: ":cat:".repeat(n / 5), colons: ":".repeat(n), codes: `:${"a".repeat(n)}`, unknown: ":dog:".repeat(n / 5), audio: `https://a.example/${"a".repeat(n)}.mp3`, dots: `https://a.example/${".mp3".repeat(n / 4)}?`, tags: "#a ".repeat(n / 3),
   }
   await draw(dm("warm up"))
