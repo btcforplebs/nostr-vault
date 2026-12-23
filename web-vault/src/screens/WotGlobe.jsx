@@ -12,7 +12,8 @@
 // (wot-outer-rings.js), and `hop` the picked Hop layer: the globe eases out to that ring and shrinks in place inside it
 // (net/globe-ring-zoom.js), which becomes a full sphere of its own round it (globe-hop-sphere.js) that turns with it.
 // `chain` (net/globe-chain.js) is the open card's path when they are on a hop sphere: a line from them through each
-// link's layer in to you.
+// link's layer in to you. `live` (Map pk -> session) is who is live right now: they are faces with a live ring
+// (globe-live-faces.js).
 import { useEffect, useRef } from "preact/hooks"
 import { getProfile, onProfiles } from "../net/profiles.js"
 import { faceCache, FACE_PX } from "../net/face-cache.js"
@@ -25,6 +26,7 @@ import {
 import { lightBand, pointProjector, StarBands, GlStars, packStars } from "./wot-globe-stars.js"
 import { drawFlatRings } from "./wot-outer-rings.js"
 import { HopSpheres } from "./globe-hop-sphere.js"
+import { liveFace, drawLiveRing } from "./globe-live-faces.js"
 import { drawChain, chainPoints, DRAW_IN } from "./globe-chain-painter.js"
 import { levelFor, easeLevel, innerShrink, innerAlpha } from "../net/globe-ring-zoom.js"
 
@@ -41,7 +43,7 @@ const NO_PATH = []
 /** Pictures already drawn into small round bitmaps, kept across globes (see `images` below). */
 const sharedImages = faceCache({ onDrop: e => { if (typeof e === "object") e.width = e.height = 0 } })
 
-export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer = "everyone", lit = null, path = NO_PATH, whose = null, outer = null, hop = null, chain = NO_PATH }) {
+export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer = "everyone", lit = null, path = NO_PATH, whose = null, outer = null, hop = null, chain = NO_PATH, live = null }) {
   const box = useRef(null), canvas = useRef(null), glCanvas = useRef(null)
   const glStars = useRef(null) // the stars' GPU layer under the canvas, or null to draw them on it (wot-globe-stars.js)
   const cam = useRef(newCamera())
@@ -70,7 +72,7 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
   // What the frames draw, read when each frame is drawn: a frame loop started on an earlier render (faces still
   // fading in) would otherwise go on drawing that render's people after the web under it has filled in.
   const scene = useRef(null)
-  scene.current = { web, nodes, weights: LAYER_WEIGHTS[layer] ?? LAYER_WEIGHTS.everyone, path, lit, label: whose ?? "You", outer, chain }
+  scene.current = { web, nodes, weights: LAYER_WEIGHTS[layer] ?? LAYER_WEIGHTS.everyone, path, lit, label: whose ?? "You", outer, chain, live }
 
   const draw = dt => {
     const c = canvas.current
@@ -83,7 +85,7 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     const k = cam.current, project = projector(k, w, h), reduce = reducedMotion()
     loadsLeft.current = LOADS_PER_FRAME
     images.current.frame() // pictures drawn from here on are on screen, and never dropped
-    const { web, nodes, weights, path, lit, label, outer } = scene.current
+    const { web, nodes, weights, path, lit, label, outer, live } = scene.current
     // The far rings behind everything; then the globe, shrunk in place and faded while a Hop layer is picked.
     const level = outer ? ring.current.level : 0, shrink = innerShrink(level)
     if (outer) drawFlatRings(g, outer, { cam: k, w, h, level, spheres: true })
@@ -108,11 +110,11 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     // traceBridges).
     if (!stars.current) stars.current = { bands: new StarBands(), nodes: null, weight: null, faces: [], stars: [], packed: null }
     const st = stars.current
-    if (st.nodes !== nodes || st.weights !== weights || st.path !== path || st.lit !== lit || st.target !== target || st.colours !== STARS) {
-      Object.assign(st, { nodes, weights, path, lit, target, colours: STARS, weight: new Float64Array(nodes.length), faces: [], stars: [], packed: null, pickedPk: undefined })
+    if (st.nodes !== nodes || st.weights !== weights || st.path !== path || st.lit !== lit || st.target !== target || st.live !== live || st.colours !== STARS) {
+      Object.assign(st, { nodes, weights, path, lit, target, live, colours: STARS, weight: new Float64Array(nodes.length), faces: [], stars: [], packed: null, pickedPk: undefined })
       nodes.forEach((node, i) => {
         const weight = st.weight[i] = node.layer === "me" ? 0 : pinned(node.pk) ? 1 : weights[node.layer] * shade(node.pk)
-        if (weight) (traced ? traced.has(node.pk) : node.face && shade(node.pk) === 1) ? st.faces.push(i) : st.stars.push(i)
+        if (weight) (traced ? traced.has(node.pk) : (node.face && shade(node.pk) === 1) || liveFace(live, node.pk, { traced, shade: shade(node.pk) })) ? st.faces.push(i) : st.stars.push(i)
       })
     }
     const into = { x: 0, y: 0, depth: 0, scale: 0 }, put = pointProjector(k, w, h), zoomed = Math.min(k.zoom, 1.8)
@@ -140,10 +142,10 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     const faces = []
     for (const i of st.faces) {
       if (!seen(i)) continue
-      const node = nodes[i], weight = st.weight[i], p = { ...into }, lead = node.layer === "follow"
+      const node = nodes[i], weight = st.weight[i], p = { ...into }, always = !traced && !!live?.has(node.pk), lead = node.layer === "follow"
       const kind = node.pk === target ? "traced" : traced ? "bridge" : lead ? "follow" : "outer"
-      faces.push({ pk: node.pk, node, kind, x: p.x, y: p.y, depth: p.depth, r: faceSize(kind === "traced" ? "traced" : lead ? "follow" : "outer", p, k.zoom),
-        lead: lead || !!traced, alpha: Math.min(1, (lead || traced ? 1 : OUTER_ALPHA) * weight) })
+      faces.push({ pk: node.pk, node, kind, x: p.x, y: p.y, depth: p.depth, r: faceSize(kind === "traced" ? "traced" : lead || always ? "follow" : "outer", p, k.zoom),
+        lead: lead || !!traced, always, alpha: Math.min(1, (lead || traced || always ? 1 : OUTER_ALPHA) * weight) })
     }
 
     // Seats: who shows a face this frame, each fading in or out over a quarter second. You hold the middle seat, so a
@@ -226,8 +228,8 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     // A picked hop's sphere over the globe nested in its middle, turned by the same camera.
     dim.current = 1
-    if (outer) spheres.current.draw(g, outer, { cam: k, w, h, level, focus: pickedRef.current, picture: pk => !!getProfile(pk)?.picture,
-      face: (pk, x, y, r, alpha) => face(g, pk, x, y, r, alpha, "follow", true, true) })
+    if (outer) spheres.current.draw(g, outer, { cam: k, w, h, level, focus: pickedRef.current, live, picture: pk => !!getProfile(pk)?.picture,
+      face: (pk, x, y, r, alpha) => face(g, pk, x, y, r, alpha, "follow", true, !live?.has(pk)) })
     const { chain } = scene.current
     if (outer && chain.length && chain[0].key === pickedRef.current) {
       chainFrame.current = drawChainFrame(g, chain, k, w, h, nodes, shrink)
@@ -256,10 +258,12 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
     }
     if (pictureOnly && !(img && typeof img === "object")) return false
     g.globalAlpha = alpha * dim.current
-    const rim = rims.current
+    const rim = rims.current, on = scene.current.live?.get(pk)
     const [rr, rg, rb] = kind === "me" ? rim.bridge : rim[kind] ?? rim.follow
-    g.beginPath(); g.arc(x, y, r + 1.5, 0, 2 * Math.PI)
-    g.lineWidth = 4; g.strokeStyle = `rgb(${rr} ${rg} ${rb} / .22)`; g.stroke()
+    if (!on) {
+      g.beginPath(); g.arc(x, y, r + 1.5, 0, 2 * Math.PI)
+      g.lineWidth = 4; g.strokeStyle = `rgb(${rr} ${rg} ${rb} / .22)`; g.stroke()
+    }
     if (img && typeof img === "object") g.drawImage(img, x - r, y - r, 2 * r, 2 * r)
     else {
       g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fillStyle = `hsl(${hueOf(pk)} 29% 48%)`; g.fill()
@@ -269,8 +273,11 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
         g.fillStyle = "rgb(255 255 255 / .92)"; g.fillText(initial, x, y + 0.5)
       }
     }
-    g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI)
-    g.lineWidth = Math.max(1.2, r * 0.12); g.strokeStyle = `rgb(${rr} ${rg} ${rb})`; g.stroke()
+    if (on) drawLiveRing(g, on, x, y, r)
+    else {
+      g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI)
+      g.lineWidth = Math.max(1.2, r * 0.12); g.strokeStyle = `rgb(${rr} ${rg} ${rb})`; g.stroke()
+    }
     g.globalAlpha = dim.current
     return true
   }
@@ -326,7 +333,7 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
       glStars.current?.release(); glStars.current = null
     }
   }, [])
-  useEffect(request, [nodes, picked, layer, path, lit, outer])
+  useEffect(request, [nodes, picked, layer, path, lit, outer, live])
   useEffect(() => { chainBorn.current = performance.now(); chainFrame.current = 0; request() }, [chain])
   // A Hop layer eases the globe out to its ring, from rest, so its best people face you (GlobeScene.focus).
   useEffect(() => {

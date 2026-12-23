@@ -36,7 +36,7 @@
   .tabbar, .guest-bar, .screen-head h2, .screen-head button.small, .vault-pill, .vault-pill-btn, .vault-capsule, .search-tabs,
   .compose-cancel, .compose-post, .thread-done, .thread-capsule, .dm-requests-btn, .feed-filter-menu, .feed-mode-list,
   .tapback, .quick-menu, .vault-modes, .desk-back button, .desk-crumb button, .wot-pill, .wot-note, .wot-middle,
-  .wot-menu, .wot-card, .wot-list, .music-player
+  .wot-menu, .wot-card, .wot-list, .wot-live-button, .music-player
 ) { border-color: var(--solid-edge); box-shadow: var(--solid-shadow); }
 /* Where the desktop draws a top bar title or button flat on the bar, it stays flat. */
 :root[data-buttons="solid"] .desk-app .screen-head h2,

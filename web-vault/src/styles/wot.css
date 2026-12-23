@@ -93,10 +93,13 @@
 .wot-path { margin: 0; flex: 1; min-width: 0; font: 13px/1.35 var(--font); color: var(--text); }
 .wot-path.outside { color: var(--text-2); }
 .wot-actions { display: flex; gap: 8px; }
+/* A 320 px phone: the buttons' words made the card's column wider than the card, so the "…" fell off its edge. */
+.wot-card { grid-template-columns: minmax(0, 1fr); }
 /* The card's buttons (cardButton): 38 high capsules, the accent filled for Follow, a faint fill with accent words else. */
 .wot-action { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 38px; min-height: 0; padding: 0 8px;
   border: 0; border-radius: 999px; background: rgb(255 255 255 / .08); color: var(--accent-text); font: 600 14px/1 var(--font); text-decoration: none; white-space: nowrap; }
 .wot-action svg { flex: none; }
+@media (max-width: 359px) { .wot-actions > .wot-action { padding: 0 4px; font-size: 13px; } .wot-actions > .wot-action svg { display: none; } }
 .wot-action.filled { background: var(--accent); color: var(--on-accent); }
 .wot-action:disabled { background: rgb(255 255 255 / .05); color: var(--text-3); }
 .wot-actions .more-wrap { flex: none; }
