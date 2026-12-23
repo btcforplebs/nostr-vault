@@ -16,13 +16,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * The Wallet page's payments. They run here, not in the page, so leaving it neither stops one nor
- * loses its result: the result is always a pill, whatever page is up. A payment the wallet never
+ * loses its result: the result is always a pill, whatever page is up. Every payment the wallet never
  * confirmed is remembered ([unclear], saved, so it outlives the app being closed while a wallet app
  * is open), and the page warns before another goes out. Main thread.
  */
@@ -63,24 +64,24 @@ class WalletPayments internal constructor(
     val paying: StateFlow<Boolean> = _paying.asStateFlow()
 
     private val _unclear = MutableStateFlow(load())
-    /** The last payment that never got a clear answer; another needs the warning first. */
-    val unclear: StateFlow<Unclear?> = _unclear.asStateFlow()
+    /** The payments that never got a clear answer, oldest first. Ask [current] before warning: these can be too old. */
+    val unclear: StateFlow<List<Unclear>> = _unclear.asStateFlow()
 
     /**
      * Pays the invoice [invoice] fetches. Null when nothing was started: one is still on its way, or
-     * the last is [unclear] and the person hasn't been [warned] about it.
+     * some are [unclear] and the person hasn't been [warned] about it.
      */
     fun pay(what: String, sent: String, warned: Boolean, invoice: suspend () -> String): Deferred<Outcome>? {
         if (_paying.value) return null
-        val before = current()
-        if (before != null && !warned) {
-            notifications.showError(warning(before))
+        val open = current()
+        if (open.isNotEmpty() && !warned) {
+            notifications.showError(warning(open))
             return null
         }
         _paying.value = true
         return scope.async {
             val outcome = try {
-                run(what, before, invoice)
+                run(what, invoice)
             } finally {
                 _paying.value = false
             }
@@ -93,7 +94,7 @@ class WalletPayments internal constructor(
         }
     }
 
-    private suspend fun run(what: String, before: Unclear?, invoice: suspend () -> String): Outcome {
+    private suspend fun run(what: String, invoice: suspend () -> String): Outcome {
         val bolt11 = try {
             invoice()
         } catch (e: CancellationException) {
@@ -102,44 +103,52 @@ class WalletPayments internal constructor(
             return Outcome.NotPaid(e.message ?: FAILED)
         }
         // Saved before the wallet is asked: the app can be closed while it answers.
-        save(Unclear(what, now(), com.nostrvault.util.Bolt11.paymentHash(bolt11)))
+        val mine = Unclear(what, now(), com.nostrvault.util.Bolt11.paymentHash(bolt11))
+        save(current() + mine)
         return try {
             nwcService.payInvoice(bolt11)
-            save(null)
+            // An invoice is paid once, so this also settles an earlier try at the same one.
+            save((_unclear.value - mine).filterNot { it.isFor(mine.paymentHash) })
             Outcome.Paid
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Payment: ${e.message}")
             if (NWCService.mayStillSettle(e)) return Outcome.MayStillPay
-            // This one never paid; an earlier unclear one still might.
-            save(before)
+            // This one never paid; the earlier unclear ones still might.
+            save(_unclear.value - mine)
             Outcome.NotPaid(e.message ?: FAILED)
         }
     }
 
-    /** The wallet's history shows how the unclear payment ended: no more warning. */
+    /** The wallet's history shows how some unclear payments ended: no more warning about those. */
     fun seenInHistory(page: List<WalletTransaction>) {
-        val hash = _unclear.value?.paymentHash ?: return
         if (_paying.value) return
-        if (page.any { it.paymentHash.equals(hash, ignoreCase = true) && it.state in ENDED }) save(null)
+        val ended = page.filter { it.state in ENDED }
+        val left = _unclear.value.filterNot { u -> ended.any { u.isFor(it.paymentHash) } }
+        if (left.size != _unclear.value.size) save(left)
     }
 
-    /** [unclear], unless it is too old to still go through. */
-    private fun current(): Unclear? = _unclear.value?.takeIf { now() - it.atMs <= KEEP_MS }
+    /** [unclear] without those too old to still go through. */
+    fun current(): List<Unclear> = _unclear.value.recent()
 
-    private fun load(): Unclear? = prefs.getString(KEY, null)
-        ?.let { runCatching { Json.decodeFromString(Unclear.serializer(), it) }.getOrNull() }
-        ?.takeIf { now() - it.atMs <= KEEP_MS }
+    private fun List<Unclear>.recent() = filter { now() - it.atMs <= KEEP_MS }
 
-    private fun save(next: Unclear?) {
+    private fun Unclear.isFor(hash: String?) = hash != null && hash.equals(paymentHash, ignoreCase = true)
+
+    private fun load(): List<Unclear> = prefs.getString(KEY, null)
+        ?.let { runCatching { Json.decodeFromString(LIST, it) }.getOrNull() }
+        .orEmpty().recent()
+
+    private fun save(next: List<Unclear>) {
         _unclear.value = next
-        prefs.edit().putString(KEY, next?.let { Json.encodeToString(Unclear.serializer(), it) }).commit()
+        prefs.edit().putString(KEY, if (next.isEmpty()) null else Json.encodeToString(LIST, next)).commit()
     }
 
     companion object {
         private const val TAG = "WalletPayments"
         private const val KEY = "unclear"
+        private val LIST = ListSerializer(Unclear.serializer())
         private const val FAILED = "Payment failed"
         /** How long an unconfirmed payment is warned about. */
         internal const val KEEP_MS = 24 * 60 * 60 * 1000L
@@ -148,8 +157,12 @@ class WalletPayments internal constructor(
         const val MAY_STILL_PAY = "Your wallet didn't confirm the payment. It may still go " +
             "through, so check History before sending again."
 
-        fun warning(last: Unclear): String =
-            "Your last payment (${last.what}) was never confirmed and may still go through. " +
+        /** Names every payment in [open], which isn't empty. */
+        fun warning(open: List<Unclear>): String {
+            val which = open.singleOrNull()?.let { "An earlier payment (${it.what}) was" }
+                ?: "${open.size} earlier payments (${open.joinToString("; ") { it.what }}) were"
+            return "$which never confirmed and may still go through. " +
                 "Check History first, or you could pay twice."
+        }
     }
 }

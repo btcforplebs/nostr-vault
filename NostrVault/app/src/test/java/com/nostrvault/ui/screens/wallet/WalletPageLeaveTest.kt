@@ -34,7 +34,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -77,7 +76,7 @@ class WalletPageLeaveTest {
         wallet.completeExceptionally(NWCTimeoutException())
         verify(exactly = 1) { pills.showError(WalletPayments.MAY_STILL_PAY, any(), any()) }
         assertFalse(again.busy.value)
-        assertNotNull("the dialog warns", again.unclearPayment.value)
+        assertEquals("the dialog warns", 1, again.unclearNow().size)
         again.payInvoice(invoice, warned = false)
         coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any()) }
         again.payInvoice(invoice, warned = true)
@@ -106,7 +105,7 @@ class WalletPageLeaveTest {
             coEvery { nwc.payInvoice(any(), any(), any()) } throws NWCNoPreimageException()
             send()
             assertEquals("may still pay", 1, cleared)
-            assertEquals("21 sats to bob@example.com", payments.unclear.value?.what)
+            assertEquals("21 sats to bob@example.com", payments.unclear.value.single().what)
         } finally {
             unmockkObject(LNURLService)
         }
