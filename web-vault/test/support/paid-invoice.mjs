@@ -10,10 +10,13 @@ function polymod(values) {
 }
 const toWords = hex => { const out = []; let acc = 0, bits = 0; for (const byte of Buffer.from(hex, "hex")) { acc = (acc << 8) | byte; bits += 8; while (bits >= 5) { bits -= 5; out.push((acc >> bits) & 31) } } if (bits) out.push((acc << (5 - bits)) & 31); return out }
 
-/** A bolt11 for `hrp` (amount in it) carrying payment hash `hashHex`, zero signature, valid checksum. */
-export function invoiceWithHash(hashHex, hrp = "lnbc210n") {
+const num = (n, len) => Array.from({ length: len }, (_, i) => Math.floor(n / 32 ** (len - 1 - i)) % 32)
+
+/** A bolt11 for `hrp` (amount in it) carrying payment hash `hashHex`, zero signature, valid checksum. `at`: made then
+ *  (unix seconds), good for `lasts` seconds. */
+export function invoiceWithHash(hashHex, hrp = "lnbc210n", { at, lasts } = {}) {
   const p = toWords(hashHex)
-  const data = [...Array(7).fill(1), 1, Math.floor(p.length / 32), p.length % 32, ...p, ...Array(104).fill(0)]
+  const data = [...(at ? num(at, 7) : Array(7).fill(1)), 1, Math.floor(p.length / 32), p.length % 32, ...p, ...(lasts ? [6, 0, 6, ...num(lasts, 6)] : []), ...Array(104).fill(0)]
   const expand = [...[...hrp].map(c => c.charCodeAt(0) >> 5), 0, ...[...hrp].map(c => c.charCodeAt(0) & 31)]
   const mod = polymod([...expand, ...data, 0, 0, 0, 0, 0, 0]) ^ 1
   const check = Array.from({ length: 6 }, (_, i) => (mod >> (5 * (5 - i))) & 31)

@@ -66,8 +66,9 @@ export function MessageCard({ r }) {
   }
   // Play on one that isn't here yet: loaded, then played, unless something else was started meanwhile.
   const loadAndPlay = async () => {
-    const before = current()?.id, found = (await run("loading", loadRef, "missing", "tap"))?.ev
-    if (found && current()?.id === before && !hiddenWhy(found, getBlocks().blocked) && openPlan(found) === "song") openRef(found)
+    const before = current()?.id, g = await run("loading", loadRef, "missing", "tap")
+    const found = (g?.ev || g?.deleted ? g : await localRef(q).catch(() => null))?.ev // no relay has it: the vault may, however late
+    if (found && alive.current && current()?.id === before && !hiddenWhy(found, getBlocks().blocked) && openPlan(found) === "song") openRef(found)
   }
   const plan = ev && !why ? openPlan(ev) : ""
   const playing = usePlaying(plan === "song" ? playItem(ev).id : "")
