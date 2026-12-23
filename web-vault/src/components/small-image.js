@@ -9,9 +9,11 @@ import { useEffect, useState } from "preact/hooks"
 import { TooBig, engineNet, loadOriginal, resetMediaEngine, want } from "../net/media-engine.js"
 import { FEED_PHOTO_CAP } from "../net/media-policy.js"
 import { paced } from "../net/low-data.js"
+import { settled } from "./motion.js"
 
 /** Done stills per url and size: { src, animated }; src null = draw the original. Oldest dropped past MAX. */
 const done = new Map()
+const best = new Map() // the same without its size -> the largest done still: { key, w, v }
 const pending = new Map()
 const MAX = 600
 
@@ -39,7 +41,7 @@ export { ORIGINALS_BYTES, ORIGINAL_MAX_BYTES, TooBig } from "../net/media-engine
 export const PHOTO_CAP_BYTES = FEED_PHOTO_CAP
 /** Tests: the fetch (the engine's), and a clean slate. */
 export const smallImageNet = engineNet
-export function resetSmallImages() { done.clear(); pending.clear(); resetMediaEngine() }
+export function resetSmallImages() { done.clear(); best.clear(); pending.clear(); resetMediaEngine() }
 
 /** `url`'s bytes (net/media-engine.js loadOriginal). `maxBytes`: over it, rejects with TooBig. `pri`: queue order. */
 export const originalOf = (url, { maxBytes = 0, pri = 1 } = {}) => loadOriginal(url, { maxBytes, pri })
@@ -69,11 +71,23 @@ async function makeStill(url, box, fit, maxBytes, pri) {
   } finally { bmp.close() }
 }
 
-function remember(key, v) {
+const nameOf = (url, fit, maxBytes) => `${maxBytes ? `cap${maxBytes}|` : ""}${fit}|${url}`
+const pxOf = box => { const dpr = Math.min(3, Math.max(1, globalThis.devicePixelRatio || 1)); return { w: Math.ceil(box.w * dpr), h: Math.ceil(box.h * dpr) } }
+/** A still already made that can be drawn now in `box`, so a face drawn again elsewhere never blinks: its own, or
+ *  another size's. `rough`: that one is too small to stay (a reply line's 26 px face for a 40 px one), so its own is
+ *  still asked for. Null: none yet. */
+export function readyStill(url, box, fit, maxBytes = 0) {
+  const b = best.get(nameOf(url, fit, maxBytes))
+  return b ? { ...b.v, rough: b.w < pxOf(box).w * 0.75 } : null
+}
+
+function remember(key, v, name, w) {
   done.set(key, v)
+  if (v.tooBig == null && !(best.get(name)?.w > w)) best.set(name, { key, w, v })
   while (done.size > MAX) {
     const [k, old] = done.entries().next().value
     done.delete(k)
+    for (const [n, b] of best) if (b.key === k) { best.delete(n); break }
     if (old.src) URL.revokeObjectURL(old.src)
   }
 }
@@ -85,13 +99,12 @@ export const STOPPED = Object.freeze({ src: null, animated: false, stopped: true
  *  fetch (CORS, 404) is { src: null }: the caller draws the original, which keeps its own error and mesh handling.
  *  STOPPED: every view let go before it came (net/media-engine.js want). */
 export function stillOf(url, box, fit, { maxBytes = 0, pri = 1 } = {}) {
-  const dpr = Math.min(3, Math.max(1, globalThis.devicePixelRatio || 1))
-  const px = { w: Math.ceil(box.w * dpr), h: Math.ceil(box.h * dpr) }
+  const px = pxOf(box)
   const key = `${maxBytes ? `cap${maxBytes}|` : ""}${fit}|${px.w}x${px.h}|${url}`
   if (done.has(key)) { const v = done.get(key); done.delete(key); done.set(key, v); return Promise.resolve(v) }
   if (!pending.has(key)) {
     pending.set(key, makeStill(url, px, fit, maxBytes, pri).catch(() => ({ src: null, animated: false }))
-      .then(v => { pending.delete(key); if (!v.stopped) remember(key, v); return v }))
+      .then(v => { pending.delete(key); if (!v.stopped) remember(key, v, nameOf(url, fit, maxBytes), px.w); return v }))
   }
   return pending.get(key)
 }
@@ -109,13 +122,16 @@ const httpUrl = u => typeof u === "string" && /^https:\/\//i.test(u)
  */
 export function useSmallSrc(url, { box, fit = "cover", lazy = true, maxBytes = 0, pri = 1 } = {}) {
   const ok = httpUrl(url)
-  const [got, setGot] = useState(null) // { url, src, animated }
+  const [got, setGot] = useState(() => { // { url, src, animated }
+    const v = ok && typeof box !== "function" ? readyStill(url, box, fit, maxBytes) : null
+    return v && { url, ...v }
+  })
   const [live, setLive] = useState(false)
   // The node itself, not a ref read once: Preact can put a new node under the same component (the row redrawn), and
   // an observer left on the old, detached one never fires, so the face stayed on its grey placeholder for good
   // (Logen's Notifications 2026-11-20: 37-79 faces). A callback ref re-runs the effect for each node it gets.
   const [el, ref] = useState(null)
-  const has = got?.url === url
+  const has = got?.url === url && !got.rough
   useEffect(() => {
     if (!ok || has) return
     let gone = false, io = null, asked = false, drop = null
@@ -127,7 +143,8 @@ export function useSmallSrc(url, { box, fit = "cover", lazy = true, maxBytes = 0
       const b = typeof box === "function" ? box(el) : box
       if (!b?.w || !b?.h) { setGot({ url, src: null, animated: false }); return }
       asked = true
-      stillOf(url, b, fit, { maxBytes, pri }).then(v => {
+      // Not in the middle of a move: making a big photo small holds up its frames.
+      new Promise(settled).then(() => (gone ? STOPPED : stillOf(url, b, fit, { maxBytes, pri }))).then(v => {
         if (gone) return
         if (v.stopped) { asked = false; if (drop) go(); return } // stopped while away; back on screen: ask again
         letGo(); io?.disconnect(); setGot({ url, ...v })

@@ -58,7 +58,7 @@
 .dash-dot::before { content: ""; position: absolute; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, #33d980 18%, transparent); animation: dash-halo 2.4s ease-in-out infinite alternate; }
 .dash-dot i { position: relative; width: 12px; height: 12px; border-radius: 50%; background: #33d980; }
 @keyframes dash-halo { to { transform: scale(1.25); } }
-@media (prefers-reduced-motion: reduce) { .dash-dot::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dash-dot::before, .dash-spin { animation: none; } }
 /* Box mode: a box that hasn't answered yet is grey, one that doesn't answer red; neither pulses. */
 .dash-dot:not(.running)::before { animation: none; background: color-mix(in srgb, #8e8e93 18%, transparent); }
 .dash-dot:not(.running) i { background: #8e8e93; }

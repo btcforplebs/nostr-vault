@@ -69,7 +69,7 @@
   .dash-dot::before { content: ""; position: absolute; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, #33d980 18%, transparent); animation: dash-halo 2.4s ease-in-out infinite alternate; }
   .dash-dot i { position: relative; width: 12px; height: 12px; border-radius: 50%; background: #33d980; }
   @keyframes dash-halo { to { transform: scale(1.25); } }
-  @media (prefers-reduced-motion: reduce) { .dash-dot::before { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .dash-dot::before, .dash-spin { animation: none; } }
   .dash-menu { position: relative; }
   .dash-more { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--s2); color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
   .dash-menu-list { position: absolute; right: 0; top: 40px; z-index: 2; min-width: 140px; padding: 4px; background: var(--s2); border: 1px solid var(--hair); border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .35); }

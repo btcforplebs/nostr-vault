@@ -1,5 +1,5 @@
 // The Feed on the desktop layout scrolls in its own pane (desktop.css .desk-list), not the window (Logen, 2026-11-03):
-// FeedExtras feedScroller/scrollTopOf/scrollToTop pick the pane there and the window on the phone. Small fake DOM, through Vite's SSR loader for the JSX.
+// FeedExtras feedScroller/scrollTopOf and motion.js scrollToTop pick the pane there and the window on the phone. Small fake DOM, through Vite's SSR loader for the JSX.
 import test, { after } from "node:test"
 import assert from "node:assert/strict"
 import { fileURLToPath } from "node:url"
@@ -40,7 +40,8 @@ globalThis.document = {
 const root = fileURLToPath(new URL("..", import.meta.url))
 const vite = await createServer({ root, configFile: false, logLevel: "silent", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, oxc: { jsx: { runtime: "automatic", importSource: "preact" } } })
 after(() => vite.close())
-const { feedScroller, scrollTopOf, scrollToTop } = await vite.ssrLoadModule("/src/components/FeedExtras.jsx")
+const { feedScroller, scrollTopOf } = await vite.ssrLoadModule("/src/components/FeedExtras.jsx")
+const { scrollToTop } = await vite.ssrLoadModule("/src/components/motion.js")
 
 const pane = () => { const p = new Node(1, "div"); p.className = "desk-list"; p.scrollTop = 0; p.calls = []; p.scrollTo = o => p.calls.push(o); return p }
 
@@ -52,17 +53,23 @@ test("feedScroller: the desktop pane around the list; null (the window) on the p
   assert.equal(feedScroller(null), null)
 })
 
-test("scrollTopOf and scrollToTop use the pane when there is one, else the window", () => {
+test("scrollTopOf uses the pane when there is one, else the window", () => {
   const p = pane()
   p.scrollTop = 1617
   globalThis.scrollY = 0 // the desktop's window never scrolls
   assert.equal(scrollTopOf(p), 1617, "not the window's 0: auto-load must not insert while you read")
-  scrollToTop(p)
-  assert.deepEqual(p.calls, [{ top: 0, behavior: "smooth" }])
-  const win = []
-  globalThis.scrollTo = o => win.push(o)
   globalThis.scrollY = 300
   assert.equal(scrollTopOf(null), 300)
+})
+
+test("scrollToTop scrolls the pane when there is one, else the window", () => {
+  const p = pane(), win = [] // no requestAnimationFrame here: a move is its last step
+  p.scrollTop = 1617
+  globalThis.scrollTo = o => win.push(o)
+  globalThis.scrollY = 300
+  scrollToTop(p)
+  assert.deepEqual(p.calls, [{ top: 0, behavior: "instant" }])
+  assert.deepEqual(win, [])
   scrollToTop(null)
-  assert.deepEqual(win, [{ top: 0, behavior: "smooth" }])
+  assert.deepEqual(win, [{ top: 0, behavior: "instant" }])
 })

@@ -1,7 +1,7 @@
 // New notes go in while the reader stays put (Logen 2026-11-04): with Auto-load on and the Feed scrolled past its first
 // post, what arrives is put in above and the post being read keeps its height, as on the iPhone (FeedStayPut). The
 // browser's own scroll anchoring isn't relied on: iPhone Safari has none. Same pin as Back from a thread (feed-tap.js).
-import { onReaderScroll } from "./tap-line.js"
+import { moving, onReaderScroll, scrollObject } from "./motion.js"
 
 const PIN_MS = 5000 // held this long at most while the cards above draw (images, thread roots), or until the reader scrolls
 /** Above this many pixels down, the reader is at the top: new notes just go in (the list grows upward). */
@@ -57,7 +57,8 @@ export function rebasePins(root, pane) {
  * scrolls or PIN_MS passes. -> a stop function.
  */
 export function holdSpot(root, pane, spot, { ms = PIN_MS } = {}) {
-  if (!root?.querySelector?.(selFor(spot))) return () => {}
+  // A tap or a jump to the top is moving the list: it goes first, and it reads where things are on every frame.
+  if (moving(scrollObject(pane)) || !root?.querySelector?.(selFor(spot))) return () => {}
   let cur = { ...spot }
   const scroller = pane ?? globalThis
   // Looked up every time: `rebasePins` may move the pin to another row, and a row can be redrawn under the same id.

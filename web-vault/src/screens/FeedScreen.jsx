@@ -5,6 +5,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { FeedRows, rootFetcher } from "../components/FeedRows.jsx"
 import { MediaGrid } from "../components/MediaGrid.jsx"
 import { feedPostOpen, savedFeedSpot, useFeedSpot } from "../components/feed-tap.js"
+import { tapRoomHeight } from "../components/tap-line.js"
+import { TapRoom } from "../components/TapRoom.jsx"
+import { settled } from "../components/motion.js"
 import { useCardSizes } from "../components/card-sizes.js"
 import { AT_TOP_PX, holdBehindPill, holdSpot, readingSpot, rebasePins } from "../components/feed-stay.js"
 import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload } from "../net/feed-window.js"
@@ -46,7 +49,8 @@ import { applyFilters, layoutFilters, loadFilters, newerNotes, onFilters, saveFi
 import { takeFeedReload } from "../net/feed-reload.js"
 import { useFeedRetry, FeedFailedEmpty, FirstPublishNote } from "../components/FeedRetry.jsx"
 import { markFeedShown } from "../net/feed-shown.js"
-import { EmptyFollowing, NewPostsPill, OlderButton, PullIndicator, SkeletonRows, usePullToRefresh, feedScroller, scrollTopOf, scrollToTop } from "../components/FeedExtras.jsx"
+import { EmptyFollowing, NewPostsPill, OlderButton, PullIndicator, SkeletonRows, usePullToRefresh, feedScroller, scrollTopOf } from "../components/FeedExtras.jsx"
+import { scrollToTop } from "../components/motion.js"
 
 if (import.meta.env) import("../styles/feeds.css")
 
@@ -536,7 +540,7 @@ export function FeedScreen({ ctx }) {
     const pane = feedScroller(screen.current)
     const el = pane ?? globalThis.document?.scrollingElement ?? globalThis.document?.documentElement
     if (!el?.scrollHeight) return // no layout yet: the next draw asks again
-    const gap = el.scrollHeight - (scrollTopOf(pane) + (pane ? pane.clientHeight : globalThis.innerHeight ?? 0))
+    const gap = el.scrollHeight - tapRoomHeight(screen.current) - (scrollTopOf(pane) + (pane ? pane.clientHeight : globalThis.innerHeight ?? 0))
     if (gap > GROW_PX) return
     // R4: this growth resizes <main>, which wakes the ResizeObserver of any live putIn/holdSpot pin (a sync prepend, a
     // live note). Re-point those pins at the row the reader is on now first, so none of them re-applies a spot the reader
@@ -552,8 +556,9 @@ export function FeedScreen({ ctx }) {
   useEffect(() => {
     if (!globalThis.addEventListener) return
     let raf = 0
+    const grow = () => growNow.current() // after a move, not in it: more posts drawn would hold up its frames
     // Scroll events do not bubble: capture gets the desktop pane's too (FeedExtras feedScroller).
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; growNow.current() }) }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; settled(grow) }) }
     addEventListener("scroll", onScroll, { capture: true, passive: true })
     return () => { removeEventListener("scroll", onScroll, { capture: true }); cancelAnimationFrame(raf) }
   }, [])
@@ -640,6 +645,7 @@ export function FeedScreen({ ctx }) {
           : <Notes shown={drawn} outside={outside} foldKey={feedKey(choice)} memoryOnly layout={layout} keepFeedOrder rankOf={rankOf} fetchRoots={rootFetcher(vault, feedRelays(choice, account.relays.read), { save: false })}
               olderState={olderState} onOlder={ranked || catchup ? null : () => runOlder(() => loadStrange(choice, strange.at(-1)?.created_at - 1))} />}
       </>}
+      <TapRoom />
     </main>
   )
 }

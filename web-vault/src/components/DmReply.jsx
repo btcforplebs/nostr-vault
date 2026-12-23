@@ -2,6 +2,8 @@
 // "Replying to" bar over the box while you write one (Apple DMThreadView's reply bar).
 import { AuthorName } from "./NoteCard.jsx"
 import { lastPreview } from "../net/dms.js"
+import { scrollerOf } from "./chat-scroll.js"
+import { scrollMove } from "./motion.js"
 import { ReplyArrow } from "./BubbleReact.jsx"
 
 const Who = ({ pubkey, me }) => (pubkey === me ? <span class="author-name">You</span> : <AuthorName pubkey={pubkey} />)
@@ -11,8 +13,11 @@ export function jumpTo(id, doc = globalThis.document) {
   const row = doc?.querySelector(`.dm-thread [data-id="${CSS.escape(id)}"]`)
   if (!row) return false
   const bubble = row.classList.contains("dm-bubble") ? row : row.querySelector(".dm-bubble") ?? row
-  const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  bubble.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" })
+  const pane = scrollerOf(bubble)
+  scrollMove(pane, () => {
+    const box = bubble.getBoundingClientRect(), top = pane?.getBoundingClientRect().top ?? 0
+    return bubble.isConnected ? box.top + box.height / 2 - top - (pane?.clientHeight ?? innerHeight) / 2 : null
+  })
   bubble.classList.remove("reply-flash"); void bubble.offsetWidth; bubble.classList.add("reply-flash")
   setTimeout(() => bubble.classList.remove("reply-flash"), 1200)
   return true

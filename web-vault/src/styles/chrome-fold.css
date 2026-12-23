@@ -5,6 +5,7 @@
    to circles on their outer edges (ChromeMorphCapsule): the feed icon on the left, the layout button on the right.
    With no --fold (the desktop layout, or before the app starts it) everything sits at 0, as before. */
 :root { --fold-out: max(0, 1 - var(--fold, 0) / .6); --fold-in: max(0, (var(--fold, 0) - .4) / .6); }
+html[data-fold] :is(.tabbar, a.post-button, .feed-head, .group-voice-mini) { --fold-out: max(0, 1 - var(--fold, 0) / .6); --fold-in: max(0, (var(--fold, 0) - .4) / .6); } /* while they spring, --fold is on them (BARS) */
 
 .tabbar { --tabbar-full: min(420px, 100vw - 2 * var(--gutter)); --tabbar-fold-w: 48px; --tabbar-fold-h: 48px;
   --tabbar-w: calc(var(--tabbar-full) + (var(--tabbar-fold-w) - var(--tabbar-full)) * var(--fold, 0));

@@ -34,7 +34,7 @@ export function Avatar({ pubkey, size = 40, ring = false, load = true, stars = f
   // first in the media engine's queue.
   const small = useSmallSrc(pic ? copy ?? pic : null, { box: { w: size, h: size }, fit: "cover", pri: 0 })
   if (pic && !small.ready) return <div ref={small.ref} class={cls} style={style} {...tap} />
-  if (pic) return <img ref={small.ref} class={cls} style={style} src={small.src} alt="" loading="lazy" onError={fail} {...small.hover} {...tap} />
+  if (pic) return <img ref={small.ref} class={cls} style={style} src={small.src} alt="" loading={small.src === (copy ?? pic) ? "lazy" : undefined} decoding="sync" onError={fail} {...small.hover} {...tap} />
   if ((load || stars) && p && /^[0-9a-f]{64}$/.test(pubkey)) return <img class={cls + " avatar-stars"} style={style} src={constellationUrl(pubkey)} alt="" {...tap} />
   return <div class={cls + " avatar-blank"} style={{ ...style, background: `hsl(${parseInt(pubkey.slice(0, 6), 16) % 360} 45% 35%)` }} {...tap} />
 }
