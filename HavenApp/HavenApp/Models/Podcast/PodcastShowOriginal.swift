@@ -55,6 +55,15 @@ struct PodcastShowOriginal: Codable, Equatable, Sendable {
         PodcastID.all(inTags: tags).lazy.compactMap { if case .show(let g) = $0.id { return g } else { return nil } }.first ?? ""
     }
 
+    /// When the event an edit's `kind` replaces was signed; nil when it replaces none.
+    func replacedAt(kind: Int) -> Int64? {
+        switch kind {
+        case PodcastDiscoveryKind.nativeShow: return createdAt
+        case 0: return profile?.createdAt
+        default: return nil
+        }
+    }
+
     static func fields(tags: [[String]], content: String) -> Fields {
         Fields(title: value(tags, "title") ?? value(tags, "name") ?? "",
                description: value(tags, "description") ?? content, image: value(tags, "image") ?? "",

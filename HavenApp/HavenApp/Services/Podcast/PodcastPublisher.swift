@@ -75,10 +75,13 @@ enum PodcastPublisher {
             for t in templates {
                 let ok = ShowKeyRelayOK(relays: relays)
                 landed.append(ok)
-                sent.append(try await signAsOwner(t, owner: owner, nostr: nostr, onRelayResult: ok.record))
+                sent.append(try await signAsOwner(t, owner: owner, nostr: nostr, newerThan: show.original?.replacedAt(kind: t.kind),
+                                                  onRelayResult: ok.record))
             }
         case .ownKey:
-            for t in templates { sent.append(try signAsShow(t, show: showKey, owner: owner)) }
+            for t in templates {
+                sent.append(try signAsShow(t, show: showKey, owner: owner, newerThan: show.original?.replacedAt(kind: t.kind)))
+            }
             for e in sent {
                 let ok = ShowKeyRelayOK(relays: relays + showRelays)
                 landed.append(ok)
@@ -230,9 +233,9 @@ enum PodcastPublisher {
         return event
     }
 
-    private static func signAsShow(_ t: AudioEventTemplate, show: String, owner: String) throws -> NostrEvent {
+    private static func signAsShow(_ t: AudioEventTemplate, show: String, owner: String, newerThan base: Int64? = nil) throws -> NostrEvent {
         do {
-            return try ShowSigner.sign(kind: t.kind, content: t.content, tags: t.tags, show: show, owner: owner)
+            return try ShowSigner.sign(kind: t.kind, content: t.content, tags: t.tags, show: show, owner: owner, newerThan: base)
         } catch let e as ShowSigner.SignError {
             throw PublishError.show(e)
         }
