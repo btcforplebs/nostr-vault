@@ -144,10 +144,17 @@ internal class HeldMediaBox(known: Float?) {
     }
 }
 
-/** [url]'s box, asked for once: the row keeps it until it is made again or shows another link. */
+/**
+ * [url]'s box, asked for once: the row keeps it until it is made again or shows
+ * another link, and a post open in a threaded feed until it is closed ([OpenPostBoxes]).
+ */
 @Composable
-internal fun rememberHeldMediaBox(url: String, tags: List<List<String>>): HeldMediaBox =
-    remember(url) { HeldMediaBox(knownAspectRatio(tags, url)) }
+internal fun rememberHeldMediaBox(url: String, tags: List<List<String>>): HeldMediaBox {
+    val open = LocalOpenPostBoxes.current
+    return remember(url) {
+        open?.getOrPut(url) { HeldMediaBox(knownAspectRatio(tags, url)) } ?: HeldMediaBox(knownAspectRatio(tags, url))
+    }
+}
 
 /** As wide as offered, at [ratio] but no taller than [maxHeight]: for a picture that is cropped to its box. */
 internal fun Modifier.cappedMediaHeight(ratio: Float, maxHeight: Dp): Modifier = layout { measurable, constraints ->
