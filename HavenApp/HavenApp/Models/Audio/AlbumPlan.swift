@@ -16,13 +16,15 @@ struct AlbumTrackDraft: Identifiable, Equatable, Sendable {
     var upload: Upload?
     /// A song already out: its tags as published.
     var original: [[String]]?
+    /// A song already out: its event's text (lyrics or notes), kept on save.
+    var content = ""
 
     static func new(d: String = MusicTrackBuilder.newD(), title: String) -> AlbumTrackDraft {
         AlbumTrackDraft(id: d, title: title, upload: .uploading, original: nil)
     }
 
-    static func existing(d: String, title: String, tags: [[String]]) -> AlbumTrackDraft {
-        AlbumTrackDraft(id: d, title: title, upload: nil, original: tags)
+    static func existing(d: String, title: String, tags: [[String]], content: String) -> AlbumTrackDraft {
+        AlbumTrackDraft(id: d, title: title, upload: nil, original: tags, content: content)
     }
 }
 
@@ -36,6 +38,12 @@ enum AlbumPlan {
         var artist = ""
         var image = ""
         var genre = ""
+    }
+
+    /// The album as the form opened it, so a save can tell what was edited.
+    struct Opened: Equatable, Sendable {
+        var details = Details()
+        var tracks: [AlbumTrackDraft] = []
     }
 
     /// Why Publish is greyed out, or nil when it can go.
@@ -54,22 +62,26 @@ enum AlbumPlan {
         return nil
     }
 
-    /// One 36787 per track, numbered in the order shown. nil while
-    /// `problem` has a reason.
-    static func templates(_ details: Details, tracks: [AlbumTrackDraft]) -> [AudioEventTemplate]? {
+    /// One 36787 per new track, numbered in the order shown, and one per song
+    /// already out that the edit changes (`AlbumSongEdit`); an untouched song
+    /// isn't sent again. nil while `problem` has a reason.
+    static func templates(_ details: Details, tracks: [AlbumTrackDraft], opened: Opened = Opened()) -> [AudioEventTemplate]? {
         guard problem(details, tracks: tracks) == nil else { return nil }
         func clean(_ s: String) -> String? {
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : t
         }
+        let reordered = tracks.map(\.id) != opened.tracks.map(\.id)
         return tracks.enumerated().compactMap { i, t in
+            if let original = t.original {
+                let edit = AlbumSongEdit.template(t, tags: original, details: details, opened: opened.details,
+                                                  number: reordered ? i + 1 : nil)
+                return edit.tags == original ? nil : edit
+            }
             let fields = MusicTrackBuilder.Fields(
                 title: t.title.trimmingCharacters(in: .whitespacesAndNewlines), artist: clean(details.artist),
                 album: clean(details.title), image: clean(details.image),
                 genres: clean(details.genre).map { [$0] } ?? [], trackNumber: i + 1)
-            if let original = t.original {
-                return MusicTrackBuilder.edited(tags: original, fields: fields)
-            }
             guard case .done(let audio)? = t.upload else { return nil }
             var song = MusicTrackBuilder.Song(d: t.id, title: fields.title, artist: fields.artist, album: fields.album,
                                               image: fields.image, audio: audio, genres: fields.genres)

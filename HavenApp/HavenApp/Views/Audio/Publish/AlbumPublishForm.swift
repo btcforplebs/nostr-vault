@@ -16,7 +16,8 @@ struct AlbumPublishForm: View {
     @StateObject private var upload = AudioPublishService(blossom: BlossomService(configService: .shared, nostrService: .shared))
     @State private var details = AlbumPlan.Details()
     @State private var tracks: [AlbumTrackDraft] = []
-    @State private var before: [AlbumTrackDraft] = []
+    /// The album as it was when the form opened.
+    @State private var opened = AlbumPlan.Opened()
     /// Local copies of new files, by track id, for retry and clean-up.
     @State private var files: [String: URL] = [:]
     @State private var queue: [String] = []
@@ -102,9 +103,9 @@ struct AlbumPublishForm: View {
                                         image: album.artworkURL?.absoluteString ?? "", genre: album.genre ?? "")
             let tags = OwnAudioLibrary.shared.tags
             tracks = album.tracks.compactMap { t in
-                tags[t.address].map { AlbumTrackDraft.existing(d: t.d, title: t.title, tags: $0) }
+                tags[t.address].map { AlbumTrackDraft.existing(d: t.d, title: t.title, tags: $0, content: t.notes) }
             }
-            before = tracks
+            opened = AlbumPlan.Opened(details: details, tracks: tracks)
             if tracks.count != album.tracks.count {
                 error = "Some songs on this album couldn't be read. Close and open the sheet again before saving."
             }
@@ -161,8 +162,8 @@ struct AlbumPublishForm: View {
     }
 
     private func publish() {
-        guard let templates = AlbumPlan.templates(details, tracks: tracks) else { return }
-        let gone = AlbumPlan.removed(before: before, after: tracks)
+        guard let templates = AlbumPlan.templates(details, tracks: tracks, opened: opened) else { return }
+        let gone = AlbumPlan.removed(before: opened.tracks, after: tracks)
         let library = OwnAudioLibrary.shared
         let goneTracks = (editing?.tracks ?? []).filter { gone.contains($0.d) }
         busy = true
