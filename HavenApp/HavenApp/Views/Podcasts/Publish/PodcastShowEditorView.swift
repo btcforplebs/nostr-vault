@@ -128,7 +128,7 @@ struct PodcastShowEditorView: View {
         defer { loading = false }
         let saved = ShowDraftStore.draft(show: editing, owner: owner)
         let known = saved?.original != nil || PodcastNostrShowLoader.shared.hasDetails(editing)
-        switch await PodcastShowDetails.load(show: editing, owner: owner, known: known) {
+        switch await PodcastShowDetails.load(show: editing, owner: owner, known: known, hasDraft: saved != nil) {
         case .found(let found):
             let resumed = saved.map(found.resuming)
             original = resumed?.original ?? found

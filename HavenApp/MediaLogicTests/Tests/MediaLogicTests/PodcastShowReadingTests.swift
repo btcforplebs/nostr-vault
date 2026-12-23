@@ -36,12 +36,19 @@ final class PodcastShowReadingTests: XCTestCase {
         XCTAssertEqual(PodcastNostrShowBuilder.reloaded(good, new, readDetails: true), new)
     }
 
-    func testOnlyAShowNoRelayAndNoListKnowsIsNew() {
-        XCTAssertEqual(PodcastShowReading.missing(answered: 3, listed: false, known: false), .notOut)
-        XCTAssertEqual(PodcastShowReading.missing(answered: 0, listed: false, known: false), .unread, "offline")
-        XCTAssertEqual(PodcastShowReading.missing(answered: 3, listed: true, known: false), .unread, "the relay holding it is down")
-        XCTAssertEqual(PodcastShowReading.missing(answered: 3, listed: nil, known: false), .unread, "your list couldn't be read")
-        XCTAssertEqual(PodcastShowReading.missing(answered: 3, listed: false, known: true), .unread, "seen out before")
+    func testWithNothingSavedHereEveryRelayMustSayNone() {
+        func read(_ answered: Int, all: Bool, draft: Bool = false, listed: Bool? = false, known: Bool = false) -> PodcastShowReading {
+            .missing(answered: answered, confirmedNone: all, hasDraft: draft, listed: listed, known: known)
+        }
+        XCTAssertEqual(read(3, all: true), .notOut)
+        XCTAssertEqual(read(2, all: false), .unread, "the silent relay may hold the show")
+        XCTAssertEqual(read(1, all: false, draft: true), .notOut, "an unfinished setup can go on with a relay down")
+        XCTAssertEqual(read(0, all: false, draft: true), .unread, "offline")
+        for draft in [true, false] {
+            XCTAssertEqual(read(3, all: true, draft: draft, listed: true), .unread, "your list names it")
+            XCTAssertEqual(read(3, all: true, draft: draft, listed: nil), .unread, "your list couldn't be read")
+            XCTAssertEqual(read(3, all: true, draft: draft, known: true), .unread, "seen out before")
+        }
     }
 
     func testAMissingProfileIsOnlyBelievedFromTheRelaysHoldingTheShow() {

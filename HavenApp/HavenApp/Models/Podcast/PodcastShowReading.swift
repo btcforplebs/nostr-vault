@@ -11,11 +11,14 @@ enum PodcastShowReading: Equatable {
     /// It may exist, but it couldn't be read. Not editable now.
     case unread
 
-    /// No 10154 came back. `answered`: relays that answered. `listed`:
+    /// No 10154 came back. `answered`: relays that answered; `confirmedNone`:
+    /// every relay asked did. One is enough only for a show whose unfinished
+    /// setup is on this device (`hasDraft`): with nothing here, a relay that
+    /// is down may be the one holding the show. `listed`:
     /// whether your list of shows names it, nil when that couldn't be read
     /// (it is listed only once it is out). `known`: this device has seen it out.
-    static func missing(answered: Int, listed: Bool?, known: Bool) -> PodcastShowReading {
-        answered > 0 && listed == false && !known ? .notOut : .unread
+    static func missing(answered: Int, confirmedNone: Bool, hasDraft: Bool, listed: Bool?, known: Bool) -> PodcastShowReading {
+        (confirmedNone || (hasDraft && answered > 0)) && listed == false && !known ? .notOut : .unread
     }
 
     /// The show key's kind 0 didn't come back. It has none only when every
