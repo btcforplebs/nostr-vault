@@ -30,5 +30,6 @@ import "./compose.css"
 import "./everyone-banner.css"
 import "./outside-fold.css"
 import "./messages-menu.css"
+import "./message-card.css"
 import "./solid-buttons.css" // Solid Buttons turns the glass opaque (net/solid-buttons.js); its :root[data-buttons] rules outrank the sheets they cover
 import "./post-style.css" // last: Uncarded flattens the cards every sheet above draws
