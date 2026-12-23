@@ -126,6 +126,10 @@ internal object MessageCardText {
     fun plays(ref: MessageRef, note: FeedNote?): Boolean =
         if (note != null) playerId(note) != null else ref.label == "Song" || ref.label == "Podcast"
 
+    /** Whether a card that just filled starts playing: its play button was tapped, and the post isn't [hidden]. */
+    fun startsNow(wanted: Boolean, note: FeedNote?, hidden: String?): Boolean =
+        wanted && note != null && hidden == null && playerId(note) != null
+
     fun opens(note: FeedNote): Boolean = note.kind !in SEALED
 }
 
@@ -185,7 +189,7 @@ fun MessageCard(ref: MessageRef, profiles: Map<String, FeedProfile>) {
     val picture = note?.takeIf { hidden == null }?.let { rememberSavedPicture(it) }
     LaunchedEffect(state) {
         if (state == MessageCardState.Loading || state == MessageCardState.LoadingFromAuthor) return@LaunchedEffect
-        if (playWhenHere && note != null && hidden == null && MessageCardText.playerId(note) != null) openMessagePost(note, profiles)
+        if (note != null && MessageCardText.startsNow(playWhenHere, note, hidden)) openMessagePost(note, profiles)
         // Not found: one that comes in later by itself doesn't start playing.
         playWhenHere = false
     }

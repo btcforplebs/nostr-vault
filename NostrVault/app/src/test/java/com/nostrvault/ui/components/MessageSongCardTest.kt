@@ -39,6 +39,17 @@ class MessageSongCardTest {
         assertNull(MessageEpisode.of(note(30054, listOf("audio", "file:///x.mp3")), null))
     }
 
+    @Test fun onlyAWantedSongThatIsShownStartsAfterLoading() {
+        assertTrue(MessageCardText.startsNow(wanted = true, song, hidden = null))
+        assertTrue(MessageCardText.startsNow(wanted = true, episode, hidden = null))
+        assertFalse("blocked or muted", MessageCardText.startsNow(wanted = true, song, hidden = "Quote from someone you blocked"))
+        assertFalse("not tapped", MessageCardText.startsNow(wanted = false, song, hidden = null))
+        assertFalse("not here", MessageCardText.startsNow(wanted = true, null, hidden = null))
+        assertFalse("nothing to play", MessageCardText.startsNow(wanted = true, note(1), hidden = null))
+        val card = java.io.File("src/main/java/com/nostrvault/ui/components/MessageCard.kt").readText()
+        assertTrue("MessageCardText.startsNow(playWhenHere, note, hidden)" in card)
+    }
+
     @Test fun neitherLoadsItsCover() {
         assertNull(MessageCardText.picture(song))
         assertNull(MessageCardText.picture(episode))
