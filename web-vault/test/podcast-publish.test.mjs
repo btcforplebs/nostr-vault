@@ -63,13 +63,14 @@ test("a new show is checked again before it goes: taken or unknown sends nothing
   assert.equal(sent.length, 0)
   const existing = finalizeEvent({ ...showTemplates(form, me, { guid: "keep-me" })[0], created_at: 1 }, sk)
   let asked = 0
-  await publishShow(ctx, { ...form, title: "Renamed" }, { show: existing, list: null, slot: "taken" }, { publish, find: async () => { asked++ } })
-  assert.equal(asked, 0, "an edit isn't refused for the show it edits")
+  const taken = { list: null, slot: "taken", listKnown: true, silent: [] }
+  await publishShow(ctx, { ...form, title: "Renamed" }, { show: existing, list: null, slot: "taken" }, { publish, find: async () => { asked++; return { ...taken, show: existing } } })
+  assert.equal(asked, 1, "the list is read again; the edit isn't refused for the show it edits")
   assert.deepEqual(sent.map(t => t.kind), [10154, 10064, 10164])
   assert.deepEqual(tag(sent[0], "i"), ["i", "podcast:guid:keep-me"]); assert.deepEqual(tag(sent[0], "title"), ["title", "Renamed"])
   // Lists that no relay took are said, not hidden.
   const flaky = async (_c, t) => { if (t.kind !== 10154) throw new Error("no"); return { event: t } }
-  await assert.rejects(publishShow(ctx, form, { show: existing, slot: "taken" }, { publish: flaky }), /list of shows didn't/)
+  await assert.rejects(publishShow(ctx, form, { show: existing, slot: "taken" }, { publish: flaky, find: async () => taken }), /list of shows didn't/)
 })
 
 test("U2: editing a show keeps its cohosts, its other websites and categories, and other apps' tags", async () => {
@@ -81,7 +82,7 @@ test("U2: editing a show keeps its cohosts, its other websites and categories, a
   const existing = finalizeEvent({ ...base, created_at: 1, tags: [...tags, ["p", co, "cohost"], ["website", "https://second.example"],
     ["t", "music"], ["medium", "podcast"], ["alt", "x"]] }, sk)
   const edit = { ...showFormFrom(existing), title: "Renamed" }
-  await publishShow(ctx, edit, { show: existing, list: null, slot: "taken" }, { publish })
+  await publishShow(ctx, edit, { show: existing, list: null, slot: "taken" }, { publish, find: async () => ({ show: existing, list: null, slot: "taken", listKnown: true }) })
   const out = sent[0].tags
   assert.ok(out.some(t => t[0] === "p" && t[1] === co && t[2] === "cohost"), "cohost kept")
   assert.ok(out.some(t => t[0] === "website" && t[1] === "https://second.example"), "second website kept")
@@ -112,7 +113,7 @@ test("round trip on a throwaway relay: free before, the show and your list after
   after(() => { relay.close(); pool.close?.([relay.url]) })
   const ctx = { session: { pubkey: me }, account: { relays: { write: [relay.url], read: [] } } }
   const before = await findOwnShow(ctx, { ask: (u, f) => askRelay(u, f, 3000) })
-  assert.deepEqual(before, { show: null, list: null, slot: "free" })
+  assert.deepEqual(before, { show: null, list: null, slot: "free", listKnown: true, silent: [] })
   const publish = async (_c, t) => { const ev = finalizeEvent({ ...t }, sk); await Promise.any(pool.publish([relay.url], ev)); return { event: ev } }
   await publishShow(ctx, form, before, { publish, find: c => findOwnShow(c, { ask: (u, f) => askRelay(u, f, 3000) }) })
   assert.deepEqual(relay.events.map(e => e.kind), [10154, 10064, 10164])
@@ -122,6 +123,56 @@ test("round trip on a throwaway relay: free before, the show and your list after
     "a second new show from a stale page doesn't replace the first")
   const dead = await findOwnShow({ ...ctx, account: { relays: { write: ["ws://127.0.0.1:1"], read: [] } } }, { ask: (u, f) => askRelay(u, f, 1000) })
   assert.equal(dead.slot, "unknown")
+})
+
+// ---- W1 #3 (web bug hunt 2026-12-22): a relay that times out never costs you the other shows in your list.
+const signedList = (shows, at) => finalizeEvent({ kind: 10064, created_at: at, content: "", tags: shows.map(p => ["p", p]) }, sk)
+/** An account on `answers`' relays: url -> askRelay's reply. `signed` fills with what publishShow sends. */
+function showAccount(answers, { vault, listed } = {}) {
+  const signed = [], relays = Object.keys(answers)
+  const ctx = { session: { pubkey: me }, ...(vault ? { vault: { outbox: { query: async () => vault } } } : {}), account: { relays: { write: relays, read: [], ...(listed ? { listed } : {}) } } }
+  return { ctx, signed, publish: async (_c, t) => { signed.push(t); return { event: t } }, find: c => findOwnShow(c, { ask: async url => answers[url] }) }
+}
+const yes = (...events) => ({ events, answered: true, connected: true })
+const TIMED_OUT = { events: [], answered: false, connected: true }, DOWN = { events: [], answered: false, connected: false }
+const myShow = finalizeEvent({ ...showTemplates(form, me, { guid: "g" })[0], created_at: 1 }, sk)
+
+test("W1 #3: saving while the relay with your list times out signs nothing, and names the relay", async () => {
+  const a = showAccount({ "wss://fast.example": yes(myShow), "wss://slow.example": TIMED_OUT })
+  const found = await a.find(a.ctx)
+  assert.equal(found.slot, "taken"); assert.equal(found.listKnown, false)
+  await assert.rejects(publishShow(a.ctx, form, found, a), /no answer from slow\.example.*nothing was changed/)
+  assert.deepEqual(a.signed, [])
+  // An old copy elsewhere is no better: the silent relay may hold the newer one.
+  const b = showAccount({ "wss://fast.example": yes(myShow, signedList([me], 5)), "wss://fast2.example": yes(), "wss://slow.example": TIMED_OUT })
+  await assert.rejects(publishShow(b.ctx, form, await b.find(b.ctx), b), /couldn't be checked/)
+  assert.deepEqual(b.signed, [])
+  // A new show, too.
+  const n = showAccount({ "wss://fast.example": yes(), "wss://slow.example": TIMED_OUT })
+  await assert.rejects(publishShow(n.ctx, form, { show: null, list: null, slot: "free" }, n), /couldn't be checked/)
+  assert.deepEqual(n.signed, [])
+})
+
+test("W1 #3: the list is read again at Save, so a page opened while the relay was silent keeps every show", async () => {
+  const answers = { "wss://fast.example": yes(myShow), "wss://slow.example": TIMED_OUT }
+  const a = showAccount(answers)
+  const found = await a.find(a.ctx)
+  answers["wss://slow.example"] = yes(signedList([other, me], 9))
+  await publishShow(a.ctx, form, found, a)
+  assert.deepEqual(a.signed.map(t => t.kind), [10154, 10064, 10164])
+  for (const l of a.signed.slice(1)) assert.deepEqual([...listedShows(l)].sort(), [other, me].sort())
+})
+
+test("W1 #3: a relay that's down doesn't block a list the others hold, but does block 'no list'; a silent read relay doesn't count; the vault's copy is used", async () => {
+  const held = signedList([other, me], 9)
+  const a = showAccount({ "wss://one.example": yes(myShow, held), "wss://two.example": yes(), "wss://down.example": DOWN })
+  await publishShow(a.ctx, form, await a.find(a.ctx), a)
+  assert.deepEqual([...listedShows(a.signed[1])].sort(), [other, me].sort())
+  const b = showAccount({ "wss://one.example": yes(myShow), "wss://two.example": yes(), "wss://down.example": DOWN })
+  assert.equal((await b.find(b.ctx)).listKnown, false, "the one that's down may hold the only copy")
+  const c = showAccount({ "wss://one.example": yes(myShow), "wss://reads.example": TIMED_OUT }, { listed: ["wss://one.example"], vault: [held] })
+  const found = await c.find(c.ctx)
+  assert.equal(found.listKnown, true); assert.equal(found.list.id, held.id)
 })
 
 test("the pages: routes #/show and #/episode, on the phone and the desktop, and the fan's Episode opens the episode form", async () => {
