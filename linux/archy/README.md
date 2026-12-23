@@ -145,14 +145,14 @@ It prints 64 letters and numbers. Your command prompt may follow straight after 
 
 **Keep this code private. It never expires**, and it is all anyone who can open the setup page needs to add their own
 device to your vault. You need it again whenever you add or remove a device, so a password manager is a good place for
-it. The setup page can't change it.
+it. If someone else sees it, [change it](#if-your-setup-code-leaks).
 
 Some screens say the code is on the app's page in the dashboard. After an install by hand it isn't there: Archy shows
 it only for apps in its signed app list.
 
-<!-- PENDING: Tidy is checking whether the dashboard opens over HTTPS. Update this paragraph with the result. -->
-Once Nostr Vault is in that list, open the dashboard with `https://` before you show the code there, so nobody on your
-network can read it. **Not confirmed yet:** we are still checking that the dashboard opens over HTTPS.
+Once Nostr Vault is in that list, type `https://` yourself when you open the dashboard to show the code. The dashboard
+also opens over plain `http://` and doesn't switch over, and then others on your network could read the code. Expect the
+same certificate warning as for the setup page, explained below.
 
 ## Copy your node's npub
 
@@ -210,6 +210,35 @@ Nothing already in the vault is deleted.
 
 **A removed device can still finish a file that was nearly done.** In our tests, 30 to 42 MB that was already on its
 way still arrived. Files the device saved earlier stay on it too.
+
+## If your setup code leaks
+
+**Not tested.** This follows Archy's code and ours. Change the code first, then check your devices, so nobody can add
+one again behind you. Your notes, media, owner and devices stay.
+
+1. On the node, delete the old code. This removes only the code, not your vault:
+
+   ```sh
+   sudo rm /var/lib/archipelago/secrets/nostr-vault-setup-code
+   ```
+
+2. In the dashboard, open Nostr Vault and choose **Restart**. Archy makes a new code and starts the vault with it.
+3. [Get the new code](#get-the-setup-code) and save it. It must be different from the old one.
+4. Open the setup page and enter the **old** code. The page must refuse it. If it still works, choose **Stop** in the
+   dashboard so nobody can use the vault, and ask for help.
+5. Enter the new code and look through **Your devices**. Remove every device you don't know. A name can be made up, so
+   if you aren't sure about one, remove it and add your own device again.
+6. Check that **Your node's npub** still matches the one on the **F\*ck IPs Mesh** card. If it doesn't, save the right
+   one before you add a device.
+
+The restart also cancels any QR code or link for adding a device that hasn't been used yet, and signs out any setup
+page that is still open. Make a new QR code if you need one.
+
+A device someone else added could read your vault, and add or delete files, until you removed it. You can't take back
+what it copied.
+
+Archy's own backups include the setup code. Restoring one from before the change can bring the old code back, so do
+these steps again if you restore one.
 
 ## Turn off the app's Tor address
 
