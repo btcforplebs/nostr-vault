@@ -14,6 +14,12 @@ final class ChatHeldMessages: ObservableObject {
         if store.hold(words: words, items: items, account: account, chat: chat) { revision += 1 }
     }
 
+    /// Items that didn't fit in the message stay held for the next one. No new
+    /// `revision`: the chat that just took the rest must not ask again at once.
+    func keepRest(_ items: [DMPickedMedia], account: String, chat: String) {
+        store.hold(words: nil, items: items, account: account, chat: chat)
+    }
+
     func take(account: String, chat: String) -> ChatHeldSends<DMPickedMedia>.Held? {
         store.take(account: account, chat: chat)
     }
