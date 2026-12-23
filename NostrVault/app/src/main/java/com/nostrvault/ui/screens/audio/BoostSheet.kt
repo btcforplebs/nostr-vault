@@ -136,7 +136,7 @@ fun BoostSheet(
                     enabled = payments.isNotEmpty() && !sending,
                     onClick = {
                         val toPay = payments
-                        val context = BoostSender.Context(track.title, seconds, message, item(track))
+                        val context = BoostSender.Context(track.title, seconds, message, item(track), model.nostr.lockPostingAccount())
                         sending = true
                         scope.launch {
                             try {
