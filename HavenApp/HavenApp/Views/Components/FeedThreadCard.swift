@@ -195,6 +195,7 @@ struct FeedThreadCard: View {
             lineTops?.contentTops[id] = y
             lineTops?.foldHold.lineMoved(id, top: y)
         }
+        .onAppear { lineTops?.foldHold.lineBack(id) }
         .onDisappear { lineTops?.foldHold.lineGone(id) }
     }
 
