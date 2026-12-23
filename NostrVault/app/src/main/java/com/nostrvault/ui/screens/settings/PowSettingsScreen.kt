@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 
 /**
  * Proof of Work (NIP-13) settings screen.
- * Allows configuring mining difficulty per event type.
+ * Allows configuring mining difficulty for posts.
  */
 
 @HiltViewModel
@@ -37,10 +37,6 @@ fun PowSettingsScreen(
     val prefs = viewModel.powPreferences
     val noteEnabled by prefs.noteEnabled.collectAsState()
     val noteDifficulty by prefs.noteDifficulty.collectAsState()
-    val reactionEnabled by prefs.reactionEnabled.collectAsState()
-    val reactionDifficulty by prefs.reactionDifficulty.collectAsState()
-    val dmEnabled by prefs.dmEnabled.collectAsState()
-    val dmDifficulty by prefs.dmDifficulty.collectAsState()
 
     Scaffold(
         topBar = {
@@ -68,7 +64,7 @@ fun PowSettingsScreen(
                 .padding(16.dp),
         ) {
             Text(
-                text = "NIP-13 proof of work adds computational cost to your events, helping prevent spam and increasing relay acceptance.",
+                text = "NIP-13 proof of work adds computational cost to your posts, helping prevent spam and increasing relay acceptance.",
                 color = SecondaryText,
                 fontSize = 13.sp,
             )
@@ -84,28 +80,6 @@ fun PowSettingsScreen(
                 onToggle = prefs::setNoteEnabled,
                 onDifficultyChange = prefs::setNoteDifficulty,
             )
-
-            Spacer(Modifier.height(24.dp))
-
-            PowSection(
-                title = "Reactions",
-                subtitle = "Kind 7 likes and emoji reactions",
-                enabled = reactionEnabled,
-                difficulty = reactionDifficulty,
-                onToggle = prefs::setReactionEnabled,
-                onDifficultyChange = prefs::setReactionDifficulty,
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            PowSection(
-                title = "Old-style Direct Messages",
-                subtitle = "Kind 4 (NIP-04) messages only. Private NIP-17 messages are not mined.",
-                enabled = dmEnabled,
-                difficulty = dmDifficulty,
-                onToggle = prefs::setDmEnabled,
-                onDifficultyChange = prefs::setDmDifficulty,
-            )
         }
     }
 }
@@ -118,7 +92,7 @@ private fun PowSection(
     difficulty: Int,
     onToggle: (Boolean) -> Unit,
     onDifficultyChange: (Int) -> Unit,
-    help: SettingsHelp? = null,
+    help: SettingsHelp,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -132,7 +106,7 @@ private fun PowSection(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (help != null) InfoButton(help)
+                InfoButton(help)
             }
             Text(
                 text = subtitle,

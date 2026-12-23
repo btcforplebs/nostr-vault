@@ -144,12 +144,9 @@ struct FeedActions {
         // Never this phone's own 127.0.0.1: no other client could find the note.
         let relayHint = ConfigService.shared.config.replyRelayHint
         Task {
-            let powSnap = PowPreferences.snapshot()
-            let powDiff = powSnap.reactionEnabled ? powSnap.reactionDifficulty : 0
-            let signed = await nostrService.mineAndSignEventAsync(kind: 7, content: content,
+            let signed = await nostrService.signEventAsync(kind: 7, content: content,
                 tags: CustomEmoji.reactionEventTags(noteId: noteId, relayHint: relayHint, authorPubkey: note.pubkey,
-                                                    noteKind: note.kind, content: content, emojiTag: emojiTag),
-                difficulty: powDiff)
+                                                    noteKind: note.kind, content: content, emojiTag: emojiTag))
             await MainActor.run {
                 // Changed or removed while signing: this one never goes out.
                 guard feedService.pendingReactionTokens[noteId] == token else { return }

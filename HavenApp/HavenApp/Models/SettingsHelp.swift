@@ -168,7 +168,7 @@ enum SettingsHelp: String, CaseIterable {
         case .relayBackup: return "Saves or restores your notes and media as a file. Briefly pauses the relay."
         case .relayAutoStart: return "Starts your relay automatically when the device turns on."
         case .relayExternal: return "Uses another app's relay instead of the built-in one. Pauses notifications and broadcasting."
-        case .advPow: return "Adds extra computation to your posts to discourage spam. Slower to send, harder to spam."
+        case .advPow: return "Adds extra computation to your posts to discourage spam. Slower to send, harder to spam. Reactions and private messages never use it."
         case .advDatabase: return "Shows which storage engine your relay uses. View only."
         case .advLogLevel: return "How much detail your relay writes to its logs. Takes effect after restart."
         case .advFactoryReset: return "Stops your relay and permanently deletes all its data and settings."
