@@ -132,8 +132,7 @@ import com.nostrvault.ui.notification.FollowKind
                         content = base.content,
                         tags = tags,
                         lockedTo = lock,
-                        // After a refused copy found just now too, or a relay holding it would keep it.
-                        notBefore = maxOf(base.createdAt, found?.takeIf { it != fetched }?.createdAt ?: 0L) + 1,
+                        notBefore = refusedLists.notBefore(owner, base.createdAt),
                     ) }.onFailure { Log.e(TAG, "contact list not signed: ${it.message}") }
                         .getOrElse { e ->
                             // The list is the previous account's: nothing to roll back here.
@@ -167,8 +166,7 @@ import com.nostrvault.ui.notification.FollowKind
                             } else {
                                 refusal = FollowPublishFailure.AllRefused
                                 // The next edit builds on the list before it, not on one nobody has.
-                                refusedLists.refused(it, base)
-                                knownContactList = refusedLists.settled(knownContactList)
+                                listRefused(it, base)
                                 fail(event.createdAt)
                             }
                         }
