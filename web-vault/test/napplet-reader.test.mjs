@@ -203,10 +203,17 @@ test("mediaViewOf: trailing punctuation off the link; no media or no match -> nu
 
 test("marks: the Reader's inline marks are the classic note text's, rule for rule", async () => {
   const classic = await import("../src/net/inline-md.js")
-  const src = fs.readFileSync(new URL("../src/net/inline-md.js", import.meta.url), "utf8")
-  assert.equal(R.MARKS.source, /const RE = \/(.+)\/g\n/.exec(src)[1], "same expression as inline-md.js")
   for (const t of ["**bold** and __b__", "*it* _it_ snake_case_word", "~~gone~~ `x = 1`", "plain", "a * b * c", "**unclosed"])
     assert.deepEqual(plain(R.inlineMarks(t)), classic.inlineMarks(t), t)
+  // The two are written differently (inline-md.js reads mark by mark): the same parts for 20,000 made-up lines, the
+  // same ones each run.
+  const bits = ["*", "**", "_", "__", "~~", "~", "`", "a", "b1", "é", " ", "\n", "\r"]
+  let seed = 7
+  const next = n => (seed = (seed * 48271) % 2147483647) % n
+  for (let i = 0; i < 20_000; i++) {
+    const t = Array.from({ length: 1 + next(14) }, () => bits[next(bits.length)]).join("")
+    assert.deepEqual(plain(R.inlineMarks(t)), classic.inlineMarks(t), JSON.stringify(t))
+  }
 })
 
 test("hashtags: classic rules (not after a letter or digit, needs a letter, <= 64); a link's #fragment stays the link", () => {

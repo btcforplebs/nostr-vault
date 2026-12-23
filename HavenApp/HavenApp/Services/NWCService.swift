@@ -15,6 +15,9 @@ struct NWCService {
         case noPreimage
         /// `pay_invoice` reached the wallet's relay but no reply came in `ZapWait.reply`.
         case sentNoReply
+        /// Refused after the request had gone out a second time (`ZeusWakeRules.refusalIsFinal`):
+        /// the first copy may still be paid, whatever the refusal says.
+        case refusedAfterResend
         /// pay_invoice answered with a NIP-47 error. Only a code in `NWCReply.refusedCodes`
         /// proves nothing was paid; any other (or none) may still settle.
         case walletError(code: String?, message: String)
@@ -23,7 +26,7 @@ struct NWCService {
         /// failed. A reply without a preimage counts too (some wallets and Cashu mints send none).
         var mayStillSettle: Bool {
             switch self {
-            case .sentNoReply, .noPreimage: return true
+            case .sentNoReply, .refusedAfterResend, .noPreimage: return true
             case .walletError(let code, _): return NWCReply.walletErrorMayStillSettle(code: code)
             default: return false
             }
@@ -39,6 +42,7 @@ struct NWCService {
             case .responseDecodeError: return "Wallet returned an unexpected response format"
             case .noPreimage: return "The wallet didn't confirm the payment"
             case .sentNoReply: return "Sent to your wallet. It hasn't answered yet, so it may still pay."
+            case .refusedAfterResend: return "Your wallet didn't confirm the payment. It may still pay, so check History before sending again."
             case .walletError(let code, let message):
                 return NWCReply.paymentRefused(code: code)
                     ? message
