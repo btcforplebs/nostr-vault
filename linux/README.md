@@ -77,6 +77,16 @@ For app stores (Start9, Umbrel), three more switches:
   update from the StartOS Marketplace or the Umbrel App Store.
 - `NV_MOVE_ROOT=` (set, empty): Storage › Move is off, because the store owns the disk.
 
+## The Archy package
+
+`archy/manifest.yml` and the `archy` stage of `Dockerfile` are Nostr Vault as an Archy (Archipelago OS) app: only
+havend and its engine (`NV_MODE=archy`), as uid 10002 from the start, with a read-only root and no capabilities. There
+is no nv-mesh, host network or web app: devices arrive through Archy's own FIPS node. `archy/start.sh` replaces
+`supervise.sh` there. `archy/check.py --image <ref>` runs an image the way the manifest says and checks all of this.
+CI does that for amd64 and arm64 on pull requests that touch the image, and keeps the test image as the run's
+`nostr-vault-archy` artifact (an OCI archive: `skopeo copy oci-archive:… containers-storage:localhost/…`). Nothing
+publishes it yet.
+
 ## Build
 
 From the repo root, on any machine with Docker Buildx. The Go programs and the web app build on the machine's own
