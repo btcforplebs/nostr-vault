@@ -152,6 +152,42 @@ final class ZapPendingTests: XCTestCase {
         XCTAssertNotNil(text.range(of: #"isQuiet != true \{\s*pending\.end\(pendingKey, zapId\)"#, options: .regularExpression))
     }
 
+    /// Tron's review: switching accounts mid-boost paid the rest from the new account.
+    func testAPaymentHoldsOnlyForTheAccountThatTapped() {
+        XCTAssertTrue(PayingAccount.holds("aa", activeNow: "AA"))
+        XCTAssertTrue(PayingAccount.holds("aa", activeNow: "aa", signer: "AA"))
+        XCTAssertFalse(PayingAccount.holds("aa", activeNow: "bb"))
+        XCTAssertFalse(PayingAccount.holds("aa", activeNow: "aa", signer: "bb"), "signed during a switch and back")
+        XCTAssertFalse(PayingAccount.holds("aa", activeNow: "bb", signer: "aa"))
+    }
+
+    /// `marks` in this order in the file, each searched for after the one before.
+    private func assertOrder(_ path: String, _ marks: [String]) throws {
+        let text = try String(contentsOf: Self.appFile(path), encoding: .utf8)
+        var from = text.startIndex
+        for mark in marks {
+            let found = try XCTUnwrap(text.range(of: mark, range: from..<text.endIndex), "\(path): \(mark)")
+            from = found.upperBound
+        }
+    }
+
+    func testTheAccountIsSavedAtTheTapAndCheckedBeforeSigningAndPaying() throws {
+        try assertOrder("Services/ZapService.swift",
+                        ["let account = account ?? ZapPayer.activeAccountHex()", "await pending.claim(",
+                         "try Self.requireActive(account)\n            guard let signedZapReq", "signEventAsync(",
+                         "try Self.requireActive(account, signer: signedZapReq.pubkey)", "fetchInvoice(",
+                         "try Self.requireActive(account)\n            pending.paying(", "payAndWatch(invoice: invoice, account: account"])
+        try assertOrder("Services/Audio/BoostSender.swift",
+                        ["out.values.contains(.accountChanged) ? .accountChanged",
+                         "guard await holds(context) else { return .accountChanged }\n            guard let signed", "signEventAsync(",
+                         "guard await holds(context, signer: signed.pubkey)", "fetchInvoice(",
+                         "guard await holds(context) else { return .accountChanged }", "accountHex: context.account"])
+        try assertOrder("Views/Audio/BoostSheet.swift", ["account: ZapPayer.activeAccountHex()", "Task {", "BoostSender.send("])
+        try assertOrder("Views/Audio/SongSplitZapSheet.swift",
+                        ["interactiveDismissDisabled(sending && !finished)", "let account = ZapPayer.activeAccountHex()", "Task {",
+                         "account: account)", "catch ZapService.ZapError.accountChanged", "return"])
+    }
+
     func testPeopleASongIsSplitBetweenAreNotRepeats() {
         let item = AudioZapItem(target: .track(address: "36787:pk:song"))
         XCTAssertNotEqual(item.pendingItem(paying: "a"), item.pendingItem(paying: "b"))

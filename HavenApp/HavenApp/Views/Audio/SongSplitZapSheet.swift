@@ -17,7 +17,7 @@ struct SongSplitZapSheet: View {
     @State private var status: [String: RowStatus] = [:]
     @State private var sending = false
 
-    enum RowStatus: Equatable { case sending, sent, failed }
+    enum RowStatus: Equatable { case sending, sent, failed, accountChanged }
 
     private var amount: Int { TypedAmount.sats(amountText, max: 10_000_000) ?? 0 }
     private var shares: [SongZapSplit.Share] { SongZapSplit.shares(recipients, total: amount) }
@@ -58,6 +58,7 @@ struct SongSplitZapSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(sending && !finished)
         .onAppear {
             if amountText.isEmpty { amountText = String(configService.config.quickZapSats) }
             let missing = recipients.map(\.pubkey).filter { nostrService.profiles[$0] == nil }
@@ -101,6 +102,7 @@ struct SongSplitZapSheet: View {
     }
 
     private func note(for share: SongZapSplit.Share, loaded: Bool) -> String {
+        if status[share.recipient.pubkey] == .accountChanged { return "Not sent: you switched accounts" }
         if !loaded { return "Looking up…" }
         if lightningAddress(share.recipient.pubkey) == nil { return "Can't take zaps: skipped" }
         if share.sats == 0 { return "Under 1 sat: skipped" }
@@ -112,13 +114,14 @@ struct SongSplitZapSheet: View {
         switch status[pubkey] {
         case .sending?: ProgressView().controlSize(.small)
         case .sent?: Image(systemName: "checkmark.circle.fill").foregroundColor(.green).accessibilityLabel("Sent")
-        case .failed?: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityLabel("Failed")
+        case .failed?, .accountChanged?: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityLabel("Failed")
         case nil: EmptyView()
         }
     }
 
     /// One zap per payable part, in order. A failed one is marked and the
-    /// rest still go (the zap toast says why it failed).
+    /// rest still go (the zap toast says why it failed). Switching accounts
+    /// stops the rest: they pay from the account that tapped Zap, or not at all.
     private func send() {
         let parts = payable.compactMap { share in
             lightningAddress(share.recipient.pubkey).map { (share, $0) }
@@ -128,14 +131,20 @@ struct SongSplitZapSheet: View {
         for (share, _) in parts { status[share.recipient.pubkey] = .sending }
         let item = AudioZapItem(target: .track(address: address))
         let message = comment
+        let account = ZapPayer.activeAccountHex()
         Task {
-            for (share, lud) in parts {
+            for (index, (share, lud)) in parts.enumerated() {
                 do {
                     try await ZapService.shared.zapNote(noteId: "", notePubkey: share.recipient.pubkey, lud16: lud,
                                                        amountSats: share.sats, message: message,
                                                        extraReceiptRelays: share.recipient.relay.map { [$0] } ?? [],
-                                                       item: item)
+                                                       item: item, account: account)
                     status[share.recipient.pubkey] = .sent
+                } catch ZapService.ZapError.accountChanged {
+                    for (unsent, _) in parts[index...] { status[unsent.recipient.pubkey] = .accountChanged }
+                    // Said here too: the sheet may be closed by now.
+                    ErrorNotificationManager.shared.show("You switched accounts, so the rest of your split zap wasn't sent.")
+                    return
                 } catch {
                     status[share.recipient.pubkey] = .failed
                 }

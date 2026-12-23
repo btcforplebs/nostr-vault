@@ -168,13 +168,18 @@ struct BoostSheet: View {
     private func send() {
         guard !sending else { return }
         let toPay = payments
-        let context = BoostSender.Context(episode: track.title, seconds: seconds, message: message, item: item())
+        let context = BoostSender.Context(episode: track.title, seconds: seconds, message: message, item: item(),
+                                          account: ZapPayer.activeAccountHex())
         sending = true
         Task {
             let out = await PendingPayments.shared.run(pendingKey, unclear: { $0.values.contains(.mayStillSettle) }) {
                 await BoostSender.send(toPay, context: context)
             }
             results = out
+            // Said here too: the sheet may be closed by now.
+            if out.values.contains(.accountChanged) {
+                ErrorNotificationManager.shared.show("You switched accounts, so the rest of your boost wasn't sent.")
+            }
             sending = false
         }
     }

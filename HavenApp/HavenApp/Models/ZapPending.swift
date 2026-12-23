@@ -55,6 +55,19 @@ enum ZapReceiptMatch {
     }
 }
 
+/// The account a payment is locked to when Send is tapped. Looking up the address, signing and the
+/// invoice take seconds, long enough to switch accounts: the rest would then be signed by, and paid
+/// from, an account nobody picked.
+enum PayingAccount {
+    static let changed = "You switched accounts, so this wasn't sent."
+
+    /// Checked before signing, on the signed request (`signer`), and before paying.
+    static func holds(_ atTap: String, activeNow: String, signer: String? = nil) -> Bool {
+        let locked = atTap.lowercased()
+        return activeNow.lowercased() == locked && (signer.map { $0.lowercased() == locked } ?? true)
+    }
+}
+
 /// Payments still on their way, by what they pay, so a second tap asks before paying again
 /// (the 2x 1,000 sats to the same address 26 s apart on 2026-11-19). A payment counts from the
 /// tap, not from when the invoice is paid: looking up the address, signing and the invoice can
