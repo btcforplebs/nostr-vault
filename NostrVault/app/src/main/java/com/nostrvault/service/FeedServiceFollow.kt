@@ -97,25 +97,20 @@ import com.nostrvault.ui.notification.FollowKind
                     // One of the account's own relays has it after all: not refused.
                     if (asked != null) refusedLists.taken(asked, own)
                     val lookup = asked?.let(refusedLists::real)
-                    // And the one this app still has, when only that is left of it (ListBackupService.currentList says to come here),
-                    // unless an own relay has another device's list.
-                    val lastReal = refusedLists.lastReal(owner)
-                    val theirs = asked != null && otherDeviceListOn(own, asked, owner, accountKey)
-                    val fetched = if (theirs) lookup?.event?.asListCopy()
-                    else listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy()), lastReal.takeIf { lookup != null })
+                    // And the one this app still has, when only that is left of it (ListBackupService.currentList says to come here).
+                    val fetched = listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy()), refusedLists.lastReal(owner).takeIf { lookup != null })
                         .maxByOrNull { it.createdAt }
-                    val known = knownContactList?.takeUnless { theirs && it.createdAt == lastReal?.createdAt }
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
                     val why = if (lookup == null) ListMerge.NOT_ANSWERED
-                        else FollowListKnown.unknownWhy(own, lookup, fetched != null || known?.owner == owner)
+                        else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)
                     // "No list" while the screen shows follows (restored at launch, no copy held yet) is unproven, however
                     // many relays answered: building on nothing would publish just this edit and wipe the list. Same as
                     // web guardRefusal's appCount (Tron, #2612). A fresh key has none.
                     // Nor when one found was refused and the list under it isn't kept any more (RefusedLists.lost).
-                    val noneUnproven = fetched == null && known?.owner != owner && !freshKey &&
+                    val noneUnproven = fetched == null && knownContactList?.owner != owner && !freshKey &&
                         ((shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty() || asked?.event?.asListCopy()?.let(refusedLists::lost) == true)
-                    val confirmedNone = lookup != null && !noneUnproven && FollowListKnown.confirmsNone(own, lookup, held = known?.owner == owner)
-                    val base = ContactManager.saveBase(owner, fetched, confirmedNone, freshKey, known, why)
+                    val confirmedNone = lookup != null && !noneUnproven && FollowListKnown.confirmsNone(own, lookup, held = knownContactList?.owner == owner)
+                    val base = ContactManager.saveBase(owner, fetched, confirmedNone, freshKey, knownContactList, why)
                     if (base == null) {
                         refusal = when {
                             why == ListMerge.NO_RELAY_LIST -> FollowPublishFailure.NoRelayList

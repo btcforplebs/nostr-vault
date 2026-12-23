@@ -192,9 +192,7 @@ class ListBackupService @Inject constructor(
             is ListMerge.EditBase.Unknown -> return Result.failure(IllegalStateException(base.why))
         }
         val here = if (old.kind == 3) refused.lastReal(old.pubkey) else null
-        // Another device's list on an own relay is the newest one: the page names the one here ([knownHere]).
-        val theirs = here != null && feedService.otherDeviceListOn(own, lookup, old.pubkey, configStore.config.value.activeOrOwnerNpub())
-        if (here != null && !theirs && FollowListCopies.onlyHere(here, old, found)) return Result.failure(IllegalStateException(FollowListCopies.onlyHereLine(here)))
+        if (here != null && FollowListCopies.onlyHere(here, old, found)) return Result.failure(IllegalStateException(FollowListCopies.onlyHereLine(here)))
         return Result.success(found)
     }
 
@@ -210,11 +208,11 @@ class ListBackupService @Inject constructor(
 
     /**
      * [followCopies] and [scanned] that can be the newest list, so none every relay refused: a copy is saved as it is
-     * signed, and a relay that doesn't count can hold one. And the last real one under a refused list.
+     * signed, and a relay that doesn't count can hold one.
      */
     private fun knownHere(pubkey: String, scanned: List<ListVersion> = emptyList()): List<ListVersion> = (followCopies(pubkey) + scanned).filterNot {
         feedService.refusedLists.names(pubkey, ContactManager.parseContactList(it.tags).pubkeys, it.createdAt)
-    } + listOfNotNull(feedService.refusedLists.lastReal(pubkey)?.let(FollowListCopies::lastReal))
+    }
 
     fun deleteFollowCopy(copy: ListVersion) {
         val npub = configStore.config.value.activeOrOwnerNpub()
