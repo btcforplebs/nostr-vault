@@ -5,7 +5,8 @@ import SwiftUI
 /// "Separate show key": a new show key → keep a copy of it
 /// (`ShowKeyCopyStep`, Tron M2) → publish the show's 10154/0/10002/10063.
 /// Either way the show is added to your 10064/10164. Edit keeps the
-/// show's `podcast:guid`. Details are kept as a draft per show until the
+/// show's `podcast:guid` and everything else the form doesn't show
+/// (`PodcastShowOriginal`). Details are kept as a draft per show until the
 /// show is out (a relay took each of its events), so leaving at the copy
 /// step, or no relay taking it, loses nothing.
 struct PodcastShowEditorView: View {
@@ -24,6 +25,9 @@ struct PodcastShowEditorView: View {
     @State private var category = ""
     @State private var showKey: String?
     @State private var guid: String?
+    /// The show being edited, as it is out now.
+    @State private var original: PodcastShowOriginal?
+    @State private var loading = false
     @State private var step: ShowPublishFlow.Step = .details
     @State private var error: String?
     @State private var signer: ShowPublishFlow.Signer = .asMe
@@ -39,7 +43,12 @@ struct PodcastShowEditorView: View {
                 .font(.appSystem(size: 22, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             switch step {
-            case .details: form
+            case .details:
+                if loading {
+                    HStack(spacing: 8) { ProgressView(); Text("Loading your show…") }
+                } else {
+                    form
+                }
             case .keepCopy:
                 if let showKey { ShowKeyCopyStep(show: showKey, title: title) { publish() } }
             case .publishing:
@@ -59,7 +68,7 @@ struct PodcastShowEditorView: View {
                     .foregroundColor(.secondary)
             }
         }
-        .onAppear(perform: load)
+        .task { await load() }
         .task { await checkAsMe() }
     }
 
@@ -100,24 +109,29 @@ struct PodcastShowEditorView: View {
     private var draft: PodcastEventBuilder.Show {
         PodcastEventBuilder.Show(title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: about,
                                  image: cover.isEmpty ? nil : cover, websites: website.isEmpty ? [] : [website],
-                                 owner: owner, guid: ShowPublishFlow.guid(existing: guid),
-                                 categories: category.isEmpty ? [] : [category])
+                                 owner: owner, guid: original?.guid ?? ShowPublishFlow.guid(existing: guid),
+                                 categories: category.isEmpty ? [] : [category], original: original)
     }
 
-    private func load() {
+    private func load() async {
         guard let editing, showKey == nil else { return }
         showKey = editing
-        if let saved = ShowDraftStore.draft(show: editing, owner: owner) {
-            apply(saved)
-        } else if let s = PodcastNostrShowLoader.shared.show(editing) {
-            title = s.title ?? ""; about = s.summary ?? ""; cover = s.imageURL ?? ""
-            website = s.website ?? ""; guid = s.guid
+        loading = true
+        defer { loading = false }
+        let saved = ShowDraftStore.draft(show: editing, owner: owner)
+        if let found = await PodcastShowDetails.load(show: editing, owner: owner) {
+            let resumed = saved.map(found.resuming)
+            original = resumed?.original ?? found
+            apply(resumed?.fields ?? found.opened)
+        } else if let saved {
+            apply(PodcastShowOriginal.fields(saved))
+            guid = saved.guid
         }
     }
 
-    private func apply(_ s: PodcastEventBuilder.Show) {
-        title = s.title; about = s.description; cover = s.image ?? ""
-        website = s.websites.first ?? ""; category = s.categories.first ?? ""; guid = s.guid
+    private func apply(_ f: PodcastShowOriginal.Fields) {
+        title = f.title; about = f.description; cover = f.image
+        website = f.website; category = f.category
     }
 
     /// New show: is the "as me" slot free? Default follows the answer.
