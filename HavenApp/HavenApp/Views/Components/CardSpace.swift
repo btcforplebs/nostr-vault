@@ -65,4 +65,8 @@ struct CardShape {
     static let streamCaption = CardShape(spacing: 4, lines: [
         Line(size: 14, weight: .bold, count: 2), Line(size: 11, weight: .regular),
     ])
+    /// A post linked in a message: a 52 pt cover, what it is, a two-line title and one line under it.
+    static let messageLink = CardShape(minHeight: 52, spacing: 3, lines: [
+        Line(size: 11, weight: .semibold), Line(size: 14, weight: .semibold, count: 2), Line(size: 12, weight: .regular),
+    ])
 }
