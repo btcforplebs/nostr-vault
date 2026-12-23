@@ -9,6 +9,7 @@ import { checkSigned } from "./sync.js"
 import { firstTaken } from "./actions.js"
 import { followError } from "./follow-failure.js"
 import { refreshOwnRelays } from "./own-relay-refresh.js"
+import { inTurn } from "./in-turn.js"
 
 /** The one index relay that may stand in as a one-relay account's second answer (followListKnown). */
 export const INDEX_RELAY = "wss://purplepag.es"
@@ -210,9 +211,12 @@ export function guardRefusal({ base, tags, target, follow, seen = [], appCount =
  * user's 10002 names (account.relays.listed), the only ones that decide whether the list is known, never the defaults
  * that `readRelays`/`writeRelays` fall back to. None known here and the 10002 is looked up first (`refreshRelays`,
  * own-relay-refresh.js); the follow is refused only when that finds no list, or its relays don't answer.
+ * One change at a time (in-turn.js): a second follow waits for the first, so it is built on the list with it in.
  * -> { event, follows, taken: the first network relay's URL, settled: Promise<[{url, ok, message, local}]> }
  */
-export async function setFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays }) {
+export const setFollow = change => inTurn(`3:${change.pubkey}`, () => changeFollow(change))
+
+async function changeFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays }) {
   if (!HEX.test(target ?? "")) throw new Error("That isn't a profile that can be followed.")
   if (target === pubkey) throw new Error("You can't follow or unfollow yourself.")
   // No own write relays known on this page: look the relay list up (and save it) before deciding anything. Only a list
