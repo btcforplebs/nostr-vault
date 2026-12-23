@@ -181,18 +181,22 @@
 
                 <section id="following">
                 <p class="eyebrow">Your follow list</p>
-                <h2 id="following-backup">Following Backup</h2>
-                <p>A buggy app can wipe your follow list. Nostr Vault keeps a snapshot on your device each time it changes,
-                    up to 50.</p>
+                <h2 id="following-backup">Get old follows back</h2>
+                <p>A buggy app can wipe your follow list. Nostr Vault saves a copy on your device each time it changes, and
+                    keeps the last 50. They are in the same place as the versions your vault keeps.</p>
                 <ol>
-                    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups;
-                        web: Settings &rarr; Recover a List &rarr; Follows).</li>
-                    <li>Pick a snapshot (web: tap <strong>Restore</strong> on it). It shows who you no longer follow and who was added since.</li>
-                    <li>Re-follow one person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
-                    <li>Confirm. The restored list replaces your current one and is published to your relays.</li>
+                    <li>Open <span class="path">Settings &rarr; List backups &rarr; Follows</span> (Mac: Settings &rarr; Backups
+                        &rarr; List backups &rarr; Follows; web: Settings &rarr; Recover a List &rarr; Follows).</li>
+                    <li>Pick a version. The copies from your device are under <strong>Saved on this device</strong>; the web app
+                        shows every version in one list. Tap <strong>Restore</strong> to see who you would follow again and who
+                        you would unfollow. Nothing changes yet.</li>
+                    <li>Tap <strong>Re-follow</strong> next to one person, or put the whole list back with
+                        <strong>Restore</strong> (web: <strong>Restore This List</strong>). It replaces your current list and is
+                        published to your relays.</li>
                 </ol>
-                <p>If your list was wiped somewhere else, <strong>Scan Relays</strong> looks for older copies on your
-                    relays. The web app looks there each time you open the page.</p>
+                <p>In the apps, your vault must be running to restore a list.</p>
+                <p>If your list was wiped somewhere else, tap <strong>Scan Relays</strong> under <strong>On your relays</strong>
+                    to look for older ones there. The web app looks each time you open the page.</p>
                 </section>
 
                 <section id="lists">
@@ -239,7 +243,7 @@
                 </ul>
                 <div class="docs-table-wrap">
                 <table>
-                    <tr><th></th><th>Notes</th><th>Media</th><th>Follow snapshots</th><th>Recently Deleted</th></tr>
+                    <tr><th></th><th>Notes</th><th>Media</th><th>Follow list copies</th><th>Recently Deleted</th></tr>
                     <tr><td>iPhone</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
                     <tr><td>Android</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
                     <tr><td>Mac</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
