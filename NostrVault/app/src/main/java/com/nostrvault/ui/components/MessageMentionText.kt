@@ -3,6 +3,7 @@ package com.nostrvault.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,8 +23,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.MessageEmoji
 import com.nostrvault.data.model.MessageLinks
 import com.nostrvault.data.model.groups.GroupPostLinks
+import com.nostrvault.service.CustomEmoji
 import com.nostrvault.service.DMFile
 import com.nostrvault.util.CleanMode
 
@@ -102,16 +105,28 @@ fun MessageMentionText(
     modifier: Modifier = Modifier,
     /** Whether an invoice may be paid from here; not in a request that isn't accepted yet. */
     canPay: Boolean = false,
+    /** Its custom emoji; one whose picture isn't on this device stays `:name:`. */
+    emoji: List<CustomEmoji> = emptyList(),
 ) {
+    val pictures = rememberMessageEmoji(emoji)
+    val inline = remember(pictures) { messageEmojiContent(pictures) }
     val clean = CleanMode.enabled
     val currentClick by rememberUpdatedState(onProfileClick)
     val uriHandler by rememberUpdatedState(LocalUriHandler.current)
     val parsed = remember(text) { MessageLinks.parse(text) }
-    val annotated = remember(parsed, profiles, clean) {
+    val annotated = remember(parsed, profiles, clean, pictures) {
         buildAnnotatedString {
+            var drawn = 0
             for (piece in MessageMentions.pieces(parsed.words, profiles)) {
                 when (piece) {
-                    is MessageMentions.Piece.Plain -> append(CleanMode.shown(piece.text))
+                    is MessageMentions.Piece.Plain ->
+                        for (run in MessageEmoji.runs(CleanMode.shown(piece.text), emoji, pictures.keys, drawn)) when (run) {
+                            is CustomEmoji.Segment.Text -> append(run.text)
+                            is CustomEmoji.Segment.Emoji -> {
+                                drawn++
+                                appendInlineContent(run.emoji.url, run.emoji.content)
+                            }
+                        }
                     is MessageMentions.Piece.Link ->
                         withLink(LinkAnnotation.Clickable("link") { runCatching { uriHandler.openUri(piece.url) } }) {
                             withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(piece.label) }
@@ -132,11 +147,11 @@ fun MessageMentionText(
     }
     val style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight)
     if (parsed.items.isEmpty()) {
-        BasicText(text = annotated, style = style, modifier = modifier)
+        BasicText(text = annotated, style = style, modifier = modifier, inlineContent = inline)
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (annotated.isNotEmpty()) BasicText(text = annotated, style = style)
+        if (annotated.isNotEmpty()) BasicText(text = annotated, style = style, inlineContent = inline)
         for (item in parsed.items) key(MessageLinks.itemKey(item)) { MessageItem(item, profiles, canPay) }
     }
 }

@@ -31,6 +31,8 @@ data class DMMessage(
     val rumorId: String? = null,
     /** The rumor id of the message this one replies to (DMReply); null for none. */
     val replyTo: String? = null,
+    /** Its custom emoji (MessageEmoji); none for messages saved before they were kept. */
+    val emoji: List<CustomEmoji> = emptyList(),
 )
 
 /** Where your own message is (Messages check A2; web `net/dms.js` pending/failed). */
