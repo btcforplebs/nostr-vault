@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -128,11 +126,8 @@ class FollowingBackupService @Inject constructor(
     private fun saveSnapshots(forAccountKey: String, snapshots: List<FollowingSnapshot>) {
         try {
             val store = FollowingSnapshotStore(snapshots = snapshots)
-            // Written next to it, then swapped in: a write cut off half way must not cost the copies already saved.
-            val file = snapshotFile(forAccountKey)
-            val next = File(file.parentFile, "${file.name}.new")
-            next.writeText(json.encodeToString(FollowingSnapshotStore.serializer(), store))
-            Files.move(next.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            // Whole or not at all: a write cut off half way must not cost the copies already saved.
+            WholeFile.write(snapshotFile(forAccountKey), json.encodeToString(FollowingSnapshotStore.serializer(), store))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save snapshots: ${e.message}")
         }
