@@ -23,6 +23,24 @@ final class MessageEmojiTests: XCTestCase {
         XCTAssertEqual(MessageEmoji.of(many.map { ":\($0):" }.joined(), tags: many.map(tag))?.count, CustomEmoji.maxDrawnPerEvent)
     }
 
+    /// The first tag of a name wins, and a bad one before it doesn't count.
+    func testTheFirstGoodTagOfANameIsKept() {
+        let other = ["emoji", "cat", "https://e.example/other.png"]
+        XCTAssertEqual(MessageEmoji.of(":cat:", tags: [["emoji", "cat", "file:///x"], ["emoji"], tag("cat"), other]), emoji("cat"))
+        XCTAssertEqual(MessageEmoji.of("a:cat::dog:b", tags: ["b", "dog", "a", "cat"].map(tag)), emoji("dog", "cat"))
+    }
+
+    /// A message made to be slow: thousands of names, each used and each tagged.
+    func testItStopsAtTheLastOneItMayDraw() {
+        let names = (0..<12_000).map { "e\($0)" }
+        let text = ":" + names.joined(separator: ":") + ":", tags = names.map(tag)
+        var slow = tags
+        slow[30][2] = "https://e.example/" + String(repeating: "a", count: 40_000_000)
+        let start = Date()
+        XCTAssertEqual(MessageEmoji.of(text, tags: slow), names.prefix(30).compactMap { CustomEmoji.from(tag: tag($0)) })
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5, "the tag after the thirtieth is never read")
+    }
+
     func testAPictureNeedsToBeHereAlready() {
         let cat = emoji("cat"), text = AttributedString("a :cat: b :dog:")
         XCTAssertEqual(MessageEmoji.pieces(text, emoji: cat, here: []), [.text(text)])

@@ -10,10 +10,18 @@ enum MessageEmoji {
     /// Those `content` uses, as many as a post may draw; nil when there are none.
     static func of(_ content: String, tags: [[String]]) -> [CustomEmoji]? {
         guard content.contains(":"), tags.contains(where: { $0.first == "emoji" }) else { return nil }
-        let used = Set(content.split(separator: ":").filter { $0.utf8.count <= 100 }.map(String.init))
-        let found = CustomEmoji.list(from: tags.filter { $0.count > 1 && used.contains($0[1]) })
-            .filter { content.contains($0.content) }.prefix(CustomEmoji.maxDrawnPerEvent)
-        return found.isEmpty ? nil : Array(found)
+        // Every piece with a ":" on both sides.
+        var used = Set(content.split(separator: ":", omittingEmptySubsequences: false).dropFirst().dropLast()
+            .filter { $0.utf8.count <= 100 }.map(String.init))
+        var found: [CustomEmoji] = []
+        // Stops at the last one it may draw: a message can carry thousands of tags.
+        for tag in tags where tag.count > 1 && used.contains(tag[1]) {
+            guard let emoji = CustomEmoji.from(tag: tag) else { continue }
+            used.remove(emoji.shortcode)
+            found.append(emoji)
+            if found.count == CustomEmoji.maxDrawnPerEvent { break }
+        }
+        return found.isEmpty ? nil : found
     }
 
     enum Piece: Equatable {
