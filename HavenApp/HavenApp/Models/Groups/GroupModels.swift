@@ -88,6 +88,8 @@ struct GroupMessage: Identifiable, Equatable {
     let mediaAspects: [String: Double]
     /// The message this one replies to (GroupReply: a `q`, or an `e` marked reply).
     let replyTo: String?
+    /// The custom emoji its words use (`MessageEmoji.of`).
+    let emoji: [CustomEmoji]?
 
     var timestamp: Date { Date(timeIntervalSince1970: TimeInterval(createdAt)) }
 
@@ -103,6 +105,7 @@ struct GroupMessage: Identifiable, Equatable {
         mediaTypes = ChatMediaTypes.imeta(event.tags)
         mediaAspects = ChatMediaTypes.aspects(event.tags)
         replyTo = GroupReply.parentId(event.tags)
+        emoji = MessageEmoji.of(event.content, tags: event.tags)
         isFromMe = !me.isEmpty && event.pubkey == me.lowercased()
     }
 }

@@ -25,6 +25,8 @@ struct GroupBubble: View {
     var mediaTypes: [String: String] = [:]
     /// Each link's width / height from its imeta `dim` (GroupMessage.mediaAspects).
     var mediaAspects: [String: Double] = [:]
+    /// The custom emoji its words use.
+    var emoji: [CustomEmoji]? = nil
     /// Opens a photo or video in the media viewer; the second argument is all of the message's.
     var onOpenMedia: ((URL, [URL]) -> Void)? = nil
     var mediaZoom: Namespace.ID? = nil
@@ -125,7 +127,7 @@ struct GroupBubble: View {
                 }
             }
             if !linked.text.isEmpty || (all.isEmpty && split.audio.isEmpty && linked.items.isEmpty) {
-                Text(CleanMode.shown(MessageBubbleView.linked(linked.text, fromMe: fromMe, names: mentionNames)))
+                MessageWords(text: CleanMode.shown(MessageBubbleView.linked(linked.text, fromMe: fromMe, names: mentionNames)), emoji: emoji)
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
                     .tint(fromMe ? Color.onAccent : .havenPurple)

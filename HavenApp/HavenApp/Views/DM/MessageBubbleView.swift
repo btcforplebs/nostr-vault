@@ -152,7 +152,7 @@ struct MessageBubbleView: View {
                     if !linked.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty && split.audio.isEmpty && linked.items.isEmpty) {
                         // Links found as in a bio (no markdown read), and a tap
                         // opens the in-app browser by the post-link rules.
-                        Text(CleanMode.shown(Self.linked(linked.text, fromMe: message.isFromMe, names: mentionNames)))
+                        MessageWords(text: CleanMode.shown(Self.linked(linked.text, fromMe: message.isFromMe, names: mentionNames)), emoji: message.emoji)
                             .font(.appSystem(size: 15))
                             .foregroundColor(message.isFromMe ? .onAccent : .primary)
                             .tint(message.isFromMe ? Color.onAccent : .havenPurple)
