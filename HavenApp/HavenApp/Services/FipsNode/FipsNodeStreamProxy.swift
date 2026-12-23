@@ -39,6 +39,7 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
         stopped = true
         let l = open?.listener
         open = nil
+        check?.seen.signal() // a check under way has nothing left to wait for
         lock.unlock()
         l?.cancel()
     }
@@ -92,13 +93,16 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
     /// milliseconds, `patience` for a silent port, about 13 s at worst for a
     /// dead one that won't open.
     func revive() -> Revival {
-        switch dial(for: patience) {
-        case .seen(let after): return after > 2 ? .slow : .healthy
-        case .untested: return .untested
-        case .unseen: return .silent
-        case .refused: break
+        // With no listener of ours (`.lost` before) there is nothing to test.
+        if isOpen {
+            switch dial(for: patience) {
+            case .seen(let after): return after > 2 ? .slow : .healthy
+            case .untested: return .untested
+            case .unseen: return .silent
+            case .refused: break
+            }
         }
-        for wait in [0, 0.1, 0.3] {
+        for wait in [0, 0.1, 0.3] where !isStopped {
             Thread.sleep(forTimeInterval: wait)
             closeListener()
             guard listen(on: NWEndpoint.Port(rawValue: port) ?? .any) else { continue }
@@ -151,7 +155,7 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
         var err: Int32 = 0, len = socklen_t(MemoryLayout<Int32>.size)
         // Refused only: `isCheck` hanging up on us can show here as a reset.
         if getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0, err == ECONNREFUSED { return .refused }
-        guard seen.wait(timeout: start + limit) == .success else { return .unseen }
+        guard seen.wait(timeout: start + limit) == .success, !isStopped else { return .unseen }
         return .seen(after: Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9)
     }
 
@@ -179,6 +183,8 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
 
     /// Has a listener: false after `stop` or a `.lost` port.
     var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return open != nil }
+
+    private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 
     /// Tests cancel it to close the port behind the proxy's back, as iOS does.
     var listenerForTests: NWListener? { lock.lock(); defer { lock.unlock() }; return open?.listener }
