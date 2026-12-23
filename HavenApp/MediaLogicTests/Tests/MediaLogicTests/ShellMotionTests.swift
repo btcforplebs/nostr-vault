@@ -18,8 +18,8 @@ final class ShellMotionTests: XCTestCase {
     func testReduceMotionFadesAndNeverTravels() {
         XCTAssertEqual(ShellMotion.open(reduced: true), Motion.fade)
         XCTAssertNil(ShellMotion.travel(reduced: true))
-        XCTAssertEqual(ShellMotion.scale(0.6, reduced: true), 1)
-        XCTAssertEqual(ShellMotion.scale(0.6, reduced: false), 0.6)
+        XCTAssertEqual(Motion.scale(0.6, reduced: true), 1)
+        XCTAssertEqual(Motion.scale(0.6, reduced: false), 0.6)
     }
 
     /// The fan's dim is the app's fade; Android and web read the number.

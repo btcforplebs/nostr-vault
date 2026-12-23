@@ -46,8 +46,10 @@ struct CompleteStep: View {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.appSystem(size: 72))
                     .foregroundStyle(WizardColors.accentGradient)
-                    .scaleEffect(showContent ? 1.0 : 0)
-                    .animation(WizardAnimations.springBounce.delay(0.5), value: showContent)
+                    .scaleEffect(showContent ? 1 : Motion.scale(0))
+                    // It grows in; under Reduce Motion it fades in.
+                    .opacity(showContent || !Motion.isReduced ? 1 : 0)
+                    .animation(Motion.entrance(WizardAnimations.springBounce, after: 0.5), value: showContent)
             }
 
             // Title
@@ -55,8 +57,8 @@ struct CompleteStep: View {
                 .font(.appSystem(size: isIOSDevice ? 28 : 32, weight: .bold))
                 .foregroundColor(WizardColors.textPrimary)
                 .opacity(showContent ? 1 : 0)
-                .offset(y: showContent ? 0 : 15)
-                .animation(WizardAnimations.springEnter.delay(0.8), value: showContent)
+                .offset(y: showContent ? 0 : Motion.away(15))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 0.8), value: showContent)
 
             // Summary bullets
             VStack(alignment: .leading, spacing: 14) {
@@ -89,7 +91,7 @@ struct CompleteStep: View {
                         .stroke(WizardColors.borderSubtle, lineWidth: 1)
                 )
                 .opacity(showContent ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(1.2), value: showContent)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 1.2), value: showContent)
 
                 Text("Next, a short guide helps you find people to follow.")
                     .font(.appSystem(size: 14))
@@ -97,7 +99,7 @@ struct CompleteStep: View {
                     .multilineTextAlignment(.center)
                     .lineSpacing(2)
                     .opacity(showContent ? 1 : 0)
-                    .animation(WizardAnimations.fadeIn.delay(1.3), value: showContent)
+                    .animation(Motion.entrance(WizardAnimations.fadeIn, after: 1.3), value: showContent)
             }
 
             Spacer()
@@ -107,15 +109,15 @@ struct CompleteStep: View {
                 .font(.appSystem(size: 14))
                 .foregroundColor(WizardColors.accentPrimary.opacity(0.8))
                 .opacity(showContent ? 1 : 0)
-                .animation(WizardAnimations.fadeIn.delay(1.5), value: showContent)
+                .animation(Motion.entrance(WizardAnimations.fadeIn, after: 1.5), value: showContent)
             #endif
 
             // Launch button with pulse
             WizardPrimaryButton(title: isNewUser ? "Start Exploring" : String(localized: "setup.complete.launch"), action: onLaunch)
                 .shadow(color: buttonPulse ? WizardColors.accentGlow : .clear, radius: buttonPulse ? 16 : 8)
                 .opacity(showContent ? 1 : 0)
-                .offset(y: showContent ? 0 : 10)
-                .animation(WizardAnimations.springEnter.delay(1.6), value: showContent)
+                .offset(y: showContent ? 0 : Motion.away(10))
+                .animation(Motion.entrance(WizardAnimations.springEnter, after: 1.6), value: showContent)
 
             Spacer().frame(height: 16)
         }
@@ -187,7 +189,7 @@ struct CompleteStep: View {
                 .foregroundColor(WizardColors.textPrimary)
         }
         .opacity(showContent ? 1 : 0)
-        .offset(x: showContent ? 0 : -20)
-        .animation(WizardAnimations.springEnter.delay(delay), value: showContent)
+        .offset(x: showContent ? 0 : Motion.away(-20))
+        .animation(Motion.entrance(WizardAnimations.springEnter, after: delay), value: showContent)
     }
 }

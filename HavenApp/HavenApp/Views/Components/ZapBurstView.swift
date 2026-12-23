@@ -7,6 +7,9 @@ import SwiftUI
 /// A single spring-driven `progress` value (0 → 1) drives a soft glow, an
 /// expanding ring, and a small scatter of sparks together, so the whole
 /// burst reads as one motion instead of a hand-timed sequence of stages.
+///
+/// Under Reduce Motion the same beat stays in place: the ring and glow light
+/// up at one size and fade, with no sparks.
 struct ZapBurstView: View {
     @Binding var isAnimating: Bool
 
@@ -29,10 +32,6 @@ struct ZapBurstView: View {
     }
 
     private func trigger() {
-        guard !Motion.isReduced else {
-            isAnimating = false
-            return
-        }
         let id = UUID()
         burstID = id
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) {
@@ -48,6 +47,8 @@ struct ZapBurstView: View {
 /// One play of the burst, from mount to fully faded.
 private struct Burst: View {
     @State private var progress: CGFloat = 0
+    /// Read once, so a burst never changes its mind halfway.
+    @State private var isStill = Motion.isReduced
     @State private var sparks: [Spark] = Self.makeSparks()
 
     private struct Spark: Identifiable {
@@ -77,13 +78,13 @@ private struct Burst: View {
                         center: .center, startRadius: 0, endRadius: 20
                     )
                 )
-                .scaleEffect(0.5 + progress * 0.9)
+                .scaleEffect(isStill ? 1 : 0.5 + progress * 0.9)
 
             Circle()
                 .stroke(Color.havenZapGold.opacity(ringOpacity), lineWidth: 1.25)
-                .scaleEffect(0.55 + progress * 1.35)
+                .scaleEffect(isStill ? 1 : 0.55 + progress * 1.35)
 
-            ForEach(sparks) { spark in
+            ForEach(isStill ? [] : sparks) { spark in
                 Circle()
                     .fill(Color.havenZapGold.opacity(sparkOpacity))
                     .frame(width: spark.size, height: spark.size)
@@ -102,7 +103,8 @@ private struct Burst: View {
 
     /// Fast in, fast out — a beat of light rather than a lingering glow.
     private var glowOpacity: Double {
-        progress < 0.2 ? Double(progress / 0.2) * 0.5 : 0.5 * Double(1 - (progress - 0.2) / 0.8)
+        if isStill { return 0.5 * Double(1 - progress) }
+        return progress < 0.2 ? Double(progress / 0.2) * 0.5 : 0.5 * Double(1 - (progress - 0.2) / 0.8)
     }
 
     private var ringOpacity: Double {

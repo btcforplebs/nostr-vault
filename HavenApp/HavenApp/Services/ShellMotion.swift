@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// How the shell's own pieces open, close and slide: the dock's hold menu,
-/// the Post fan, Your space, the iPad note column, the account bubble.
+/// How the app's own pieces open, close and slide: the dock's hold menu, the
+/// Post fan, Your space, the iPad note column, the account bubble, then the
+/// badges, small menus, voice rooms and setup.
 ///
 /// All on the engine's spring, both ways, so a second tap in the middle of a
 /// move turns it round from where it is with the speed it has. Under Reduce
 /// Motion nothing travels or grows: things are in place at once and fade.
+/// `Motion` has the rest: `moving`, `entrance`, `away`, `scale` and `travel`.
 enum ShellMotion {
     /// Something opening or closing.
     static var open: Animation { open(reduced: Motion.isReduced) }
@@ -16,10 +18,7 @@ enum ShellMotion {
     /// there at once.
     static var travel: Animation? { travel(reduced: Motion.isReduced) }
 
-    static func travel(reduced: Bool) -> Animation? { reduced ? nil : Motion.tapOpen }
-
-    /// The size a piece starts from, or presses to; its own under Reduce Motion.
-    static func scale(_ size: CGFloat, reduced: Bool = Motion.isReduced) -> CGFloat { reduced ? 1 : size }
+    static func travel(reduced: Bool) -> Animation? { Motion.moving(Motion.tapOpen, reduced: reduced) }
 
     /// Grows out of `anchor` and back into it.
     static func grow(from size: CGFloat, anchor: UnitPoint) -> AnyTransition {
@@ -29,12 +28,6 @@ enum ShellMotion {
     /// Slides in from `edge` and back out over it.
     static func slide(from edge: Edge) -> AnyTransition {
         Motion.isReduced ? .opacity : .move(edge: edge)
-    }
-
-    /// For pieces coming and going inside a `travel` move: under Reduce
-    /// Motion that move has no animation, so the fade brings its own.
-    static func inTravel(_ transition: AnyTransition = .opacity) -> AnyTransition {
-        Motion.isReduced ? .opacity.animation(Motion.fade) : transition
     }
 }
 

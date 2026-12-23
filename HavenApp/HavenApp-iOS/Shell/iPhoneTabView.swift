@@ -204,7 +204,7 @@ struct iPhoneTabView: View {
                     }
                     .padding(.top, (stripRail?.topClearance ?? 0) + duoBackSlot)
                     .frame(width: stripRail?.width)
-                    .animation(.easeInOut(duration: 0.2), value: duoBackSlot)
+                    .animation(ShellMotion.travel, value: duoBackSlot)
             }
         }
         .background(PushedPageReader(active: layout == .duoClosed, pushed: $pagePushed))
@@ -250,7 +250,7 @@ struct iPhoneTabView: View {
                                                     panelsWidth: LiveVaultLayout.openWidth,
                                                     railWidth: SpaceColumn.foldRailWidth))
             .overlay(alignment: .trailing) { shellRule }
-            .transition(.move(edge: .leading))
+            .transition(ShellMotion.slide(from: .leading))
     }
 
     /// The hairline between the app and a column beside it, as on the rails.
