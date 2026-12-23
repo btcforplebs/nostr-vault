@@ -174,6 +174,7 @@ struct TrustWebView: View {
                     // FloatingButtonSlot lifts from the home indicator, as on
                     // the other tabs; this pane is already inset for the bar.
                     myWebHUD.padding(.bottom, -buttonRow.clearing(tabBarHeight))
+                        .modifier(OffOtherKeyboards())
                 }
                 #endif
             } else {

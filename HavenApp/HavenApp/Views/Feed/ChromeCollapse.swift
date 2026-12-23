@@ -57,6 +57,9 @@ final class ChromeCollapse {
     /// Where the bars come to rest: `progress` itself unless they are moving.
     var destination: CGFloat { spring.target }
 
+    /// On their way to a resting state someone or something asked for.
+    var isSettling: Bool { destination != progress }
+
     func setKeepsOpen(_ open: Bool) {
         guard open != keepsOpen else { return }
         keepsOpen = open

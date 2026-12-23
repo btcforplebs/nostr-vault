@@ -91,6 +91,17 @@ final class ChromeCollapseMoveTests: XCTestCase {
         XCTAssertFalse(ticker.isRunning)
     }
 
+    /// Known on the coast's next frame, so it leaves them to get there.
+    func testAskedForInACoastTheyAreSettling() {
+        bars.track(1)
+        XCTAssertFalse(bars.isSettling)
+        bars.reset()
+        XCTAssertTrue(bars.isSettling)
+        ticker.run(200)
+        XCTAssertFalse(bars.isSettling)
+        XCTAssertEqual(bars.progress, 0)
+    }
+
     func testNeverPastTheEnds() {
         bars.track(1.4)
         XCTAssertEqual(bars.progress, 1)
@@ -130,7 +141,18 @@ final class PageKeyboardTests: XCTestCase {
 
     func testAKeyboardLowerThanTheDockTakesItsRoom() {
         XCTAssertEqual(up(55).rootBottom(dockHeight: 83), 0)
-        XCTAssertEqual(up(0).rootBottom(dockHeight: 83), 0)
+    }
+
+    /// Leaving a chat as its message box takes focus: iOS announces a
+    /// keyboard of no height and never says it closed.
+    func testAKeyboardOfNoHeightIsClosed() {
+        XCTAssertEqual(up(0), PageKeyboard())
+        XCTAssertEqual(up(0).rootBottom(dockHeight: 83), 83)
+        for onPage in [true, false] {
+            var keyboard = up(336)
+            keyboard.willShow(onPage: onPage, height: 0)
+            XCTAssertEqual(keyboard, PageKeyboard())
+        }
     }
 
     func testNoDockNoRoom() {
@@ -171,5 +193,19 @@ final class MotionBarsSourceTests: XCTestCase {
     func testAFingerCatchesTheBars() throws {
         let scroll = try MotionBarsSource.read("HavenApp/Views/Feed/ScrollChromeModifier.swift")
         XCTAssertTrue(scroll.contains("if newPhase == .interacting { chrome.grab() } else if oldPhase == .interacting { chrome.release() }"))
+    }
+
+    func testACoastLeavesBarsSomeoneAskedFor() throws {
+        let scroll = try MotionBarsSource.read("HavenApp/Views/Feed/ScrollChromeModifier.swift")
+        let commits = try XCTUnwrap(scroll.range(of: "if tracker.phase == .decelerating, chrome.isSettling { tracker.committed = true }"))
+        let follows = try XCTUnwrap(scroll.range(of: "chrome.track(min(chrome.progress"))
+        XCTAssertLessThan(commits.lowerBound, follows.lowerBound)
+    }
+
+    func testFloatingButtonsStayPutForOtherKeyboards() throws {
+        let row = try MotionBarsSource.read("HavenApp/Views/Music/FloatingButtonRow.swift")
+        XCTAssertTrue(row.contains(".ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)"))
+        let fold = try MotionBarsSource.read("HavenApp/Views/Feed/ChromeFold.swift")
+        XCTAssertTrue(fold.contains("OffOtherKeyboards(isOn: holdsItsPlace && anchor == .bottomTrailing)"))
     }
 }
