@@ -17,11 +17,11 @@ final class AccountSwitchFlash: ObservableObject {
 
     func show(hex: String) {
         hideTask?.cancel()
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) { shown = hex.lowercased() }
+        withAnimation(ShellMotion.open) { shown = hex.lowercased() }
         hideTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(Self.holdSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { shown = nil }
+            withAnimation(ShellMotion.open) { shown = nil }
         }
     }
 }
@@ -34,7 +34,7 @@ struct AccountSwitchFlashLayer: View {
             if let hex = flash.shown {
                 AccountSwitchBubble(hex: hex)
                     .id(hex)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .transition(ShellMotion.grow(from: 0.85, anchor: .center))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

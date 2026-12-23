@@ -26,9 +26,10 @@ struct PostFanOverlay: View {
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { menu.close() }
-                    .animation(.easeInOut(duration: PostFanLayout.dimFade), value: menu.isOpen)
+                    .animation(Motion.fade, value: menu.isOpen)
 
-                PostFanItems(entries: menu.entries, center: center, size: geo.size, opensLeft: left, open: menu.isOpen)
+                PostFanItems(entries: menu.entries, center: center, size: geo.size, opensLeft: left, open: menu.isOpen,
+                             turnedMidMove: menu.turnedMidMove)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { PostFanMenu.space = $0 }
@@ -49,6 +50,8 @@ private struct PostFanItems: View {
     let size: CGSize
     let opensLeft: Bool
     let open: Bool
+    /// Opened or closed while the last bloom or fold still ran.
+    let turnedMidMove: Bool
     @ObservedObject private var hover = DockHoldHover.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -67,8 +70,8 @@ private struct PostFanItems: View {
                         .shadow(color: Color.shade.opacity(0.6), radius: 3)
                         .lineLimit(1)
                         .fixedSize()
-                        .offset(y: lit ? -PostFanLayout.hoverLift : 0)
-                        .animation(.spring(response: 0.18, dampingFraction: 0.75), value: lit)
+                        .offset(y: lit && !reduceMotion ? -PostFanLayout.hoverLift : 0)
+                        .animation(Motion.control, value: lit)
                         .position(x: center.x + labelAt.dx, y: center.y + labelAt.dy)
                         .allowsHitTesting(false)
                 }
@@ -87,16 +90,14 @@ private struct PostFanItems: View {
                   y: size.height > 0 ? center.y / size.height : 1)
     }
 
-    /// One kind's open or fold: staggered springs, Note first out and last
-    /// in; Reduce Motion a plain, unstaggered fade.
+    /// One kind's open or fold: the engine's spring, staggered, Note first
+    /// out and last in. Turned round in the middle, all of them turn at once;
+    /// Reduce Motion is a plain fade, also all at once.
     private func motion(index: Int) -> Animation {
-        if reduceMotion { return .easeInOut(duration: PostFanLayout.dimFade) }
-        if open {
-            return .spring(response: 0.3, dampingFraction: 0.78)
-                .delay(PostFanLayout.openDelay(index: index))
-        }
-        return .easeIn(duration: 0.16)
-            .delay(PostFanLayout.closeDelay(index: index, count: entries.count))
+        let move = ShellMotion.open(reduced: reduceMotion)
+        if reduceMotion || turnedMidMove { return move }
+        return move.delay(open ? PostFanLayout.openDelay(index: index)
+                               : PostFanLayout.closeDelay(index: index, count: entries.count))
     }
 }
 
@@ -122,9 +123,9 @@ private struct PostFanItem: View, Equatable {
                 }
                 .applyGlassRect(cornerRadius: PostFanLayout.itemSide / 2)
                 .shadow(color: Color.shade.opacity(hovered ? 0.4 : 0.3), radius: hovered ? 14 : 10, y: hovered ? 8 : 4)
-                .scaleEffect(hovered ? 1.1 : 1)
-                .offset(y: hovered ? -PostFanLayout.hoverLift : 0)
-                .animation(.spring(response: 0.18, dampingFraction: 0.75), value: hovered)
+                .scaleEffect(hovered ? Motion.scale(1.1) : 1)
+                .offset(y: hovered && !Motion.isReduced ? -PostFanLayout.hoverLift : 0)
+                .animation(Motion.control, value: hovered)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

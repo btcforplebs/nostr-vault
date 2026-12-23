@@ -24,8 +24,6 @@ struct SpaceColumn: View {
 
     /// A fold's half folded: the rail and its hairline.
     static let foldRailWidth: CGFloat = BottomTabBar.railWidth + 1
-    /// The fold's half sliding shut or open (the shell animates its width with this).
-    static let foldAnimation: Animation = .spring(response: 0.36, dampingFraction: 0.9)
     @EnvironmentObject var configService: ConfigService
     @EnvironmentObject var relayManager: RelayProcessManager
     @ObservedObject private var store = SpaceLayoutStore.shared
@@ -83,7 +81,7 @@ struct SpaceColumn: View {
         // (on appear) is not animated.
         .onChange(of: folded, initial: true) { old, value in
             if old == value { onFoldedChange?(value) } else {
-                withAnimation(Self.foldAnimation) { onFoldedChange?(value) }
+                withAnimation(ShellMotion.travel) { onFoldedChange?(value) }
             }
         }
         .onChange(of: owner, initial: true) { _, hex in
@@ -117,7 +115,8 @@ struct SpaceColumn: View {
         }
         .frame(width: foldPanelsWidth)
         .frame(maxWidth: foldPanelsWidth == nil ? .infinity : nil)
-        .opacity(folded ? 0 : 1)
+        // Its own fade, so Reduce Motion keeps one while the width doesn't move.
+        .animation(ShellMotion.open) { $0.opacity(folded ? 0 : 1) }
         .allowsHitTesting(!folded)
         .accessibilityHidden(folded)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -135,13 +134,13 @@ struct SpaceColumn: View {
             if selected != nil {
                 foldButton
             } else if editing {
-                Button("Done") { withAnimation(.easeInOut(duration: 0.2)) { editing = false } }
+                Button("Done") { withAnimation(ShellMotion.travel) { editing = false } }
                     .font(.appSystem(size: 15, weight: .semibold))
                     .foregroundColor(.accentText)
                     .padding(.horizontal, 8)
             } else {
                 barButton("pencil", label: "Edit Your space") {
-                    withAnimation(.easeInOut(duration: 0.2)) { editing = true }
+                    withAnimation(ShellMotion.travel) { editing = true }
                 }
                 foldButton
             }
@@ -157,7 +156,7 @@ struct SpaceColumn: View {
     /// Folds the column toward its rail: right on the iPad, left on a fold's half.
     private var foldButton: some View {
         barButton(fillsFoldHalf ? "sidebar.left" : "sidebar.right", label: "Fold Your space") {
-            withAnimation(fillsFoldHalf ? Self.foldAnimation : .easeInOut(duration: 0.2)) { setFolded(true) }
+            withAnimation(ShellMotion.travel) { setFolded(true) }
         }
     }
 
@@ -187,7 +186,7 @@ struct SpaceColumn: View {
                 VStack(spacing: 10) {
                     Text("Nothing here.")
                         .font(.appSystem(size: 15, weight: .semibold))
-                    Button("Edit to add panels") { withAnimation { editing = true } }
+                    Button("Edit to add panels") { withAnimation(ShellMotion.travel) { editing = true } }
                         .font(.appSystem(size: 14, weight: .semibold))
                         .foregroundColor(.accentText)
                 }
@@ -196,8 +195,9 @@ struct SpaceColumn: View {
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, panel in
                 card(panel, index: index, count: shown.count)
+                    .transition(Motion.travel(.opacity))
             }
-            if editing { editFooter(hidden: hidden) }
+            if editing { editFooter(hidden: hidden).transition(Motion.travel(.opacity)) }
             if !anyOpenFills { Spacer(minLength: 0) }
         }
         .padding(12)
@@ -216,9 +216,9 @@ struct SpaceColumn: View {
             editing: editing,
             canMoveUp: index > 0,
             canMoveDown: index < count - 1,
-            onToggleOpen: { withAnimation(.easeInOut(duration: 0.2)) { store.setPanel(panel.id, open: !panel.open) } },
-            onMove: { delta in withAnimation(.easeInOut(duration: 0.2)) { store.movePanel(panel.id, by: delta, ids: ids) } },
-            onHide: { withAnimation(.easeInOut(duration: 0.2)) { store.setPanel(panel.id, on: false) } }
+            onToggleOpen: { withAnimation(ShellMotion.travel) { store.setPanel(panel.id, open: !panel.open) } },
+            onMove: { delta in withAnimation(ShellMotion.travel) { store.movePanel(panel.id, by: delta, ids: ids) } },
+            onHide: { withAnimation(ShellMotion.travel) { store.setPanel(panel.id, on: false) } }
         ) {
             ScrollView { panelContent(panel.id) }
                 .scrollBounceBehavior(.basedOnSize)
@@ -244,7 +244,7 @@ struct SpaceColumn: View {
             ForEach(hidden, id: \.self) { id in
                 let info = Self.info(id)
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { store.setPanel(id, on: true) }
+                    withAnimation(ShellMotion.travel) { store.setPanel(id, on: true) }
                 } label: {
                     Label("Add \(info.title)", systemImage: "plus")
                         .font(.appSystem(size: 14, weight: .semibold))
@@ -257,7 +257,7 @@ struct SpaceColumn: View {
                 .buttonStyle(.plain)
                 .foregroundColor(.accentText)
             }
-            Button("Reset to default") { withAnimation(.easeInOut(duration: 0.2)) { store.resetPanels() } }
+            Button("Reset to default") { withAnimation(ShellMotion.travel) { store.resetPanels() } }
                 .font(.appSystem(size: 13))
                 .foregroundColor(.secondary)
                 .padding(.top, 4)
@@ -361,7 +361,7 @@ struct SpaceColumn: View {
 
     /// Folded: open on that icon. Open on it already: fold. Otherwise switch to it.
     private func tapRail(_ id: String?) {
-        withAnimation(fillsFoldHalf ? Self.foldAnimation : .easeInOut(duration: 0.2)) {
+        withAnimation(ShellMotion.travel) {
             if folded {
                 selected = id
                 setFolded(false)
