@@ -40,6 +40,18 @@ final class OpenPostShapesTests: XCTestCase {
         XCTAssertEqual(shapes.shapes(for: "a").ratio(for: url, known: 0.5), 0.5)
     }
 
+    /// A link with no file type waited in a picture's box: that is kept and
+    /// let go with the shapes, for that link only.
+    func testWaitingForTheTypeIsKeptUntilThePostCloses() {
+        let shapes = OpenPostShapes()
+        shapes.opened("a")
+        shapes.shapes(for: "a").waitForType(of: url)
+        XCTAssertTrue(shapes.shapes(for: "a").waitedForType(of: url))
+        XCTAssertFalse(shapes.shapes(for: "a").waitedForType(of: URL(string: "https://example.com/b")!))
+        shapes.opened(nil)
+        XCTAssertFalse(shapes.shapes(for: "a").waitedForType(of: url))
+    }
+
     /// The list draws the newly opened post before it is told which one is open.
     func testOpeningAnotherPostKeepsOnlyItsShapes() {
         let shapes = OpenPostShapes()
