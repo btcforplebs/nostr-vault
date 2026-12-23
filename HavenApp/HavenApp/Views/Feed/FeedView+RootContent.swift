@@ -230,12 +230,11 @@ extension FeedView {
                             }
                         }
                         .onEnded { gesture in
-                            // Down closes; up opens the note that posted it.
+                            // Down closes; up opens the note that posted it. A close
+                            // leaves the photo where the finger let go, so the sheet
+                            // carries it down in one move (reset on the next open).
                             if galleryDragOffset.height > 120 {
-                                withAnimation(Motion.dismiss) {
-                                    gridMediaViewer = nil
-                                    galleryDragOffset = .zero
-                                }
+                                withAnimation(Motion.dismiss) { gridMediaViewer = nil }
                             } else if galleryDragOffset.height < -120 {
                                 openGridMediaNote()
                             } else {
