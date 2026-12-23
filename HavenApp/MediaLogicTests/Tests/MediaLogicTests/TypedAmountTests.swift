@@ -29,6 +29,20 @@ final class TypedAmountTests: XCTestCase {
         }
     }
 
+    /// Tron's review: "1\u{066B}000" was sent as 1000 sats.
+    func testTheArabicDecimalMarkNeverGroups() {
+        for text in ["1\u{066B}000", "\u{0661}\u{066B}\u{0660}\u{0660}\u{0660}", "1\u{066C}000\u{066B}000", "1\u{066B}250\u{066B}000"] {
+            XCTAssertNil(sats(text), text)
+        }
+        func price(_ text: String, _ mark: String = "\u{066B}") -> String? { TypedAmount.price(text, decimalMark: mark) }
+        XCTAssertEqual(price("12\u{066B}500"), "12.500", "was listed as 12500")
+        XCTAssertEqual(price("12\u{066B}500", "."), "12.500", "in any region")
+        XCTAssertEqual(price("\u{0664}\u{0665}\u{066B}\u{0665}\u{0660}"), "45.50")
+        XCTAssertEqual(price("1\u{066C}250\u{066B}500"), "1250.500")
+        XCTAssertEqual(price("1\u{066C}250"), "1250")
+        XCTAssertNil(price("1\u{066B}250,50"))
+    }
+
     /// Every sheet that takes a typed amount uses it, so an unreadable one turns Send off.
     func testTheSheetsUseIt() throws {
         for path in ["Views/Components/CustomZapSheet.swift", "Views/Audio/BoostSheet.swift", "Views/Audio/SongSplitZapSheet.swift"] {

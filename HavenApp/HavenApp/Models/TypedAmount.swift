@@ -20,7 +20,8 @@ enum TypedAmount {
     }
 
     /// `text` trimmed, with every digit as 0-9 and every space or apostrophe
-    /// used between groups as "_". Nil when anything else but "." and "," is in it.
+    /// used between groups as "_". The Arabic decimal mark stays itself: it never
+    /// groups. Nil when anything else but "." and "," is in it.
     static func normalized(_ text: String) -> String? {
         var out = ""
         for scalar in text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars {
@@ -29,8 +30,7 @@ enum TypedAmount {
                 continue
             }
             switch scalar {
-            case ".", ",": out.unicodeScalars.append(scalar)
-            case "\u{066B}": out += "."  // Arabic decimal mark
+            case ".", ",", "\u{066B}": out.unicodeScalars.append(scalar)
             case "\u{066C}", " ", "\u{00A0}", "\u{202F}", "\u{2009}", "'", "\u{2019}": out += "_"
             default: return nil
             }
@@ -43,7 +43,7 @@ enum TypedAmount {
     /// (1,00,000 is one lakh). Nil otherwise.
     static func ungrouped(_ clean: String) -> String? {
         let marks = Set(clean.filter { !$0.isNumber })
-        guard marks.count == 1, let mark = marks.first else { return nil }
+        guard marks.count == 1, let mark = marks.first, mark != "\u{066B}" else { return nil }
         let groups = clean.split(separator: mark, omittingEmptySubsequences: false)
         guard let first = groups.first, (1...3).contains(first.count), !first.hasPrefix("0"), groups.last?.count == 3,
               groups.dropFirst().dropLast().allSatisfy({ (2...3).contains($0.count) }) else { return nil }
@@ -55,7 +55,7 @@ enum TypedAmount {
     static func price(_ text: String, decimalMark: String) -> String? {
         guard let clean = normalized(text) else { return nil }
         if clean.allSatisfy(\.isNumber) { return clean }
-        let marks = clean.filter { $0 == "." || $0 == "," }
+        let marks = clean.filter { $0 == "." || $0 == "," || $0 == "\u{066B}" }
         // Both marks, or one after spaces: the last is the decimal mark.
         // One mark before three digits ("1.250"): a group mark, unless this region
         // writes decimals that way. Then it could be either, so no price.
