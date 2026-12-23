@@ -108,23 +108,28 @@ class ProfileEditViewModel @Inject constructor(
     private var initialFields by _initialFields::value
     /** The profile the form was filled from. */
     private var existing: FeedProfile? = null
-    /**
-     * Fields from a save that did not reach the relays, and whose they are;
-     * the next open lays them over that account's form only.
-     */
-    private var unsavedDraft: Pair<String, Map<String, String>>? = null
     /** Between [open] and [save] or [close], so a second callback does not save twice. */
     private var isOpen = false
-    /** Counts saves, so a late answer for an older one can't undo a newer one. */
-    private var saveGeneration = 0
-    /**
-     * What was typed in the fields changed by saves no relay has taken yet, and whose they are. The form shows them
-     * and a newer save sends them again, so none is lost if the older one fails or a newer profile arrives from
-     * another device: only the newest save tells the person and brings the form back.
-     */
-    private var unsettled: Pair<String, Map<String, String>>? = null
-    /** What the page goes back to when the newest save fails: the profile before the unsettled ones. */
-    private var settledProfile: FeedProfile? = null
+
+    /** One account's saves: another account's save must not count as a newer one here. */
+    private class Saves {
+        /** Fields from a save that did not reach the relays; the next open lays them over this account's form. */
+        var unsavedDraft: Map<String, String>? = null
+        /** Counts saves, so a late answer for an older one can't undo a newer one. */
+        var generation = 0
+        /**
+         * What was typed in the fields changed by saves no relay has taken yet. The form shows them and a newer save
+         * sends them again, so none is lost if the older one fails or a newer profile arrives from another device:
+         * only the newest save tells the person and brings the form back.
+         */
+        var unsettled: Map<String, String>? = null
+        /** What the page goes back to when the newest save fails: the profile before the unsettled ones. */
+        var settledProfile: FeedProfile? = null
+    }
+
+    /** By account (hex). */
+    private val savesByAccount = HashMap<String, Saves>()
+    private fun savesOf(pubkey: String) = savesByAccount.getOrPut(pubkey) { Saves() }
 
     /** Fills the form from your profile as shown now, plus anything a failed save left. */
     fun open() {
@@ -132,8 +137,8 @@ class ProfileEditViewModel @Inject constructor(
         val profile = nostrService.profiles.value[pubkey] ?: FeedProfile(pubkey = pubkey)
         fill(profile)
         formAccount = pubkey
-        val draft = unsavedDraft?.takeIf { it.first == pubkey }
-        draft?.let { applyFields(it.second) }
+        val draft = savesOf(pubkey).unsavedDraft
+        draft?.let { applyFields(it) }
         _uploadError.value = null
         _saveError.value = null
         isOpen = true
@@ -155,7 +160,7 @@ class ProfileEditViewModel @Inject constructor(
         _bannerUrl.value = profile.bannerURL ?: ""
         _nip05.value = profile.nip05 ?: ""
         _website.value = profile.website ?: ""
-        unsettled?.takeIf { it.first == profile.pubkey }?.let { applyFields(it.second) }
+        savesOf(profile.pubkey).unsettled?.let { applyFields(it) }
         initialFields = formFields()
     }
 
@@ -222,7 +227,7 @@ class ProfileEditViewModel @Inject constructor(
     fun close() {
         if (!isOpen) return
         isOpen = false
-        unsavedDraft = null
+        savesOf(formAccount).unsavedDraft = null
     }
 
     /**
@@ -244,11 +249,12 @@ class ProfileEditViewModel @Inject constructor(
         val existing = existing ?: return true
         if (!ProfileMetadataMerge.hasChanges(initialFields, edited)) return true
         val pubkey = existing.pubkey
-        val waiting = unsettled?.takeIf { it.first == pubkey }?.second
+        val saves = savesOf(pubkey)
+        val waiting = saves.unsettled
         // A waiting field counts as changed whatever it holds now, cleared included.
         val initial = initialFields + waiting.orEmpty().mapValues { STILL_WAITING }
         val formAccount = formAccount
-        unsavedDraft = null
+        saves.unsavedDraft = null
         // Taken now: the publish runs after the sheet is gone, behind a
         // lookup of up to 6 s, and a switch in that window must not sign
         // this profile as the other account.
@@ -260,23 +266,21 @@ class ProfileEditViewModel @Inject constructor(
             notificationManager.showError(PostingAccount.MESSAGE)
             return true
         }
-        if (waiting == null) settledProfile = nostrService.profiles.value[pubkey]
+        if (waiting == null) saves.settledProfile = nostrService.profiles.value[pubkey]
         val changed = edited.filter { (key, value) -> value.trim() != initial[key].orEmpty().trim() }
-        unsettled = pubkey to changed
-        val generation = ++saveGeneration
+        saves.unsettled = changed
+        val generation = ++saves.generation
         nostrService.showLocalProfile(pubkey, ProfileMetadataMerge.preview(existing, initial, edited))
         // The page goes back to what it showed, and the next open brings back
         // what was typed. Not after a newer save: that one owns the page.
         fun rollBack(message: String) {
-            if (generation != saveGeneration) return
-            nostrService.showLocalProfile(pubkey, settledProfile)
-            unsettled = null
+            if (generation != saves.generation) return
+            nostrService.showLocalProfile(pubkey, saves.settledProfile)
+            saves.unsettled = null
             // Open again already, showing what didn't go out: it counts as changed there, so Save sends it.
             if (isOpen && this.formAccount == pubkey) initialFields = initialFields + changed.mapValues { STILL_WAITING }
-            // Kept for the next open only while it is still this
-            // account's form; after a switch it would fill the other
-            // account's profile with these fields.
-            if (nostrService.lockPostingAccount() == lock) unsavedDraft = pubkey to changed
+            // Kept for this account's next open, also after a switch.
+            saves.unsavedDraft = changed
             notificationManager.showError(message)
         }
         appScope.launch(Dispatchers.Main) {
@@ -285,13 +289,13 @@ class ProfileEditViewModel @Inject constructor(
                 appScope.launch(Dispatchers.Main) { rollBack(SAVE_REFUSED) }
             }, onSecretKey = { keyInProfile = true }, onAccepted = { profile ->
                 appScope.launch(Dispatchers.Main) {
-                    if (unsettled?.first == pubkey) settledProfile = profile
-                    if (generation == saveGeneration) unsettled = null
+                    if (saves.unsettled != null) saves.settledProfile = profile
+                    if (generation == saves.generation) saves.unsettled = null
                 }
             })
             if (published != null) {
                 // Not over a newer save's changes, shown already.
-                if (generation == saveGeneration) nostrService.showLocalProfile(pubkey, published)
+                if (generation == saves.generation) nostrService.showLocalProfile(pubkey, published)
             } else {
                 // A field this form doesn't show (set by another app) holds a key.
                 rollBack(if (keyInProfile) SecretKeyLeak.MESSAGE else SAVE_FAILED)
