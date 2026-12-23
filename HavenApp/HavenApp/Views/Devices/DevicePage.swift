@@ -31,7 +31,8 @@ struct DevicePage: View {
         DevicesPageLogic.entries(devices: FipsMeshDevices.current(configService.config),
                                  vaults: configService.config.desktopVaultsInEffect).first { $0.id == entryID }
         #else
-        DevicesPageLogic.entries(devices: configService.config.meshDevices, vaults: []).first { $0.id == entryID }
+        DevicesPageLogic.entries(devices: configService.config.meshDevices,
+                                 vaults: configService.config.archyVaults).first { $0.id == entryID }
         #endif
     }
 
@@ -56,7 +57,7 @@ struct DevicePage: View {
                 }
                 LabeledContent("Kind", value: entry.kind.label)
                 LabeledContent("Status") {
-                    DeviceStatusLabel(status: DeviceLive.status(entry.meshNpub, connected: DeviceLive.connected(entry.meshNpub),
+                    DeviceStatusLabel(status: DeviceLive.status(entry.peer, connected: DeviceLive.connected(entry.meshNpub),
                                                                 adverts: [], checked: false))
                 }
             } footer: {
@@ -65,13 +66,17 @@ struct DevicePage: View {
             if entry.kind.copies, let device = entry.device, entry.kind != .sparePhone {
                 DeviceCopyingSection(device: device)
             }
+            if let vault = entry.vault, let archy = vault.archy {
+                DeviceCopyingSection(device: MeshDevice(npub: archy.peer, name: vault.displayName, role: .mac))
+                ArchyVaultSection(link: archy)
+            }
             #if os(iOS)
             switch entry.kind {
             case .sparePhone: HomeVaultSection()
             case .browser: BrowserRelaySection()
             default: EmptyView()
             }
-            if let vault = entry.vault {
+            if let vault = entry.vault, vault.archy == nil {
                 DeviceWebSyncSection(vault: vault)
             }
             if entry.kind == .computer || entry.kind == .homeBox, let device = entry.device {
@@ -81,7 +86,7 @@ struct DevicePage: View {
                     Text("What it's doing")
                 }
             }
-            if let vault = entry.vault {
+            if let vault = entry.vault, vault.archy == nil {
                 DeviceWebAddressSection(vault: vault, lists: lists, loading: loading)
                 DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading)
             }

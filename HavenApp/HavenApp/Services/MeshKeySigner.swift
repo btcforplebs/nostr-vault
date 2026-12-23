@@ -14,9 +14,10 @@ enum MeshKeySigner {
         return json.base64EncodedString()
     }
 
-    static func sign(kind: Int, content: String, tags: [[String]]) -> NostrEvent? {
+    static func sign(kind: Int, content: String, tags: [[String]], createdAt: Int64? = nil) -> NostrEvent? {
         guard let sk = secretHex(), let pk = publicHex(secretHex: sk) else { return nil }
-        let unsigned = EventPublisher.buildUnsignedEvent(pubkey: pk, kind: kind, content: content, tags: tags)
+        var unsigned = EventPublisher.buildUnsignedEvent(pubkey: pk, kind: kind, content: content, tags: tags)
+        if let createdAt { unsigned["created_at"] = createdAt }
         guard let json = try? JSONSerialization.data(withJSONObject: unsigned),
               let jsonString = String(data: json, encoding: .utf8),
               let signed = EventPublisher.signWithGoBackend(eventJSON: jsonString, secretKey: sk),

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -528,5 +529,49 @@ func TestCopyDeletesListIsCachedUntilWritten(t *testing.T) {
 	keepCopyDelete(blobDeleteAuth(t, owner, nostr.Now()+1, other), owner.pk, time.Now())
 	if d := copyDeletedAt(); len(d) != 2 {
 		t.Fatalf("after a write: %d deletes, want 2", len(d))
+	}
+}
+
+// A vault on an Archy box vouches under its vault ID: a delete by a device
+// paired only to the box comes off here too.
+func TestCopyDeleteVouchedForByAnArchyVault(t *testing.T) {
+	owner, vaultID, stranger := newTestKey(t), newTestKey(t), newTestKey(t)
+	peer := "archy:" + npubOf(t, vaultID.pk)
+	openDeletesVault(t, owner.pk)
+	sha := addBlob(t, owner.pk, []byte("deleted on the iPhone, passed on by the box"))
+	_, real := copySyncPair(t, owner)
+	saveCopyPeerToken(peer, copyPeerToken("npub1peer"))
+	a := &deletesA{fakeFilesA: &fakeFilesA{real: real, pageSize: 10},
+		deletes: []copyDeleteItem{{Ev: blobDeleteAuth(t, stranger, nostr.Now()+1, sha), Owner: owner.pk}}}
+	ts := httptest.NewServer(a)
+	t.Cleanup(ts.Close)
+	res, err := newCopyClient(peer, ts.URL).sync(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Gone != 1 || copyBlobFile(sha) != "" {
+		t.Fatalf("the box's delete was not taken (gone=%d)", res.Gone)
+	}
+	for in, want := range map[string]string{peer: vaultID.pk, npubOf(t, owner.pk): owner.pk, "archy:": "", "archy:x": "", "": "", "npub1peer": ""} {
+		if got := copyPeerHex(in); got != want {
+			t.Fatalf("copyPeerHex(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A can't send the token off the mesh with a redirect.
+func TestCopyClientFollowsNoRedirect(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	t.Cleanup(other.Close)
+	a := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	t.Cleanup(a.Close)
+	resp, err := newCopyClient("npub1peer", a.URL).do(context.Background(), http.MethodGet, "/copy/v2/sync/deletes", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTemporaryRedirect || elsewhere.Load() != 0 {
+		t.Fatalf("followed: %d, %d requests elsewhere", resp.StatusCode, elsewhere.Load())
 	}
 }

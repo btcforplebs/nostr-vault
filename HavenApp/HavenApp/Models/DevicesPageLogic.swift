@@ -73,6 +73,10 @@ enum DevicesPageLogic {
 
         var meshNpub: String? { device?.npub ?? vault?.meshNpub }
 
+        /// What the copy and the send lanes call it: the mesh address, or an
+        /// Archy vault's own name (ArchyPeer).
+        var peer: String? { meshNpub ?? vault?.archy?.peer }
+
         var name: String {
             if let device, !device.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return device.displayName }
             if let vault { return vault.displayName }

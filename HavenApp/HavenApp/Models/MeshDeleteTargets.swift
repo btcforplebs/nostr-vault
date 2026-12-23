@@ -21,7 +21,7 @@ struct MeshDeleteTarget: Equatable {
 /// could only fail, so the banner said "Still on npub….fips" for a copy it
 /// never reached (RESEARCH NV_MIRROR_DELETE_ANDROID_VS_IOS #6).
 enum MeshDeleteTargets {
-    static func of(devices: [MeshDevice], ownNpub: String?, includeHomeVault: Bool) -> [MeshDeleteTarget] {
+    static func of(devices: [MeshDevice], archy: [DesktopVault] = [], ownNpub: String?, includeHomeVault: Bool) -> [MeshDeleteTarget] {
         guard includeHomeVault else { return [] }
         let order: [MeshDeviceRole] = [.homeVault, .mac, .phone]
         var seen = Set<String>()
@@ -33,6 +33,10 @@ enum MeshDeleteTargets {
                 let name = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 out.append(MeshDeleteTarget(npub: npub, name: name.isEmpty ? defaultName(role) : name))
             }
+        }
+        for vault in archy {
+            guard let peer = vault.archy?.peer, seen.insert(peer).inserted else { continue }
+            out.append(MeshDeleteTarget(npub: peer, name: vault.displayName))
         }
         return out
     }
