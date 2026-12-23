@@ -63,10 +63,10 @@ class MessageInvoiceCardTest {
         for (now in listOf(1_000L, 4_600L)) {
             val looking = card(PayState.Unclear(looking = true), now)
             assertEquals("Checking…", looking.pay)
-            assertEquals("Still checking. Look in your wallet's history first.", looking.note)
+            assertEquals("Check wallet history", looking.note)
             val done = card(PayState.Unclear(looking = false), now)
             assertEquals("Not confirmed", done.pay)
-            assertEquals("Not confirmed by your wallet. Check its history.", done.note)
+            assertEquals("Check wallet history", done.note)
             for (card in listOf(looking, done)) {
                 assertFalse(card.payEnabled)
                 assertFalse(card.failed)

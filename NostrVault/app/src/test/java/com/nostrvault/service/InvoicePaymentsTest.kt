@@ -77,16 +77,23 @@ class InvoicePaymentsTest {
     private val config = MutableStateFlow(HavenConfig())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val ids = AtomicInteger()
+    /** How often each request came in, and what the wallet says to one that comes a second time. */
+    private val copies = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+    @Volatile private var secondCopy: String? = null
+    /** How long the relay takes to answer a connection. */
+    @Volatile private var openDelayMs = 0L
 
     private inner class FakeWallet(private val name: String) : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val frame = Json.parseToJsonElement(text).jsonArray
             if (frame[0].jsonPrimitive.content != "EVENT") return
             val id = frame[1].jsonObject["id"]!!.jsonPrimitive.content
+            val copy = copies.getOrPut(id) { AtomicInteger() }.incrementAndGet()
             val request = Json.parseToJsonElement(frame[1].jsonObject["content"]!!.jsonPrimitive.content).jsonObject
             asked += name to request
+            if (name == "silent") return
             scope.launch {
-                val reply = if (request["method"]!!.jsonPrimitive.content == "pay_invoice") payReply.await() else historyReply
+                val reply = if (request["method"]!!.jsonPrimitive.content == "pay_invoice") (secondCopy.takeIf { copy == 2 } ?: payReply.await()) else historyReply
                 webSocket.send("""["EVENT","nwc-${id.take(8)}",{"id":"r","kind":23195,"pubkey":"$wallet","tags":[["e","$id"]],"content":${JsonPrimitive(reply)}}]""")
             }
         }
@@ -102,7 +109,7 @@ class InvoicePaymentsTest {
     @Before fun setUp() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =
-                MockResponse().withWebSocketUpgrade(FakeWallet(request.path!!.trim('/')))
+                MockResponse().withWebSocketUpgrade(FakeWallet(request.path!!.trim('/'))).also { Thread.sleep(openDelayMs) }
         }
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         config.value = HavenConfig(nwcURI = link("mine"))
@@ -244,6 +251,58 @@ class InvoicePaymentsTest {
         val swift = java.io.File("../../HavenApp/HavenApp/Models/NWCReply.swift").readText()
         val list = swift.substringAfter("static let refusedCodes: Set<String> = [").substringBefore("]")
         assertEquals(Regex("\"([A-Z_]+)\"").findAll(list).map { it.groupValues[1] }.toSet(), InvoicePayments.REFUSED)
+    }
+
+    /** Back from Zeus the request goes out again: that copy refused says nothing about the first, still paying. */
+    @Test fun aSecondCopyRefusedIsUnclearWhateverItsCode() = runBlocking<Unit> {
+        config.value = HavenConfig(nwcURI = link("zeus"), nwcWalletApp = "zeus")
+        secondCopy = error("PAYMENT_FAILED")
+        val payments = payments(waits = List(100) { 100L })
+        payments.pay(invoice)
+        untilAsked("pay_invoice")
+        withTimeout(10_000) { ZeusWait.shared.showing.first { it } }
+        ZeusWait.shared.appReturned()
+        withTimeout(20_000) { payments.states.first { it[invoice] != PayState.Paying } }
+        assertEquals(PayState.Unclear(looking = true), payments.of(invoice))
+        payments.pay(invoice)
+        assertEquals("the one request, twice", listOf(2), copies.filterKeys { id -> id == copies.keys.min() }.values.map { it.get() })
+        assertEquals(2, asked("pay_invoice").size)
+        historyReply = listed(hash)
+        payments.until(invoice) { it == PayState.Paid }
+    }
+
+    /** Only the first copy went out and was refused: nothing was paid. */
+    @Test fun withZeusARefusalOfTheOnlyCopyIsClear() = runBlocking<Unit> {
+        config.value = HavenConfig(nwcURI = link("zeus"), nwcWalletApp = "zeus")
+        payReply.complete(error("PAYMENT_FAILED"))
+        val payments = payments()
+        payments.pay(invoice)
+        assertEquals(PayState.Failed("no: PAYMENT_FAILED"), payments.until(invoice) { it is PayState.Failed })
+    }
+
+    /** The relay answers late: the request waits for the connection and goes out once. */
+    @Test fun itGoesOutOnceTheConnectionIsOpen() = runBlocking<Unit> {
+        openDelayMs = 1_500
+        payReply.complete(paid)
+        val payments = payments()
+        payments.pay(invoice)
+        delay(700)
+        assertEquals(0, asked.size)
+        payments.until(invoice) { it == PayState.Paid }
+        assertEquals(1, asked("pay_invoice").size)
+    }
+
+    /** No connection for the whole wait: nothing was sent, and nothing goes out when one opens after it. */
+    @Test fun withoutAConnectionNothingWasSent() = runBlocking<Unit> {
+        openDelayMs = 3_000
+        val late = runCatching { nwc.getBalance(timeoutMs = 1_000) }.exceptionOrNull()
+        assertEquals(false, (late as? NWCTimeoutException)?.sent)
+        delay(3_500)
+        assertEquals("nothing left later", 0, asked.size)
+        openDelayMs = 0
+        assertEquals(true, (runCatching { nwc.getBalance(uri = link("silent"), timeoutMs = 1_000) }.exceptionOrNull() as? NWCTimeoutException)?.sent)
+        assertEquals("pay_invoice then says so", true, Regex("""if \(e\.sent\) throw e\s+throw NWCNotSentException""")
+            .containsMatchIn(java.io.File("src/main/java/com/nostrvault/service/NWCService.kt").readText()))
     }
 
     // ── Looking in the wallet's history ──

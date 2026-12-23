@@ -289,9 +289,7 @@ private fun payLabel(state: PayState, expired: Boolean) = when (state) {
 
 private fun footnote(state: PayState, expired: Boolean, hasWallet: Boolean, amount: Bolt11Amount): String? = when {
     state is PayState.Failed -> state.message
-    state is PayState.Unclear ->
-        if (state.looking) "Still checking. Look in your wallet's history first."
-        else "Not confirmed by your wallet. Check its history."
+    state is PayState.Unclear -> "Check wallet history"
     state == PayState.Paid || expired -> null
     !hasWallet -> "Connect a wallet in the Wallet tab to pay invoices here."
     amount == Bolt11Amount.Unspecified -> "This invoice names no amount — your wallet decides, and may refuse it."
