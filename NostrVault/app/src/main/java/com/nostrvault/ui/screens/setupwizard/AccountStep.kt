@@ -160,7 +160,7 @@ internal fun AccountStep(viewModel: SetupWizardViewModel) {
 
             Spacer(Modifier.height(24.dp))
 
-            AnimatedVisibility(visible = mode == AccountMode.IMPORT) {
+            AnimatedVisibility(visible = mode == AccountMode.IMPORT, enter = ShellMotion.unfold(), exit = ShellMotion.fold()) {
                 Column {
                     OutlinedTextField(
                         value = nsecInput,
@@ -179,7 +179,7 @@ internal fun AccountStep(viewModel: SetupWizardViewModel) {
                 }
             }
 
-            AnimatedVisibility(visible = mode == AccountMode.REMOTE_SIGNER) {
+            AnimatedVisibility(visible = mode == AccountMode.REMOTE_SIGNER, enter = ShellMotion.unfold(), exit = ShellMotion.fold()) {
                 Column {
                     NostrConnectPairing(
                         accent = WizardAccent,
@@ -228,7 +228,7 @@ internal fun AccountStep(viewModel: SetupWizardViewModel) {
                 }
             }
 
-            AnimatedVisibility(visible = mode == AccountMode.AMBER) {
+            AnimatedVisibility(visible = mode == AccountMode.AMBER, enter = ShellMotion.unfold(), exit = ShellMotion.fold()) {
                 Column {
                     Text(
                         text = "Amber will handle all event signing. Your private key stays in Amber -- Nostr Vault never sees it.",

@@ -5,12 +5,8 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,11 +68,12 @@ import com.nostrvault.ui.components.glassRectBackground
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalOledMode
 import com.nostrvault.ui.theme.LocalNostrVaultColors
+import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.OnAccent
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.Shade
-import kotlin.math.PI
+import com.nostrvault.ui.theme.ShellMotion
 import kotlin.math.roundToInt
 
 /**
@@ -189,10 +186,6 @@ object DockHold {
     /** Tab scale while pressed, and while its menu is open. */
     const val PRESSED_SCALE = 0.94f
     const val OPEN_SCALE = 1.08f
-
-    /** A SwiftUI spring(response:dampingFraction:) as a Compose spring. */
-    fun <T> swiftSpring(response: Float, damping: Float) =
-        spring<T>(dampingRatio = damping, stiffness = (2 * PI / response).let { (it * it).toFloat() })
 
     /** Haptics: light on open, a tick per row crossed, light on pick, none on cancel. */
     enum class Haptic { OPEN, ROW, PICK }
@@ -355,7 +348,7 @@ fun <T> DockHoldMenuOverlay(
     val density = LocalDensity.current
     SideEffect { menu.listed = items }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        AnimatedVisibility(visible = open, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) {
+        AnimatedVisibility(visible = open, enter = fadeIn(Motion.control()), exit = fadeOut(Motion.control())) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -474,11 +467,10 @@ internal fun DockMenuDivider() {
 
 /** Open and close, the dock menu's: a quick spring up from [origin], a short fade out. */
 internal fun dockMenuEnter(origin: TransformOrigin) =
-    fadeIn(DockHold.swiftSpring(0.22f, 0.84f)) +
-        scaleIn(DockHold.swiftSpring(0.22f, 0.84f), initialScale = 0.6f, transformOrigin = origin)
+    ShellMotion.growIn(Motion.custom(220, 0.84f), from = 0.6f, origin = origin)
 
 internal fun dockMenuExit(origin: TransformOrigin) =
-    fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.6f, transformOrigin = origin)
+    ShellMotion.growOut(Motion.control(), to = 0.6f, origin = origin)
 
 /** The dim behind an open menu. */
 internal val DockMenuDim: Color get() = Shade.copy(alpha = 0.28f)
@@ -492,8 +484,8 @@ internal fun DockHoldMenuRow(
 ) {
     val accent = LocalNostrVaultColors.current.primary
     val scale by animateFloatAsState(
-        if (hovered) 1.04f else 1f,
-        animationSpec = DockHold.swiftSpring(0.16f, 0.7f),
+        if (hovered) ShellMotion.scale(1.04f) else 1f,
+        animationSpec = Motion.custom(160, 0.7f),
         label = "dockRowScale",
     )
     val tint = when {

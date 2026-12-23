@@ -140,7 +140,7 @@ fun LiveStreamEmbed(stream: LiveStream, modifier: Modifier = Modifier) {
             Box {
                 LiveStreamThumbnail(
                     urls = stream.previewImageUrls,
-                    modifier = Modifier.fillMaxWidth().height(170.dp),
+                    modifier = Modifier.fillMaxWidth().height(CardShape.STREAM_PICTURE),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -164,7 +164,7 @@ fun LiveStreamEmbed(stream: LiveStream, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            Column(modifier = Modifier.padding(10.dp)) {
+            CardSpace(CardShape.STREAM_CAPTION, Modifier.padding(10.dp)) { Column {
                 Text(
                     text = stream.title ?: "Untitled stream",
                     color = PrimaryText,
@@ -175,7 +175,7 @@ fun LiveStreamEmbed(stream: LiveStream, modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(text = hostName, color = SecondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            } }
         }
     }
 }
@@ -239,13 +239,13 @@ fun LiveStreamReferenceCard(coordinate: String, fallbackUrl: String, modifier: M
     }
     when {
         stream != null -> LiveStreamEmbed(stream, modifier)
-        gaveUp -> LinkFallbackCard(fallbackUrl, modifier)
-        else -> Box(
+        gaveUp -> LinkFallbackCard(fallbackUrl, modifier, holds = CardShape.STREAM)
+        else -> CardSpace(
+            CardShape.STREAM,
             modifier
-                .fillMaxWidth()
-                .height(230.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(TertiaryGroupedBg),
-        )
+                .background(TertiaryGroupedBg)
+                .padding(10.dp),
+        ) {}
     }
 }

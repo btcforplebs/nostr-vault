@@ -97,7 +97,8 @@ fun LinkPreviewCard(
 
     val meta = metadata
     if (meta == null || (meta.title.isNullOrBlank() && meta.description.isNullOrBlank() && meta.imageUrl.isNullOrBlank())) {
-        LinkFallbackCard(url, modifier)
+        // Loading and failed are as tall as loaded, so nothing below moves (CardSpace).
+        LinkFallbackCard(url, modifier, holds = CardShape.LINK)
         return
     }
 
@@ -116,10 +117,7 @@ fun LinkPreviewCard(
                 try { uriHandler.openUri(url) } catch (_: Exception) {}
             },
     ) {
-        Row(
-            verticalAlignment = Alignment.Top,
-            modifier = Modifier.padding(10.dp),
-        ) {
+        CardSpace(CardShape.LINK, Modifier.padding(10.dp)) { Row(verticalAlignment = Alignment.Top) {
             // Image thumbnail; none in Low data (MediaPolicy.loadsDecor).
             if (!meta.imageUrl.isNullOrBlank() && com.nostrvault.data.model.MediaPolicy.loadsDecor(com.nostrvault.service.rememberLowData())) {
                 AsyncImage(
@@ -160,6 +158,8 @@ fun LinkPreviewCard(
                         lineHeight = 16.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        // Two lines under a short title, one under a long one.
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
 
@@ -173,7 +173,7 @@ fun LinkPreviewCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
+        } }
     }
 }
 
@@ -248,7 +248,7 @@ private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier)
                     )
                 }
             }
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            CardSpace(CardShape.VIDEO_CAPTION, Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) { Column {
                 // While oEmbed is loading, a grey bar as on Apple; "YouTube" only once the fetch came back empty.
                 if (oembed == null) Box(
                     Modifier.padding(vertical = 2.dp).fillMaxWidth(0.7f).height(15.dp)
@@ -270,7 +270,7 @@ private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier)
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
+            } }
         }
     }
 }
@@ -309,10 +309,11 @@ private suspend fun fetchYouTubeOembed(videoId: String): YouTubeLink.Oembed = wi
 
 /** Link icon, the domain, an ↗ arrow: the link with nothing fetched about it. */
 @Composable
-fun LinkFallbackCard(
-    url: String,
-    modifier: Modifier = Modifier,
-) {
+fun LinkFallbackCard(url: String, modifier: Modifier = Modifier) = LinkFallbackCard(url, modifier, holds = null)
+
+/** [holds]: the card this one stands in for, whose height it keeps. Null draws one line. */
+@Composable
+internal fun LinkFallbackCard(url: String, modifier: Modifier, holds: CardShape?) {
     val colors = LocalNostrVaultColors.current
     val uriHandler = LocalUriHandler.current
     Surface(
@@ -329,28 +330,35 @@ fun LinkFallbackCard(
                 try { uriHandler.openUri(url) } catch (_: Exception) {}
             },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Icon(
-                imageVector = NostrVaultIcons.LinkIcon,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = linkDomain(url),
-                color = PrimaryText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(text = "↗", color = TertiaryText, fontSize = 13.sp)
+        val inset = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        if (holds == null) {
+            LinkFallbackRow(url, inset)
+        } else {
+            CardSpace(holds, inset, Alignment.CenterStart) { LinkFallbackRow(url) }
         }
+    }
+}
+
+@Composable
+private fun LinkFallbackRow(url: String, modifier: Modifier = Modifier) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Icon(
+            imageVector = NostrVaultIcons.LinkIcon,
+            contentDescription = null,
+            tint = LocalNostrVaultColors.current.primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = linkDomain(url),
+            color = PrimaryText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(text = "↗", color = TertiaryText, fontSize = 13.sp)
     }
 }
 

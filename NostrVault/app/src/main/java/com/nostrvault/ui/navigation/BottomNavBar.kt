@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.nostrvault.ui.components.NewsDot
 import com.nostrvault.ui.components.blockedWhen
+import com.nostrvault.ui.theme.ShellMotion
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -486,11 +487,11 @@ private fun NavTab(
     // icon without recomposing the tab each frame.
     val scale = animateFloatAsState(
         targetValue = when {
-            menuOpen -> DockHold.OPEN_SCALE
-            pressed -> DockHold.PRESSED_SCALE
+            menuOpen -> ShellMotion.scale(DockHold.OPEN_SCALE)
+            pressed -> ShellMotion.scale(DockHold.PRESSED_SCALE)
             else -> 1.0f
         },
-        animationSpec = DockHold.swiftSpring(0.2f, 0.7f),
+        animationSpec = Motion.custom(200, 0.7f),
         label = "tabScale",
     )
     val view = LocalView.current
@@ -665,11 +666,11 @@ private fun Modifier.accountHold(
     // Profile tab (or the folded cluster that shares this) every frame.
     val scale = animateFloatAsState(
         targetValue = when {
-            AccountTabPicker.menu.isOpen -> DockHold.OPEN_SCALE
-            AccountTabPicker.menu.isPressed -> DockHold.PRESSED_SCALE
+            AccountTabPicker.menu.isOpen -> ShellMotion.scale(DockHold.OPEN_SCALE)
+            AccountTabPicker.menu.isPressed -> ShellMotion.scale(DockHold.PRESSED_SCALE)
             else -> 1f
         },
-        animationSpec = DockHold.swiftSpring(0.2f, 0.7f),
+        animationSpec = Motion.custom(200, 0.7f),
         label = "accountScale",
     )
     return this
