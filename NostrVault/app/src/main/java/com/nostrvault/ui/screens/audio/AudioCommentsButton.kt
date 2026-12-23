@@ -15,7 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,21 +31,22 @@ import com.nostrvault.service.music.PlayerTrack
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioCommentsButton(target: AudioCommentTarget?) {
-    target ?: return
-    var showing by rememberSaveable { mutableStateOf(false) }
-    AssistChip(
-        onClick = { showing = true },
-        label = { Text("Comments") },
-        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Comment, null) },
-    )
-    if (showing) {
-        ModalBottomSheet(onDismissRequest = { showing = false }) {
+    // The song Comments was tapped on: the player may move on while someone types.
+    var opened by remember { mutableStateOf<OpenedOn<AudioCommentTarget>?>(null) }
+    opened?.let {
+        ModalBottomSheet(onDismissRequest = { opened = null }) {
             AudioCommentsView(
-                target,
+                it.item,
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(),
             )
         }
     }
+    target ?: return
+    AssistChip(
+        onClick = { opened = OpenedOn(target) },
+        label = { Text("Comments") },
+        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Comment, null) },
+    )
 }
 
 /** The player's item, when it has something comments can point at. */
