@@ -2,7 +2,10 @@ package com.nostrvault.service.groups
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.BlockedPeople
+import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.MessageLine
 import com.nostrvault.data.model.muteRulesFor
+import com.nostrvault.data.model.groups.GroupImeta
 import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupWebFold
@@ -78,7 +81,7 @@ class GroupMessageAlerts @Inject constructor(
             InAppBanner(
                 id = message.id,
                 title = name,
-                text = if (fold == GroupWebFold.Fold.SHOWN) pillText(who, message.content) else foldedPillText(who, message),
+                text = if (fold == GroupWebFold.Fold.SHOWN) pillText(who, message.content, nostrService.profiles.value, message.media) else foldedPillText(who, message),
                 type = TYPE,
                 author = encode(ref),
                 npub = npub,
@@ -104,8 +107,15 @@ class GroupMessageAlerts @Inject constructor(
             account.isNotEmpty() && mentioned.any { it.equals(account, ignoreCase = true) }
 
         /** The pill: who wrote, and what, on one line. */
-        fun pillText(sender: String, content: String): String =
-            "$sender: " + (LocalNotificationService.dmPreview(content) ?: "sent a message")
+        fun pillText(
+            sender: String,
+            content: String,
+            profiles: Map<String, FeedProfile> = emptyMap(),
+            media: List<GroupImeta> = emptyList(),
+        ): String {
+            val line = MessageLine.of(content, profiles, GroupChatMedia.typed(media))
+            return "$sender: " + (LocalNotificationService.dmPreview(line) ?: "sent a message")
+        }
 
         /** The pill for a folded message: who wrote, and the fold label ("Photo from outside your web"), never the words. */
         fun foldedPillText(sender: String, message: GroupMessage): String {

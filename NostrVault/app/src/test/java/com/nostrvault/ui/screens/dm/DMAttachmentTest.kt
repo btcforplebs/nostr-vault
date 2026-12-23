@@ -96,4 +96,31 @@ class DMAttachmentTest {
         assertEquals(listOf(link), parts.videos)
         assertEquals("", parts.text)
     }
+
+    private fun locked(mime: String?, size: Long? = null) = com.nostrvault.service.DMFile.fileLink(
+        "https://nostr.download/" + "a".repeat(64), "1".repeat(64), "2".repeat(24), "a".repeat(64), mime, size = size)
+
+    @Test fun aLockedAudioOrDocumentIsAFileNotAPhoto() {
+        for (mime in listOf("audio/mpeg", "application/pdf", null)) {
+            val parts = DMAttachment.split("here\n${locked(mime)}", withVideos = true)
+            assertEquals("$mime", emptyList<String>(), parts.images)
+            assertEquals("$mime", emptyList<String>(), parts.videos)
+            assertEquals("$mime", "here", parts.text)
+        }
+    }
+
+    @Test fun aFullStopOrCommaAfterAPhotoLinkGoesWithIt() {
+        for (end in listOf(".", ",", "...")) {
+            val split = DMAttachment.split("look $photo$end nice", withVideos = true)
+            assertEquals(listOf(photo), split.images)
+            assertEquals("look nice", split.text)
+        }
+        assertEquals(listOf(clip), DMAttachment.split("$clip.", withVideos = true).videos)
+        assertEquals(listOf(locked("image/png")), DMAttachment.split(locked("image/png") + ",", withVideos = true).images)
+    }
+
+    @Test fun aFullStopAfterAnyOtherLinkStays() {
+        val text = "see https://example.com/page."
+        assertEquals(text, DMAttachment.split(text, withVideos = true).text)
+    }
 }

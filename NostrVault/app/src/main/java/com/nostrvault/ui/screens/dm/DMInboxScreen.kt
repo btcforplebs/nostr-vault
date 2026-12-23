@@ -434,6 +434,7 @@ private fun DMInboxList(
                                 conversation = conversation,
                                 profile = viewModel.profileFor(conversation.id),
                                 roomTitle = viewModel.roomTitle(conversation.id),
+                                profiles = profiles,
                                 isSelected = conversation.id == selected,
                                 showChevron = showChevrons,
                                 onClick = { onConversationClick(conversation.id) },
@@ -508,10 +509,9 @@ private fun DMInboxEmptyState() {
 }
 
 /** The row's last-message line: iOS cuts it at 60 characters and names an empty one. */
-internal fun dmPreviewText(content: String?): String {
-    val message = content.orEmpty()
+internal fun dmPreviewText(content: String?, profiles: Map<String, FeedProfile> = emptyMap()): String {
+    val message = com.nostrvault.data.model.MessageLine.of(content.orEmpty(), profiles)
     if (message.isEmpty()) return "No message content"
-    com.nostrvault.service.DMFile.previewOf(message)?.let { return it }
     return com.nostrvault.util.CleanMode.shown(message).take(60).trim() + if (message.length > 60) "\u2026" else ""
 }
 
@@ -522,6 +522,8 @@ private fun ConversationRow(
     onClick: () -> Unit,
     /** A room's members by name (DMRoomNames); null for one person. */
     roomTitle: String? = null,
+    /** The names already known, for the people the last message mentions. */
+    profiles: Map<String, FeedProfile> = emptyMap(),
     /** The conversation open beside the list on a wide screen. */
     isSelected: Boolean = false,
     showChevron: Boolean = false,
@@ -588,7 +590,9 @@ private fun ConversationRow(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = dmPreviewText(conversation.lastMessage?.content),
+                    text = remember(conversation.lastMessage?.content, profiles, com.nostrvault.util.CleanMode.enabled) {
+                        dmPreviewText(conversation.lastMessage?.content, profiles)
+                    },
                     color = if (hasUnread) PrimaryText.copy(alpha = 0.8f) else SecondaryText,
                     fontSize = 13.sp,
                     fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,

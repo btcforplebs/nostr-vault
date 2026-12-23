@@ -111,7 +111,7 @@ class DMFileVectorsTest {
         assertNull(DMFile.contentOf(rumor("not a url")))
         assertNull(DMFile.contentOf(rumor("http://plain.example/a.png")))
         assertEquals("https://plain.example/a.png", DMFile.contentOf(rumor("https://plain.example/a.png")))
-        assertEquals("Photo", DMFile.previewOf(DMFile.fileLink("https://a.example/f", "1".repeat(64), "2".repeat(24), null, null)))
+        assertEquals("File", DMFile.previewOf(DMFile.fileLink("https://a.example/f", "1".repeat(64), "2".repeat(24), null, null)))
         assertNull(DMFile.previewOf("https://plain.example/a.png"))
     }
 
