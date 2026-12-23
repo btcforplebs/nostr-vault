@@ -236,12 +236,12 @@ extension VaultView {
                 if let id = VaultActivityFocus.lineId(in: lines, type: request.type, eventId: request.eventId,
                                                       targetIds: targets) {
                     try? await Task.sleep(for: .milliseconds(150))
-                    withAnimation(Motion.toggle) { proxy.scrollTo(id, anchor: .center) }
+                    withAnimation(Motion.moving(Motion.scrollJump)) { proxy.scrollTo(id, anchor: .center) }
                     focusedEventId = id
                     activitySeenLineIds.insert(id)
                     try? await Task.sleep(for: .seconds(3))
                     if focusedEventId == id {
-                        withAnimation(.easeOut(duration: 0.6)) { focusedEventId = nil }
+                        withAnimation(Motion.fade) { focusedEventId = nil }
                     }
                     return
                 }

@@ -54,7 +54,7 @@ extension ComposeView {
         .background(Color.platformSecondaryGroupedBackground)
         .overlay(alignment: .top) { Divider() }
         .transition(.opacity)
-        .animation(Motion.panel, value: mentionResults.count)
+        .animation(Motion.moving(Motion.panel), value: mentionResults.count)
     }
 
     /// Called every time `content` changes — finds the @query at the caret, which
@@ -293,7 +293,7 @@ extension ComposeView {
             taggedPubkeys.append(profile.pubkey)
         }
 
-        withAnimation {
+        withAnimation(Motion.moving(Motion.panel)) {
             clearMention()
         }
     }

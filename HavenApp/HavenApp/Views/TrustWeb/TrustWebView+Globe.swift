@@ -80,9 +80,9 @@ extension TrustWebView {
                     trustCard(card)
                         .frame(width: AdaptiveLayout.sidePanelWidth)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(Motion.travel(.move(edge: .trailing).combined(with: .opacity)))
                 } else {
-                    trustCard(card).transition(.move(edge: .bottom).combined(with: .opacity))
+                    trustCard(card).transition(Motion.travel(.move(edge: .bottom).combined(with: .opacity)))
                 }
             }
         }

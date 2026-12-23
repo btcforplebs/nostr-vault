@@ -340,7 +340,7 @@ private struct RelayActivityList: View {
             // so follow the last id rather than the count.
             .onChange(of: items.last?.id) { _, last in
                 guard let last else { return }
-                withAnimation(Motion.isReduced ? nil : .easeOut(duration: 0.2)) {
+                withAnimation(Motion.moving(Motion.toggle)) {
                     proxy.scrollTo(last, anchor: .bottom)
                 }
             }

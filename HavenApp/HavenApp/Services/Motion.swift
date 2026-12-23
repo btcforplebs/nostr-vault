@@ -84,6 +84,32 @@ enum Motion {
             : .spring(response: response, dampingFraction: damping)
     }
 
+    // MARK: - What moves
+
+    /// For something that changes place, width or height. Nil under Reduce
+    /// Motion: it is there at once, instead of easing over the same distance.
+    static func moving(_ animation: Animation, reduced: Bool = isReduced) -> Animation? {
+        reduced ? nil : animation
+    }
+
+    /// One piece of a screen that comes in piece by piece. Under Reduce
+    /// Motion they all fade in together.
+    static func entrance(_ animation: Animation, after delay: Double, reduced: Bool = isReduced) -> Animation {
+        reduced ? fade : animation.delay(delay)
+    }
+
+    /// How far off its place a piece starts; on it under Reduce Motion.
+    static func away(_ distance: CGFloat, reduced: Bool = isReduced) -> CGFloat { reduced ? 0 : distance }
+
+    /// The size a piece starts from or grows to; its own under Reduce Motion.
+    static func scale(_ size: CGFloat, reduced: Bool = isReduced) -> CGFloat { reduced ? 1 : size }
+
+    /// A slide or zoom in and out. Under Reduce Motion it fades in place, on
+    /// its own animation: a `moving` around it has none.
+    static func travel(_ transition: AnyTransition) -> AnyTransition {
+        isReduced ? .opacity.animation(fade) : transition
+    }
+
     // MARK: - Discrete state
 
     /// Hover, press, and selected state on a control.

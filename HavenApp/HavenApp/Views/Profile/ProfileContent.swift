@@ -173,7 +173,7 @@ struct ProfileContent<Badge: View, Actions: View, ShopHeader: View>: View {
             .hiddenTopScrollEdge()
             .onChange(of: scrollToTopToken) { _, _ in
                 scrolledNoteID = nil
-                withAnimation(Motion.fade) { proxy.scrollTo(Self.topID, anchor: .top) }
+                withAnimation(Motion.moving(Motion.scrollJump)) { proxy.scrollTo(Self.topID, anchor: .top) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
