@@ -49,6 +49,18 @@ final class MessageCardWiringTests: XCTestCase {
         }
     }
 
+    /// The words are the feed quote's own, a hidden card's tap does nothing,
+    /// and a block or unblock reaches a card on screen.
+    func testTheCardHidesWhatAFeedQuoteHides() throws {
+        let quote = try source("HavenApp/Views/Components/QuotedNoteView.swift")
+        XCTAssertTrue(quote.contains("\"" + MessageLinkHide.blocked + "\""))
+        XCTAssertTrue(quote.contains("\"" + MessageLinkHide.muted + "\""))
+        let card = try source("HavenApp/Views/DM/MessageLinkCard.swift")
+        XCTAssertTrue(card.contains("mutes.hides($0.note)"))
+        XCTAssertTrue(card.contains("private func tap() {\n        guard hidden == nil else { return }"))
+        XCTAssertTrue(card.contains("BlockedAccountsUpdated"))
+    }
+
     /// In a request every photo and video sits behind the tap-to-load box.
     func testRequestMediaWaitsForATap() throws {
         let bubble = try source("HavenApp/Views/DM/MessageBubbleView.swift")

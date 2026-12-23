@@ -7,6 +7,8 @@ struct MessageLinkCardFace: View {
     /// The author's name when it is already known.
     let author: String?
     let state: MessageLinkLoader.State
+    /// Words shown instead of everything the post holds (MessageLinkHide).
+    var hidden: String? = nil
     /// The group's name, for a group link; its state never leaves idle.
     var knownTitle: String? = nil
     var names: [String: String] = [:]
@@ -31,7 +33,8 @@ struct MessageLinkCardFace: View {
     }
 
     var body: some View {
-        let words = Self.words(state, names: names)
+        let words = hidden.map { (title: $0, detail: String?.none) } ?? Self.words(state, names: names)
+        let author = hidden == nil ? author : nil
         CardSpace(shape: .messageLink, font: font) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: CardShape.messageLink.spacing) {
@@ -39,11 +42,11 @@ struct MessageLinkCardFace: View {
                         .font(font(11, .semibold))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
-                    Text(clean(knownTitle ?? words.title))
+                    Text(clean(hidden ?? knownTitle ?? words.title))
                         .font(font(14, .semibold))
                         .foregroundColor(isPlain ? .primary : .secondary)
                         .lineLimit(2)
-                    if let onAskAuthor {
+                    if let onAskAuthor, hidden == nil {
                         Button("Look on the author's relays", action: onAskAuthor)
                             .buttonStyle(.plain)
                             .font(font(12, .regular))
@@ -58,7 +61,7 @@ struct MessageLinkCardFace: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let cover {
+                if let cover, hidden == nil {
                     cover.resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 52, height: 52)
@@ -69,6 +72,7 @@ struct MessageLinkCardFace: View {
     }
 
     private var isPlain: Bool {
+        if hidden != nil { return false }
         if case .filled = state { return true }
         return state == .idle
     }

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The card under a message for each post it links to. Drawing it asks no
 /// relay (MessageLinkLoader); a tap loads the post, and a tap on a loaded one
-/// opens its screen. A group link opens the group's preview, as before.
+/// opens its screen. A post by someone you blocked, or one your mute list
+/// hides, shows nothing of itself and doesn't open. A group link opens the group's preview, as before.
 /// Android and web twins: the same card, words and steps.
 struct MessageLinkCard: View {
     let ref: MessageLinks.Ref
@@ -11,11 +12,22 @@ struct MessageLinkCard: View {
 
     @ObservedObject private var entry: MessageLinkLoader.Entry
     @State private var opened: MessageLinkPost?
+    @State private var blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+    @State private var mutes = MuteListStore.shared.active
 
     init(ref: MessageLinks.Ref, names: [String: String]) {
         self.ref = ref
         self.names = names
         _entry = ObservedObject(wrappedValue: MessageLinkLoader.shared.entry(for: ref))
+    }
+
+    private var hidden: String? {
+        MessageLinkHide.words(ref: ref, post: entry.post, blocked: blocked, mutes: mutes) { mutes.hides($0.note) }
+    }
+
+    private func reloadHides() {
+        blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+        mutes = MuteListStore.shared.active
     }
 
     private var group: GroupLink? {
@@ -41,8 +53,11 @@ struct MessageLinkCard: View {
     }
 
     var body: some View {
-        MessageLinkCardFace(label: entry.label, author: author, state: entry.state, knownTitle: groupName, names: names,
-                            cover: cover, onAskAuthor: entry.canAskAuthor ? askAuthor : nil,
+        let hidden = hidden
+        // The link's own label when hidden: the post's kind is the post's.
+        MessageLinkCardFace(label: hidden == nil ? entry.label : ref.label, author: author, state: entry.state,
+                            hidden: hidden, knownTitle: groupName, names: names, cover: cover,
+                            onAskAuthor: entry.canAskAuthor ? askAuthor : nil,
                             clean: { CleanMode.shown($0) }, tint: .accentText,
                             font: { .appSystem(size: $0, weight: $1) })
             .padding(10)
@@ -51,16 +66,23 @@ struct MessageLinkCard: View {
             .onTapGesture(perform: tap)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(hidden == nil ? .isButton : [])
             .accessibilityAction(.default, tap)
             .accessibilityActions {
-                if entry.canAskAuthor { Button("Look on the author's relays", action: askAuthor) }
+                if hidden == nil, entry.canAskAuthor { Button("Look on the author's relays", action: askAuthor) }
             }
-            .onAppear { if group == nil { MessageLinkLoader.shared.drawn(entry) } }
+            .onAppear {
+                reloadHides()
+                if group == nil, self.hidden == nil { MessageLinkLoader.shared.drawn(entry) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
+                reloadHides()
+            }
             .sheet(item: $opened) { MessageLinkScreen(post: $0) }
     }
 
     private var spoken: String {
+        if let hidden { return ref.label + ", " + hidden }
         let words = MessageLinkCardFace.words(entry.state, names: names)
         return CleanMode.shown([entry.label, author, groupName ?? words.title, words.detail].compactMap { $0 }.joined(separator: ", "))
     }
@@ -68,6 +90,7 @@ struct MessageLinkCard: View {
     private func askAuthor() { MessageLinkLoader.shared.lookOnAuthorRelays(entry) }
 
     private func tap() {
+        guard hidden == nil else { return }
         if let group { return GroupPreviewInbox.shared.open(group) }
         guard case .filled(let post) = entry.state else { return MessageLinkLoader.shared.load(entry) }
         if let song = NostrSongQuoteCard.track(of: post.note) {

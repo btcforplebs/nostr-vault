@@ -315,11 +315,70 @@ final class MessageLinkLoaderTests: XCTestCase {
         XCTAssertFalse(loader.entry(for: ref(F.note())) === mine)
     }
 
+    // MARK: - Blocked and muted
+
+    private func hidden(_ entry: MessageLinkLoader.Entry, blocked: Set<String> = [], mutes: MuteList = .empty) -> String? {
+        MessageLinkHide.words(ref: entry.ref, post: entry.post, blocked: blocked, mutes: mutes) {
+            mutes.hides(id: $0.id, content: $0.content, tags: $0.tags)
+        }
+    }
+
+    func testABlockedPersonsPostIsHidden() {
+        let loader = loader()
+        let link = loader.entry(for: ref(F.naddr(30023)))
+        XCTAssertNil(hidden(link))
+        XCTAssertEqual(hidden(link, blocked: [F.alice]), "Quote from someone you blocked", "the link names them, before any tap")
+        onDevice[F.postID] = MessageLinkPost(event: event())
+        let here = loader.entry(for: ref(F.note()))
+        XCTAssertEqual(hidden(here, blocked: [F.alice]), "Quote from someone you blocked")
+        XCTAssertNil(hidden(here), "unblocked: it shows again")
+        // The post decides, not who the link says wrote it.
+        XCTAssertNil(hidden(loader.entry(for: ref(F.nevent(author: F.bob))), blocked: [F.bob]))
+    }
+
+    func testAPostYourMuteListHides() {
+        onDevice[F.postID] = MessageLinkPost(event: event(tags: [["t", "Spam"]], content: "buy a gadget"))
+        let loader = loader()
+        let entry = loader.entry(for: ref(F.note()))
+        for tag in [["word", "gadget"], ["t", "spam"], ["e", F.postID]] {
+            XCTAssertEqual(hidden(entry, mutes: MuteList(publicTags: [tag])), "Quote hidden by your mute list", "\(tag)")
+        }
+        XCTAssertNil(hidden(entry, mutes: MuteList(publicTags: [["word", "other"]])))
+        let notHere = loader.entry(for: ref(F.note(F.bob)))
+        XCTAssertEqual(hidden(notHere, mutes: MuteList(publicTags: [["e", F.bob]])), "Quote hidden by your mute list")
+    }
+
+    func testAPostThatTurnsOutToBeFromSomeoneBlocked() throws {
+        let loader = loader()
+        let entry = loader.entry(for: ref(F.note()))
+        XCTAssertNil(hidden(entry, blocked: [F.alice]), "the link doesn't say who wrote it")
+        loader.load(entry)
+        try socket(own[0]).answer([event()])
+        XCTAssertEqual(hidden(entry, blocked: [F.alice]), "Quote from someone you blocked")
+        // A stream is its host's, whoever signed it.
+        let stream = loader.entry(for: ref(F.naddr(30311)))
+        XCTAssertNil(hidden(stream, blocked: [F.bob]))
+        loader.load(stream)
+        try socket(own[0]).answer([event(id: F.bob, kind: 30311, tags: [["d", "slug"], ["p", F.bob, "", "Host"]])])
+        XCTAssertEqual(hidden(stream, blocked: [F.bob]), "Quote from someone you blocked")
+    }
+
+    /// A hidden card draws the same whatever the post holds, at the same height.
+    func testAHiddenCardShowsNothingOfThePost() throws {
+        let post = MessageLinkPost(event: event(tags: [["title", "Secret title"], ["summary", "Secret words"]]))!
+        func drawn(_ view: some View) throws -> Data {
+            try XCTUnwrap(ImageRenderer(content: view.frame(width: 240).background(Color.white)).nsImage?.tiffRepresentation)
+        }
+        let full = try drawn(face(.filled(post), hidden: MessageLinkHide.blocked, ask: true))
+        XCTAssertEqual(full, try drawn(face(.idle, hidden: MessageLinkHide.blocked, author: nil)))
+        XCTAssertNotEqual(full, try drawn(face(.filled(post))), "the control: shown, it does differ")
+    }
+
     // MARK: - Height
 
-    private func face(_ state: MessageLinkLoader.State, label: String = "Article", scale: CGFloat = 1,
+    private func face(_ state: MessageLinkLoader.State, label: String = "Article", scale: CGFloat = 1, hidden: String? = nil,
                       ask: Bool = false, author: String? = "Alice") -> some View {
-        MessageLinkCardFace(label: label, author: author, state: state, cover: state == .idle ? nil : Image(systemName: "photo"),
+        MessageLinkCardFace(label: label, author: author, state: state, hidden: hidden, cover: state == .idle ? nil : Image(systemName: "photo"),
                             onAskAuthor: ask ? {} : nil, tint: .purple, font: { .system(size: $0 * scale, weight: $1) })
     }
 
@@ -336,6 +395,7 @@ final class MessageLinkLoaderTests: XCTestCase {
             for state in [.loading, .notFound, .notOnAuthorRelays, .deleted, .filled(full), .filled(short)] as [MessageLinkLoader.State] {
                 XCTAssertEqual(height(face(state, scale: scale)), first, "\(state) x\(scale)")
                 XCTAssertEqual(height(face(state, scale: scale, ask: true, author: nil)), first, "\(state) x\(scale), button")
+                XCTAssertEqual(height(face(state, scale: scale, hidden: MessageLinkHide.muted)), first, "\(state) x\(scale), hidden")
             }
         }
     }
