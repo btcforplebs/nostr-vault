@@ -7,6 +7,7 @@ import { h, render } from "preact"
 import { act } from "preact/test-utils"
 import fs from "node:fs"
 import * as nip19 from "nostr-tools/nip19"
+import { invoiceWithHash } from "./support/paid-invoice.mjs"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { Node, asked, load, relays } from "./message-dom.mjs"
 
@@ -197,6 +198,21 @@ test("Wallet > Send pays a pasted invoice once too, and an unclear answer emptie
   for (const how of [{ ok: "paid" }, { late: "unsure" }]) await payOnce(how.ok ? first : third, async () => { if (how.late) throw new wallet.WalletTimeout("late") }).catch(() => {})
   assert.match((await pay(first)).text, /already paid/); assert.match((await pay(third)).text, /may already be paid/)
   assert.deepEqual(asked, [], "the wallet wasn't asked")
+})
+
+test("after a reload mid-payment its card has no Pay and Wallet > Send refuses it, in capitals too; signed out elsewhere, Pay is back", async () => {
+  const { WalletSend } = await load("/src/screens/WalletSend.jsx"), hash = "ab".repeat(32), key = `nv-invoice-paid:${hash}:${PK}`
+  const inv = invoiceWithHash(hash, "lnbc10u", { at: now() - 60, lasts: 3600 })
+  stored.set(key, JSON.stringify({ state: "paying", at: now() - 5, expires: now() + 3540 }))
+  for (const t of [inv, `lightning:${inv.toUpperCase()}`]) { const host = await draw(dm(t)); assert.match(host.text, /May be paid\. Check History/); assert.deepEqual(buttons(host).map(b => b.text), ["Copy"]) }
+  for (const t of [inv, inv.toUpperCase(), `lightning:${inv}`, `bitcoin:bc1qexample?amount=0.00001&lightning=${inv.toUpperCase()}`]) {
+    const host = await draw(h(WalletSend, { wallet: { conn: { relay: "wss://wallet.example" } }, initial: t }))
+    await click(buttons(host, "Pay invoice")[0]); await click(buttons(host, "Pay")[0])
+    assert.match(host.text, /may already be paid/)
+  }
+  assert.deepEqual(asked, [], "the wallet wasn't asked")
+  stored.delete(key)
+  assert.equal(buttons(await draw(dm(inv)), "Pay").length, 1)
 })
 
 test("with no wallet, Pay says where to connect one", async () => {
