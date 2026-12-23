@@ -106,7 +106,8 @@ final class GroupHardeningTests: XCTestCase {
     }
 
     func testPrivatePlaintext() {
-        XCTAssertEqual(GroupList10009.privateTags(plaintext: " "), [])
+        XCTAssertEqual(GroupList10009.privateTags(plaintext: "[]"), [])
+        XCTAssertNil(GroupList10009.privateTags(plaintext: " "), "blank is a signer that didn't answer")
         XCTAssertEqual(GroupList10009.privateTags(plaintext: #"[["group","g","wss://r.example.com"]]"#),
                        [["group", "g", "wss://r.example.com"]])
         XCTAssertNil(GroupList10009.privateTags(plaintext: "garbage"))

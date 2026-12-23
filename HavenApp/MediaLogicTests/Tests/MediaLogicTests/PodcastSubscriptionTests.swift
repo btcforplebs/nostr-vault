@@ -33,7 +33,8 @@ final class PodcastSubscriptionTests: XCTestCase {
     // MARK: - Private part
 
     func testPrivateTagsParse() {
-        XCTAssertEqual(PodcastSubscriptionList.privateTags(plaintext: ""), [])
+        XCTAssertEqual(PodcastSubscriptionList.privateTags(plaintext: "[]"), [])
+        XCTAssertNil(PodcastSubscriptionList.privateTags(plaintext: ""), "blank is a signer that didn't answer")
         XCTAssertEqual(PodcastSubscriptionList.privateTags(plaintext: #"[["url","https://a.com/f"]]"#),
                        [["url", "https://a.com/f"]])
         // Not a tag array: unreadable, so a write never replaces it.

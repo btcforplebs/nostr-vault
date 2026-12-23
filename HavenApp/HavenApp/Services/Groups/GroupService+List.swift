@@ -15,22 +15,27 @@ import Foundation
 /// (`GroupList10009.edit`). The content is only re-sealed when that part
 /// changes, and never written when it couldn't be opened here.
 extension GroupService {
-    /// A private or closed group, by the 39000 this app holds for it.
-    func isHiddenGroup(_ ref: GroupRef) -> Bool {
-        states[ref]?.info.map { $0.isPrivate || $0.isClosed } ?? false
+    /// Whether each group is private or closed, by the 39000 this app holds
+    /// for it; no entry while that hasn't come in. One created closed here is
+    /// hidden from the start: its first 39000 comes before the edit that closes it.
+    private func hiddenGroups() -> [GroupRef: Bool] {
+        var out = states.compactMapValues { $0.info.map { $0.isPrivate || $0.isClosed } }
+        for ref in createdClosed { out[ref] = true }
+        return out
     }
 
     /// Writes this device's pending joins and leaves, and moves any public
     /// entry for a private or closed group into the private part. A failed
     /// write keeps them (the rows still show) and the next list read tries again.
+    /// A join waits until the group's 39000 is in (`groupDetailsSeen`).
     func writeList() {
         guard canSign else { return }
         if listWriting { listWriteAgain = true; return }
         let me = account, gen = generation
         let store = GroupListStore.load(account: me)
-        let joins = store.joins, leaves = store.leaves
-        let hidden = Set(states.keys.filter(isHiddenGroup))
-        let moves = publishedList.map { GroupList10009.listsHidden($0.tags, hidden: hidden.contains) } ?? false
+        let hidden = hiddenGroups()
+        let joins = store.joins.filter { hidden[$0.ref] != nil }, leaves = store.leaves
+        let moves = publishedList.map { GroupList10009.listsHidden($0.tags, hidden: { hidden[$0] == true }) } ?? false
         guard !joins.isEmpty || !leaves.isEmpty || moves else { return }
         let config = ConfigService.shared.config
         let npub = config.activeAccountNpub.isEmpty ? config.ownerNpub : config.activeAccountNpub
@@ -41,17 +46,12 @@ extension GroupService {
                 kind: GroupKinds.simpleGroupsList, author: me, signAsNpub: npub, skipIfUnchanged: true
             ) { published in
                 let tags = published?.tags ?? [], content = published?.content ?? ""
-                let base: [[String]]? = published == nil ? [] : await Self.privateGroupTags(content, author: me)
-                let edit = GroupList10009.edit(tags: tags, privateTags: base ?? [], joins: joins, leaves: Set(leaves),
-                                               move: base != nil, hidden: hidden.contains)
-                written = base
-                // Unreadable here, or unchanged: the content goes back as it was.
-                guard let base, edit.privateTags != base else { return (edit.tags, content) }
-                guard let plain = Self.json(edit.privateTags),
-                      let sealed = try? await MuteListStore.encryptToSelf(plain, me: me, nip04: false), !sealed.isEmpty
-                else { return (tags, content) }
-                written = edit.privateTags
-                return (edit.tags, edit.privateTags.isEmpty ? "" : sealed)
+                let out = await GroupList10009.rewritten(
+                    tags: tags, content: content, joins: joins, leaves: Set(leaves), hidden: { hidden[$0] },
+                    decrypt: { try await MuteListStore.decryptToSelf($0, me: me, nip04: $1) },
+                    encrypt: { try await MuteListStore.encryptToSelf($0, me: me, nip04: $1) })
+                written = out.privateTags
+                return (out.tags, out.content)
             }
             guard let self else { return }
             self.listWriting = false
@@ -62,21 +62,20 @@ extension GroupService {
         }
     }
 
-    /// A 39000 just showed `ref` is private or closed: if the published list
-    /// names it in its public tags, write the list again to move it.
-    func hiddenGroupSeen(_ ref: GroupRef) {
-        guard listLoaded, let published = publishedList,
-              GroupList10009.listsHidden(published.tags, hidden: { $0 == ref }) else { return }
+    /// A 39000 for `ref` came in. Writes the list when a join of it was
+    /// waiting, or when it is private or closed (`hidden`) and the published
+    /// list names it in its public tags.
+    func groupDetailsSeen(_ ref: GroupRef, hidden: Bool) {
+        guard listLoaded else { return }
+        let moves = hidden && publishedList.map { GroupList10009.listsHidden($0.tags, hidden: { $0 == ref }) } ?? false
+        guard moves || GroupListStore.load(account: account).joins.contains(where: { $0.ref == ref }) else { return }
         writeList()
     }
 
     /// The list's private part as tags: [] when there is none, nil when it
     /// can't be opened on this device.
     static func privateGroupTags(_ content: String, author: String) async -> [[String]]? {
-        guard !content.isEmpty else { return [] }
-        let nip04 = content.contains("?iv=")
-        guard let plain = try? await MuteListStore.decryptToSelf(content, me: author, nip04: nip04) else { return nil }
-        return GroupList10009.privateTags(plaintext: plain)
+        await GroupList10009.openPrivate(content) { try await MuteListStore.decryptToSelf($0, me: author, nip04: $1) }
     }
 
     /// Every group `wire` names, public tags first, then its private part.
@@ -87,11 +86,6 @@ extension GroupService {
         guard privateTags == nil, !wire.content.isEmpty else { return shown }
         let have = Set(shown.map(\.ref))
         return shown + held.filter { !have.contains($0.ref) }
-    }
-
-    private static func json(_ tags: [[String]]) -> String? {
-        guard let data = try? JSONEncoder().encode(tags) else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 
     /// Takes the list just written (or found already up to date) as the
