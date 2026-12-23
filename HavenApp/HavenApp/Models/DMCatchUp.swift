@@ -1,6 +1,7 @@
 import Foundation
 
-/// Where the next DM catch-up from outside relays starts.
+/// When the last DM catch-up from outside relays ran, to space out automatic
+/// ones. Where a read starts is each relay's own mark (`DMRelayMark`).
 ///
 /// It used to be one timestamp for every account, moved to "now" whenever a
 /// fetch ended, reached or not. Account B then started from account A's last
@@ -13,6 +14,12 @@ struct DMCatchUp: Equatable {
     static let legacyKey = "com.haven.dm.lastExternalFetchTimestamp"
 
     static func key(account: String) -> String { "\(legacyKey).\(account)" }
+
+    static var now: Int64 { Int64(Date().timeIntervalSince1970) }
+
+    /// A mark later than now was saved while the device clock ran ahead. It
+    /// would hold every fetch back until that date, so it counts as none.
+    static func believable(_ mark: Int64, now: Int64 = DMCatchUp.now) -> Int64 { mark > now ? 0 : mark }
 
     let account: String
     let startedAt: Int64

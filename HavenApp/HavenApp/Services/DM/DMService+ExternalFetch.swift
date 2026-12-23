@@ -125,7 +125,9 @@ extension DMService {
                 DispatchQueue.main.async {
                     guard self.switchGeneration == generation else { return }
                     let frame = self.routeExternalFrame(message, auth: auth, client: client, forAccount: account)
-                    if frame?.0 == "EOSE", self.externalCatchUp?.account == account {
+                    guard let frame, frame.0 != "EVENT" else { return }
+                    self.externalReadFrame(frame.0, frame.1)
+                    if frame.0 == "EOSE", self.externalCatchUp?.account == account {
                         self.externalCatchUp?.relayFinished()
                     }
                 }
@@ -142,46 +144,38 @@ extension DMService {
 
     private func sendExternalReads(client: WebSocketClient, auth: DMReadAuthLink) {
         let ownPubkey = auth.account
-        // Use 1-hour overlap for clock drift safety
-        let since = max(0, lastExternalFetchTimestamp - 3600)
-
-        // NIP-17 gift wraps. created_at is randomized up to 2
-        // days into the past, so the 1-hour overlap above would
-        // miss most new ones — floor the window at 2 days.
-        var nip17Filter: [String: Any] = [
-            "kinds": [1059],
-            "#p": [ownPubkey],
-            "limit": 500
-        ]
-        if since > 0 {
-            let wrapFloor = Int64(Date().timeIntervalSince1970) - (2 * 24 * 3600 + 60)
-            nip17Filter["since"] = min(since, wrapFloor)
+        // No usable key: nothing opens, so no relay gets a mark. Read on from
+        // the last fetch instead of everything each time; once there is a key,
+        // the missing mark still asks for it all.
+        let canOpen = canDecryptNIP04()
+        // No mark: this relay never finished a read, ask for everything once.
+        func read(_ kind: DMRelayMark.Kind, _ reqs: [(prefix: String, filter: [String: Any])]) {
+            let mark = DMRelayMark.mark(kind, account: ownPubkey, relay: auth.url)
+            let since = DMRelayMark.since(kind, mark: canOpen ? mark : max(mark, lastExternalFetchTimestamp))
+            let startedAt = DMCatchUp.now
+            var subIds = Set<String>()
+            for req in reqs {
+                var filter = req.filter
+                filter["limit"] = 500
+                if let since { filter["since"] = since }
+                guard let subId = sendReadREQ(prefix: req.prefix, filter: filter, client: client, auth: auth) else { return }
+                subIds.insert(subId)
+            }
+            guard canOpen else { return }
+            readProgress.begin(.init(account: ownPubkey, relay: auth.url, kind: kind,
+                                     startedAt: startedAt, previous: mark, subIds: subIds))
         }
-        sendReadREQ(prefix: "ext-nip17-", filter: nip17Filter, client: client, auth: auth)
 
-        // NIP-04 legacy DMs (received)
-        var nip04FilterReceived: [String: Any] = [
-            "kinds": [4],
-            "#p": [ownPubkey],
-            "limit": 500
-        ]
-        if since > 0 { nip04FilterReceived["since"] = since }
-        sendReadREQ(prefix: "ext-nip04-in-", filter: nip04FilterReceived, client: client, auth: auth)
-
-        // NIP-04 legacy DMs (sent)
-        var nip04FilterSent: [String: Any] = [
-            "kinds": [4],
-            "authors": [ownPubkey],
-            "limit": 500
-        ]
-        if since > 0 { nip04FilterSent["since"] = since }
-        sendReadREQ(prefix: "ext-nip04-out-", filter: nip04FilterSent, client: client, auth: auth)
+        // NIP-17 gift wraps
+        read(.wraps, [("ext-nip17-", ["kinds": [1059], "#p": [ownPubkey]])])
+        // NIP-04 legacy DMs, received and sent
+        read(.nip04, [("ext-nip04-in-", ["kinds": [4], "#p": [ownPubkey]]),
+                      ("ext-nip04-out-", ["kinds": [4], "authors": [ownPubkey]])])
     }
 
-    /// Ends the read after `delay` and updates the fetch timestamp. A relay
-    /// that asked for AUTH gets longer (`DMReadAuthLink.mayExtend`): a remote
-    /// signer signs over its own relay, and the re-sent REQ still has to be
-    /// answered.
+    /// Ends the read after `delay`. A relay that asked for AUTH gets longer
+    /// (`DMReadAuthLink.mayExtend`): a remote signer signs over its own relay,
+    /// and the re-sent REQ still has to be answered.
     private func retireExternalRead(_ client: WebSocketClient, auth: DMReadAuthLink, after delay: TimeInterval) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
@@ -209,7 +203,7 @@ extension DMService {
         guard let run = externalCatchUp else { return }
         externalCatchUp = nil
         let key = DMCatchUp.key(account: run.account)
-        let previous = Int64(UserDefaults.standard.integer(forKey: key))
+        let previous = DMCatchUp.believable(Int64(UserDefaults.standard.integer(forKey: key)))
         let next = run.nextMark(previous: previous)
         if next != previous { UserDefaults.standard.set(Int(next), forKey: key) }
     }
@@ -382,13 +376,16 @@ extension DMService {
     }
 
     /// Sends a REQ and remembers it, so it can be sent again after AUTH.
-    func sendReadREQ(prefix: String, filter: [String: Any], client: WebSocketClient, auth: DMReadAuthLink) {
+    /// Returns its sub id.
+    @discardableResult
+    func sendReadREQ(prefix: String, filter: [String: Any], client: WebSocketClient, auth: DMReadAuthLink) -> String? {
         let subId = "\(prefix)\(UUID().uuidString.prefix(6))"
         let req = ["REQ", subId, filter] as [Any]
         guard let data = try? JSONSerialization.data(withJSONObject: req),
-              let str = String(data: data, encoding: .utf8) else { return }
+              let str = String(data: data, encoding: .utf8) else { return nil }
         auth.state.sent(subId: subId, req: str)
         client.send(text: str)
+        return subId
     }
 
     /// EVENTs go to the DM path; AUTH, CLOSED and OK to the read's NIP-42
@@ -490,6 +487,8 @@ extension DMService {
                 } else if event.kind == 4 {
                     self.handleIncomingNIP04(event)
                 }
+
+                if let subId = json[1] as? String { readProgress.arrived(event.id, subId: subId) }
 
                 // Also inject the raw event into the local relay so it persists
                 // across app restarts and syncs to other devices via the Go relay.
