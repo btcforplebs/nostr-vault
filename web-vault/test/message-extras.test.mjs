@@ -174,6 +174,31 @@ test("while an invoice is being paid, or may have been, its card offers no Pay, 
   assert.match((await draw(dm(other))).text, /Paid/); await assert.rejects(payOnce(other, pay), /already paid/); assert.equal(calls, 3)
 })
 
+test("an answer that doesn't rule a payment out counts as maybe paid; one that does, or an error before sending, brings Pay back", async () => {
+  const no = code => new wallet.WalletError(code, "said no"), ends = [[no("OTHER"), "unsure"], [no("INTERNAL"), "unsure"], [no("SOMETHING_NEW"), "unsure"], [no(undefined), "unsure"], [new wallet.WalletPending("later"), "unsure"], [new Error("Couldn't reach your wallet's relay."), ""],
+    ...["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED", "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION", "payment_failed"].map(c => [no(c), ""])]
+  for (const [i, [e, want]] of ends.entries()) {
+    const inv = invoice({ at: now() - 200 - i })
+    await assert.rejects(payOnce(inv, async () => { throw e }), x => x === e)
+    assert.equal(paidState(inv), want, e.code ?? e.message)
+    assert.equal(buttons(await draw(dm(inv)), "Pay").length, want ? 0 : 1)
+  }
+})
+
+test("Wallet > Send pays a pasted invoice once too, and an unclear answer empties its box", async () => {
+  const { WalletSend } = await load("/src/screens/WalletSend.jsx"), box = host => host.all(n => n.localName === "textarea")[0].value
+  const conn = { relay: "wss://wallet.example" }, pay = async (inv, props = {}) => { const host = await draw(h(WalletSend, { wallet: { conn }, initial: inv, ...props })); await click(buttons(host, "Pay invoice")[0]); await click(buttons(host, "Pay")[0]); return host }
+  const first = invoice({ at: now() - 300 }), second = invoice({ at: now() - 301 }), third = invoice({ at: now() - 302 })
+  let host = await pay(first, { payInvoiceText: async () => { throw new wallet.WalletError("OTHER", "Something broke") } })
+  assert.match(host.text, /Something broke\. The payment may still go through, so check History/); assert.equal(box(host), "")
+  host = await pay(second, { payInvoiceText: async () => { throw new wallet.WalletError("INSUFFICIENT_BALANCE", "Not enough sats") } })
+  assert.match(host.text, /Not enough sats/); assert.equal(box(host), second, "nothing was paid: try again")
+  asked.length = 0
+  for (const how of [{ ok: "paid" }, { late: "unsure" }]) await payOnce(how.ok ? first : third, async () => { if (how.late) throw new wallet.WalletTimeout("late") }).catch(() => {})
+  assert.match((await pay(first)).text, /already paid/); assert.match((await pay(third)).text, /may already be paid/)
+  assert.deepEqual(asked, [], "the wallet wasn't asked")
+})
+
 test("with no wallet, Pay says where to connect one", async () => {
   await wallet.loadWallet(PK, { get: async () => null, put: async () => {} })
   asked.length = 0
