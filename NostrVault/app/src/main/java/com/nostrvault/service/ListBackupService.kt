@@ -4,21 +4,25 @@ import android.content.Context
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.MuteList
+import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.RelayForegroundService
 import com.nostrvault.relay.vaultAuthRelayTag
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * The active account's list versions kept by the vault (its /lists relay),
  * for the List backups screens and the wipe banner, and the one restore rule.
- * Following Backup keeps its own on-device follow snapshots; this is the
- * vault's copy of every list. Twin of iOS `ListBackupService.swift` and
+ * The copies of the follow list saved on this phone are [FollowingBackupService]'s
+ * ([followCopies]). Twin of iOS `ListBackupService.swift` and
  * `NostrService+ListRestore.swift`.
  */
 @Singleton
@@ -27,11 +31,22 @@ class ListBackupService @Inject constructor(
     private val configStore: ConfigStore,
     private val nostrService: NostrService,
     private val feedService: FeedService,
+    private val followingBackupService: FollowingBackupService,
 ) {
-    enum class State { IDLE, LOADING, LOADED, UNAVAILABLE }
+    /** [EXTERNAL]: the app uses another relay, so its own vault, which keeps the versions, is off. */
+    enum class State { IDLE, LOADING, LOADED, UNAVAILABLE, EXTERNAL }
 
     /** What a restore would change, against the newest list known when the page opened. */
-    data class Preview(val current: NostrEvent?, val comeBack: Set<String>, val go: Set<String>, val replacesPrivate: Boolean)
+    data class Preview(
+        val current: NostrEvent?,
+        val comeBack: Set<String>,
+        val go: Set<String>,
+        val replacesPrivate: Boolean,
+        /** A newer follow list the vault and relays didn't give ([FollowListCopies.newerThanFound]). */
+        val newerElsewhere: ListVersion? = null,
+    ) {
+        val changesSomething get() = comeBack.isNotEmpty() || go.isNotEmpty() || replacesPrivate
+    }
 
     private val _state = MutableStateFlow(State.IDLE)
     val state: StateFlow<State> = _state.asStateFlow()
@@ -60,12 +75,12 @@ class ListBackupService @Inject constructor(
         )
     }.getOrNull()
 
-    /** Reads every kept version for the active account from the vault. */
-    suspend fun load() {
+    /** Reads every kept version for the active account from the vault. True when the vault answered. */
+    suspend fun load(): Boolean {
         val hex = configStore.activeAccountHexPubkey.value
         if (hex.isEmpty() || !vaultReady()) {
-            _state.value = State.UNAVAILABLE
-            return
+            _state.value = if (configStore.config.value.useExternalRelay) State.EXTERNAL else State.UNAVAILABLE
+            return false
         }
         if (author != hex) {
             _groups.value = emptyMap()
@@ -77,10 +92,10 @@ class ListBackupService @Inject constructor(
         val own = fetch(hex)
         // No answer for the imported ones (an older vault): only the own.
         val imported = if (own != null) fetch(hex, imported = true).orEmpty() else emptyList()
-        if (configStore.activeAccountHexPubkey.value != hex) return
+        if (configStore.activeAccountHexPubkey.value != hex) return false
         if (own == null) {
             _state.value = State.UNAVAILABLE
-            return
+            return false
         }
         val ownIds = own.mapTo(HashSet()) { it.id }
         val importedOnly = imported.filter { it.id !in ownIds }
@@ -89,6 +104,7 @@ class ListBackupService @Inject constructor(
         events = found.associateBy { it.id }
         _groups.value = ListHistory.group(found.map(ListVersion::of), hex)
         _state.value = State.LOADED
+        return true
     }
 
     private fun vaultReady(): Boolean =
@@ -156,29 +172,81 @@ class ListBackupService @Inject constructor(
     /**
      * The newest copy of [old]'s list from the account's own relays and the
      * vault, with the rule every list edit uses ([ListMerge.editBase]).
-     * Failure carries what to tell the person.
+     * Failure carries what to tell the person. [alsoAsk]: more relays to look on. A failure too when this app still has
+     * a newer follow list under a refused one: it couldn't be kept in the vault first, so it would be replaced unseen.
      */
-    private suspend fun currentList(old: ListVersion): Result<NostrEvent?> {
+    private suspend fun currentList(old: ListVersion, alsoAsk: List<String> = emptyList()): Result<NostrEvent?> {
         val own = nostrService.ownListRelays(old.pubkey)
         val lookup = runCatching {
             nostrService.lookupNewestReplaceable(
-                old.kind, old.pubkey, (own + configStore.config.value.readRelays.take(3)).distinct(),
+                old.kind, old.pubkey, (own + configStore.config.value.readRelays.take(3) + alsoAsk).distinct(),
                 dTag = if (old.kind >= 30000) old.d else null,
             )
         }.getOrElse { NostrService.ReplaceableLookup(null, 0, 0) }
-        return when (val base = ListMerge.editBase(lookup, vaultEvents(old).firstOrNull(), own)) {
-            is ListMerge.EditBase.Found -> Result.success(base.event)
-            ListMerge.EditBase.None -> Result.success(null)
-            is ListMerge.EditBase.Unknown -> Result.failure(IllegalStateException(base.why))
+        // Never a follow list every relay refused: the vault keeps it, and another relay may. Unless an own one has it after all.
+        val refused = feedService.refusedLists
+        if (old.kind == 3) refused.taken(lookup, own)
+        val found = when (val base = ListMerge.editBase(refused.real(lookup), vaultEvents(old).firstOrNull { !refused.isRefused(it.asListCopy()) }, own)) {
+            is ListMerge.EditBase.Found -> base.event
+            ListMerge.EditBase.None -> null
+            is ListMerge.EditBase.Unknown -> return Result.failure(IllegalStateException(base.why))
         }
+        val here = if (old.kind == 3) refused.lastReal(old.pubkey) else null
+        if (here != null && FollowListCopies.onlyHere(here, old, found)) return Result.failure(IllegalStateException(FollowListCopies.onlyHereLine(here)))
+        return Result.success(found)
+    }
+
+    /** For a follow list: the relays the feed loads it from too, so the newest list they have counts as the one replaced. */
+    private fun feedRelays(kind: Int): List<String> = if (kind == 3) configStore.config.value.inboxRelays.orEmpty() else emptyList()
+
+    /** The follow lists saved on this phone for [pubkey], newest first; none unless it is the active account. */
+    fun followCopies(pubkey: String): List<ListVersion> {
+        val npub = configStore.config.value.activeOrOwnerNpub()
+        if (HavenBridge.decodeNpub(npub) != pubkey) return emptyList()
+        return followingBackupService.snapshotsFor(npub).map { FollowListCopies.version(it, pubkey) }
+    }
+
+    /**
+     * [followCopies] and [scanned] that can be the newest list, so none every relay refused: a copy is saved as it is
+     * signed, and a relay that doesn't count can hold one.
+     */
+    private fun knownHere(pubkey: String, scanned: List<ListVersion> = emptyList()): List<ListVersion> = (followCopies(pubkey) + scanned).filterNot {
+        feedService.refusedLists.names(pubkey, ContactManager.parseContactList(it.tags).pubkeys, it.createdAt)
+    }
+
+    fun deleteFollowCopy(copy: ListVersion) {
+        val npub = configStore.config.value.activeOrOwnerNpub()
+        val id = FollowListCopies.copyId(copy) ?: return
+        if (HavenBridge.decodeNpub(npub) == copy.pubkey) followingBackupService.deleteSnapshot(id, npub)
+    }
+
+    /**
+     * [preview] for the restore sheet: reads the vault again first, as its newest version counts too, and without its
+     * answer a newer list only it has would be replaced unseen. [scanned]: what Scan Relays found.
+     */
+    suspend fun previewNow(old: ListVersion, scanned: List<ListVersion> = emptyList()): Result<Preview> {
+        val answered = load()
+        if (configStore.activeAccountHexPubkey.value != old.pubkey) return Result.failure(IllegalStateException(OTHER_ACCOUNT))
+        if (!answered) {
+            if (configStore.config.value.useExternalRelay) return Result.failure(IllegalStateException(EXTERNAL_RELAY))
+            return Result.failure(IllegalStateException(
+                "Your vault didn't answer, so your newest ${ListShrinkRule.name(old.kind)} can't be checked. Nothing was changed. Try again in a moment.",
+            ))
+        }
+        return preview(old, scanned)
     }
 
     /** What restoring [old] would bring back and take away, against the newest list as fetched now. */
-    suspend fun preview(old: ListVersion): Result<Preview> = currentList(old).map { current ->
-        val now = current?.let(ListVersion::of)
-        val (comeBack, go) = ListHistory.diff(old, now)
-        Preview(current, comeBack, go, ListHistory.replacesPrivatePart(old, now))
-    }
+    suspend fun preview(old: ListVersion, scanned: List<ListVersion> = emptyList()): Result<Preview> =
+        currentList(old, feedRelays(old.kind)).map { current ->
+            val now = current?.let(ListVersion::of)
+            val (comeBack, go) = ListHistory.diff(FollowListCopies.restoring(old, now), now)
+            Preview(
+                current, comeBack, go, ListHistory.replacesPrivatePart(old, now),
+                newerElsewhere = if (old.kind != 3) null
+                else FollowListCopies.newerThanFound(knownHere(old.pubkey, scanned.filter { it.pubkey == old.pubkey }), old, now),
+            )
+        }
 
     /**
      * Restores [old] after the person confirmed [shown]; null when done, else
@@ -186,21 +254,63 @@ class ListBackupService @Inject constructor(
      * kind 3 keeps the newest content. Never called without a tap.
      */
     suspend fun restore(old: ListVersion, shown: Preview): String? {
-        val error = restoreList(old, shown)
+        // One follow list signed at a time: a follow tapped just before goes out first, one tapped now waits.
+        val error = if (old.kind == 3) feedService.contactListPublishMutex.withLock { restoreList(old, shown) } else restoreList(old, shown)
         load()
         return error
     }
 
     private suspend fun restoreList(old: ListVersion, shown: Preview): String? {
-        val saverFor = saver(old.pubkey).getOrElse { return it.message }
+        var taken = true
+        var replaced: NostrEvent? = null
+        val saverFor = saver(old.pubkey, feedRelays(old.kind)) { signed ->
+            if (signed.kind == 3) taken = postFollows(signed, replaced) else nostrService.postEvent(signed)
+            taken
+        }.getOrElse { return it.message }
         val outcome = saverFor(old).save(
             old.pubkey, old.kind, shown.current?.id, "restore",
-            refuse = { current -> if (current != null && current.id == old.id) "This version is already your newest ${ListShrinkRule.name(old.kind)}." else null },
+            refuse = { current ->
+                val now = current?.let(ListVersion::of)
+                when {
+                    current != null && current.id == old.id -> "This version is already your newest ${ListShrinkRule.name(old.kind)}."
+                    old.kind == 3 && savedSince(shown, old, now) -> FollowListCopies.CHANGED_HERE
+                    else -> null
+                }
+            },
         ) { current ->
-            val (tags, content) = ListHistory.restored(old, current?.let(ListVersion::of))
+            replaced = current
+            val now = current?.let(ListVersion::of)
+            val (tags, content) = ListHistory.restored(FollowListCopies.restoring(old, now), now)
             ListVersionSave.Build.Ready(tags, content)
         }
+        if (outcome is ListVersionSave.Outcome.Saved && !taken) return FollowListCopies.NOT_TAKEN
         return (outcome as? ListVersionSave.Outcome.Refused)?.message
+    }
+
+    /** Whether this phone saved a newer follow list than the person was [shown]. */
+    private fun savedSince(shown: Preview, old: ListVersion, now: ListVersion?): Boolean {
+        val newer = FollowListCopies.newerThanFound(knownHere(old.pubkey), old, now) ?: return false
+        return newer.id != shown.newerElsewhere?.id && newer.createdAt > (shown.newerElsewhere?.createdAt ?: Long.MIN_VALUE)
+    }
+
+    /**
+     * Sends a restored follow list and waits until a relay takes it; false when every one refused. Until then a reload
+     * can't put the vault's copy on screen, so one nobody took is never shown as restored (bug 10). Refused, it is
+     * kept as such with the list it [replaced], so no later follow or restore takes it for the real one.
+     */
+    private suspend fun postFollows(signed: NostrEvent, replaced: NostrEvent?): Boolean {
+        feedService.refusedContactListCreatedAt = signed.createdAt
+        val before = feedService.followedPubkeys.value
+        val outcome = CompletableDeferred<BroadcastTally.Outcome>()
+        nostrService.postEvent(signed) { outcome.complete(it) }
+        val taken = withTimeoutOrNull(POST_WAIT_MS) { outcome.await() } == BroadcastTally.Outcome.ACCEPTED
+        if (!taken) {
+            val refused = signed.asListCopy()
+            feedService.listRefused(refused, replaced?.asListCopy() ?: ContactManager.ListCopy(signed.pubkey, emptyList(), "", 0L))
+            feedService.showAfterRefusedRestore(refused, before)
+        }
+        feedService.refusedContactListCreatedAt = null
+        return taken
     }
 
     /**
@@ -224,9 +334,13 @@ class ListBackupService @Inject constructor(
         return outcome
     }
 
-    /** Undo for [unfollowMany]: puts [before] back as the newest follow list, by the same safe save as a restore. */
+    /**
+     * Undo for [unfollowMany]: puts [before] back as the newest follow list, by the same safe save as a restore. Not
+     * over a newer list only this phone knows of: its page can't show that one, List backups does.
+     */
     suspend fun undoUnfollow(before: ListVersion): String? {
         val shown = preview(before).getOrElse { return it.message ?: "Your newest follow list can't be checked. Nothing was changed." }
+        if (shown.newerElsewhere != null) return FollowListCopies.UNDO_NEWER
         return restore(before, shown)
     }
 
@@ -308,29 +422,34 @@ class ListBackupService @Inject constructor(
     /**
      * The safe save for a new version of [pubkey]'s list ([ListVersionSave]), wired to this
      * account's signer, vault and relays; a failure carries what to tell the person.
+     * [post] sends the signed list, false when no relay took it: then the app keeps its copy.
      */
-    private fun saver(pubkey: String): Result<(ListVersion) -> ListVersionSave> {
+    private fun saver(
+        pubkey: String,
+        alsoAsk: List<String> = emptyList(),
+        post: suspend (NostrEvent) -> Boolean = { nostrService.postEvent(it); true },
+    ): Result<(ListVersion) -> ListVersionSave> {
         val npub = configStore.config.value.activeOrOwnerNpub()
-        val other = "This list belongs to another account. Switch to it first."
-        if (configStore.activeAccountHexPubkey.value != pubkey) return Result.failure(IllegalStateException(other))
-        val forceOwner = nostrService.forceOwnerFor(npub) ?: return Result.failure(IllegalStateException(other))
+        if (configStore.activeAccountHexPubkey.value != pubkey) return Result.failure(IllegalStateException(OTHER_ACCOUNT))
+        val forceOwner = nostrService.forceOwnerFor(npub) ?: return Result.failure(IllegalStateException(OTHER_ACCOUNT))
         val vaultUrl = configStore.config.value.localRelayURL("")
             ?: return Result.failure(IllegalStateException("Your vault isn't running. Nothing was changed."))
         return Result.success { list ->
             ListVersionSave(object : ListVersionSave.Steps {
                 override fun activeAccount() = configStore.activeAccountHexPubkey.value
-                override suspend fun newest() = currentList(list)
+                override suspend fun newest() = currentList(list, alsoAsk)
                 override suspend fun keepUndoCopy(current: NostrEvent) =
                     vaultEvents(list).any { it.id == current.id } || VaultSocket.publish(vaultUrl, current, { signAuth(vaultUrl, it) })
                 override suspend fun sign(kind: Int, content: String, tags: List<List<String>>, notBefore: Long) = try {
-                    nostrService.signEventAsync(kind = kind, content = content, tags = tags, forceOwner = forceOwner, notBefore = notBefore)
+                    val after = if (kind == 3) feedService.refusedLists.notBefore(pubkey, notBefore - 1) else notBefore
+                    nostrService.signEventAsync(kind = kind, content = content, tags = tags, forceOwner = forceOwner, notBefore = after)
                 } catch (e: Exception) {
                     Log.e(TAG, "new version of kind $kind not signed: ${e.message}")
                     null
                 }
                 override suspend fun store(signed: NostrEvent) = VaultSocket.publish(vaultUrl, signed, { signAuth(vaultUrl, it) })
                 override suspend fun send(signed: NostrEvent) {
-                    nostrService.postEvent(signed)
+                    if (!post(signed)) return
                     when (signed.kind) {
                         3 -> runCatching { feedService.refreshContactList() }
                         10000 -> runCatching { nostrService.applyMuteList(signed.pubkey, signed.id, signed.tags, signed.content, signed.createdAt) }
@@ -340,8 +459,17 @@ class ListBackupService @Inject constructor(
         }
     }
 
-    private companion object {
-        const val TAG = "ListBackupService"
-        const val DISMISSED = "dismissed_wipes"
+    internal companion object {
+        private const val TAG = "ListBackupService"
+        private const val DISMISSED = "dismissed_wipes"
+        /** Trying again never helps: said instead of "your vault didn't answer". */
+        const val EXTERNAL_RELAY =
+            "You use an external relay, so this app's own vault is off. Restoring a list or re-following from here needs it, " +
+                "to keep a copy of the list being replaced. Nothing was changed. To use them, turn off Use External Relay in " +
+                "Settings › Database & Reset. You can still follow anyone from their profile."
+        const val OTHER_ACCOUNT = "This list belongs to another account. Switch to it first."
+
+        /** Longer than the broadcast's own three tries (about 41 s), which always end in an answer. */
+        private const val POST_WAIT_MS = 60_000L
     }
 }

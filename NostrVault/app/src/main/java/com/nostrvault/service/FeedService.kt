@@ -609,7 +609,7 @@ class FeedService @Inject constructor(
     // The newest real kind 3 this device holds (loaded from relays or signed here), so a Save
     // never edits a copy older than one already seen. See ContactManager.saveBase.
     @Volatile internal var knownContactList: ContactManager.ListCopy? = null
-    internal val refusedLists = RefusedLists()
+    internal val refusedLists = RefusedLists { appContext.filesDir }
     // Follow edits not yet signed or refused; only the last one to finish sets the shown list.
     internal val contactEditsInFlight = java.util.concurrent.atomic.AtomicInteger(0)
     // created_at of the contact list we last published/committed locally. The
@@ -621,10 +621,7 @@ class FeedService @Inject constructor(
     // thread (guard prime / sync bump) and the IO publish coroutine.
     @Volatile
     internal var ownContactListCreatedAt: Long = 0L
-    /**
-     * created_at of a contact list every relay refused and that was rolled
-     * back. The local relay still holds it, so a reload must not take it.
-     */
+    /** created_at of a restored list no relay has answered for yet: the vault holds it, but a reload must not show it. */
     @Volatile internal var refusedContactListCreatedAt: Long? = null
     // Account key `ownContactListCreatedAt` belongs to; reset across account
     // switches so a previous account's timestamp can't block the new account.
@@ -759,8 +756,6 @@ class FeedService @Inject constructor(
         contactManager.mayPublishFollowList(attempted, loading, confirmed)
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
-    suspend fun scanRelaysForKind3(ownerHex: String = nostrService.activeHexPubkey): List<Kind3Event> = scanRelaysForKind3Impl(ownerHex)
-
     // ══════════════════════════════════════════════════════════════════
     // Extended network (discovery mode)
     // ══════════════════════════════════════════════════════════════════
@@ -841,8 +836,6 @@ class FeedService @Inject constructor(
 
     /** Alias for unfollowUser(), used by ProfileViewModel. */
     fun unfollowPubkey(pubkey: String) { unfollowUser(pubkey) }
-
-    fun restoreContactList(pTags: List<List<String>>, content: String) { restoreContactListImpl(pTags, content) }
 
     // ══════════════════════════════════════════════════════════════════
     // User moderation

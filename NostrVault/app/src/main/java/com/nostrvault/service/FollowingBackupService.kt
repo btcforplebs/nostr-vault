@@ -5,11 +5,9 @@ import android.util.Log
 import com.nostrvault.data.model.FollowingSnapshot
 import com.nostrvault.data.model.FollowingSnapshotStore
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
@@ -17,7 +15,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Manages snapshots of the user's following list (kind 3 contact list).
+ * The copies of each account's follow list (kind 3) saved on this phone, one each time it changes. Shown and
+ * restored on the follows page of List backups (FollowCopiesSections).
  * Auto-snapshots on contact list load, deduplicates against the most
  * recent snapshot, and auto-prunes to MAX_SNAPSHOTS.
  *
@@ -41,12 +40,14 @@ class FollowingBackupService @Inject constructor(
      *  loadedAccountKey). */
     private var loadedAccountKey: String? = null
 
+    @Synchronized
     fun loadSnapshots(forAccountKey: String) {
         loadedAccountKey = forAccountKey
         _snapshots.value = snapshotsFor(forAccountKey)
     }
 
     /** [forAccountKey]'s saved snapshots, read from its file without touching [snapshots]. */
+    @Synchronized
     fun snapshotsFor(forAccountKey: String): List<FollowingSnapshot> {
         val file = snapshotFile(forAccountKey)
         if (!file.exists()) return emptyList()
@@ -62,6 +63,7 @@ class FollowingBackupService @Inject constructor(
      * Create a snapshot if the current contact list differs from the most recent snapshot.
      * Call this after the contact list (kind 3) loads from the relay.
      */
+    @Synchronized
     fun maybeCreateSnapshot(
         pubkeys: List<String>,
         pTags: List<List<String>>,
@@ -107,11 +109,13 @@ class FollowingBackupService @Inject constructor(
      * none. Primes the contact-list overwrite guard so an older relay copy can't
      * clobber a newer local edit — even after the feed snapshot TTL.
      */
+    @Synchronized
     fun latestContactListCreatedAt(forAccountKey: String): Long {
         loadSnapshots(forAccountKey)
         return _snapshots.value.firstOrNull()?.contactListCreatedAt ?: 0L
     }
 
+    @Synchronized
     fun deleteSnapshot(id: String, forAccountKey: String) {
         if (loadedAccountKey != forAccountKey) loadSnapshots(forAccountKey)
         val updated = _snapshots.value.filter { it.id != id }
@@ -119,22 +123,11 @@ class FollowingBackupService @Inject constructor(
         saveSnapshots(forAccountKey, updated)
     }
 
-    /** Pubkeys that were in the snapshot but are NOT in the current following list. */
-    fun removedSince(snapshot: FollowingSnapshot, currentPubkeys: List<String>): List<String> {
-        val currentSet = currentPubkeys.toSet()
-        return snapshot.pubkeys.filter { it !in currentSet }
-    }
-
-    /** Pubkeys that are in the current following list but were NOT in the snapshot. */
-    fun addedSince(snapshot: FollowingSnapshot, currentPubkeys: List<String>): List<String> {
-        val snapshotSet = snapshot.pubkeys.toSet()
-        return currentPubkeys.filter { it !in snapshotSet }
-    }
-
     private fun saveSnapshots(forAccountKey: String, snapshots: List<FollowingSnapshot>) {
         try {
             val store = FollowingSnapshotStore(snapshots = snapshots)
-            snapshotFile(forAccountKey).writeText(json.encodeToString(FollowingSnapshotStore.serializer(), store))
+            // Whole or not at all: a write cut off half way must not cost the copies already saved.
+            WholeFile.write(snapshotFile(forAccountKey), json.encodeToString(FollowingSnapshotStore.serializer(), store))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save snapshots: ${e.message}")
         }

@@ -19,15 +19,14 @@ import com.nostrvault.ui.notification.FollowKind
      * [shown]: the list the screen shows for this edit. [rollback]: the list
      * before it. If the relays don't answer, signing fails, or every relay
      * refuses the event, and nothing has changed the list since, [rollback]
+     * (or, refused, the last list that wasn't: [lastRealFollows])
      * is put back so the screen never shows a follow that was not published;
-     * then [onFailed] runs, on the main thread. [onAccountChanged] runs instead
-     * when the account was switched before it was signed, so nothing went out.
+     * then [onFailed] runs, on the main thread.
      */
     internal fun FeedService.publishContactList(
         shown: List<String>,
         edit: ContactManager.FollowEdit,
         rollback: List<String>? = null,
-        onAccountChanged: (() -> Unit)? = null,
         onFailed: ((why: FollowPublishFailure?) -> Unit)? = null,
     ) {
         // Discovery's follows-of-follows tally is an hour-long cache of the
@@ -45,17 +44,17 @@ import com.nostrvault.ui.notification.FollowKind
         // Both on the main thread: whether every relay refused it, and the tags and content it took the place of.
         var refusedEverywhere = false
         var replaced: Pair<List<List<String>>, String>? = null
-        val fail: (refusedAt: Long?) -> Unit = { refusedAt ->
+        val fail: (refused: ContactManager.ListCopy?) -> Unit = { refused ->
             scope.launch(Dispatchers.Main.immediate) {
-                refusedEverywhere = refusedAt != null
-                replaced?.let { (tags, content) ->
-                    contactListTags = tags
-                    contactListContent = content
+                refusedEverywhere = refused != null
+                replaced?.takeIf { nostrService.activeHexPubkey == owner }?.let { (tags, content) ->
+                    val real = refusedLists.settled(refused)
+                    contactListTags = real?.tags ?: tags
+                    contactListContent = real?.content ?: content
                     replaced = null
                 }
-                val restore = followRollback(_followedPubkeys.value, shown, rollback)
+                val restore = if (refused != null) lastRealFollows(refused, shown, rollback) else unsignedRollback(shown, rollback, owner)
                 if (restore != null) {
-                    if (refusedAt != null) refusedContactListCreatedAt = refusedAt
                     _followedPubkeys.value = restore
                     recomputeFilteredNotes()
                     resubscribePrimaryToConnected()
@@ -91,20 +90,25 @@ import com.nostrvault.ui.notification.FollowKind
                         Log.w(TAG, "contact list not signed: own relay list not answered")
                         return@withLock null
                     }
-                    val lookup = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
+                    val asked = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
-                    val found = lookup?.event?.let { ContactManager.ListCopy(owner, it.tags, it.content, it.createdAt) }
-                    // The vault's own relay can still hold a list every other relay refused.
-                    val fetched = refusedLists.settled(found)
+                    // A relay can still hold a list the others refused: the newest real one counts, or the one under it.
+                    // One of the account's own relays has it after all: not refused.
+                    if (asked != null) refusedLists.taken(asked, own)
+                    val lookup = asked?.let(refusedLists::real)
+                    // And the one this app still has, when only that is left of it (ListBackupService.currentList says to come here).
+                    val fetched = listOfNotNull(lookup?.event?.asListCopy(), refusedLists.settled(asked?.event?.asListCopy()), refusedLists.lastReal(owner).takeIf { lookup != null })
+                        .maxByOrNull { it.createdAt }
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
                     val why = if (lookup == null) ListMerge.NOT_ANSWERED
                         else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)
                     // "No list" while the screen shows follows (restored at launch, no copy held yet) is unproven, however
                     // many relays answered: building on nothing would publish just this edit and wipe the list. Same as
-                    // web guardRefusal's appCount (Tron, #2612). A fresh key and a backup restore carry their own list.
+                    // web guardRefusal's appCount (Tron, #2612). A fresh key has none.
+                    // Nor when one found was refused and the list under it isn't kept any more (RefusedLists.lost).
                     val noneUnproven = fetched == null && knownContactList?.owner != owner && !freshKey &&
-                        edit.replaceWith == null && (shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty()
+                        ((shown.toSet() - edit.add.toSet() - edit.remove.toSet()).isNotEmpty() || asked?.event?.asListCopy()?.let(refusedLists::lost) == true)
                     val confirmedNone = lookup != null && !noneUnproven && FollowListKnown.confirmsNone(own, lookup, held = knownContactList?.owner == owner)
                     val base = ContactManager.saveBase(owner, fetched, confirmedNone, freshKey, knownContactList, why)
                     if (base == null) {
@@ -134,15 +138,11 @@ import com.nostrvault.ui.notification.FollowKind
                         content = base.content,
                         tags = tags,
                         lockedTo = lock,
-                        // After a refused copy found just now too, or a relay holding it would keep it.
-                        notBefore = maxOf(base.createdAt, found?.takeIf { it != fetched }?.createdAt ?: 0L) + 1,
+                        notBefore = refusedLists.notBefore(owner, base.createdAt),
                     ) }.onFailure { Log.e(TAG, "contact list not signed: ${it.message}") }
                         .getOrElse { e ->
                             // The list is the previous account's: nothing to roll back here.
-                            if (e is PostingAccount.AccountChangedException) {
-                                onAccountChanged?.invoke()
-                                return@launch
-                            }
+                            if (e is PostingAccount.AccountChangedException) return@launch
                             saidNo = NIP46SignError.personSaidNo(e)
                             null
                         } ?: run {
@@ -172,9 +172,8 @@ import com.nostrvault.ui.notification.FollowKind
                             } else {
                                 refusal = FollowPublishFailure.AllRefused
                                 // The next edit builds on the list before it, not on one nobody has.
-                                refusedLists.refused(it, base)
-                                knownContactList = refusedLists.settled(knownContactList)
-                                fail(event.createdAt)
+                                listRefused(it, base)
+                                fail(it)
                             }
                         }
                     }
@@ -331,33 +330,6 @@ import com.nostrvault.ui.notification.FollowKind
                 Result.failure(it)
             },
         )
-    }
-
-    internal const val RESTORE_ACCOUNT_CHANGED =
-        "Follow list not restored: the account changed before it was published. Switch back and restore it again."
-
-    internal fun FeedService.restoreContactListImpl(pTags: List<List<String>>, content: String) {
-        val restored = contactManager.parseContactList(pTags).pubkeys
-        val previous = _followedPubkeys.value
-        val (previousTags, previousContent) = contactListTags to contactListContent
-        // The backup's own tags, plus the current list's non-follow tags it
-        // lacks (a relay-history backup holds only its p tags).
-        val restoredTags = pTags + contactListTags.filter { it.isNotEmpty() && it[0] != "p" && it !in pTags }
-        _followedPubkeys.value = restored
-        contactListContent = content
-        contactListTags = restoredTags
-        // Not published: the list before it comes back, and the person is told. Kept on screen it looked restored
-        // until the relays' old copy replaced it.
-        publishContactList(
-            restored, ContactManager.FollowEdit(replaceWith = restored), rollback = previous,
-            onAccountChanged = { notificationManager.showError(RESTORE_ACCOUNT_CHANGED) },
-        ) { why ->
-            if (contactListTags === restoredTags) {
-                contactListTags = previousTags
-                contactListContent = previousContent
-            }
-            notificationManager.showError(restoreFailedMessage(why))
-        }
     }
 
     /**

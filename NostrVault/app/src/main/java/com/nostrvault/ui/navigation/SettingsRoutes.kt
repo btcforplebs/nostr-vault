@@ -15,7 +15,7 @@ import com.nostrvault.ui.screens.settings.BlockedSettingsScreen
 import com.nostrvault.ui.screens.settings.MutedWordsScreen
 import com.nostrvault.ui.screens.settings.RecentlyDeletedSettingsScreen
 import com.nostrvault.ui.screens.settings.BlossomSettingsScreen
-import com.nostrvault.ui.screens.settings.FollowingBackupScreen
+import com.nostrvault.service.FollowListCopies
 import com.nostrvault.ui.screens.settings.listbackup.ListBackupScreen
 import com.nostrvault.ui.screens.settings.ImportSettingsScreen
 import com.nostrvault.ui.screens.settings.MediaSettingsScreen
@@ -177,15 +177,16 @@ internal fun NavGraphBuilder.settingsRoutes(
         )
     }
 
-    composable(Screen.FollowingBackup.route) {
-        FollowingBackupScreen(
+    composable(Screen.ListBackup.route) {
+        ListBackupScreen(
             onBack = { navController.popBackStack() },
         )
     }
 
-    composable(Screen.ListBackup.route) {
+    composable(Screen.FollowListBackup.route) {
         ListBackupScreen(
             onBack = { navController.popBackStack() },
+            startAt = FollowListCopies.key,
         )
     }
 
