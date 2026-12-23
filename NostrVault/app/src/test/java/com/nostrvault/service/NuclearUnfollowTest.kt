@@ -122,7 +122,7 @@ class NuclearUnfollowTest {
         val helper = File(root, "service/PrivateBlock.kt").readText()
         assertTrue(helper.contains("privately = true"))
         val vm = File(root, "ui/screens/profile/ProfileViewModel.kt").readText()
-        assertTrue(vm.contains("nostrService.blockPrivately(configStore, npub)"))
+        assertTrue(vm.contains("nostrService.blockPrivately(configStore, npub,"))
     }
 
     /** Tron #2283: the links file only covers follows its rebuild read. */

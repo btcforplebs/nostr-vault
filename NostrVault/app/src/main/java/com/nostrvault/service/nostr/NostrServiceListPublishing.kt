@@ -7,6 +7,7 @@ import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.model.MuteList
 import com.nostrvault.data.model.PostingAccount
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.relay.DMInbox
 import com.nostrvault.relay.HavenConfig
 import kotlinx.coroutines.*
@@ -292,6 +293,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * [privately]: [add] goes in the encrypted part only, and out of the
      * public "p" tags. Nothing is kept on this device first, so when it can't
      * be published the person is told it wasn't saved.
+     * [onRefused] gets what to tell the person when it went out and no relay took it.
      */
     internal suspend fun NostrService.publishMuteListChangeImpl(
         accountNpub: String,
@@ -300,6 +302,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         localBlocks: List<String>,
         privateBefore: Collection<String> = emptyList(),
         privately: Boolean = false,
+        onRefused: (String) -> Unit = {},
     ): String? {
         val forceOwner = forceOwnerFor(accountNpub) ?: run {
             Log.w(TAG, "publishMuteList: ${accountNpub.take(12)} is not the owner or active account; not published")
@@ -339,7 +342,11 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             }
         }
         val removeHex = remove.mapNotNull { npubToHex(it) }
-        val addHex = add.mapNotNull { npubToHex(it) }
+        // Blocks that never went out go with this one (UnpublishedBlocks).
+        val account = accountNpub.ifEmpty { cfg.ownerNpub }
+        val unpublished = if (privately) emptyList()
+        else cfg.unpublishedBlocksPerAccount[account].orEmpty().filter { it !in private && it !in remove }
+        val addHex = (add + unpublished).distinct().mapNotNull { npubToHex(it) }
         // A private block goes in the encrypted part. An unblock takes the
         // person out of it too, or reading the published list back blocks
         // them again.
@@ -382,7 +389,13 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             Log.w(TAG, "kind 10000 signed as ${event.pubkey.take(8)}, list is ${author.take(8)}'s; not published")
             return switched
         }
-        postEvent(event)
+        postEvent(event) { outcome ->
+            val out = (add + unpublished).toSet()
+            if (outcome != BroadcastTally.Outcome.ACCEPTED) onRefused("$notSaved: no relay accepted it. Try again later.")
+            else if (out.isNotEmpty()) configStore.update {
+                it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, out))
+            }
+        }
         // This device's blocks become the published list, so people another
         // app blocked show as blocked here too.
         applyMuteList(author, event.id, event.tags, event.content, event.createdAt)
