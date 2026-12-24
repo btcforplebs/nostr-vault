@@ -92,8 +92,10 @@ if ! printf '%s' "$port" | grep -Eq '^[0-9]+$' || [ "$port" -lt 1024 ] || [ "$po
 if [ "$port" = 3355 ] || [ "$port" = 3354 ]; then die "port 3355 is the engine's"; fi
 door=$((port + 1))
 if ! systemctl -q is-active nostr-vault.service 2>/dev/null; then
+  # A stopped vault's port is still held for it (nostr-vault-port.socket).
+  mine=""; if systemctl -q is-active nostr-vault-port.socket 2>/dev/null; then mine=$(old NV_PORT); mine=${mine:-8080}; fi
   for p in "$port" "$door" 3355; do
-    if command -v ss >/dev/null 2>&1 && ss -Hltn "sport = :$p" 2>/dev/null | grep -q .; then
+    if [ "$p" != "$mine" ] && command -v ss >/dev/null 2>&1 && ss -Hltn "sport = :$p" 2>/dev/null | grep -q .; then
       die "port $p is in use on this machine (ss -ltnp shows by what)"
     fi
   done
@@ -127,12 +129,13 @@ for unit in nostr-vault nostr-vault-mesh; do
   } >"$d/data-dir.conf"
 done
 
+/usr/lib/nostr-vault/hold-port || die "couldn't take port $port for the vault"
 systemctl daemon-reload
 systemctl enable -q nostr-vault.service nostr-vault-mesh.service
 systemctl restart nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service
 
 i=0
-until [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)" != 000 ]; do
+until [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)" != 000 ]; do
   i=$((i + 1))
   if [ $i -gt 60 ]; then
     journalctl -u nostr-vault.service -n 20 --no-pager >&2 || true

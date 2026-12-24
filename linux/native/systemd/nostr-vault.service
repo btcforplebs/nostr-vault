@@ -8,9 +8,15 @@ Wants=network-online.target nostr-vault-mesh.service
 After=network-online.target nostr-vault-prepare.service
 Requires=nostr-vault-prepare.service
 ConditionPathExists=/etc/nostr-vault/vault.env
+# It keeps trying, however often it fails. (Reaching a limit would also close the port systemd holds for it.)
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# The port comes from systemd, already open (nostr-vault-port.socket). Without it havend stops and is started again, and
+# that asks for the port again.
+Sockets=nostr-vault-port.socket
+Environment=NV_PORT_HANDED=systemd
 User=nvvault
 Group=nvvault
 Environment=NV_DATA_DIR=/var/lib/nostr-vault NV_PORT=8080 NV_MESH_DOOR_PORT=8081 HAVEN_MESH_PLAIN_PORT=8081

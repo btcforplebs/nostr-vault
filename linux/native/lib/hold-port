@@ -1,0 +1,22 @@
+#!/bin/sh
+# Run as root by nostr-vault-setup and the package's postinst: systemd holds the vault's port (nostr-vault-port.socket),
+# on the port vault.env names. When that is new, the vault is stopped for it: the caller starts it again.
+set -eu
+ENV=/etc/nostr-vault/vault.env
+D=/etc/systemd/system/nostr-vault-port.socket.d
+port=$(sed -n 's/^NV_PORT=//p' "$ENV" | tail -1 | tr -d '"'); port=${port:-8080}
+case "$port" in *[!0-9]*) echo "hold-port: NV_PORT isn't a number: $port" >&2; exit 1 ;; esac
+
+want=""
+[ "$port" = 8080 ] || want=$(printf '# Written by nostr-vault-setup, from NV_PORT in %s.\n[Socket]\nListenStream=\nListenStream=%s' "$ENV" "$port")
+if [ "$want" != "$(cat "$D/port.conf" 2>/dev/null || true)" ]; then
+  systemctl stop nostr-vault.service nostr-vault-port.socket nostr-vault-port.service
+  if [ -n "$want" ]; then mkdir -p "$D" && printf '%s\n' "$want" >"$D/port.conf"; else rm -f "$D/port.conf"; fi
+fi
+systemctl daemon-reload
+systemctl enable -q nostr-vault-port.socket
+if ! systemctl -q is-active nostr-vault-port.socket; then
+  # A vault from before this held the port itself.
+  systemctl stop nostr-vault.service nostr-vault-port.service
+  systemctl start nostr-vault-port.socket || { echo "hold-port: port $port is taken by another program (ss -ltnp shows which)" >&2; exit 1; }
+fi

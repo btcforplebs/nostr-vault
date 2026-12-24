@@ -1,0 +1,20 @@
+# Nostr Vault for Linux, native: holds the vault's port from boot, before anyone can log in, and hands it to
+# nostr-vault.service each time that starts. While the vault is stopped or starting again the port stays taken, so no
+# other user of this computer can serve a page where the vault's should be (desktop/nv_port.py checks it is root's).
+# The port is 8080, or the one hold-port writes in a drop-in from vault.env.
+[Unit]
+Description=Nostr Vault: hold the vault's port
+Documentation=https://github.com/btcforplebs/nostr-vault/tree/master/linux
+ConditionPathExists=/etc/nostr-vault/vault.env
+# Reaching a limit would close the port.
+StartLimitIntervalSec=0
+
+[Socket]
+ListenStream=8080
+# A connection starts nostr-vault-port.service, which does nothing, and never the vault: one stopped on purpose stays
+# stopped. Connections made meanwhile wait until it starts.
+Service=nostr-vault-port.service
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target
