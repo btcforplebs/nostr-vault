@@ -16,6 +16,8 @@ enum LiveHost {
     static let services: [String: String] = [
         "cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5": "zap.stream", // _@zap.stream
         "85df822a86599ffbe8143db1e1e1bf2d162fa60fc685c65515963e67cfd7499f": "shosho.live", // shobot@shosho.live
+        "849317bd734111b02d36091af6611ffb55b85a12364a9849bc14d41c6012f95d": "streamroad.money", // _@streamroad.money
+        "d3495bbc01ac822936ee78943d0db59768278cf834f63d6a356f85823f7121ff": "letsfo.com", // s1@letsfo.com
     ]
     /// Guests' proofs checked per event: anyone can write a long list.
     static let maxGuestProofs = 10
