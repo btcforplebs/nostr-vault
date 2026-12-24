@@ -45,7 +45,7 @@ const SECTIONS = [
 // replace the old ones and its "coming soon" tags go. Sources use
 //   <!--if:apple-->3.5.3 text<!--else-->text for the version people have now<!--endif-->   (else is optional)
 //   {{soon:apple}} {{soon:web}} {{soon:apple,web}}   a "coming soon" tag, gone once it is out
-const OUT = { apple: false, web: false };
+const OUT = { apple: false, web: true };
 const OUT_NAMES = { apple: 'iPhone, iPad, Mac', web: 'web' };
 
 function released(raw, rel) {
