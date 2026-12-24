@@ -3,4 +3,4 @@
 import { npubEncode } from "nostr-tools/nip19"
 
 export const accountName = (account, profile) => profile?.name || npubEncode(account.pubkey).slice(0, 16) + "…"
-export const methodLabel = account => account.method === "nip46" ? "Remote signer (bunker)" : account.method === "readonly" ? "Read-only" : account.method === "local" ? "Key in this browser" : "Browser extension"
+export const methodLabel = account => account.method === "nip46" ? "Remote signer (bunker)" : account.method === "readonly" ? "Read-only" : account.method === "local" ? "Key in this browser" : account.method === "app" ? "Key on this computer" : "Browser extension"

@@ -5,9 +5,11 @@ import { render } from "preact"
 import { serviceWorkerUrl } from "./src/security/trusted-types.js"
 import "./src/net/clean-words.js"
 import { useEffect, useRef, useState } from "preact/hooks"
-import { loadSession, saveSession } from "./src/session.js"
+import { loadAccounts, loadSession, saveSession } from "./src/session.js"
 import { signerFor } from "./src/signer/index.js"
 import { isLocalKey } from "./src/signer/local.js"
+import { showToast } from "./src/components/Toast.jsx"
+import { retrySignOut, signOut as signOutOf } from "./src/signer/sign-out.js"
 import { clearAuthUrl } from "./src/signer/nip46.js"
 import { startVault, forgetThisBrowser, onSignedOutElsewhere, preloadHaven, routeClient, deviceKey } from "./src/haven/vault.js"
 import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
@@ -287,33 +289,20 @@ function App() {
   // Anything that throws lands on the sign-out screen with its buttons, never on a splash with none.
   // `all` (Settings › Reset Everything): every account on this browser and this app's settings, not just this one.
   // A click handler may pass its event here: only an explicit { all: true } resets everything.
-  const wipe = all => all ? resetEverything({ vault, pubkey: session.pubkey, pool }) : forgetThisBrowser({ vault, pubkey: session.pubkey })
+  const leavingPage = {
+    stop: () => {
+      logging = false
+      stopBlocks() // coming back to the tab mustn't read into the vault being wiped or ask the revoked bunker to decrypt
+    },
+    wipe: (all, agreed) => all ? resetEverything({ vault, pubkey: session.pubkey, pool, agreed }) : forgetThisBrowser({ vault, pubkey: session.pubkey }),
+    show: setLeaving, restart,
+    refuse: message => showToast({ key: "sign-out", icon: "warn", tone: "error", message, seconds: 8 }),
+  }
   const signOut = async opts => {
     const all = opts?.all === true
-    setLeaving({ busy: true, all })
-    logging = false
-    stopBlocks() // coming back to the tab mustn't read into the vault being wiped or ask the revoked bunker to decrypt
-    let revoked = null
-    try {
-      // A bunker is asked to drop this browser's grant; null means there was no grant to drop (extension).
-      revoked = signer?.revoke ? await signer.revoke() : (signer?.close?.(), null)
-      const { failed, revokeFailed = 0 } = await wipe(all)
-      if (revokeFailed) revoked = false
-      if (failed.length || revoked === false) setLeaving({ failed, revoked, all })
-      else restart()
-    } catch (e) {
-      setLeaving({ failed: [], revoked, all, error: String(e?.message ?? e) })
-    }
+    await signOutOf({ all, session, signer, accounts: loadAccounts() }, leavingPage)
   }
-  const retryWipe = async () => {
-    setLeaving(l => ({ ...l, busy: true, error: "" }))
-    try {
-      const { failed } = await wipe(leaving?.all)
-      setLeaving(l => ({ ...l, busy: false, failed }))
-    } catch (e) {
-      setLeaving(l => ({ ...l, busy: false, error: String(e?.message ?? e) }))
-    }
-  }
+  const retryWipe = () => retrySignOut(leaving, leavingPage)
 
   if (leaving) return <SignOutScreen {...leaving} onRetry={retryWipe} onDone={restart} />
   // A key kept in this browser (signer/local.js): copy its locked key, then sign out. The app never starts for it.
@@ -393,7 +382,7 @@ function PhoneScreens({ ctx, route, arg, other }) {
 }
 
 // Sign-out says plainly what it couldn't do: a store still open (another tab) or a bunker grant still live.
-function SignOutScreen({ busy, failed = [], revoked, error, onRetry, onDone }) {
+function SignOutScreen({ busy, failed = [], revoked, error, kept, onRetry, onDone }) {
   if (busy && !failed.length) return <Splash>Signing out…</Splash>
   return (
     <main class="screen">
@@ -404,12 +393,12 @@ function SignOutScreen({ busy, failed = [], revoked, error, onRetry, onDone }) {
         <button class="primary" disabled={busy} onClick={onRetry}>{busy ? "Deleting…" : "Try again"}</button>
       </>}
       {error && <>
-        <p class="error">Sign-out stopped partway: {error}. Some of this browser's data may still be here.</p>
+        <p class="error">{kept ? `Sign-out stopped, and nothing was deleted. ${error}` : `Sign-out stopped partway: ${error}${/[.!?]$/.test(error) ? "" : "."} Some of this browser's data may still be here.`}</p>
         <button class="primary" disabled={busy} onClick={onRetry}>{busy ? "Deleting…" : "Try again"}</button>
       </>}
       {revoked === false && <p class="muted">Your bunker didn't confirm it dropped this browser's connection. To be sure, revoke it in your bunker app.</p>}
       {!failed.length && !error && <p class="muted">Everything this browser kept for your account is deleted.</p>}
-      <button disabled={busy} onClick={onDone}>{failed.length || error ? "Leave it and go to sign-in" : "Done"}</button>
+      <button disabled={busy} onClick={onDone}>{kept ? "Back to Nostr Vault" : failed.length || error ? "Leave it and go to sign-in" : "Done"}</button>
     </main>
   )
 }
