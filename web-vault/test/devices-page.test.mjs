@@ -66,10 +66,10 @@ test("#/relay goes to a box's Your devices; off a box #/relay and #/devices go t
 
 const mounted = new Set()
 test.afterEach(() => { for (const el of mounted) render(null, el); mounted.clear() })
-async function mount(fetchImpl = mockBox()) {
+async function mount(fetchImpl = mockBox(), props = {}) {
   const el = document.createElement("div")
   mounted.add(el)
-  render(h(BoxDevicesPage, { ctx: { signer }, api: boxApi({ signer, base: "http://box.test/api/box", fetchImpl }), sync: null }), el)
+  render(h(BoxDevicesPage, { ctx: { signer }, api: boxApi({ signer, base: "http://box.test/api/box", fetchImpl }), sync: null, ...props }), el)
   for (let i = 0; i < 50 && /Asking the box/.test(el.textContent); i++) await tick(5)
   return el
 }
@@ -93,4 +93,28 @@ test("on a box: Your devices lists the box's devices with Remove, Add a device s
   // Remove takes one off and the list reloads.
   fire(buttons(el, "Remove")[0], "click"); await tick(30)
   assert.equal(buttons(el, "Remove").length, 1)
+})
+
+test("on a box: a remove the box couldn't save says so, and the page shows when it is saved", async () => {
+  const real = mockBox()
+  let full = true, reads = 0
+  const box = async (url, opts = {}) => {
+    const r = await real(url, opts)
+    if (!full || !/\/devices(\/remove)?$/.test(new URL(url).pathname)) return r
+    if (!opts.method || opts.method === "GET") reads++
+    const body = await r.json()
+    Object.assign(body.devices?.devices ? body.devices : body, { unsaved: true })
+    return new Response(JSON.stringify(body), { status: r.status, headers: { "Content-Type": "application/json" } })
+  }
+  full = false
+  const el = await mount(box, { poll: 20 })
+  assert.doesNotMatch(el.textContent, /couldn't save/)
+  full = true
+  fire(buttons(el, "Remove")[0], "click"); await tick(30)
+  assert.equal(buttons(el, "Remove").length, 1)
+  assert.match(el.textContent, /couldn't save the last change.*a device you removed can still reach your vault/)
+  assert.doesNotMatch(el.textContent, JARGON)
+  full = false; await tick(60)
+  assert.ok(reads > 0)
+  assert.doesNotMatch(el.textContent, /couldn't save/)
 })

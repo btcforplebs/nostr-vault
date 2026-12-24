@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"time"
 )
 
@@ -70,8 +71,10 @@ func (d *Devices) applyPaired(r *DevicesReport) (bool, error) {
 // screen shows the change at once rather than after the cache's minute.
 // false when the set does not decide (not seeded, or unreadable): nothing
 // is written then, and the cache is dropped so the next Report reads afresh.
+// When the file can't be written the report says so (Unsaved).
 func (d *Devices) PairedChanged() (DevicesReport, bool) {
 	d.wmu.Lock()
+	defer d.wmu.Unlock()
 	npub, pubkey, _ := d.Mesh.Read()
 	r := buildAccountsReport(npub, pubkey, d.counted(), d.lists)
 	paired, err := d.applyPaired(&r)
@@ -80,13 +83,15 @@ func (d *Devices) PairedChanged() (DevicesReport, bool) {
 	}
 	if paired && d.DevicesFile != "" {
 		devices := MeshDevices(r)
-		if changed, err := writeMeshDevices(d.DevicesFile, devices); err != nil {
+		changed, err := writeMeshDevices(d.DevicesFile, devices)
+		d.unsaved = err != nil
+		if err != nil {
 			log.Printf("box: %v", err)
 		} else if changed {
 			log.Printf("box: mesh devices now %d (the box's paired set)", len(devices))
 		}
 	}
-	d.wmu.Unlock()
+	r.Unsaved = d.unsaved
 	d.mu.Lock()
 	if paired {
 		d.cached, d.at = &r, time.Now()
@@ -107,6 +112,12 @@ func (d *Devices) RemoveDevice(npub string) (bool, error) {
 		return false, nil
 	}
 	return d.Paired.Remove(npub)
+}
+
+// stillLetIn: mesh-devices.json names the device.
+func (d *Devices) stillLetIn(npub string) bool {
+	_, npub, err := ParseOwner(npub)
+	return err == nil && d.DevicesFile != "" && slices.Contains(readMeshDevicesList(d.DevicesFile), npub)
 }
 
 // pairedState is the paired set's State; "not seeded" with no set.
@@ -140,7 +151,8 @@ func (d *Devices) changed() (DevicesReport, bool) {
 func (a *API) confirmPairing(ctx context.Context, ask PairAsk) (PairStatus, error) {
 	st, err := a.Pairing.Confirm(ctx, ask)
 	if st.State == "linked" && a.Devices != nil {
-		a.Devices.changed()
+		rep, _ := a.Devices.changed()
+		st.Unsaved = rep.Unsaved
 	}
 	return st, err
 }
@@ -148,6 +160,8 @@ func (a *API) confirmPairing(ctx context.Context, ask PairAsk) (PairStatus, erro
 // removePaired is the whole remove, for both too: the device leaves the set,
 // then the change is handed on, so nv-mesh drops it and the engine revokes
 // its copy tokens. ErrNotSeeded or ErrDeviceNotPaired when nothing was removed.
+// Unsaved in the report: it left the set, but still gets in. Removing it again
+// then tries the write again.
 func (a *API) removePaired(npub string) (DevicesReport, error) {
 	seeded, err := a.Devices.pairedState()
 	if err != nil {
@@ -160,7 +174,7 @@ func (a *API) removePaired(npub string) (DevicesReport, error) {
 	if err != nil {
 		return DevicesReport{}, err
 	}
-	if !removed {
+	if !removed && !a.Devices.stillLetIn(npub) {
 		return DevicesReport{}, ErrDeviceNotPaired
 	}
 	rep, ok := a.Devices.changed()

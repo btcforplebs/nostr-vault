@@ -55,6 +55,8 @@ Shapes match `web-vault/src/box/api.js`. NIP-42: without `NV_RELAY_URL` the engi
 kernel names the caller (`SO_PEERCRED`) and any uid but 0, havend's own included, is hung up on. They act for the
 owner's account through the same pairing, add and remove as the box API (`internal/box/local_socket.go`). `pair` asks
 on `/dev/tty`, never stdin, and closing it ends the pairing. No account key is involved.
+When `mesh-devices.json` can't be written (a full or read-only disk), all three say so and `unpair` exits 1: the removed
+device still gets in until a later try, every 30 seconds, works (`unsaved` in `GET /api/box/devices`).
 
 ## Approval (My Devices)
 

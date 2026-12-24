@@ -104,6 +104,9 @@ type PairStatus struct {
 	Refusal string `json:"refusal,omitempty"`
 	Acked   int    `json:"acked,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Unsaved: in the answer to a confirm, the device was added but the mesh
+	// can't let it in yet (DevicesReport.Unsaved).
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 // ErrNoMesh: nv-mesh has not made the box's key yet.

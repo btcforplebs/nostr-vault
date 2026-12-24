@@ -13,12 +13,21 @@ import { deviceNames } from "../device-words.js"
 import "../../../box/box.css"
 import "../../../styles/devices.css"
 
-export function BoxDevicesPage({ ctx, api: givenApi, sync: givenSync }) {
+const UNSAVED_POLL_MS = 10_000
+
+export function BoxDevicesPage({ ctx, api: givenApi, sync: givenSync, poll = UNSAVED_POLL_MS }) {
   const api = useMemo(() => givenApi ?? boxApi({ signer: ctx.signer }), [givenApi, ctx.signer])
   const sync = useMemo(() => givenSync !== undefined ? givenSync : givenApi ? null : syncApi({ signer: ctx.signer }), [givenApi, givenSync, ctx.signer])
   const [devices, setDevices] = useState(null) // { value } | { error }
   const load = () => api.devices().then(value => setDevices({ value }), e => setDevices({ error: String(e?.message ?? e) }))
   useEffect(() => { load() }, [api])
+  // The box couldn't save its list and keeps trying: look until it has. A failed look keeps what is shown.
+  const unsaved = devices?.value?.unsaved === true
+  useEffect(() => {
+    if (!unsaved) return
+    const t = setInterval(() => api.devices().then(value => setDevices({ value }), () => {}), poll)
+    return () => clearInterval(t)
+  }, [unsaved, api, poll])
   return (
     <main class="screen settings devices-page">
       <header class="screen-head"><h2>Vault Mesh</h2></header>
