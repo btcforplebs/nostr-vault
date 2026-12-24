@@ -28,7 +28,7 @@ if not Gtk.init_check()[0]:
     sys.exit(1)
 app = m.App()
 app.register(None)
-app.indicator = object()  # as if the tray were up: close keeps the app running (without one, close quits)
+app.indicator = type("Tray", (), {"set_label": lambda *_a: None, "set_title": lambda *_a: None})()  # as if the tray were up: close keeps the app running (without one, close quits)
 # The restart as the tray alone (restart_as_tray, an exec) would replace this probe: record that it was asked for.
 app.restart_as_tray = lambda: (out.__setitem__("restart_asked", True), False)[1]
 MARK = "nv-close-probe"
