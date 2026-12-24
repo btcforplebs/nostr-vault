@@ -25,7 +25,7 @@ let
   vaultDeps = fetchNpmDeps {
     name = "nostr-vault-web-vault-npm-deps";
     src = "${src}/web-vault";
-    hash = "sha256-QS//rtiGGe/O5tVL7kIuwRabrGHpShNN5x0NvqCRSCg=";
+    hash = "sha256-fPWU1JikXrJ43hm6BV6WwSWaGujcd94VfQy4Wg+hM/k=";
   };
 in
 stdenvNoCC.mkDerivation {
