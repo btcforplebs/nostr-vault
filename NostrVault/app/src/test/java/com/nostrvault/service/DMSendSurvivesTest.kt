@@ -77,6 +77,7 @@ class DMSendSurvivesTest {
         every { configStore.accountSwitches } returns emptyFlow()
         every { configStore.activeAccountHexPubkey } returns activeHex
         val nostr = mockk<NostrService>(relaxed = true)
+        every { nostr.configStore } returns configStore
         every { nostr.activeHexPubkey } answers { nostrActive }
         every { nostr.relayLists } returns MutableStateFlow(emptyMap())
         // Unreachable on purpose: the publish is fire-and-forget either way.
