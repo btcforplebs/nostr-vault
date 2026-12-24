@@ -245,7 +245,8 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   // The follows' own outboxes (feed-outbox-plan.js), beside your relays: each extra relay asked only for the follows it
   // was picked for, FEED_AUTHORS_PER_REQ at a time. The plan may still be arriving; it never holds the first page, and
   // an extra relay failing never fails the sync. A relay that failed is noted (relay-health.js) and, when `outboxes`
-  // can plan again, the follows it was asked for are read from the relays the new plan puts them under.
+  // can plan again, the follows it was asked for are read from the relays the new plan puts them under, and again
+  // while those fail too, until OUTBOX_TRIES relays have been asked about a follow.
   const outboxAsked = new Map() // url -> the follows it was asked about, so a swap asks only who it wasn't
   const readPlan = (plan, only = null) => Promise.all([...(plan ?? new Map())].flatMap(([url, authors]) => {
     const before = outboxAsked.get(url) ?? new Set()
@@ -257,13 +258,17 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     return out
   }))
   const planNow = () => Promise.resolve(typeof outboxes === "function" ? outboxes() : outboxes)
+  const tries = pk => [...outboxAsked.values()].filter(who => who.has(pk)).length
   const extra = planNow().then(async plan => {
-    await readPlan(plan)
-    const lost = [...(plan ?? new Map())].filter(([url]) => failed.has(url))
-    if (!lost.length) return
-    for (const [url] of lost) noteRelayFailure(url)
-    if (typeof outboxes !== "function") return
-    await readPlan(await planNow(), new Set(lost.flatMap(([, authors]) => authors)))
+    const noted = new Set()
+    for (let only = null; ;) {
+      await readPlan(plan, only)
+      const lost = [...outboxAsked.keys()].filter(url => failed.has(url) && !noted.has(url))
+      for (const url of lost) { noted.add(url); noteRelayFailure(url) }
+      only = new Set(lost.flatMap(url => [...outboxAsked.get(url)]).filter(pk => tries(pk) < OUTBOX_TRIES))
+      if (!only.size || typeof outboxes !== "function") return
+      plan = await planNow()
+    }
   }).catch(() => {})
   // The first group of follows alone, so the first screen isn't slowed by the rest, then FEED_CHUNKS_AT_ONCE groups at a
   // time, not one after another: 1,000 follows took ~43 s in turn.
@@ -285,6 +290,8 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
 
 /** Authors per REQ: relay.btcforplebs.com never answered 1,067 at once, and big REQs are the ones relays cut or refuse. */
 export const FEED_AUTHORS_PER_REQ = 100
+/** The most of a follow's own relays one sync asks, two at a time, while the ones before fail. */
+export const OUTBOX_TRIES = 10
 /** How many groups of follows syncFeed asks the relays for at once: one REQ each per relay. */
 export const FEED_CHUNKS_AT_ONCE = 3
 /** One page of follows' notes from one relay, and how many pages a group may take since the last sync. */
