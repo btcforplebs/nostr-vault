@@ -146,7 +146,7 @@
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
             <h1>FIPS Node</h1>
-            <div class="docs-banner" role="note"><strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone, iPad and Mac 3.5.2, Android 3.5.3 and the web have it.</div>
+            <div class="docs-banner" role="note"><strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone, iPad and Android 3.5.3, Mac 3.5.2 and the web have it.</div>
 
             <article class="docs-article">
                 <p><strong>FIPS Node</strong> is the app that runs the mesh for the whole device: one node per device, and Nostr
@@ -195,10 +195,11 @@
                 <ul>
                     <li><strong>Any port works</strong>, for example <code>npub1&hellip;.fips:4881</code>. Ports other than 80 go
                         through FIPS Node, so without it running the page says <span class="ui">This port needs FIPS Node</span>.
-                        Port 80 still works on a device that doesn't have FIPS Node. Other <code>.fips</code> names and ordinary web addresses are unchanged.</li>
+                        Port 80 still works on a device that doesn't have FIPS Node. On iPhone and iPad, if it's installed but off, the
+                        page says <span class="ui">Turn on FIPS Node</span>. Other <code>.fips</code> names and ordinary web addresses are unchanged.</li>
                     <li><strong>Sites hosted from a Mac, iPhone, iPad or Android phone</strong> are at that device's FIPS Node npub, for example
                         <code>npub1&hellip;.fips:8080</code>. See <a href="/docs/mesh/host-a-site/">Host a site over the mesh</a>.</li>
-                    <li><span class="tag tag-test">3.5.3</span> A link from a web page or another mesh site asks <strong>Open this mesh site?</strong> first. <span class="tag tag-next">IPhone, iPad, Mac: coming soon</span></li>
+                    <li><span class="tag tag-test">3.5.3</span> A link from a web page or another mesh site asks <strong>Open this mesh site?</strong> first. <span class="tag tag-next">Mac: coming soon</span></li>
                     <li><strong>Mesh browser</strong> opens the browser empty, ready for an address: swipe up on your profile picture
                         in the tab bar on iPhone, or pick it in the account list on iPad.</li>
                     <li>With <a href="/docs/mesh/advanced/#middle">Public helper servers</a> on, the mesh also links to two nodes of
@@ -207,7 +208,7 @@
                 </ul>
 
                 <h2 id="cards">Preview cards for mesh links <span class="tag tag-test">3.5.3</span></h2>
-                <p><span class="tag tag-next">IPhone, iPad, Mac: coming soon</span> On iPhone, iPad, Mac and Android, a <code>.fips</code> link in a post shows as a card that says
+                <p><span class="tag tag-next">Mac: coming soon</span> On iPhone, iPad, Mac and Android, a <code>.fips</code> link in a post shows as a card that says
                     <span class="ui">Tap to load</span>. Nothing is contacted until you tap, because a visit shows the site's owner your
                     device's mesh address.</p>
                 <ul>
