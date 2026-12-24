@@ -57,6 +57,8 @@ test("browsers that can't run an extension get a note instead of a link", () => 
     assert.deepEqual(h.signer, { name: "Amber", url: "https://zapstore.dev/apps/com.greenart7c3.nostrsigner", store: "Zapstore" })
   }
   assert.match(extensionHelp("").note, /don't know a Nostr extension/)
+  // Where the page takes no bunker link (a box on plain http), no note sends anyone to one.
+  for (const ua of [...Object.values(UA), "Mozilla/5.0 (iPhone) CriOS/1", ""]) assert.doesNotMatch(JSON.stringify(extensionHelp(ua, { bunker: false })), /bunker/i, ua)
 })
 
 test("every store link is one of the checked listings", () => {

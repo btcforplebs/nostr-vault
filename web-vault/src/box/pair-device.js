@@ -71,7 +71,7 @@ export function pairView(status, nowMs = Date.now()) {
     case "aborted":
       return { ...base, step: "failed", title: "Another device tried to use this code.", text: "Start again, and only show your code to your own device.", canStart: true }
     case "busy":
-      return { ...base, step: "busy", title: "Another account is pairing a device", text: "Try again when it is done." }
+      return { ...base, step: "busy", title: "A device is already being added", text: "That was started from another account, or in the box's own terminal. Try again when it's done." }
     default:
       return { ...base, step: "idle", title: "A phone, computer or browser", text: "The box shows a code, and the other device scans it. The box then keeps a copy of your posts from it.", canStart: true }
   }

@@ -63,6 +63,9 @@ test("idle, waiting, hello, linked, failed and busy", () => {
   const b = pairView({ state: "busy" })
   assert.equal(b.step, "busy")
   assert.ok(!b.canStart && !b.canCancel)
+  // The box says only "busy": another account's pairing and one from its own terminal read the same here.
+  assert.match(b.text, /another account, or in the box's own terminal/)
+  assert.doesNotMatch(b.title, /account|terminal/)
 })
 
 test("refusal words read as on the phone", () => {

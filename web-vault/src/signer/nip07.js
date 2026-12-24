@@ -108,22 +108,24 @@ const IOS_AFTER = name => `After installing, turn ${name} on in Settings › App
  * navigator.maxTouchPoints, which tells an iPad (it says "Macintosh") from a Mac.
  * -> { browser, name, url, store, what, after, more } to link, or { browser, note, signer } where no extension can run. more: the
  *    other apps to offer after the first, each { name, url, store, what, after } (iPhone and iPad only). signer: the signer
- *    app the note names, { name, url, store } (Android only).
+ *    app the note names, { name, url, store } (Android only). bunker: false where the page takes no bunker link (a box
+ *    on plain http), so no note sends anyone to one.
  */
-export function extensionHelp(ua = "", { brave = false, touch = 0 } = {}) {
+export function extensionHelp(ua = "", { brave = false, touch = 0, bunker = true } = {}) {
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)
   const android = /Android/.test(ua)
   const firefox = /Firefox\/|FxiOS\//.test(ua)
   const chromium = /Chrome\/|Chromium\/|CriOS\/|Edg[AiO]?\//.test(ua)
   if (ios) {
-    if (/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua)) return { browser: "this browser", note: "Extensions on iPhone and iPad run in Safari. Open this page in Safari to sign in with Nostr Build Shack or Nostash, or use a bunker link below." }
+    if (/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua)) return { browser: "this browser", note: `Extensions on iPhone and iPad run in Safari. Open this page in Safari to sign in with Nostr Build Shack or Nostash${bunker ? ", or use a bunker link below" : ""}.` }
     return { browser: "Safari", name: "Nostr Build Shack", url: NOSTR_BUILD_SHACK, store: "App Store", what: SHACK_WHAT, after: IOS_AFTER("Nostr Build Shack"),
       more: [{ name: "Nostash", url: NOSTASH, store: "App Store", what: NOSTASH_WHAT, after: IOS_AFTER("Nostash") }] }
   }
+  if (android && !bunker) return { browser: "this browser", note: "Browsers on Android can't add a Nostr extension yet." }
   if (android) return { browser: "this browser", note: "Browsers on Android can't add a Nostr extension yet. Use a bunker link from a signer app like Amber below.",
     signer: { name: "Amber", url: AMBER_ZAPSTORE, store: "Zapstore" } }
   if (firefox) return { browser: "Firefox", name: "Sidecar", url: SIDECAR_FIREFOX, store: "Firefox Add-ons", what: SIDECAR_WHAT }
   if (chromium) return { browser: brave ? "Brave" : /Edg\//.test(ua) ? "Edge" : "Chrome", name: "Sidecar", url: SIDECAR_CHROME, store: "Chrome Web Store", what: SIDECAR_WHAT }
   if (/Safari\//.test(ua) && /Macintosh/.test(ua)) return { browser: "Safari", name: "Nostash", url: NOSTASH, store: "Mac App Store", what: NOSTASH_WHAT, after: "After installing, open Nostash once, then turn it on in Safari › Settings › Extensions and allow it for this site." }
-  return { browser: "this browser", note: "We don't know a Nostr extension for this browser. Use a bunker link below, or Chrome, Brave, Firefox or Safari." }
+  return { browser: "this browser", note: `We don't know a Nostr extension for this browser. Use ${bunker ? "a bunker link below, or " : ""}Chrome, Brave, Firefox or Safari.` }
 }
