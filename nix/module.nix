@@ -230,6 +230,9 @@ in
     };
     users.groups.${meshUser} = { };
 
+    # nostr-vault-setup --pair, --devices, --unpair (nix/packages/nostr-vault.nix), for root on the box.
+    environment.systemPackages = [ cfg.package ];
+
     systemd.services.nostr-vault-prepare = {
       description = "Nostr Vault: set up the data folder";
       environment.NV_DATA_DIR = cfg.dataDir;
@@ -271,6 +274,8 @@ in
         ReadWritePaths = [
           "-${cfg.dataDir}"
           "-${cfg.moveRoot}"
+          # The engine's control socket and the box's own terminal's (prepare makes it), as the .deb's unit.
+          "-/run/nv-vault"
         ];
       };
     };
@@ -299,8 +304,11 @@ in
         Group = meshUser;
         ExecStart = "${cfg.package}/bin/nv-mesh";
         MemoryMax = "512M";
-        # Only mesh/ is writable; it reads mesh-devices.json (havend's) from the data dir.
-        ReadWritePaths = [ "-${cfg.dataDir}/mesh" ];
+        # Only mesh/ and its socket's folder are writable; it reads mesh-devices.json (havend's) from the data dir.
+        ReadWritePaths = [
+          "-${cfg.dataDir}/mesh"
+          "-/run/nv-mesh"
+        ];
       };
     };
 

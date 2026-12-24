@@ -41,6 +41,8 @@ folder starts an empty vault there; to move a vault, use **Storage › Move vaul
 | Logs | `journalctl -fu nostr-vault -u nostr-vault-mesh` |
 | Stop / start | `sudo systemctl stop nostr-vault` / `start` (the mesh goes with it) |
 | Settings | `sudo nostr-vault-setup --show`; change them with `sudo nostr-vault-setup --owner … --data … --port …` |
+| Add a phone | `sudo nostr-vault-setup --pair`: scan the code with the phone (Vault Mesh › Add a device), check the four words on both |
+| Devices | `sudo nostr-vault-setup --devices`; remove one with `sudo nostr-vault-setup --unpair npub1…` |
 | Update | install the newer package (data, owner and port stay) |
 
 ## The Docker box (not for users)
