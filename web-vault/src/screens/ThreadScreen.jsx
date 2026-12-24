@@ -2,7 +2,8 @@
 // the network fills /feed in the background. Read-only: nothing here signs.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks"
 import { NoteCard } from "../components/NoteCard.jsx"
-import { buildThread, flattenThread, readThread, repostedNote, rootIdOf, syncThread } from "../net/thread.js"
+import { buildThread, dialAgain, flattenThread, readThread, repostedNote, rootIdOf, syncThread } from "../net/thread.js"
+import { cardCopy } from "../net/feed-roots.js"
 import { DEFAULT_RELAYS, pool, uniq } from "../net/pool.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { isBlockedNote, visibleReplies } from "../net/blocks.js"
@@ -18,6 +19,7 @@ import { SNO_KIND } from "../readers/sno.js"
 import { landOn, tapLine } from "../components/tap-line.js"
 import { onReaderScroll } from "../components/motion.js"
 import { useReplyTap } from "../components/thread-tap.js"
+import { ThreadRootMissing, useRootRetry } from "../components/ThreadRootMissing.jsx"
 import { engagementTarget } from "../net/engagement-target.js"
 
 if (import.meta.env) import("../styles/thread.css")
@@ -75,10 +77,18 @@ export function ThreadScreen({ ctx, id, by = null }) {
     const n = ++reads.current
     const evs = await readThread(vault, rid)
     if (n !== reads.current) return
-    const all = [...evs, ...extra.current]
+    // The first post, and the opened one, as the feed's thread card has them, for when /feed and the relays don't.
+    const all = [...evs, ...extra.current, cardCopy(rid), cardCopy(id)].filter(Boolean)
     const t = buildThread(rid, all)
     // buildThread roots only notes; an article, poll or highlight is the root of its own thread.
     if (!t.root) t.root = all.find(e => e.id === rid && selfRooted(e)) ?? null
+    // The opened note came after the ask had given up on it, and is a reply: its thread starts at its own first post,
+    // which may be missing (and is then asked for). A reposted note opens under itself (threadStart).
+    const start = rid === id && t.root?.kind === 1 && !extra.current.some(e => e.id === id) ? rootIdOf(t.root) : rid
+    if (start !== rid) {
+      if (isLive()) setRootId(start)
+      return reload(start, isLive)
+    }
     if (isLive()) setThread(t)
   }
   // What the relays send is stored as it lands and drawn at most every REDRAW_MS, so replies stream in.
@@ -89,9 +99,11 @@ export function ThreadScreen({ ctx, id, by = null }) {
   }
   // An article, poll or highlight is its own thread's root, whatever notes it tags.
   const rootFor = (self, note, rootId) => selfRooted(self ?? (note?.id === id ? note : null)) ? id : rootId
-  const sync = async isLive => {
+  // `quiet`: an ask the thread makes by itself (useRootRetry) leaves what is on screen up until something arrives.
+  const sync = async (isLive, { quiet = false } = {}) => {
     if (!navigator.onLine) return setStatus("Offline: showing the saved thread")
-    setStatus(LOADING)
+    if (!quiet) setStatus(LOADING)
+    const settle = words => setStatus(was => quiet && was === LOADING ? was : words) // Try again, tapped meanwhile, has its own end
     let rid = null
     try {
       const synced = await syncThread(vault, id, relays, {
@@ -110,15 +122,19 @@ export function ThreadScreen({ ctx, id, by = null }) {
       rid = rootFor(self, synced.note, synced.rootId)
       setRootId(rid)
       await reload(rid, isLive)
-      if (isLive()) setStatus("")
+      if (isLive()) settle("")
       // A slower relay's late replies: draw them once they are in.
       synced.done.then(() => isLive() && reload(rid, isLive)).catch(() => {})
-    } catch (e) { if (isLive()) setStatus(`Couldn't load replies (${e?.message ?? e}): showing the saved thread`) }
+    } catch (e) { if (isLive()) settle(`Couldn't load replies (${e?.message ?? e}): showing the saved thread`) }
   }
+
+  const current = useRef(() => false) // the opened note's isLive, for asking again
+  const askAgain = opts => { dialAgain(relays); return sync(current.current, opts) }
 
   useEffect(() => {
     let live = true
     const isLive = () => live
+    current.current = isLive
     ;(async () => {
       const start = await threadStart(vault, id)
       if (!live) return // a late run for the previous id: its carried note isn't this thread's
@@ -166,6 +182,8 @@ export function ThreadScreen({ ctx, id, by = null }) {
     ...(showOutside ? split.outside.map(e => e.id) : [])].filter(Boolean), relays)
   // While the relays are asked, a missing root or an empty reply list may still arrive: placeholders, not "none".
   const syncing = status === LOADING
+  const rootMissing = !!thread && !thread.root && !!rootId && !syncing
+  useRootRetry({ missing: rootMissing, id, ask: () => askAgain({ quiet: true }) })
   // An article opens as the article, with its likes, comments, zaps and highlights, as the iPhone's does.
   if (thread?.root?.kind === 30023 && !rootBlocked) return <main class="screen"><ArticleReader event={thread.root} ctx={ctx} onBack={() => history.back()} /></main>
   // The note that was opened: the root, or the reply tapped further down (the iPhone's focused note).
@@ -190,7 +208,7 @@ export function ThreadScreen({ ctx, id, by = null }) {
             {rootBlocked ? <p class="empty">This note is from someone you blocked.</p>
               : thread.root ? <Focus on={thread.root.id === focused?.id} anchor tapped={tap.tapped}><NoteCard event={thread.root} footer={stats(thread.root)} reposter={thread.root.id === id ? by : null} /></Focus>
               : syncing ? <SkeletonRows count={1} label="Finding the note this thread starts from…" />
-              : rootId && <p class="empty">The note this thread starts from wasn't found.</p>}
+              : rootMissing && <ThreadRootMissing onRetry={() => askAgain()} />}
             {(rows.length > 0 || thread.root) && <h3 class="thread-replies-label">Replies</h3>}
             {rows.slice(0, shown).map(({ event, depth }) => (
               <div key={event.id} style={{ paddingLeft: `${Math.min(depth - 1, MAX_INDENT) * 16}px` }}>

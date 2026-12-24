@@ -29,3 +29,6 @@
   font: var(--t-foot); color: var(--text-3); cursor: pointer; text-align: left; }
 .thread-outside-toggle:hover { color: var(--text-2); }
 .thread-outside { opacity: .85; }
+
+/* The first post wasn't found: the message, then Try again (ThreadRootMissing.jsx). */
+.thread-root-missing p { margin: 0 0 14px; }
