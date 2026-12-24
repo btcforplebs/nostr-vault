@@ -16,6 +16,7 @@ APP=app.nostrvault.Desktop BIN=/app/bin/nostr-vault-desktop W=nvkf-$WHAT
 id $W >/dev/null 2>&1 || useradd -m $W
 id nvthief >/dev/null 2>&1 || useradd -m nvthief
 rm -rf "/home/$W/.var" "/home/$W/saved"; mkdir -p "$OUT"; chmod 777 "$OUT"
+rm -f "$OUT/flatpak-$WHAT".txt "$OUT/flatpak-$WHAT".log # an earlier run's: not to be read as this one's
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; chmod 755 "$T"; cp "$HERE"/key-window-*.py "$HERE/port-thief.py" "$T/"; chmod 644 "$T"/*
 # where the sandbox looks for the folder of files a person picked
 RUN=/run/user/$(id -u $W); rm -rf "$RUN"; mkdir -p /run/user; install -d -m 700 -o $W "$RUN"
@@ -85,8 +86,8 @@ case "$WHAT" in
       xdotool windowfocus --sync "$w" key ctrl+a type --delay 20 "$HOME/saved/my-key.txt"; sleep 1
       import -window root "$OUT/flatpak-save-typed.png"
       xdotool key Return
-      wait $P; import -window root "$OUT/flatpak-end.png"' 2>>"$OUT/flatpak-backup.log"
-    cat "$OUT/flatpak-backup.txt"; grep -q '^PASS' "$OUT/flatpak-backup.txt" || { fail=1; tail -15 "$OUT/flatpak-backup.log"; }
+      wait $P; import -window root "$OUT/flatpak-end.png"' 2>"$OUT/flatpak-desktop.log"
+    cat "$OUT/flatpak-backup.txt"; grep -q '^PASS' "$OUT/flatpak-backup.txt" || { fail=1; tail -15 "$OUT/flatpak-backup.log" "$OUT/flatpak-desktop.log"; }
     f=/home/$W/saved/my-key.txt; ls -la "/home/$W/saved"
     [ -s "$f" ] && ok "the file is outside the sandbox, where the person chose" || no "no file at $f"
     pk=$(sed -n 's/^PUBKEY //p' "$OUT/flatpak-backup.txt")
