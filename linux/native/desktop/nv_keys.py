@@ -327,12 +327,16 @@ class Keyring:
                                         "Nostr Vault key password", password, None)
         return self._lookup(pubkey) == password
 
-    def _would_prompt(self):
+    @staticmethod
+    def _running():
         from gi.repository import Gio, GLib
+        return Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+            "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", ("org.freedesktop.secrets",)),
+            None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+
+    def _would_prompt(self):
         s = self.secret
-        if not Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
-                "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", ("org.freedesktop.secrets",)),
-                None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]:
+        if not self._running():
             return False  # nothing with a prompt: a Flatpak's own file, or no keyring
         service = s.Service.get_sync(s.ServiceFlags.LOAD_COLLECTIONS, None)
         ring = s.Collection.for_alias_sync(service, s.COLLECTION_DEFAULT, s.CollectionFlags.NONE, None)
@@ -352,14 +356,21 @@ class Keyring:
             self._put(lambda: self._would_prompt() or self._store(pubkey, password), Waiting())
 
     def forget(self, pubkey):
-        """Whether its entry is gone. True as well with no keyring to ask: then there never was one."""
+        """Whether its entry is gone. True as well with no keyring to ask: then there never was one. A locked keyring
+        keeps the entry and gives no error, so this looks again, locked entries too. Neither call prompts. None: it
+        couldn't tell, as when another call still sits at the keyring's prompt."""
         if not self.secret:
             return True
 
         def clear():
-            self.secret.password_clear_sync(self.schema, {"account": pubkey}, None)
-            return True
-        return bool(self._ask(clear))
+            s, entry = self.secret, {"account": pubkey}
+            try:
+                s.password_clear_sync(self.schema, entry, None)
+                return not s.password_search_sync(self.schema, entry, s.SearchFlags.ALL, None)
+            except Exception:  # noqa: BLE001  (GLib.Error)
+                # Asking starts the keyring where there is one. A Flatpak's own file isn't on the bus.
+                return True if not os.path.exists("/.flatpak-info") and not self._running() else None
+        return self._ask(clear)
 
 
 # ---- all of it together
@@ -472,12 +483,21 @@ class Keys:
 
     def back_up(self, pubkey, password, form):
         """The key as "ncryptsec" or "nsec". The password is the one just typed, never the keyring's."""
-        if self.opened != pubkey:
-            self.open(pubkey, password)
-        return self.signer.call("export", pubkey=pubkey, password=password, **{"as": form})[form]
+        def export():
+            if self.opened != pubkey:
+                self.open(pubkey, password)
+            return self.signer.call("export", pubkey=pubkey, password=password, **{"as": form})[form]
+        try:
+            return export()
+        except Trouble as e:
+            if e.code not in ("not_open", "signer_gone"):
+                raise
+        self.opened = None  # nv-signer had ended, and a new one has no account open
+        return export()
 
     def delete(self, pubkey):
-        """Deletes the key here. The person has said yes. -> whether the keyring's entry is gone too."""
+        """Deletes the key here. The person has said yes. -> whether the keyring's entry is gone
+        too (Keyring.forget: True, False or None)."""
         asked = self.signer.call("delete", pubkey=pubkey)
         self.signer.call("answer", token=asked["ask"]["token"], yes=True)
         if self.opened == pubkey:

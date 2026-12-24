@@ -2,7 +2,7 @@
 # The Linux app's account key (nv_keys.py, nv_key_ui.py) with a system keyring, without one, and with one that is locked
 # and waits on its own prompt. Run it on a throwaway machine or container, as a normal user, with nv-signer built:
 #   NV_SIGNER=<nv-signer> key-test.sh <files|screens|copy> <yes|no|locked> [out dir for the screens' pictures]
-#     files    key-file-test.py. NV_SMALL_DISK=<an empty tiny file system> adds the runs on a full disk; NV_ONLY=TheKeyring
+#     files    key-file-test.py. NV_SMALL_DISK=<an empty tiny file system> adds the runs on a full disk; NV_ONLY="TheKeyring TheKeyringLocks"
 #              runs only the keyring's own tests (the others don't depend on it and take a minute or two)
 #     screens  key-screen-test.py on a headless X11 display
 #     copy     key-copy-wayland-test.py in a sway on a headless X11 display: use it with "no"

@@ -310,6 +310,26 @@ class Files(Base):
             ks.page("sign", self.pubkey, event={"kind": 1, "created_at": 1, "tags": [], "content": "hi"})
         self.assertEqual(e.exception.code, "not_open")
         ks.open(self.pubkey, NEW)
+        # Back up opens it again by itself, with the password just typed.
+        for form, want in (("ncryptsec", ks.files.read(self.pubkey)), ("nsec", self.nsec)):
+            ks.signer.proc.kill()
+            ks.signer.proc.wait()
+            with self.assertRaises(k.Trouble) as e:
+                ks.back_up(self.pubkey, OLD, form)
+            self.assertEqual(e.exception.code, "wrong_password")
+            self.assertEqual(ks.back_up(self.pubkey, NEW, form), want)
+        # Also when it stops while it is asked.
+        real, stops = ks.signer.call, [1]
+
+        def call(op, **fields):
+            if op == "export" and stops:
+                stops.pop()
+                ks.signer.proc.kill()
+                ks.signer.proc.wait()
+                raise k.Trouble("signer_gone", "stopped")
+            return real(op, **fields)
+        ks.signer.call = call
+        self.assertEqual(ks.back_up(self.pubkey, NEW, "nsec"), self.nsec)
         ks.end()
         ks = k.Keys(self.folder(), program="/nowhere", keyring=NoRing())
         with self.assertRaises(k.Trouble) as e:
@@ -358,10 +378,10 @@ class TheKeyring(Base):
         if want:
             ks.keyring.set(self.pubkey, "not it any more")
             self.assertFalse(ks.open_remembered(self.pubkey), "a wrong one means asking, not failing")
-            ks.delete(self.pubkey)
+            self.assertIs(ks.delete(self.pubkey), True)
             self.assertIsNone(ks.keyring.get(self.pubkey))
         else:
-            ks.delete(self.pubkey)
+            self.assertIs(ks.delete(self.pubkey), True, "there never was an entry")
         self.assertEqual(os.listdir(f), [])
         ks.end()
         if os.environ["NV_KEYRING"] != "no":
@@ -410,6 +430,37 @@ class TheKeyring(Base):
         finally:
             builtins.__import__ = real
         self.assertEqual((ring.get("0" * 64), ring.set("0" * 64, "x"), ring.forget("0" * 64), ring.remember("0" * 64, "x")), (None, False, True, None))
+
+
+@unittest.skipUnless(os.environ.get("NV_KEYRING") == "yes", "needs a keyring that takes a password")
+class TheKeyringLocks(Base):
+    """Runs last: nothing here can unlock the test's keyring again."""
+
+    def test_delete_with_the_keyring_locked(self):
+        """A locked keyring keeps the entry and gives no error, so the app must look."""
+        from gi.repository import Secret
+        k.Keyring.WAIT_S = 4
+        ks = keys(self.folder(), k.Keyring())
+        service = Secret.Service.get_sync(Secret.ServiceFlags.LOAD_COLLECTIONS, None)
+
+        def entries():
+            return len(service.search_sync(ks.keyring.schema, {"account": self.pubkey}, Secret.SearchFlags.ALL, None))
+        before = TheKeyring.owner()
+        self.assertTrue(ks.bring(self.nsec, NEW).remembered)
+        self.assertEqual(entries(), 1)
+        self.assertIs(ks.delete(self.pubkey), True)
+        self.assertEqual(entries(), 0)
+        self.assertTrue(ks.bring(self.nsec, NEW).remembered)
+        collection = Secret.Collection.for_alias_sync(service, "default", 0, None)
+        self.assertEqual(service.lock_sync([collection], None)[0], 1)
+        start = time.monotonic()
+        self.assertIs(ks.delete(self.pubkey), False, "said the password is gone")
+        self.assertLess(time.monotonic() - start, 3, "it prompted")
+        self.assertEqual(entries(), 1, "nothing was left, so this shows nothing")
+        self.assertEqual(ks.accounts(), [], "the key itself goes either way")
+        self.assertIs(ks.keyring.forget("0" * 64), True, "one that was never there")
+        self.assertEqual(TheKeyring.owner(), before, "the keyring crashed or was replaced")
+        ks.end()
 
 
 if __name__ == "__main__":

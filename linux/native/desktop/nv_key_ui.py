@@ -15,7 +15,8 @@ What the window calls (all of it on the main loop):
     screens.unlock(pubkey, done)         done(True or False). Opens by itself when the keyring has the password
     screens.back_up(pubkey, done)        done(None)
     screens.sign_out(pubkeys, done)      done(True or False). Only asks. On True the page stops, and then:
-    screens.delete(pubkey, done)         done(Trouble or None), for each
+    screens.delete(pubkey, done)         done(Trouble or None), for each. When the keyring may have kept the password, a screen
+                                         says so first, and done comes when it is closed: don't end the app before
     screens.page(op, done, pubkey=…, …)  sign, encrypt or decrypt for the page (nv_keys.Keys.page), questions included.
                                          done(answer or None, Trouble or None). code "not_open": call unlock, ask again
                                          With a deletion, deleted=[…]: the whole events it names by id
@@ -24,6 +25,8 @@ What the window calls (all of it on the main loop):
 Every done is called once. One screen shows at a time; the rest wait their turn.
 """
 import os
+import tempfile
+import unicodedata
 
 import gi
 
@@ -82,9 +85,33 @@ def count(n, one, many):
     return f"1 {one}" if n == 1 else f"{n:,} {many}"
 
 
+# What a request to the vault does (haven-go/internal/box/routes_*.go). The rest shows the request itself.
+VAULT = {"pair": "Start adding a device to your vault", "pair/confirm": "Let a new device into your vault",
+         "devices/remove": "Remove a device from your vault",
+         "backups/restore": "Restore a backup over what's in your vault now",
+         "accounts/code": "Make a code that lets another account join your vault", "accounts/join": "Join a vault with this account",
+         "accounts/add": "Add an account to your vault", "accounts/remove": "Remove an account from your vault",
+         "move": "Move your vault to another folder", "sync/first": "Copy everything from another device into your vault"}
+HERE = ("127.0.0.1", "localhost", "::1")
+
+
+def unquoted(text):
+    """The page's text without quote marks, so it can't close ours and go on as if the app said it."""
+    return "".join(c for c in text if c not in "\"\uff02\u201a\u201e\u2033\u275d\u275e\u301d\u301e\u301f" and unicodedata.category(c) not in ("Pi", "Pf"))
+
+
+def vault_sentence(detail):
+    """`detail`: "<host> <METHOD> <route>". Only exactly that gets words of its own."""
+    host, _, asked = detail.partition(" ")
+    method, _, route = asked.partition(" ")
+    if method != "POST" or route not in VAULT:
+        return f"Change your vault's settings: \u201c{detail}\u201d."
+    return VAULT[route] + ("." if host in HERE else f", at \u201c{host}\u201d.")
+
+
 def sentence(r):
     """One reason in words. `detail` comes from the page, so it is always in quotes."""
-    kind, was, now, detail = r.get("kind", 0), r.get("was", 0), r.get("now", 0), r.get("detail") or ""
+    kind, was, now, detail = r.get("kind", 0), r.get("was", 0), r.get("now", 0), unquoted(r.get("detail") or "")
     what, quoted = KINDS.get(kind, "a list"), f"\u201c{detail}\u201d"
     entries = count(now, "entry", "entries")
     return {
@@ -102,9 +129,10 @@ def sentence(r):
         "many_deletions": f"Delete {now:,} things within 10 minutes.",
         "delete_media": "Delete a file from a media server.",
         "media_action": f"Do something unusual on a media server: {quoted}.",
-        "vault_admin": f"Change your vault's settings: {quoted}.",
+        "vault_admin": vault_sentence(detail),
         "site_login": f"Log in to {quoted} to send it a request. After a yes, you won't be asked again for this site.",
-        "wallet_changed": "Save a different wallet connection. It can spend from that wallet.",
+        "wallet_changed": "Save a wallet connection that's new to this app to your account. If you didn't just connect or change "
+                          "your wallet, say no.",
         "app_data": f"Overwrite an app's saved data: {quoted}.",
         "delete_backup": "Delete the backup of your wallet connection.",
     }.get(r.get("code"), "Do something this app doesn't normally do.")
@@ -370,8 +398,10 @@ class KeyScreens:
         return self._clipboard
 
     def open(self, build, done, cancelled=None):
-        self.waiting.append((build, done, cancelled))
+        entry = (build, done, cancelled)
+        self.waiting.append(entry)
         self._next()
+        return entry
 
     def _next(self):
         if self.current is None and self.waiting:
@@ -513,26 +543,29 @@ class KeyScreens:
         """The keyring is asked first, and only shows its own prompt. The screen comes when it has no answer, or has
         kept us waiting: its password box works either way."""
         waiting = nv_keys.Waiting()
-        state = {"over": False, "screen": None, "asked": True}
+        # entry: the screen is asked for, maybe behind another one. screen: it is up. text, bad: what it says first.
+        state = {"over": False, "asked": True, "entry": None, "screen": None, "text": "", "bad": False}
 
         def answered(ok, trouble):
             if state["over"]:
                 return
             state["asked"] = False
-            s = state["screen"]
+            s, text, bad = state["screen"], str(trouble) if trouble else "", bool(trouble)
             if ok:
                 state["over"] = True
-                if s is None:
-                    done(True)
-                elif s.done is not None:
+                if s is not None:
                     s.finish(True)
+                    return
+                if state["entry"] is not None:  # its turn hasn't come, and it isn't needed any more
+                    self.waiting.remove(state["entry"])
+                done(True)
             elif s is None:
-                show(str(trouble) if trouble else "")
+                show(text, bad)
             elif not s.busy:
-                s.say(str(trouble) if trouble else "", bad=bool(trouble))
+                s.say(text, bad)
 
         def late():
-            if not state["over"] and state["screen"] is None and state["asked"]:
+            if not state["over"] and state["entry"] is None and state["asked"]:
                 show("Waiting for this computer's keyring. You can type the password instead.")
             return False
 
@@ -541,11 +574,13 @@ class KeyScreens:
             waiting.cancel()
             done(ok)
 
-        def show(text):
-            state["screen"] = True  # asked for, even while another screen is open
-            self.open(lambda s: build(s, text), finished, cancelled=False)
+        def show(text, bad=False):
+            state.update(text=text, bad=bad)
+            if state["entry"] is None:
+                state["entry"] = True  # open() can build it at once
+                state["entry"] = self.open(build, finished, cancelled=False)
 
-        def build(s, text):
+        def build(s):
             state["screen"] = s
             s.page("Unlock your key", "Type the password that locks your key on this computer.")
             self._account(s, pubkey)
@@ -565,7 +600,7 @@ class KeyScreens:
             s.button("Unlock", go, "main", default=True)
             s.cancel_button("Not now")
             s.show(one)
-            s.say(text)
+            s.say(state["text"], state["bad"])
 
         self.work.do(lambda: self.keys.open_remembered(pubkey, waiting), answered)
         GLib.timeout_add(1500, late)
@@ -640,7 +675,21 @@ class KeyScreens:
         self.open(build, done, cancelled=False)
 
     def delete(self, pubkey, done):
-        self.work.do(lambda: self.keys.delete(pubkey), lambda _gone, trouble: done(trouble))
+        def deleted(gone, trouble):
+            if trouble is not None or gone:
+                done(trouble)
+            else:
+                self.open(lambda s: self._password_left(s, seen=gone is False), done)
+        self.work.do(lambda: self.keys.delete(pubkey), deleted)
+
+    @staticmethod
+    def _password_left(s, seen):
+        s.page("Your password is still in the keyring" if seen else "Your password may still be in the keyring",
+               "Your key is deleted from this computer, but the app couldn't "
+               + ("remove its password from" if seen else "check that its password is gone from") + " this computer's keyring.")
+        s.box.add(label("To remove it, open \u201cPasswords and Keys\u201d (on KDE, \u201cKWalletManager\u201d), unlock the "
+                        "keyring and delete \u201cNostr Vault key password\u201d.", "card"))
+        s.show(s.button("OK", lambda: s.finish(None), "main", default=True))
 
     # ---- what the page asks for
 
@@ -667,16 +716,34 @@ class KeyScreens:
 
 
 def write_copy(path, key):
-    """A copy of the locked key where the person chose, on the disk before we say so."""
+    """A copy of the locked key where the person chose, on the disk before we say so. An older copy there stays whole
+    until the new one is written and read back."""
+    new = None
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        path = os.path.realpath(path)  # a link stays a link
+        if os.path.exists(path) and not os.path.isfile(path):
+            raise OSError
+        fd, new = tempfile.mkstemp(prefix=".nostr-key-", dir=os.path.dirname(path))  # 0600
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(key + "\n")
             f.flush()
             os.fsync(f.fileno())
-        with open(path, encoding="ascii") as f:
-            if f.read().strip() == key:
-                return
+        with open(new, encoding="ascii") as f:
+            if f.read().strip() != key:
+                raise OSError
+        os.replace(new, path)
     except (OSError, ValueError):
-        pass
-    raise nv_keys.Trouble("not_saved", "The file couldn't be saved there. Try another place.") from None
+        if new:
+            try:
+                os.unlink(new)
+            except OSError:
+                pass
+        raise nv_keys.Trouble("not_saved", "The file couldn't be saved there. Try another place.") from None
+    try:
+        fd = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass  # some USB sticks and shared folders can't; the file itself is written

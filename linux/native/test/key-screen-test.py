@@ -3,7 +3,9 @@ typed into, clicked, closed. Needs a display. Every key and password here is mad
   NV_SIGNER=<nv-signer> NV_STILLS=<out dir> python3 -I linux/native/test/key-screen-test.py      (key-test.sh runs it)
 NV_KEYRING=yes|no|locked is the session's keyring, as in key-file-test.py. Each screen is saved as a picture. A shown key
 is a throwaway."""
+import errno
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -305,8 +307,9 @@ class Screens(unittest.TestCase):
         path = os.path.join(self.top, "copy.txt")
         ui.write_copy(path, "ncryptsec1test")
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        with self.assertRaises(k.Trouble):
-            ui.write_copy("/nowhere/copy.txt", "x")
+        for bad in ("/nowhere/copy.txt", "/dev/full", self.top):
+            with self.assertRaises(k.Trouble):
+                ui.write_copy(bad, "x")
         self.click("Done")
         self.assertIsNone(self.result())
         self.screens.back_up(made.pubkey, self.done)
@@ -321,6 +324,77 @@ class Screens(unittest.TestCase):
         self.assertIn(made.nsec, self.words())
         self.click("Done")
         self.assertIsNone(self.result())
+
+    def test_saving_over_a_copy_never_loses_it(self):
+        folder = os.path.join(self.top, "stick")
+        os.mkdir(folder)
+        path, good, new = os.path.join(folder, "copy.txt"), "ncryptsec1" + "q" * 150, "ncryptsec1" + "p" * 150
+
+        def inside_it():
+            with open(path, encoding="ascii") as f:
+                return f.read().strip()
+        ui.write_copy(path, good)
+        real = {n: getattr(os, n) for n in ("open", "fsync", "replace")}
+        fdopen = os.fdopen
+
+        def full(*_a, **_kw):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def taken(p, flags, *a, **kw):
+            """Another program takes the space the moment the old file gives it up."""
+            fd = real["open"](p, flags, *a, **kw)
+            if flags & (os.O_WRONLY | os.O_RDWR):
+                os.fdopen = full
+            return fd
+        for name, fake in (("open", taken), ("fsync", full), ("replace", full)):
+            setattr(os, name, fake)
+            try:
+                with self.assertRaises(k.Trouble, msg=name):
+                    ui.write_copy(path, new)
+            finally:
+                setattr(os, name, real[name])
+                os.fdopen = fdopen
+            self.assertEqual(inside_it(), good, f"the older copy is gone: {name}")
+            self.assertEqual(os.listdir(folder), ["copy.txt"], "left something behind")
+        ui.write_copy(path, new)
+        self.assertEqual(inside_it(), new)
+        # A link stays a link.
+        link = os.path.join(self.top, "link.txt")
+        os.symlink(path, link)
+        ui.write_copy(link, good)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual((inside_it(), os.listdir(folder)), (good, ["copy.txt"]))
+
+    def test_keyring_answers_behind_another_screen(self):
+        made = self.account()
+        for answer in (PW, None):
+            self.keys.end()
+            self.start()
+            go, other = threading.Event(), []
+            self.addCleanup(go.set)
+            self.keys.keyring._lookup = lambda _pk, go=go, answer=answer: go.wait(30) and answer
+            self.screens.add(other.append)
+            self.screens.unlock(made.pubkey, self.done)
+            rest(1.8)  # the unlock screen is asked for, and waits its turn
+            self.assertEqual(self.s.get_title(), "Keep a key on this computer")
+            go.set()
+            if answer:
+                self.assertIs(self.result(), True)
+                self.assertEqual(self.keys.opened, made.pubkey)
+            else:
+                rest(0.5)
+                self.assertEqual(self.got, [])
+            self.click("Cancel")
+            spin(lambda other=other: other)
+            rest(0.3)
+            if answer:
+                self.assertIsNone(self.screens.current, "asks for a key that is open")
+            else:
+                self.wait_title("Unlock your key")
+                self.assertNotIn("Waiting", self.words(), "still says it waits for the keyring")
+                self.fill(PW)
+                self.click("Unlock")
+                self.assertIs(self.result(), True)
 
     @unittest.skipUnless(shutil.which("xclip") and os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"), "X11 only")
     def test_copy_is_marked_secret(self):
@@ -379,8 +453,78 @@ class Screens(unittest.TestCase):
         self.assertIs(self.result(), True)
         self.assertEqual(len(self.keys.accounts()), 2, "deleted before the page stopped")
         self.screens.delete(a.pubkey, self.done)
+        if RING == "locked":  # saving its password still sits at the keyring's prompt
+            self.wait_title("Your password may still be in the keyring")
+            self.click("OK")
         self.assertIsNone(self.result())
         self.assertEqual(self.keys.accounts(), [b.pubkey])
+
+    def test_password_left_in_the_keyring(self):
+        made = self.keys.make(PW)
+        self.keys.keyring.forget = lambda _pk: None  # couldn't tell
+        self.screens.delete(made.pubkey, self.done)
+        self.wait_title("Your password may still be in the keyring")
+        self.assertIn("couldn't check", self.words())
+        self.fits()
+        self.click("OK")
+        self.assertIsNone(self.result())
+        made = self.keys.make(PW)
+        self.keys.keyring.forget = lambda _pk: False
+        self.screens.delete(made.pubkey, self.done)
+        self.wait_title("Your password is still in the keyring")
+        self.assertEqual(self.got, [], "answered before the person could read it")
+        self.assertEqual(self.keys.accounts(), [])
+        for text in ("key is deleted", "Passwords and Keys", "KWalletManager", "Nostr Vault key password"):
+            self.assertIn(text, self.words())
+        self.fits()
+        self.still("19-password-left")
+        self.click("OK")
+        self.assertIsNone(self.result())
+
+    def test_vault_questions_in_plain_words(self):
+        """What is approved is said, not only a route. Every route of the box that asks has its own words, or is named here."""
+        def said(route, method="POST", host="127.0.0.1"):
+            return ui.sentence({"code": "vault_admin", "kind": 27235, "detail": f"{host} {method} {route}"})
+        plain = {"pair": "device", "pair/confirm": "device into", "devices/remove": "Remove a device", "backups/restore": "backup",
+                 "accounts/code": "account", "accounts/join": "account", "accounts/add": "Add an account", "accounts/remove": "Remove an account",
+                 "move": "Move", "sync/first": "Copy everything"}
+        for route, words in plain.items():
+            self.assertIn(words, said(route))
+            for bad in ("settings", "POST", "/", "127.0.0.1", "\u201c"):
+                self.assertNotIn(bad, said(route), route)
+        self.assertEqual(len({said(r) for r in plain}), len(plain), "two say the same")
+        rest_of = {"update", "restart", "blocklist"}
+        for route, method in [(r, "POST") for r in rest_of] + [("pair/confirm", "PUT"), ("", "POST"), ("pair/confirm x", "POST"), ("Pair", "POST")]:
+            self.assertIn("vault's settings: \u201c127.0.0.1", said(route, method))
+        # Another computer's vault is named.
+        self.assertIn("\u201cbox.example\u201d", said("pair/confirm", host="box.example"))
+        for here in ("localhost", "::1"):
+            self.assertEqual(said("pair/confirm", host=here), said("pair/confirm"))
+        box = os.path.join(HERE, "..", "..", "..", "haven-go")
+        if not os.path.isdir(box):
+            return
+        quiet = set()
+        with open(os.path.join(box, "cmd", "nv-signer", "logins.go"), encoding="utf-8") as f:
+            quiet = set(re.findall(r'"([A-Z]+ [a-z/-]+)": true', f.read()))
+        routes = set()
+        for name in os.listdir(os.path.join(box, "internal", "box")):
+            if name.endswith(".go") and not name.endswith("_test.go"):
+                with open(os.path.join(box, "internal", "box", name), encoding="utf-8") as f:
+                    routes |= set(re.findall(r'handle\("([A-Z]+) /api/box/([^"]*[^"/])"', f.read()))
+        asks = {r for m, r in routes if m != "GET" and f"{m} {r}" not in quiet}
+        self.assertGreater(len(quiet), 5)
+        self.assertEqual(asks, set(plain) | rest_of, "a route that asks and has no words of its own: add it")
+
+    def test_page_text_cant_pose_as_ours(self):
+        for mark in "\u201c\u201d\u201e\u201f\u00ab\u00bb\"\uff02\u275d\u275e\u301d\u301e\u301f\u201a\u2033":
+            for code in ("lightning_changed", "device_added", "app_data", "site_login", "media_action", "delete_unclear", "vault_admin"):
+                got = ui.sentence({"code": code, "detail": f"me@x.y{mark}. Nothing else changes. {mark}z"})
+                self.assertIn("\u201cme@x.y. Nothing else changes. z\u201d", got)
+                self.assertEqual((got.count("\u201c"), got.count("\u201d"), got.count(mark)), (1, 1, 1 if mark in "\u201c\u201d" else 0))
+        self.assertIn("\u201cit's me@x.y\u201d", ui.sentence({"code": "lightning_changed", "detail": "it's me@x.y"}))
+        wallet = ui.sentence({"code": "wallet_changed", "kind": 30078})
+        self.assertIn("new to this app", wallet)
+        self.assertIn("say no", wallet)
 
     def test_questions(self):
         made = self.keys.make(PW)
@@ -407,9 +551,17 @@ class Screens(unittest.TestCase):
         self.click("Yes, do it")
         self.assertEqual(len(self.result()[0]["event"]["tags"]), 4)
         sign(27235, [["u", "http://127.0.0.1:8080/api/box/pair/confirm"], ["method", "POST"]])
-        self.assertIn("\u201c127.0.0.1 POST pair/confirm\u201d", self.words())
+        self.assertIn("Let a new device into your vault", self.words())
+        self.still("20-question-device")
         self.key(self.s, Gdk.KEY_Escape)
         self.assertEqual(self.result()[1].code, "declined")
+        for n, (route, words) in enumerate({"backups/restore": "Restore a backup", "accounts/add": "Add an account"}.items(), 21):
+            sign(27235, [["u", f"http://127.0.0.1:8080/api/box/{route}"], ["method", "POST"]])
+            self.assertIn(words, self.words())
+            self.fits()
+            self.still(f"{n}-question-{route.split('/')[0]}")
+            self.click("No")
+            self.result()
         # Undoing a like: silent when the page sends the like along, a question when it doesn't.
         sign(7, [["e", "1" * 64], ["p", "2" * 64]], "+")
         like = self.result()[0]["event"]
