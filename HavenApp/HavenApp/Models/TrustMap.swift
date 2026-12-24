@@ -578,7 +578,7 @@ struct GlobeCamera {
     /// timer (Logen, 10/14: "should keep spinning"). Its view stops the
     /// clock when the tab goes, the app is inactive or something covers it.
     var keepsDrifting = false
-    /// The My Web dashboard's Globe spinning switch: off, the globe never
+    /// Off while the device saves power (PowerSaveRule): the globe never
     /// drifts on its own, on any globe, and its clock sleeps when untouched.
     var drifts = true
 

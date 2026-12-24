@@ -68,6 +68,7 @@ struct TrustGlobeCanvas: View {
     @StateObject private var arrivals = GlobeArrivalStream()
     @ObservedObject private var outer = TrustMapOuterWatch.shared
     @ObservedObject private var live = WotLiveLensService.shared
+    @ObservedObject private var power = PowerSaveMode.shared
     #if DEBUG
     @State private var probe = GlobeStormProbe()
     #endif
@@ -183,6 +184,7 @@ struct TrustGlobeCanvas: View {
         .onAppear {
             onScreen = true
             scene.camera.keepsDrifting = keepsDrifting
+            scene.camera.drifts = PowerSaveRule.globeDrifts(saving: power.isOn)
             LiveArcsSetting.retireCutSwitches()
             scene.showsNames = showsNames
             scene.reduceMotion = reduceMotion
@@ -240,6 +242,11 @@ struct TrustGlobeCanvas: View {
         .onChange(of: reduceMotion) { _, reduced in
             scene.reduceMotion = reduced
             if reduced { scene.camera.spin = .zero }
+            scene.wake()
+        }
+        // Low Power Mode: the globe eases to a stop and its clock sleeps.
+        .onChange(of: power.isOn) { _, saving in
+            scene.camera.drifts = PowerSaveRule.globeDrifts(saving: saving)
             scene.wake()
         }
         .onChange(of: center) { _, key in scene.turn(to: key) }
