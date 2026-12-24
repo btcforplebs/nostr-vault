@@ -1,8 +1,8 @@
 // People for a new person to follow, from the iPhone's starter packs, so the first feed has posts. Each pack picks or
-// drops all of its people; each person can be dropped on their own. Continue asks for FOLLOWS_NEEDED; Skip for Now
-// follows nobody.
+// drops all of its people; each person can be dropped on their own. Continue stays off until
+// FOLLOWS_NEEDED are picked, and there is no way past with fewer.
 
-/** Five people is what builds a web of trust: the iPhone and Android rule (Logen 2026-11-26, #2601/#2602). */
+/** Five people is what builds a web of trust: the iPhone and Android rule, and the web's (Logen 2026-11-26 and 11-27, #2601/#2602). */
 export const FOLLOWS_NEEDED = 5
 /** How many more people to pick before Continue turns on (0 once there are enough). */
 export const followsStillNeeded = count => Math.max(0, FOLLOWS_NEEDED - count)
@@ -13,7 +13,7 @@ export function followsButtonLabel(count) {
 }
 
 /** `picked`: a Set of pubkeys. */
-export function FollowsStep({ packs, picked, setPicked, onContinue, onSkip }) {
+export function FollowsStep({ packs, picked, setPicked, onContinue }) {
   const left = followsStillNeeded(picked.size)
   const toggle = pks => {
     const s = new Set(picked), all = pks.every(pk => s.has(pk))
@@ -23,7 +23,7 @@ export function FollowsStep({ packs, picked, setPicked, onContinue, onSkip }) {
   return (
     <>
       <h1 class="onboard-title">Fill Your Feed</h1>
-      <p class="onboard-sub">Pick at least {FOLLOWS_NEEDED} people to start with, or skip this. Your web of trust grows from the people you follow, so your feeds show who they vouch for.</p>
+      <p class="onboard-sub">Pick at least {FOLLOWS_NEEDED} people to start with. Your web of trust grows from the people you follow, so your feeds show who they vouch for.</p>
       {packs.map(p => {
         const pks = p.accounts.map(a => a.pubkey)
         const all = pks.every(pk => picked.has(pk))
@@ -56,7 +56,6 @@ export function FollowsStep({ packs, picked, setPicked, onContinue, onSkip }) {
         <button type="button" class="primary onboard-main sticky" disabled={left > 0} onClick={() => { if (!followsStillNeeded(picked.size)) onContinue() }}>
           {followsButtonLabel(picked.size)}
         </button>
-        <button type="button" class="onboard-skip" onClick={onSkip}>Skip for Now</button>
       </div>
     </>
   )

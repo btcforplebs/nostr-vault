@@ -14,7 +14,7 @@ export function photoFile(dataUrl) {
   return new File([bytes], "profile.jpg", { type: "image/jpeg" })
 }
 
-/** `choices`: { name, photo, picture, follows, relays }, [] where a step was skipped. `picture`: the photo's link once a server has it. */
+/** `choices`: { name, photo, picture, follows, relays }, relays [] when that step was skipped. `picture`: the photo's link once a server has it. */
 export function StartStep({ session, signer, person, choices, set, onDone, upload = uploadPhoto, send = keepSending }) {
   const [busy, setBusy] = useState("")
   const [err, setErr] = useState("")
@@ -49,7 +49,7 @@ export function StartStep({ session, signer, person, choices, set, onDone, uploa
       <p class="onboard-sub">Here's what happens when you start:</p>
       <ul class="onboard-summary">
         <li>{name || photo ? `Your profile${name ? `, ${name},` : ""} is published, so people can find you.` : "You have no name or photo yet. Add them any time in your profile."}</li>
-        <li>{follows.length ? `You follow ${follows.length} ${follows.length === 1 ? "person" : "people"}, so your feed has posts right away.` : "You follow nobody yet: find people in Search or on the Global feed."}</li>
+        <li>You follow {follows.length} people, so your feed has posts right away.</li>
         <li>{relays.length ? `Your posts are shared through ${relays.length} ${relays.length === 1 ? "server" : "servers"}.` : "You haven't picked servers, so Nostr Vault uses its usual ones. Pick yours any time in Settings › Relays."}</li>
         <li>Your secret key stays on this computer, locked with your password.</li>
       </ul>

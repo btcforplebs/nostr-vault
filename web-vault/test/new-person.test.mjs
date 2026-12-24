@@ -112,32 +112,57 @@ test("a list saved later by any app is newer than anything signed here", () => {
   for (const t of newAccountTemplates({ name: "Ada", follows: [ME], relays: NEW_ACCOUNT_RELAYS, at })) assert.equal(t.created_at, at)
 })
 
-test("every step skipped: nothing is signed, uploaded or sent, and the app opens", async () => {
-  const app = standInApp({ keys: [sk] }); app.made.set(ME, now())
-  const { c, out } = await open()
-  for (let i = 0; i < 3; i++) await c.press("Skip for Now")
-  assert.match(c.text(), /no name or photo yet.*follow nobody yet.*haven't picked servers/s)
-  await c.press("Start Exploring"); await settle(8)
-  assert.deepEqual(out.events, [])
-  assert.equal(app.ops().includes("sign"), false)
-  assert.equal(loadPending(ME), null)
-  c.unmount()
-  const again = await open(); assert.equal(again.c.text(), "the app", "not asked twice"); again.c.unmount()
-})
-
-test("one step skipped: only its own events are left out", async () => {
-  const kinds = async skip => {
+test("name and photo, and relays, can be skipped: only their own events are left out", async () => {
+  const run = async skips => {
     localStorage.clear(); _reset()
     const app = standInApp({ keys: [sk] }); app.made.set(ME, now())
     const { c, out } = await open()
-    if (skip !== 0) await c.type(c.root.all(n => n.localName === "input").at(-1), "Ada")
-    for (let i = 0; i < 3; i++) await c.press(i === skip ? "Skip for Now" : /^Continue/)
+    if (!skips.includes(0)) await c.type(c.root.all(n => n.localName === "input").at(-1), "Ada")
+    for (let i = 0; i < 3; i++) await c.press(skips.includes(i) ? "Skip for Now" : /^Continue/)
+    const said = c.text()
     await c.press("Start Exploring"); await settle(8); c.unmount()
-    return out.events.map(e => e.kind)
+    return [out.events.map(e => e.kind), said]
   }
-  assert.deepEqual(await kinds(0), [10002, 10050, 3])
-  assert.deepEqual(await kinds(1), [10002, 10050, 0])
-  assert.deepEqual(await kinds(2), [0, 3])
+  assert.deepEqual((await run([0]))[0], [10002, 10050, 3])
+  assert.deepEqual((await run([2]))[0], [0, 3])
+  const [kinds, said] = await run([0, 2])
+  assert.deepEqual(kinds, [3])
+  assert.match(said, /no name or photo yet.*You follow \d+ people.*haven't picked servers/s)
+})
+
+test("5 people to follow are required: no skip, and Continue stays off with fewer", async () => {
+  const app = standInApp({ keys: [sk] }); app.made.set(ME, now())
+  const { c } = await open()
+  await c.press("Skip for Now")
+  assert.equal(title(c), "Fill Your Feed")
+  assert.ok(!c.button(/skip/i)); assert.doesNotMatch(c.text(), /skip/i)
+  const rows = () => boxes(c).filter(n => /^Follow (?!everyone)/.test(n.attributes["aria-label"]))
+  const picked = () => Number(/(\d+)(?: of 5)? picked/.exec(c.text())[1])
+  for (let i = 0; picked() > 4; i++) await c.fire(rows()[i], "change")
+  const more = c.button("Pick 1 more")
+  assert.equal(more.disabled, true)
+  await c.fire(more, "click") // a click that gets through anyway
+  assert.equal(title(c), "Fill Your Feed")
+  await c.fire(rows()[0], "change")
+  assert.equal(title(c), "Fill Your Feed", "the fifth only turns Continue on")
+  await c.press("Continue with 5 people")
+  assert.match(title(c), /shared through these servers/)
+  c.unmount()
+})
+
+test("saved progress never gets anyone past the follows step with fewer than 5", async () => {
+  const all = [...new Set(starterPacks().flatMap(p => p.accounts.map(a => a.pubkey)))], junk = Array(9).fill(0).map((_, i) => String(i).repeat(64))
+  const kept = { "none": [], "four": all.slice(0, 4), "one five times": Array(5).fill(all[0]), "people it doesn't offer": [...all.slice(0, 4), ...junk] }
+  for (const step of ["relays", "start"]) for (const [name, picked] of Object.entries(kept)) {
+    const app = standInApp({ keys: [sk] }); app.made.set(ME, now())
+    localStorage.setItem(`nv-new-person:${ME}`, JSON.stringify({ step, picked, skipped: { follows: true } }))
+    const { c } = await open()
+    assert.equal(title(c), "Fill Your Feed", `${name}, kept on ${step}`)
+    c.unmount(); localStorage.clear()
+  }
+  const app = standInApp({ keys: [sk] }); app.made.set(ME, now())
+  saveProgress(ME, { step: "start", name: "", relays: [], picked: all.slice(0, 5), skipped: {} })
+  const { c } = await open(); assert.equal(title(c), "Welcome to Nostr!"); c.unmount()
 })
 
 test("closed halfway: the next open is on the same step with everything kept, and sign-out forgets it", async () => {
