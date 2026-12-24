@@ -1,6 +1,7 @@
 // This browser's copy of a desktop Vault's trust rank, one per account (net/trust-rank-copy.js): the web twin of Apple
 // Services/TrustRankCopyStore.swift. The user adds it as a file (components/RankFileRow.jsx, checked by
-// net/rank-copy-import.js): the page has no mesh to fetch it over, and nothing sends it over the web. It is kept in
+// net/rank-copy-import.js): the page has no mesh to fetch it over, and nothing sends it over the web. On a box, the
+// page the box serves gets the box's own by itself (box/box-rank.js). It is kept in
 // IndexedDB, read back the first time a screen asks, and goes on Remove and with the account's stores on sign-out.
 // With no copy the globe's far rings stay faint and Hop 3/4/5 stay greyed.
 //
@@ -57,10 +58,11 @@ export function rankDisk(idb = globalThis.indexedDB, signedIn = signedInNow, her
 let disk = rankDisk()
 const asked = new Set() // accounts read from disk already
 const turns = new Map() // account -> how many times its copy was set here: a slow read never undoes a newer change
+const reading = new Map() // account -> the first read of its kept copy
 const turnOf = key => turns.get(key) ?? 0
 
 /** For tests: another place to keep copies, with nothing read yet. */
-export function useRankDisk(d) { disk = d; asked.clear(); copies.clear() }
+export function useRankDisk(d) { disk = d; asked.clear(); copies.clear(); reading.clear() }
 
 // The page's other tabs hear of a change and read it again. unref (node only): a test process may still end.
 const channel = globalThis.indexedDB && globalThis.BroadcastChannel ? new BroadcastChannel("nv-rank-copy") : null
@@ -78,8 +80,15 @@ async function readBack(key) {
 /** The copy for `account`, or null. The first call also starts reading the kept one; onRankCopy says when it is in. */
 export function rankCopyFor(account) {
   const key = keyOf(account)
-  if (key && !asked.has(key)) { asked.add(key); readBack(key) }
+  if (key && !asked.has(key)) { asked.add(key); reading.set(key, readBack(key)) }
   return copies.get(key) ?? null
+}
+
+/** The copy for `account` once the kept one has been read, or null. */
+export async function storedRankCopy(account) {
+  rankCopyFor(account)
+  await reading.get(keyOf(account))
+  return rankCopyFor(account)
 }
 
 /** Shows `input` (file text or object) as `account`'s copy when it parses, for this page only; a copy that doesn't is

@@ -1,6 +1,7 @@
 // Adding your ranking by hand: the checks on a file the user picked (a desktop Vault's `wot_rank_<account>.json`)
-// before this browser keeps it (net/rank-copy-store.js keepRankCopy). No route brings the ranking to the page: the
-// browser has no mesh, and the engine never hands it out over the web. Plan: NV_WEB_RANK_DELIVERY_PLAN_2026_12_23.
+// before this browser keeps it (net/rank-copy-store.js keepRankCopy). On nostrvault.app no route brings the ranking to
+// the page: the browser has no mesh, and the engine never hands it out over the web. A box gives its own page its own
+// ranking (box/box-rank.js), and a file is the fallback there. Plan: NV_WEB_RANK_DELIVERY_PLAN_2026_12_23.
 //
 // The file has no proof of which Vault made it, so a false one can only be caught by what the page knows itself:
 //  1. its size, before it is read;
