@@ -8,6 +8,8 @@ export const MAX_NOTES = 500
 export const DRAW_NOTES = 150
 /** How close to the bottom of what is drawn the reader has to be before another DRAW_NOTES are drawn. */
 export const GROW_PX = 800
+/** How many notes below the one being read a reload always leaves in the list. */
+export const KEEP_BELOW = 100
 
 /** Newest first, at most `max`: the drop happens at the bottom, which is exactly what "Older" re-reads.
  *  `protect`: a note id the reader is on — the list holds one note past it rather than delete what is being read. */
@@ -36,20 +38,32 @@ export function capOlder(notes, max = MAX_NOTES, { protect = null } = {}) {
 export const readLimit = (page, have, max = MAX_NOTES) => Math.min(max, Math.max(page, have))
 
 /**
- * The notes an update may put in front of the reader: `read`, a reload's page from Haven, and `live`, what a live
- * subscription just handed us.
- *
- * `seenTop` (the newest `created_at` this screen has ever shown) guards the reload page only: a page read after the
- * ceiling trimmed the top is newer than the list's own top and must not go back in above the reader (mergeReload).
- * A note the subscription just delivered is new to this screen whatever its `created_at`: a relay can deliver it late,
- * after a newer note from someone else already moved the top, and its author's clock can be behind — and those were
- * being dropped in silence ("the posts are not dropping in", Logen 2026-11-10; measured on nostrvault.app: a note
- * stamped 15 s back reached the page in 2 relay frames and never drawn, only after a reload).
- * Deduped by id, newest first. -> notes
+ * What the ceiling dropped off the top, as a stretch of time: `from` the list's own top once they went, `to` the newest
+ * note this screen had shown (`seenTop`). A page read back may not put those in again above the reader (notShown); it
+ * grows with each trim and starts over with the feed. -> { from, to }
  */
-export function freshNotes({ read = [], live = [], seenTop = 0 } = {}) {
-  const out = new Map()
-  for (const n of read) if (n?.id && n.created_at > seenTop) out.set(n.id, n)
+export const trimmedTop = (was, notes, seenTop) => {
+  const from = notes?.[0]?.created_at
+  return from === undefined ? was : { from: Math.min(was?.from ?? from, from), to: Math.max(was?.to ?? 0, seenTop) }
+}
+
+/** The notes of `read` that are not in `list` yet, whatever their time: a group of follows or a relay that answered
+ *  late brings notes older than the newest one shown, and those used to stay out until the Feed was opened again
+ *  (2026-12-24). Only what the ceiling dropped off the top (`trimmed`, trimmedTop) stays out. -> notes */
+export function notShown(list, read, trimmed = null) {
+  const held = new Set((list ?? []).map(n => n.id))
+  return (read ?? []).filter(n => n?.id && !held.has(n.id) && !(trimmed && n.created_at >= trimmed.from && n.created_at <= trimmed.to))
+}
+
+/**
+ * The notes an update may put in front of the reader, newest first and once each: `read`, a page read back from Haven,
+ * less what is shown, what the ceiling trimmed (notShown) and what is older than the list's end (Older brings those);
+ * and `live`, what a live subscription just handed us, new to this screen whatever its `created_at` ("the posts are not
+ * dropping in", Logen 2026-11-10: a relay delivers late, and an author's clock can be behind). -> notes
+ */
+export function freshNotes({ list = [], read = [], live = [], trimmed = null } = {}) {
+  const end = list?.at(-1)?.created_at ?? 0
+  const out = new Map(notShown(list, read, trimmed).filter(n => n.created_at >= end).map(n => [n.id, n]))
   for (const n of live) if (n?.id) out.set(n.id, n)
   return [...out.values()].sort((a, b) => b.created_at - a.created_at)
 }
@@ -88,26 +102,24 @@ export const nextDraw = (drawn, total, step = DRAW_NOTES, max = MAX_NOTES) => {
  * already on screen (a row keyed by note id stays put, so nothing above the reader is redrawn); a note Haven no longer
  * has goes; and the notes "Older" read past that page stay where they are.
  *
- * `seenTop`: the newest `created_at` this screen has ever shown. Only notes newer than that may join above the list.
- * Without it, once the ceiling has trimmed the top (an Older append drops the newest), the reload's page is newer than
- * the list's top and the whole page goes back in above the reader, pushing them down the list by however many pages
- * they had scrolled past — the same jump the anchored reload exists to avoid. -> { notes, fresh, changed }
+ * Notes this screen hasn't shown go in at their own place by time (notShown), so a late relay's posts appear between
+ * the ones already there. `trimmed` (trimmedTop) keeps out the page the ceiling dropped off the top: without it, that
+ * whole page goes back in above the reader. -> { notes, fresh, changed, cutTop: the ceiling dropped the newest }
  */
-export function mergeReload(list, read, { max = MAX_NOTES, protect = null, seenTop = 0 } = {}) {
+export function mergeReload(list, read, { max = MAX_NOTES, protect = null, trimmed = null } = {}) {
   const base = list ?? []
-  const held = new Map(base.map(n => [n.id, n]))
   const ids = new Set(read.map(n => n.id))
   const pageOldest = read.at(-1)?.created_at ?? 0
-  const fresh = read.filter(n => n.created_at > seenTop && !held.has(n.id))
-  const out = base.some(n => n.created_at < pageOldest)
-    ? [...fresh, ...base.filter(n => n.created_at < pageOldest || ids.has(n.id))]
-    : read.map(n => held.get(n.id) ?? n)
+  const fresh = notShown(base, read, trimmed)
+  const out = insertNotes(base.filter(n => n.created_at < pageOldest || ids.has(n.id)), fresh, { max: Infinity })
   const changed = !(out.length === base.length && out.every((n, i) => n.id === base[i].id))
-  if (!changed) return { notes: base, fresh, changed }
-  // Which end gives way: the one the reader is furthest from. Reading down the list that is the oldest (capNotes);
-  // sitting at the bottom of it, the newest the ceiling already dropped (capOlder), so the note under the reader's
-  // thumb is never the one that goes (NV_WEB_FIX_SPECS_2026_11_10 check 6).
+  if (!changed) return { notes: base, fresh, changed, cutTop: false }
+  // Which end gives way: the oldest, so the newest stay for the way back up, but never nearer than KEEP_BELOW notes past
+  // the one being read: with the list cut right under it the page ends there, and the browser pulls the reader up.
+  // Only for a reader who went Older past the ceiling, whose newest are gone already, in the bottom half of what
+  // they have, do more of the newest go (capOlder; NV_WEB_FIX_SPECS_2026_11_10 check 6).
   const i = protect == null ? -1 : out.findIndex(n => n?.id === protect)
-  const kept = i >= 0 && i > out.length / 2 ? capOlder(out, max, { protect }) : capNotes(out, max, { protect })
-  return { notes: kept, fresh, changed }
+  const low = trimmed && protect != null && base.findIndex(n => n.id === protect) > base.length / 2
+  const kept = low ? capOlder(out, max, { protect }) : out.slice(0, Math.max(max, i + 1 + KEEP_BELOW))
+  return { notes: kept, fresh, changed, cutTop: kept[0]?.id !== out[0]?.id }
 }

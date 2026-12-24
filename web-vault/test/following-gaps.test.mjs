@@ -4,13 +4,14 @@
 // point, and the public-relays choice. Stubbed relays and storage: nothing is reached.
 import test from "node:test"
 import assert from "node:assert/strict"
-import { syncFeed, FEED_AUTHORS_PER_REQ } from "../src/net/sync.js"
+import { syncFeed, FEED_AUTHORS_PER_REQ, OUTBOX_TRIES } from "../src/net/sync.js"
 import { askRelay } from "../src/net/relay-ask.js"
 import { relayMarks, relaySince, FEED_OVERLAP_S, FEED_FIRST_WINDOW_S } from "../src/net/feed-marks.js"
 import { AVOID_MS, avoidedRelays, noteRelayFailure, noteRelayOk } from "../src/net/relay-health.js"
 import { fetchOlder, olderPoints, OLDER_PAGE, OLDER_WINDOW_DEPTH } from "../src/net/feed-older.js"
 import { publicFallbackOn, setPublicFallback, onPublicFallback } from "../src/net/public-fallback.js"
 import { pool } from "../src/net/pool.js"
+import { listOf } from "../src/net/relay-directory.js"
 import { outboxPlan } from "../src/net/feed-outbox-plan.js"
 
 const pk = n => String(n).padStart(64, "0")
@@ -255,4 +256,30 @@ test("Older: a full page out of order isn't stepped past; that stretch is read b
   await fetchOlder({ vault: vaultOf(), follows: [author], relays: ["wss://snort"], plan: null, until: 10_000, points: p2, query: q2 })
   const pt = p2.get(`wss://snort|${author}`)
   assert.ok(pt > dense.at(-1).created_at && pt < 10_000, `stopped part way (${pt})`)
+})
+
+test("syncFeed: past a run of dead relays at the front of a follow's list, their posts come in the same sync", async () => {
+  const F = pk(1), dead = n => Array.from({ length: n }, (_, i) => `wss://dead${i}.example.com`)
+  const run = async n => {
+    const urls = [...dead(n), "wss://live1.example.com", "wss://live2.example.com"], asked = [], down = new Set()
+    const v = vaultOf()
+    const outboxes = () => { for (const u of asked) if (u.includes("dead")) down.add(u); const next = urls.filter(u => !down.has(u)).slice(0, 2); return new Map(next.map(u => [u, [F]])) }
+    await syncFeed(v, [F], ["wss://mine"], { outboxes, sleep: async () => {}, reach: async () => {}, query: async ([url]) => {
+      if (url === "wss://mine") return []
+      asked.push(url)
+      if (url.includes("dead")) throw new Error("refused")
+      return [note(1, F)]
+    } })
+    return { stored: v.stored.size, asked: new Set(asked).size }
+  }
+  assert.deepEqual(await run(2), { stored: 1, asked: 4 })
+  assert.deepEqual(await run(9), { stored: 1, asked: 10 }, "9 dead: the tenth has them")
+  assert.deepEqual(await run(20), { stored: 0, asked: OUTBOX_TRIES }, "one sync asks no more than this many")
+})
+
+test("the directory keeps 30 of the relays someone posts to, and 8 of the ones they read", () => {
+  const urls = Array.from({ length: 40 }, (_, i) => `wss://r${i}.example.com`)
+  const l = listOf({ tags: urls.map(u => ["r", u]) })
+  assert.deepEqual([l.write.length, l.read.length], [30, 8])
+  assert.equal(l.write[29], urls[29], "in their own order")
 })

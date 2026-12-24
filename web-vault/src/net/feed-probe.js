@@ -27,18 +27,19 @@ export const WINDOW_DEPTH = 5
  * them out of newest-first order } (never throws; `since` is given only for a window, else the relay's own start). `since`: the
  * window's start, or a function url -> that relay's start; `pageSize`: every page after the first; `probe`: the first
  * page (pageSize for one relay alone); `maxPages` per relay, then `onCapped(url)`; `onFailed(url)` for a failed page.
+ * `onLead()` once the lead's first page is in, `onRead()` once the lead is paged to its end (neither runs without one).
  * -> once every relay is done
  */
-export async function pageRelays(urls, ask, { pageSize, probe = FEED_PROBE, maxPages, since = 0, onCapped = () => {}, onFailed = () => {} }) {
+export async function pageRelays(urls, ask, { pageSize, probe = FEED_PROBE, maxPages, since = 0, onCapped = () => {}, onFailed = () => {}, onLead = () => {}, onRead = () => {} }) {
   const sinceOf = typeof since === "function" ? since : () => since
   const have = new Set() // ids sent by a relay already read: the lead's, then each other's as it is read
-  const follow = async (url, first, firstLimit, onlyNew) => {
+  const follow = async (url, first, firstLimit, onlyNew, failedToo = () => {}) => {
     let r = first, limit = firstLimit, until
     const pages = { n: 1 }
     for (; ; pages.n++) {
       const fresh = r.ids.filter(id => !have.has(id))
       for (const id of r.ids) have.add(id)
-      if (r.failed) { onFailed(url); return }
+      if (r.failed) { onFailed(url); failedToo(); return }
       // A short page: the relay has nothing older. A full page of nothing asked for: it answers with something else.
       if (r.n < limit || !r.ids.length) return
       // A full page out of order isn't its newest: read what is left of the window by time instead.
@@ -66,8 +67,13 @@ export async function pageRelays(urls, ask, { pageSize, probe = FEED_PROBE, maxP
   }
   const first = Math.min(probe, pageSize)
   const probes = urls.map(url => ask(url, { limit: first }).then(r => ({ url, r })))
-  const lead = await firstWith(probes, p => p.r.ids.length > 0)
-  if (lead) await follow(lead.url, lead.r, first, false)
+  const lead = await firstWith(probes, p => p.r.ids.length > 0 && !p.r.failed)
+  if (lead) {
+    let bad = false
+    onLead()
+    await follow(lead.url, lead.r, first, false, () => { bad = true })
+    if (!bad) onRead()
+  }
   await Promise.all(probes.map(async p => { const q = await p; if (q !== lead) await follow(q.url, q.r, first, true) }))
 }
 

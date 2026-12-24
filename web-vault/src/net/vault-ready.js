@@ -121,18 +121,20 @@ export async function prepareVault({ vault, pubkey, local, early, log = () => {}
   let firstPage
   const firstStored = new Promise(r => { firstPage = r })
   const joined = new Set()
+  let read = null // the progress that said only slow relays are left (syncFeed): a screen joining later hears it too
   // Following reads your relays and each follow's own outboxes, not the defaults (feed-outbox-plan.js, W-O1).
   const feedWork = syncFeed(vault, follows, followingRelays(account), {
     outboxes: () => sharedFollowingPlan({ me: pubkey, vault, follows, relays: followingRelays(account) }), me: pubkey,
     onFirstPage: () => firstPage(),
     onProgress: p => {
       if (p.stored >= FIRST_PAGE) firstPage()
-      say("feed", { state: "active", done: p.done, of: p.of, count: p.stored })
+      if (p.read) read = p
+      say("feed", { state: p.read ? "done" : "active", done: p.done, of: p.of, count: p.stored })
       for (const cb of joined) cb(p)
     },
   })
   feedWork.then(firstPage, firstPage)
-  const fill = { join: cb => { joined.add(cb); return feedWork.finally(() => joined.delete(cb)) } }
+  const fill = { join: cb => { joined.add(cb); if (read) cb(read); return feedWork.finally(() => joined.delete(cb)) } }
   filling = fill
   feedWork.catch(() => {}).finally(() => { if (filling === fill) filling = null })
   const feed = run("feed", feedWork)

@@ -27,8 +27,10 @@ export const DIRECTORY_KINDS = [10002, 10050]
 export const INDEXERS = ["wss://purplepag.es", "wss://user.kindpag.es"]
 /** Relays that keep profiles and relay lists, not notes: they never count as somewhere a person posts. */
 export const INDEX_ONLY = new Set(["wss://purplepag.es", "wss://user.kindpag.es", "wss://profiles.nostrver.se", "wss://indexer.coracle.social", "wss://directory.yabu.me"])
-// Relays kept per list and kind: more is a list nobody reads past, and it is kept in this browser.
+// Relays kept per list, in this browser. Of the ones someone posts to, enough to get past a run of dead ones at the
+// front (2026-12-24: 33 relays listed, the first 9 dead, and none of their posts reached the feed).
 const KEEP_PER_LIST = 8
+const KEEP_WRITE = 30
 const ASK_WAIT_MS = 6000
 
 const IP_LITERAL = /^(\[.*\]|(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*)$/i
@@ -49,7 +51,7 @@ export function relayKey(raw) {
   return `wss://${host}${u.port ? `:${u.port}` : ""}${u.pathname.replace(/\/+$/, "")}`
 }
 
-const keys = urls => uniq((urls ?? []).map(relayKey).filter(Boolean)).slice(0, KEEP_PER_LIST)
+const keys = (urls, keep = KEEP_PER_LIST) => uniq((urls ?? []).map(relayKey).filter(Boolean)).slice(0, keep)
 const newer = (a, b) => !b || a.created_at > b.created_at || (a.created_at === b.created_at && String(a.id) < String(b.id))
 
 /** The newest 10002 and 10050 per author in `events`. -> Map pubkey -> { 10002?: event, 10050?: event } */
@@ -66,7 +68,7 @@ function newestPer(events) {
 /** A kind 10002's relays (NIP-65: an unmarked r tag is both). -> { write: [key], read: [key] } */
 export function listOf(ev) {
   const r = (ev?.tags ?? []).filter(t => t?.[0] === "r" && typeof t[1] === "string")
-  return { write: keys(r.filter(t => !t[2] || t[2] === "write").map(t => t[1])), read: keys(r.filter(t => !t[2] || t[2] === "read").map(t => t[1])) }
+  return { write: keys(r.filter(t => !t[2] || t[2] === "write").map(t => t[1]), KEEP_WRITE), read: keys(r.filter(t => !t[2] || t[2] === "read").map(t => t[1])) }
 }
 /** A kind 10050's DM inbox relays. -> [key] */
 export const dmOf = ev => keys((ev?.tags ?? []).filter(t => t?.[0] === "relay").map(t => t[1]))
