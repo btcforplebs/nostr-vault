@@ -5,15 +5,16 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { createBook, ringFilters, configureLiveRing, watchLive, liveStreamOf, onLiveRing, flushLiveRing, RECHECK_MS, MAX_PER_FILTER } from "../src/net/live-ring.js"
+import { asService, person, signAs } from "./live-people.mjs"
 import { asksFind, spendFind } from "../src/screens/wot-find.js"
 import { searchRedirect, WOT_FIND_HASH, sideOf, SPLIT } from "../src/desktop/routes.js"
 import { GO, keyCommand } from "../src/desktop/keys.js"
 
-const H = c => c.repeat(64)
+const people = new Map(), H = c => people.get(c) ?? people.set(c, person(c)).get(c)
+asService(H("5"))
 const src = p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")
 const now = () => Math.floor(Date.now() / 1000)
-const stream = (author, { d = "s", at = now(), status = "live", host, url = "https://hls.example/live.m3u8" } = {}) => ({
-  id: `${author[0]}${d}${at}`, kind: 30311, pubkey: author, created_at: at,
+const stream = (author, { d = "s", at = now(), status = "live", host, url = "https://hls.example/live.m3u8" } = {}) => signAs(author, { at,
   tags: [["d", d], ["status", status], ["streaming", url], ...(host ? [["p", host, "", "host"]] : [])],
 })
 

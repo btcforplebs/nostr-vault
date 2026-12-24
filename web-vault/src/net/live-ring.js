@@ -3,7 +3,7 @@
 // the ring is how you see who is on air. Avatars ask by appearing: `watch` collects the keys drawn and, after a short
 // pause, one ask goes out for the ones not asked about in the last few minutes, by author and by `p` (zap.stream
 // publishes under its own key with the streamer as Host). Nothing is saved: a stream only matters while it runs.
-import { LIVE_KIND, STALE_AFTER, liveRelays, parseStream, isPlayableLive } from "../readers/live.js"
+import { LIVE_KIND, STALE_AFTER, isBlockedStream, isPlayableLive, liveRelays, liveStream } from "../readers/live.js"
 import { pool } from "./pool.js"
 
 /** RelayRequestBudget.liveRingBatchDelay / liveRingMaxRelays, LiveStatusBook.recheckAfter, maxPerFilter. */
@@ -25,19 +25,19 @@ export function createBook() {
     },
     /** A 30311 heard. -> true when it is new or newer for its address. */
     ingest(ev) {
-      const s = parseStream(ev)
+      const s = liveStream(ev)
       if (!s) return false
       const have = streams.get(s.address)
       if (have && have.createdAt >= s.createdAt) return false
       streams.set(s.address, s)
       return true
     },
-    /** host -> the newest playable, on-air stream they host, blocked hosts and authors left out. */
+    /** host (readers/live-host.js) -> the newest playable, on-air stream they host, blocked hosts and authors left out. */
     live(nowSec, blocked = new Set()) {
       const out = new Map()
       for (const [address, s] of streams) {
         if (nowSec - s.createdAt > STALE_AFTER && !(s.ends && s.ends > nowSec)) { streams.delete(address); continue }
-        if (!isPlayableLive(s, nowSec) || blocked.has(s.host) || blocked.has(s.author)) continue
+        if (!isPlayableLive(s, nowSec) || isBlockedStream(s, blocked)) continue
         const have = out.get(s.host)
         if (!have || s.createdAt > have.createdAt) out.set(s.host, s)
       }

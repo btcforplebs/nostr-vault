@@ -1,0 +1,929 @@
+{
+ "about": "Who each stream event shows as live: host is a pubkey, or null for nobody. Shared by the web, iPhone, Mac and Android tests. The two streams from zap.stream and shosho.live are real public events; every other key is made up.",
+ "cases": [
+  {
+   "name": "signed by the person, no host named",
+   "event": {
+    "id": "27986e229f0ca20ca0d863cd98ff3e21f541ef5214f27221f400cd34654ecb20",
+    "kind": 30311,
+    "pubkey": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ]
+    ],
+    "sig": "1c832a84f3a77b060f35414fd10159d172bbadfd99b63a8a66c44d13926a0a8c889feec11605ddacf856df7fcad1cdbd7085dba8f508a6fd55c06560a0da921f"
+   },
+   "host": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3"
+  },
+  {
+   "name": "signed by the person, naming themselves",
+   "event": {
+    "id": "c3696f1a96e989c2f2c9ba4d06bc128048086df397f2bcb59d2598d4032909af",
+    "kind": 30311,
+    "pubkey": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host"
+     ]
+    ],
+    "sig": "45e83bbde28a9693be06bc6c15f7913fd6a6eabb80cd9f4f38f37212d562b6c5e76aa74c2b7196c04b3404933716aaec467278397c3e146545b65672a597f8d8"
+   },
+   "host": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3"
+  },
+  {
+   "name": "a real zap.stream event: the named host",
+   "event": {
+    "id": "90355364a9bd21e7d18c7102d8aadac62acfbeaf4f33b52e29cd84eb3aea8cc7",
+    "pubkey": "cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5",
+    "created_at": 1798044350,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "be15a8a3-0046-47e8-a9e5-910df8c1225b"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1798033293"
+     ],
+     [
+      "ends",
+      "1798044350"
+     ],
+     [
+      "title",
+      "Punk Christmas Music"
+     ],
+     [
+      "image",
+      "https://nostr.download/ddeab24879508bbfb0e51d8390babc10fc2f1249b51a2a240f92725a0ae93723.png"
+     ],
+     [
+      "thumb",
+      "https://api-uk.zap.stream/be15a8a3-0046-47e8-a9e5-910df8c1225b/thumb.webp?n=1798044095"
+     ],
+     [
+      "t",
+      "igdb:internal:music"
+     ],
+     [
+      "p",
+      "6e479b7a5671f58a7a5d04ecedb00c1345b8918a8f8e270dc807ddb2818dba28",
+      "",
+      "host"
+     ],
+     [
+      "service",
+      "https://api-uk.zap.stream/api/v1"
+     ]
+    ],
+    "content": "",
+    "sig": "ce824b06ce16a0aa7b53e363ad3c7b89d10cc8d26a498d49e501ef7a8cd7b0f8f51b1f4e4dd831e2ac0760faeeb9e4fa99c8171f8d9d356859df43145350900c"
+   },
+   "host": "6e479b7a5671f58a7a5d04ecedb00c1345b8918a8f8e270dc807ddb2818dba28"
+  },
+  {
+   "name": "a real shosho.live event: the named host",
+   "event": {
+    "id": "f665df776172bc477acb98f7d605f8a543da1b0e8ccfed3e543c04952a01eb8c",
+    "pubkey": "85df822a86599ffbe8143db1e1e1bf2d162fa60fc685c65515963e67cfd7499f",
+    "created_at": 1798056724,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "777cf701-bdea-4f24-8a8c-d5e740c4e3c6"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "starts",
+      "1797320714"
+     ],
+     [
+      "title",
+      "SIFAKA 24/7 METAL/HARDCORE/PUNK RADIO"
+     ],
+     [
+      "summary",
+      "Nostr's best Metal/Hardcore/Punk Radio. Reach out to us if you want your music featured."
+     ],
+     [
+      "image",
+      "https://customer-51tzzrmdygiq19h7.cloudflarestream.com/22c1397f1cba6a428ef1f74b7d68b5ea/thumbnails/thumbnail.jpg"
+     ],
+     [
+      "t",
+      "music"
+     ],
+     [
+      "current_participants",
+      "0"
+     ],
+     [
+      "alt",
+      "Watch live on https://shosho.live/live/naddr1qqjrwdehvdnrwvp3943xgetp956xvv3595uxzwrr94jr2efhxscxxdr9xd3nvq3qsh0cy25xtx0lh6q58kc7rcdl95tzlfs0c6zuv4g4jclx0n7hfx0sxpqqqpmxw9kg8lp"
+     ],
+     [
+      "p",
+      "113c763b312377f6615ee6447fbd7d34824cbc4241c19746cc822f7bf9dd9cd8",
+      "",
+      "host"
+     ],
+     [
+      "service",
+      "https://api.shosho.live/api/v1"
+     ],
+     [
+      "streaming",
+      "https://customer-51tzzrmdygiq19h7.cloudflarestream.com/22c1397f1cba6a428ef1f74b7d68b5ea/manifest/video.m3u8"
+     ]
+    ],
+    "content": "",
+    "sig": "674289f23642e63a4eeb07d59ebf97cf9c06ba33a6f19283b7278e4aafb60c155f9bfc5ef6bfb282982f62ce3d3fee9e449d575c1336d5b38b0eff18de21994f"
+   },
+   "host": "113c763b312377f6615ee6447fbd7d34824cbc4241c19746cc822f7bf9dd9cd8"
+  },
+  {
+   "name": "someone else's event naming a host, no proof: the signer",
+   "event": {
+    "id": "c4fa2e0f55e8665effd80b4ce6344d476014d5214f5cc2f3ce2c909f008299eb",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host"
+     ]
+    ],
+    "sig": "2b9c85bfb80e185e8533fad839309ce4a226cefe7c63b94f67fb0bbe68aa2e2278b0161b1fdbad3dfd43b8764c93efa0abf9937db92bd330ee11aac5c383de8a"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "the same with an empty proof",
+   "event": {
+    "id": "3f5853609b2eeced0450f7a25ab70b327b4514896d2ecf7c04acd716d315b1e8",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      ""
+     ]
+    ],
+    "sig": "70a4b0e739d3b4cd438c0a2e7eb617108b4412fe8305db6623101d5e326b03bbbcb0ee338b105db92e54e599396766adc6a8118e8942be69d5163e9c278a9bdc"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "the host's proof",
+   "event": {
+    "id": "e57c34b634afca658863427105911be0c7b6a0f438092c2016324eae8baf4def",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "429fec0442c9bbbf421f99c870b3c7370f9269a72ded2dec4cdc19aedb4f3093adecb49ada9042ae4749898bf9d3fa3b7c6be35a367f63736420fa67066e734d"
+     ]
+    ],
+    "sig": "b4b3e3bf524a8913303053851454b5a754e3275911ecea8c3d3912b297c272d23a387feacf0b166deed602b983aca619ef2fe433ffe98083654e141a96f83ad8"
+   },
+   "host": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3"
+  },
+  {
+   "name": "the host's proof, role in small letters",
+   "event": {
+    "id": "37d9291ea5d4228329055f7bf4a79a9c5b35e7b388ac802dd4695d3408b54642",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "host",
+      "055b70c2c22b8a960c191da6ecb1720148b3e820c9046fb710410b341dfc571c0d7f0f67c33e7fdccad8eb787917a39230766bd65d3c4f7ce02dd9108b2b47dd"
+     ]
+    ],
+    "sig": "d134d4699a5ba91aa4c355317e29389b1fbdf9c8b821f57463335d1a74bb04326c848451174ed9f85bd43abe6ff52ca263c0432fdea6e7c2dd9d927ee32a09cc"
+   },
+   "host": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3"
+  },
+  {
+   "name": "the host's proof in capital hex",
+   "event": {
+    "id": "b5874caf7c183973c86272dec3c6c8b48582133589ca6db0bb3bddf6b68561da",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "2F3B2CAC9D3E921A3647562F87E45CF7CB85BB8113F1EF2153B9E5A658C46303C952FC2946E450C7DFA0D06C01A45290E77D26771741979BAC0159F43061EC10"
+     ]
+    ],
+    "sig": "79ccd913623bcac4d7f7368fd42af5f5b642a4424733dfe7519fd42d60f1aac4f6ec1b82be47b1c6accd88bef47904fa017c70079944863c7da50edc9d68b1c9"
+   },
+   "host": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3"
+  },
+  {
+   "name": "the d tag has spaces around it: the proof covers it exactly as written",
+   "event": {
+    "id": "b9c0c1139875b553f139b463d1691caf54ba7fca63343e8144a05204fc0c8ef3",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      " show "
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "28962637d6e752ba8d4caaad5c0748eaa0f957cfc39a31701745ff0aff7096138ea456ee9ee5e92f81f611c1832b7050c153dd2d3a53d4478682a92424aa31d3"
+     ]
+    ],
+    "sig": "6122b3b9179e8e68c61523cd85139f448cc9d502b89d77c4289592833f8945bda785cafcdb06b660b2b5dfba1cf5b4bf7aa8537f8c79f7261171125ea16f8dde"
+   },
+   "host": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3"
+  },
+  {
+   "name": "a proof for another d",
+   "event": {
+    "id": "f7d24423307260eb75405c7000e24d11fa7cbef9d1a71fdb2b74795e5012a7c0",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "6fa41be1d2db0d96d062a9f49bde43b1f78e93c1c49f1641c5feba549728218cc24235fcebe5b1bd9673ce0188b783b87e935af081926708398441dfcbd51997"
+     ]
+    ],
+    "sig": "7aa41012e37c369736792b75ab796591c077077cd5a10798c0bf66398bc7fd8bb11e63b5ad727c837aaa8785d01193b7432d3ab0038cf040299d45b3fdb2d89e"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "a proof for another signer",
+   "event": {
+    "id": "6045b34c8a1d5e5d91ad12c71ea73ab97161ff39fd6d25593e9e340b390826fc",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "f74ca1f41305a6bb84c00c7edd6ed48d7cccf0785d9252d6a8a0726313389ff29d560786329c5f88d41c0d94146b4a4116274dc1b550f588a078f61774784258"
+     ]
+    ],
+    "sig": "0bdefa0f99eaf019b9e343a5792d552c80659d9af6a7dcd37543acbef1f5354f8dfc4354f405829a652a9e05dc1256b6e076b6face16e486e658182beb5ceb30"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "a proof made by someone else",
+   "event": {
+    "id": "e77d7dd93b32727f2b8c1df8c3f2e78f9c1752c0d3525b2f27ee900fa297d727",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "e6b3f729e5aef0b74b7b319d44068a850d863cfcba9b23cada96e6a8d240fff3ba6e6d51b0d04b4450041480d21b7f1a53956e63b94cf594ec6ccfbed722654e"
+     ]
+    ],
+    "sig": "b1b2b0c04e3385033bbffa5c3747c4fd11804768e8f1da9722cff5c0a21c672c48a14328cd73406f9159aa378610d071901c5fcbe60b3a6b3488d9f8c23bac1a"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "a proof with one digit changed",
+   "event": {
+    "id": "e610f56616368bad7fbe2d46308a5be5f2a70136ff37683fddc05321c5fcc3f3",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "0782779fad32b8079f460f06011495448886cedb0eb8dce879bea7132486ed098fe3cebd9b207d888350d3af125e5fc299253da21a3cbfac655845921275f477"
+     ]
+    ],
+    "sig": "663cb9689bee806a6dbced2912d077d8784395bc6da87b52edba897f51bd9bf7f89bd37afe859e9cc04444797fb4d902f93e1ba703a14ea041904bdfc84f24af"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "a proof of the wrong length",
+   "event": {
+    "id": "21e310ac12dc1d1587858ba3fb81c296a816720d76f6d8eb853f8e97be99c996",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "d1af08b717e638cd7288a9189dd2252a156fc166a00f330ea2dd5081dbb7f941ba365e3cf38eef7c26510f0897086d948c84c6ede67707b91634a4f398b885"
+     ]
+    ],
+    "sig": "24c7d335b93562c335d271a1f40b617c8f91aab4621758e7bb4ba1c83e2fef2ae482102e3977664ce17b0c7327d9c68c1301e85caebaf66f0679ff45a6335a91"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "a proof that isn't hex",
+   "event": {
+    "id": "fe38d51334cab11d002f9ac5bb06bc1af720b478ae85cf0554828de75d644899",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+     ]
+    ],
+    "sig": "7203b3269be1c0a57f7998cab9d4dfa5c9b0eb3ec598dfbae7f1c39f04ddc0306bf5bdab2fae4aa0376ca4ff5beb416ad78e969d8508c4ef5515d54205abbfa8"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "named as a speaker, not a host",
+   "event": {
+    "id": "b410034c6be5d4478a8cbbd09b4ea096b8a3bb9dfd90e6c8bd4db8c9b7de120d",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Speaker"
+     ]
+    ],
+    "sig": "7912af3ae6891561f9958df41ab902d0051b88d2340874e05a6a50a824305aab056062d7115b40b121744b780dd20fc6d0b4ac3ef183ae4c1d2769664608db6f"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "two hosts named: only the first counts, and it has no proof",
+   "event": {
+    "id": "adf09f95d4edf2b1d76c006b8aa3e79e0d90fae6d16fe0251b8da0c065c14e88",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host"
+     ],
+     [
+      "p",
+      "68680737c76dabb801cb2204f57dbe4e4579e4f710cd67dc1b4227592c81e9b5",
+      "",
+      "Host",
+      "bd11a03dc8fbcc2822366c14bec9cc84f1e3c37162d82e235d0c316364252efe7c8bb20d951026eed9ed4d126ab60b56add5d921ad8c0a07b63d2cb8f6c4e7cb"
+     ]
+    ],
+    "sig": "5292c60ee39574a73809f29814f7b89f06269e834bbc3bb2138358bceae951f3aa0643c223ad24af792d70ec65d38d6f13cf7f43c163aa9969bc797e26d13357"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "the host's key isn't 64 small hex digits",
+   "event": {
+    "id": "4d21ac3b4fb42749dec5863a2765bc307fd59af22de94f6003678f2de458fe8a",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6A04AB98D9E4774AD806E302DDDEB63BEA16B5CB5F223EE77478E861BB583EB3",
+      "",
+      "Host",
+      "6b41264fe69a63a229e69294cc084948bac8673b8c7278bddbb818b7eaada44b57cc25f4811e9570ef75c8d2b37c11b039ebe593dd1676a0d2c80f3afb553fef"
+     ]
+    ],
+    "sig": "463f7d0b088ff09e147ced575e3b01439ea623ecae0f207f6bb87a5aa71af0f782861615a07de90f5e9f0cd6b24ccb65be04e0f94ded541e3164b216156f57f5"
+   },
+   "host": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599"
+  },
+  {
+   "name": "the person's own event with a bad signature: nobody",
+   "event": {
+    "id": "27986e229f0ca20ca0d863cd98ff3e21f541ef5214f27221f400cd34654ecb20",
+    "kind": 30311,
+    "pubkey": "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ]
+    ],
+    "sig": "0c832a84f3a77b060f35414fd10159d172bbadfd99b63a8a66c44d13926a0a8c889feec11605ddacf856df7fcad1cdbd7085dba8f508a6fd55c06560a0da921f"
+   },
+   "host": null
+  },
+  {
+   "name": "a zap.stream event with a bad signature: nobody",
+   "event": {
+    "id": "90355364a9bd21e7d18c7102d8aadac62acfbeaf4f33b52e29cd84eb3aea8cc7",
+    "pubkey": "cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5",
+    "created_at": 1798044350,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "be15a8a3-0046-47e8-a9e5-910df8c1225b"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1798033293"
+     ],
+     [
+      "ends",
+      "1798044350"
+     ],
+     [
+      "title",
+      "Punk Christmas Music"
+     ],
+     [
+      "image",
+      "https://nostr.download/ddeab24879508bbfb0e51d8390babc10fc2f1249b51a2a240f92725a0ae93723.png"
+     ],
+     [
+      "thumb",
+      "https://api-uk.zap.stream/be15a8a3-0046-47e8-a9e5-910df8c1225b/thumb.webp?n=1798044095"
+     ],
+     [
+      "t",
+      "igdb:internal:music"
+     ],
+     [
+      "p",
+      "6e479b7a5671f58a7a5d04ecedb00c1345b8918a8f8e270dc807ddb2818dba28",
+      "",
+      "host"
+     ],
+     [
+      "service",
+      "https://api-uk.zap.stream/api/v1"
+     ]
+    ],
+    "content": "",
+    "sig": "0e824b06ce16a0aa7b53e363ad3c7b89d10cc8d26a498d49e501ef7a8cd7b0f8f51b1f4e4dd831e2ac0760faeeb9e4fa99c8171f8d9d356859df43145350900c"
+   },
+   "host": null
+  },
+  {
+   "name": "a zap.stream event with its host changed after signing: nobody",
+   "event": {
+    "id": "90355364a9bd21e7d18c7102d8aadac62acfbeaf4f33b52e29cd84eb3aea8cc7",
+    "pubkey": "cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5",
+    "created_at": 1798044350,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "be15a8a3-0046-47e8-a9e5-910df8c1225b"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1798033293"
+     ],
+     [
+      "ends",
+      "1798044350"
+     ],
+     [
+      "title",
+      "Punk Christmas Music"
+     ],
+     [
+      "image",
+      "https://nostr.download/ddeab24879508bbfb0e51d8390babc10fc2f1249b51a2a240f92725a0ae93723.png"
+     ],
+     [
+      "thumb",
+      "https://api-uk.zap.stream/be15a8a3-0046-47e8-a9e5-910df8c1225b/thumb.webp?n=1798044095"
+     ],
+     [
+      "t",
+      "igdb:internal:music"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "host"
+     ],
+     [
+      "service",
+      "https://api-uk.zap.stream/api/v1"
+     ]
+    ],
+    "content": "",
+    "sig": "ce824b06ce16a0aa7b53e363ad3c7b89d10cc8d26a498d49e501ef7a8cd7b0f8f51b1f4e4dd831e2ac0760faeeb9e4fa99c8171f8d9d356859df43145350900c"
+   },
+   "host": null
+  },
+  {
+   "name": "an event with a good proof and a bad signature: nobody",
+   "event": {
+    "id": "2105a0c5f98f1fdfd170c3c8ccf4f5788919f18678f915021739d1f6ad37fba7",
+    "kind": 30311,
+    "pubkey": "b95c249d84f417e3e395a127425428b540671cc15881eb828c17b722a53fc599",
+    "created_at": 1900000000,
+    "content": "",
+    "tags": [
+     [
+      "d",
+      "show"
+     ],
+     [
+      "title",
+      "Show"
+     ],
+     [
+      "status",
+      "live"
+     ],
+     [
+      "streaming",
+      "https://cdn.example/live.m3u8"
+     ],
+     [
+      "p",
+      "6a04ab98d9e4774ad806e302dddeb63bea16b5cb5f223ee77478e861bb583eb3",
+      "",
+      "Host",
+      "951796e502548a4b82280ba30e1eb43ce5b04525cb428606bae2bbbee4552ee16509e429c215420b04346fe9e19b3ca98f4fe44b44627eecf4fb82c5da2299a0"
+     ]
+    ],
+    "sig": "06f3ab85baf969249f94dd9208073fa4c9b39d5615996eec1e661184cc85000d982560f33959d1f2734e6e04d125ba8c4079b1ec2fdf2cd3f394672ce42cc267"
+   },
+   "host": null
+  }
+ ]
+}
