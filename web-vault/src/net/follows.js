@@ -113,7 +113,8 @@ export async function askRelay(url, filter, ms = ASK_MS) {
     const timer = setTimeout(() => done(false), ms)
     try {
       // Its own timeout far past ours, so only a real EOSE calls oneose before our timer does.
-      sub = relay.subscribe([filter], { eoseTimeout: ms * 10, onevent: ev => events.push(ev), oneose: () => done(true) })
+      sub = relay.subscribe([filter], { eoseTimeout: ms * 10, onevent: ev => events.push(ev), oneose: () => done(true),
+        onclose: () => done(false) }) // refused ("rate-limited"): no answer, and none is coming; what it sent still counts
     } catch { done(false) }
   })
 }
