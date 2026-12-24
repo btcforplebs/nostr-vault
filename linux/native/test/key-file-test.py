@@ -387,6 +387,68 @@ class TheKeyring(Base):
         if os.environ["NV_KEYRING"] != "no":
             self.assertEqual(self.owner(), before, "the keyring crashed or was replaced")
 
+    def files_of(self, *names):
+        """A data folder of its own, with a keyring's files in it or none."""
+        data = tempfile.mkdtemp(dir=self.top)
+        for n in names:
+            os.makedirs(os.path.dirname(os.path.join(data, n)), exist_ok=True)
+            open(os.path.join(data, n), "w").close()
+        old = os.environ.get("XDG_DATA_HOME")
+        self.addCleanup(lambda: os.environ.pop("XDG_DATA_HOME") if old is None else os.environ.update(XDG_DATA_HOME=old))
+        os.environ["XDG_DATA_HOME"] = data
+
+    @unittest.skipUnless(os.environ.get("NV_KEYRING") == "no", "needs no keyring on the bus")
+    def test_a_keyring_that_is_off(self):
+        """Its files are here, so the password may be too. With no files there never was one, and no warning."""
+        ring = k.Keyring()
+        for names, want in (((), True), (("kwalletd/kdewallet.kwl",), None), (("keyrings/login.keyring",), None),
+                            (("kwalletd/kdewallet.salt", "keyrings/user.keystore"), True)):
+            self.files_of(*names)
+            self.assertIs(ring.forget(self.pubkey), want, names)
+
+    @unittest.skipUnless(os.environ.get("NV_KEYRING") == "yes", "needs a keyring that takes a password")
+    def test_another_keyring_answers(self):
+        """KWallet is off and GNOME Keyring runs in its place."""
+        ring = k.Keyring()
+        self.files_of("keyrings/login.keyring")
+        self.assertIs(ring.forget(self.pubkey), True)
+        self.files_of("keyrings/login.keyring", "kwalletd/kdewallet.kwl")
+        self.assertIs(ring.forget(self.pubkey), None, "it may be in KWallet")
+        self.assertTrue(ring.set(self.pubkey, NEW))
+        self.assertIs(ring.forget(self.pubkey), True, "it was in the one that runs")
+
+    def wait_for(self, done, why):
+        end = time.monotonic() + 10
+        while not done():
+            self.assertLess(time.monotonic(), end, why)
+            time.sleep(0.05)
+
+    @unittest.skipUnless(os.environ.get("NV_KEYRING") == "yes", "needs a keyring that takes a password")
+    def test_the_keyring_starts_again(self):
+        ring = k.Keyring()
+        ring.WAIT_S = 10
+        self.assertTrue(ring.set(self.pubkey, NEW))
+        old = self.owner()
+        os.kill(old, signal.SIGTERM)
+        self.wait_for(lambda: not ring._running(), "it didn't end")
+        subprocess.run(["gnome-keyring-daemon", "--unlock", "--components=secrets"], input=b"keyring", capture_output=True, check=True)
+        self.wait_for(ring._running, "it didn't start again")
+        self.assertEqual(ring.get(self.pubkey), NEW)
+        self.assertTrue(ring.set(self.pubkey, OLD))
+        self.assertIs(ring.forget(self.pubkey), True)
+
+    def test_flatpak(self):
+        """libsecret's own file, as in the Flatpak, with the portal's secret played by its test setting."""
+        for case in ("sign out", "a secret that isn't kept"):
+            with self.subTest(case):
+                data = tempfile.mkdtemp(dir=self.top)
+                os.mkdir(os.path.join(data, "keyrings"))
+                env = dict(os.environ, XDG_DATA_HOME=data, SECRET_BACKEND="file", SECRET_FILE_TEST_PASSWORD="the portal's secret",
+                           SECRET_FILE_TEST_PATH=os.path.join(data, "keyrings", "default.keyring"))
+                p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "flatpak", case], capture_output=True,
+                                   text=True, timeout=60, env=env)
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+
     @staticmethod
     def owner():
         from gi.repository import Gio, GLib
@@ -463,8 +525,44 @@ class TheKeyringLocks(Base):
         ks.end()
 
 
+def flatpak(case):
+    """In a process of its own: libsecret reads where its file is when it starts."""
+    k.Keyring.FLATPAK = True
+    ring, me, folder = k.Keyring(), "a" * 64, os.path.join(os.environ["XDG_DATA_HOME"], "keyrings")
+    if case == "sign out":
+        assert ring.set(me, OLD) and ring.set(me, NEW) and ring.get(me) == NEW, "not remembered"
+        assert ring.set("b" * 64, OLD), "not remembered"
+        assert "default.keyring~" in os.listdir(folder), "libsecret keeps no old file now, so this shows nothing"
+        assert ring.forget(me) is True, "not gone"
+        assert os.listdir(folder) == ["default.keyring"], f"left: {os.listdir(folder)}"
+        assert ring.get(me) is None and ring.get("b" * 64) == OLD, "the other account's went too"
+    else:
+        lib, real = ring.secret, ring.secret.password_store_sync
+
+        def store(*a):
+            real(*a)
+            os.environ["SECRET_FILE_TEST_PASSWORD"] = "another secret"  # what the portal says the next time
+        ring.secret = type("Secret", (), {"__getattr__": lambda s, n: store if n == "password_store_sync" else getattr(lib, n)})()
+        assert ring.set(me, OLD) is False, "said it is remembered"
+        assert not os.path.exists(os.path.join(folder, "default.keyring")), "a file nobody can open"
+        broken, ring.secret = ring.secret, lib
+        assert ring.set(me, OLD) and ring.get(me) == OLD, "the keyring works now, and it isn't used"
+        os.environ["SECRET_FILE_TEST_PASSWORD"], ring.secret = "the portal's secret", broken
+        assert ring.set("b" * 64, OLD) is False, "said it is remembered"
+        ring.secret = lib
+        assert ring.get(me) == OLD, "the older account's went too"
+        with open(os.path.join(folder, "default.keyring"), "w") as f:
+            f.write("not a keyring")
+        assert ring.forget(me) is None, "said gone, and it couldn't look"
+        os.unlink(f.name)
+        ring.secret = type("Off", (), {"Service": lib.Service})()  # with no file it asks nobody
+        assert ring.forget(me) is True, "a warning, and nothing was kept"
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["child"]:
         child(*sys.argv[2:])
+    elif sys.argv[1:2] == ["flatpak"]:
+        flatpak(sys.argv[2])
     else:
         unittest.main(verbosity=1)
