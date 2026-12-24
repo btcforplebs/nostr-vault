@@ -28,6 +28,7 @@ import { stopBlocks } from "./src/net/blocks.js"
 import { setRelayAuth } from "./src/net/relay-auth.js"
 import { startGroups } from "./src/net/groups.js"
 import { setQuoteSource } from "./src/net/quotes.js"
+import { useNewPerson } from "./src/components/useNewPerson.js"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
@@ -44,7 +45,7 @@ import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
 import { startSolidButtons } from "./src/net/solid-buttons.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, LocalKeyExit } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, LocalKeyExit, NewPersonScreen } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { TabBar, PostButton } from "./src/components/TabBar.jsx"
@@ -139,7 +140,7 @@ const logLines = JSON.parse(localStorage.getItem("nv-log") || "[]")
 // Only while someone is signed in: off once sign-out has deleted the log, so nothing still running writes it back,
 // and off on the sign-in screen that sign-out reloads into, so nothing written at boot brings it back either.
 let logging = !!loadSession()
-// A new account's first events (net/new-account.js), signed in Create an account: written into Haven's outbox as it
+// A new account's first events (net/new-account.js), signed in screens/new-person: written into Haven's outbox as it
 // starts, so the first feed has its follows before any relay answers.
 let firstEvents = null
 function log(type, data = {}) {
@@ -157,6 +158,8 @@ function App() {
   // NIP-42 on the user's own relays signs with whichever account and signer are current (relay-auth.js, W-O9).
   useEffect(() => { setRelayAuth({ session, signer }) }, [session, signer])
   const [vault, setVault] = useState(null)
+  // Someone the Linux app just made a key for gets their first steps before the vault starts (net/new-person.js).
+  const [person, leaveFirstSteps] = useNewPerson(session)
   // The account asked of the relays while haven.wasm downloads: a profile link draws from it until Haven is up.
   const [earlyAsk, setEarlyAsk] = useState(null)
   const [account, setAccount] = useState(null)
@@ -201,6 +204,7 @@ function App() {
   useEffect(() => {
     // A key kept in this browser gets only its copy-and-sign-out screen (LocalKeyExit): no relay, no account, no signer.
     if (!session || isLocalKey(session)) return
+    if (person !== null) return // their first steps come first, or the app is still being asked
     let live = true
     // Never Connect holds from the first socket: the list this browser kept last time, until the account's own arrives.
     pool.setNeverConnect(readKept(session.pubkey))
@@ -273,7 +277,7 @@ function App() {
       log("account", { follows: fresh.follows.length, cachedFollows: local.follows.length })
     })().catch(e => { log("boot-error", { err: String(e) }); setError(String(e?.message ?? e)) })
     return () => { live = false; stopRank?.() }
-  }, [session?.pubkey, bootTry])
+  }, [session?.pubkey, bootTry, person === null])
   // Search's kept answers belong to the account that asked (search.js forgetAnswers): a new account starts with none.
   useEffect(() => forgetAnswers(), [session?.pubkey])
 
@@ -313,6 +317,8 @@ function App() {
   if (isLocalKey(session)) return <LocalKeyExit session={session} onSignOut={signOut} />
   // Not signed in: the welcome screen, and the posts and people a guest can look at (src/guest), until they sign in.
   if (!session) return <GuestApp bootHash={bootHash} onSignedIn={onSignedIn} />
+  if (person === undefined) return <Splash>Opening Nostr Vault…</Splash>
+  if (person) return <NewPersonScreen session={session} signer={signer} person={person} onDone={events => { firstEvents = events; if (events) location.hash = "#/feed"; leaveFirstSteps() }} />
   if (error) return <main class="screen">{networkBootError(error)
     && !vault ? <p class="muted">Waiting for the network to start your vault. It starts by itself once you're back online.</p>
     : <p class="error">Your relay didn't start: {error}</p>}<button onClick={() => location.reload()}>Try again</button></main>

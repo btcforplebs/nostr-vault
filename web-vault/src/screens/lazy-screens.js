@@ -17,6 +17,8 @@ export const ConversationScreen = lazyScreen("ConversationScreen", () => import(
 export const GroupChatScreen = lazyScreen("GroupChatScreen", () => import("./GroupChatScreen.jsx"))
 // The copy-and-sign-out screen for an old key kept in this browser (signer/local.js): only that account ever loads it.
 export const LocalKeyExit = lazyScreen("LocalKeyExit", () => import("./LocalKeyExit.jsx"))
+// A new person's first steps, for a key the Linux app just made (net/new-person.js): only they ever load it.
+export const NewPersonScreen = lazyScreen("NewPersonScreen", () => import("./new-person/NewPersonScreen.jsx"), { fallback: () => h(Splash, null, "Opening Nostr Vault…") })
 export const VaultScreen = lazyScreen("VaultScreen", () => import("./VaultScreen.jsx"))
 export const AccountsScreen = lazyScreen("AccountsScreen", () => import("./AccountsScreen.jsx"))
 export const WalletScreen = lazyScreen("WalletScreen", () => import("./WalletScreen.jsx"))

@@ -1,4 +1,6 @@
 // A stand-in for the Linux app's window, answering as src/signer/APP_SIGNER.md says. Keys are made by the tests.
+// `made` (pubkey -> when, in seconds) are the keys it made itself; one is left out once it has signed a profile, a
+// follow list or a relay list for it.
 // `files` and `keyring` are what the app keeps on disk: a test compares them before and after.
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure"
 import * as nip44 from "nostr-tools/nip44"
@@ -11,12 +13,12 @@ const no = code => Object.assign(new Error(code), { code })
 /** `says`: { [op]: (request, app) => answer | throws no(code) } takes the place of what the app would do. */
 export function standInApp({ keys = [], says = {}, ...waits } = {}) {
   const target = new EventTarget(), asked = [], agreed = new Map()
-  const app = { asked, target, files: new Map(), keyring: new Map(), says, no, ops: () => asked.map(q => q.op), put: sk => { const pk = getPublicKey(sk); app.files.set(pk, sk); app.keyring.set(pk, "password"); return pk } }
+  const app = { asked, target, files: new Map(), keyring: new Map(), made: new Map(), says, no, ops: () => asked.map(q => q.op), put: sk => { const pk = getPublicKey(sk); app.files.set(pk, sk); app.keyring.set(pk, "password"); return pk } }
   for (const sk of keys) app.put(sk)
   const keyOf = pk => { if (!app.files.has(pk)) throw no("no_key"); return app.files.get(pk) }
   const does = {
-    hello: () => ({ keys: [...app.files.keys()] }),
-    sign: q => ({ event: finalizeEvent({ ...q.event }, keyOf(q.pubkey)) }),
+    hello: () => ({ keys: [...app.files.keys()], made: [...app.made].map(([pubkey, at]) => ({ pubkey, at })) }),
+    sign: q => { const event = finalizeEvent({ ...q.event }, keyOf(q.pubkey)); if ([0, 3, 10002].includes(event.kind)) app.made.delete(q.pubkey); return { event } },
     encrypt: q => crypt(q, "encrypt"), decrypt: q => crypt(q, "decrypt"),
     add: () => { throw no("cancelled") },
     move: q => { const sk = openLocked(q.ncryptsec, app.password); if (getPublicKey(sk) !== q.pubkey) throw no("bad_request"); return { pubkey: app.put(sk) } },

@@ -1,0 +1,96 @@
+name: Linux account key
+
+# The Linux app's account key: the Go tests of nv-signer and nip49, and linux/native/test/key-test.sh (the key files, the
+# system keyring and the GTK screens) in a Debian container as a normal user, with the keyring unlocked, locked and
+# missing. The missing one also runs the copy test on Wayland. Every key here is made for the run. Publishes nothing.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "haven-go/cmd/nv-signer/**"
+      - "haven-go/internal/nip49/**"
+      - "haven-go/internal/box/**" # key-screen-test.py: each route that asks needs words of its own
+      - "web-vault/src/**" # kinds_test.go: each kind the web app signs must be known to the signer
+      - "haven-go/go.mod"
+      - "haven-go/go.sum"
+      - "linux/native/desktop/nv_key*"
+      - "linux/native/test/key-*"
+      - ".github/workflows/linux-keys.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  signer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: haven-go/go.mod
+          cache-dependency-path: haven-go/go.sum
+      - name: nv-signer and nip49, with the race detector (a skipped test fails)
+        working-directory: haven-go
+        run: |
+          set -o pipefail
+          go vet ./cmd/nv-signer ./internal/nip49
+          go test -race -count=1 -v ./cmd/nv-signer ./internal/nip49 | tee "$RUNNER_TEMP/go.log"
+          if grep -E '^ *--- SKIP' "$RUNNER_TEMP/go.log"; then echo "::error::a test was skipped"; exit 1; fi
+
+  app:
+    name: app (keyring ${{ matrix.keyring }})
+    strategy:
+      fail-fast: false
+      matrix:
+        keyring: ["yes", "locked", "no"] # unlocked, locked, missing: key-test.sh's own words
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: haven-go/go.mod
+          cache-dependency-path: haven-go/go.sum
+      - name: Build nv-signer
+        working-directory: haven-go
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/nv-signer" ./cmd/nv-signer
+      - name: The container (tried again if a mirror doesn't answer)
+        run: |
+          mkdir "$RUNNER_TEMP/image"
+          cat > "$RUNNER_TEMP/image/Dockerfile" <<'D'
+          FROM debian:trixie-slim
+          RUN apt-get -o Acquire::Retries=3 update -q && apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends \
+              python3-gi gir1.2-gtk-3.0 gir1.2-secret-1 gir1.2-atk-1.0 gnome-keyring dbus dbus-x11 xvfb xauth xclip xdotool \
+              sway wl-clipboard librsvg2-common fonts-dejavu-core procps \
+            && useradd -m t
+          USER t
+          D
+          for try in 1 2 3; do
+            timeout 180 docker build -t nv-keys "$RUNNER_TEMP/image" && exit 0
+            echo "try $try failed"; sleep $((try * 10))
+          done
+          exit 1
+      - name: Key files, screens and (keyring missing) the Wayland copy
+        env:
+          RING: ${{ matrix.keyring }}
+        run: |
+          parts="files screens"; [ "$RING" != no ] || parts="$parts copy"
+          for part in $parts; do
+            docker run --rm --tmpfs /small:size=128k,mode=1777 -v "$PWD:/src:ro" -v "$RUNNER_TEMP/bin:/b:ro" \
+              -e NV_SIGNER=/b/nv-signer -e NV_SMALL_DISK=/small \
+              nv-keys sh /src/linux/native/test/key-test.sh "$part" "$RING" > "$RUNNER_TEMP/$part.log" 2>&1 &
+            echo $! > "$RUNNER_TEMP/$part.pid"
+          done
+          bad=0
+          for part in $parts; do
+            rc=0; wait "$(cat "$RUNNER_TEMP/$part.pid")" || rc=$?
+            echo "::group::$part"; cat "$RUNNER_TEMP/$part.log"; echo "::endgroup::"
+            echo "$part, keyring $RING: rc=$rc"
+            [ "$rc" = 0 ] || { bad=1; echo "::error::key-test.sh $part $RING failed (rc=$rc)"; }
+          done
+          exit $bad

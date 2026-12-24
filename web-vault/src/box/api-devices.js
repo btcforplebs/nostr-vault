@@ -3,6 +3,8 @@
 //   GET  devices        -> { box: { npub, name, approved, address }, devices: [{ npub, pubkey, name, role, approved,
 //                           vouchedBy, pairedAt }], paired, hint, lists }   paired: the box's own paired set decides
 //                           (Remove works); false while the owner's media server lists still do
+//                           unsaved: true while the box can't write the list the mesh follows: a removed device still
+//                           gets in, an added one doesn't
 //   POST devices/remove { npub } -> { removed, devices }                   409 while the lists still decide
 //   GET  pair           -> { state, run, code, box: { npub }, startedAt, expiresAt, device: { npub, name, role }, words: [4
 //                           BIP-39 indexes], confirmText, refusal, acked, error }

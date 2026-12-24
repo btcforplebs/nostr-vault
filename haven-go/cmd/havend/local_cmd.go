@@ -141,11 +141,18 @@ func devicesCommand(out io.Writer) error {
 // roleWords are the web app's (web-vault/src/box/pair-device.js ROLE).
 var roleWords = map[string]string{"mac": "computer", "phone": "phone or tablet", "homeVault": "spare phone", "browser": "browser"}
 
+// unsavedLine is the web app's (web-vault/src/box/pair-device.js UNSAVED).
+const unsavedLine = "Nostr Vault couldn't save the last change to this list, and keeps trying. Until it's saved, a device you removed can still reach your vault, and one you added can't. Check that the disk isn't full or read-only."
+
 func writeDevices(out io.Writer, r box.DevicesReport) {
 	if len(r.Devices) == 0 {
 		fmt.Fprintln(out, "No devices are paired with this box.")
 	} else {
-		fmt.Fprintln(out, "Devices this box lets in:")
+		title := "Devices this box lets in:"
+		if r.Unsaved {
+			title = "Devices on this box's list:"
+		}
+		fmt.Fprintln(out, title)
 	}
 	for _, d := range r.Devices {
 		line := deviceName(d.Name)
@@ -156,6 +163,9 @@ func writeDevices(out io.Writer, r box.DevicesReport) {
 			line += ", added " + time.Unix(d.PairedAt, 0).Format("2006-01-02")
 		}
 		fmt.Fprintf(out, "\n  %s\n  %s\n", line, d.Npub)
+	}
+	if r.Unsaved {
+		fmt.Fprintln(out, "\n"+unsavedLine)
 	}
 	if !r.Paired && len(r.Devices) > 0 {
 		fmt.Fprintln(out, "\nThey come from your media server list. Remove one on your phone, in Vault Mesh.")
@@ -174,6 +184,16 @@ func unpairCommand(out io.Writer, npub string) error {
 	a, err := askLocal(box.LocalAsk{Op: "unpair", Npub: npub})
 	if err != nil {
 		return err
+	}
+	return sayUnpaired(out, a)
+}
+
+// sayUnpaired: removed, or an error when the vault could not save it. The
+// device then still gets in, all the way (box.DevicesReport.Unsaved).
+func sayUnpaired(out io.Writer, a box.LocalAnswer) error {
+	if a.Devices != nil && a.Devices.Unsaved {
+		return fmt.Errorf("%s is off your list, but Nostr Vault couldn't save the change, so it can still reach your vault.\n"+
+			"Nostr Vault keeps trying. Check that the disk isn't full or read-only, then run this again.", a.Removed)
 	}
 	fmt.Fprintf(out, "Removed %s. It loses its access to this box within a few seconds.\nRemove this box on that device too, in Vault Mesh.\n", a.Removed)
 	return nil

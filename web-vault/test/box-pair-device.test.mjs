@@ -53,6 +53,11 @@ test("idle, waiting, hello, linked, failed and busy", () => {
   assert.equal(l.step, "linked")
   assert.match(l.title, /Linked Logen's iPhone/)
   assert.ok(l.canStart)
+  assert.match(l.text, /keeps a copy of your vault/)
+  // Added, but the box can't save its list: no copy is promised yet.
+  const u = pairView({ state: "linked", device, acked: 2 }, now, { unsaved: true })
+  assert.match(u.text, /can't reach the box until/)
+  assert.doesNotMatch(u.text, /keeps a copy/)
   // Stored but no relay took the ack: a failure with the way out, never "Linked".
   const noAck = pairView({ state: "linked", device, acked: 0, error: "no relay took the answer to the phone; remove the device and pair again" })
   assert.equal(noAck.step, "failed")
