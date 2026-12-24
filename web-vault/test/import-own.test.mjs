@@ -5,7 +5,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent, getEventHash } from "nostr-tools/pure"
 import { pool } from "../src/net/pool.js"
-import { importOwn, importNet, IMPORT_START_DATE, IMPORT_PAGE_LIMIT, IMPORT_SILENT_WINDOWS } from "../src/net/sync.js"
+import { importOwn, importParts, importNet, IMPORT_START_DATE, IMPORT_PAGE_LIMIT, IMPORT_SILENT_WINDOWS } from "../src/net/sync.js"
 
 const sk = generateSecretKey()
 const me = getPublicKey(sk)
@@ -273,4 +273,52 @@ test("a relay that only didn't answer NEG-OPEN in time is asked again next impor
   await importOwn(fakeVault(), me, [url])
   await importOwn(fakeVault(), me, [url])
   assert.equal(negAsks, 2)
+})
+
+// First sign-in (2026-12-24): one bad relay of four held it up for 21 to 69 s.
+const LANES = { startDate: IMPORT_START_DATE, phases: { lanes: true, walk: false, tagged: false } }
+/** Good and bad relays for `importParts`: `bad(url, f, stop)` answers for every relay but the good one, "wss://good". */
+const mixed = (t, notes, bad) => {
+  const f = fakeRelays(t, { "wss://good": notes })
+  const good = importNet.page
+  t.mock.method(importNet, "page", (url, filter, wait, o) => url === "wss://good" ? good(url, filter) : bad(url, filter, o))
+  return f
+}
+const onStop = (stop, events = []) => new Promise(r => stop.addEventListener("abort", () => r({ events, eose: false }), { once: true }))
+
+test("grace: once one relay is read to the end, a silent one is stopped and reported unfinished, not dropped", async t => {
+  const notes = [ev(now - 10), ev(now - 20)], half = [ev(now - 30)]
+  mixed(t, notes, (url, f, { stop }) => onStop(stop, url === "wss://noend" ? half : []))
+  const v = fakeVault(), at = Date.now()
+  const r = await importParts(v, me, ["wss://good", "wss://silent", "wss://noend"], { ...LANES, graceMs: 60 })
+  assert.ok(Date.now() - at < 1000)
+  assert.equal(r.lanes["wss://good"].how, "done")
+  assert.equal(r.lanes["wss://silent"].how, "overran")
+  assert.ok(r.lanes["wss://silent"].oldest >= now, "read again from the top")
+  assert.deepEqual(r.cut.sort(), ["wss://noend", "wss://silent"])
+  assert.ok(v.stored.has(half[0].id), "what a relay sent before it was stopped is kept")
+  assert.equal(r.lanes["wss://noend"].oldest, now - 30, "and it is read on from there")
+})
+
+test("grace: a relay still sending is read to its end, however long that takes", async t => {
+  const own = Array.from({ length: 6 }, (_, i) => ev(now - 100 - i))
+  let i = 0
+  mixed(t, [ev(now - 10)], async (url, f, { onBeat }) => {
+    for (let k = 0; k < 4; k++) { await new Promise(r => setTimeout(r, 25)); onBeat() }
+    return { events: own.slice(i, (i += 1)), eose: true }
+  })
+  const v = fakeVault()
+  const r = await importParts(v, me, ["wss://good", "wss://slow"], { ...LANES, graceMs: 60 })
+  assert.equal(r.lanes["wss://slow"].how, "done")
+  assert.equal(v.stored.size, 7)
+})
+
+test("grace: with none of your notes found yet, every relay gets its full time", async t => {
+  const mine = ev(now - 50)
+  let asked = 0
+  mixed(t, [], async () => { if (!asked++) await new Promise(r => setTimeout(r, 150)); return { events: [mine], eose: true } })
+  const v = fakeVault()
+  const r = await importParts(v, me, ["wss://good", "wss://late"], { ...LANES, graceMs: 30 })
+  assert.equal(r.lanes["wss://late"].how, "done")
+  assert.ok(v.stored.has(mine.id))
 })

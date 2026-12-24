@@ -346,11 +346,12 @@ const negUnsupported = new Map() // normalized url -> ms when it said no
 
 /**
  * One page from one relay: what it sent, and whether it ended with EOSE (false: it went quiet, closed or failed).
- * Ends at EOSE, CLOSED, a full page, IMPORT_PAGE_MAX_MS, or idleMs without a note.
+ * Ends at EOSE, CLOSED, a full page, IMPORT_PAGE_MAX_MS, idleMs without a note, or `stop` (an AbortSignal), always with
+ * what came so far. `onBeat` runs for each note.
  */
-async function askPage(url, filter, idleMs = IMPORT_IDLE_MS) {
+async function askPage(url, filter, idleMs = IMPORT_IDLE_MS, { stop, onBeat = () => {} } = {}) {
   let relay
-  try { relay = await pool.ensureRelay(url, { connectionTimeout: 5000 }) } catch { return { events: [], eose: false } }
+  try { relay = await Promise.race([pool.ensureRelay(url, { connectionTimeout: 5000 }), stopped(stop)]) } catch { return { events: [], eose: false } }
   return new Promise(resolve => {
     const events = []
     let sub, done = false, idle
@@ -364,9 +365,10 @@ async function askPage(url, filter, idleMs = IMPORT_IDLE_MS) {
     const restart = () => { clearTimeout(idle); idle = setTimeout(() => finish(false), idleMs) }
     const max = setTimeout(() => finish(false), IMPORT_PAGE_MAX_MS)
     restart()
+    stop?.addEventListener("abort", () => finish(false), { once: true })
     try {
       sub = relay.subscribe([filter], {
-        onevent: e => { events.push(e); if (filter.limit && events.length >= filter.limit) finish(true); else restart() },
+        onevent: e => { onBeat(); events.push(e); if (filter.limit && events.length >= filter.limit) finish(true); else restart() },
         oneose: () => finish(true),
         onclose: () => finish(false),
         eoseTimeout: IMPORT_PAGE_MAX_MS,
@@ -375,6 +377,12 @@ async function askPage(url, filter, idleMs = IMPORT_IDLE_MS) {
   })
 }
 
+/** Rejects once `stop` (an AbortSignal, or none) is aborted. */
+const stopped = stop => new Promise((_, reject) => {
+  const no = () => reject(Object.assign(new Error("stopped"), { stopped: true }))
+  if (stop?.aborted) no(); else stop?.addEventListener("abort", no, { once: true })
+})
+
 const UNSUPPORTED_NOTICE = /negentropy|NEG-OPEN|could not parse|unknown message|bad msg/i
 
 /**
@@ -382,9 +390,9 @@ const UNSUPPORTED_NOTICE = /negentropy|NEG-OPEN|could not parse|unknown message|
  * for the same filter) lacks. Throws { unsupported } when it says it doesn't speak NIP-77 (with `silent` when it
  * just didn't answer in time), { refused } on NEG-ERR.
  */
-async function negentropyNeeds(url, filter, have, { openMs = IMPORT_NEG_OPEN_MS, timeoutMs = IMPORT_NEG_TIMEOUT_MS } = {}) {
+async function negentropyNeeds(url, filter, have, { openMs = IMPORT_NEG_OPEN_MS, timeoutMs = IMPORT_NEG_TIMEOUT_MS, stop, onBeat = () => {} } = {}) {
   // nostr-tools has no nip77 entry of its own: its root, loaded only when a Vault fill reconciles (not on every visit).
-  const [{ nip77 }, relay] = await Promise.all([import("nostr-tools"), pool.ensureRelay(url, { connectionTimeout: 5000 })])
+  const [{ nip77 }, relay] = await Promise.race([Promise.all([import("nostr-tools"), pool.ensureRelay(url, { connectionTimeout: 5000 })]), stopped(stop)])
   const storage = new nip77.NegentropyStorageVector()
   for (const e of have) storage.insert(e.created_at, e.id)
   storage.seal()
@@ -406,13 +414,14 @@ async function negentropyNeeds(url, filter, have, { openMs = IMPORT_NEG_OPEN_MS,
     }
     const openT = setTimeout(() => { if (!answered) end(Object.assign(new Error("no NIP-77 answer"), { unsupported: true, silent: true })) }, openMs)
     const allT = setTimeout(() => end(new Error("negentropy timed out")), timeoutMs)
+    stop?.addEventListener("abort", () => end(new Error("stopped")), { once: true })
     try {
       sync = new nip77.NegentropySync(relay, storage, filter, {
         onneed: id => need.add(id),
         onclose: reason => end(refused || reason ? Object.assign(new Error(`negentropy refused: ${reason ?? "NEG-ERR"}`), { refused: true }) : null, true),
       })
       const custom = sync.subscription.oncustom
-      sync.subscription.oncustom = data => { answered = true; if (data[0] === "NEG-ERR") refused = true; custom(data) }
+      sync.subscription.oncustom = data => { onBeat(); answered = true; if (data[0] === "NEG-ERR") refused = true; custom(data) }
       sync.start().catch(e => end(e))
     } catch (e) { end(e) }
   })
@@ -468,11 +477,12 @@ const DM_KINDS = new Set([4, 13, 14, 1059, 1060])
  *  `phases`: { lanes, walk, tagged } (all on by default, as importOwn). `walkFrom`: Map url -> unix seconds a walk
  *  starts down from (older_relays' cursor); with lanes off, only those relays are walked. `taggedSkip`: relays whose
  *  tagged lane is already done (replies' cursor). `signal` cuts the run between pages. `onWalk(url, until)`: a window
- *  read. Adds to the result: lanes { url: { how, oldest } }, walked { url: until reached }, taggedHow { url: how }. */
+ *  read. `graceMs`: once one lane is done and the account's own notes were found, a lane whose relay then sends nothing
+ *  for this long is stopped with what it brought ("overran"), instead of holding up the run (0: never). Adds to the result: lanes { url: { how, oldest } }, walked { url: until reached }, taggedHow { url: how }. */
 export const importParts = (...a) => importOwnUnlocked(...a)
 
 async function importOwnUnlocked(vault, pubkey, relays, { startDate = IMPORT_START_DATE, onProgress = () => {}, maxWait = IMPORT_IDLE_MS,
-  laneDeadlineMs = IMPORT_LANE_DEADLINE_MS, phases = {}, walkFrom = null, taggedSkip = new Set(), signal, onWalk = () => {} } = {}) {
+  laneDeadlineMs = IMPORT_LANE_DEADLINE_MS, phases = {}, walkFrom = null, taggedSkip = new Set(), signal, onWalk = () => {}, graceMs = 0 } = {}) {
   const P = { lanes: true, walk: true, tagged: true, ...phases }
   const start = Date.parse(`${startDate}T00:00:00Z`) / 1000
   if (!Number.isFinite(start)) throw new Error(`not a date: ${startDate}`)
@@ -538,22 +548,22 @@ async function importOwnUnlocked(vault, pubkey, relays, { startDate = IMPORT_STA
   }
 
   // One relay paged from `until` (or now) back to `since`. -> "done" | "short" | "silent" | "overran"
-  const page = async (url, since, until, maxPages, deadline, { base = { authors: [pubkey] }, check = real, put = keep, onPage = report } = {}) => {
+  const page = async (url, since, until, maxPages, deadline, { base = { authors: [pubkey] }, check = real, put = keep, onPage = report, stop } = {}) => {
     let f = { ...base, since, limit: IMPORT_PAGE_LIMIT }
     if (until !== undefined) f.until = until
     const mine = new Set()
     let stepped = false
     for (let n = 0; ; n++) {
       if (signal?.aborted) return "cut"
-      if (deadline && Date.now() > deadline) return "overran"
+      if (stop?.aborted || (deadline && Date.now() > deadline)) return "overran"
       if (n === maxPages) return "short"
-      const { events, eose } = await importNet.page(url, f, maxWait)
+      const { events, eose } = await importNet.page(url, f, maxWait, { stop, onBeat: () => beat(url) })
       // Checked before a note can count as new, or made-up notes keep a lane paging (Tron, PR 1663).
       const ok = events.filter(e => check(e, since, f.until))
-      if (!ok.length) return eose ? "done" : n > 0 ? "short" : "silent"
+      if (!ok.length) return stop?.aborted ? "overran" : eose ? "done" : n > 0 ? "short" : "silent"
       const oldest = ok.reduce((m, e) => Math.min(m, e.created_at), Infinity)
       const fresh = ok.filter(e => !mine.has(e.id) && mine.add(e.id))
-      await put(fresh)
+      await saving(url, put(fresh))
       onPage(url, oldest)
       let u = oldest // inclusive: notes sharing that second come back and are skipped
       if (!fresh.length) {
@@ -565,6 +575,11 @@ async function importOwnUnlocked(vault, pubkey, relays, { startDate = IMPORT_STA
       f = { ...f, until: u }
     }
   }
+
+  // When each relay last sent something, for `graceMs`; Infinity while the vault is still writing what it sent.
+  const beats = new Map()
+  const beat = url => beats.set(url, Date.now())
+  const saving = async (url, p) => { beats.set(url, Infinity); try { return await p } finally { beat(url) } }
 
   // The vault's own copy of the history, for the negentropy vector: paged, as Haven caps a query.
   const vaultHave = async () => {
@@ -583,35 +598,35 @@ async function importOwnUnlocked(vault, pubkey, relays, { startDate = IMPORT_STA
   const have = () => (haveOnce ??= vaultHave())
 
   // Fetch exactly `ids` from one relay; -> the ids it didn't hand over (or that failed the check).
-  const byId = async (url, ids) => {
+  const byId = async (url, ids, stop) => {
     const left = []
     for (let i = 0; i < ids.length; i += IMPORT_PAGE_LIMIT) {
       const batch = ids.slice(i, i + IMPORT_PAGE_LIMIT)
       const want = new Set(batch)
-      const { events } = await importNet.page(url, { ids: batch, limit: batch.length }, maxWait)
+      const { events } = await importNet.page(url, { ids: batch, limit: batch.length }, maxWait, { stop, onBeat: () => beat(url) })
       const ok = events.filter(e => want.has(e.id) && real(e, start))
       const got = new Set(ok.map(e => e.id))
-      await keep(ok)
+      await saving(url, keep(ok))
       left.push(...batch.filter(id => !got.has(id)))
     }
     return left
   }
 
   // NIP-77 for one relay, if it may speak it. -> true when every id it listed is now in hand.
-  const negentropy = async url => {
+  const negentropy = async (url, stop) => {
     const key = norm(url)
     if (Date.now() - (negUnsupported.get(key) ?? -Infinity) < NEG_RETRY_MS) return false
     let need
     try {
-      need = await importNet.negentropy(url, { authors: [pubkey], since: start }, await have())
+      need = await importNet.negentropy(url, { authors: [pubkey], since: start }, await have(), { stop, onBeat: () => beat(url) })
     } catch (e) {
       // Only a relay that said no is skipped for a day. A silent one may just have been slow to answer while the
       // page was busy checking another relay's notes (relay.nos.social, live), so it's asked again next time.
       if (e?.refused || (e?.unsupported && !e.silent)) negUnsupported.set(key, Date.now())
       return false
     }
-    let left = await byId(url, need)
-    if (left.length) left = await byId(url, left) // asked once more, as the apps do
+    let left = await byId(url, need, stop)
+    if (left.length) left = await byId(url, left, stop) // asked once more, as the apps do
     if (left.length) return false
     report(url, start)
     return true
@@ -621,13 +636,21 @@ async function importOwnUnlocked(vault, pubkey, relays, { startDate = IMPORT_STA
   const lanes = new Map(), walked = new Map(), taggedHow = new Map()
   const redo = []
   if (P.lanes) {
+    const stops = new Map(relays.map(url => [url, new AbortController()]))
+    let doneAt = 0
+    const quiet = graceMs && setInterval(() => {
+      if (!doneAt || !found) return
+      for (const [url, c] of stops) if (!lanes.has(url) && Date.now() - Math.max(doneAt, beats.get(url) ?? 0) >= graceMs) c.abort()
+    }, Math.min(250, graceMs))
     await Promise.all(relays.map(async url => {
-      if (await negentropy(url)) { lanes.set(url, { how: "done", oldest: start }); return }
-      const how = await page(url, start, undefined, IMPORT_LANE_MAX_PAGES, Date.now() + laneDeadlineMs)
+      const stop = stops.get(url).signal
+      if (await negentropy(url, stop)) { lanes.set(url, { how: "done", oldest: start }); doneAt ||= Date.now(); return }
+      const how = await page(url, start, undefined, IMPORT_LANE_MAX_PAGES, Date.now() + laneDeadlineMs, { stop })
       lanes.set(url, { how, oldest: reached.get(url) ?? end })
+      if (how === "done") doneAt ||= Date.now()
       if (how === "done") report(url, start)
       else redo.push(url)
-    }))
+    })).finally(() => clearInterval(quiet))
   } else if (walkFrom) redo.push(...[...walkFrom.keys()])
 
   // The old walk, ten days at a time, for the lanes that didn't finish (or, for older_relays, from where each relay
