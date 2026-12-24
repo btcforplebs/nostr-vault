@@ -16,6 +16,7 @@ import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
 import { openLinkRedirect } from "./src/box/open-link.js"
 import { devicesRedirect } from "./src/screens/devices/device-words.js"
 import { startBoxVault } from "./src/box/box-vault.js"
+import { startBoxRank } from "./src/box/box-rank.js"
 import { readAccount, refreshAccount, fetchAccount } from "./src/net/sync.js"
 import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./src/net/pool.js"
 import { readKept, keep as keepNeverConnect } from "./src/net/never-connect.js"
@@ -229,11 +230,14 @@ function App() {
     openNow.current = () => { if (opened) return; opened = true; setPrep(null); if (shown) setAccount(current()) }
     // Setup has read the account (its first step) while the rest runs on: an app already opened shows it now.
     const accountRead = acc => { if (!live) return; read = acc; putProfile(acc.profileEvent); if (opened) setAccount(current()) }
+    let stopRank = null
     ;(async () => {
-      const v = BOX ? startBoxVault({ signer: { signEvent: e => signerNow.current.signEvent(e) }, routeClient, deviceKey }) : await startVault({ pubkey: session.pubkey, log })
+      const boxSigner = { signEvent: e => signerNow.current.signEvent(e) }
+      const v = BOX ? startBoxVault({ signer: boxSigner, routeClient, deviceKey }) : await startVault({ pubkey: session.pubkey, log })
       if (!live) return
       log("boot", { loadMs: v.loadMs, startMs: v.startMs, method: session.method })
       setVault(v)
+      if (BOX) stopRank = startBoxRank({ signer: boxSigner, account: v.account, pubkey: session.pubkey }) // Hops 3 to 5
       const madeHere = !!firstEvents
       if (madeHere && !tourDone(session.pubkey)) setTour(true)
       if (firstEvents) {
@@ -268,7 +272,7 @@ function App() {
       if (live) setAccount(settled(fresh))
       log("account", { follows: fresh.follows.length, cachedFollows: local.follows.length })
     })().catch(e => { log("boot-error", { err: String(e) }); setError(String(e?.message ?? e)) })
-    return () => { live = false }
+    return () => { live = false; stopRank?.() }
   }, [session?.pubkey, bootTry])
   // Search's kept answers belong to the account that asked (search.js forgetAnswers): a new account starts with none.
   useEffect(() => forgetAnswers(), [session?.pubkey])
