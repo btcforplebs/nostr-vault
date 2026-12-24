@@ -34,8 +34,10 @@ export function StartStep({ session, signer, person, choices, set, onDone, uploa
         set({ picture })
       }
       setBusy("Saving your choices…")
-      // Dated when the key was made: a list saved since, anywhere, is newer and stays (net/new-person.js).
-      const events = await signAll(signer, session.pubkey, newAccountTemplates({ name, picture, follows, relays, at: person.at }))
+      // Dated at least a day before the key was made, and older the later this is finished, so a list saved anywhere else
+      // always wins, even if this computer's clock was up to a day ahead (net/new-person.js).
+      const at = 2 * person.at - Math.floor(Date.now() / 1000) - 86400
+      const events = await signAll(signer, session.pubkey, newAccountTemplates({ name, picture, follows, relays, at }))
       // Kept here and sent until a relay takes each one, also after the app was closed (net/first-publish.js).
       if (events.length) send(session.pubkey, events, { relays: relays.length ? relays : NEW_ACCOUNT_RELAYS })
       endNewPerson(session.pubkey)

@@ -5,8 +5,9 @@
 // a slow relay looks just like a new account, and an existing person's lists would be replaced. Three things keep that so:
 // - the app says which keys it made and when (`made` on hello), and leaves a key out once it has signed a profile, a
 //   follow list or a relay list for it, so this doesn't depend on what this page remembers;
-// - everything signed here is dated when the key was made (net/new-account.js `at`), so any list saved since, by any
-//   app, is newer and wins, on every relay, even when none of them answers;
+// - everything signed here is dated at least a day before the key was made, and older the later it is finished
+//   (screens/new-person/StartStep.jsx), so a list saved anywhere else always wins, even when no relay answers or this
+//   computer's clock was up to a day ahead;
 // - a relay that does show a list or a profile for the key ends the steps at once.
 import { appHello } from "../signer/app-channel.js"
 import { accountQuery } from "./sync.js"

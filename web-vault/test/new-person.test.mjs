@@ -79,7 +79,7 @@ test("no app, an app that doesn't answer, and every other way to sign in: nothin
   assert.equal(mayBeNew(session), true, "not known isn't no: it is asked again next time")
 })
 
-test("a key the app just made: three steps, and what was picked is signed, dated when the key was made", async () => {
+test("a key the app just made: three steps, and what was picked is signed, dated at least a day before the key", async () => {
   const app = standInApp({ keys: [sk] }), at = now() - 3600
   app.made.set(ME, at)
   const { c, out } = await open()
@@ -95,7 +95,9 @@ test("a key the app just made: three steps, and what was picked is signed, dated
   assert.equal(app.ops().includes("sign"), false, "nothing is signed before the last step")
   await c.press("Start Exploring"); await settle(8)
   assert.equal(c.text(), "the app")
-  assert.deepEqual(out.events.map(e => [e.kind, e.created_at]), [[10002, at], [10050, at], [0, at], [3, at]])
+  assert.deepEqual(out.events.map(e => e.kind), [10002, 10050, 0, 3])
+  const dates = [...new Set(out.events.map(e => e.created_at))]
+  assert.equal(dates.length, 1); assert.ok(dates[0] <= at - 86400 && dates[0] > at - 86400 - 3700, "a day before the key, and the hour since it was made")
   assert.ok(out.events.every(e => e.pubkey === ME && verifyEvent({ ...e })))
   assert.equal(JSON.parse(out.events[2].content).name, "Ada")
   assert.deepEqual(out.events[3].tags.map(t => t[1]).sort(), starterPacks().filter(p => p.on).flatMap(p => p.accounts.map(a => a.pubkey)).filter((x, i, l) => l.indexOf(x) === i).sort())
@@ -107,7 +109,7 @@ test("a key the app just made: three steps, and what was picked is signed, dated
   const bare = await open(); assert.equal(bare.c.text(), "the app", "nor after the page's own data is lost"); bare.c.unmount()
 })
 
-test("a list saved later by any app is newer than anything signed here", () => {
+test("the first events carry the date they are given", () => {
   const at = now() - 86400
   for (const t of newAccountTemplates({ name: "Ada", follows: [ME], relays: NEW_ACCOUNT_RELAYS, at })) assert.equal(t.created_at, at)
 })
