@@ -113,7 +113,8 @@ func WebApp(dir string) (http.Handler, error) {
 				http.NotFound(w, r)
 				return
 			}
-			http.ServeFile(w, r, filepath.Join(dir, name))
+			file := filepath.Join(dir, name)
+			http.ServeFile(w, webCaching(w, r, "/"+name, file), file)
 			return
 		}
 		sec.set(w, clean)
@@ -125,14 +126,18 @@ func WebApp(dir string) (http.Handler, error) {
 		}
 		full := filepath.Join(dir, filepath.FromSlash(clean))
 		if st, err := os.Stat(full); err == nil && (!st.IsDir() || fileExists(filepath.Join(full, "index.html"))) {
-			files.ServeHTTP(w, r)
+			if st.IsDir() {
+				full = filepath.Join(full, "index.html")
+			}
+			files.ServeHTTP(w, webCaching(w, r, clean, full))
 			return
 		}
 		if path.Ext(clean) != "" {
 			http.NotFound(w, r) // a missing asset is a 404, not the app shell
 			return
 		}
-		http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+		index := filepath.Join(dir, "index.html")
+		http.ServeFile(w, webCaching(w, r, "/index.html", index), index)
 	}), nil
 }
 

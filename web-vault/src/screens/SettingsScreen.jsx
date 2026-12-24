@@ -19,7 +19,7 @@ import { privateStatus } from "../net/blocks.js"
 import { importOwn, importLine, IMPORT_START_DATE } from "../net/sync.js"
 import { ownPostRelays } from "../net/own-relays.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
-import { learn } from "../shell.js"
+import { learn, sitePage } from "../shell.js"
 import { RESET_ALL_QUESTION } from "../net/reset-all.js"
 import { BOX, BoxLink } from "../box/BoxLink.jsx"
 import { AppearancePage } from "./settings/AppearancePage.jsx"
@@ -60,13 +60,13 @@ function Index({ ctx }) {
       <section class="settings-group">
         <div class="section-label">Learn</div>
         <div class="settings-rows">
-          <a class="settings-row" href="/#about" onClick={e => { e.preventDefault(); learn() }}>
+          <a class="settings-row" href={sitePage("/#about")} onClick={e => { e.preventDefault(); learn() }}>
             <span class="settings-icon" style={{ background: "var(--accent)" }}><Icon d={ICONS.learn} /></span>
             <span class="settings-title">Learn about Nostr Vault</span>
             <Chevron />
           </a>
           {/* A new tab: leaving this page would stop the relay running in it. */}
-          <a class="settings-row" href="/docs/" target="_blank" rel="noopener">
+          <a class="settings-row" href={sitePage("/docs/")} target="_blank" rel="noopener">
             <span class="settings-icon" style={{ background: "#0a84ff" }}><Icon d={ICONS.docs} /></span>
             <span class="settings-title">Docs</span>
             <span class="muted small">New tab</span>

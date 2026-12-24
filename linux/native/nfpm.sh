@@ -50,8 +50,9 @@ deps = {
     # pacman never installs optional deps (an .rpm's and a .deb's Recommends are installed by default), so on Arch the
     # window's packages are real depends: with them optional, a plain Arch install got a window that couldn't start.
     # gst-plugins-good: WebKit's mic (pulsesrc); without it a voice room's getUserMedia fails (OverconstrainedError).
+    # gst-libav: H.264 and AAC, which most videos and live streams are; Arch lists it as optional for webkit2gtk-4.1.
     "archlinux": (["glibc>=" + glibc, "gcc-libs", "libnftnl", "libmnl", "dbus", "systemd", "curl", "ca-certificates",
-                   "shadow", "python", "python-gobject", "python-cairo", "gtk3", "webkit2gtk-4.1", "gst-plugins-good", "polkit", "libayatana-appindicator"],
+                   "shadow", "python", "python-gobject", "python-cairo", "gtk3", "webkit2gtk-4.1", "gst-plugins-good", "gst-libav", "polkit", "libayatana-appindicator"],
                   []),
 }[fmt]
 ext = {"rpm": "rpm", "archlinux": "arch"}[fmt]

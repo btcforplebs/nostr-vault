@@ -24,6 +24,10 @@
 #            without its paste guard must crash on the same empty paste (the control); elsewhere the guard is off.
 #            Needs xdotool and xclip. (X11, not Wayland: on headless sway, wtype's letters typed but its Ctrl+V
 #            never pasted, with or without the guard, so it couldn't test a paste.)
+#     shell  (x11 only) the window's ties to the desktop (shell-probe.py, a page of its own at the vault's origin): alerts
+#            stay allowed in a window opened again after a close, a second download of a name keeps the first, the
+#            page's count reaches the title and the tray, and a launch with a nostr: link opens it in the running window.
+#            A window that doesn't hand the alert permission back must lose it (the control).
 # The setup stage also prints the user agent the window's web view gives its pages to <out dir>/<mode>-ua.txt
 # (ua-probe.py), and fails unless it carries the NostrVaultLinux word the web app's client tag reads.
 # x11 runs Xvfb; wayland runs sway on its headless backend (software rendering). Each check is one screenshot in the
@@ -36,7 +40,7 @@ set -u
 MODE=${1:-}; STAGE=${2:-}; OUT=${3:-}
 CMD=${NV_WT_CMD:-nostr-vault-desktop}
 MIN_COLOURS=${NV_WT_MIN_COLOURS:-64} # a drawn page has hundreds (anti-aliased text); a blank window has 1 or 2
-case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.fontcache|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
+case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.fontcache|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.shell|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
 [ -n "$OUT" ] || { echo "no out dir" >&2; exit 2; }
 
 if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
@@ -48,6 +52,7 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
   cp "$(dirname "$0")/desk-probe.py" /tmp/nvwt-desk-probe.py && chmod 644 /tmp/nvwt-desk-probe.py
   cp "$(dirname "$0")/narrow-probe.py" /tmp/nvwt-narrow-probe.py && chmod 644 /tmp/nvwt-narrow-probe.py
   cp "$(dirname "$0")/close-probe.py" /tmp/nvwt-close-probe.py && chmod 644 /tmp/nvwt-close-probe.py
+  cp "$(dirname "$0")/shell-probe.py" /tmp/nvwt-shell-probe.py && chmod 644 /tmp/nvwt-shell-probe.py
   cp "$(dirname "$0")/blank-stage.sh" /tmp/blank-stage.sh && chmod 644 /tmp/blank-stage.sh
   cp "$(dirname "$0")/spin-stage.sh" /tmp/spin-stage.sh && chmod 644 /tmp/spin-stage.sh
   cp "$(dirname "$0")/font-stage.sh" /tmp/font-stage.sh && chmod 644 /tmp/font-stage.sh
@@ -90,7 +95,7 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
     exit $r
   fi
   exec runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" NV_WT_VAULT_URL="${NV_WT_VAULT_URL:-}" \
-    NV_WT_PROBE=/tmp/nvwt-ua-probe.py NV_WT_PASTE_PROBE=/tmp/nvwt-paste-probe.py NV_WT_DESK_PROBE=/tmp/nvwt-desk-probe.py NV_WT_NARROW_PROBE=/tmp/nvwt-narrow-probe.py NV_WT_CLOSE_PROBE=/tmp/nvwt-close-probe.py \
+    NV_WT_PROBE=/tmp/nvwt-ua-probe.py NV_WT_PASTE_PROBE=/tmp/nvwt-paste-probe.py NV_WT_DESK_PROBE=/tmp/nvwt-desk-probe.py NV_WT_NARROW_PROBE=/tmp/nvwt-narrow-probe.py NV_WT_CLOSE_PROBE=/tmp/nvwt-close-probe.py NV_WT_SHELL_PROBE=/tmp/nvwt-shell-probe.py \
     NV_WT_OWNER="${NV_WT_OWNER:-}" NV_WT_DESK_EXPECT="${NV_WT_DESK_EXPECT:-classic}" NV_WT_PY="${NV_WT_PY:-}" NV_WT_BIN="${NV_WT_BIN:-}" \
     NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"
 fi
@@ -200,6 +205,23 @@ if [ "$STAGE" = narrow ]; then
       else no "control: the old minimum gave '${c}' px, so the check above can't tell"; fi
     fi
   fi
+  echo "RESULT $MODE $STAGE pass=$pass fail=$fail"
+  [ "$fail" = 0 ]; exit
+fi
+
+if [ "$STAGE" = shell ]; then
+  sprobe=${NV_WT_SHELL_PROBE:-$(dirname "$0")/shell-probe.py}
+  # sh_probe <log name> [control]: one shell-probe run in its own D-Bus session; prints its json.
+  sh_probe() { dbus-run-session -- ${NV_WT_PY:-python3 -I} - "$bin" ${2:-} <"$sprobe" 2>"$OUT/$MODE-shell-$1.log" | sed -n 's/^SHELL //p' | tee "$OUT/$MODE-shell-$1.json"; }
+  j=$(sh_probe window)
+  has() { case "$j" in *"$2"*) ok "$MODE: $1" ;; *) no "$MODE: $1: want $2 in '${j}'"; tail -10 "$OUT/$MODE-shell-window.log" ;; esac; }
+  has "alerts stay allowed in the window opened again" '"alerts": ["granted", "granted"]'
+  [ "${NV_WT_CONTROL:-1}" = 0 ] || has "a second download keeps the first" '"saved": {"nv-probe (1).zip": "two", "nv-probe.zip": "one"}'
+  has "the unread count is in the title and the tray, and goes with the window" '"titles": [["(3) Nostr Vault", "3"], ["Nostr Vault", ""], ["closed", ""]]'
+  has "a launch with a nostr: link opens it in the running window" '"link": "#/open?link=nostr%3Anpub1qqq'
+  c=$(sh_probe control control)
+  case "$c" in *'"alerts": ["granted", "default"]'*) ok "control: without the permission handed back, the window opened again lost it" ;;
+    *) no "control: want the alerts lost, got '${c}', so the check above can't tell" ;; esac
   echo "RESULT $MODE $STAGE pass=$pass fail=$fail"
   [ "$fail" = 0 ]; exit
 fi

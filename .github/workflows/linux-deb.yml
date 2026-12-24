@@ -65,6 +65,8 @@ jobs:
         run: GOTOOLCHAIN=auto GOBIN=/usr/local/bin go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
       - name: The tray icon is the Mac menu bar glyph
         run: python3 -I linux/native/test/tray-icon-test.py
+      - name: Links, saved files, the tray's words (nv_shell.py)
+        run: apt-get install -y -q --no-install-recommends python3-gi && /usr/bin/python3 -I linux/native/test/shell-test.py
       - name: Build
         run: NV_PKG_FORMATS="rpm archlinux" linux/native/build.sh ${{ matrix.arch }}
       - name: What was built
@@ -296,6 +298,12 @@ jobs:
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 fontcache /tmp/nvwt-out
       - name: X11 - a half-width tile (600 px) doesn't clip the window
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 narrow /tmp/nvwt-out
+      - name: X11 - alerts after a reopen, saved files, the unread count, a nostr link from another app
+        run: docker exec nv sh /w/linux/native/test/window-test.sh x11 shell /tmp/nvwt-out
+      - name: The window can play H.264 and AAC on Arch (gst-libav comes with the package)
+        if: matrix.distro == 'arch'
+        run: |
+          docker exec nv sh -c 'gst-inspect-1.0 avdec_h264 >/dev/null && gst-inspect-1.0 avdec_aac >/dev/null && echo "H.264 and AAC decoders are there"'
       - name: X11 - Ctrl+V with an empty clipboard and with text (WebKitGTK 2.54.0/2.54.1 crash on the empty one)
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 paste /tmp/nvwt-out
 
