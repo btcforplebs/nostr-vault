@@ -7,7 +7,11 @@ stays for Pis and servers that run the vault at boot.
   (`nv_flatpak.py`): havend as a child process, restarted when it exits. Settings are in
   `~/.var/app/app.nostrvault.Desktop/config/nostr-vault/vault.env`, data in `.../data/nostr-vault`, the log in
   `.../.local/state/nostr-vault/havend.log`. Uninstalling with `--delete-data` deletes the vault.
-- **Port:** 8080, or the next free pair up to 8199 when a `.deb` on the same machine holds it. Saved at setup.
+- **Port:** 8080, or the next free pair up to 8199 when a `.deb` on the same machine holds it. Saved at setup. The app opens
+  it and keeps it open as long as it runs, also while its vault restarts. With the app closed nobody holds it, so the
+  window looks who does before it loads a page.
+- **Key on this computer:** as in the packages (linux/native/README.md). A copy is saved through the desktop's own save
+  dialog (the file chooser portal), the only way out of the sandbox.
 - **At login:** the Background portal (asked once). It starts `nostr-vault-desktop --tray`. With no tray (stock
   GNOME), the vault runs as a background app, and opening the app shows the window. Closing the window never stops it.
   Quit is in the tray and on Ctrl+Q.
