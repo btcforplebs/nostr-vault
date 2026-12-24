@@ -1,4 +1,4 @@
-package main
+package nip49
 
 import (
 	"bytes"
@@ -13,11 +13,11 @@ import (
 	"golang.org/x/crypto/scrypt"
 )
 
-// nip49TestPayload builds a legacy 90-byte version-2 payload (the layout
+// testPayload builds a legacy 90-byte version-2 payload (the layout
 // EncryptNIP49C wrote before Dec 2026),
 // with the cost byte set to logN but the key derived at deriveLogN, so a
 // test can name an expensive cost without paying for it.
-func nip49TestPayload(t *testing.T, key, password []byte, logN, deriveLogN byte) []byte {
+func testPayload(t *testing.T, key, password []byte, logN, deriveLogN byte) []byte {
 	t.Helper()
 	salt := make([]byte, 16)
 	nonce := make([]byte, chacha20poly1305.NonceSizeX)
@@ -40,7 +40,7 @@ func nip49TestPayload(t *testing.T, key, password []byte, logN, deriveLogN byte)
 func TestDecryptNIP49PayloadRoundTrip(t *testing.T) {
 	key := bytes.Repeat([]byte{0x35}, 32)
 	pw := []byte("correct horse")
-	got, err := decryptNIP49Payload(nip49TestPayload(t, key, pw, 10, 10), pw)
+	got, err := Decrypt(testPayload(t, key, pw, 10, 10), pw)
 	if err != nil {
 		t.Fatalf("decrypt: %v", err)
 	}
@@ -57,20 +57,20 @@ func TestDecryptNIP49PayloadRejectsLogNOutOfRange(t *testing.T) {
 	key := bytes.Repeat([]byte{0x35}, 32)
 	pw := []byte("correct horse")
 	for _, logN := range []byte{0, 23, 40, 63, 255} {
-		_, err := decryptNIP49Payload(nip49TestPayload(t, key, pw, logN, 10), pw)
-		if !errors.Is(err, errNIP49LogN) {
-			t.Fatalf("logN %d: got %v, want errNIP49LogN", logN, err)
+		_, err := Decrypt(testPayload(t, key, pw, logN, 10), pw)
+		if !errors.Is(err, ErrLogN) {
+			t.Fatalf("logN %d: got %v, want ErrLogN", logN, err)
 		}
 	}
 }
 
 // The NIP-49 spec's test vector: password "nostr", logN 16.
 const (
-	nip49SpecVector = "ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p"
-	nip49SpecKeyHex = "3501454135014541350145413501453fefb02227e449e57cf4d3a3ce05378683"
+	specVector = "ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p"
+	specKeyHex = "3501454135014541350145413501453fefb02227e449e57cf4d3a3ce05378683"
 )
 
-func nip49Decode(t *testing.T, s string) []byte {
+func decode(t *testing.T, s string) []byte {
 	t.Helper()
 	hrp, data5, err := bech32.DecodeNoLimit(s)
 	if err != nil || hrp != "ncryptsec" {
@@ -83,7 +83,7 @@ func nip49Decode(t *testing.T, s string) []byte {
 	return payload
 }
 
-func nip49Encode(t *testing.T, payload []byte) string {
+func encode(t *testing.T, payload []byte) string {
 	t.Helper()
 	data5, err := bech32.ConvertBits(payload, 8, 5, true)
 	if err != nil {
@@ -97,16 +97,16 @@ func nip49Encode(t *testing.T, payload []byte) string {
 }
 
 func TestDecryptNIP49SpecVector(t *testing.T) {
-	payload := nip49Decode(t, nip49SpecVector)
-	if len(payload) != nip49StandardLen {
-		t.Fatalf("spec vector is %d bytes, want %d", len(payload), nip49StandardLen)
+	payload := decode(t, specVector)
+	if len(payload) != StandardLen {
+		t.Fatalf("spec vector is %d bytes, want %d", len(payload), StandardLen)
 	}
-	got, err := decryptNIP49Payload(payload, []byte("nostr"))
+	got, err := Decrypt(payload, []byte("nostr"))
 	if err != nil {
 		t.Fatalf("decrypt spec vector: %v", err)
 	}
-	if hex.EncodeToString(got) != nip49SpecKeyHex {
-		t.Fatalf("got %x, want %s", got, nip49SpecKeyHex)
+	if hex.EncodeToString(got) != specKeyHex {
+		t.Fatalf("got %x, want %s", got, specKeyHex)
 	}
 }
 
@@ -114,21 +114,21 @@ func TestDecryptNIP49SpecVector(t *testing.T) {
 // (go-nostr's nip49) opens, and what it writes we must open, including a
 // password that only matches after NFKC normalization.
 func TestEncryptNIP49InteropsWithGoNostr(t *testing.T) {
-	key, _ := hex.DecodeString(nip49SpecKeyHex)
+	key, _ := hex.DecodeString(specKeyHex)
 	for _, pw := range []string{"nostr", "ÅΩẛ̣"} {
-		payload, err := encryptNIP49Payload(key, []byte(pw))
+		payload, err := Encrypt(key, []byte(pw))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(payload) != nip49StandardLen || payload[0] != 0x02 || payload[1] != nip49WriteLogN ||
-			payload[42] != nip49KeySecurityUnknown {
+		if len(payload) != StandardLen || payload[0] != 0x02 || payload[1] != WriteLogN ||
+			payload[42] != keySecurityUnknown {
 			t.Fatalf("payload len %d header %x ksb %x", len(payload), payload[:2], payload[42])
 		}
-		theirs, err := gonip49.DecryptToBytes(nip49Encode(t, payload), pw)
+		theirs, err := gonip49.DecryptToBytes(encode(t, payload), pw)
 		if err != nil || !bytes.Equal(theirs, key) {
 			t.Fatalf("go-nostr could not open ours (pw %q): %v", pw, err)
 		}
-		mine, err := decryptNIP49Payload(payload, []byte(pw))
+		mine, err := Decrypt(payload, []byte(pw))
 		if err != nil || !bytes.Equal(mine, key) {
 			t.Fatalf("round trip (pw %q): %v", pw, err)
 		}
@@ -137,23 +137,23 @@ func TestEncryptNIP49InteropsWithGoNostr(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := decryptNIP49Payload(nip49Decode(t, other), []byte(pw))
+		got, err := Decrypt(decode(t, other), []byte(pw))
 		if err != nil || !bytes.Equal(got, key) {
 			t.Fatalf("could not open go-nostr's (pw %q): %v", pw, err)
 		}
 	}
 	// NFKC: the composed and decomposed forms are one password.
-	payload, _ := encryptNIP49Payload(key, []byte("Å"))
-	if got, err := decryptNIP49Payload(payload, []byte("Å")); err != nil || !bytes.Equal(got, key) {
+	payload, _ := Encrypt(key, []byte("Å"))
+	if got, err := Decrypt(payload, []byte("Å")); err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("decomposed password did not open: %v", err)
 	}
 }
 
 // The key_security byte is sealed as associated data: flipping it must fail.
 func TestDecryptNIP49RejectsTamperedKeySecurityByte(t *testing.T) {
-	payload := nip49Decode(t, nip49SpecVector)
+	payload := decode(t, specVector)
 	payload[42] ^= 0x01
-	if _, err := decryptNIP49Payload(payload, []byte("nostr")); err == nil {
+	if _, err := Decrypt(payload, []byte("nostr")); err == nil {
 		t.Fatal("tampered key_security byte decrypted")
 	}
 }
@@ -163,15 +163,15 @@ func TestDecryptNIP49RejectsTamperedKeySecurityByte(t *testing.T) {
 func TestDecryptNIP49LegacyNinetyBytes(t *testing.T) {
 	key := bytes.Repeat([]byte{0x42}, 32)
 	pw := []byte("old export")
-	legacy := nip49TestPayload(t, key, pw, 10, 10)
-	if len(legacy) != nip49LegacyLen {
+	legacy := testPayload(t, key, pw, 10, 10)
+	if len(legacy) != LegacyLen {
 		t.Fatalf("legacy helper made %d bytes", len(legacy))
 	}
-	got, err := decryptNIP49Payload(legacy, pw)
+	got, err := Decrypt(legacy, pw)
 	if err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("legacy decrypt: %v", err)
 	}
-	if _, err := decryptNIP49Payload(append(legacy, 0, 0), pw); !errors.Is(err, errNIP49Length) {
-		t.Fatalf("92 bytes: got %v, want errNIP49Length", err)
+	if _, err := Decrypt(append(legacy, 0, 0), pw); !errors.Is(err, ErrLength) {
+		t.Fatalf("92 bytes: got %v, want ErrLength", err)
 	}
 }
