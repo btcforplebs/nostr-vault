@@ -5,7 +5,7 @@
 import { pool, uniq } from "./pool.js"
 import { bolt11Sats } from "./notifications.js"
 import { receiptTrust } from "./zaps.js"
-import { LIVE_KIND, STREAM_RELAY, isPlayableLive, parseStream } from "../readers/live.js"
+import { LIVE_KIND, STREAM_RELAY, isBlockedStream, isFollowedStream, isPlayableLive, liveStream } from "../readers/live.js"
 import { MARKET_KINDS, MARKET_RELAYS, parseListing } from "../readers/market.js"
 import { RECIPE_TOPICS } from "../readers/longform.js"
 
@@ -59,9 +59,9 @@ export function buildDashboard({ events = [], zapReceipts = [], follows, owner, 
     const content = typeof ev.content === "string" ? ev.content : ""
 
     if (kind === LIVE_KIND) {
-      // Hosted on a service, a stream's author is the service and the host is in a `p` tag: either followed counts.
-      const stream = parseStream(ev)
-      if (!stream || !(followSet.has(stream.host) || followSet.has(pubkey)) || blocked.has(stream.host) || !isPlayableLive(stream, now)) continue
+      // Hosted on a service, a stream's author is the service and the host is in a `p` tag (readers/live-host.js): either followed counts.
+      const stream = liveStream(ev)
+      if (!stream || !isFollowedStream(stream, followSet) || isBlockedStream(stream, blocked) || !isPlayableLive(stream, now)) continue
       const old = liveByAddress.get(stream.address)
       if (!old || old.createdAt < stream.createdAt) liveByAddress.set(stream.address, stream)
       continue

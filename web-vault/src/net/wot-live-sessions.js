@@ -6,7 +6,8 @@
 //   headcount (everyone in it), link (a page, or null), stream (what the app's player opens, or null),
 //   unconfirmed: Set of members matched only by a short key prefix }
 import { decode } from "nostr-tools/nip19"
-import { hostOf, parseStream, streamLink } from "../readers/live.js"
+import { isBlockedStream, liveStream, streamLink } from "../readers/live.js"
+import { provenGuest } from "../readers/live-host.js"
 import { isLiveNow, tagValue } from "./wot-live-book.js"
 
 /** HiveTalk's relays and API (https://relay.hivetalk.org/llms.txt). Honey announces its rooms on beeswax. */
@@ -26,21 +27,21 @@ const linkOf = s => { try { return streamLink(s) } catch { return null } }
 
 /**
  * The live streams whose host is on `web`, last started first (a host announces again every minute, so the event's own
- * time would keep swapping the rows). The host must be on your web: a `p` tag proves nothing, so a stranger's stream
- * never lights up a friend. Nor does one signed by someone you blocked, whoever it names as host.
+ * time would keep swapping the rows). The host is who counts as live (readers/live-host.js), and a guest is a member only
+ * with their own proof. A stream signed by someone you blocked, or naming them as host, shows nobody.
  */
 export function streamSessions(events, { web, blocked, now }) {
   const started = ev => { const n = Number(tagValue("starts", ev.tags)); return Number.isFinite(n) ? n : 0 }
   const out = []
   for (const ev of events) {
-    const s = parseStream(ev)
+    const s = liveStream(ev)
     if (!s || !isLiveNow(ev, now)) continue
-    const host = hostOf(ev.pubkey, ev.tags)
-    if (!web.has(host) || blocked.has(host) || blocked.has(ev.pubkey)) continue
+    const { host } = s
+    if (!web.has(host) || isBlockedStream(s, blocked)) continue
     const people = [...new Set([host, ...ev.tags.filter(t => t[0] === "p" && HEX64.test(t[1] ?? "")).map(t => t[1])])]
     const link = webPage(tagValue("streaming", ev.tags)) ?? linkOf(s)
     out.push({ at: started(ev), id: s.address, kind: "stream", title: s.title ?? "Live stream", source: link ? new URL(link).hostname.replace(/^www\./, "") : "Live",
-      members: people.filter(pk => web.has(pk) && !blocked.has(pk)), headcount: people.length, link, stream: s.streaming ? s : null, unconfirmed: new Set() })
+      members: people.filter(pk => web.has(pk) && !blocked.has(pk) && (pk === host || provenGuest(ev, pk))), headcount: people.length, link, stream: s.streaming ? s : null, unconfirmed: new Set() })
   }
   return out.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1)).map(({ at, ...s }) => s)
 }

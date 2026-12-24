@@ -2,7 +2,8 @@
 // was last seen in each HiveTalk room. Kept while the tab is away, and in this browser between visits, so live people
 // show at once. Time still ends them: a stream by isLiveNow, a room by ROOM_FRESH. The web twin of Apple
 // Models/WotLiveBook.swift and Android WotLiveBook.kt. Pure.
-import { LIVE_KIND, STALE_AFTER, hostOf } from "../readers/live.js"
+import { LIVE_KIND, STALE_AFTER } from "../readers/live.js"
+import { liveHost } from "../readers/live-host.js"
 
 /** How long a room stands with no new answer from HiveTalk. */
 export const ROOM_FRESH = 10 * 60
@@ -40,14 +41,14 @@ export class WotLiveBook {
     for (const [n, r] of this.rooms) if (r.seenAt < now - ROOM_FRESH) this.rooms.delete(n)
   }
 
-  /** Takes a 30311 in. -> true when it is news */
+  /** Takes a 30311 in, when its signature is good. -> true when it is news */
   take(ev, now) {
     const address = addressOf(ev)
-    if (!address || ev.created_at > now + AHEAD) return false
+    if (!address || ev.created_at > now + AHEAD || !liveHost(ev)) return false
     this.heard.add(address)
     const have = this.streams.get(address)
     if (have && have.created_at >= ev.created_at) return false
-    this.streams.set(address, { id: ev.id, kind: LIVE_KIND, pubkey: ev.pubkey, created_at: ev.created_at, tags: ev.tags })
+    this.streams.set(address, { id: ev.id, kind: LIVE_KIND, pubkey: ev.pubkey, created_at: ev.created_at, content: ev.content, tags: ev.tags, sig: ev.sig })
     return true
   }
 
@@ -59,7 +60,7 @@ export class WotLiveBook {
 
   /** The streams on air whose host is on `web`: asked for by name each round, so a busy relay's newest 300 can't push
    *  them out. -> [event] */
-  onAir(web, now) { return [...this.streams.values()].filter(ev => web.has(hostOf(ev.pubkey, ev.tags)) && isLiveNow(ev, now)) }
+  onAir(web, now) { return [...this.streams.values()].filter(ev => web.has(liveHost(ev)) && isLiveNow(ev, now)) }
 
   /** HiveTalk's answer for one room; nobody in it takes it out. */
   setRoom(name, people, now) { if (people.length) this.rooms.set(name, { people, seenAt: now }); else this.rooms.delete(name) }

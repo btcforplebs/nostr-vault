@@ -57,8 +57,8 @@ final class PodcastFeedLoader: ObservableObject {
 
 
     /// Fetches `url` unless a fresh copy is held (`force` always).
-    /// `publicOnly` drops the reply unless every peer it came from was
-    /// public, for a feed someone else picked: a boost note
+    /// `publicOnly` asks only a public address, and drops the reply unless
+    /// every peer it came from was public, for a feed someone else picked: a boost note
     /// (`BoostNoteResolver`) or a follow (`PodcastFollowsSection`). It sticks
     /// to the feed (`strangerPicked`) until you subscribe.
     func load(_ url: String, force: Bool = false, publicOnly: Bool = false) async {
@@ -103,8 +103,12 @@ final class PodcastFeedLoader: ObservableObject {
         let message: String
     }
 
-    nonisolated static func fetch(_ url: String, publicOnly: Bool = false) async -> Result<PodcastFeed, LoadError> {
+    /// `publicOnly` asks `nameCheck` before the first request; redirects and
+    /// the connected peers are checked by `PeerCheckingDelegate`.
+    nonisolated static func fetch(_ url: String, publicOnly: Bool = false,
+                                  nameCheck: (URL) -> Bool = PeerCheckedImageFetch.nameAllowed) async -> Result<PodcastFeed, LoadError> {
         guard let u = URL(string: url) else { return .failure(LoadError(message: "That isn't a web link.")) }
+        if publicOnly, !nameCheck(u) { return .failure(LoadError(message: "Couldn't reach the show's server.")) }
         var request = URLRequest(url: u, timeoutInterval: timeout)
         request.setValue("application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5",
                          forHTTPHeaderField: "Accept")

@@ -5,13 +5,13 @@ import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { decode } from "nostr-tools/nip19"
 import { parseStream, isOnAir, playableUrl, hostOf, isAdultStream, pickStreams, liveFilters, liveRelays, fetchStreams, streamLink, chatFilter, chatRelays, startScope, normalizedRelay, STREAM_RELAY, CHAT_RELAYS, STALE_AFTER } from "../src/readers/live.js"
+import { asService, person, signAs } from "./live-people.mjs"
 
-const A = "a".repeat(64), B = "b".repeat(64), S = "5".repeat(64), C_ = "c".repeat(64)
+const A = person("a"), B = person("b"), S = asService(person("5")), C_ = person("c")
 const NOW = 1_800_000_000
 const HLS = "https://cdn.example/live/index.m3u8"
 let n = 0
-const stream = (o = {}) => ({ id: String(++n).padStart(64, "0"), kind: 30311, pubkey: o.pubkey ?? A, created_at: o.at ?? NOW - 60,
-  content: "", tags: o.tags ?? [["d", o.d ?? `s${n}`], ["title", o.title ?? "Show"], ["status", o.status ?? "live"], ["streaming", o.url ?? HLS], ...(o.extra ?? [])] })
+const stream = (o = {}) => signAs(o.pubkey ?? A, { at: o.at ?? NOW - 60, tags: o.tags ?? [["d", o.d ?? `s${++n}`], ["title", o.title ?? "Show"], ["status", o.status ?? "live"], ["streaming", o.url ?? HLS], ...(o.extra ?? [])] })
 
 test("on air: live or no status, not past ends, republished within the hour", () => {
   assert.ok(isOnAir({ status: "live", createdAt: NOW - 10 }, NOW))

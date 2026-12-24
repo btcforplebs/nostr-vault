@@ -2,11 +2,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { ROOM_FRESH, WotLiveBook, isLiveNow } from "../src/net/wot-live-book.js"
+import { asService, person, signAs } from "./live-people.mjs"
 
-const NOW = 1_900_000_000, A = "a".repeat(64), B = "b".repeat(64), S = "5".repeat(64)
-let n = 0
-const stream = (o = {}) => ({ id: (++n).toString(16).padStart(64, "0"), kind: 30311, pubkey: o.by ?? S, created_at: o.at ?? NOW - 60,
-  tags: [["d", o.d ?? "show"], ["status", o.status ?? "live"], ...(o.host ? [["p", o.host, "", "Host"]] : []), ...(o.tags ?? [])] })
+const NOW = 1_900_000_000, A = person("a"), B = person("b"), S = asService(person("5"))
+const stream = (o = {}) => signAs(o.by ?? S, { at: o.at ?? NOW - 60, tags: [["d", o.d ?? "show"], ["status", o.status ?? "live"], ...(o.host ? [["p", o.host, "", "Host"]] : []), ...(o.tags ?? [])] })
 const onAir = (book, web = new Set([A]), now = NOW) => book.onAir(web, now).map(e => e.tags[0][1])
 
 test("an ended stream beats an older live one, in either order", () => {
@@ -49,7 +48,7 @@ test("a stream goes only when every relay answered without it", () => {
 test("an event dated ahead, or with no name, isn't taken", () => {
   const book = new WotLiveBook()
   assert.equal(book.take(stream({ at: NOW + 700 }), NOW), false)
-  assert.equal(book.take({ ...stream(), tags: [["status", "live"]] }, NOW), false)
+  assert.equal(book.take(signAs(S, { at: NOW - 60, tags: [["status", "live"]] }), NOW), false)
   const ev = stream()
   assert.equal(book.take(ev, NOW), true)
   assert.equal(book.take(ev, NOW), false, "the same event is no news")

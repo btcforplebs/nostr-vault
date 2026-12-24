@@ -44,4 +44,20 @@ final class AccountRemovalEntriesTests: XCTestCase {
         c.removeAccountEntries(npub: "npub1owner")
         XCTAssertEqual(c.blockedNpubsPerAccount["npub1owner"], ["npub1blockedby_npub1owner"])
     }
+
+    /// Relay lists are keyed by hex, not npub.
+    func testRemovingAnAccountDropsItsRelayLists() {
+        func npub(_ byte: UInt8) -> String { Bech32.encode(hrp: "npub", data: Data(repeating: byte, count: 32))! }
+        var c = HavenConfig()
+        c.ownerNpub = npub(1)
+        c.whitelistedNpubs = [npub(2), npub(3)]
+        c.feedRelays = ["wss://owner.example"]
+        for byte: UInt8 in [2, 3] {
+            c.relayListsPerAccount[HavenConfig.relayAccountKey(npub(byte))] = AccountRelayLists(read: ["wss://r\(byte).example"])
+        }
+        c.removeAccountEntries(npub: npub(2))
+        XCTAssertEqual(Array(c.relayListsPerAccount.keys), [String(repeating: "03", count: 32)])
+        XCTAssertEqual(c.relayLists(for: npub(2)).read, [])
+        XCTAssertEqual(c.feedRelays, ["wss://owner.example"])
+    }
 }
