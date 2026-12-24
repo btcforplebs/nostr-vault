@@ -431,6 +431,7 @@ func (s *inboxNegStore) Publish(ctx context.Context, ev nostr.Event) error {
 	// but previously still let logInboxImport through unconditionally.
 	if c.notify && isNotifyableAge(&ev) {
 		logInboxImport(&ev)
+		boxNews.note(&ev, false, c.recipients)
 		if s.notifier != nil {
 			s.notifier.maybeNotify(&ev, c.recipients...)
 		}
