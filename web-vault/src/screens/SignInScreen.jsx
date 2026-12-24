@@ -8,6 +8,8 @@ import { ReadOnlySignIn } from "../components/ReadOnlySignIn.jsx"
 import { NostrConnectSignIn } from "../components/NostrConnectSignIn.jsx"
 import { GetExtension } from "../components/GetExtension.jsx"
 import { GoButton } from "../components/GoButton.jsx"
+import { canSeal } from "../signer/keyring.js"
+import { BOX } from "../box/mode.js"
 import { signerFor } from "../signer/index.js"
 import { checkExtensionAccount } from "../signer/accounts.js"
 import { checkAppAccount } from "../signer/app.js"
@@ -75,6 +77,10 @@ function SavedAccount({ account, busy, disabled, onClick }) {
 
 export { accountName, methodLabel }
 
+/** A box opened at its home address, over plain http: the browser gives such a page no way to lock a signer app's
+ *  connection, so the QR code and the bunker box could only fail there. */
+const plainHttpBox = () => BOX && !canSeal()
+
 /** The extension button and the bunker field. onSignedIn({ signer, session }). Also the Accounts screen's "Add". */
 export function SignInOptions({ onSignedIn }) {
   const [hasExt, setHasExt] = useState(null) // null: still looking
@@ -83,6 +89,7 @@ export function SignInOptions({ onSignedIn }) {
   const [busy, setBusy] = useState("")
   const [err, setErr] = useState("")
   const app = useAppKeys()
+  const plain = plainHttpBox()
   useEffect(() => { findExtension().then(e => setHasExt(!!e)) }, [])
 
   const run = (label, fn) => async () => {
@@ -97,9 +104,10 @@ export function SignInOptions({ onSignedIn }) {
       <div class="signin-group">
         <AppKeySignIn app={app} busy={busy} run={run} />
         {hasExt && <button class={app ? "" : "primary"} disabled={!!busy} onClick={run("ext", extensionSignIn)} aria-busy={busy === "ext" || undefined}>{busy === "ext" ? "Waiting for the extension…" : "Sign in with extension"}</button>}
+        {plain && <p class="signin-phone">On a phone, use the Nostr Vault app. On the box, run <code>sudo nostr-vault-setup --pair</code>.</p>}
         {/* One QR path for a signer app on the phone (Amber, Clave, nsec.app): the way in on a desktop with no extension. */}
-        <NostrConnectSignIn pool={pool} disabled={!!busy && busy !== "qr"} primary={hasExt === false && !app} onSignedIn={onSignedIn} onBusy={b => setBusy(b ? "qr" : "")} />
-        <form class="bunker-signin" onSubmit={e => { e.preventDefault(); if (bunker.trim() && !busy) run("bunker", () => bunkerSignIn(bunker, pool))() }}>
+        {!plain && <NostrConnectSignIn pool={pool} disabled={!!busy && busy !== "qr"} primary={hasExt === false && !app} onSignedIn={onSignedIn} onBusy={b => setBusy(b ? "qr" : "")} />}
+        {!plain && <form class="bunker-signin" onSubmit={e => { e.preventDefault(); if (bunker.trim() && !busy) run("bunker", () => bunkerSignIn(bunker, pool))() }}>
           <label class="field">
             <span>Or paste a bunker link</span>
             <span class="field-inline">
@@ -108,13 +116,13 @@ export function SignInOptions({ onSignedIn }) {
             </span>
           </label>
           {busy === "bunker" && <p class="muted small field-status" aria-live="polite">Approve the connection in your signer…</p>}
-        </form>
+        </form>}
         {/* No extension here: offered after the QR code and the bunker link, which need none. */}
         {hasExt === false && <details class="signin-more" open={showHelp || undefined}>
           <summary>More ways to sign in</summary>
           <div class="signin-more-body">
             {!showHelp && <button onClick={() => setShowHelp(true)}>Sign in with extension</button>}
-            {showHelp && <GetExtension disabled={!!busy} onFound={() => { setHasExt(true); run("ext", extensionSignIn)() }} />}
+            {showHelp && <GetExtension disabled={!!busy} bunker={!plain} onFound={() => { setHasExt(true); run("ext", extensionSignIn)() }} />}
           </div>
         </details>}
       </div>
