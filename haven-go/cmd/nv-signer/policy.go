@@ -55,6 +55,12 @@ func isList(kind int) bool {
 	return listKinds[kind] || keptKinds[kind] || (kind >= 10000 && kind < 20000)
 }
 
+// lastsByDate: dated far ahead, it beats what is saved later. For a deletion
+// by address, that is every version up to its date.
+func lastsByDate(kind int) bool {
+	return isList(kind) || kind == kindDelete || (kind >= 30000 && kind < 40000)
+}
+
 const (
 	kindDelete      = 5
 	kindEraseAll    = 62
@@ -94,7 +100,7 @@ func (s *signer) decide(ev *nostr.Event, deleted []template) (no *failure, why [
 	if a.leaksKey(ev) {
 		return fail("secret_key", "This is a secret key. Publishing it lets anyone post as you."), nil, nil
 	}
-	if isList(ev.Kind) && int64(ev.CreatedAt) > s.now().Add(dateSlack).Unix() {
+	if lastsByDate(ev.Kind) && int64(ev.CreatedAt) > s.now().Add(dateSlack).Unix() {
 		return fail("wrong_date", "This is dated ahead, so later changes wouldn't count."), nil, nil
 	}
 	switch ev.Kind {
@@ -220,10 +226,19 @@ func (s *signer) noteDeletions(ev *nostr.Event, asked bool) {
 	}
 }
 
-// decideAppData: only the wallet backup is written silently. Another slot
-// may hold a podcast's only key, and an emptied backup, or one the apps can't
-// read, loses the wallet.
+// decideAppData: only a backup of the wallet last agreed to is written
+// silently. Another slot may hold a podcast's only key, and an emptied backup,
+// or one the apps can't read, loses the wallet.
 func (a *account) decideAppData(ev *nostr.Event) []reason {
+	link, why := a.readBackup(ev)
+	if why == nil && !a.copies.knowsWallet(link) {
+		why = []reason{{Code: "wallet_changed", Kind: ev.Kind}} // the link spends money, so it isn't shown
+	}
+	return why
+}
+
+// readBackup is the wallet link in a backup, or why ev isn't a good one.
+func (a *account) readBackup(ev *nostr.Event) (link string, why []reason) {
 	var slots []string
 	cleared := strings.TrimSpace(ev.Content) == ""
 	for _, t := range ev.Tags {
@@ -233,16 +248,17 @@ func (a *account) decideAppData(ev *nostr.Event) []reason {
 		cleared = cleared || (len(t) >= 1 && t[0] == "deleted")
 	}
 	if len(slots) != 1 || slots[0] != walletBackup {
-		return []reason{{Code: "app_data", Kind: ev.Kind, Detail: shown(strings.Join(slots, ", "))}}
+		return "", []reason{{Code: "app_data", Kind: ev.Kind, Detail: shown(strings.Join(slots, ", "))}}
 	}
 	if cleared {
-		return []reason{{Code: "delete_backup", Kind: ev.Kind}}
+		return "", []reason{{Code: "delete_backup", Kind: ev.Kind}}
 	}
 	link, err := a.seal("nip44", a.pubkey, ev.Content, nip44.Decrypt, nip04.Decrypt)
-	if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(link)), walletScheme) {
-		return []reason{{Code: "app_data", Kind: ev.Kind, Detail: walletBackup}}
+	link = strings.TrimSpace(link)
+	if err != nil || !strings.HasPrefix(strings.ToLower(link), walletScheme) {
+		return "", []reason{{Code: "app_data", Kind: ev.Kind, Detail: walletBackup}}
 	}
-	return nil
+	return link, nil
 }
 
 func add(why []reason, r reason) []reason {

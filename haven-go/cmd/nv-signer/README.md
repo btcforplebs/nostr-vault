@@ -11,7 +11,7 @@ nv-signer --state ~/.local/share/nostr-vault-desktop/keys
 - It ends when stdin closes, within 2 seconds. Close stdin and wait for it before restarting the app.
 - One account is open at a time. Every request that uses the key names the account.
 
-The files in `--state` are the signer's own copies of the account's lists, and the websites agreed to (`<pubkey>.lists`, keyed hashes, 0600). The locked keys and the keyring are the window's.
+The files in `--state` are the signer's own copies of the account's lists, and the websites and wallet link agreed to (`<pubkey>.lists`, keyed hashes, 0600). The locked keys and the keyring are the window's.
 
 ## Requests
 
@@ -65,6 +65,7 @@ When something needs a yes, the answer is `ask` instead: a `token`, and `why`, a
 | `vault_admin` | Changes this vault: pairing, accounts, devices, restore, move, first copy and anything else not known to be harmless | `detail` |
 | `site_login` | A login to another website that can change something there (any method but GET). Asked until there is a yes, then never again for that site: scheme, name and port | `detail`, the site |
 | `app_data` | App data other than the wallet backup, or a backup that doesn't open as this account's own wallet link (NIP-44) | `detail` |
+| `wallet_changed` | A wallet backup whose link isn't the last one agreed to here, or the first one. The link spends money, so it isn't in the question | |
 | `delete_backup` | Clearing that backup | |
 
 `detail` comes from the event. Show it as plain text.
@@ -75,7 +76,7 @@ When something needs a yes, the answer is `ask` instead: a `token`, and `why`, a
 
 - a login dated more than 10 minutes from now, either way
 - a media login without exactly one `expiration` in plain digits, or ending more than 1 hour and 10 minutes from now
-- a list, the profile or app data dated more than 10 minutes ahead. If a relay already holds one dated further ahead, a newer one can't be signed until that date is near.
+- a list, the profile, any kind from 30000 to 39999 (articles, listings, videos, songs, app data) or a deletion (5) dated more than 10 minutes ahead. If a relay already holds one dated further ahead, a newer one can't be signed until that date is near.
 
 ## What it doesn't stop
 

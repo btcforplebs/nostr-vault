@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -224,20 +225,104 @@ func TestOtherSitesAskOnce(t *testing.T) {
 	b.want("the list is still known", b.sign(3, "", people(0, 3)...), "signed")
 }
 
+// lockFor locks text as the page would, new ciphertext each time.
+func (b *bench) lockFor(peer, scheme, text string) string {
+	b.Helper()
+	r := b.do(map[string]any{"op": "encrypt", "pubkey": b.pubkey, "peer": peer, "scheme": scheme, "text": text})
+	if r.Text == nil {
+		b.Fatal(r.Error)
+	}
+	return *r.Text
+}
+
+func walletLink(secret string) string {
+	return walletScheme + hash + "?relay=wss://relay.example&secret=" + strings.Repeat(secret, 32)
+}
+
+func TestWalletBackupChanged(t *testing.T) {
+	b := newBench(t)
+	d := []string{"d", walletBackup}
+	save := func(link string, more ...[]string) response {
+		return b.sign(30078, b.lockFor(b.pubkey, "nip44", link), append([][]string{d}, more...)...)
+	}
+	mine, theirs := walletLink("ab"), walletLink("cd")
+	r := save(mine)
+	b.want("the first one", r, "ask:wallet_changed")
+	if said, _ := json.Marshal(r); strings.Contains(string(said), hash) || strings.Contains(string(said), "abab") {
+		t.Errorf("the question holds the link: %s", said)
+	}
+	b.want("no", b.answer(r, false), "no:declined")
+	b.want("after a no", save(mine), "ask:wallet_changed")
+	b.yes(save(mine))
+	b.want("the same again", save(mine), "signed")
+	b.want("with spaces around it", save(" "+mine+"\n"), "signed")
+	b.restart()
+	b.want("after a restart", save(mine), "signed")
+	b.want("another wallet", save(theirs), "ask:wallet_changed")
+	b.want("the first one still", save(mine), "signed")
+
+	// A yes for something else is not one for the wallet.
+	b.yes(save(theirs, []string{"d", "x"}))
+	b.yes(save(theirs, []string{"deleted", "true"}))
+	b.yes(b.sign(30078, "junk", d))
+	b.want("another wallet, after other yeses", save(theirs), "ask:wallet_changed")
+	b.want("the first one, after them", save(mine), "signed")
+
+	b.first(3, "", people(0, 3)...)
+	b.yes(save(theirs))
+	b.restart()
+	b.want("the new one, after a yes", save(theirs), "signed")
+	b.want("the old one now", save(mine), "ask:wallet_changed")
+	b.want("the list is still known", b.sign(3, "", people(0, 3)...), "signed")
+
+	data, err := os.ReadFile(copiesPath(b.dir, b.pubkey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"walletconnect", hash, "abab", "cdcd", "relay.example"} {
+		if strings.Contains(string(data), part) {
+			t.Errorf("the file holds %q", part)
+		}
+	}
+}
+
+func TestReplaceableAndDeletionsDatedAhead(t *testing.T) {
+	b := newBench(t)
+	far := time.Unix(4102444800, 0)
+	article := []string{"a", "30023:" + b.pubkey + ":x"}
+	for what, sign := range map[string]func(time.Time) response{
+		"article":             func(at time.Time) response { return b.signAt(30023, at, "# Hi", []string{"d", "x"}) },
+		"listing":             func(at time.Time) response { return b.signAt(30402, at, "", []string{"d", "x"}) },
+		"video":               func(at time.Time) response { return b.signAt(34236, at, "", []string{"d", "x"}) },
+		"song":                func(at time.Time) response { return b.signAt(36787, at, "", []string{"d", "x"}) },
+		"deletion by address": func(at time.Time) response { return b.signAt(5, at, "", article) },
+	} {
+		for _, c := range []struct {
+			at   time.Time
+			want string
+		}{
+			{b.at, "signed"}, {b.at.Add(dateSlack), "signed"}, {time.Unix(1, 0), "signed"},
+			{b.at.Add(dateSlack + time.Second), "no:wrong_date"}, {far, "no:wrong_date"}, {time.Unix(math.MaxInt64, 0), "no:wrong_date"},
+		} {
+			b.want(fmt.Sprint(what, " at ", c.at.Unix()-b.at.Unix(), " s"), sign(c.at), c.want)
+			b.s.deletions = nil
+		}
+	}
+	// The ends of the range, and what is just outside it.
+	for kind, want := range map[int]string{29999: "ask:kind_not_listed", 30000: "no:wrong_date", 31234: "no:wrong_date", 39999: "no:wrong_date", 40000: "ask:kind_not_listed"} {
+		b.want("kind "+strconv.Itoa(kind), b.signAt(kind, far, ""), want)
+	}
+	b.want("a deletion that asks", b.signAt(5, far, "", []string{"a", "3:" + b.pubkey + ":"}), "no:wrong_date")
+}
+
 func TestWalletBackupOpens(t *testing.T) {
 	b := newBench(t)
 	d := []string{"d", walletBackup}
-	lock := func(peer, scheme, text string) string {
-		r := b.do(map[string]any{"op": "encrypt", "pubkey": b.pubkey, "peer": peer, "scheme": scheme, "text": text})
-		if r.Text == nil {
-			t.Fatal(r.Error)
-		}
-		return *r.Text
-	}
-	link := "nostr+walletconnect://" + hash + "?relay=wss://relay.example&secret=" + strings.Repeat("ab", 32)
+	lock := b.lockFor
+	link := walletLink("ab")
 	good := lock(b.pubkey, "nip44", link)
-	b.want("a wallet link", b.sign(30078, good, d), "signed")
-	b.want("in capitals", b.sign(30078, lock(b.pubkey, "nip44", " "+strings.ToUpper(link)), d), "signed")
+	b.want("a wallet link", b.sign(30078, good, d), "ask:wallet_changed")
+	b.want("in capitals", b.sign(30078, lock(b.pubkey, "nip44", " "+strings.ToUpper(link)), d), "ask:wallet_changed")
 	shared, _ := nip04.ComputeSharedSecret(b.pubkey, b.key)
 	old, _ := nip04.Encrypt(link, shared)
 	for what, content := range map[string]string{
