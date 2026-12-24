@@ -174,10 +174,18 @@ var nat64 = []*net.IPNet{
 	{IP: net.ParseIP("64:ff9b:1::"), Mask: net.CIDRMask(48, 128)},
 }
 
+// 6to4 (RFC 3056) and Teredo (RFC 4380) addresses carry an IPv4 address and
+// tunnel to it.
+var v6Tunnels = []*net.IPNet{
+	{IP: net.ParseIP("2002::"), Mask: net.CIDRMask(16, 128)},
+	{IP: net.ParseIP("2001::"), Mask: net.CIDRMask(32, 128)},
+}
+
 func forwardIPIsPrivate(ip net.IP) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsUnspecified() || ip.IsMulticast() || cgnat.Contains(ip) ||
-		nat64[0].Contains(ip) || nat64[1].Contains(ip)
+		nat64[0].Contains(ip) || nat64[1].Contains(ip) ||
+		v6Tunnels[0].Contains(ip) || v6Tunnels[1].Contains(ip)
 }
 
 // forwardDialControl refuses a connection to a private address, whatever name

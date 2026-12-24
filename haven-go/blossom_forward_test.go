@@ -315,6 +315,24 @@ func TestForwardTargetListedReadsTheNewestServerList(t *testing.T) {
 	}
 }
 
+// 6to4 and Teredo addresses tunnel to an IPv4 address, so they count as
+// private; their neighbours don't.
+func TestForwardRefusesIPv6Tunnels(t *testing.T) {
+	for addr, private := range map[string]bool{
+		"2002::1": true, "2002:7f00:1::1": true, "2002:808:808::1": true, "2002:ffff:ffff::1": true,
+		"2001::1": true, "2001:0:4136:e378:8000:63bf:3fff:fdd2": true,
+		"2001:1::1": false, "2001:4860:4860::8888": false, "2003::1": false,
+	} {
+		if got := forwardIPIsPrivate(net.ParseIP(addr)); got != private {
+			t.Errorf("forwardIPIsPrivate(%s) = %v, want %v", addr, got, private)
+		}
+		err := forwardDialControl("tcp", net.JoinHostPort(addr, "443"), nil)
+		if (err != nil) != private {
+			t.Errorf("dial %s: %v, want refused %v", addr, err, private)
+		}
+	}
+}
+
 // NAT64 addresses reach IPv4 through a translator, so they count as private,
 // and the forward client never goes through an env proxy.
 func TestForwardRefusesNAT64AndProxies(t *testing.T) {

@@ -493,20 +493,23 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 		return true
 	}
 	got := map[string]bool{}
+	room := newFilterRoom(filters)
 	var ans relayAnswer
 	add := func(ev *nostr.Event) bool {
 		if ev == nil || got[ev.ID] {
 			return false
 		}
-		matched := false
+		var matches []int
 		for i, f := range filters {
 			if f.Matches(ev) {
-				counts[i]++
-				matched = true
+				matches = append(matches, i)
 			}
 		}
-		if !matched {
-			return false
+		if !room.take(matches) {
+			return false // matches nothing asked for, or more than the limits allow
+		}
+		for _, i := range matches {
+			counts[i]++
 		}
 		got[ev.ID] = true
 		ans.Events = append(ans.Events, ev)
@@ -558,6 +561,50 @@ func subscribeOnce(ctx context.Context, url string, filters nostr.Filters) relay
 			return ans
 		}
 	}
+}
+
+// filterRoom holds a REQ to its filters' limits, each on its own: the events
+// kept are never more than the relay could send keeping to every limit. An
+// event is charged to one filter it matches; when those are full, one they
+// hold moves to another filter it matches, so an event two filters share
+// never costs the room of an event only one of them asked for.
+type filterRoom struct {
+	filters nostr.Filters
+	held    [][][]int // per filter: the matches of each event charged to it
+}
+
+func newFilterRoom(filters nostr.Filters) *filterRoom {
+	return &filterRoom{filters: filters, held: make([][][]int, len(filters))}
+}
+
+// take charges an event matching the filters at matches; false when there is
+// no room for it. A filter without a limit always has room.
+func (r *filterRoom) take(matches []int) bool {
+	return r.charge(matches, make([]bool, len(r.filters)))
+}
+
+func (r *filterRoom) charge(matches []int, tried []bool) bool {
+	for _, i := range matches {
+		if tried[i] {
+			continue
+		}
+		tried[i] = true
+		limit := r.filters[i].Limit
+		if limit <= 0 {
+			return true
+		}
+		if len(r.held[i]) < limit {
+			r.held[i] = append(r.held[i], matches)
+			return true
+		}
+		for k, other := range r.held[i] {
+			if r.charge(other, tried) {
+				r.held[i][k] = matches
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // relaysFetch is one filter asked of several relays at once.
