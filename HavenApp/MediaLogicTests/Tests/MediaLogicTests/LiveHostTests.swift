@@ -2,7 +2,7 @@ import XCTest
 @testable import MediaLogic
 
 /// Who a live stream shows as live, over the cases the web and Android share
-/// (`web-vault/test/live-host-cases.json`), and what the live lists do with it.
+/// (`live-host-cases.json` and `live-service-cases.json` in `web-vault/test`), and what the live lists do with it.
 final class LiveHostTests: XCTestCase {
     private let a = LiveTestPerson(0xA11CE), b = LiveTestPerson(0xB0B), c = LiveTestPerson(0xCA401)
     private let now: Int64 = 1_900_000_000
@@ -13,19 +13,24 @@ final class LiveHostTests: XCTestCase {
     }
 
     func testTheSharedCases() throws {
+        try check("live-host-cases.json", count: 23)
+        try check("live-service-cases.json", count: 4)
+    }
+
+    private func check(_ name: String, count: Int) throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../web-vault/test/live-host-cases.json").standardized
+            .appendingPathComponent("../../../../web-vault/test/\(name)").standardized
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         let cases = try XCTUnwrap(json["cases"] as? [[String: Any]])
-        XCTAssertEqual(cases.count, 23)
+        XCTAssertEqual(cases.count, count)
         for one in cases {
             let name = try XCTUnwrap(one["name"] as? String), event = try XCTUnwrap(one["event"] as? [String: Any])
             XCTAssertEqual(try heard(event).checked()?.host, one["host"] as? String, name)
         }
     }
 
-    func testTheServicesAreZapStreamAndShosho() {
-        XCTAssertEqual(LiveHost.services.values.sorted(), ["shosho.live", "zap.stream"])
+    func testTheServices() {
+        XCTAssertEqual(LiveHost.services.values.sorted(), ["letsfo.com", "shosho.live", "streamroad.money", "zap.stream"])
         for service in LiveHost.services.keys {
             XCTAssertEqual(LiveHost.host(signer: service, tags: [named(a)]), a.pubkey)
             XCTAssertEqual(LiveHost.host(signer: service, tags: [named(a, "Speaker")]), service)
