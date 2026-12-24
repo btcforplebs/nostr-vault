@@ -20,7 +20,7 @@
     <link rel="apple-touch-icon" href="/assets/haven_icon.png">
     <link rel="stylesheet" href="/style.css?v=20261101">
     <link rel="stylesheet" href="/menu.css?v=20261025">
-    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261223">
     <script src="/docs/docs.js?v=20261025" defer></script>
     <script src="/menu.js?v=20261107" defer></script>
 </head>
@@ -103,7 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
-                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5.3</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -146,7 +146,7 @@
         <main class="docs-main">
             <p class="eyebrow">Mesh and your devices</p>
             <h1>Computers (desktop vaults)</h1>
-            <div class="docs-banner" role="note"><strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone and iPad 3.5.1, Android 3.5.0 and the web have it. The Mac App Store has 3.3.4 until Mac 3.5 passes review.</div>
+            <div class="docs-banner" role="note"><strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone, iPad and Mac 3.5.2, Android 3.5.3 and the web have it.</div>
 
             <article class="docs-article">
                 <p>A <strong>computer</strong> (Mac or Linux box) is one of your devices that keeps your whole history and stays on.
@@ -245,6 +245,8 @@
                     <li>A newly paired phone gets the scores straight away, without a first copy of your vault. Pull in My Web asks
                         every computer, direct ones first.</li>
                     <li>A Mac ranks while Nostr Vault is open.</li>
+                    <li><span class="tag tag-next">Web: coming soon</span> The web app can use the ranking too, from a file you save on a phone, tablet or Mac. See
+                        <a href="/docs/web-of-trust/#web-ranking">Hops 3 to 5 in the web app</a>.</li>
                     <li>A Linux box ranks for its setup account and each account signed in on it, and sends scores only to devices
                         paired with it. Remove a device on the box and it gets no more. The box can't nudge your phone, so the phone picks up new scores at its hourly
                         check or next catch-up.</li>

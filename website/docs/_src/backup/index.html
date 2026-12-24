@@ -7,13 +7,13 @@
   "eyebrow": "Your vault",
   "h1": "Keep a copy <span>you can restore</span>.",
   "lede": "Save your notes and media as files, roll back a list, or bring back a deleted post.",
-  "checked": "Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026",
+  "checked": "<!--if:apple-->Nostr Vault 3.5.3 and the web app<!--else-->Nostr Vault 3.5.2 (iPhone, iPad, Mac), 3.5.3 (Android) and the web app<!--endif-->",
   "description": "Back up and restore your vault's notes and media, restore an old follow list or other list, and un-delete posts you deleted by mistake.",
   "labels": {
-    "ios": ["Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Keep it full", "Export notes", "Following Backup", "Restore This List", "Scan Relays", "Up to 50 are kept", "Recently Deleted", "Un-delete", "Delete Forever", "Back up media", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
-    "android": ["Backup & Restore", "Notes (JSONL)", "Media", "Export Notes", "Import Notes", "Export Media", "Import Media", "Restore This List", "Un-delete", "Delete Forever", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
-    "mac": ["Backups", "Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Back up media", "Following Backup", "Recently Deleted"],
-    "web": ["Recover a List", "Look up and back up my lists", "Old versions of your lists", "Backup & Restore", "Export notes", "Import notes", "Save backup file", "Back up media", "Restore This List", "Un-delete"]
+    "ios": ["Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Keep it full", "Export notes", "Saved on this device", "Re-follow", "On your relays", "Scan Relays", "Recently Deleted", "Un-delete", "Delete Forever", "Back up media", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
+    "android": ["Backup & Restore", "Notes (JSONL)", "Media", "Export Notes", "Import Notes", "Export Media", "Import Media", "Saved on this device", "Re-follow", "On your relays", "Scan Relays", "Un-delete", "Delete Forever", "List backups", "Merge", "Look up and back up my lists", "Old versions of your lists"],
+    "mac": ["Backups", "Backup & Restore", "Export Notes", "Import Notes", "Import Media", "Back up media", "List backups", "Saved on this device", "Re-follow", "On your relays", "Scan Relays", "Recently Deleted"],
+    "web": ["Recover a List", "Look up and back up my lists", "Old versions of your lists", "Backup & Restore", "Export notes", "Import notes", "Save backup file", "Back up media", "Restore This List", "Re-follow", "Un-delete"]
   }
 }
 -->
@@ -50,27 +50,42 @@
 
 <section id="following">
 <p class="eyebrow">Your follow list</p>
-<h2>Following Backup</h2>
-<p>A buggy app can wipe your follow list. Nostr Vault keeps a snapshot on your device each time it changes,
-    up to 50.</p>
+<h2 id="following-backup">Get old follows back</h2>
+<p>A buggy app can wipe your follow list. Nostr Vault saves a copy on your device each time it changes, and
+    keeps the last 50. They are in the same place as the versions your vault keeps.</p>
+<!--if:apple--><!--else--><p><strong>iPhone, iPad and Mac (3.5.2):</strong></p>
 <ol>
-    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups;
-        web: Settings &rarr; Recover a List &rarr; Follows).</li>
-    <li>Pick a snapshot (web: tap <strong>Restore</strong> on it). It shows who you no longer follow and who was added since.</li>
+    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups).</li>
+    <li>Pick a snapshot. It shows who you no longer follow and who was added since.</li>
     <li>Re-follow one person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
     <li>Confirm. The restored list replaces your current one and is published to your relays.</li>
 </ol>
-<p>If your list was wiped somewhere else, <strong>Scan Relays</strong> looks for older copies on your
-    relays. The web app looks there each time you open the page.</p>
+<p><strong>Android and the web</strong> (iPhone, iPad and Mac from 3.5.3):</p><!--endif-->
+<ol>
+    <li>Open <span class="path">Settings &rarr; List backups &rarr; Follows</span> (<!--if:apple-->Mac: Settings &rarr; Backups
+        &rarr; List backups &rarr; Follows; <!--endif-->web: Settings &rarr; Recover a List &rarr; Follows).</li>
+    <li>Pick a version. The copies from your device are under <strong>Saved on this device</strong>; the web app
+        shows every version in one list. Tap <strong>Restore</strong> to see who you would follow again and who
+        you would unfollow. Nothing changes yet.</li>
+    <li>Tap <strong>Re-follow</strong> next to one person, or put the whole list back with
+        <strong>Restore</strong> (web: <strong>Restore This List</strong>). It replaces your current list and is
+        published to your relays.</li>
+</ol>
+<p>In the apps, your vault must be running to restore a list.</p>
+<p>If your list was wiped somewhere else, tap <strong>Scan Relays</strong><!--if:apple--> under <strong>On your relays</strong><!--endif-->
+    to look for older ones there. The web app looks each time you open the page.</p>
 </section>
 
 <section id="lists">
 <p class="eyebrow">Every list you keep</p>
 <h2>List backups</h2>
-<p>Your vault also keeps old versions of your other lists: mutes, bookmarks, relays, follow sets and more.</p>
+<p>Your vault also keeps old versions of your other lists: mutes, bookmarks, relays, follow sets and more. In the apps
+    it keeps the last 20 of each, and the one from before a list was wiped.</p>
 <ol>
     <li>Open <strong>List backups</strong> from the Vault dashboard or Settings (web: <strong>Recover a
         List</strong>). Each version shows which app saved it and what changed.</li>
+    <li>In the apps, tap <strong>Restore</strong> on a version. You see what would come back and what it would
+        replace before anything changes.</li>
     <li>If a list suddenly shrinks, a banner warns you. <span class="ui">Merge</span> puts the old entries back
         next to the new ones, so nothing added since is lost.</li>
 </ol>
@@ -101,14 +116,14 @@
     <li><span class="path">Settings &rarr; Backup &amp; Restore</span>: tap <strong>Export notes</strong>, then
         <strong>Save backup file</strong>. It's the same .zip the phone apps make (notes, private notes,
         messages, mentions, feed cache), so either restores the other. No photos or videos.</li>
-    <li><span class="path">Vault Dashboard &rarr; Keep it full &rarr; Back up media</span> saves this browser's
+    <li><span class="path">Vault Dashboard &rarr; Keep it full</span>, then <strong>Back up media</strong>, saves this browser's
         photos and videos as a .zip. The web app can't import media.</li>
     <li><strong>Import notes</strong> reads that .zip back, or a .jsonl backup from an older web app. Nothing
         is published either way.</li>
 </ul>
 <div class="docs-table-wrap">
 <table>
-    <tr><th></th><th>Notes</th><th>Media</th><th>Follow snapshots</th><th>Recently Deleted</th></tr>
+    <tr><th></th><th>Notes</th><th>Media</th><th>Follow list copies</th><th>Recently Deleted</th></tr>
     <tr><td>iPhone</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>Android</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>Mac</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>

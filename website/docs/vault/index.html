@@ -20,7 +20,7 @@
     <link rel="apple-touch-icon" href="/assets/haven_icon.png">
     <link rel="stylesheet" href="/style.css?v=20261101">
     <link rel="stylesheet" href="/menu.css?v=20261025">
-    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261223">
     <script src="/docs/docs.js?v=20261025" defer></script>
     <script src="/menu.js?v=20261107" defer></script>
 </head>
@@ -103,7 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
-                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5.3</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -201,9 +201,10 @@
                 <section id="vault-tab">
                 <p class="eyebrow">iPhone and Android</p>
                 <h2 id="the-vault-tab">The Vault tab</h2>
-                <p>The Vault tab opens on <strong>Vault</strong>, a list of everything new. To open the
-                    <strong>Vault Dashboard</strong>, tap the Vault button at the bottom right, or pick it at the end of the
-                    mode menu.</p>
+                <p>The Vault tab opens on <strong>Recent</strong>, a list of everything new (called Vault before 3.5.3, so still Vault on
+                    iPhone, iPad and Mac today). The menu at
+                    the top switches to your notes, media, zaps, bookmarks and more. To open the <strong>Vault Dashboard</strong>, tap
+                    the Vault button at the bottom right. On a page without that button, it's at the end of the menu.</p>
                 <p>The top card says <strong>Your vault is running</strong> (or starting, paused, needs a restart) and how long
                     it's been up. If it stops, tap the button to start it again. The card's menu has <strong>Copy Address</strong>,
                     <strong>Restart</strong>, <strong>Stop</strong> and <strong>Start</strong>. Below it:</p>
@@ -225,11 +226,18 @@
                     <li>Relay activity, then <strong>Advanced</strong> with <strong>Relay details</strong>. Your devices are in the
                         Vault Mesh card; media servers are under Vault settings (since 3.2.3).</li>
                 </ul>
-                <p><span class="tag tag-test">3.5</span> Each line in the Vault list shows its media the way the feed does: a video or
+                <p><span class="tag tag-test">3.5</span> Each line in Recent shows its media the way the feed does: a video or
                     YouTube link is a small picture with a play mark (tap it to open the post), a GIF moves, and the first other
                     link gets a link card. Media named only in a note's tags shows too, and a link shown as a picture or card leaves
                     the text. On iPhone, iPad, Mac, Android and the web.</p>
-                <p>With more than one account, chips over the Vault list switch between All and each account, with each
+                <h3 id="bookmarks">Bookmarks</h3>
+                <p><strong>Bookmark</strong> in a note's &bull;&bull;&bull; menu keeps it in Vault &rarr; Bookmarks. Bookmarks are
+                    public, on your Nostr bookmarks list. <span class="tag tag-test">3.5.3</span> <span class="tag tag-next">IPhone, iPad, Mac, web: coming soon</span> In every app and on the web,
+                    <span class="ui">Bookmark privately</span> encrypts it so only you can see it. <span class="ui">Make bookmark private</span> and
+                    <span class="ui">Make bookmark public</span> switch one over; relays may still hold the older public list. You need a key or signer that can encrypt. The
+                    Bookmarks page has the same choices, also for a post that can't be found. On Android the
+                    <a class="inline" href="/docs/media/#share">share sheet</a> can save one privately too.</p>
+                <p>With more than one account, chips over the list switch between All and each account, with each
                     account's new count.</p>
                 </section>
 

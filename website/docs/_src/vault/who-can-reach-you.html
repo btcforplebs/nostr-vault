@@ -98,9 +98,10 @@
 <ul>
     <li><strong>iPhone, iPad and Mac</strong>: same screen. On the Mac it's on the Your Vault page of Settings.</li>
     <li><strong>Android</strong>: same settings; the vault restarts for you when you change one.</li>
-    <li><strong>Web</strong>: no Follow Distance; the trust list is always 2 hops.
-        <span class="path">Settings &rarr; Who Can Reach You</span> has Minimum Followers and Refresh Trust
-        List, kept in that browser. The web app has no mesh, so no devices connect to the browser's copy.</li>
+    <li><strong>Web</strong>: the trust list is always 2 hops, and Follow Distance is only for messages.
+        <span class="path">Settings &rarr; Who Can Reach You</span> also has <!--if:web-->Minimum Followers, Refresh Trust List and
+        <a class="inline" href="/docs/web-of-trust/#web-ranking">Your ranking</a><!--else-->Minimum Followers and Refresh Trust
+        List<!--endif-->, kept in that browser. The web app has no mesh, so no devices connect to the browser's copy.</li>
     <li><strong>Linux box</strong>: no Who Can Reach You page.</li>
 </ul>
 <div class="note">

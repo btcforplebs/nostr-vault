@@ -20,7 +20,7 @@
     <link rel="apple-touch-icon" href="/assets/haven_icon.png">
     <link rel="stylesheet" href="/style.css?v=20261101">
     <link rel="stylesheet" href="/menu.css?v=20261025">
-    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261223">
     <script src="/docs/docs.js?v=20261025" defer></script>
     <script src="/menu.js?v=20261107" defer></script>
 </head>
@@ -103,7 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
-                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5.3</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -181,27 +181,41 @@
 
                 <section id="following">
                 <p class="eyebrow">Your follow list</p>
-                <h2 id="following-backup">Following Backup</h2>
-                <p>A buggy app can wipe your follow list. Nostr Vault keeps a snapshot on your device each time it changes,
-                    up to 50.</p>
+                <h2 id="following-backup">Get old follows back</h2>
+                <p>A buggy app can wipe your follow list. Nostr Vault saves a copy on your device each time it changes, and
+                    keeps the last 50. They are in the same place as the versions your vault keeps.</p>
+                <p><strong>iPhone, iPad and Mac (3.5.2):</strong></p>
                 <ol>
-                    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups;
-                        web: Settings &rarr; Recover a List &rarr; Follows).</li>
-                    <li>Pick a snapshot (web: tap <strong>Restore</strong> on it). It shows who you no longer follow and who was added since.</li>
+                    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups).</li>
+                    <li>Pick a snapshot. It shows who you no longer follow and who was added since.</li>
                     <li>Re-follow one person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
                     <li>Confirm. The restored list replaces your current one and is published to your relays.</li>
                 </ol>
-                <p>If your list was wiped somewhere else, <strong>Scan Relays</strong> looks for older copies on your
-                    relays. The web app looks there each time you open the page.</p>
+                <p><strong>Android and the web</strong> (iPhone, iPad and Mac from 3.5.3):</p>
+                <ol>
+                    <li>Open <span class="path">Settings &rarr; List backups &rarr; Follows</span> (web: Settings &rarr; Recover a List &rarr; Follows).</li>
+                    <li>Pick a version. The copies from your device are under <strong>Saved on this device</strong>; the web app
+                        shows every version in one list. Tap <strong>Restore</strong> to see who you would follow again and who
+                        you would unfollow. Nothing changes yet.</li>
+                    <li>Tap <strong>Re-follow</strong> next to one person, or put the whole list back with
+                        <strong>Restore</strong> (web: <strong>Restore This List</strong>). It replaces your current list and is
+                        published to your relays.</li>
+                </ol>
+                <p>In the apps, your vault must be running to restore a list.</p>
+                <p>If your list was wiped somewhere else, tap <strong>Scan Relays</strong>
+                    to look for older ones there. The web app looks each time you open the page.</p>
                 </section>
 
                 <section id="lists">
                 <p class="eyebrow">Every list you keep</p>
                 <h2 id="list-backups">List backups</h2>
-                <p>Your vault also keeps old versions of your other lists: mutes, bookmarks, relays, follow sets and more.</p>
+                <p>Your vault also keeps old versions of your other lists: mutes, bookmarks, relays, follow sets and more. In the apps
+                    it keeps the last 20 of each, and the one from before a list was wiped.</p>
                 <ol>
                     <li>Open <strong>List backups</strong> from the Vault dashboard or Settings (web: <strong>Recover a
                         List</strong>). Each version shows which app saved it and what changed.</li>
+                    <li>In the apps, tap <strong>Restore</strong> on a version. You see what would come back and what it would
+                        replace before anything changes.</li>
                     <li>If a list suddenly shrinks, a banner warns you. <span class="ui">Merge</span> puts the old entries back
                         next to the new ones, so nothing added since is lost.</li>
                 </ol>
@@ -232,14 +246,14 @@
                     <li><span class="path">Settings &rarr; Backup &amp; Restore</span>: tap <strong>Export notes</strong>, then
                         <strong>Save backup file</strong>. It's the same .zip the phone apps make (notes, private notes,
                         messages, mentions, feed cache), so either restores the other. No photos or videos.</li>
-                    <li><span class="path">Vault Dashboard &rarr; Keep it full &rarr; Back up media</span> saves this browser's
+                    <li><span class="path">Vault Dashboard &rarr; Keep it full</span>, then <strong>Back up media</strong>, saves this browser's
                         photos and videos as a .zip. The web app can't import media.</li>
                     <li><strong>Import notes</strong> reads that .zip back, or a .jsonl backup from an older web app. Nothing
                         is published either way.</li>
                 </ul>
                 <div class="docs-table-wrap">
                 <table>
-                    <tr><th></th><th>Notes</th><th>Media</th><th>Follow snapshots</th><th>Recently Deleted</th></tr>
+                    <tr><th></th><th>Notes</th><th>Media</th><th>Follow list copies</th><th>Recently Deleted</th></tr>
                     <tr><td>iPhone</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
                     <tr><td>Android</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
                     <tr><td>Mac</td><td>.zip</td><td>.zip</td><td>Yes</td><td>Yes</td></tr>
@@ -248,7 +262,7 @@
                 </div>
                 </section>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.3.2 (iPhone, iPad, Mac 92; Android 141; Linux v3.3.1-linux) and the web app, December 2026.</p>
+            <p class="docs-checked">Checked against Nostr Vault 3.5.2 (iPhone, iPad, Mac), 3.5.3 (Android) and the web app.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/vault/who-can-reach-you/"><span>Previous</span>Who Can Reach You</a>
                 <a class="next" href="/docs/media/"><span>Next</span>Media servers</a>

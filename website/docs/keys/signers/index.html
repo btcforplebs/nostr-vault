@@ -20,7 +20,7 @@
     <link rel="apple-touch-icon" href="/assets/haven_icon.png">
     <link rel="stylesheet" href="/style.css?v=20261101">
     <link rel="stylesheet" href="/menu.css?v=20261025">
-    <link rel="stylesheet" href="/docs/docs.css?v=20261025">
+    <link rel="stylesheet" href="/docs/docs.css?v=20261223">
     <script src="/docs/docs.js?v=20261025" defer></script>
     <script src="/menu.js?v=20261107" defer></script>
 </head>
@@ -103,7 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
-                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5.3</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -214,6 +214,9 @@
                 <ul>
                     <li>The signer may ask you to approve each post, like and message. If nothing happens, open the signer and look
                         for a pending request.</li>
+                    <li><span class="tag tag-test">3.5.3</span> If a remote signer doesn't answer, the app keeps asking for up to 5
+                        minutes and shows <strong>Still trying your signer…</strong> with <span class="ui">Cancel</span> (every app,
+                        the web too). <span class="tag tag-next">IPhone, iPad, Mac, web: coming soon</span> On a phone, tablet or Mac, opening Nostr Vault again asks at once.</li>
                     <li>Sending to your own devices doesn't need the signer. Since 3.2.2, with a bunker (or Amber on Android), posts,
                         photos and files reach the devices in Your Devices without a tap, signed with the phone's own mesh key. Only a
                         copy to a public media server asks your signer.</li>
