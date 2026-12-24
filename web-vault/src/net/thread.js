@@ -1,8 +1,10 @@
 // A note's thread: the network fills Haven /feed with the root and its replies, the screen reads them back from
 // Haven, and buildThread() turns them into a tree from the NIP-10 `e` tags.
 import { verifyEvent } from "nostr-tools/pure"
+import { normalizeURL } from "nostr-tools/utils"
 import { pool, uniq } from "./pool.js"
 import { fetchFromParentRelays } from "./parent-hints.js"
+import { cardCopy } from "./feed-roots.js"
 import { lookupInboxes } from "./inbox-targets.js"
 import { relayKey } from "./relay-directory.js"
 import { fetchNoteFromAuthor } from "./note-lookup.js"
@@ -226,6 +228,15 @@ export function streamQuery(urls, filter, { maxWait = 6000, settle = SETTLE_MS, 
   return { settled, done, close: () => ends.forEach(end => end()) }
 }
 
+/** Lets the next ask dial `urls` even if their last connect just failed: the pool rests such a relay for a minute or
+ *  more (pool.js COOL_DOWN_MS), so asking again after 5 s would skip the very relays that were down. */
+export function dialAgain(urls) {
+  for (const url of urls) try {
+    const k = normalizeURL(url), cool = pool.coolDowns.get(k)
+    if (cool) pool.coolDowns.set(k, { ...cool, until: 0 })
+  } catch {}
+}
+
 /** Fetch the note, its root and the replies from the network into Haven /feed. Read-only on the network: nothing
  *  is signed. What arrives is stored at once and `onProgress()` called, so the screen can draw it straight away;
  *  `onRoot(rootId, note)` fires as soon as the root is known. Resolves when every step has settled (streamQuery);
@@ -263,6 +274,7 @@ export async function syncThread(vault, id, relays, { maxWait = 6000, settle = S
   // Replies to the opened note itself don't wait for the note: ask for them while it is being found.
   const own = ask({ kinds: [1], "#e": [id], limit: 500 }, { onevent: replies })
   let note = local[0]
+  if (!note && (note = cardCopy(id))) put(note) // the feed card already has it
   if (!note) {
     const found = ask({ ids: [id] }, { onevent: ev => { if (ev.id === id) put(ev) }, enough: evs => evs.some(e => e.id === id) })
     note = (await found.settled).find(e => e.id === id)
