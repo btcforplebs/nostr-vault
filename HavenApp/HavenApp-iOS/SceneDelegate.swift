@@ -13,9 +13,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // A widget tap can be what launched us. The UI is not up yet, so defer
         // the route until after the first render -- posting into an empty
         // NotificationCenter here would be dropped on the floor.
-        if let url = connectionOptions.urlContexts.first?.url {
+        if let context = connectionOptions.urlContexts.first {
+            let url = context.url
+            let opener = context.options.sourceApplication
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                if MeshignSignIn.shared.handle(url) { return }
+                if MeshignSignIn.shared.handle(url, from: opener) { return }
                 NVDeepLinkRouter.handle(url)
             }
         }
@@ -172,10 +174,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     /// Widget tap while the app is already running.
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        guard let url = URLContexts.first?.url else { return }
+        guard let context = URLContexts.first else { return }
+        let url = context.url
+        let opener = context.options.sourceApplication
         Task { @MainActor in
             // Meshign's sign-in answer (FIPS signer, spec §1.1-1.2).
-            if MeshignSignIn.shared.handle(url) { return }
+            if MeshignSignIn.shared.handle(url, from: opener) { return }
             NVDeepLinkRouter.handle(url)
         }
     }
