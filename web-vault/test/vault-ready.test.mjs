@@ -160,6 +160,24 @@ test("the screen lets go once the first page and its authors' names are stored; 
   assert.equal(v.feed.evs.filter(e => e.kind === 0).length, 1000)
 })
 
+test("only a silent relay left: the feed step ends, and a Feed opened after that hears it too", async t => {
+  localStorage.m.clear()
+  relays(t)
+  const quick = pool.querySync, silent = []
+  t.mock.method(pool, "querySync", (urls, f, o) => f.kinds.includes(6) && urls[0] === DEFAULT_RELAYS[0] ? new Promise(r => silent.push(r)) : quick(urls, f, o))
+  const steps = {}
+  const { filled } = await prepareVault({ vault: vault(), pubkey: ME, local: empty, onStep: (id, s) => { steps[id] = { ...steps[id], ...s } } })
+  for (let i = 0; i < 500 && steps.feed.state !== "done"; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual([steps.feed.state, steps.feed.done, steps.feed.of], ["done", 300, 300])
+  const heard = []
+  assert.ok(silent.length, "one relay is still out")
+  const joined = backgroundFill().join(p => heard.push(p))
+  assert.equal(heard[0]?.read, true)
+  const over = setInterval(() => { for (const r of silent.splice(0)) r([]) }, 5)
+  await joined; await filled
+  clearInterval(over)
+})
+
 test("the first page counts as in once a page of notes is stored, without waiting for the slowest relay", async t => {
   localStorage.m.clear()
   t.mock.method(pool, "ensureRelay", async () => ({}))
