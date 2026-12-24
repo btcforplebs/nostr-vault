@@ -90,6 +90,11 @@ jobs:
           for m in x11 wayland; do NV_WT_CMD="flatpak run app.nostrvault.Desktop" NV_WT_CONTROL=0 \
             NV_WT_BIN=/app/bin/nostr-vault-desktop sh ../native/test/window-test.sh $m blank "$RUNNER_TEMP/window" || r=1; done
           xvfb-run -a flatpak run --env=NV_TEST_NPUB="$npub" --command=python3 app.nostrvault.Desktop -I - < test/smoke.py
+          # The tray's alert goes through the notification portal here, and a click comes back that way (nv_alerts.py).
+          sudo apt-get install -y -q --no-install-recommends python3-gi # for the stand-in portal, on the runner
+          NV_WT_CMD="flatpak run app.nostrvault.Desktop" NV_WT_CONTROL=0 \
+            NV_WT_PY="flatpak run --command=python3 app.nostrvault.Desktop -I" NV_WT_BIN=/app/bin/nostr-vault-desktop \
+            sh ../native/test/window-test.sh x11 alerts "$RUNNER_TEMP/window" || r=1
           # The runtime's WebKitGTK (Tron, beta 6: not checked). 2.54.0 and 2.54.1 crash on a paste with an empty
           # clipboard: there the window's paste guard must be on. Read with the window's own code (webkit_version,
           # PASTE_GUARD) inside the Flatpak.

@@ -18,8 +18,18 @@ XML = """<node>
  <method name="RemoveNotification"><arg type="s" direction="in"/></method>
  <signal name="ActionInvoked"><arg type="s"/><arg type="s"/><arg type="av"/></signal>
 </interface>
+<interface name="org.freedesktop.portal.ProxyResolver">
+ <method name="Lookup"><arg type="s" direction="in"/><arg type="as" direction="out"/></method>
+</interface>
+<interface name="org.freedesktop.portal.NetworkMonitor">
+ <method name="GetStatus"><arg type="a{sv}" direction="out"/></method>
+ <method name="GetAvailable"><arg type="b" direction="out"/></method>
+ <method name="GetMetered"><arg type="b" direction="out"/></method>
+ <method name="GetConnectivity"><arg type="u" direction="out"/></method>
+ <method name="CanReach"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="b" direction="out"/></method>
+</interface>
 </node>"""
-fd, portal = Gio.DBusNodeInfo.new_for_xml(XML).interfaces
+fd, portal, proxy, network = Gio.DBusNodeInfo.new_for_xml(XML).interfaces
 alerts = 0
 
 
@@ -49,6 +59,14 @@ def called(bus, _sender, path, iface, method, params, inv):
     elif method in ("CloseNotification", "RemoveNotification"):
         say(withdrawn=True)
         inv.return_value(None)
+    elif method == "Lookup":  # with a portal on the bus, a Flatpak's WebKit asks it before it loads anything
+        inv.return_value(GLib.Variant("(as)", (["direct://"],)))
+    elif method == "GetStatus":
+        inv.return_value(GLib.Variant("(a{sv})", ({"available": GLib.Variant("b", True), "metered": GLib.Variant("b", False), "connectivity": GLib.Variant("u", 4)},)))
+    elif method in ("GetAvailable", "CanReach", "GetMetered"):
+        inv.return_value(GLib.Variant("(b)", (method != "GetMetered",)))
+    elif method == "GetConnectivity":
+        inv.return_value(GLib.Variant("(u)", (4,)))
     elif method == "GetCapabilities":
         inv.return_value(GLib.Variant("(as)", (["actions", "body"],)))
     else:
@@ -57,7 +75,8 @@ def called(bus, _sender, path, iface, method, params, inv):
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 bus.register_object("/org/freedesktop/Notifications", fd, called, None, None)
-bus.register_object("/org/freedesktop/portal/desktop", portal, called, None, None)
+for iface in (portal, proxy, network):
+    bus.register_object("/org/freedesktop/portal/desktop", iface, called, None, None)
 for name in ("org.freedesktop.Notifications", "org.freedesktop.portal.Desktop"):
     Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.REPLACE, None, None)
 GLib.MainLoop().run()
