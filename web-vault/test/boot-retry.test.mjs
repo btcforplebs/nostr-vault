@@ -15,7 +15,7 @@ test("network failures are told apart from the relay's own", () => {
 
 test("main.jsx re-runs the boot on a retry, only before Haven is up", () => {
   const main = readFileSync(new URL("../main.jsx", import.meta.url), "utf8")
-  assert.match(main, /\}, \[session\?\.pubkey, bootTry\]\)/)
+  assert.match(main, /\}, \[session\?\.pubkey, bootTry, person === null\]\)/)
   assert.match(main, /if \(!error \|\| !networkBootError\(error\) \|\| vault\) return/)
   assert.match(main, /addEventListener\("online", again\)/)
 })

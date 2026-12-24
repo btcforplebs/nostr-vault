@@ -6,11 +6,12 @@
 // FrontDoor, Logen 2026-11-06): Create an account makes one; Bring an account signs in with yours.
 export const BRING_ACCOUNT = "Bring an account"
 
-/** The tour a new account sees once, after it's in. Short: it teaches while the first notes come in. */
+/** The tour a new account sees once, after it's in. Short: it teaches while the first notes come in. Only the
+ *  Linux app makes keys, so "this computer" is right for everyone who sees it. */
 export const TOUR = [
-  { title: "Your vault", body: "Nostr Vault keeps your notes, messages and photos in this browser. Open the Vault Dashboard to see what's in it and keep it full." },
+  { title: "Your vault", body: "Nostr Vault keeps your notes, messages and photos on this computer. Open the Vault Dashboard to see what's in it and keep it full." },
   { title: "Your feed", body: "Following shows the people you follow. Search finds more, and your web of trust keeps strangers' spam out of your replies." },
-  { title: "Your keys", body: "Your secret key is locked with your password in this browser. Keep the copy you saved somewhere safe: it's the only way back in." },
+  { title: "Your keys", body: "Your secret key is locked with your password on this computer. Keep the copy you saved somewhere safe: if this computer is lost, it's the only way back in." },
 ]
 const TOUR_KEY = "nv-tour-done" // per account, so sign-out (haven/vault.js accountKeys) forgets it
 export const tourDone = (pk, storage = globalThis.localStorage) => { try { return storage?.getItem(`${TOUR_KEY}:${pk}`) === "1" } catch { return true } }
