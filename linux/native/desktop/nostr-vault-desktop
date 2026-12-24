@@ -32,6 +32,7 @@ import nv_heal  # noqa: E402  (stray WebKit trees; what the window starts gets n
 import nv_fonts  # noqa: E402  (a page that spins listing a huge font set: its own small one)
 import nv_shell  # noqa: E402  (alerts, saved files, links from other apps, the unread count)
 import nv_alerts  # noqa: E402  (the tray's "something new" while the window is closed)
+import nv_drives  # noqa: E402  (where the vault could live, for the setup page)
 
 nv_paint.choose()
 
@@ -223,33 +224,6 @@ def answers(port):
         return True  # anything answering HTTP is havend
     except Exception:  # noqa: BLE001 - connection refused, timeout: not up
         return False
-
-
-def drive_choices():
-    """Places the vault could live: real drives, most free space first."""
-    seen, out = set(), []
-    try:
-        with open("/proc/mounts", encoding="utf-8") as f:
-            mounts = [line.split() for line in f]
-    except OSError:
-        mounts = []
-    skip = ("/boot", "/snap", "/run", "/dev", "/sys", "/proc", "/tmp", "/etc", "/var/lib/docker")
-    for m in mounts:
-        dev, mnt = m[0], m[1].replace("\\040", " ")
-        fstype, opts = (m[2], m[3].split(",")) if len(m) > 3 else ("", [])
-        if "ro" in opts or fstype in ("iso9660", "squashfs", "udf"):
-            continue  # a CD, a snap or anything read-only can't hold a vault
-        if not dev.startswith("/dev/") or any(mnt == s or mnt.startswith(s + "/") for s in skip) or dev in seen:
-            continue
-        seen.add(dev)
-        try:
-            du = shutil.disk_usage(mnt)
-        except OSError:
-            continue
-        path = "/var/lib/nostr-vault" if mnt in ("/", "/var") else mnt.rstrip("/") + "/nostr-vault"
-        out.append({"path": path, "free": du.free, "sd": dev.startswith("/dev/mmcblk")})
-    out.sort(key=lambda d: -d["free"])
-    return out
 
 
 class App(Gtk.Application):
@@ -691,7 +665,7 @@ class App(Gtk.Application):
         if fp:
             self.load_local("setup.html", {"page": "setup", "drives": fp.drives(), "setup": True})
             return
-        self.load_local("setup.html", {"page": "setup", "drives": drive_choices(), "setup": os.access(SETUP, os.X_OK)})
+        self.load_local("setup.html", {"page": "setup", "drives": nv_drives.drive_choices(), "setup": os.access(SETUP, os.X_OK)})
 
     def load_waiting(self, route, crashed=False):
         self.page = "waiting"
