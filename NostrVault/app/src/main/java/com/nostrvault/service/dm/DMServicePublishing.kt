@@ -44,8 +44,11 @@ import com.nostrvault.relay.relayListsFor
         // are out there and have to be dropped. Filtering can empty a list;
         // falling through to the next source is what stops that from silently
         // delivering nowhere.
-        // At most DMSendRelays.MAX of each source (DMSendRelays.pick).
-        nostrService.dmRelayLists.value[pubkey]?.let(DMSendRelays::reachable)?.let { if (it.isNotEmpty()) return it }
+        // Of someone else's list only public relays count, your own accounts
+        // keep their home relays (DMSendRelays.listed). At most
+        // DMSendRelays.MAX of each source.
+        val own = EngineRelayLists.others(nostrService, listOf(pubkey)).isEmpty()
+        DMSendRelays.listed(nostrService.dmRelayLists.value[pubkey], own).let { if (it.isNotEmpty()) return it }
 
         // Not known yet: ask for it and wait, the engine's directory first
         // (lane D-L), instead of a fixed 4 s.
@@ -54,14 +57,13 @@ import com.nostrvault.relay.relayListsFor
         // Someone else gets their DM relays (kind 10050) only, never their
         // general list or ours: a DM sent where they don't read it is lost
         // (lean decision 6). Empty means "can't reach them" to the caller.
-        if (nip17 && EngineRelayLists.others(nostrService, listOf(pubkey)).isNotEmpty()) {
-            return dm?.let(DMSendRelays::reachable).orEmpty()
-        }
+        if (nip17 && !own) return DMSendRelays.listed(dm, own)
         // Your own accounts (your copy) and kind 4 keep the fallbacks.
         return DMSendRelays.pick(
             dmInbox = dm,
             inbox = nostrService.relayLists.value[pubkey],
             ownWrite = configStore.config.value.activeBlastrRelays,
+            own = own,
         )
     }
 
