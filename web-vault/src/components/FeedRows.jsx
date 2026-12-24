@@ -15,6 +15,7 @@ import { FeedThreadCardMemo, openIn } from "./FeedThreadCard.jsx"
 import { hasKindBody } from "./FeedKinds.jsx"
 import { buildThreads, missingParents } from "../net/feed-layout.js"
 import { fetchNotes } from "../net/notifications.js"
+import { roots } from "../net/feed-roots.js"
 import { fetchFromParentRelays } from "../net/parent-hints.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { threadRefs } from "../net/thread.js"
@@ -68,9 +69,8 @@ function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpen
     rootUnavailable={!t.root && fetched.has(t.rootId)} rootHidden={t.root && !hiddenOnlyByWord(t.root, blocked) ? hiddenWhy(t.root, blocked) : null} /></Ranked></Fragment>)
 }
 
-// Roots asked for this page load, id -> { ev (null when nobody had it), at }: coming back to the Feed draws them from
-// here rather than asking the relays for the same roots again. One nobody had is asked again after ROOT_RETRY_MS.
-const roots = new Map()
+// Coming back to the Feed draws the roots asked for this page load (net/feed-roots.js) rather than asking the relays for
+// them again. One nobody had is asked again after ROOT_RETRY_MS.
 export const ROOT_RETRY_MS = 5 * 60_000
 export const forgetRoots = () => roots.clear() // tests
 
