@@ -23,7 +23,7 @@ import java.security.MessageDigest
 
 /** Who a live stream shows as live, over the cases web and the apps share. Web twin: test/live-host.test.mjs. */
 class LiveHostTest {
-    private val file = File("../../web-vault/test/live-host-cases.json")
+    private val files = listOf("live-host-cases.json" to 23, "live-service-cases.json" to 4)
     private val now = 1_900_000_000L
 
     // Made-up people, with keys to sign as.
@@ -62,8 +62,10 @@ class LiveHostTest {
     private fun proof(by: String, signer: String, d: String) = TestSecp256k1.sign(secrets[by]!!, sha256("30311:$signer:$d"))
 
     @Test fun `the shared cases`() {
-        val cases = Json.parseToJsonElement(file.readText()).jsonObject["cases"]!!.jsonArray.map { it.jsonObject }
-        assertEquals(23, cases.size)
+        val cases = files.flatMap { (name, count) ->
+            Json.parseToJsonElement(File("../../web-vault/test/$name").readText()).jsonObject["cases"]!!.jsonArray
+                .map { it.jsonObject }.also { assertEquals(name, count, it.size) }
+        }
         for (case in cases) {
             val name = case["name"]!!.jsonPrimitive.content
             val host = case["host"]!!.jsonPrimitive.contentOrNull
@@ -73,8 +75,8 @@ class LiveHostTest {
         }
     }
 
-    @Test fun `the services are zap stream and shosho live, by key`() {
-        assertEquals(listOf("zap.stream", "shosho.live"), LiveHost.SERVICES.values.toList())
+    @Test fun `the known services, by key`() {
+        assertEquals(listOf("zap.stream", "shosho.live", "streamroad.money", "letsfo.com"), LiveHost.SERVICES.values.toList())
     }
 
     @Test fun `only a kind 30311 event with a good signature and plain tags goes in a list`() {

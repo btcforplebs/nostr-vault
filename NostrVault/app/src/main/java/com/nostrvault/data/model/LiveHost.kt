@@ -18,7 +18,7 @@ import java.security.MessageDigest
  *   (c) the tag carries their NIP-53 proof.
  * Otherwise the stream is its signer's. An event whose own signature is bad
  * shows nobody. The same rule, and the same test cases
- * (web-vault/test/live-host-cases.json), as web `readers/live-host.js` and iOS.
+ * (web-vault/test/live-host-cases.json, live-service-cases.json), as web `readers/live-host.js` and iOS.
  */
 object LiveHost {
     /**
@@ -28,6 +28,8 @@ object LiveHost {
     val SERVICES: Map<String, String> = mapOf(
         "cf45a6ba1363ad7ed213a078e710d24115ae721c9b47bd1ebf4458eaefb4c2a5" to "zap.stream", // _@zap.stream
         "85df822a86599ffbe8143db1e1e1bf2d162fa60fc685c65515963e67cfd7499f" to "shosho.live", // shobot@shosho.live
+        "849317bd734111b02d36091af6611ffb55b85a12364a9849bc14d41c6012f95d" to "streamroad.money", // _@streamroad.money
+        "d3495bbc01ac822936ee78943d0db59768278cf834f63d6a356f85823f7121ff" to "letsfo.com", // s1@letsfo.com (Let's Fo Live)
     )
 
     /**
