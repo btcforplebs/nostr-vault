@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.LiveHost
 import com.nostrvault.data.model.LiveStatusBook
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.data.remote.LookupSocketPool
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
@@ -67,7 +67,7 @@ class LiveStatusService @Inject constructor(
 
     /** The stream [pubkey] is hosting right now, if any. */
     fun stream(hostedBy: String): LiveStream? = synchronized(lock) {
-        if (hostedBy !in _liveHosts.value) null else book.liveStream(hostedBy, nowSeconds())
+        if (hostedBy !in _liveHosts.value) null else book.liveStream(hostedBy, nowSeconds(), blocked())
     }
 
     /** An avatar for [pubkey] is on screen. */
@@ -128,14 +128,7 @@ class LiveStatusService @Inject constructor(
             if (array.size < 3 || array[0].jsonPrimitive.content != "EVENT" ||
                 array[1].jsonPrimitive.content != subId
             ) return
-            val event = array[2].jsonObject
-            if (event["kind"]?.jsonPrimitive?.content?.toIntOrNull() != LiveStream.KIND) return
-            LiveStream.from(
-                pubkey = event["pubkey"]?.jsonPrimitive?.content.orEmpty(),
-                createdAt = event["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                tags = event["tags"]?.jsonArray?.map { tag -> tag.jsonArray.map { it.jsonPrimitive.content } }
-                    ?: emptyList(),
-            ) ?: return
+            LiveHost.stream(array[2].jsonObject) ?: return
         } catch (e: Exception) {
             Log.w(TAG, "unparseable relay message: ${e.message}")
             return
@@ -143,11 +136,13 @@ class LiveStatusService @Inject constructor(
         if (synchronized(lock) { book.ingest(stream) }) republish()
     }
 
+    private fun blocked(): Set<String> = configStore.config.value.blockedForActiveAccount()
+        .mapNotNull { nostrService.npubToHex(it) }
+        .toSet()
+
     private fun republish() {
-        val blocked = configStore.config.value.blockedForActiveAccount()
-            .mapNotNull { nostrService.npubToHex(it) }
-            .toSet()
-        val hosts = synchronized(lock) { book.liveHosts(nowSeconds()) } - blocked
+        val blocked = blocked()
+        val hosts = synchronized(lock) { book.liveHosts(nowSeconds(), blocked) }
         if (hosts != _liveHosts.value) _liveHosts.value = hosts
     }
 }

@@ -97,10 +97,10 @@ data class FeedDashboardSnapshot(
 
                 if (e.kind == LiveStream.KIND) {
                     // Hosted on a service, a stream's author is the service;
-                    // the host is in a `p` tag. Either one being followed counts.
-                    val stream = LiveStream.from(e.pubkey, e.createdAt, e.tags) ?: continue
-                    if (!(stream.hostPubkey in follows || e.pubkey in follows)) continue
-                    if (stream.hostPubkey in blocked || !stream.isPlayableLive || !stream.isOnAirAt(now)) continue
+                    // the host is in a `p` tag (LiveHost). Either one being followed counts.
+                    val stream = LiveHost.ofVerified(e.pubkey, e.createdAt, e.tags) ?: continue
+                    if (!stream.isOf(follows)) continue
+                    if (stream.isBlocked(blocked) || !stream.isPlayableLive || !stream.isOnAirAt(now)) continue
                     val old = liveByAddress[stream.address]
                     if (old == null || old.createdAt < stream.createdAt) liveByAddress[stream.address] = stream
                     continue

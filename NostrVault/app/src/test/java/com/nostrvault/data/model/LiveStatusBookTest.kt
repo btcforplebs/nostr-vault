@@ -44,6 +44,19 @@ class LiveStatusBookTest {
         assertNull(book.liveStream(author, now))
     }
 
+    @Test fun `a stream by, or naming, someone blocked lights nobody up`() {
+        val book = LiveStatusBook()
+        // Someone else's stream names the streamer: the signer hosts it (LiveHost).
+        book.ingest(LiveHost.ofVerified(author, now - 60, listOf(
+            listOf("d", "x"), listOf("streaming", "https://example.com/live.m3u8"), listOf("p", streamer, "", "Host"),
+        ))!!)
+        assertEquals(setOf(author), book.liveHosts(now, setOf(guest)))
+        for (who in listOf(author, streamer)) {
+            assertTrue(book.liveHosts(now, setOf(who)).isEmpty())
+            assertNull(book.liveStream(author, now, setOf(who)))
+        }
+    }
+
     @Test fun `a newer ended copy replaces the live one, an older one does not`() {
         val book = LiveStatusBook()
         book.ingest(stream(createdAt = now - 60))

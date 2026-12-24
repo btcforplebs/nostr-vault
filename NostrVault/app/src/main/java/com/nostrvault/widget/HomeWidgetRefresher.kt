@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.LiveHost
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.LiveFeedService
@@ -158,19 +159,15 @@ class HomeWidgetRefresher @Inject constructor(
                 author = s.authorPubkey,
                 createdAt = s.createdAt,
                 tags = tagsByStream[s.address to s.createdAt].orEmpty(),
+                hostChecked = true,
             )
         }
         write { it.copy(live = VaultSnapshot.LiveNow(me, now, followsSomeone = true, streams = items)) }
         true
     }
 
-    private fun streamOf(event: JsonObject): Pair<LiveStream, List<List<String>>>? {
-        if ((event["kind"] as? JsonPrimitive)?.intOrNull != LiveStream.KIND) return null
-        val pubkey = (event["pubkey"] as? JsonPrimitive)?.contentOrNull ?: return null
-        val createdAt = (event["created_at"] as? JsonPrimitive)?.longOrNull ?: return null
-        val tags = tagsOf(event)
-        return LiveStream.from(pubkey, createdAt, tags)?.let { it to tags }
-    }
+    private fun streamOf(event: JsonObject): Pair<LiveStream, List<List<String>>>? =
+        LiveHost.stream(event)?.let { it to tagsOf(event) }
 
     /** The REQ's filter objects, as the strings queryRawEvents takes. */
     private fun filtersOf(req: String): List<String> =

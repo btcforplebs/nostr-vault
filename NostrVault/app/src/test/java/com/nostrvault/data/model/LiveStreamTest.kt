@@ -147,7 +147,7 @@ class LiveStreamTest {
         assertEquals(service, s.authorPubkey)
         // Chat and naddr address the event the service signed.
         assertEquals("30311:$service:radio", s.address)
-        assertEquals(setOf(service, streamer), s.hosts)
+        assertTrue(s.isOf(setOf(service)) && s.isOf(setOf(streamer)))
     }
 
     @Test fun `a self-signed stream is its own host`() {

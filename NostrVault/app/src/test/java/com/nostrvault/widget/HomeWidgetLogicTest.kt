@@ -1,5 +1,6 @@
 package com.nostrvault.widget
 
+import com.nostrvault.data.model.LiveHost
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.ui.navigation.DeepLinkRouter
 import com.nostrvault.ui.navigation.NostrEntityDecoder
@@ -61,6 +62,19 @@ class HomeWidgetLogicTest {
             follows = setOf(alice), blocked = emptySet(), nowSeconds = now,
         )
         assertEquals(alice, picked.single().hostPubkey)
+    }
+
+    @Test fun `someone else's stream naming a follow is not theirs, and naming someone blocked hides it`() {
+        fun pick(follows: Set<String>, blocked: Set<String> = emptySet()) = LiveNowRules.pick(
+            listOf(LiveHost.ofVerified(bob, now - 60, listOf(
+                listOf("d", "x"), listOf("status", "live"), listOf("streaming", "https://x.example/live.m3u8"),
+                listOf("p", alice, "", "host"),
+            ))!!),
+            follows, blocked, now,
+        ).map { it.hostPubkey }
+        assertEquals(emptyList<String>(), pick(setOf(alice)))
+        assertEquals(listOf(bob), pick(setOf(bob)))
+        assertEquals(emptyList<String>(), pick(setOf(bob), blocked = setOf(alice)))
     }
 
     @Test fun `unfollowed, blocked, stale and unplayable streams stay out`() {
