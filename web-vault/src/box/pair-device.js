@@ -23,6 +23,20 @@ export function refusalLine(refusal, { otherRole = "" } = {}) {
   return refusalText(refusal, { role: otherRole }) ?? null
 }
 
+/** Whether `now` is another pairing, or another device, than the `shown` status. An older box names no run. */
+export function pairingChanged(shown, now) {
+  if (!["waiting", "hello"].includes(shown?.state) || !now || now.state === "idle") return false
+  if (now.state === "busy") return true
+  if (shown.run && now.run) { if (shown.run !== now.run) return true }
+  else if (shown.state === "hello" && now.state === "waiting") return true
+  return Boolean(shown.device?.npub && now.device?.npub && shown.device.npub !== now.device.npub)
+}
+
+/** What to say when the pairing on screen was swapped for another; `step`: the new one's (pairView). */
+export const changedLine = step => step === "hello"
+  ? "A newer request took the place of the one you were looking at. Check the four words again."
+  : "A newer code took the place of the one you were looking at."
+
 /**
  * The screen for a pairing status: `{ step, title, text, code?, words?, device?, confirmText?, role?, secondsLeft?,
  * canCancel, canStart, canConfirm?, error? }`. `step`: idle | waiting | hello | linked | failed | busy.
