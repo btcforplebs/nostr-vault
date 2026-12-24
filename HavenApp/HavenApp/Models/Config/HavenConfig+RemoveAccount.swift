@@ -23,5 +23,7 @@ extension HavenConfig {
         blockedNpubsPerAccount.removeValue(forKey: npub)
         reachPerAccount.removeValue(forKey: npub)
         blockedNpubsLastSyncTimestamp.removeValue(forKey: npub)
+        // Keyed by hex, unlike the others.
+        relayListsPerAccount.removeValue(forKey: Self.relayAccountKey(npub))
     }
 }
