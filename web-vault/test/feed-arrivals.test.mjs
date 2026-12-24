@@ -10,17 +10,20 @@ import { freshNotes, insertNotes, capNotes, MAX_NOTES } from "../src/net/feed-wi
 const note = (id, created_at) => ({ id, kind: 1, created_at, tags: [], content: id })
 const ids = list => list.map(n => n.id)
 
-test("a live note behind the list's top is still new: the watermark guards the reload page only", () => {
+test("a live note goes in whatever its time; a page read back brings only what isn't shown and wasn't trimmed", () => {
   const shown = [note("a", 100), note("b", 90)]
-  // A reload page older than the top: dropped, as mergeReload needs (the ceiling trimmed it, it must not come back).
-  assert.deepEqual(ids(freshNotes({ read: [note("old", 80)], seenTop: 100 })), [])
-  assert.deepEqual(ids(freshNotes({ read: [note("new", 101)], seenTop: 100 })), ["new"])
-  // The same note, delivered live: new to this screen whatever its timestamp, and placed by it.
-  assert.deepEqual(ids(freshNotes({ live: [note("late", 85)], seenTop: 100 })), ["late"])
-  assert.deepEqual(ids(freshNotes({ live: [note("late", 85), note("newer", 105)], seenTop: 100 })), ["newer", "late"])
-  // A live note Haven already had is not added twice; newest first.
-  assert.deepEqual(ids(freshNotes({ read: [note("new", 101)], live: [note("new", 101), note("late", 95)], seenTop: 100 })), ["new", "late"])
-  assert.deepEqual(freshNotes({ read: shown, live: [], seenTop: 100 }), [], "nothing new, nothing to draw")
+  // The ceiling trimmed 110..120 off the top: a page read back must not bring it in again.
+  const trimmed = { from: 100, to: 120 }
+  assert.deepEqual(ids(freshNotes({ list: shown, read: [note("gone", 110)], trimmed })), [])
+  assert.deepEqual(ids(freshNotes({ list: shown, read: [note("new", 121)], trimmed })), ["new"])
+  // Late, but not trimmed: shown (2026-12-24). Older than the list's end: Older brings it.
+  assert.deepEqual(ids(freshNotes({ list: shown, read: [note("late", 95), note("old", 80)] })), ["late"])
+  // Delivered live: new to this screen whatever its timestamp, and placed by it.
+  assert.deepEqual(ids(freshNotes({ list: shown, live: [note("late", 85)], trimmed })), ["late"])
+  assert.deepEqual(ids(freshNotes({ list: shown, live: [note("late", 85), note("newer", 105)], trimmed })), ["newer", "late"])
+  // One note in both is not added twice; newest first.
+  assert.deepEqual(ids(freshNotes({ list: shown, read: [note("new", 101)], live: [note("new", 101), note("late", 95)] })), ["new", "late"])
+  assert.deepEqual(freshNotes({ list: shown, read: shown }), [], "nothing new, nothing to draw")
 })
 
 test("a note older than the top goes in at its place, not on top of newer notes", () => {

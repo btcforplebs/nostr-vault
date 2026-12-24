@@ -64,5 +64,5 @@ test("#2/#7: the Feed draws memo cards, and a live batch goes in without reading
   const rows = read("components/FeedRows.jsx"), feed = read("screens/FeedScreen.jsx")
   assert.match(rows, /<FeedThreadCardMemo thread=\{t\} openId=\{openIn\(t, openId\)\}/)
   assert.match(rows, /<NoteCardMemo event=\{n\}/)
-  assert.match(feed, /const read = batch\.length \? \[\] : await readFeed\(vault, follows, \{ limit: PAGE \}\)/)
+  assert.match(feed, /const read = batch\.length \? \[\] : await readFeed\(vault, follows, \{ limit: saved \? MAX_NOTES : PAGE \}\)/)
 })
