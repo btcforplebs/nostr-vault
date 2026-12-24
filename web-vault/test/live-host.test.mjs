@@ -1,4 +1,4 @@
-// Who a live stream shows as live (src/readers/live-host.js), over the cases the apps share (live-host-cases.json).
+// Who a live stream shows as live (src/readers/live-host.js), over the cases the apps share (live-host-cases.json, live-service-cases.json).
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -6,7 +6,7 @@ import { LIVE_SERVICES, hostOf, liveHost, provenGuest } from "../src/readers/liv
 import { isBlockedStream, liveStream, parseStream, pickStreams } from "../src/readers/live.js"
 import { person, proofBy, signAs } from "./live-people.mjs"
 
-const { cases } = JSON.parse(readFileSync(new URL("./live-host-cases.json", import.meta.url), "utf8"))
+const cases = ["live-host-cases.json", "live-service-cases.json"].flatMap(f => JSON.parse(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")).cases)
 const A = person("a"), B = person("b"), C = person("c"), NOW = 1_900_000_000
 const stream = (by, ...ps) => signAs(by, { at: NOW - 60, tags: [["d", "show"], ["status", "live"], ["streaming", "https://cdn.example/live.m3u8"], ...ps] })
 
@@ -15,8 +15,8 @@ for (const { name, event, host } of cases) test(`who is live: ${name}`, () => {
   assert.equal(liveHost(event), host, "asked again")
 })
 
-test("the services are zap.stream and shosho.live, by key", () => {
-  assert.deepEqual([...LIVE_SERVICES.values()], ["zap.stream", "shosho.live"])
+test("the known services, by key", () => {
+  assert.deepEqual([...LIVE_SERVICES.values()], ["zap.stream", "shosho.live", "streamroad.money", "letsfo.com"])
 })
 
 test("the lists show the stream under who counts, and keep who it names for blocking", () => {
