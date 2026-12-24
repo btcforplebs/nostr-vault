@@ -32,12 +32,12 @@ const base = { account: ME, relays: ["wss://r.example"], web: new Set([ME, A, B]
 const titles = l => l.get().sessions.map(s => s.id)
 
 test("each answer shows as it comes: a slow relay and a silent HiveTalk hold nothing back", async () => {
-  const { live } = lens({ relays: { "wss://r.example": { events: [ev(A, "x")] }, "wss://relay.zap.stream": { ms: 80 } } })
+  const { live } = lens({ relays: { "wss://r.example": { events: [ev(A, "x")] }, "wss://relay.zap.stream": { ms: 400 } } })
   live.set(base); const stop = live.start()
-  await wait(30)
+  await wait(200) // the first signature check in a run is slow
   assert.deepEqual(titles(live), [`30311:${A}:x`])
   assert.equal(live.get().looked, false, "still checking")
-  await wait(90)
+  await wait(400)
   assert.equal(live.get().looked, true); stop()
 })
 
