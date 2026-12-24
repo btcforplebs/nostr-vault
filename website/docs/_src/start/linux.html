@@ -8,7 +8,7 @@
   "checked": "Nostr Vault for Linux v3.5.3-linux, December 2026",
   "aliases": ["#linux"],
   "labels": {
-    "web": ["This Box", "Status, storage, mesh, devices and updates", "Vault Mesh", "Add a device", "Check for update and install"]
+    "web": ["This Box", "Status, storage, mesh, devices and updates", "Vault Mesh", "Add a device", "Check for update and install", "Connect bunker"]
   }
 }
 -->
@@ -210,7 +210,9 @@ nostr-vault.nixosModules.default
     <li><strong>Updating from 3.3.3 with a password-locked key?</strong> The web app no longer keeps a secret key in the
         browser. Before you update, open <strong>Settings</strong>, then <strong>Your Secret Key</strong>, and save your
         key somewhere safe. After the update, copy the locked key it shows, sign out, and sign in with a browser
-        extension or a signer app that has the same key. Your vault stays as it is.</li>
+        extension or a signer app that has the same key. The Nostr Vault window on Linux can't run browser extensions, so
+        sign in there with a bunker signer (<strong>Connect bunker</strong>); an extension works in your normal browser.
+        Your vault stays as it is.</li>
     <li><strong>Move the vault</strong> to another drive with <strong>Move vault to…</strong> on the box's page.
         Giving <code>nostr-vault-setup --data</code> a different folder starts an empty vault there instead.</li>
 </ul>
