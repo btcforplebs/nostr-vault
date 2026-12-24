@@ -41,7 +41,7 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     /// The page on screen, and a load on its way to replace it. Read here
     /// and not from `webView.url`, which already names a page still loading.
     private var committed: URL?
-    private var loading: URL?
+    private(set) var loading: URL?
     /// The last link taken out of an app's open-in-Safari wrapper: if the
     /// site wraps it again, it goes to the system browser instead of looping.
     private var lastUnwrapped: URL?
