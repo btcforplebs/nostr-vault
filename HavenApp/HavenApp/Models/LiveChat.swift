@@ -112,26 +112,22 @@ enum LiveChat {
         "30311:\(authorPubkey):\(identifier)"
     }
 
-    /// Who a zap for this stream should pay.
+    /// Who the event names as host: the `p` tag marked Host, else its signer.
+    /// Only a claim, for a stream's own page, a zap from it, and blocking.
+    /// `LiveHost` says who counts as live.
     ///
     /// NIP-53 lets the event be published by a service on the host's behalf
     /// (zap.stream does exactly this), with the real host carried as a `p` tag
     /// tagged `Host`. Paying the author in that case pays the service.
     static func hostPubkey(authorPubkey: String, tags: [[String]]) -> String {
-        let host = tags.first { tag in
-            tag.count >= 4 && tag[0] == "p" && tag[3].lowercased() == "host" && !tag[1].isEmpty
-        }
-        return host?[1] ?? authorPubkey
+        hostTag(tags)?[1] ?? authorPubkey
     }
 
-    /// Whether a stream belongs in a Following feed.
-    ///
-    /// A service such as shosho.live publishes every stream under its own key,
-    /// with the streamer only in the `Host` p tag, so checking the author alone
-    /// never matches anyone the owner follows. Other p tags (guests, speakers)
-    /// do not count: a followed guest does not make the stream theirs.
-    static func isFollowed(authorPubkey: String, tags: [[String]], follows: Set<String>) -> Bool {
-        follows.contains(authorPubkey) || follows.contains(hostPubkey(authorPubkey: authorPubkey, tags: tags))
+    /// The first `p` tag marked Host.
+    static func hostTag(_ tags: [[String]]) -> [String]? {
+        tags.first { tag in
+            tag.count >= 4 && tag[0] == "p" && tag[3].lowercased() == "host" && !tag[1].isEmpty
+        }
     }
 
     /// NIP-53: a `live` event not updated for an hour may be treated as ended.

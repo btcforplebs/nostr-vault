@@ -107,12 +107,13 @@ final class WotLiveLensService: ObservableObject {
               let id = event["id"] as? String, let pubkey = event["pubkey"] as? String,
               let createdAt = event["created_at"] as? Int64, let tags = event["tags"] as? [[String]]
         else { return }
-        let parsed = LiveStatusBook.Event(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags)
-        if kind == 30311 {
-            streamEvents[id] = parsed
+        if kind == LiveAnnouncement.kind {
+            guard streamEvents[id] == nil, let checked = LiveAnnouncement(event)?.checked() else { return }
+            streamEvents[id] = checked
         } else if let room = WotLiveSessions.value("room", tags) {
             if let have = roomEvents[room], have.createdAt >= createdAt { return }
-            roomEvents[room] = parsed
+            // Anyone may announce any room, so who signed it says nothing.
+            roomEvents[room] = .init(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags, host: pubkey)
         }
     }
 

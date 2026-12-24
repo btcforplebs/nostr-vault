@@ -14,7 +14,7 @@ final class NVLiveNowLogicTests: XCTestCase {
         let tags = [["d", "stream-1"], ["title", "Late night + beats / all request"],
                     ["streaming", "https://example.com/live.m3u8"],
                     ["p", host, "", "Host"], ["p", "c", "", "Participant"], ["p", "d"]]
-        let url = try XCTUnwrap(NVLiveLink.url(id: "e1", pubkey: signer, createdAt: 1_762_000_000, tags: tags))
+        let url = try XCTUnwrap(NVLiveLink.url(id: "e1", pubkey: signer, createdAt: 1_762_000_000, tags: tags, host: host))
         XCTAssertEqual(url.scheme, "nostrvault")
         XCTAssertEqual(url.host, "live")
         let event = try XCTUnwrap(NVLiveLink.parse(url))
@@ -25,6 +25,14 @@ final class NVLiveNowLogicTests: XCTestCase {
                                     ["streaming", "https://example.com/live.m3u8"], ["p", host, "", "Host"]])
         // The host the app plays as is the one the widget showed.
         XCTAssertEqual(LiveChat.hostPubkey(authorPubkey: event.pubkey, tags: event.tags), host)
+    }
+
+    /// A stream shown under its signer opens under its signer too.
+    func testLinkDropsAHostTheTileDidNotShow() throws {
+        let tags = [["d", "stream-1"], ["p", host, "", "Host"]]
+        let url = try XCTUnwrap(NVLiveLink.url(id: "e1", pubkey: signer, createdAt: 1, tags: tags, host: signer))
+        let event = try XCTUnwrap(NVLiveLink.parse(url))
+        XCTAssertEqual(LiveChat.hostPubkey(authorPubkey: event.pubkey, tags: event.tags), signer)
     }
 
     func testParseRefusesOtherLinksAndGarbage() {
