@@ -1,6 +1,8 @@
 package box
 
 import (
+	"context"
+	"errors"
 	"log"
 	"time"
 )
@@ -113,4 +115,57 @@ func (d *Devices) pairedState() (bool, error) {
 		return false, nil
 	}
 	return d.Paired.State()
+}
+
+// ErrNotSeeded: the owner's 10063s still decide, so a remove here would
+// change nothing.
+var ErrNotSeeded = errors.New("this box still follows your media server list: remove the device from My Devices on your phone")
+
+// ErrDeviceNotPaired: Remove named a device the box does not pair.
+var ErrDeviceNotPaired = errors.New("that device is not paired with this box")
+
+// changed hands a new paired set on: mesh-devices.json and the report now
+// (PairedChanged), then the engine's copy (Changed), not at their next tick.
+func (d *Devices) changed() (DevicesReport, bool) {
+	rep, ok := d.PairedChanged()
+	if ok && d.Changed != nil {
+		d.Changed()
+	}
+	return rep, ok
+}
+
+// confirmPairing is the whole add, for the web app and the box's terminal
+// alike: Confirm, then the change handed on. Stored but with no ack taken is
+// a change too (Tron #2505).
+func (a *API) confirmPairing(ctx context.Context, ask PairAsk) (PairStatus, error) {
+	st, err := a.Pairing.Confirm(ctx, ask)
+	if st.State == "linked" && a.Devices != nil {
+		a.Devices.changed()
+	}
+	return st, err
+}
+
+// removePaired is the whole remove, for both too: the device leaves the set,
+// then the change is handed on, so nv-mesh drops it and the engine revokes
+// its copy tokens. ErrNotSeeded or ErrDeviceNotPaired when nothing was removed.
+func (a *API) removePaired(npub string) (DevicesReport, error) {
+	seeded, err := a.Devices.pairedState()
+	if err != nil {
+		return DevicesReport{}, err
+	}
+	if !seeded {
+		return DevicesReport{}, ErrNotSeeded
+	}
+	removed, err := a.Devices.RemoveDevice(npub)
+	if err != nil {
+		return DevicesReport{}, err
+	}
+	if !removed {
+		return DevicesReport{}, ErrDeviceNotPaired
+	}
+	rep, ok := a.Devices.changed()
+	if !ok {
+		return rep, errors.New("the device left the paired set, but the box could not rewrite its mesh device list")
+	}
+	return rep, nil
 }

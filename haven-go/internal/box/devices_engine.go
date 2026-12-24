@@ -30,8 +30,8 @@ type EngineDevices struct {
 	From string // mesh-devices.json, nv-mesh's list (NV_MESH_DEVICES)
 	To   string // the engine's file (HAVEN_MESH_DEVICES_FILE)
 
-	// mu: Sync runs from Run's tick and from a Remove (Devices.Removed) at
-	// once; one at a time, or a tick that read the old list could write it
+	// mu: Sync runs from Run's tick and from an add or a Remove
+	// (Devices.Changed) at once; one at a time, or a tick that read the old list could write it
 	// over the remove's (Tron #2505).
 	mu sync.Mutex
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -23,7 +24,8 @@ import (
 //
 // Nothing here touches an account key, and nothing is published but the
 // ack, signed by the box's mesh key. One pairing runs at a time: a new
-// Start cancels the old one.
+// Start by the same account cancels the old one, and a "yes" given to the
+// old one then adds nothing (PairAsk).
 type Pairing struct {
 	Mesh   MeshID
 	Crypto PairCrypto
@@ -42,14 +44,32 @@ type Pairing struct {
 	run *pairRun
 }
 
+// PairAsk is who asks and what their screen shows. Two screens can reach
+// the same account's pairing (the web app and the box's terminal,
+// local_socket.go), and a new Start replaces the old run, so an answer
+// counts only for the run it was given to.
+type PairAsk struct {
+	Account  string // hex
+	Terminal bool   // the box's own terminal, not the web app
+	// Run is the PairStatus.Run shown. The terminal must send it; the web
+	// app may leave it out, and then answers the web app's run only.
+	Run string
+	// Device (npub) and Role are the ones shown with the check words. Confirm
+	// always needs Role; Device follows Run's rule.
+	Device string
+	Role   string
+}
+
 type pairRun struct {
-	session *PairingSession
-	code    string
-	by      string // the account that started it (npub)
-	byHex   string // the same, hex: only this caller may read, confirm or cancel the run
-	started int64
-	cancel  context.CancelFunc
-	seen    map[string]bool
+	id       string // random, new for every Start
+	terminal bool   // started from the box's terminal
+	session  *PairingSession
+	code     string
+	by       string // the account that started it (npub)
+	byHex    string // the same, hex: only this caller may read, confirm or cancel the run
+	started  int64
+	cancel   context.CancelFunc
+	seen     map[string]bool
 	// outcome of the last hello that did not open the session: a
 	// "refuse:<why>" or "abort", for the UI
 	refusal string
@@ -65,8 +85,10 @@ type PairStatus struct {
 	// linked, expired, aborted; busy when another account's pairing is
 	// live (nothing of it is shown).
 	State string `json:"state"`
-	Code  string `json:"code,omitempty"`
-	Box   struct {
+	// Run names this pairing: Confirm and Cancel send it back (PairAsk).
+	Run  string `json:"run,omitempty"`
+	Code string `json:"code,omitempty"`
+	Box  struct {
 		Npub string `json:"npub"`
 	} `json:"box"`
 	// StartedAt is when the code was shown; ExpiresAt when this step runs
@@ -93,6 +115,12 @@ var ErrNotReady = errors.New("no device is waiting to be added")
 // ErrRoleMismatch: Confirm named another role than the hello's.
 var ErrRoleMismatch = errors.New("the device's role changed; read the code again")
 
+// ErrReplaced: the answer was for another pairing than the one running now.
+var ErrReplaced = errors.New("another pairing was started in place of this one; nothing was added")
+
+// ErrDeviceChanged: Confirm named another device than the one waiting.
+var ErrDeviceChanged = errors.New("another device is waiting now; nothing was added")
+
 // ErrNotYours: another signed-in account started the pairing that is
 // running (Tron #2502 must-fix: the live code and secret, the confirm and
 // the cancel are the starter's alone).
@@ -109,15 +137,15 @@ func (p *Pairing) now() int64 {
 	return time.Now().Unix()
 }
 
-// Start shows a fresh code for the account byHex (the signed-in caller).
+// Start shows a fresh code for the caller's account.
 // While another account's pairing is live (code shown or a device waiting),
 // it is refused: a Start would otherwise cancel that run.
-func (p *Pairing) Start(ctx context.Context, byHex string) (PairStatus, error) {
+func (p *Pairing) Start(ctx context.Context, ask PairAsk) (PairStatus, error) {
 	npub, boxHex, ok := p.Mesh.Read()
 	if !ok {
 		return PairStatus{}, ErrNoMesh
 	}
-	byHex = strings.ToLower(byHex)
+	byHex := strings.ToLower(ask.Account)
 	byNpub := mustNpub(byHex)
 	var accounts []string
 	if p.Accounts != nil {
@@ -132,12 +160,14 @@ func (p *Pairing) Start(ctx context.Context, byHex string) (PairStatus, error) {
 		name = "Nostr Vault box"
 	}
 	run := &pairRun{
-		session: NewPairingSession(secret, now, boxHex, byNpub, accounts),
-		code:    BuildPairCode(PairCodeArgs{M: npub, N: name, R: "mac", O: byNpub, S: secret}),
-		by:      byNpub,
-		byHex:   byHex,
-		started: now,
-		seen:    map[string]bool{},
+		id:       nostr.GeneratePrivateKey()[:32],
+		terminal: ask.Terminal,
+		session:  NewPairingSession(secret, now, boxHex, byNpub, accounts),
+		code:     BuildPairCode(PairCodeArgs{M: npub, N: name, R: "mac", O: byNpub, S: secret}),
+		by:       byNpub,
+		byHex:    byHex,
+		started:  now,
+		seen:     map[string]bool{},
 	}
 	lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run.cancel = cancel
@@ -157,7 +187,8 @@ func (p *Pairing) Start(ctx context.Context, byHex string) (PairStatus, error) {
 	if p.Relays != nil {
 		go p.listen(lctx, run, boxHex, now-30)
 	}
-	return p.Status(byHex), nil
+	ask.Run = run.id
+	return p.Status(ask), nil
 }
 
 // listen follows the finder relays for this run's hellos until it ends.
@@ -182,14 +213,26 @@ func (p *Pairing) live(r *pairRun) bool {
 	return (st == "waiting" || st == "camera") && !r.session.Expired(p.now())
 }
 
-// mine: the run a caller may act on, or ErrNotYours / ErrNotReady.
-func (p *Pairing) mine(callerHex string) (*pairRun, error) {
+// shows: r is the run on the asker's screen.
+func (r *pairRun) shows(ask PairAsk) bool {
+	if r.terminal != ask.Terminal {
+		return false
+	}
+	return r.id == ask.Run || (ask.Run == "" && !ask.Terminal)
+}
+
+// mine: the run a caller may act on, or ErrNotYours, ErrReplaced or
+// ErrNotReady.
+func (p *Pairing) mine(ask PairAsk) (*pairRun, error) {
 	r := p.run
 	if r == nil {
 		return nil, ErrNotReady
 	}
-	if r.byHex != strings.ToLower(callerHex) {
+	if r.byHex != strings.ToLower(ask.Account) {
 		return nil, ErrNotYours
+	}
+	if !r.shows(ask) {
+		return nil, ErrReplaced
 	}
 	return r, nil
 }
@@ -243,32 +286,37 @@ func (p *Pairing) Hello(ctx context.Context, run *pairRun, ev *nostr.Event) stri
 	return out
 }
 
-// Confirm is the owner's "They match" and Add in one: role is the role the
-// UI showed, so a confirm never adds a device as something else. It stores
-// the device, then sends the ack. Only the account that started the run
-// may confirm it.
-func (p *Pairing) Confirm(ctx context.Context, callerHex, role string) (PairStatus, error) {
+// Confirm is the owner's "They match" and Add in one: ask carries what the
+// UI showed (the run, the device, its role), so a confirm never adds another
+// device, or one as something else. It stores the device, then sends the
+// ack. Only the account that started the run may confirm it. Callers use
+// API.confirmPairing, which also hands the change on.
+func (p *Pairing) Confirm(ctx context.Context, ask PairAsk) (PairStatus, error) {
 	p.mu.Lock()
-	run, err := p.mine(callerHex)
+	run, err := p.mine(ask)
 	if err != nil {
 		p.mu.Unlock()
-		return p.Status(callerHex), err
+		return p.Status(ask), err
 	}
 	if run.session.Sender() == "" || run.linked {
 		p.mu.Unlock()
-		return p.Status(callerHex), ErrNotReady
+		return p.Status(ask), ErrNotReady
 	}
 	now := p.now()
-	if run.session.State() == "camera" && run.session.hello.R != role {
+	if ask.Device != mustNpub(run.session.Sender()) && (ask.Device != "" || ask.Terminal) {
 		p.mu.Unlock()
-		return p.Status(callerHex), ErrRoleMismatch
+		return p.Status(ask), ErrDeviceChanged
+	}
+	if run.session.State() == "camera" && run.session.hello.R != ask.Role {
+		p.mu.Unlock()
+		return p.Status(ask), ErrRoleMismatch
 	}
 	out := run.session.AcceptWithoutScan(now)
 	if out != "confirm" {
 		p.mu.Unlock()
-		return p.Status(callerHex), ErrNotReady
+		return p.Status(ask), ErrNotReady
 	}
-	dev := *run.session.Device
+	dev := cleanDevice(*run.session.Device)
 	ack := run.session.Ack()
 	p.mu.Unlock()
 
@@ -277,12 +325,12 @@ func (p *Pairing) Confirm(ctx context.Context, callerHex, role string) (PairStat
 	sealed, err := p.Crypto.PairAck(ctx, dev.Npub, ack)
 	if err != nil {
 		p.setErr(run, pairErr(err))
-		return p.Status(callerHex), err
+		return p.Status(ask), err
 	}
 	if p.Paired != nil {
 		if err := p.Paired.Add(PairedDevice{Npub: dev.Npub, Name: dev.Name, Role: dev.Role, PairedAt: now, By: run.by}); err != nil {
 			p.setErr(run, err.Error())
-			return p.Status(callerHex), err
+			return p.Status(ask), err
 		}
 	}
 	took := 0
@@ -300,9 +348,9 @@ func (p *Pairing) Confirm(ctx context.Context, callerHex, role string) (PairStat
 	}
 	log.Printf("box: paired %s (%s) by two-scan pairing; ack taken by %d relays", dev.Role, PairShortAddress(dev.Npub), took)
 	if took == 0 {
-		return p.Status(callerHex), ErrNoAck
+		return p.Status(ask), ErrNoAck
 	}
-	return p.Status(callerHex), nil
+	return p.Status(ask), nil
 }
 
 func (p *Pairing) setErr(run *pairRun, msg string) {
@@ -312,26 +360,27 @@ func (p *Pairing) setErr(run *pairRun, msg string) {
 }
 
 // Cancel ends the caller's pairing; nothing is stored. Another account's
-// run is left alone (ErrNotYours).
-func (p *Pairing) Cancel(callerHex string) (PairStatus, error) {
+// run, or one that replaced the caller's, is left alone (ErrNotYours,
+// ErrReplaced).
+func (p *Pairing) Cancel(ask PairAsk) (PairStatus, error) {
 	p.mu.Lock()
-	run, err := p.mine(callerHex)
-	if errors.Is(err, ErrNotYours) {
+	run, err := p.mine(ask)
+	if errors.Is(err, ErrNotYours) || errors.Is(err, ErrReplaced) {
 		p.mu.Unlock()
-		return p.Status(callerHex), err
+		return p.Status(ask), err
 	}
 	p.run = nil
 	p.mu.Unlock()
 	if run != nil && run.cancel != nil {
 		run.cancel()
 	}
-	return p.Status(callerHex), nil
+	return p.Status(ask), nil
 }
 
 // Status is the caller's pairing as the UI shows it. Another account's live
-// run reads as "busy" with nothing of it shown: no code, no secret, no
-// device.
-func (p *Pairing) Status(callerHex string) PairStatus {
+// run, or the same account's on its other screen, reads as "busy" with
+// nothing of it shown: no code, no secret, no device.
+func (p *Pairing) Status(ask PairAsk) PairStatus {
 	var st PairStatus
 	st.Box.Npub, _, _ = p.Mesh.Read()
 	p.mu.Lock()
@@ -341,7 +390,7 @@ func (p *Pairing) Status(callerHex string) PairStatus {
 		st.State = "idle"
 		return st
 	}
-	if run.byHex != strings.ToLower(callerHex) {
+	if run.byHex != strings.ToLower(ask.Account) || !run.shows(ask) {
 		if p.live(run) {
 			st.State = "busy"
 		} else {
@@ -351,20 +400,23 @@ func (p *Pairing) Status(callerHex string) PairStatus {
 	}
 	now := p.now()
 	s := run.session
+	st.Run = run.id
 	st.StartedAt, st.Refusal, st.Acked, st.Error = run.started, run.refusal, run.acked, run.err
 	switch {
 	case run.linked:
 		st.State = "linked"
-		st.Device = s.Device
+		dev := cleanDevice(*s.Device)
+		st.Device = &dev
 	case s.State() == "aborted":
 		st.State = "aborted"
 	case s.State() == "expired" || s.State() == "done" || s.Expired(now):
 		st.State = "expired"
 	case s.State() == "camera":
 		st.State = "hello"
-		st.Device = &PairDevice{Npub: mustNpub(s.Sender()), Name: s.hello.N, Role: s.hello.R}
+		dev := cleanDevice(PairDevice{Npub: mustNpub(s.Sender()), Name: s.hello.N, Role: s.hello.R})
+		st.Device = &dev
 		st.Words = PairCheckWordIndexes(s.OwnMesh, s.Sender(), s.Secret)
-		st.ConfirmText = PairRoleConfirmText(s.hello.R, s.hello.N)
+		st.ConfirmText = PairRoleConfirmText(dev.Role, dev.Name)
 		st.ExpiresAt = s.helloAt + pairScanWindow
 	default:
 		st.State = "waiting"
@@ -372,4 +424,26 @@ func (p *Pairing) Status(callerHex string) PairStatus {
 		st.ExpiresAt = s.CreatedAt + pairCodeLifetime
 	}
 	return st
+}
+
+func cleanDevice(d PairDevice) PairDevice {
+	d.Name = CleanDeviceName(d.Name)
+	return d
+}
+
+// CleanDeviceName makes a name a device chose for itself safe to print next
+// to the check words: spaces and line breaks become single spaces, and
+// control, format and direction characters go, so it can't move the cursor,
+// change colours or reorder the line.
+func CleanDeviceName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case r == unicode.ReplacementChar, unicode.In(r, unicode.C, unicode.Zl, unicode.Zp):
+			return -1
+		}
+		return r
+	}, name)
+	return strings.Join(strings.Fields(name), " ")
 }

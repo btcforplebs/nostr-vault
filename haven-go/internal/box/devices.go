@@ -281,9 +281,10 @@ type Devices struct {
 	// Paired is the box's own paired set, seeded once from a settled read
 	// (devices_seed.go). Nil: no seed.
 	Paired *PairedSet
-	// Removed runs after Remove wrote the set and the file, so main can hand
-	// the engine its file at once rather than at the next 5 s tick.
-	Removed func()
+	// Changed runs after an add or a Remove wrote the set and the file, so
+	// main can hand the engine its file at once rather than at the next 5 s
+	// tick.
+	Changed func()
 
 	mu     sync.Mutex
 	cached *DevicesReport
