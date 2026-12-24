@@ -45,6 +45,9 @@
 // `havend device` prints the box's npub (the mesh's, from mesh/npub) and
 // exits: the npub the owner adds in My Devices. It fails until nv-mesh has
 // made the key on its first start.
+//
+// `havend pair`, `havend devices` and `havend unpair <npub>`, as root on the
+// box, ask the running vault over its local socket (local_cmd.go).
 package main
 
 import (
@@ -69,6 +72,9 @@ import (
 var version = ""
 
 func main() {
+	if len(os.Args) > 1 && isLocalCommand(os.Args[1]) {
+		os.Exit(localCommand(os.Args[1:]))
+	}
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	log.SetOutput(io.MultiWriter(os.Stderr, box.BoxLog.Writer("box"))) // the box's log (GET /api/box/logs)
 	if err := run(os.Args[1:]); err != nil {
@@ -101,7 +107,7 @@ func run(args []string) error {
 			fmt.Println(npub)
 			return nil
 		default:
-			return fmt.Errorf("unknown command %q (commands: device)", args[0])
+			return fmt.Errorf("unknown command %q (commands: device, pair, devices, unpair)", args[0])
 		}
 	}
 
@@ -109,7 +115,14 @@ func run(args []string) error {
 	defer stop()
 
 	if cfg.Claiming() {
-		if err := serveClaim(ctx, cfg); err != nil {
+		// The box's terminal is told there is no owner yet.
+		if err := box.PrepareControlDir(&cfg); err != nil {
+			log.Printf("box: runtime dir: %v", err)
+		}
+		stopLocal := startLocalSocket(ctx, cfg, nil)
+		err := serveClaim(ctx, cfg)
+		stopLocal()
+		if err != nil {
 			return err
 		}
 		if ctx.Err() != nil {
@@ -246,9 +259,10 @@ func run(args []string) error {
 			}
 		}()
 	}
-	// Remove in the box UI: hand the engine the set without the device now,
-	// so its copy tokens go at once (box/devices_paired.go).
-	api.Devices.Removed = func() {
+	// A device added or removed, in the box UI or its terminal: hand the
+	// engine the set now, so a removed one's copy tokens go at once
+	// (box/devices_paired.go).
+	api.Devices.Changed = func() {
 		if _, err := engineDevices.Sync(); err != nil {
 			log.Printf("box: engine devices: %v", err)
 		}
@@ -256,6 +270,8 @@ func run(args []string) error {
 	go engineDevices.Run(ctx, 5*time.Second)
 	go api.Sync.Run(ctx)
 	go accountsWatch.Run(ctx, 5*time.Second)
+
+	defer startLocalSocket(ctx, cfg, api)()
 
 	front := &box.Front{API: api, Engine: box.EngineProxy(cfg.EnginePort), Web: web}
 
@@ -287,6 +303,17 @@ func run(args []string) error {
 	}
 	engine.Stop()
 	return nil
+}
+
+// startLocalSocket serves the box's own terminal (box/local_socket.go); api
+// is nil in claim mode. The vault runs without it: a failure is only logged.
+func startLocalSocket(ctx context.Context, cfg box.Config, api *box.API) (stop func()) {
+	stop, err := (&box.LocalSocket{Path: cfg.LocalSocketPath(), API: api}).Start(ctx)
+	if err != nil {
+		log.Printf("box: local socket: %v; pairing from the terminal is off", err)
+		return func() {}
+	}
+	return stop
 }
 
 // serveClaim runs claim mode on NV_PORT until the box is claimed or stopped:
