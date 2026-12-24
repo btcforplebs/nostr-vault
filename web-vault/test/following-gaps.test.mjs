@@ -97,6 +97,19 @@ test("syncFeed: a relay that ignores the limit but answers newest first is read 
   assert.equal(tally.relaysFailed, 0)
 })
 
+test("syncFeed: a note with a fractional time is skipped, the rest of its page is saved and the paging goes on (bad relays, item 8)", async () => {
+  const t = nowS(), all = Array.from({ length: 700 }, (_, i) => note(i + 1, pk(1), t - 60 - i * 10))
+  all[3] = { ...all[3], created_at: all[3].created_at + 0.5 }
+  all[99] = { ...all[99], created_at: all[99].created_at + 0.5 } // the last of the first page: its `until` must not come from it
+  const untils = [], v = vaultOf(), storage = memStorage(), marks = relayMarks("me", { storage })
+  const query = async ([url], f) => { if (f.until !== undefined) untils.push(f.until); return all.filter(e => e.created_at >= f.since && e.created_at <= (f.until ?? Infinity)).slice(0, f.limit) }
+  await syncFeed(v, [pk(1)], ["wss://a"], { query, reach: async () => {}, marks })
+  assert.equal(v.stored.size, 698)
+  assert.ok(!v.stored.has(all[3].id) && !v.stored.has(all[99].id))
+  assert.ok(untils.length && untils.every(Number.isInteger), untils.join())
+  assert.ok(Number.isInteger(marks.get("wss://a")))
+})
+
 test("a relay's start: its point less the overlap; with none, two days back (or from the newest note, if older)", () => {
   const now = 2_000_000_000
   assert.equal(relaySince(now - 120, { top: now - 5, now }), now - 120 - FEED_OVERLAP_S)

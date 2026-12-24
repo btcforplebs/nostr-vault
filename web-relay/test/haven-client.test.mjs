@@ -56,3 +56,12 @@ test("a closed stream rejects pending and new requests", async () => {
   await assert.rejects(p, /closed/)
   await assert.rejects(c.event(note(owner, "x")), /closed/)
 })
+
+test("an event whose time isn't a whole number is refused at once: Haven would never answer for it", async () => {
+  const { c, stub, owner } = await setup()
+  const bad = finalizeEvent({ kind: 1, created_at: 1760000000.5, tags: [], content: "half a second" }, owner)
+  assert.deepEqual(await c.event(bad), { ok: false, message: "invalid: created_at is not a whole number" })
+  assert.equal(c.pending.size, 0)
+  assert.equal((await c.event(note(owner, "the next one"))).ok, true)
+  assert.equal(stub.evs.size, 1)
+})
