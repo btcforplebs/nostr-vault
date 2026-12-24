@@ -62,6 +62,7 @@ case "$WHAT" in
     cat "$OUT/flatpak-crash.txt"; grep -q '^FAIL' "$OUT/flatpak-crash.txt" && fail=1
     grep -q '^READY' "$OUT/flatpak-crash.txt" && ok "the window crashed with a password typed" || no "the window never got that far: $(tail -5 "$OUT/flatpak-crash.log")"
     n=$(find "/home/$W" -name 'core*' -size +100k); [ -z "$n" ] && ok "it left no crash file" || no "it left $n"
+    for i in $(seq 1 25); do [ -z "$(pgrep -u $W nv-signer)" ] && break; sleep 0.2; done # it ends as it reads the end of its input
     [ -z "$(pgrep -u $W nv-signer)" ] && ok "nv-signer ended with it" || no "nv-signer still runs"
     # havend goes on after a crash and keeps the port, as before: the next window must find its vault there.
     x sh -c 'timeout 12 flatpak run --command=python3 $APP -I - $BIN <"$T/key-window-watch.py"' >"$OUT/flatpak-again.txt" 2>"$OUT/flatpak-again.log"

@@ -66,6 +66,7 @@ case "$WHAT" in
     cat "$OUT/crash.txt"; grep -q '^FAIL' "$OUT/crash.txt" && fail=1
     grep -q '^READY' "$OUT/crash.txt" && ok "the window crashed with a password typed" || no "the window never got that far: $(tail -5 "$OUT/crash.log")"
     [ -z "$(ls -A "$RUN/crash")" ] && ok "it left no crash file" || no "it left $(ls "$RUN/crash")"
+    for i in $(seq 1 25); do [ -z "$(pgrep -u $W nv-signer)" ] && break; sleep 0.2; done # it ends as it reads the end of its input
     [ -z "$(pgrep -u $W nv-signer)" ] && ok "nv-signer ended with it" || no "nv-signer still runs"
     [ -s "$RUN/secret" ] || no "no password and key to look for"
     # Everything that user wrote anywhere, and every log: the page's storage, window.log, the caches, the journal.

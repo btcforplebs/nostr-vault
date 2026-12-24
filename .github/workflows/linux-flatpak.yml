@@ -130,9 +130,11 @@ jobs:
           sudo sysctl -w kernel.core_pattern=core
           sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --system -y --noninteractive "$PWD"/nostr-vault-*.flatpak
+          # (Its throwaway users can't write in the runner's home, where RUNNER_TEMP is.)
           r=0
           for t in probe port crash backup; do
-            sudo sh ../native/test/key-window-flatpak.sh $t "$RUNNER_TEMP/keytool" "$RUNNER_TEMP/window/key-window" || r=1; done
+            sudo sh ../native/test/key-window-flatpak.sh $t "$RUNNER_TEMP/keytool" /tmp/nv-key-window || r=1; done
+          sudo chown -R "$USER" /tmp/nv-key-window && cp -r /tmp/nv-key-window "$RUNNER_TEMP/window/key-window"
           exit $r
       - uses: actions/upload-artifact@v4
         if: always()
