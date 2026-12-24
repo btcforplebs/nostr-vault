@@ -104,7 +104,7 @@ export function SignInOptions({ onSignedIn }) {
       <div class="signin-group">
         <AppKeySignIn app={app} busy={busy} run={run} />
         {hasExt && <button class={app ? "" : "primary"} disabled={!!busy} onClick={run("ext", extensionSignIn)} aria-busy={busy === "ext" || undefined}>{busy === "ext" ? "Waiting for the extension…" : "Sign in with extension"}</button>}
-        {plain && <p class="signin-phone">On a phone, use the Nostr Vault app. On the box, run <code>sudo nostr-vault-setup --pair</code>.</p>}
+        {plain && <p class="signin-phone">On a phone, use the Nostr Vault app. If you installed the Linux package on this box, connect the app by running <code>sudo nostr-vault-setup --pair</code> there. On Umbrel, Start9 or Docker, sign in from a computer with a browser extension, or open this page at an <code>https</code> address.</p>}
         {/* One QR path for a signer app on the phone (Amber, Clave, nsec.app): the way in on a desktop with no extension. */}
         {!plain && <NostrConnectSignIn pool={pool} disabled={!!busy && busy !== "qr"} primary={hasExt === false && !app} onSignedIn={onSignedIn} onBusy={b => setBusy(b ? "qr" : "")} />}
         {!plain && <form class="bunker-signin" onSubmit={e => { e.preventDefault(); if (bunker.trim() && !busy) run("bunker", () => bunkerSignIn(bunker, pool))() }}>

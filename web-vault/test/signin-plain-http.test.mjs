@@ -11,7 +11,7 @@ const real = globalThis.crypto
 const plainHttp = () => Object.defineProperty(globalThis, "crypto", { configurable: true, value: { getRandomValues: a => real.getRandomValues(a) } })
 afterEach(() => { Object.defineProperty(globalThis, "crypto", { configurable: true, value: real }); delete globalThis.nostr; localStorage.clear() })
 
-const PHONE = "On a phone, use the Nostr Vault app. On the box, run sudo nostr-vault-setup --pair."
+const PHONE = "On a phone, use the Nostr Vault app. If you installed the Linux package on this box, connect the app by running sudo nostr-vault-setup --pair there. On Umbrel, Start9 or Docker, sign in from a computer with a browser extension, or open this page at an https address."
 const QR = "Sign in with Amber or a signer app"
 const field = (c, start) => c.root.all(n => n.localName === "input" && String(n.placeholder ?? n.attributes.placeholder).startsWith(start))[0]
 
