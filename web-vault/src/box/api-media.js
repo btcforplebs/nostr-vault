@@ -13,14 +13,15 @@
 import { nip98Header } from "./api.js"
 import { boxApiBase } from "./mode.js"
 import { authHeader } from "../net/upload.js"
+import { serverTags } from "../net/blossom-servers.js"
 import { checkSigned } from "../net/sync.js"
 
 export const FILES_PER_SIGNATURE = 25
 
-/** One upload authorisation for up to 25 files, good for an hour (the box refuses one longer than two). */
-export const copyAuthTemplate = (hashes, at = Math.floor(Date.now() / 1000)) => ({
+/** One upload authorisation for up to 25 files at `servers` (blossom-servers.js), good for an hour (the box refuses one longer than two). */
+export const copyAuthTemplate = (hashes, at = Math.floor(Date.now() / 1000), servers = []) => ({
   kind: 24242, created_at: at, content: `Upload ${hashes.length} blob${hashes.length === 1 ? "" : "s"}`,
-  tags: [["t", "upload"], ...hashes.map(x => ["x", x]), ["expiration", String(at + 3600)]],
+  tags: [["t", "upload"], ...hashes.map(x => ["x", x]), ...serverTags(servers), ["expiration", String(at + 3600)]],
 })
 
 /** `hashes` in batches of 25. */
@@ -29,10 +30,10 @@ export const batches = (hashes, size = FILES_PER_SIGNATURE) =>
 
 /** Signs one auth per batch, one signer call each (a remote signer may ask for every one). Each comes back checked:
  *  the signed-in account, the exact template (kind 24242 only, never a list), a good signature. */
-export async function signCopyAuths(ctx, hashes) {
+export async function signCopyAuths(ctx, hashes, servers) {
   const out = []
   for (const batch of batches(hashes)) {
-    const t = copyAuthTemplate(batch)
+    const t = copyAuthTemplate(batch, undefined, servers)
     out.push(authHeader(checkSigned(await ctx.signer.signEvent(t), t, ctx.session.pubkey)))
   }
   return out

@@ -6,7 +6,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure
 import { pool } from "../src/net/pool.js"
 import { isOwnRelay, resetRelayAuth, setRelayAuth } from "../src/net/relay-auth.js"
 import {
-  ACCOUNT_CHANGED, getGroups, groupNet, groupTimings, JOIN_PENDING, JOIN_UNCONFIRMED, NOT_SIGNED, joinGroup, leaveGroup, NOT_CONNECTED, READ_ONLY, resetGroups,
+  ACCOUNT_CHANGED, getGroups, groupNet, groupTimings, JOIN_PENDING, JOIN_UNCONFIRMED, NOT_SIGNED, reactInGroup, removeGroupReaction, joinGroup, leaveGroup, NOT_CONNECTED, READ_ONLY, resetGroups,
   readGroupChat, retryGroupMessage, sendGroupMessage, setGroupsTestRelay, startGroups, TIMED_OUT,
 } from "../src/net/groups.js"
 import { groupKey, groupRef } from "../src/net/group-ref.js"
@@ -346,6 +346,26 @@ check("a mention from the @ list rides as a p tag on the group message (Messages
   await sendGroupMessage("plain", ref("open1"))
   assert.ok(await until(() => getGroups().outgoing.length === 0))
   assert.deepEqual(R.stateOf(URL1).events.filter(e => e.kind === 9 && e.pubkey === me).at(-1).tags, [["h", "open1"]])
+})
+
+check("taking back your reaction hands the signer the whole reaction, sent here or read back from the relay", async () => {
+  R.group(URL1, "open1")
+  const handed = [], signer = { signEvent: async (t, opts) => { if (t.kind === 5) handed.push(opts.deleted); return finalizeEvent(t, A) } }
+  signIn({ signer })
+  await joinGroup(ref("open1"))
+  await sendGroupMessage("react to me", ref("open1"))
+  const g = () => getGroups().groups.get(groupKey(ref("open1")))
+  assert.ok(await until(() => g()?.messages.length === 1))
+  assert.equal(await reactInGroup(ref("open1"), g().messages[0], "🔥"), null)
+  const [mine] = [...g().reactions.values()]
+  assert.equal(await removeGroupReaction(ref("open1"), [mine.id]), null)
+  assert.deepEqual(handed.map(d => d.map(ev => [ev.id, ev.kind, ev.content])), [[[mine.id, 7, "🔥"]]])
+  resetGroups(); signIn({ signer })
+  const release = readGroupChat(ref("open1"))
+  assert.ok(await until(() => g()?.reactions.has(mine.id)))
+  await removeGroupReaction(ref("open1"), [mine.id])
+  assert.equal(handed[1][0].id, mine.id)
+  release()
 })
 
 check("a kind 7 in the group is a reaction on the message it names, never a chat message (Messages step 2)", async () => {
