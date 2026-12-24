@@ -223,6 +223,7 @@ class Supervisor:
             "NV_OWNER": env["NV_OWNER"], "NV_DATA_DIR": env["NV_DATA_DIR"], "NV_PORT": str(port),
             "NV_MESH_DOOR_PORT": str(port + 1), "HAVEN_MESH_PLAIN_PORT": str(port + 1),
             "NV_ENGINE_PORT": str(engine_port()), "NV_ENGINE_BIN": ENGINE, "NV_WEB_DIR": WEB,
+            "NV_NEWS_FILE": os.path.join(env["NV_DATA_DIR"], "news.json"),  # nv_alerts.py reads it
         }.items():
             launcher.setenv(k, v, True)
         for k in ("NV_UPDATE_HOOK", "NV_MOVE_ROOT"):  # updates come from Flatpak; no moving out of the sandbox in v1

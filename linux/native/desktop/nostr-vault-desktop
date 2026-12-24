@@ -31,6 +31,7 @@ import nv_paint  # noqa: E402
 import nv_heal  # noqa: E402  (stray WebKit trees; what the window starts gets none of its variables)
 import nv_fonts  # noqa: E402  (a page that spins listing a huge font set: its own small one)
 import nv_shell  # noqa: E402  (alerts, saved files, links from other apps, the unread count)
+import nv_alerts  # noqa: E402  (the tray's "something new" while the window is closed)
 
 nv_paint.choose()
 
@@ -276,6 +277,7 @@ class App(Gtk.Application):
         self.watching = False  # the stall watchdog runs (from the first window)
         self.paste_watched = False  # the paste guard's clipboard handlers are connected (once, not per window)
         self.downloads = nv_shell.Downloads(self, log, bool(fp))
+        self.alerts = nv_alerts.Alerts(self, log, bool(fp))
         self.paint = nv_paint.Checker(self, log, SUPERVISOR if fp else None)  # does the window draw (nv_paint.py)
 
     # ---- start-up
@@ -312,6 +314,7 @@ class App(Gtk.Application):
             self.start_flatpak_vault()
         self.hold()  # the tray keeps the app alive with the window closed, as the Mac's menu bar item does
         self.make_tray()
+        self.alerts.start()
         GLib.timeout_add_seconds(5, self.tick)
 
     def do_command_line(self, cmd):
@@ -477,6 +480,7 @@ class App(Gtk.Application):
         ucm = WebKit2.UserContentManager()
         ucm.register_script_message_handler("nv")
         ucm.connect("script-message-received::nv", self.on_message)
+        self.alerts.watch(ucm)
         view = WebKit2.WebView(web_context=ctx, user_content_manager=ucm)
         # Sign-ins survive a restart: cookies on disk, next to the web app's own storage.
         ctx.get_cookie_manager().set_persistent_storage(
@@ -547,6 +551,7 @@ class App(Gtk.Application):
         self.crashed = False
         self.crash_page_at = None
         win.destroy()
+        self.alerts.open_now()  # until now
         GLib.idle_add(nv_heal.release_memory)
         if not fp:
             self.stop_restart_timer()  # close, open, close within 3 s: one timer, one count
