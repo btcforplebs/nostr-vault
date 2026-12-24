@@ -11,6 +11,7 @@ import { isLocalKey } from "./src/signer/local.js"
 import { clearAuthUrl } from "./src/signer/nip46.js"
 import { startVault, forgetThisBrowser, onSignedOutElsewhere, preloadHaven, routeClient, deviceKey } from "./src/haven/vault.js"
 import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
+import { openLinkRedirect } from "./src/box/open-link.js"
 import { devicesRedirect } from "./src/screens/devices/device-words.js"
 import { startBoxVault } from "./src/box/box-vault.js"
 import { readAccount, refreshAccount, fetchAccount } from "./src/net/sync.js"
@@ -86,7 +87,7 @@ if (globalThis.location) {
 }
 // One Vault W1: on a box, #/box is the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
 if (BOX && globalThis.location) {
-  const boxRedirect = () => { const to = boxDashboardRedirect(location.hash); if (to) location.replace(to) }
+  const boxRedirect = () => { const to = boxDashboardRedirect(location.hash) ?? openLinkRedirect(location.hash); if (to) location.replace(to) }
   boxRedirect()
   addEventListener("hashchange", boxRedirect)
 }

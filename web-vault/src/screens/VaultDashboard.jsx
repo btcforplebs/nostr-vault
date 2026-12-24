@@ -99,7 +99,7 @@ export function useVaultDashboard(ctx) {
     const how = await saveFile(blob, `nostrvault-backup-${today()}.zip`)
     if (how === "cancelled") return setJobs(j => ({ ...j, status: { text: "Export cancelled" } }))
     markRan(me, "notesBackup")
-    setJobs(j => ({ ...j, status: { text: "Ready to share" } }))
+    setJobs(j => ({ ...j, status: { text: how === "shared" ? "Ready to share" : "Download started" } }))
   })
   const mediaFile = job("media", async () => {
     setJobs(j => ({ ...j, status: { text: "Preparing media backup…" } }))
@@ -109,7 +109,7 @@ export function useVaultDashboard(ctx) {
     const how = await saveFile(blob, `nostrvault-media-${today()}.zip`)
     if (how === "cancelled") return setJobs(j => ({ ...j, status: { text: "Export cancelled" } }))
     markRan(me, "mediaBackup")
-    setJobs(j => ({ ...j, status: { text: "Ready to share" } }))
+    setJobs(j => ({ ...j, status: { text: how === "shared" ? "Ready to share" : "Download started" } }))
   })
   const importNotes = job("importing", async () => {
     setJobs(j => ({ ...j, importing: { progress: 0, text: "Connecting to relays..." } }))

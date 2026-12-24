@@ -15,7 +15,7 @@ import { useLiveGroups } from "../components/GroupLive.jsx"
 import { useComposeRelays } from "../components/use-compose-relays.js"
 import { composeHrefFor } from "../net/relays-feed.js"
 import { useVaultUnread } from "../components/useVaultUnread.js"
-import { learn } from "../shell.js"
+import { learn, sitePage } from "../shell.js"
 import { resetBrowser } from "../screens/SettingsScreen.jsx"
 import { Icon, ICON } from "./icons.jsx"
 import { methodLabel } from "../components/account-label.js"
@@ -81,11 +81,11 @@ export function Sidebar({ ctx, side, rail }) {
  *  in a new tab, since leaving the page would stop the in-page relay). */
 function HelpRows({ rail }) {
   return (<>
-    <a class="side-row" href="/#about" title={rail ? "Learn" : undefined} aria-label={rail ? "Learn" : undefined}
+    <a class="side-row" href={sitePage("/#about")} title={rail ? "Learn" : undefined} aria-label={rail ? "Learn" : undefined}
       onClick={e => { e.preventDefault(); learn() }}>
       <span class="side-icon"><Icon d={ICON.learn} /></span><span class="side-label">Learn</span>
     </a>
-    <a class="side-row" href="/docs/" target="_blank" rel="noopener" title={rail ? "Docs (opens a new tab)" : "Opens a new tab"}
+    <a class="side-row" href={sitePage("/docs/")} target="_blank" rel="noopener" title={rail ? "Docs (opens a new tab)" : "Opens a new tab"}
       aria-label={rail ? "Docs, opens a new tab" : undefined}>
       <span class="side-icon"><Icon d={ICON.docs} /></span><span class="side-label">Docs</span>
     </a>
