@@ -194,9 +194,9 @@ export function FeedScreen({ ctx }) {
   // already on screen keeps its note object and its row; only the notes not shown yet go in, each at its own place by
   // time, through the same anchored path the live notes use (`putIn`), and the read is clamped at the ceiling so its
   // cost stops growing (feed-window.js readLimit, mergeReload). `all`: a sync saved notes, and a late relay's can sit
-  // anywhere in the list, so read as far down as the list may go.
-  const reload = async ({ all = false } = {}) => {
-    const read = await readFeed(vault, follows, { limit: all ? MAX_NOTES : readLimit(shownNow.current.page, shownNow.current.have) })
+  // anywhere in the list, so read as far down as the list may go. `top`: the first page alone, while a sync still runs.
+  const reload = async ({ all = false, top = false } = {}) => {
+    const read = await readFeed(vault, follows, { limit: all ? MAX_NOTES : top ? shownNow.current.page : readLimit(shownNow.current.page, shownNow.current.have) })
     const prev = notesNow.current
     setPending([])
     if (!prev?.length) {
@@ -238,31 +238,41 @@ export function FeedScreen({ ctx }) {
     // Show notes as each chunk of follows lands, not after the last one. One read at a time, so an older read can't
     // land after a newer one, and at most one waiting: each read is of every follow, and a queue of one per answer
     // kept a first sync's screen busy ~20 s after the last note was saved.
-    let shown = Promise.resolve(), seen = 0, waiting = false
+    let shown = Promise.resolve(), seen = 0, waiting = false, ended = false
     const show = () => {
       if (waiting) return
       waiting = true
-      shown = shown.then(() => { waiting = false; return reload() })
+      shown = shown.then(() => { waiting = false; return reload({ top: !ended }) })
+    }
+    // Every follow read and only a slow relay left (syncFeed's `read`): the line says so, and what that relay still
+    // brings goes in as it lands. Once ended, a newer sync may own the line and the spinner.
+    const end = n => {
+      ended = true
+      markSynced(me, follows)
+      setFailed(null)
+      setSyncing(false)
+      say(n ? `${n} notes saved to your vault` : "Up to date")
     }
     try {
       const onProgress = p => {
-        if (filling) say(`Syncing ${p.done}/${p.of} follows · ${p.stored} saved`)
+        if (ended) {}
+        else if (p.read) { end(p.stored); shown = shown.then(() => reload({ all: p.stored > 0 })).catch(() => {}) }
+        else if (filling) say(`Syncing ${p.done}/${p.of} follows · ${p.stored} saved`)
         if (p.stored > seen) { seen = p.stored; show() }
       }
       // A first sign-in opens on the first page while its fill carries on: draw from that one, don't start another.
       const fill = backgroundFill()
       const n = await (fill ? fill.join(onProgress) : syncFeed(vault, follows, followRelays, { onProgress, outboxes, me }))
       await shown
+      if (!ended) end(n)
       await reload({ all: n > 0 })
-      markSynced(me, follows)
-      setFailed(null)
-      say(n ? `${n} notes saved to your vault` : "Up to date")
     } catch (e) {
+      if (ended) return
       failedAgain()
       // An empty feed says it in its own box, with Try again (FeedFailedEmpty); with notes on screen the line stays.
       say(shownNow.current.have ? `Sync failed (${e?.message ?? e}): showing your saved feed` : "")
     }
-    finally { setSyncing(false) }
+    finally { if (!ended) setSyncing(false) }
   }
   // Older, once at a time: it says when there is nothing older, and a failure leaves a Try again rather than a stuck line.
   const olderBusy = useRef(false)

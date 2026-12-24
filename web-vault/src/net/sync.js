@@ -167,7 +167,10 @@ export async function readFeed(vault, follows, { limit = 100, until } = {}) {
 
 /**
  * Pull follows' notes into Haven /feed: each relay from its own scroll-back point less FEED_OVERLAP_S (feed-marks.js;
- * the last two days for a relay with none). `onFirstPage` runs once the first group of follows is stored, before the
+ * the last two days for a relay with none). `onProgress({ done, of, stored, read })`: `done` counts the follows a relay
+ * that has their notes was read to the end for (or every relay settled on); `read` is true, once, when that is all of
+ * them and nothing new came for FEED_BEHIND_MS while a slow relay is still being waited on, so a screen can say so and
+ * carry on. `onFirstPage` runs once a relay's notes for the first group of follows are stored, before the
  * rest are asked. `tally` counts { failed: stores Haven didn't answer, capped: relay pages cut at FEED_MAX_PAGES,
  * relaysFailed: relays that didn't answer }. `outboxes`: the follows' own write relays to read too (a Map url ->
  * [pubkey], a Promise of one, or a function returning either: feed-outbox-plan.js sharedFollowingPlan); a function is
@@ -176,7 +179,7 @@ export async function readFeed(vault, follows, { limit = 100, until } = {}) {
  * -> notes stored
  */
 export async function syncFeed(vault, follows, relays, { onProgress = () => {}, onFirstPage = () => {}, tally = { failed: 0, capped: 0 }, outboxes = null, me = null,
-  marks = relayMarks(me), sleep = ms => new Promise(r => setTimeout(r, ms)?.unref?.()),
+  marks = relayMarks(me), behindMs = FEED_BEHIND_MS, sleep = ms => new Promise(r => setTimeout(r, ms)?.unref?.()),
   query = (r, f, o) => askRelay(r[0], f, o), reach = urls => Promise.any(urls.map(url => pool.ensureRelay(url, { connectionTimeout: 5000 }))) } = {}) {
   if (!follows.length) return 0
   tally.failed ??= 0; tally.capped ??= 0; tally.relaysFailed ??= 0
@@ -190,11 +193,12 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   const started = now()
   let newestSeen = null // the newest note any relay sent this sync (bounds the points, below)
   const sinceOf = url => relaySince(marks.get(url), { top: top?.created_at ?? null, now: started })
-  let stored = 0, done = 0
-  const sent = new Set(), ask = oneAsk() // every relay's read is one ask for the quick cap (pool.js QUICK_CONNECT_MS)
+  let stored = 0, done = 0, storedAt = Date.now()
+  const sent = new Map() // note id -> the save it is in
+  const ask = oneAsk() // every relay's read is one ask for the quick cap (pool.js QUICK_CONNECT_MS)
   const asked = new Set(), failed = new Set() // relays asked this sync, and those that didn't answer (after a retry)
   const onFailed = url => { if (!failed.has(url)) { failed.add(url); tally.relaysFailed++ } }
-  const chunk = async i => {
+  const chunk = i => {
     // Each relay's answer is stored as it lands, so the fastest relay's notes show without waiting for the slowest
     // (up to maxWait). A note two relays send is written once: Haven takes one request per id at a time.
     // A relay whose notes Haven refused doesn't stop the others; the sync fails once they have all finished.
@@ -203,9 +207,15 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     // first page at once; the first to send notes is paged to the end, the others on only while a page brings a note
     // not in hand (feed-probe.js, LAUNCH-6a): they used to send the same 500 notes each.
     const filter = { kinds: FEED_KINDS, authors: follows.slice(i, i + FEED_AUTHORS_PER_REQ), limit: FEED_PAGE }
-    await pageRelays(relays, (url, o) => pageOf(url, filter, o), { pageSize: FEED_PAGE, maxPages: FEED_MAX_PAGES, since: sinceOf, onCapped, onFailed })
-    done = Math.min(done + FEED_AUTHORS_PER_REQ, follows.length)
-    onProgress({ done, of: follows.length, stored })
+    // The groups after it don't wait for a slow relay (2026-12-24: one bad relay held them back 8 to 18 s): they start
+    // once the first relay to have this group's notes is read, and `all` settles when every relay is.
+    let counted = false
+    const count = () => { if (!counted) { counted = true; done += filter.authors.length; onProgress({ done, of: follows.length, stored }) } }
+    let leadIn, readIn
+    const lead = new Promise(r => { leadIn = r }), read = new Promise(r => { readIn = r })
+    const all = pageRelays(relays, (url, o) => pageOf(url, filter, o), { pageSize: FEED_PAGE, maxPages: FEED_MAX_PAGES, since: sinceOf, onCapped, onFailed,
+      onLead: leadIn, onRead: () => { count(); readIn() } }).then(count)
+    return { lead: Promise.race([lead, all]), read: Promise.race([read, all]), all }
   }
   // A relay cut at FEED_MAX_PAGES wasn't read to its point: like a failed one, its point stays (Tron, #3467).
   const capped = new Set()
@@ -215,7 +225,23 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   // relay's point stays where it was. What came before a failure is still stored. A relay that already failed this sync
   // isn't asked again until the next one: a relay saying "slow down" gets a rest, and a down one doesn't cost every
   // group of follows a retry. -> what pageRelays reads
-  const pageOf = async (url, filter, { until, limit, since }) => {
+  // One page at a time from a relay until it has answered once, then FEED_CHUNKS_AT_ONCE: the groups a slow or refusing
+  // relay is behind on queue up here, not at the relay.
+  const turns = new Map() // url -> { busy, most, queue }
+  const pageOf = async (url, filter, o) => {
+    const t = turns.get(url) ?? turns.set(url, { busy: 0, most: 1, queue: [] }).get(url)
+    if (t.busy < t.most) t.busy++
+    else await new Promise(r => t.queue.push(r))
+    try {
+      const r = await askPageOf(url, filter, o)
+      if (!r.failed) t.most = FEED_CHUNKS_AT_ONCE
+      return r
+    } finally {
+      t.busy--
+      while (t.busy < t.most && t.queue.length) { t.busy++; t.queue.shift()() }
+    }
+  }
+  const askPageOf = async (url, filter, { until, limit, since }) => {
     asked.add(url)
     if (failed.has(url)) return { ids: [], n: 0, oldest: Infinity, failed: true }
     const f = { ...filter, since: since ?? sinceOf(url), limit, ...(until === undefined ? {} : { until }) }
@@ -225,17 +251,22 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
       // cap), and a relay that refused a kind is asked for notes and reposts alone rather than lost whole.
       await sleep(FEED_RETRY_MS)
       const again = KIND_REFUSED.test(String(e?.reason ?? e?.message ?? "")) ? { ...f, kinds: [1, 6] } : f
-      try { page = await query([url], again, { maxWait: 8000, ask, quickConnect: false }) } catch (e2) { page = [...(e?.events ?? []), ...(e2?.events ?? [])]; bad = true }
+      try { page = await query([url], again, { maxWait: 8000, ask, quickConnect: false }) } catch (e2) { page = [...(e?.events ?? []), ...(e2?.events ?? [])]; bad = true; onFailed(url) }
     }
     // Only what was asked for: a relay (a follow's own outbox above all, whose address a follow's 10002 chose) can
     // answer with anyone's notes, and /feed takes any author's feed kinds and prunes by age only (Tron, #2773).
     const want = new Set(filter.authors)
     const wanted = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
-    const evs = wanted.filter(e => !sent.has(e.id) && sent.add(e.id))
+    const evs = [...new Map(wanted.filter(e => !sent.has(e.id)).map(e => [e.id, e])).values()]
     for (const e of wanted) if (e.created_at <= started + 600) newestSeen = Math.max(newestSeen ?? 0, e.created_at) // not a note dated ahead
     // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
-    const k = await storeAll(vault.feed, evs, { tally })
+    const save = storeAll(vault.feed, evs, { tally })
+    for (const e of evs) sent.set(e.id, save.catch(() => {}))
+    const k = await save
+    if (k) storedAt = Date.now()
     if (k) onProgress({ done, of: follows.length, stored: (stored += k) })
+    // A page is in once its notes are, whichever relay's copy is being saved: else a group counts before it can be read.
+    await Promise.all(new Set(wanted.map(e => sent.get(e.id))))
     // In the order the relay sent them: a later note after an earlier one means this isn't its newest page (feed-probe.js).
     const unordered = page.some((e, i) => i > 0 && e.created_at > page[i - 1].created_at)
     return { ids: wanted.map(e => e.id), n: page.length, oldest: page.reduce((m, e) => Math.min(m, e.created_at), Infinity), failed: bad, unordered }
@@ -272,11 +303,20 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
   }).catch(() => {})
   // The first group of follows alone, so the first screen isn't slowed by the rest, then FEED_CHUNKS_AT_ONCE groups at a
   // time, not one after another: 1,000 follows took ~43 s in turn.
-  await chunk(0)
+  const groups = [chunk(0)]
+  await groups[0].lead
   onFirstPage()
   const starts = Array.from({ length: Math.ceil(follows.length / FEED_AUTHORS_PER_REQ) - 1 }, (_, k) => (k + 1) * FEED_AUTHORS_PER_REQ).values()
-  const errors = await Promise.allSettled(Array.from({ length: FEED_CHUNKS_AT_ONCE }, async () => { for (const i of starts) await chunk(i) }))
+  await Promise.all(Array.from({ length: FEED_CHUNKS_AT_ONCE }, async () => { for (const i of starts) { const g = chunk(i); groups.push(g); await g.read.catch(() => {}) } }))
+  let over = false
+  Promise.all(groups.map(g => g.read)).then(async () => {
+    const read = Date.now()
+    for (let left = behindMs; left > 0 && !over; left = Math.max(storedAt, read) + behindMs - Date.now()) await new Promise(r => setTimeout(r, left)?.unref?.())
+    if (!over) onProgress({ done, of: follows.length, stored, read: true })
+  }).catch(() => {})
+  const errors = await Promise.allSettled(groups.map(g => g.all))
   await extra
+  over = true
   // Every relay that answered every page moves its point to when this sync began; one that failed keeps its old one.
   const answered = [...asked].filter(url => !failed.has(url))
   // Never past the newest note any relay sent (or Haven held): a browser clock running fast would otherwise put the
@@ -292,6 +332,8 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
 export const FEED_AUTHORS_PER_REQ = 100
 /** The most of a follow's own relays one sync asks, two at a time, while the ones before fail. */
 export const OUTBOX_TRIES = 10
+/** How long nothing new has to come, once every follow is read, before a sync counts as done but for its slow relays. */
+export const FEED_BEHIND_MS = 3000
 /** How many groups of follows syncFeed asks the relays for at once: one REQ each per relay. */
 export const FEED_CHUNKS_AT_ONCE = 3
 /** One page of follows' notes from one relay, and how many pages a group may take since the last sync. */
