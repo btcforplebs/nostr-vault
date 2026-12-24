@@ -295,6 +295,9 @@ targets:
       - path: HavenApp/Models/LiveNow.swift
       - path: HavenApp/Models/LiveStatusBook.swift
       - path: HavenApp/Models/LiveChat.swift
+      - path: HavenApp/Models/LiveHost.swift
+      - path: HavenApp/Models/LiveAnnouncement.swift
+      - path: HavenApp/Models/SchnorrVerifier.swift
       - path: HavenApp/Models/TopicFeedFilter.swift
       - path: HavenApp/Models/Bolt11.swift
       - path: Resources/Assets.xcassets

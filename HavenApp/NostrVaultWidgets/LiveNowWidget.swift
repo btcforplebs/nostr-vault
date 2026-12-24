@@ -65,13 +65,7 @@ struct LiveNowProvider: TimelineProvider {
             return LiveNowEntry(date: now, state: .unreachable, avatars: [:])
         }
 
-        let events: [LiveStatusBook.Event] = answer.events.compactMap { raw in
-            guard raw["kind"] as? Int == 30311,
-                  let id = raw["id"] as? String, let pubkey = raw["pubkey"] as? String,
-                  let createdAt = (raw["created_at"] as? NSNumber)?.int64Value,
-                  let tags = raw["tags"] as? [[String]] else { return nil }
-            return LiveStatusBook.Event(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags)
-        }
+        let events = LiveNow.checked(answer.events, now: Int64(now.timeIntervalSince1970))
         let all = LiveNow.pick(events, follows: Set(handoff.follows), blocked: Set(handoff.blocked),
                                now: Int64(now.timeIntervalSince1970))
         let picked = Array(all.prefix(NVLiveNowLogic.rows(isSmall: false)))
@@ -92,7 +86,8 @@ struct LiveNowProvider: TimelineProvider {
 
         let tiles: [NVLiveTile] = picked.compactMap { event in
             guard let link = NVLiveLink.url(id: event.id, pubkey: event.pubkey,
-                                            createdAt: event.createdAt, tags: event.tags) else { return nil }
+                                            createdAt: event.createdAt, tags: event.tags,
+                                            host: event.host) else { return nil }
             let profile = newest[event.host].map { NVLiveNowLogic.profile(fromContent: $0.content) }
             let title = event.tags.first { $0.count >= 2 && $0[0] == "title" }?[1]
                 .trimmingCharacters(in: .whitespacesAndNewlines)

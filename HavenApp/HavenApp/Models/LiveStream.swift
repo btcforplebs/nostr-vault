@@ -5,11 +5,15 @@ struct LiveStream: Identifiable, Equatable {
     /// The 30311 event's own id, which a zap for this stream tags alongside
     /// the address.
     let eventId: String
-    /// Who is streaming: the `p` tag marked Host, else the author. zap.stream
+    /// Who is streaming. In a list of who is live, the live host (`LiveHost`);
+    /// in a note, whoever the event names (`namedHost`). zap.stream
     /// and shosho.live sign every stream with their own service key, so the
     /// author alone names the service (NoGood Radio showed "zap.stream",
     /// 2026-10-08). Shown, zapped, blocked and reported as the streamer.
     let hostPubkey: String
+    /// The `p` tag marked Host, else the author: only a claim. A block on them
+    /// hides the stream too.
+    let namedHost: String
     /// Who signed the event. The address is built from this, so chat and
     /// naddr links point at the event that actually exists.
     let authorPubkey: String
@@ -46,7 +50,18 @@ struct LiveStream: Identifiable, Equatable {
         return LiveChat.isOnAir(status: status, createdAt: createdAt, ends: ends, now: now)
     }
 
-    init?(id: String, pubkey: String, createdAt: Int64, tags: [[String]]) {
+    /// By, or naming as host, someone blocked.
+    func isBlocked(_ blocked: Set<String>) -> Bool {
+        blocked.contains(authorPubkey) || blocked.contains(hostPubkey) || blocked.contains(namedHost)
+    }
+
+    /// A stream for a list of who is live.
+    init?(_ event: LiveStatusBook.Event) {
+        self.init(id: event.id, pubkey: event.pubkey, createdAt: event.createdAt, tags: event.tags, host: event.host)
+    }
+
+    /// `host` is the live host; without one, whoever the event names.
+    init?(id: String, pubkey: String, createdAt: Int64, tags: [[String]], host: String? = nil) {
         func value(_ name: String) -> String? {
             guard let raw = tags.first(where: { $0.count >= 2 && $0[0] == name })?[1] else { return nil }
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,7 +71,8 @@ struct LiveStream: Identifiable, Equatable {
         guard let identifier = value("d") else { return nil }
         self.eventId = id
         self.authorPubkey = pubkey
-        self.hostPubkey = LiveChat.hostPubkey(authorPubkey: pubkey, tags: tags)
+        self.namedHost = LiveChat.hostPubkey(authorPubkey: pubkey, tags: tags)
+        self.hostPubkey = host ?? namedHost
         self.identifier = identifier
         self.createdAt = createdAt
         self.title = value("title")
