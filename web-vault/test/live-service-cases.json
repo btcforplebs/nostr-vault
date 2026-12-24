@@ -1,0 +1,279 @@
+{
+ "about": "More streaming services, in the form of live-host-cases.json: host is a pubkey, or null for nobody. The events are real public ones.",
+ "cases": [
+  {
+   "name": "a real streamroad.money event: the named host",
+   "event": {
+    "id": "4886407608a20cb191fae834a2df85bb1c863776c3c2054d7468751d8e4c0faa",
+    "pubkey": "849317bd734111b02d36091af6611ffb55b85a12364a9849bc14d41c6012f95d",
+    "created_at": 1789506367,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "b9c49f0e-804d-4af6-9360-068b1b304175"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1789477813"
+     ],
+     [
+      "ends",
+      "1789506366"
+     ],
+     [
+      "title",
+      "V4V Summit Chicago"
+     ],
+     [
+      "summary",
+      "Tune in live to Chicago and stream sats."
+     ],
+     [
+      "image",
+      "https://api.streamroad.money/b9c49f0e-804d-4af6-9360-068b1b304175/thumb.webp?n=1789506154"
+     ],
+     [
+      "t",
+      "talk"
+     ],
+     [
+      "p",
+      "8bcba26f8f648b834c4c60f1df55acbbf4df451434d7d600b9b9487c8aa3ddb1",
+      "",
+      "Host"
+     ],
+     [
+      "service",
+      "https://api.streamroad.money/api/v1"
+     ],
+     [
+      "zap",
+      "8bcba26f8f648b834c4c60f1df55acbbf4df451434d7d600b9b9487c8aa3ddb1",
+      "",
+      "1"
+     ],
+     [
+      "relays",
+      "wss://relay.damus.io",
+      "wss://nos.lol",
+      "wss://relay.snort.social",
+      "wss://relay.primal.net"
+     ]
+    ],
+    "content": "",
+    "sig": "aafd3b4ab58a47697071281e6985cba70b5e557170d1cb3fbb09a8d68886c59a03e49d4e52373623b7a2a95a8bb66a7f16033e7ab25729d6f754a4bbf490db64"
+   },
+   "host": "8bcba26f8f648b834c4c60f1df55acbbf4df451434d7d600b9b9487c8aa3ddb1"
+  },
+  {
+   "name": "the streamroad.money event with a bad signature: nobody",
+   "event": {
+    "id": "4886407608a20cb191fae834a2df85bb1c863776c3c2054d7468751d8e4c0faa",
+    "pubkey": "849317bd734111b02d36091af6611ffb55b85a12364a9849bc14d41c6012f95d",
+    "created_at": 1789506367,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "b9c49f0e-804d-4af6-9360-068b1b304175"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1789477813"
+     ],
+     [
+      "ends",
+      "1789506366"
+     ],
+     [
+      "title",
+      "V4V Summit Chicago"
+     ],
+     [
+      "summary",
+      "Tune in live to Chicago and stream sats."
+     ],
+     [
+      "image",
+      "https://api.streamroad.money/b9c49f0e-804d-4af6-9360-068b1b304175/thumb.webp?n=1789506154"
+     ],
+     [
+      "t",
+      "talk"
+     ],
+     [
+      "p",
+      "8bcba26f8f648b834c4c60f1df55acbbf4df451434d7d600b9b9487c8aa3ddb1",
+      "",
+      "Host"
+     ],
+     [
+      "service",
+      "https://api.streamroad.money/api/v1"
+     ],
+     [
+      "zap",
+      "8bcba26f8f648b834c4c60f1df55acbbf4df451434d7d600b9b9487c8aa3ddb1",
+      "",
+      "1"
+     ],
+     [
+      "relays",
+      "wss://relay.damus.io",
+      "wss://nos.lol",
+      "wss://relay.snort.social",
+      "wss://relay.primal.net"
+     ]
+    ],
+    "content": "",
+    "sig": "0afd3b4ab58a47697071281e6985cba70b5e557170d1cb3fbb09a8d68886c59a03e49d4e52373623b7a2a95a8bb66a7f16033e7ab25729d6f754a4bbf490db64"
+   },
+   "host": null
+  },
+  {
+   "name": "a real letsfo.com event: the named host",
+   "event": {
+    "id": "0ba467a7df3a65ac71407b75e676bd768f707152d6c4b336ce39dc1d031587df",
+    "pubkey": "d3495bbc01ac822936ee78943d0db59768278cf834f63d6a356f85823f7121ff",
+    "created_at": 1789067472,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "08d937a0-4a9c-48b6-b661-d0594667d2fb"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1789057955"
+     ],
+     [
+      "ends",
+      "1789067418"
+     ],
+     [
+      "title",
+      "a test stream3"
+     ],
+     [
+      "summary",
+      "doing some tests"
+     ],
+     [
+      "image",
+      "https://jb.live.letsfo.com/live/media/thumb/50f3a55c9f7188e687f0a6c62ed331ee509966c0ab792f8cc072df25b5662edc.webp"
+     ],
+     [
+      "t",
+      "livestream"
+     ],
+     [
+      "t",
+      "letsfo_live"
+     ],
+     [
+      "t",
+      "lfl_country_au"
+     ],
+     [
+      "p",
+      "b78dfdcefc1de9f08ffe591a2d42b3634733bc714e822ddd104d604b7e0121f2",
+      "",
+      "host"
+     ],
+     [
+      "service",
+      "https://s1.letsfo.com/api/v1"
+     ],
+     [
+      "alt",
+      "Let's Fo Live"
+     ]
+    ],
+    "content": "",
+    "sig": "2f2c899639532fa0bd9d919e89856102be877fd146b1cb7fb4362f536fe3186572f87f401c6040a96228460a272d45b55fcdac32c77828ebb1f6b5f4edc0b48a"
+   },
+   "host": "b78dfdcefc1de9f08ffe591a2d42b3634733bc714e822ddd104d604b7e0121f2"
+  },
+  {
+   "name": "the letsfo.com event with a bad signature: nobody",
+   "event": {
+    "id": "0ba467a7df3a65ac71407b75e676bd768f707152d6c4b336ce39dc1d031587df",
+    "pubkey": "d3495bbc01ac822936ee78943d0db59768278cf834f63d6a356f85823f7121ff",
+    "created_at": 1789067472,
+    "kind": 30311,
+    "tags": [
+     [
+      "d",
+      "08d937a0-4a9c-48b6-b661-d0594667d2fb"
+     ],
+     [
+      "status",
+      "ended"
+     ],
+     [
+      "starts",
+      "1789057955"
+     ],
+     [
+      "ends",
+      "1789067418"
+     ],
+     [
+      "title",
+      "a test stream3"
+     ],
+     [
+      "summary",
+      "doing some tests"
+     ],
+     [
+      "image",
+      "https://jb.live.letsfo.com/live/media/thumb/50f3a55c9f7188e687f0a6c62ed331ee509966c0ab792f8cc072df25b5662edc.webp"
+     ],
+     [
+      "t",
+      "livestream"
+     ],
+     [
+      "t",
+      "letsfo_live"
+     ],
+     [
+      "t",
+      "lfl_country_au"
+     ],
+     [
+      "p",
+      "b78dfdcefc1de9f08ffe591a2d42b3634733bc714e822ddd104d604b7e0121f2",
+      "",
+      "host"
+     ],
+     [
+      "service",
+      "https://s1.letsfo.com/api/v1"
+     ],
+     [
+      "alt",
+      "Let's Fo Live"
+     ]
+    ],
+    "content": "",
+    "sig": "0f2c899639532fa0bd9d919e89856102be877fd146b1cb7fb4362f536fe3186572f87f401c6040a96228460a272d45b55fcdac32c77828ebb1f6b5f4edc0b48a"
+   },
+   "host": null
+  }
+ ]
+}
