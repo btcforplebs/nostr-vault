@@ -26,6 +26,9 @@ export class HavenClient {
 
   /** -> { ok, message } */
   async event(ev) {
+    // Haven can't read an event whose time isn't a whole number, so it never answers for one and the save waited the
+    // whole timeout (2026-12-24). Refused here instead.
+    if (!Number.isSafeInteger(ev?.created_at)) return { ok: false, message: "invalid: created_at is not a whole number" }
     const r = await this.#ask(ev.id, ["EVENT", ev])
     if (r.ok || !this.auth || !r.message.startsWith("auth-required")) return r
     await this.#authenticate()

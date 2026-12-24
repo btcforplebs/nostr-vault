@@ -6,12 +6,17 @@
 import { pool as livePool } from "./pool.js"
 
 const EOSE = "closed automatically on eose"
+/** How far past its limit a relay may go before the request is closed on it: room for an honest relay that ignores the
+ *  limit on a usual page. */
+export const OVER_LIMIT = 500
 
 /**
  * The events `url` holds for `filter`. Resolves on EOSE. Rejects with an Error carrying `relay`, `reason` and
  * `events` (what came before the failure, still good to keep) when the relay closes the REQ, can't be reached or
  * refused by the pool, or sends no EOSE within `maxWait`. `ask`: pool.js oneAsk, shared over one sync. `quickConnect`:
  * false waits for the relay's whole connect rather than skipping it once another relay of `ask` is open (a retry).
+ * A relay that sends OVER_LIMIT more than `filter.limit` ignores the limit: the request is closed there and what came
+ * is the answer, a full page (one relay sent 12,000 notes for a page of 100, 2026-12-24).
  */
 export function askRelay(url, filter, { maxWait = 8000, ask, quickConnect = true, pool = livePool } = {}) {
   return new Promise((resolve, reject) => {
@@ -22,7 +27,7 @@ export function askRelay(url, filter, { maxWait = 8000, ask, quickConnect = true
       if (done) return
       done = true
       clearTimeout(timer)
-      if (closeSub) try { sub?.close("timed out") } catch {}
+      if (closeSub) try { sub?.close("ended here") } catch {}
       if (err) reject(err); else resolve(events)
     }
     // Ours, before nostr-tools' own: theirs (eoseTimeout = maxWait) would call it an EOSE.
@@ -33,7 +38,11 @@ export function askRelay(url, filter, { maxWait = 8000, ask, quickConnect = true
         ask,
         quickConnect,
         maxWait: maxWait + 5000,
-        onevent: ev => { if (!done) events.push(ev) },
+        onevent: ev => {
+          if (done) return
+          events.push(ev)
+          if (filter.limit && events.length >= filter.limit + OVER_LIMIT) end(null, true)
+        },
         onclose: reasons => {
           const reason = (Array.isArray(reasons) ? reasons[0]?.reason : reasons) ?? "closed"
           end(reason === EOSE ? null : fail(String(reason)))

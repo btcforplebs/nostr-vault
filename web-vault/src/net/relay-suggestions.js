@@ -77,6 +77,30 @@ export function outboxFrom(events, pubkeys) {
 }
 
 const CHUNK = 200
+/** Once every author of an ask has a list, how long slower relays still get to send a newer one. */
+export const OUTBOX_GRACE_MS = 700
+
+/**
+ * The 10002s of `authors` from `relays`. It waits for every relay, unless each of the authors has a list by then: the
+ * rest get `graceMs` more, for a newer copy. One slow or silent relay held a thread's first post back 6 s
+ * (2026-12-24). An author with no list yet keeps the ask open to its end, so "no list" is never said early.
+ * -> events
+ */
+function listsOf(query, relays, authors, graceMs) {
+  const events = [], left = new Set(authors)
+  let timer
+  const enough = new Promise(resolve => {
+    const first = ev => {
+      if (ev?.kind !== 10002 || !authors.includes(ev.pubkey)) return false
+      events.push(ev)
+      left.delete(ev.pubkey)
+      if (!left.size) timer ??= setTimeout(() => resolve([...events]), graceMs)
+      return false // the pool's read goes on
+    }
+    Promise.resolve(query(relays, { kinds: [10002], authors }, { maxWait: 6000, first })).catch(() => []).then(resolve)
+  })
+  return enough.finally(() => clearTimeout(timer))
+}
 
 /**
  * The follows' write relays: Haven's copies first, then the user's read relays and the index relays for the rest
@@ -85,7 +109,7 @@ const CHUNK = 200
  * comes back as [] (and a relay that stalls looks the same as one that answered, nostr-tools' eoseTimeout), so a
  * follow in an ask that brought back nothing isn't known to have no list (Tron, #2773). -> Map pubkey -> write relays
  */
-export async function followOutboxes({ vault, follows, relays, heard = null, query = (r, f, o) => pool.querySync(r, f, o) }) {
+export async function followOutboxes({ vault, follows, relays, heard = null, query = (r, f, o) => pool.querySync(r, f, o), graceMs = OUTBOX_GRACE_MS }) {
   const want = uniq(follows), events = []
   for (let i = 0; i < want.length; i += CHUNK) {
     const chunk = want.slice(i, i + CHUNK)
@@ -96,7 +120,7 @@ export async function followOutboxes({ vault, follows, relays, heard = null, que
   const ask = uniq([...relays, ...PROFILE_RELAYS])
   for (let i = 0; i < missing.length; i += CHUNK) {
     const authors = missing.slice(i, i + CHUNK)
-    asks.push(Promise.resolve(query(ask, { kinds: [10002], authors }, { maxWait: 6000 })).catch(() => [])
+    asks.push(listsOf(query, ask, authors, graceMs)
       .then(evs => { if (heard && evs.some(e => e?.kind === 10002 && authors.includes(e.pubkey))) authors.forEach(pk => heard.add(pk)); return evs }))
   }
   if (heard) have.forEach(pk => heard.add(pk))

@@ -68,6 +68,41 @@ test("followOutboxes reads Haven first and asks the network only for the rest", 
   assert.deepEqual(Object.fromEntries(got), { a: ["wss://h.com"], b: ["wss://n.com"] })
 })
 
+// Relays that answer when told to: `answers` is [ms, events] per relay; null never ends. As LivePool.querySync: `first`
+// hears each event, and the read resolves once every relay is done.
+const paced = answers => (relays, f, { first }) => new Promise(resolve => {
+  const all = []
+  let left = answers.length
+  for (const [ms, evs, ends = true] of answers) setTimeout(() => { for (const e of evs) { all.push(e); first?.(e) } if (ends && --left === 0) resolve(all) }, ms)
+})
+const list = (pubkey, created_at, url) => ({ kind: 10002, pubkey, created_at, tags: [["r", url]] })
+const SILENT = [0, [], false]
+
+test("followOutboxes: once every author has a list, a silent relay gets the grace and no more (bad relays, item 5)", { timeout: 5000 }, async () => {
+  const t0 = Date.now(), heard = new Set()
+  const got = await followOutboxes({ follows: ["a", "b"], relays: [], heard, graceMs: 60, query: paced([[5, [list("a", 1, "wss://a1.com")]], [20, [list("b", 1, "wss://b1.com")]], SILENT]) })
+  assert.deepEqual(Object.fromEntries(got), { a: ["wss://a1.com"], b: ["wss://b1.com"] })
+  assert.deepEqual([...heard].sort(), ["a", "b"])
+  assert.ok(Date.now() - t0 >= 60 && Date.now() - t0 < 2000, `${Date.now() - t0} ms`)
+})
+
+test("followOutboxes: a newer list inside the grace wins", { timeout: 5000 }, async () => {
+  const got = await followOutboxes({ follows: ["a"], relays: [], graceMs: 200, query: paced([[5, [list("a", 1, "wss://old.com")]], [30, [list("a", 2, "wss://new.com")]], SILENT]) })
+  assert.deepEqual(got.get("a"), ["wss://new.com"])
+})
+
+test("followOutboxes: an author with no list yet keeps the ask open for every relay, and other people's lists don't count", async () => {
+  const slow = [150, [list("b", 1, "wss://late.com")]]
+  const got = await followOutboxes({ follows: ["a", "b"], relays: [], graceMs: 10, query: paced([[5, [list("a", 1, "wss://a1.com"), list("z", 1, "wss://z.com"), { kind: 1, pubkey: "b", created_at: 1, tags: [] }]], slow]) })
+  assert.deepEqual(got.get("b"), ["wss://late.com"], "the slow relay's list is used")
+})
+
+test("followOutboxes: relays that all answer end the ask at once, with no grace added", async () => {
+  const t0 = Date.now()
+  await followOutboxes({ follows: ["a"], relays: [], graceMs: 5000, query: paced([[5, [list("a", 1, "wss://a1.com")]], [10, []]]) })
+  assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0} ms`)
+})
+
 test("the well-known list matches the iPhone's; Recommended says the one-page plan's words", () => {
   const swift = readFileSync(new URL("../../HavenApp/HavenApp/Models/RelayMatrix.swift", import.meta.url), "utf8")
   for (const url of WELL_KNOWN_RELAYS) assert.ok(swift.includes(`"${url}"`), url)

@@ -10,7 +10,7 @@ import { withImportLock } from "./import-lock.js"
 import { planFor } from "./feed-outbox-plan.js"
 import { pageRelays } from "./feed-probe.js"
 import { relayMarks, relaySince } from "./feed-marks.js"
-import { askRelay } from "./relay-ask.js"
+import { askRelay, OVER_LIMIT } from "./relay-ask.js"
 import { noteRelayFailure, noteRelayOk } from "./relay-health.js"
 import { reachableRead } from "./feed-fallback.js"
 import { sendToInboxes } from "./inbox-targets.js"
@@ -256,7 +256,10 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     // Only what was asked for: a relay (a follow's own outbox above all, whose address a follow's 10002 chose) can
     // answer with anyone's notes, and /feed takes any author's feed kinds and prunes by age only (Tron, #2773).
     const want = new Set(filter.authors)
-    const wanted = page.filter(e => want.has(e?.pubkey) && FEED_KINDS.includes(e.kind))
+    // A note whose time isn't a whole number is skipped: Haven never answers for one (client.js), and the next page's
+    // `until` or the relay's point would be read from it. It still counts in `n`: the page was as full as it was.
+    const good = page.filter(e => Number.isSafeInteger(e?.created_at))
+    const wanted = good.filter(e => want.has(e.pubkey) && FEED_KINDS.includes(e.kind))
     const evs = [...new Map(wanted.filter(e => !sent.has(e.id)).map(e => [e.id, e])).values()]
     for (const e of wanted) if (e.created_at <= started + 600) newestSeen = Math.max(newestSeen ?? 0, e.created_at) // not a note dated ahead
     // A store Haven doesn't answer is counted, not thrown: one timeout no longer fails the whole sync (Tidy 6).
@@ -268,8 +271,11 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     // A page is in once its notes are, whichever relay's copy is being saved: else a group counts before it can be read.
     await Promise.all(new Set(wanted.map(e => sent.get(e.id))))
     // In the order the relay sent them: a later note after an earlier one means this isn't its newest page (feed-probe.js).
-    const unordered = page.some((e, i) => i > 0 && e.created_at > page[i - 1].created_at)
-    return { ids: wanted.map(e => e.id), n: page.length, oldest: page.reduce((m, e) => Math.min(m, e.created_at), Infinity), failed: bad, unordered }
+    const unordered = good.some((e, i) => i > 0 && e.created_at > good[i - 1].created_at)
+    // A relay cut off for ignoring the limit (relay-ask.js), and in no order: reading it in windows would bring the same
+    // flood each time (2026-12-24: 40 s). What it sent is kept, and it isn't asked again this sync.
+    if (unordered && page.length >= limit + OVER_LIMIT) { bad = true; onFailed(url) }
+    return { ids: wanted.map(e => e.id), n: page.length, oldest: good.reduce((m, e) => Math.min(m, e.created_at), Infinity), failed: bad, unordered }
   }
   // A follow's own outbox relay alone, paged to the end of its window (no other relay to compare it with).
   const pageFrom = (url, filter) => pageRelays([url], (u, o) => pageOf(u, filter, o), { pageSize: FEED_PAGE, probe: FEED_PAGE, maxPages: FEED_MAX_PAGES, since: sinceOf, onCapped, onFailed })

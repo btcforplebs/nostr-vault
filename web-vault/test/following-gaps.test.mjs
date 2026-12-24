@@ -5,7 +5,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { syncFeed, FEED_AUTHORS_PER_REQ, OUTBOX_TRIES } from "../src/net/sync.js"
-import { askRelay } from "../src/net/relay-ask.js"
+import { askRelay, OVER_LIMIT } from "../src/net/relay-ask.js"
 import { relayMarks, relaySince, FEED_OVERLAP_S, FEED_FIRST_WINDOW_S } from "../src/net/feed-marks.js"
 import { AVOID_MS, avoidedRelays, noteRelayFailure, noteRelayOk } from "../src/net/relay-health.js"
 import { fetchOlder, olderPoints, OLDER_PAGE, OLDER_WINDOW_DEPTH } from "../src/net/feed-older.js"
@@ -49,6 +49,65 @@ test("askRelay: only a real EOSE is an answer; a CLOSED, a refusal or no EOSE in
   const silent = await askRelay("wss://a", {}, { maxWait: 50, pool: fakePool(() => "silent") }).catch(e => e)
   assert.equal(silent.reason, "no EOSE in time")
   assert.ok(Date.now() - t0 < 1000)
+})
+
+test("askRelay: a relay that ignores the limit is closed a little past it, and what came is its answer (bad relays, item 7)", async () => {
+  const flood = Array.from({ length: 12_000 }, (_, i) => note(i, pk(1)))
+  let closed = 0, sent = 0
+  const pool = { subscribeEose: (urls, f, params) => {
+    const sub = { close() { closed++ } }
+    queueMicrotask(() => { for (const e of flood) { if (closed) break; sent++; params.onevent(e) } })
+    return sub
+  } }
+  const got = await askRelay("wss://a", { limit: 100 }, { pool })
+  assert.equal(got.length, 100 + OVER_LIMIT)
+  assert.equal(sent, 100 + OVER_LIMIT, "closed there, not read to the end")
+  assert.equal(closed, 1)
+  // Exactly the limit, a little more, or no limit asked: nothing is cut.
+  for (const [n, limit] of [[100, 100], [100 + OVER_LIMIT - 1, 100], [5000, undefined]])
+    assert.equal((await askRelay("wss://a", limit ? { limit } : {}, { pool: fakePool(() => flood.slice(0, n)) })).length, n)
+})
+
+test("syncFeed: a flooding relay takes nothing from the others and isn't asked again and again (bad relays, item 7)", async () => {
+  const t = nowS(), flood = Array.from({ length: 12_000 }, (_, i) => note(100_000 + i, pk(i % 150 + 1), t - 100 - (i * 7919) % 160_000)) // in no order
+  const good = Array.from({ length: 620 }, (_, i) => note(i + 1, pk(2), t - 60 - i * 100))
+  const page = (all, f) => all.filter(e => f.authors.includes(e.pubkey) && e.created_at >= f.since && e.created_at <= (f.until ?? Infinity)).slice(0, f.limit)
+  const asks = { "wss://flood": 0, "wss://good": 0 }, tally = {}, storage = memStorage(), marks = relayMarks("me", { storage })
+  const p = { subscribeEose: (urls, f, params) => {
+    asks[urls[0]]++
+    const sub = { closed: false, close(why) { if (sub.closed) return; sub.closed = true; params.onclose([{ url: urls[0], reason: why }]) } }
+    // The flood ignores the filter; the pool only passes on what matches it.
+    queueMicrotask(() => { for (const e of urls[0] === "wss://flood" ? page(flood, { ...f, limit: undefined }) : page(good, f)) { if (sub.closed) return; params.onevent(e) } sub.close("closed automatically on eose") })
+    return sub
+  } }
+  const v = vaultOf()
+  await syncFeed(v, Array.from({ length: 150 }, (_, i) => pk(i + 1)), ["wss://flood", "wss://good"], { query: ([u], f, o) => askRelay(u, f, { ...o, pool: p }), reach: async () => {}, marks, tally, sleep: async () => {} })
+  assert.equal(good.filter(e => v.stored.has(e.id)).length, good.length)
+  assert.ok(v.stored.size < good.length + 2 * (100 + OVER_LIMIT) + 1, `${v.stored.size} saved, not all 12,000`)
+  assert.ok(asks["wss://flood"] <= 2, `${asks["wss://flood"]} asks`)
+  assert.equal(tally.relaysFailed, 1)
+  assert.equal(marks.get("wss://flood"), null, "its point stays: it is asked for the stretch again next time")
+})
+
+test("syncFeed: a relay that ignores the limit but answers newest first is read to its end (bad relays, item 7)", async () => {
+  const t = nowS(), all = Array.from({ length: 2500 }, (_, i) => note(i + 1, pk(1), t - 60 - i * 10)), v = vaultOf(), tally = {}
+  const p = fakePool((_u, f) => all.filter(e => e.created_at >= f.since && e.created_at <= (f.until ?? Infinity)))
+  await syncFeed(v, [pk(1)], ["wss://a"], { query: ([u], f, o) => askRelay(u, f, { ...o, pool: p }), reach: async () => {}, marks: relayMarks(null, { storage: memStorage() }), tally })
+  assert.equal(v.stored.size, all.length)
+  assert.equal(tally.relaysFailed, 0)
+})
+
+test("syncFeed: a note with a fractional time is skipped, the rest of its page is saved and the paging goes on (bad relays, item 8)", async () => {
+  const t = nowS(), all = Array.from({ length: 700 }, (_, i) => note(i + 1, pk(1), t - 60 - i * 10))
+  all[3] = { ...all[3], created_at: all[3].created_at + 0.5 }
+  all[99] = { ...all[99], created_at: all[99].created_at + 0.5 } // the last of the first page: its `until` must not come from it
+  const untils = [], v = vaultOf(), storage = memStorage(), marks = relayMarks("me", { storage })
+  const query = async ([url], f) => { if (f.until !== undefined) untils.push(f.until); return all.filter(e => e.created_at >= f.since && e.created_at <= (f.until ?? Infinity)).slice(0, f.limit) }
+  await syncFeed(v, [pk(1)], ["wss://a"], { query, reach: async () => {}, marks })
+  assert.equal(v.stored.size, 698)
+  assert.ok(!v.stored.has(all[3].id) && !v.stored.has(all[99].id))
+  assert.ok(untils.length && untils.every(Number.isInteger), untils.join())
+  assert.ok(Number.isInteger(marks.get("wss://a")))
 })
 
 test("a relay's start: its point less the overlap; with none, two days back (or from the newest note, if older)", () => {

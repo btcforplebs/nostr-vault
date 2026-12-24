@@ -83,7 +83,10 @@ test("with the page's check: only the first account is asked to sign for the lis
     render(h(AccountsSection, { ctx: { signer: who.signer }, api, account }), el)
     await tick(20)
     assert.equal(box.log.filter(l => l.name === "accounts").length, 0, "nothing signed before the box says who this is")
-    await account.check(); await tick(40)
+    await account.check()
+    // The list is signed for and asked after the check: wait until the box has the ask, however slow the machine is.
+    for (let i = 0; shown && i < 250 && !box.log.some(l => l.name === "accounts" && l.who === who.hex); i++) await tick(20)
+    await tick(40)
     const lists = box.log.filter(l => l.name === "accounts" && l.who === who.hex)
     assert.equal(lists.length, shown ? 1 : 0, shown ? "the first account gets its list" : "another account is never asked to sign for it")
     assert.equal(/Accounts on this box/.test(el.textContent), shown)
