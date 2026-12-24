@@ -3,14 +3,14 @@
 // checks them against the phone and taps They match, which also confirms the role shown. They match and Cancel answer
 // for the pairing on screen; if another tab started a newer one, that one is shown for a fresh check. `api`: a boxApi
 // (api-devices.js pairStart, pairStatus, pairConfirm, pairCancel). `onPaired`: called once a device is linked, so the
-// device list reloads. The screen's words are pair-device.js; the code is drawn by components/QrCode.jsx.
+// device list reloads. `unsaved`: the box can't save that list now. The screen's words are pair-device.js; the code is drawn by components/QrCode.jsx.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { QrCode } from "../../../components/QrCode.jsx"
 import { changedLine, pairView, pairingChanged } from "../../../box/pair-device.js"
 
 const POLL_MS = 2000
 
-export function PairDeviceSection({ api, onPaired, poll = POLL_MS }) {
+export function PairDeviceSection({ api, onPaired, unsaved = false, poll = POLL_MS }) {
   const [status, setStatus] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -52,7 +52,7 @@ export function PairDeviceSection({ api, onPaired, poll = POLL_MS }) {
   }, [status?.state, api, poll])
   useEffect(() => { if (status?.state === "linked" && status.acked > 0) onPaired?.() }, [status?.state])
 
-  const v = pairView(status)
+  const v = pairView(status, Date.now(), { unsaved })
   void tick
   return (
     <div class="settings-rows box-pair" data-step={v.step}>

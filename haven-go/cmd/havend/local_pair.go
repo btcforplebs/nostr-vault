@@ -124,6 +124,10 @@ func (s *pairScreen) run() error {
 					ch <- line
 				}(typed)
 			case "linked":
+				if st.Unsaved {
+					fmt.Fprintf(s.out, "\nLinked %s, but Nostr Vault couldn't save the change, so it can't reach your vault yet.\nNostr Vault keeps trying. Check that the disk isn't full or read-only.\nTap They match on it too, then Add.\n", deviceName(st.Device.Name))
+					return nil
+				}
 				fmt.Fprintf(s.out, "\nLinked %s. Tap They match on it too, then Add.\n", deviceName(st.Device.Name))
 				return nil
 			case "aborted":
