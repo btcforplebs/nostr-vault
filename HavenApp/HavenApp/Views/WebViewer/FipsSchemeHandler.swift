@@ -318,7 +318,10 @@ final class FipsSchemeHandler: NSObject, WKURLSchemeHandler {
 
     // MARK: - Pages the browser writes
 
-    enum MeshPage: Equatable {
+    /// Titles of the pages below, which are never a site's own.
+    nonisolated static let ownTitles = Set(MeshPage.allCases.map(\.title) + ["Leaves the mesh", "Another mesh site"])
+
+    enum MeshPage: Equatable, CaseIterable {
         case meshOff, engineOff, noSeeds, notReady, failed, unreachable, refused, otherPort, tooBig, readOnly
         case turnOnNode, nodeStarting, updateNode, otherNode, typeAddress
 

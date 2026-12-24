@@ -52,6 +52,8 @@ final class InAppBrowserModel: ObservableObject {
     private var pending: URL?
     /// The site the reader last typed (`MeshPageRules.needsTyping`).
     private var typedSite: URL?
+    /// The saved site the reader last tapped in their list: that exact address counts as typed.
+    private var savedPage: URL?
     private var recovery = BrowserCrashRecovery()
     /// The `.fips` block rules once compiled, for a web view made again.
     private var rules: WKContentRuleList?
@@ -213,8 +215,8 @@ final class InAppBrowserModel: ObservableObject {
         case .mesh(let viewer):
             kind = .mesh
             address = FipsURL.siteURL(forViewer: viewer)?.absoluteString ?? address
-            if MeshPageRules.needsTyping(viewer, ownDevices: FipsSchemeHandler.ownDevices()),
-               typedSite.map({ FipsURL.sameSite($0, viewer) }) != true {
+            guard MeshPageRules.mayLoad(viewer, typedSite: typedSite, savedPage: savedPage,
+                                        ownDevices: FipsSchemeHandler.ownDevices()) else {
                 webView.loadHTMLString(FipsSchemeHandler.page(.typeAddress, url: viewer), baseURL: nil)
                 return
             }
@@ -242,6 +244,24 @@ final class InAppBrowserModel: ObservableObject {
         open(url)
         return true
     }
+
+    /// A tap in the reader's own list of saved sites. Only the app's list calls this, never a page.
+    func openSaved(_ site: SavedSite) {
+        guard let url = site.url else { return }
+        if case .mesh(let viewer) = FipsURL.route(url, inApp: true) { savedPage = viewer }
+        open(url)
+    }
+
+    /// The page on screen as a saved site's address. Nil while another page
+    /// is on its way, since the web view already names that one, and for
+    /// anything that can't be saved.
+    var addressToSave: String? {
+        guard failure == nil, !(webView.isLoading && navigation.loading != nil) else { return nil }
+        return webView.url.flatMap(SavedSite.address(for:))
+    }
+
+    /// Nothing opened yet: the saved sites show instead of a page.
+    var hasNoPage: Bool { address.isEmpty && pending == nil && failure == nil }
 
     /// The reader said yes to leaving the mesh for `leavingMesh`.
     func leaveMesh() {
