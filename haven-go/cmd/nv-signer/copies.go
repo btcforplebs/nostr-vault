@@ -41,6 +41,8 @@ type copies struct {
 	Lists  map[int]*listCopy `json:"lists"`
 	// Sites: the websites a login other than for reading was agreed to, hidden.
 	Sites []string `json:"sites,omitempty"`
+	// Wallet: the link in the last wallet backup agreed to, hidden.
+	Wallet string `json:"wallet,omitempty"`
 
 	path string
 	mac  []byte
@@ -132,6 +134,14 @@ func (c *copies) keepSite(site string) error {
 		return nil
 	}
 	c.Sites = append(c.Sites, c.hide(site))
+	return c.save()
+}
+
+func (c *copies) knowsWallet(link string) bool { return c.Wallet == c.hide("wallet\x00"+link) }
+
+// keepWallet remembers a yes for a wallet link, in place of the one before.
+func (c *copies) keepWallet(link string) error {
+	c.Wallet = c.hide("wallet\x00" + link)
 	return c.save()
 }
 

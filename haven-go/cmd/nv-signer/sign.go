@@ -45,6 +45,11 @@ func (s *signer) finish(ev *nostr.Event, list *listChange, asked bool) response 
 	if site := a.otherSite(ev); asked && site != "" {
 		_ = a.copies.keepSite(site) // not written: it is asked again after a restart
 	}
+	if asked && ev.Kind == kindAppData {
+		if link, why := a.readBackup(ev); why == nil {
+			_ = a.copies.keepWallet(link) // the same
+		}
+	}
 	res := response{Event: &signedEvent{
 		ID: ev.ID, Pubkey: ev.PubKey, CreatedAt: int64(ev.CreatedAt), Kind: ev.Kind, Tags: ev.Tags, Content: ev.Content, Sig: ev.Sig,
 	}}

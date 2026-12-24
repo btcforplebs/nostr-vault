@@ -14,7 +14,8 @@ import (
 const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553"
 
 // Every kind the web app signs with the account, as its code builds it, and
-// what the signer does with it. A list is asked about the first time only.
+// what the signer does with it. A list or a wallet is asked about the
+// first time only.
 func TestEveryKindTheWebAppSigns(t *testing.T) {
 	b := newBench(t)
 	other := somePubkey(t)
@@ -82,16 +83,16 @@ func TestEveryKindTheWebAppSigns(t *testing.T) {
 		{"box/api.js", 27235, "", [][]string{{"u", "http://127.0.0.1:8080/api/box/status"}, {"method", "GET"}}, "signed"},
 		{"net/group-member-tree.js", 27235, "", [][]string{{"u", "https://gang.example/"}, {"method", "POST"}, {"payload", hash}}, "ask:site_login"},
 		{"compose/ArticleCompose.jsx", 30023, "# Hi", [][]string{{"d", "x"}}, "signed"},
-		{"net/nwc-backup.js", 30078, *wallet.Text, [][]string{{"d", "nwc-wallet-backup"}, {"client", "Nostr Vault"}}, "signed"},
+		{"net/nwc-backup.js", 30078, *wallet.Text, [][]string{{"d", "nwc-wallet-backup"}, {"client", "Nostr Vault"}}, "ask:wallet_changed"},
 		{"compose/ListingCompose.jsx", 30402, "", [][]string{{"d", "x"}}, "signed"},
 		{"compose/DivineCompose.jsx", 34236, "", [][]string{{"d", "x"}}, "signed"},
 		{"net/audio-publish.js", 36787, "", [][]string{{"d", "x"}}, "signed"},
 	} {
 		r := b.sign(c.kind, c.content, c.tags...)
 		b.want(c.where+" kind "+strconv.Itoa(c.kind), r, c.want)
-		if c.want == "ask:list_first" && r.Ask != nil {
+		if (c.want == "ask:list_first" || c.want == "ask:wallet_changed") && r.Ask != nil {
 			b.yes(r)
-			b.want("the same list again, kind "+strconv.Itoa(c.kind), b.sign(c.kind, c.content, c.tags...), "signed")
+			b.want("the same again, kind "+strconv.Itoa(c.kind), b.sign(c.kind, c.content, c.tags...), "signed")
 		}
 	}
 }
