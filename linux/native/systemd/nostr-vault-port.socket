@@ -11,6 +11,8 @@ StartLimitIntervalSec=0
 
 [Socket]
 ListenStream=8080
+# IPv4 too, on a computer where net.ipv6.bindv6only is on: the vault's own page is on 127.0.0.1.
+BindIPv6Only=both
 # A connection starts nostr-vault-port.service, which does nothing, and never the vault: one stopped on purpose stays
 # stopped. Connections made meanwhile wait until it starts.
 Service=nostr-vault-port.service

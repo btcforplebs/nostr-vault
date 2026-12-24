@@ -127,6 +127,11 @@ jobs:
         run: cd debs && python3 -c 'import json,hashlib; m=json.load(open("nostr-vault-linux.json")); assert m["files"]; [print(f, "ok") if hashlib.sha256(open(f,"rb").read()).hexdigest()==h else exit(f+" sha mismatch") for f,h in m["files"].items()]'
       - name: Install test (headless)
         run: sudo KT="$RUNNER_TEMP/keytool" sh linux/native/test/install-test.sh debs/nostr-vault_*_${{ matrix.arch }}.deb headless
+      # From the last release whose vault opened its own port, back to it, and on again (linux/native/test/update-test.sh).
+      - name: Update from 3.5.3, back, and again
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/old.deb" "https://github.com/${{ github.repository }}/releases/download/v3.5.3-linux/nostr-vault_3.5.3%2B9993_${{ matrix.arch }}.deb"
+          sudo sh linux/native/test/update-test.sh "$RUNNER_TEMP/old.deb" debs/nostr-vault_*_${{ matrix.arch }}.deb "$RUNNER_TEMP/keytool"
 
   # The .rpm on Fedora and the Arch package on Arch, each arch on its own runner, in a container that boots systemd.
   # install-test.sh as for the .deb (install, setup, reinstall, remove), then install again over the kept settings
@@ -175,6 +180,15 @@ jobs:
         run: |
           p=$(cd pkgs && ls ${{ matrix.pkg }}); echo "$p"
           docker exec nv env KT=/usr/local/bin/keytool sh /w/linux/native/test/install-test.sh "/w/pkgs/$p" headless
+      - name: Update from 3.5.3, back, and again
+        run: |
+          p=$(cd pkgs && ls ${{ matrix.pkg }})
+          case "$p" in
+            *.rpm) old="nostr-vault-3.5.3%2B9993-1.${p##*-1.}"; ext=rpm ;;
+            *) old="nostr-vault-3.5.3%2B9993-1-${p##*-1-}"; ext=pkg.tar.zst ;;
+          esac
+          mkdir -p old && curl -fsSL --retry 5 -o "old/old.$ext" "https://github.com/${{ github.repository }}/releases/download/v3.5.3-linux/$old"
+          docker exec nv sh /w/linux/native/test/update-test.sh "/w/old/old.$ext" "/w/pkgs/$p" /usr/local/bin/keytool
       - name: Start at boot
         run: |
           p=$(cd pkgs && ls ${{ matrix.pkg }})

@@ -1,22 +1,40 @@
 #!/bin/sh
 # Run as root by nostr-vault-setup and the package's postinst: systemd holds the vault's port (nostr-vault-port.socket),
-# on the port vault.env names. When that is new, the vault is stopped for it: the caller starts it again.
+# on the port vault.env names. When it doesn't yet, the vault is stopped for it: the caller starts it again.
 set -eu
 ENV=/etc/nostr-vault/vault.env
 D=/etc/systemd/system/nostr-vault-port.socket.d
+LOW=/proc/sys/net/ipv4/ip_unprivileged_port_start
 port=$(sed -n 's/^NV_PORT=//p' "$ENV" | tail -1 | tr -d '"'); port=${port:-8080}
 case "$port" in *[!0-9]*) echo "hold-port: NV_PORT isn't a number: $port" >&2; exit 1 ;; esac
 
 want=""
 [ "$port" = 8080 ] || want=$(printf '# Written by nostr-vault-setup, from NV_PORT in %s.\n[Socket]\nListenStream=\nListenStream=%s' "$ENV" "$port")
-if [ "$want" != "$(cat "$D/port.conf" 2>/dev/null || true)" ]; then
-  systemctl stop nostr-vault.service nostr-vault-port.socket nostr-vault-port.service
-  if [ -n "$want" ]; then mkdir -p "$D" && printf '%s\n' "$want" >"$D/port.conf"; else rm -f "$D/port.conf"; fi
+
+# Root listens on the port. systemd's "active" isn't enough: after going back to a version without the socket's unit,
+# and updating again, it says so with nothing open.
+held() {
+  systemctl -q is-active nostr-vault-port.socket && cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
+    awk -v p=":$(printf %04X "$port")" '$4 == "0A" && $8 == 0 && substr($2, length($2) - 4) == p { f = 1 } END { exit !f }'
+}
+if [ "$want" = "$(cat "$D/port.conf" 2>/dev/null || true)" ] && held; then
+  systemctl daemon-reload
+  systemctl enable -q nostr-vault-port.socket
+  exit 0
 fi
+
+# Until systemd has the port, only root may open one this low, or another user could take it between the vault's stop
+# and the socket's start. Put back however this ends. Where it can't be set (some containers), the vault starts anyway.
+was=""
+back() { [ -z "$was" ] || (echo "$was" >"$LOW") 2>/dev/null || true; was=""; }
+trap back EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+now=$(cat "$LOW" 2>/dev/null || true)
+if [ -n "$now" ] && [ "$now" -le "$port" ]; then
+  was=$now
+  (echo $((port + 1)) >"$LOW") 2>/dev/null || was=""
+fi
+systemctl stop nostr-vault.service nostr-vault-port.socket nostr-vault-port.service
+if [ -n "$want" ]; then mkdir -p "$D" && printf '%s\n' "$want" >"$D/port.conf"; else rm -f "$D/port.conf"; fi
 systemctl daemon-reload
 systemctl enable -q nostr-vault-port.socket
-if ! systemctl -q is-active nostr-vault-port.socket; then
-  # A vault from before this held the port itself.
-  systemctl stop nostr-vault.service nostr-vault-port.service
-  systemctl start nostr-vault-port.socket || { echo "hold-port: port $port is taken by another program (ss -ltnp shows which)" >&2; exit 1; }
-fi
+systemctl start nostr-vault-port.socket || { echo "hold-port: port $port is taken by another program (ss -ltnp shows which)" >&2; exit 1; }

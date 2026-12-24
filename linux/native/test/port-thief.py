@@ -28,7 +28,7 @@ while time.monotonic() < end:
             pass
         finally:
             s.close()
-    time.sleep(0.002)
+    time.sleep(0)  # as fast as it can: the gap it looks for is short
 line = f"TRIES {tries} GOT {','.join(sorted(set(got))) or 'none'}"
 print(line, flush=True)
 if len(sys.argv) > 3:

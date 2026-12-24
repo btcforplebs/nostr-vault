@@ -91,15 +91,16 @@ port=${port:-$(old NV_PORT)}; port=${port:-8080}
 if ! printf '%s' "$port" | grep -Eq '^[0-9]+$' || [ "$port" -lt 1024 ] || [ "$port" -gt 65534 ]; then die "--port must be 1024 to 65534"; fi
 if [ "$port" = 3355 ] || [ "$port" = 3354 ]; then die "port 3355 is the engine's"; fi
 door=$((port + 1))
-if ! systemctl -q is-active nostr-vault.service 2>/dev/null; then
-  # A stopped vault's port is still held for it (nostr-vault-port.socket).
-  mine=""; if systemctl -q is-active nostr-vault-port.socket 2>/dev/null; then mine=$(old NV_PORT); mine=${mine:-8080}; fi
-  for p in "$port" "$door" 3355; do
-    if [ "$p" != "$mine" ] && command -v ss >/dev/null 2>&1 && ss -Hltn "sport = :$p" 2>/dev/null | grep -q .; then
-      die "port $p is in use on this machine (ss -ltnp shows by what)"
-    fi
-  done
-fi
+# Before anything is changed or stopped: a port someone else has leaves the vault as it is, running too.
+mine=""; has=$(old NV_PORT); has=${has:-8080}
+if systemctl -q is-active nostr-vault.service 2>/dev/null; then mine=" $has $((has + 1)) 3355 "
+elif systemctl -q is-active nostr-vault-port.socket 2>/dev/null; then mine=" $has "; fi # held for a stopped vault
+for p in "$port" "$door" 3355; do
+  case "$mine" in *" $p "*) continue ;; esac
+  if cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p=":$(printf %04X "$p")" '$4 == "0A" && substr($2, length($2) - 4) == p { f = 1 } END { exit !f }'; then
+    die "port $p is in use on this machine (ss -ltnp shows by what)"
+  fi
+done
 
 install -d -m 755 "$ETC"
 tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
@@ -113,7 +114,19 @@ tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
   # Anything else that was set by hand stays.
   if [ -r "$ENV" ]; then grep -vE '^(#|NV_OWNER=|NV_DATA_DIR=|NV_PORT=|NV_MESH_DOOR_PORT=|HAVEN_MESH_PLAIN_PORT=)' "$ENV" | grep . || true; fi
 } >"$tmp"
-chmod 644 "$tmp" && mv -f "$tmp" "$ENV"
+chmod 644 "$tmp"
+before=""; if [ -r "$ENV" ]; then before=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$ENV" "$before"; fi
+ran=0; if systemctl -q is-active nostr-vault.service 2>/dev/null; then ran=1; fi
+mv -f "$tmp" "$ENV"
+if ! /usr/lib/nostr-vault/hold-port; then
+  # Someone took it since the check above: the vault goes on as it was.
+  if [ -n "$before" ]; then
+    mv -f "$before" "$ENV"; /usr/lib/nostr-vault/hold-port || true
+    [ "$ran" = 0 ] || systemctl start nostr-vault.service nostr-vault-mesh.service || true
+  fi
+  die "couldn't take port $port for the vault"
+fi
+[ -z "$before" ] || rm -f "$before"
 
 # The services may write only their own folders; a data dir elsewhere is added to each one's list.
 for unit in nostr-vault nostr-vault-mesh; do
@@ -129,7 +142,6 @@ for unit in nostr-vault nostr-vault-mesh; do
   } >"$d/data-dir.conf"
 done
 
-/usr/lib/nostr-vault/hold-port || die "couldn't take port $port for the vault"
 systemctl daemon-reload
 systemctl enable -q nostr-vault.service nostr-vault-mesh.service
 systemctl restart nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service
