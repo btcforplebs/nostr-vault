@@ -33,15 +33,20 @@ export function mockBox({ now = () => Date.now(), store } = {}) {
     }
     // Two-scan pairing (api-devices.js): a code, then a pretend phone says hello on the next read, then linked.
     const pairStatus = () => ({ state: state.pair?.state ?? "idle", box: { npub: npub("z") }, ...(state.pair ?? {}) })
+    // Each start is a new run in place of the last; every second one gets another phone and other words.
+    const asked = name.startsWith("pair/") ? JSON.parse(body || "{}") : {}
+    if (asked.run && state.pair && asked.run !== state.pair.run) return answer(409, { error: "another pairing was started in place of this one; nothing was added", pairing: { state: "busy", box: { npub: npub("z") } } })
     if (method === "GET" && name === "pair") {
-      if (state.pair?.state === "waiting") state.pair = { ...state.pair, state: "hello", code: undefined, device: { npub: npub("w"), name: "Logen's iPhone", role: "phone" }, words: [172, 696, 1627, 1557], confirmText: "Add Logen's iPhone as another of your phones.", expiresAt: Math.floor(now() / 1000) + 180 }
+      const second = state.runs % 2 === 0
+      if (state.pair?.state === "waiting") state.pair = { ...state.pair, state: "hello", code: undefined, device: { npub: npub(second ? "x" : "w"), name: "Logen's iPhone", role: "phone" }, words: second ? [5, 60, 700, 1800] : [172, 696, 1627, 1557], confirmText: "Add Logen's iPhone as another of your phones.", expiresAt: Math.floor(now() / 1000) + 180 }
       return answer(200, pairStatus())
     }
-    if (method === "POST" && name === "pair") { state.pair = { state: "waiting", code: `nvpair:v1?m=${npub("z")}&n=Nostr%20Vault%20box&r=mac&o=${npub("o")}&s=MfL-vrRY_QiUhuVK2cwvQQ`, startedAt: Math.floor(now() / 1000), expiresAt: Math.floor(now() / 1000) + 180 }; return answer(200, pairStatus()) }
+    if (method === "POST" && name === "pair") { state.runs = (state.runs ?? 0) + 1; state.pair = { state: "waiting", run: `run${state.runs}`, code: `nvpair:v1?m=${npub("z")}&n=Nostr%20Vault%20box&r=mac&o=${npub("o")}&s=MfL-vrRY_QiUhuVK2cwvQQ`, startedAt: Math.floor(now() / 1000), expiresAt: Math.floor(now() / 1000) + 180 }; return answer(200, pairStatus()) }
     if (method === "POST" && name === "pair/confirm") {
       if (state.pair?.state !== "hello") return answer(409, { error: "no device is waiting to be added", pairing: pairStatus() })
+      if (asked.device && asked.device !== state.pair.device.npub) return answer(409, { error: "another device is waiting now; nothing was added", pairing: pairStatus() })
       state.devices.push({ ...state.pair.device, approved: true, pairedAt: Math.floor(now() / 1000) })
-      state.pair = { state: "linked", device: state.pair.device, acked: 2 }
+      state.pair = { state: "linked", run: state.pair.run, device: state.pair.device, acked: 2 }
       return answer(200, pairStatus())
     }
     if (method === "POST" && name === "pair/cancel") { state.pair = null; return answer(200, pairStatus()) }
