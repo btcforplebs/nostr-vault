@@ -820,6 +820,7 @@ func processInboxEvent(ctx context.Context, ev nostr.RelayEvent, wdbInbox, wdbCh
 	}
 	if c.notify && notifyableAge {
 		logInboxImport(ev.Event)
+		boxNews.note(ev.Event, liveWrap, c.recipients)
 		if notifier != nil {
 			notifier.maybeNotify(ev.Event, c.recipients...)
 		} else {

@@ -539,6 +539,7 @@ func initRelays(ctx context.Context) error {
 		// unrelated bug fix) would light up the dot for every old item.
 		if c := classifyInboxEvent(ctx, event); c.accept && c.notify && isNotifyableAge(event) {
 			logInboxImport(event)
+			boxNews.note(event, !isOwnKey(khatru.GetAuthed(ctx)), c.recipients)
 			emitInboxNotify(event, c.recipients...)
 		}
 		return nil
@@ -757,6 +758,7 @@ func initRelays(ctx context.Context) error {
 		// as constant noise for events that aren't actually news.
 		if c := classifyInboxEvent(ctx, event); c.accept && c.notify && isNotifyableAge(event) {
 			logInboxImport(event)
+			boxNews.note(event, !isOwnKey(khatru.GetAuthed(ctx)), c.recipients)
 			emitInboxNotify(event, c.recipients...)
 		}
 		return nil

@@ -180,6 +180,11 @@ func EngineEnvList(c Config, vaultDir string, getenv func(string) string) []stri
 	if v := getenv("NV_TRUST_RANK"); v != "" {
 		env["TRUST_RANK"] = v
 	}
+	// NV_NEWS_FILE: where the engine tells this machine's tray that something
+	// new came (haven-go box_news.go). Unset: it doesn't.
+	if v := getenv("NV_NEWS_FILE"); v != "" {
+		env["HAVEN_NEWS_FILE"] = v
+	}
 	// S3 backups, when the installer set them, pass through under the
 	// engine's own names.
 	if p := getenv("NV_BACKUP_PROVIDER"); p != "" {

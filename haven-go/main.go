@@ -99,6 +99,7 @@ func main() {
 	if err := initRelays(mainCtx); err != nil {
 		log.Fatal("🚫 error initializing databases/relays:", err)
 	}
+	startBoxNewsFromEnv() // when something new came, for the box's tray (box_news.go)
 	runsafe.Go("background-setup", func() {
 		// Try to load from cache first - instant startup
 		// Only run full network rebuild if cache is missing or expired
