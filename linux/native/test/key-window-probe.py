@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import sys
 import time
 
@@ -475,4 +476,65 @@ if screen() is not None:  # the keyring may still have the password: the app say
     click("OK")
 check("the right one deletes the key", (answer(gone_) or {}).get("ok") is True and bridge.screens.keys.accounts() == [])
 check("deleting it again is fine", (answer(ask("delete", pubkey=PK, token=token)) or {}).get("ok") is True)
+
+# The keyring kept the password: that screen is the person's to close, whatever happens to the page or the app.
+LEFT = "Your password is still in the keyring"
+real_delete, slow = bridge.screens.keys.delete, []
+
+
+def kept(pubkey):
+    while slow and not slow[0]:
+        time.sleep(0.01)
+    real_delete(pubkey)
+    return False
+
+
+def sign_out_left():
+    """A new key, signed out and being deleted. -> the delete's id"""
+    bridge.start()
+    bridge.screens.keys.delete = kept
+    pk = bridge.screens.keys.make(PW).pubkey
+    out = ask("signout", pubkeys=[pk])
+    titled("Have you saved your key?")
+    click("Sign out and delete")
+    return ask("delete", pubkey=pk, token=(answer(out) or {}).get("token"))
+
+
+def left_and_read(what):
+    s = screen()
+    rest(3)
+    check(what, s is not None and s.get_title() == LEFT and screen() is s, screen() and screen().get_title())
+    if screen() is not None:
+        click("OK")
+        rest(0.5)
+
+
+wait_ = sign_out_left()
+check("a password the keyring kept: the app says so, and the page waits", titled(LEFT) and not heard(wait_))
+still("9-password-left")
+js("location.reload(); 1")
+left_and_read("the page reloads: the screen stays")
+spin(lambda: js("document.readyState + typeof window.__ask") == "completefunction")
+slow.append(False)
+sign_out_left()
+rest(0.5)
+go(ORIGIN + "/#/feed")
+js("location.reload(); 1")
+rest(1)
+slow[0] = True
+titled(LEFT)
+left_and_read("the page reloads while the key is still being deleted: the screen comes all the same")
+spin(lambda: js("document.readyState + typeof window.__ask") == "completefunction")
+sign_out_left()
+titled(LEFT)
+again, restart = [], m.nv_paint.Checker.restart
+m.nv_paint.Checker.restart = lambda self, *a, **k: restart(self, *a, **k) if bridge.telling() else again.append(a)
+os.kill(os.getpid(), signal.SIGUSR2)  # as the package's update does
+left_and_read("an update waits for it")
+check("and starts the app over once it is closed", spin(lambda: again, 5))
+again.clear()
+sign_out_left()
+titled(LEFT)
+app.view.terminate_web_process()
+left_and_read("the page crashes: the screen stays")
 finish()

@@ -72,10 +72,11 @@ class Ask:
 
 
 class Tagged:
-    """A screen's done, with the request the screen is for (None: the unlock box, which many can wait for)."""
+    """A screen's done, with the request the screen is for (None: the unlock box, which many can wait for).
+    `stays`: it tells the person something they have to read, so it outlives the request and its page."""
 
-    def __init__(self, done, ask):
-        self.done, self.ask = done, ask
+    def __init__(self, done, ask, stays=False):
+        self.done, self.ask, self.stays = done, ask, stays
 
     def __call__(self, result):
         self.done(result)
@@ -110,13 +111,19 @@ def screens_for_the_page(keys, parent, wanted):
                 return None
             return super().open(build, Tagged(done, self.ask), cancelled)
 
+        def tell(self, build, done):
+            return super().open(build, Tagged(done, self.ask, stays=True))
+
+        def telling(self):
+            return any(e[1].stays for e in self.waiting) or (self.current is not None and getattr(self.current.done, "stays", False))
+
         def drop(self, ask):
-            """Closes the request's screen, as Cancel would."""
-            for entry in [e for e in self.waiting if e[1].ask is ask]:
+            """Closes the request's screen, as Cancel would, but none that stays."""
+            for entry in [e for e in self.waiting if e[1].ask is ask and not e[1].stays]:
                 self.waiting.remove(entry)
                 entry[1](entry[2])
             screen = self.current
-            if screen is not None and isinstance(screen.done, Tagged) and screen.done.ask is ask:
+            if screen is not None and isinstance(screen.done, Tagged) and screen.done.ask is ask and not screen.done.stays:
                 screen.finish(screen.closes_as)
 
     return PageScreens()
@@ -167,6 +174,10 @@ class Bridge:
         self._forget()
         if screens is not None:
             screens.end()
+
+    def telling(self):
+        """The person still has something to read: the app doesn't start over now (nv_paint.Checker.restart)."""
+        return self.screens is not None and self.screens.telling()
 
     def port_held(self):
         return nv_port.held(self.port(), self.flatpak)

@@ -403,6 +403,10 @@ class KeyScreens:
         self._next()
         return entry
 
+    def tell(self, build, done):
+        """A screen with something the person has to read: only they close it (nv_bridge.py)."""
+        return self.open(build, done)
+
     def _next(self):
         if self.current is None and self.waiting:
             build, done, cancelled = self.waiting.pop(0)
@@ -679,7 +683,7 @@ class KeyScreens:
             if trouble is not None or gone:
                 done(trouble)
             else:
-                self.open(lambda s: self._password_left(s, seen=gone is False), done)
+                self.tell(lambda s: self._password_left(s, seen=gone is False), done)
         self.work.do(lambda: self.keys.delete(pubkey), deleted)
 
     @staticmethod

@@ -24,7 +24,7 @@ Two events on `window`. `detail` is always a JSON **string**, so it crosses from
 **A request belongs to the page load that asked.** Without this, an answer sent after the page changed is heard by the next page.
 
 - Check the place and the port again right before every good answer. If either is wrong by then, answer `wrong_place`.
-- When the page goes (a reload, another address, a crash, the window closing), drop its requests without an answer, close their boxes and questions as a no, and end its sign-out tokens.
+- When the page goes (a reload, another address, a crash, the window closing), drop its requests without an answer, close their boxes and questions as a no, and end its sign-out tokens. One screen stays: "Your password is still in the keyring", after a `delete`. The key is already gone and only the person can finish that, so it closes when they close it, and an update waits for it. The page that asked still gets no answer.
 
 ## Requests
 
