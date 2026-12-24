@@ -5,8 +5,11 @@ import { isPublicHost } from "./public-relay.js"
 const hostnameOf = url => { try { return new URL(url).hostname.toLowerCase() } catch { return "" } }
 const isMesh = host => /\.fips\.?$/.test(host) // never dialled here (mesh-host.js), so never named
 
+// Azzamo checks the tag against azzamo.media, not the address it is reached at, so its token names both (2026-12-24).
+const ALSO_NAMED = { "blossom.azzamo.media": "azzamo.media" }
+
 /** A `server` tag for each of `servers`, once a host. */
-export const serverTags = servers => [...new Set((servers ?? []).map(hostnameOf))].filter(h => h && !isMesh(h)).map(h => ["server", h])
+export const serverTags = servers => [...new Set((servers ?? []).map(hostnameOf).flatMap(h => [h, ALSO_NAMED[h] ?? h]))].filter(h => h && !isMesh(h)).map(h => ["server", h])
 
 /** The servers one token is signed for when `server` is asked: every public one together, so trying the next costs no
  *  second signer prompt; one on this computer or the home network by itself, so no public server reads its address. */
