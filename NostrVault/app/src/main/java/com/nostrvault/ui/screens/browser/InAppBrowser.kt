@@ -33,6 +33,9 @@ object InAppBrowser {
         return true
     }
 
+    /** The Mesh browser (the profile picture's hold menu): no page yet, the saved sites on screen, nothing contacted. */
+    fun openMeshBrowser(context: Context) = context.startActivity(InAppBrowserActivity.intent(context, null))
+
     /**
      * The app's root [UriHandler]: every `uriHandler.openUri` (notes, bios, articles, DMs, marketplace, link
      * previews) lands here first, and only what the browser doesn't take reaches [system].

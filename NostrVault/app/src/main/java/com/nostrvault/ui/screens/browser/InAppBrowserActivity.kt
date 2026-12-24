@@ -34,7 +34,8 @@ class InAppBrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL)
         val reopened = if (intent.getBooleanExtra(EXTRA_REOPEN, false)) WebAudioSession.takeForReopen() else null
-        if (url == null && reopened == null) { finish(); return }
+        // A page kept playing that is gone by now: nothing to show again.
+        if (reopened == null && intent.getBooleanExtra(EXTRA_REOPEN, false)) { finish(); return }
         // One page at a time: a minimized page closes before another opens.
         if (reopened == null) WebAudioSession.close()
         open?.get()?.takeIf { it !== this }?.retire()
@@ -56,7 +57,7 @@ class InAppBrowserActivity : ComponentActivity() {
                 )
             }
         }
-        if (reopened == null && url != null) model.open(url)
+        if (reopened == null) { if (url != null) model.open(url) else model.startBlank() }
     }
 
     /** Keeps a page that plays ([WebAudioSession]); one that never played closes as Done does. */
@@ -116,7 +117,8 @@ class InAppBrowserActivity : ComponentActivity() {
         /** The browser open now (main thread only). */
         private var open: WeakReference<InAppBrowserActivity>? = null
 
-        fun intent(context: Context, url: String): Intent =
+        /** No [url] opens the browser empty, on the saved sites. */
+        fun intent(context: Context, url: String?): Intent =
             Intent(context, InAppBrowserActivity::class.java).putExtra(EXTRA_URL, url)
                 .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 

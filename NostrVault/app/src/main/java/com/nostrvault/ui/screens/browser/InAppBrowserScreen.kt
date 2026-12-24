@@ -28,14 +28,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,7 +56,8 @@ import com.nostrvault.ui.theme.Surface0
 
 /**
  * The in-app browser (iOS/Mac: InAppBrowserView.swift): Done, a Mesh/Web badge, the address bar and reload on
- * top; the page; back, forward, share and "Open in browser" below. A mesh page asks before a link leaves it.
+ * top; the page; back, forward, the star, the saved sites, share and
+ * "Open in browser" below. With no page open the saved sites show instead. A mesh page asks before a link leaves it.
  */
 @Composable
 fun InAppBrowserScreen(
@@ -64,6 +69,16 @@ fun InAppBrowserScreen(
     onOpenInBrowser: (String) -> Unit,
 ) {
     var badgeInfo by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val savedSites = remember { SavedSitesStore.of(context) }
+    var listing by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val addressFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        savedSites.reload()
+        // Opened empty: straight to typing, unless there are saved sites the keyboard would cover.
+        if (model.hasNoPage && savedSites.sites.isEmpty() && !savedSites.unreadable) addressFocus.requestFocus()
+    }
     BackHandler { if (model.canGoBack) model.goBack() else onClose() }
 
     Column(Modifier.fillMaxSize().background(Surface0).statusBarsPadding().navigationBarsPadding()) {
@@ -74,7 +89,7 @@ fun InAppBrowserScreen(
             }
             Badge(model.kind) { badgeInfo = true }
             Spacer(Modifier.width(6.dp))
-            AddressBar(model, Modifier.weight(1f))
+            AddressBar(model, Modifier.weight(1f).focusRequester(addressFocus))
             IconButton(onClick = model::reloadOrStop) {
                 Icon(if (model.isLoading) NostrVaultIcons.Dismiss else NostrVaultIcons.Refresh,
                     contentDescription = if (model.isLoading) "Stop" else "Reload", tint = PrimaryText)
@@ -86,6 +101,7 @@ fun InAppBrowserScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize())
+            if (model.hasNoPage) SavedSitesStartPage(savedSites, onOpen = { focus.clearFocus(); model.openSaved(it) })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(onClick = model::goBack, enabled = model.canGoBack) {
@@ -94,8 +110,10 @@ fun InAppBrowserScreen(
             IconButton(onClick = model::goForward, enabled = model.canGoForward) {
                 Icon(NostrVaultIcons.Navigate, "Forward", tint = if (model.canGoForward) PrimaryText else SecondaryText)
             }
+            SavedSiteStar(model.addressToSave, { model.webView.title }, savedSites) { listing = true }
+            IconButton(onClick = { focus.clearFocus(); listing = true }) { Icon(NostrVaultIcons.ListLayout, "Saved sites", tint = PrimaryText) }
             IconButton(onClick = { model.shareUrl?.let(onShare) }, enabled = model.shareUrl != null) {
-                Icon(NostrVaultIcons.Share, "Share", tint = PrimaryText)
+                Icon(NostrVaultIcons.Share, "Share", tint = if (model.shareUrl != null) PrimaryText else SecondaryText)
             }
             val system = model.systemBrowserUrl
             IconButton(onClick = { system?.let(onOpenInBrowser) }, enabled = system != null) {
@@ -103,6 +121,9 @@ fun InAppBrowserScreen(
             }
         }
     }
+
+    if (listing) SavedSitesDialog(savedSites, onOpen = { listing = false; model.openSaved(it) }, onClose = { listing = false })
+    SavedSitesChangeFailed(savedSites)
 
     model.leavingMesh?.let { url ->
         AlertDialog(
