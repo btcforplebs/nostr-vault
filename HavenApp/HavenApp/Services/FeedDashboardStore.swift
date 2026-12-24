@@ -235,10 +235,9 @@ struct FeedDashboardSnapshot: Equatable {
 
             if kind == liveKind {
                 // Hosted on a service, a stream's author is the service; the
-                // host is in a `p` tag. Either one being followed counts.
-                guard let stream = LiveStream(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags),
-                      follows.contains(stream.hostPubkey) || follows.contains(pubkey),
-                      !blocked.contains(stream.hostPubkey),
+                // host is in a `p` tag (`LiveHost`). Either one being followed counts.
+                guard let heard = LiveAnnouncement(event), !heard.isStale(at: now),
+                      let stream = heard.checked(by: follows, blocked: blocked).flatMap(LiveStream.init),
                       stream.isPlayableLive(at: now) else { continue }
                 if let old = liveByAddress[stream.address], old.createdAt >= stream.createdAt { continue }
                 liveByAddress[stream.address] = stream
