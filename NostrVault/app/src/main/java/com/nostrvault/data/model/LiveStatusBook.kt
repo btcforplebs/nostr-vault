@@ -6,8 +6,7 @@ package com.nostrvault.data.model
  * Keeps the newest NIP-53 kind 30311 stream per address (a stream that has
  * since ended replaces its own live announcement), and answers "is this pubkey
  * hosting a stream that is on air and playable?" A pubkey counts only as the
- * host — the `p` tag marked Host, else the signer — never as a guest, the same
- * rule the Live tab uses. iOS: LiveStatusBook.
+ * host ([LiveHost]), never as a guest, the same rule the Live tab uses. iOS: LiveStatusBook.
  *
  * Not thread-safe; [com.nostrvault.service.LiveStatusService] holds the lock.
  */
@@ -23,15 +22,15 @@ class LiveStatusBook {
         return true
     }
 
-    /** The newest live stream [pubkey] hosts at [nowSeconds], if any. */
-    fun liveStream(hostedBy: String, nowSeconds: Long): LiveStream? =
+    /** The newest live stream [hostedBy] hosts at [nowSeconds], if any; none by or naming someone [blocked]. */
+    fun liveStream(hostedBy: String, nowSeconds: Long, blocked: Set<String> = emptySet()): LiveStream? =
         byAddress.values
-            .filter { it.hostPubkey == hostedBy && it.isLiveAt(nowSeconds) }
+            .filter { it.hostPubkey == hostedBy && it.isLiveAt(nowSeconds) && !it.isBlocked(blocked) }
             .maxByOrNull { it.createdAt }
 
-    /** Every pubkey hosting a live stream at [nowSeconds]. */
-    fun liveHosts(nowSeconds: Long): Set<String> =
-        byAddress.values.filter { it.isLiveAt(nowSeconds) }.mapTo(mutableSetOf()) { it.hostPubkey }
+    /** Every pubkey hosting a live stream at [nowSeconds], leaving out streams by or naming someone [blocked]. */
+    fun liveHosts(nowSeconds: Long, blocked: Set<String> = emptySet()): Set<String> =
+        byAddress.values.filter { it.isLiveAt(nowSeconds) && !it.isBlocked(blocked) }.mapTo(mutableSetOf()) { it.hostPubkey }
 
     /**
      * Of [pubkeys], the ones not asked about within [RECHECK_AFTER_MS],

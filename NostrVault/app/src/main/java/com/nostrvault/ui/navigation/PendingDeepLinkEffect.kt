@@ -43,7 +43,7 @@ internal fun PendingDeepLinkEffect(
         target.liveAddress?.let { address ->
             com.nostrvault.widget.WidgetSnapshotStore.read(context).live.streams
                 .firstOrNull { it.address == address }
-                ?.let { com.nostrvault.data.model.LiveStream.from(it.author, it.createdAt, it.tags) }
+                ?.let { com.nostrvault.widget.LiveNowRules.streamOf(it) }
                 ?.let { com.nostrvault.ui.components.LiveStreamRouter.open(it) }
         }
         // An in-app notification tap: the main Vault list at its top, as a

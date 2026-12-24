@@ -67,6 +67,8 @@ data class VaultSnapshot(
         val author: String,
         val createdAt: Long,
         val tags: List<List<String>>,
+        /** [host] and the event's signature were checked before this was saved ([com.nostrvault.data.model.LiveHost]). */
+        val hostChecked: Boolean = false,
     )
 
     /** [dayStart] is the local midnight (epoch seconds) the notes were picked for. */
