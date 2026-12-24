@@ -18,7 +18,7 @@
 -->
 
 <section id="v3-5-3">
-<p class="eyebrow">Android 3.5.3 (169) &middot; the web<!--if:apple--> &middot; iPhone, iPad and Mac 3.5.3<!--else--> &middot; iPhone, iPad and Mac coming soon<!--endif--></p>
+<p class="eyebrow">iPhone and iPad 3.5.3 &middot; Android 3.5.3 (169) &middot; the web &middot; Mac <!--if:mac-->3.5.3<!--else-->coming soon<!--endif--></p>
 <h2>3.5.3</h2>
 <h3 id="v3-5-3-android">Android</h3>
 <p>Out now, version 3.5.3 (169): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
@@ -30,7 +30,7 @@
         keeps a bookmark only you can see, and you can switch one between public and private. See
         <a class="inline" href="/docs/vault/#bookmarks">Bookmarks</a>.</li>
     <li><strong>Host your sites.</strong> A site you added on your Mac can run from your phone too, also in the
-        background. It needs the FIPS Node app<!--if:apple--><!--else-->, and Nostr Vault 3.5.3 on the Mac, coming soon<!--endif-->. See
+        background. It needs the FIPS Node app<!--if:mac--><!--else-->, and Nostr Vault 3.5.3 on the Mac, coming soon<!--endif-->. See
         <a class="inline" href="/docs/mesh/host-a-site/#android">Host a site: on Android</a>.</li>
     <li><strong>See who's live on the globe.</strong> On the WoT tab, people in your web get a red ring while they
         stream and a purple one while they're in a HiveTalk room. The <strong>Live</strong> button lists them all. See
@@ -78,7 +78,9 @@
     <li>The vault is more stable and handles a full disk better.</li>
 </ul>
 <h3 id="v3-5-3-apple">iPhone, iPad and Mac</h3>
-<!--if:apple--><!--else--><p><span class="tag tag-next">Coming soon</span> 3.5.3 is waiting for the App Store. The App Store has 3.5.2 today.</p>
+<p>Out now on iPhone and iPad<!--if:mac--> and Mac<!--endif-->, version 3.5.3, on the
+    <a href="https://apps.apple.com/us/app/nostr-vault/id6759681282">App Store</a>.</p>
+<!--if:mac--><!--else--><p>{{soon:mac}} 3.5.3 for Mac is waiting for the App Store, which has 3.5.2 for Mac today.</p>
 <!--endif-->
 <ul>
     <li><strong>New animations</strong> across the app: opening and closing posts and threads, switching tabs. They
@@ -88,7 +90,7 @@
     <li><strong>Private bookmarks.</strong> <strong>Bookmark privately</strong> in a note's &bull;&bull;&bull; menu
         keeps a bookmark only you can see, and you can switch one between public and private. See
         <a class="inline" href="/docs/vault/#bookmarks">Bookmarks</a>.</li>
-    <li><strong>Host your sites.</strong> Add a site folder or .zip on the Mac and host it at your FIPS Node's own
+    <li><strong>Host your sites.</strong> <!--if:mac--><!--else--><span class="tag tag-next">Coming soon</span> It starts with 3.5.3 on the Mac. <!--endif-->Add a site folder or .zip on the Mac and host it at your FIPS Node's own
         address; an iPhone or iPad can then host it too. It needs a remote signer such as Meshign. See
         <a class="inline" href="/docs/mesh/host-a-site/">Host a site over the mesh</a>.</li>
     <li><strong>See who's live on the globe.</strong> On the WoT tab, people in your web get a red ring while they
@@ -158,8 +160,8 @@
         stream and a purple one while they're in a HiveTalk room. The <strong>Live</strong> button lists them all. See
         <a class="inline" href="/docs/web-of-trust/#live">Who's live</a>.</li>
     <li><strong>Hops 3 to 5 on the globe.</strong> Add your desktop Vault's ranking from a file and the far rings open.
-        The file stays in your browser.<!--if:apple--><!--else--> Android 3.5.3 can save the file now; iPhone, iPad and Mac can
-        with 3.5.3, coming soon.<!--endif--> See <a class="inline" href="/docs/web-of-trust/#web-ranking">Hops 3 to 5 in
+        The file stays in your browser.<!--if:mac--><!--else--> iPhone, iPad and Android 3.5.3 can save the file now; the Mac
+        can with 3.5.3, coming soon.<!--endif--> See <a class="inline" href="/docs/web-of-trust/#web-ranking">Hops 3 to 5 in
         the web app</a>.</li>
     <li><strong>Private bookmarks.</strong> <strong>Bookmark privately</strong> in a note's &bull;&bull;&bull; menu
         keeps a bookmark only you can see. See <a class="inline" href="/docs/vault/#bookmarks">Bookmarks</a>.</li>
@@ -177,7 +179,7 @@
 <section id="v3-5-0">
 <p class="eyebrow">iPhone, iPad and Mac 3.5.2 &middot; Android 3.5.0 (165) &middot; the web</p>
 <h2>3.5</h2>
-<p>3.5 is out on iPhone, iPad and Mac (3.5.2 on the App Store), on Android (3.5.0, build 165) and on the web.
+<p>3.5 came out on iPhone, iPad and Mac as 3.5.2, on Android as 3.5.0 (build 165) and on the web.
     The version after it is <a class="inline" href="#v3-5-3">3.5.3</a>.</p>
 <ul>
     <li><strong>Vault Mesh.</strong> Your devices live on one Vault Mesh page, opened from the mesh button on your

@@ -41,12 +41,14 @@ const SECTIONS = [
     { key: 'dev', title: 'Developers' },
 ];
 
-// 3.5.3 went out one platform at a time. Set a platform to true the day it is out, then run the build: its new steps
+// 3.5.3 went out one platform at a time: Android, the web, then iPhone and iPad (24 Dec 2026). The Mac is last.
+// The home page (website/index.html) has no switch: search it for "Mac" and "soon" in "New in 3.5.3", the ranking card,
+// the download note and softwareVersion. Set a platform to true the day it is out, then run the build: its new steps
 // replace the old ones and its "coming soon" tags go. Sources use
-//   <!--if:apple-->3.5.3 text<!--else-->text for the version people have now<!--endif-->   (else is optional)
-//   {{soon:apple}} {{soon:web}} {{soon:apple,web}}   a "coming soon" tag, gone once it is out
-const OUT = { apple: false, web: true };
-const OUT_NAMES = { apple: 'iPhone, iPad, Mac', web: 'web' };
+//   <!--if:mac-->3.5.3 text<!--else-->text for the version people have now<!--endif-->   (else is optional)
+//   {{soon:mac}} {{soon:web}} {{soon:mac,web}}   a "coming soon" tag, gone once it is out
+const OUT = { mac: false, web: true };
+const OUT_NAMES = { mac: 'Mac', web: 'web' };
 
 function released(raw, rel) {
     const known = (k) => { if (!(k in OUT)) throw new Error(`${rel}: unknown platform "${k}"`); return OUT[k]; };
@@ -65,10 +67,10 @@ function released(raw, rel) {
 
 const BANNERS = {
     '3.0': '<strong>3.0 coming soon.</strong> This page is about Nostr Vault 3.0, which is in testing. The apps you can download today are 2.7.2.',
-    '3.5': '<strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone, iPad and Mac 3.5.2, Android 3.5.3 and the web have it.',
-    '3.5.3': OUT.apple
+    '3.5': `<strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: ${OUT.mac ? 'iPhone, iPad, Mac and Android 3.5.3' : 'iPhone, iPad and Android 3.5.3, Mac 3.5.2'} and the web have it.`,
+    '3.5.3': OUT.mac
         ? '<strong>New in 3.5.3.</strong> This page is about Nostr Vault 3.5.3 on iPhone, iPad, Mac and Android.'
-        : '<strong>Coming soon.</strong> Hosting starts on the Mac, with Nostr Vault 3.5.3, which is waiting for the App Store. iPhone and iPad get it with 3.5.3 too. Android 3.5.3 is out and can host a site once you have added one on a Mac.',
+        : '<strong>Coming soon.</strong> Hosting starts on the Mac, with Nostr Vault 3.5.3, which is waiting for the App Store. iPhone, iPad and Android 3.5.3 are out and can host a site once you have added one on a Mac.',
 };
 
 const LABEL_SOURCES = {

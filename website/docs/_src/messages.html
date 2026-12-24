@@ -84,7 +84,7 @@
 <section id="links">
 <p class="eyebrow">Links</p>
 <h2>Links in messages</h2>
-<p><span class="tag tag-test">3.5.3</span> {{soon:apple}} In every app and on the web, a Nostr link in a message shows as a small card under the
+<p><span class="tag tag-test">3.5.3</span> {{soon:mac}} In every app and on the web, a Nostr link in a message shows as a small card under the
     words: a post, article, live stream, song, podcast, list or listing.</p>
 <ul>
     <li>If the post is already on your device, the card shows it. Otherwise it says <strong>Tap to load</strong>, and
@@ -94,7 +94,7 @@
     <li>Tap a loaded card to open it.</li>
     <li>In your list of messages, a link reads as a word such as Article or Post.</li>
 </ul>
-<p>{{soon:apple,web}} A message also shows:</p>
+<p>{{soon:mac,web}} A message also shows:</p>
 <ul>
     <li><strong>A Lightning invoice</strong> as a card with the amount, <span class="ui">Copy</span> and
         <span class="ui">Pay</span>.</li>
@@ -114,13 +114,14 @@
         seconds <strong>Your message relays aren't answering yet.</strong></li>
     <li>On iPhone, iPad and Mac, what you typed stays as a draft when you leave the conversation. Drafts are in
         memory only and don't survive a restart.</li>
-<!--if:apple-->    <li>Words that couldn't be sent come back in the message box, in front of anything you typed since. If you had left
-        the chat, they wait for you there until the app closes (iPhone, iPad and Mac).</li>
-<!--else-->    <li>On iPhone, iPad and Mac, a send that fails after you left comes back as the draft.</li>
+    <li>Words that couldn't be sent come back in the message box, in front of anything you typed since. If you had left
+        the chat, they wait for you there until the app closes (iPhone<!--if:mac-->, iPad and Mac<!--else--> and iPad<!--endif-->).</li>
+<!--if:mac--><!--else-->    <li>On the Mac, a send that fails after you left comes back as the draft.</li>
 <!--endif-->    <li>Switching account closes the open conversation and drops what you hadn't sent (iPhone, iPad, Mac and
         Android).</li>
-    <li>If you switch account while a message is being sent, the rest isn't sent from the other account (<!--if:apple-->iPhone, iPad,
-        Mac and Android<!--else-->Android<!--endif-->).</li>
+    <li>If you switch account while a message is being sent, the rest isn't sent from the other account (<!--if:mac-->iPhone, iPad,
+        Mac and Android<!--else-->iPhone, iPad and
+        Android<!--endif-->).</li>
     <li>The inbox and conversation header show names, not short keys.</li>
     <li>A new message doesn't pull you to the bottom while you read older ones.</li>
 </ul>
@@ -172,7 +173,7 @@
     to</strong> 1 to 5 hops (Android: <strong>Message requests</strong>; web: <strong>Follow Distance</strong>). The
     default is 2: people you follow and the people they follow. 3 to 5 use your desktop Vault's rankings. Messages from
     blocked people are hidden.</p>
-<p><!--if:apple-->On iPhone, iPad, Mac and Android<!--else-->On Android (iPhone, iPad and Mac from 3.5.3, coming soon)<!--endif-->, photos and videos in a request show <strong>Tap to load</strong>, and
+<p><!--if:mac-->On iPhone, iPad, Mac and Android<!--else-->On iPhone, iPad and Android (Mac from 3.5.3, coming soon)<!--endif-->, photos and videos in a request show <strong>Tap to load</strong>, and
     nothing is fetched until you tap. On the web, tap <strong>Show image</strong>.</p>
 </section>
 
