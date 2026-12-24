@@ -10,9 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nbd-wtf/go-nostr"
 )
 
 // The box's terminal (local_socket.go), over a real Unix socket with the
@@ -443,5 +446,94 @@ func TestLocalSocketStartsOverAStaleSocketOnly(t *testing.T) {
 	os.WriteFile(b.sock.Path, []byte("a file"), 0o600)
 	if _, err := b.sock.Start(context.Background()); err == nil {
 		t.Fatal("took over a plain file")
+	}
+}
+
+// slowRelays holds a publish until the test lets it go, as a slow finder
+// relay does.
+type slowRelays struct {
+	*fakeRelays
+	sending, release chan struct{}
+}
+
+func (s *slowRelays) Publish(ctx context.Context, ev *nostr.Event) int {
+	close(s.sending)
+	<-s.release
+	return s.fakeRelays.Publish(ctx, ev)
+}
+
+// Another pairing may start while a yes is still being sent. The yes is
+// answered for its own pairing: the device was added, and the change is
+// handed on.
+func TestYesIsAnsweredForItsOwnPairing(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		otherAccount bool
+		took         int
+		wantErr      string
+	}{
+		{"same account", false, 0, ""},
+		{"another account", true, 0, ""},
+		{"no relay took the ack", false, -1, ErrNoAck.Error()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, owner, api, _, relays, now := pairingAPI(t)
+			relays.took = c.took
+			slow := &slowRelays{relays, make(chan struct{}), make(chan struct{})}
+			release := sync.OnceFunc(func() { close(slow.release) })
+			t.Cleanup(release)
+			api.Pairing.Relays = slow
+			var changed atomic.Int32
+			api.Devices.Changed = func() { changed.Add(1) }
+			next := PairAsk{Account: owner.pk}
+			if c.otherAccount {
+				other := newTestKey(t)
+				next.Account = other.pk
+				api.Pairing.Accounts = func() []string { return []string{owner.pk, other.pk} }
+			}
+
+			term := startLocalBox(t, api).dial(t, LocalAsk{Op: "pair"})
+			st := term.state("waiting")
+			<-relays.listening
+			phone := newTestKey(t)
+			relays.in <- helloEvent(t, phone, pairSecret(t, st), "Phone", "phone", npubOf(t, owner), now.Load())
+			st = term.state("hello")
+			term.send(LocalAsk{Op: "confirm", Run: st.Run, Device: st.Device.Npub, Role: st.Device.Role})
+			select {
+			case <-slow.sending:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the yes was never sent")
+			}
+			second, err := api.Pairing.Start(context.Background(), next)
+			if err != nil || second.State != "waiting" || second.Run == st.Run {
+				t.Fatalf("second start: %+v %v", second, err)
+			}
+			release()
+
+			a, ok := term.next()
+			if !ok || a.Pairing == nil || a.Error != c.wantErr {
+				t.Fatalf("answer to the yes: %+v (open %v), want error %q", a, ok, c.wantErr)
+			}
+			if a.Pairing.State != "linked" || a.Pairing.Run != st.Run || a.Pairing.Device == nil || a.Pairing.Device.Npub != npubOf(t, phone) {
+				t.Errorf("answer to the yes: %+v, want this phone linked in run %s", *a.Pairing, st.Run)
+			}
+			if a.Pairing.Code != "" {
+				t.Error("the answer shows the other pairing's code")
+			}
+			if n := changed.Load(); n != 1 {
+				t.Errorf("the change was handed on %d times, want 1", n)
+			}
+			want := []string{npubOf(t, phone)}
+			if got := pairedNpubs(t, api); !slices.Equal(got, want) {
+				t.Errorf("paired %v, want %v", got, want)
+			}
+			if got := readDevicesFile(t, api.Devices.DevicesFile); !slices.Equal(got, want) {
+				t.Errorf("mesh file %v, want %v", got, want)
+			}
+			// The second pairing goes on untouched.
+			if ps := api.Pairing.Status(next); ps.State != "waiting" || ps.Run != second.Run {
+				t.Errorf("the second pairing: %+v", ps)
+			}
+		})
 	}
 }

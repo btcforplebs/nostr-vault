@@ -347,10 +347,16 @@ func (p *Pairing) Confirm(ctx context.Context, ask PairAsk) (PairStatus, error) 
 		run.cancel()
 	}
 	log.Printf("box: paired %s (%s) by two-scan pairing; ack taken by %d relays", dev.Role, PairShortAddress(dev.Npub), took)
+	// This run's own status: another may have started while the ack was sent.
+	var st PairStatus
+	st.Box.Npub, _, _ = p.Mesh.Read()
+	p.mu.Lock()
+	st = p.show(run, st)
+	p.mu.Unlock()
 	if took == 0 {
-		return p.Status(ask), ErrNoAck
+		return st, ErrNoAck
 	}
-	return p.Status(ask), nil
+	return st, nil
 }
 
 func (p *Pairing) setErr(run *pairRun, msg string) {
@@ -398,6 +404,11 @@ func (p *Pairing) Status(ask PairAsk) PairStatus {
 		}
 		return st
 	}
+	return p.show(run, st)
+}
+
+// show fills st with run as its own UI sees it. Callers hold p.mu.
+func (p *Pairing) show(run *pairRun, st PairStatus) PairStatus {
 	now := p.now()
 	s := run.session
 	st.Run = run.id
