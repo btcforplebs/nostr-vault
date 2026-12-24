@@ -39,6 +39,8 @@ type listCopy struct {
 type copies struct {
 	MadeAt int64             `json:"madeAt,omitempty"`
 	Lists  map[int]*listCopy `json:"lists"`
+	// Sites: the websites a login other than for reading was agreed to, hidden.
+	Sites []string `json:"sites,omitempty"`
 
 	path string
 	mac  []byte
@@ -119,6 +121,17 @@ func (c *copies) keep(ev *nostr.Event, change *listChange, asked bool, now time.
 		next.IDs = next.IDs[over:]
 	}
 	c.Lists[ev.Kind] = next
+	return c.save()
+}
+
+func (c *copies) knowsSite(site string) bool { return slices.Contains(c.Sites, c.hide(site)) }
+
+// keepSite remembers a yes for a website.
+func (c *copies) keepSite(site string) error {
+	if c.knowsSite(site) {
+		return nil
+	}
+	c.Sites = append(c.Sites, c.hide(site))
 	return c.save()
 }
 

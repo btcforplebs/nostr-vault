@@ -20,7 +20,8 @@ type request struct {
 	As        string `json:"as"`      // export: "nsec" or "ncryptsec"
 	BoxNpub   string `json:"boxNpub"` // open: this box's mesh npub, if it has one
 
-	Event *template `json:"event"`
+	Event   *template  `json:"event"`
+	Deleted []template `json:"deleted"` // sign, for a kind 5: the events it deletes
 
 	Scheme string `json:"scheme"` // "nip44" or "nip04"
 	Peer   string `json:"peer"`

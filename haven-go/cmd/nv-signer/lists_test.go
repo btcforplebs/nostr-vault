@@ -212,8 +212,18 @@ func TestLightningAddress(t *testing.T) {
 }
 
 func TestDeletions(t *testing.T) {
-	id := func(i int) []string { return []string{"e", fmt.Sprintf("%064x", i)} }
-	b := newBench(t)
+	var notes [][]string
+	fresh := func() *bench {
+		b := newBench(t)
+		notes, b.deleted = nil, nil
+		for i := range 31 {
+			ev := b.phoneEvent(1, fmt.Sprint(i))
+			notes, b.deleted = append(notes, []string{"e", ev.ID}), append(b.deleted, ev)
+		}
+		return b
+	}
+	id := func(i int) []string { return notes[i] }
+	b := fresh()
 	for _, c := range []struct {
 		tag  []string
 		want string
@@ -227,7 +237,7 @@ func TestDeletions(t *testing.T) {
 		b.want(strings.Join(c.tag, " "), b.sign(5, "", id(1), c.tag), c.want)
 	}
 
-	b = newBench(t)
+	b = fresh()
 	r := b.sign(3, "", people(0, 3)...)
 	list := b.answer(r, true).Event.ID
 	b.restart()
@@ -245,7 +255,7 @@ func TestDeletions(t *testing.T) {
 	b.at = b.at.Add(deletionWindow)
 	b.want("ten minutes later", b.sign(5, "", id(20)), "signed")
 
-	b = newBench(t)
+	b = fresh()
 	many := [][]string{}
 	for i := range maxDeletions + 1 {
 		many = append(many, id(i))

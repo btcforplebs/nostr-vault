@@ -24,7 +24,7 @@ func (s *signer) sign(req request) response {
 		}
 		ev.Tags = append(ev.Tags, tag)
 	}
-	no, why, list := s.decide(ev)
+	no, why, list := s.decide(ev, req.Deleted)
 	if no != nil {
 		return response{Error: no}
 	}
@@ -42,6 +42,9 @@ func (s *signer) finish(ev *nostr.Event, list *listChange, asked bool) response 
 		return response{Error: fail("internal", "The event couldn't be signed.")}
 	}
 	s.noteDeletions(ev, asked)
+	if site := a.otherSite(ev); asked && site != "" {
+		_ = a.copies.keepSite(site) // not written: it is asked again after a restart
+	}
 	res := response{Event: &signedEvent{
 		ID: ev.ID, Pubkey: ev.PubKey, CreatedAt: int64(ev.CreatedAt), Kind: ev.Kind, Tags: ev.Tags, Content: ev.Content, Sig: ev.Sig,
 	}}

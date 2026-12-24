@@ -3,14 +3,17 @@ package main
 import (
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 )
 
 // Logins: to a relay (22242), a media server (24242) and a website or this
 // vault's own settings (27235). Each says where it goes, and that place is
-// checked.
+// checked. So is its date: one signed now for later would work after the
+// window has closed.
 
 // quietVault are the vault requests that change nothing that matters: work it
 // does anyway, started now. Reading (GET) is quiet too. All others are asked,
@@ -21,7 +24,10 @@ var quietVault = map[string]bool{
 	"POST media/auto-mirror/run": true, "POST media/copy/check": true, "POST media/copy": true,
 }
 
-func (a *account) decideLogin(ev *nostr.Event) (*failure, []reason) {
+func (a *account) decideLogin(ev *nostr.Event, now time.Time) (*failure, []reason) {
+	if at := int64(ev.CreatedAt); at < now.Add(-dateSlack).Unix() || at > now.Add(dateSlack).Unix() {
+		return fail("wrong_date", "This login isn't dated now."), nil
+	}
 	switch ev.Kind {
 	case kindRelayLogin:
 		relay, ok := onlyTag(ev, "relay")
@@ -31,7 +37,7 @@ func (a *account) decideLogin(ev *nostr.Event) (*failure, []reason) {
 		_, _, no := a.loginAddress(relay, "ws", "wss")
 		return no, nil
 	case kindMediaLogin:
-		return a.decideMediaLogin(ev)
+		return a.decideMediaLogin(ev, now)
 	}
 	raw, ok := onlyTag(ev, "u")
 	method, okMethod := onlyTag(ev, "method")
@@ -48,12 +54,40 @@ func (a *account) decideLogin(ev *nostr.Event) (*failure, []reason) {
 			return nil, []reason{{Code: "vault_admin", Kind: ev.Kind, Detail: shown(host + " " + call)}}
 		}
 	}
+	if site := a.otherSite(ev); site != "" && !a.copies.knowsSite(site) {
+		return nil, []reason{{Code: "site_login", Kind: ev.Kind, Detail: shown(site)}}
+	}
 	return nil, nil
 }
 
+// otherSite is the website a login that can change something there is for:
+// scheme, name and port. It is empty for reading (GET), for a vault's own
+// settings and for any other event.
+func (a *account) otherSite(ev *nostr.Event) string {
+	raw, _ := onlyTag(ev, "u")
+	method, _ := onlyTag(ev, "method")
+	if ev.Kind != kindHTTPLogin || strings.EqualFold(method, "GET") {
+		return ""
+	}
+	u, host, no := a.loginAddress(raw, "http", "https")
+	if no != nil {
+		return ""
+	}
+	if _, vault := vaultRoute(u); vault {
+		return ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" && !(u.Scheme == "https" && port == "443") && !(u.Scheme == "http" && port == "80") {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host
+}
+
 // decideMediaLogin needs a server tag, so a token taken by one server can't
-// be used on another.
-func (a *account) decideMediaLogin(ev *nostr.Event) (no *failure, why []reason) {
+// be used on another, and an end, so it can't be kept for later.
+func (a *account) decideMediaLogin(ev *nostr.Event, now time.Time) (no *failure, why []reason) {
 	servers := 0
 	var actions []string
 	for _, t := range ev.Tags {
@@ -84,6 +118,9 @@ func (a *account) decideMediaLogin(ev *nostr.Event) (no *failure, why []reason) 
 	if len(actions) != 1 {
 		return unclearLogin(), nil
 	}
+	if !endsSoon(ev, now) {
+		return fail("wrong_date", "This media login doesn't end within the hour."), nil
+	}
 	switch actions[0] {
 	case "upload", "list", "get":
 		return nil, nil
@@ -91,6 +128,16 @@ func (a *account) decideMediaLogin(ev *nostr.Event) (no *failure, why []reason) 
 		return nil, []reason{{Code: "delete_media", Kind: ev.Kind}}
 	}
 	return nil, []reason{{Code: "media_action", Kind: ev.Kind, Detail: shown(actions[0])}}
+}
+
+// endsSoon: exactly one end, in plain digits, so every server reads the same.
+func endsSoon(ev *nostr.Event, now time.Time) bool {
+	value, ok := onlyTag(ev, "expiration")
+	if !ok {
+		return false
+	}
+	end, err := strconv.ParseInt(value, 10, 64)
+	return err == nil && end >= 0 && strconv.FormatInt(end, 10) == value && end <= now.Add(maxMediaLogin+dateSlack).Unix()
 }
 
 func unclearLogin() *failure {

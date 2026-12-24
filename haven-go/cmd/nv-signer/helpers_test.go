@@ -25,6 +25,8 @@ type bench struct {
 	ncryptsec string
 	// keepAll leaves unanswered questions open, up to the signer's limit.
 	keepAll bool
+	// deleted are the events sign sends along with a kind 5.
+	deleted []nostr.Event
 }
 
 func newBench(t *testing.T) *bench {
@@ -67,6 +69,9 @@ func (b *bench) open(more map[string]any) {
 
 func (b *bench) do(req map[string]any) response {
 	b.Helper()
+	if req["op"] != "answer" && len(b.s.pending) == maxPending && !b.keepAll {
+		clear(b.s.pending)
+	}
 	line, err := json.Marshal(req)
 	if err != nil {
 		b.Fatal(err)
@@ -79,10 +84,7 @@ func (b *bench) sign(kind int, content string, tags ...[]string) response {
 	if tags == nil {
 		tags = [][]string{}
 	}
-	if len(b.s.pending) == maxPending && !b.keepAll {
-		clear(b.s.pending)
-	}
-	r := b.do(map[string]any{"op": "sign", "pubkey": b.pubkey,
+	r := b.do(map[string]any{"op": "sign", "pubkey": b.pubkey, "deleted": b.deleted,
 		"event": map[string]any{"kind": kind, "created_at": b.at.Unix(), "content": content, "tags": tags}})
 	if r.Event != nil {
 		b.checkSigned(r, kind, content, tags)

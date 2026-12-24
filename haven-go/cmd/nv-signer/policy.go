@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip04"
+	"github.com/nbd-wtf/go-nostr/nip44"
 )
 
 // What is signed without a question, what is asked, and what is refused. The
@@ -47,6 +49,12 @@ var keptKinds = map[int]bool{
 	30003: true, 30004: true, 30015: true, 30030: true, 30078: true,
 }
 
+// isList: an event a later one replaces. One deletion takes such a list away,
+// and one dated far ahead beats every later save.
+func isList(kind int) bool {
+	return listKinds[kind] || keptKinds[kind] || (kind >= 10000 && kind < 20000)
+}
+
 const (
 	kindDelete      = 5
 	kindEraseAll    = 62
@@ -59,35 +67,48 @@ const (
 	kindAppData     = 30078
 )
 
-// walletBackup is the one app data slot the web app writes.
-const walletBackup = "nwc-wallet-backup"
+// walletBackup is the one app data slot the web app writes: a wallet link,
+// locked for the account itself.
+const (
+	walletBackup = "nwc-wallet-backup"
+	walletScheme = "nostr+walletconnect://"
+)
 
 const (
 	// More deletions than this within the window are asked about.
 	maxDeletions   = 10
 	deletionWindow = 10 * time.Minute
+	// How far a login's date may be from now, and a list's ahead of it. Our
+	// own relays refuse events further ahead than this.
+	dateSlack = 10 * time.Minute
+	// The longest a media login may last. The web app uses an hour.
+	maxMediaLogin = time.Hour
 )
 
 // decide is the signer's whole judgement of an event: refused, or the
-// reasons to ask (none: sign it). list is set for a list: what to remember
-// once it is signed.
-func (s *signer) decide(ev *nostr.Event) (no *failure, why []reason, list *listChange) {
+// reasons to ask (none: sign it). deleted are the events a deletion names, as
+// the page sent them. list is set for a list: what to remember once it is
+// signed.
+func (s *signer) decide(ev *nostr.Event, deleted []template) (no *failure, why []reason, list *listChange) {
 	a := s.account
 	if a.leaksKey(ev) {
 		return fail("secret_key", "This is a secret key. Publishing it lets anyone post as you."), nil, nil
+	}
+	if isList(ev.Kind) && int64(ev.CreatedAt) > s.now().Add(dateSlack).Unix() {
+		return fail("wrong_date", "This is dated ahead, so later changes wouldn't count."), nil, nil
 	}
 	switch ev.Kind {
 	case kindPairHello:
 		return fail("mesh", "Your account key doesn't pair devices."), nil, nil
 	case kindRelayLogin, kindMediaLogin, kindHTTPLogin:
-		no, why = a.decideLogin(ev)
+		no, why = a.decideLogin(ev, s.now())
 		return no, why, nil
 	case kindDelete, kindGroupDelete:
-		return nil, s.decideDelete(ev), nil
+		return nil, s.decideDelete(ev, deleted), nil
 	case kindEraseAll:
 		return nil, []reason{{Code: "erase_account", Kind: ev.Kind}}, nil
 	case kindAppData:
-		return nil, decideAppData(ev), nil
+		return nil, a.decideAppData(ev), nil
 	}
 	if listKinds[ev.Kind] {
 		list = a.compare(ev, s.now())
@@ -100,9 +121,11 @@ func (s *signer) decide(ev *nostr.Event) (no *failure, why []reason, list *listC
 }
 
 // decideDelete asks when a deletion names a list, a profile or something it
-// can't read, or when many go in a short time.
-func (s *signer) decideDelete(ev *nostr.Event) (why []reason) {
+// can't read or match with an event, or when many go in a short time.
+func (s *signer) decideDelete(ev *nostr.Event, deleted []template) (why []reason) {
 	if ev.Kind == kindDelete {
+		kinds := s.account.kindsOf(deleted)
+		unclear := 0
 		for _, t := range ev.Tags {
 			if len(t) < 2 {
 				continue
@@ -114,11 +137,12 @@ func (s *signer) decideDelete(ev *nostr.Event) (why []reason) {
 			case "a":
 				named, _, _ = strings.Cut(t[1], ":")
 			case "e":
-				if kind, ok := s.account.copies.kindOf(t[1]); ok {
-					named = strconv.Itoa(kind)
+				kind, ok := s.account.copies.kindOf(t[1])
+				if !ok {
+					kind, ok = kinds[strings.ToLower(t[1])]
 				}
-				if named == "" {
-					continue
+				if ok {
+					named = strconv.Itoa(kind)
 				}
 			default:
 				continue
@@ -126,8 +150,11 @@ func (s *signer) decideDelete(ev *nostr.Event) (why []reason) {
 			kind, err := strconv.Atoi(named)
 			switch {
 			case err != nil || strconv.Itoa(kind) != named:
-				why = add(why, reason{Code: "delete_unclear", Kind: kindDelete, Detail: shown(t[1])})
-			case listKinds[kind] || keptKinds[kind]:
+				// Past this many, the count in many_deletions says it.
+				if unclear++; unclear <= maxDeletions {
+					why = add(why, reason{Code: "delete_unclear", Kind: kindDelete, Detail: shown(t[1])})
+				}
+			case isList(kind):
 				why = add(why, reason{Code: "delete_list", Kind: kind})
 			}
 		}
@@ -137,6 +164,24 @@ func (s *signer) decideDelete(ev *nostr.Event) (why []reason) {
 		why = append(why, reason{Code: "many_deletions", Kind: ev.Kind, Now: n})
 	}
 	return why
+}
+
+// kindsOf is the kind of each of the account's events in sent, by event id.
+// The id is worked out from the event itself and this account's pubkey, so a
+// list can't be passed off as a note, and nobody else's event matches.
+func (a *account) kindsOf(sent []template) map[string]int {
+	kinds := map[string]int{}
+	for _, t := range sent {
+		if t.Kind == nil || t.CreatedAt == nil || t.Content == nil {
+			continue
+		}
+		ev := nostr.Event{PubKey: a.pubkey, CreatedAt: nostr.Timestamp(*t.CreatedAt), Kind: *t.Kind, Content: *t.Content}
+		for _, tag := range t.Tags {
+			ev.Tags = append(ev.Tags, tag)
+		}
+		kinds[ev.GetID()] = ev.Kind
+	}
+	return kinds
 }
 
 func deletionCount(ev *nostr.Event) (n int) {
@@ -176,8 +221,9 @@ func (s *signer) noteDeletions(ev *nostr.Event, asked bool) {
 }
 
 // decideAppData: only the wallet backup is written silently. Another slot
-// may hold a podcast's only key, and an emptied backup loses the wallet.
-func decideAppData(ev *nostr.Event) []reason {
+// may hold a podcast's only key, and an emptied backup, or one the apps can't
+// read, loses the wallet.
+func (a *account) decideAppData(ev *nostr.Event) []reason {
 	var slots []string
 	cleared := strings.TrimSpace(ev.Content) == ""
 	for _, t := range ev.Tags {
@@ -191,6 +237,10 @@ func decideAppData(ev *nostr.Event) []reason {
 	}
 	if cleared {
 		return []reason{{Code: "delete_backup", Kind: ev.Kind}}
+	}
+	link, err := a.seal("nip44", a.pubkey, ev.Content, nip44.Decrypt, nip04.Decrypt)
+	if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(link)), walletScheme) {
+		return []reason{{Code: "app_data", Kind: ev.Kind, Detail: walletBackup}}
 	}
 	return nil
 }

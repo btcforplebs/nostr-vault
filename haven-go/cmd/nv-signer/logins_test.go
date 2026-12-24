@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -99,13 +100,14 @@ func TestVaultAdminAsks(t *testing.T) {
 func TestMediaLogins(t *testing.T) {
 	b := newBench(t)
 	server := []string{"server", "media.example"}
-	b.want("no server", b.sign(24242, "", []string{"t", "list"}), "no:no_server")
-	b.want("empty server", b.sign(24242, "", []string{"t", "list"}, []string{"server", ""}), "no:unclear_login")
-	b.want("bare server tag", b.sign(24242, "", []string{"t", "list"}, []string{"server"}), "no:unclear_login")
-	b.want("one good, one mesh", b.sign(24242, "", []string{"t", "list"}, server, []string{"server", "x.fips"}), "no:mesh")
-	b.want("delete", b.sign(24242, "", []string{"t", "delete"}, []string{"x", hash}, server), "ask:delete_media")
-	b.want("another action", b.sign(24242, "", []string{"t", "Delete"}, server), "ask:media_action")
-	b.want("two actions", b.sign(24242, "", []string{"t", "list"}, []string{"t", "delete"}, server), "no:unclear_login")
-	b.want("no action", b.sign(24242, "", server), "no:unclear_login")
-	b.want("two servers", b.sign(24242, "", []string{"t", "upload"}, server, []string{"server", "https://two.example"}), "signed")
+	soon := []string{"expiration", strconv.FormatInt(b.at.Unix()+300, 10)}
+	b.want("no server", b.sign(24242, "", []string{"t", "list"}, soon), "no:no_server")
+	b.want("empty server", b.sign(24242, "", []string{"t", "list"}, []string{"server", ""}, soon), "no:unclear_login")
+	b.want("bare server tag", b.sign(24242, "", []string{"t", "list"}, []string{"server"}, soon), "no:unclear_login")
+	b.want("one good, one mesh", b.sign(24242, "", []string{"t", "list"}, server, []string{"server", "x.fips"}, soon), "no:mesh")
+	b.want("delete", b.sign(24242, "", []string{"t", "delete"}, []string{"x", hash}, server, soon), "ask:delete_media")
+	b.want("another action", b.sign(24242, "", []string{"t", "Delete"}, server, soon), "ask:media_action")
+	b.want("two actions", b.sign(24242, "", []string{"t", "list"}, []string{"t", "delete"}, server, soon), "no:unclear_login")
+	b.want("no action", b.sign(24242, "", server, soon), "no:unclear_login")
+	b.want("two servers", b.sign(24242, "", []string{"t", "upload"}, server, []string{"server", "https://two.example"}, soon), "signed")
 }

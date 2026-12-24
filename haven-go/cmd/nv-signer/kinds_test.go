@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/nbd-wtf/go-nostr"
 )
 
 const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553"
@@ -16,6 +18,10 @@ const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553"
 func TestEveryKindTheWebAppSigns(t *testing.T) {
 	b := newBench(t)
 	other := somePubkey(t)
+	soon := []string{"expiration", strconv.FormatInt(b.at.Unix()+3600, 10)}
+	note, like := b.phoneEvent(1, "hello"), b.phoneEvent(7, "+")
+	b.deleted = []nostr.Event{note, like}
+	wallet := b.do(map[string]any{"op": "encrypt", "pubkey": b.pubkey, "peer": b.pubkey, "scheme": "nip44", "text": walletScheme + hash})
 	for _, c := range []struct {
 		where   string // web-vault/src
 		kind    int
@@ -26,8 +32,9 @@ func TestEveryKindTheWebAppSigns(t *testing.T) {
 		{"net/profile-edit.js", 0, `{"name":"Test"}`, nil, "ask:list_first"},
 		{"net/sync.js publishNote", 1, "hello", nil, "signed"},
 		{"net/follows.js", 3, "", [][]string{{"p", other}}, "ask:list_first"},
-		{"net/actions.js", 5, "", [][]string{{"e", hash}}, "signed"},
-		{"net/actions.js unlike", 5, "", [][]string{{"e", hash}, {"k", "7"}}, "signed"},
+		{"net/actions.js, once it sends the note", 5, "", [][]string{{"e", note.ID}}, "signed"},
+		{"net/actions.js unlike, once it sends the like", 5, "", [][]string{{"e", like.ID}, {"k", "7"}}, "signed"},
+		{"net/actions.js as it is", 5, "", [][]string{{"e", hash}}, "ask:delete_unclear"},
 		{"net/actions.js", 6, "", [][]string{{"e", hash, ""}, {"p", other}}, "signed"},
 		{"net/actions.js", 7, "+", [][]string{{"e", hash, ""}, {"p", other}, {"k", "1"}}, "signed"},
 		{"net/groups.js", 9, "hi", [][]string{{"h", "room"}}, "signed"},
@@ -68,13 +75,14 @@ func TestEveryKindTheWebAppSigns(t *testing.T) {
 		{"podcasts/podcast-publish.js", 10164, "", [][]string{{"p", other}}, "ask:list_first"},
 		{"net/relay-auth.js", 22242, "", [][]string{{"relay", "wss://relay.example/"}, {"challenge", "x"}}, "signed"},
 		{"box/box-vault.js", 22242, "", [][]string{{"relay", "ws://127.0.0.1:8080/inbox"}, {"challenge", "x"}}, "signed"},
-		{"net/blossom-gallery.js list", 24242, "List blobs", [][]string{{"t", "list"}, {"server", "media.example"}, {"expiration", "1"}}, "signed"},
-		{"net/upload.js, once it names its server", 24242, "Upload blob", [][]string{{"t", "upload"}, {"x", hash}, {"server", "media.example"}}, "signed"},
-		{"net/upload.js as it is", 24242, "Upload blob", [][]string{{"t", "upload"}, {"x", hash}}, "no:no_server"},
+		{"net/blossom-gallery.js list", 24242, "List blobs", [][]string{{"t", "list"}, {"server", "media.example"}, soon}, "signed"},
+		{"net/upload.js, once it names its server", 24242, "Upload blob", [][]string{{"t", "upload"}, {"x", hash}, soon, {"server", "media.example"}}, "signed"},
+		{"net/upload.js as it is", 24242, "Upload blob", [][]string{{"t", "upload"}, {"x", hash}, soon}, "no:no_server"},
 		{"net/groups-voice.js", 27235, "", [][]string{{"u", "https://gang.example/voice"}, {"method", "GET"}}, "signed"},
 		{"box/api.js", 27235, "", [][]string{{"u", "http://127.0.0.1:8080/api/box/status"}, {"method", "GET"}}, "signed"},
+		{"net/group-member-tree.js", 27235, "", [][]string{{"u", "https://gang.example/"}, {"method", "POST"}, {"payload", hash}}, "ask:site_login"},
 		{"compose/ArticleCompose.jsx", 30023, "# Hi", [][]string{{"d", "x"}}, "signed"},
-		{"net/nwc-backup.js", 30078, "locked", [][]string{{"d", "nwc-wallet-backup"}, {"client", "Nostr Vault"}}, "signed"},
+		{"net/nwc-backup.js", 30078, *wallet.Text, [][]string{{"d", "nwc-wallet-backup"}, {"client", "Nostr Vault"}}, "signed"},
 		{"compose/ListingCompose.jsx", 30402, "", [][]string{{"d", "x"}}, "signed"},
 		{"compose/DivineCompose.jsx", 34236, "", [][]string{{"d", "x"}}, "signed"},
 		{"net/audio-publish.js", 36787, "", [][]string{{"d", "x"}}, "signed"},
