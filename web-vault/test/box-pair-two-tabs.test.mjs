@@ -126,6 +126,20 @@ test("a box from before runs still adds and cancels", async () => {
   assert.equal((await box.added()).length, 1)
 })
 
+test("the box's terminal takes over: the page says so, and offers Add a device again once that is done", async () => {
+  const box = sharedBox(), one = tab(box)
+  await one.hello()
+  let state = "busy"
+  const real = box.api.pairStatus
+  box.api.pairStatus = async () => state === "busy" ? { state } : real()
+  await until("busy", () => /already being added/.test(one.el.text))
+  assert.match(one.el.text, /in the box's own terminal/)
+  assert.ok(!one.button("They match") && !one.button("Add a device"))
+  await box.api.pairCancel({}); state = "idle"
+  await until("Add a device again", () => one.button("Add a device"))
+  assert.ok(!one.el.text.includes("took the place"))
+})
+
 test("what counts as another pairing", () => {
   const a = { npub: "npub1a" }, b = { npub: "npub1b" }
   const hello = { state: "hello", run: "1", device: a }

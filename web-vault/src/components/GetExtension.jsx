@@ -46,9 +46,10 @@ export function SignerCard({ signer }) {
 }
 
 /** No extension in this browser: the one to install for it, and a way to look again once it's in. An extension can
- *  appear late, and one installed while the page is open often reaches it only after a reload. */
-export function GetExtension({ disabled, onFound }) {
-  const help = extensionHelp(navigator.userAgent, { brave: !!navigator.brave, touch: navigator.maxTouchPoints })
+ *  appear late, and one installed while the page is open often reaches it only after a reload. `bunker`: whether the
+ *  page takes a bunker link. */
+export function GetExtension({ disabled, onFound, bunker = true }) {
+  const help = extensionHelp(navigator.userAgent, { brave: !!navigator.brave, touch: navigator.maxTouchPoints, bunker })
   const [looking, setLooking] = useState(false)
   const [missed, setMissed] = useState(false)
   const retry = async () => {

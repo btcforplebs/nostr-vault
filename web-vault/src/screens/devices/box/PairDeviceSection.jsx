@@ -35,9 +35,9 @@ export function PairDeviceSection({ api, onPaired, poll = POLL_MS }) {
       return now
     }
   })
-  // While a code is shown or a device waits, ask the box every couple of seconds; the countdown ticks each second.
+  // While a code is shown, a device waits or someone else is adding one, ask the box every couple of seconds; the countdown ticks each second.
   useEffect(() => {
-    if (!status || !["waiting", "hello"].includes(status.state)) return
+    if (!status || !["waiting", "hello", "busy"].includes(status.state)) return
     const read = () => {
       const at = turn.current
       api.pairStatus().then(now => {
@@ -61,7 +61,7 @@ export function PairDeviceSection({ api, onPaired, poll = POLL_MS }) {
         {v.canCancel && <button type="button" class="small" disabled={busy} onClick={() => answer(api.pairCancel)}>Cancel</button>}
       </div>
       <p class="muted small box-pad">{v.text}</p>
-      {changed && <p class="error small box-pad" role="alert">{changedLine(v.step)}</p>}
+      {changed && v.step !== "idle" && <p class="error small box-pad" role="alert">{changedLine(v.step)}</p>}
       {v.step === "waiting" && v.code && <div class="box-pad box-pair-code">
         <QrCode text={v.code} label="Pairing code for your phone" size={220} />
         <p class="muted small">Expires in {v.secondsLeft} s. <span class="box-pair-text">{v.code}</span></p>
