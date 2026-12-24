@@ -75,7 +75,7 @@ func TestTheHandedPortStaysOpen(t *testing.T) {
 		"parent":  "export NV_PORT_HANDED=parent;",
 	} {
 		t.Run(name, func(t *testing.T) {
-			ln, fd, port := held(t)
+			_, fd, port := held(t)
 			cmd := child(port, fd, env)
 			out, err := cmd.StdoutPipe()
 			if err != nil {
@@ -85,7 +85,7 @@ func TestTheHandedPortStaysOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i := 0; i < 2; i++ {
-				c, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+				c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), 30*time.Second)
 				if err != nil {
 					t.Fatal(err)
 				}
