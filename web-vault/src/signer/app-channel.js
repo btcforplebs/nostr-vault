@@ -20,8 +20,9 @@ const inTheApp = () => BOX && clientName() === LINUX_CLIENT_NAME
 
 const real = { here: inTheApp, target: () => globalThis, helloMs: HELLO_MS, answerMs: ANSWER_MS, screenMs: SCREEN_MS }
 let channel = real
+let answered = false // the app has answered a hello since this page opened
 /** Tests put a stand-in at the other end: { here: () => true, target: () => EventTarget, … }. None puts it back. */
-export const setAppChannel = given => { channel = given ? { ...real, ...given } : real }
+export const setAppChannel = given => { answered = false; channel = given ? { ...real, ...given } : real }
 
 /** Our own sentences (`fixed`: a screen may show them as they are). `code`s are the app's, or "no_answer" / "closed". */
 const WORDS = {
@@ -89,6 +90,10 @@ export async function appHello() {
   if (!channel.here()) return null
   try {
     const { keys } = await send("hello", {}, { ms: channel.helloMs })
+    answered = true
     return { keys: Array.isArray(keys) ? [...new Set(keys.filter(k => HEX64.test(k)))] : [] }
   } catch { return null }
 }
+
+/** Whether the app is known to be there: it answered this page before, even if it doesn't now. */
+export const appAnsweredBefore = () => answered

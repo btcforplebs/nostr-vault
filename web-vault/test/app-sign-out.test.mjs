@@ -6,7 +6,7 @@ import test, { afterEach } from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import { standInApp } from "./support/app-signer.mjs"
-import { setAppChannel } from "../src/signer/app-channel.js"
+import { appHello, setAppChannel } from "../src/signer/app-channel.js"
 import { appSigner } from "../src/signer/app.js"
 import { retrySignOut, signOut } from "../src/signer/sign-out.js"
 import { loadAccounts, loadSession, rememberAccount, saveSession } from "../src/session.js"
@@ -90,6 +90,29 @@ test("an account that now signs another way is still asked about, so its key isn
   await p.remove(C)
   assert.deepEqual(p.app.asked.find(q => q.op === "signout").pubkeys, [C])
   assert.deepEqual([...p.app.files.keys()], [A])
+})
+
+for (const [name, go] of [["Remove Account", p => p.remove(C)], ["sign out", p => p.signOut()]]) {
+  test(`${name} of an extension account, with an app that answered before and now doesn't: nothing changes, and it says why`, async () => {
+    const p = page({ keys: [a, c], active: { method: "nip07", pubkey: C } })
+    if (name === "Remove Account") { saveSession({ method: "app", pubkey: A }, p.s) }
+    assert.deepEqual((await appHello()).keys.toSorted(), [A, C].toSorted())
+    p.app.says.hello = () => new Promise(() => {})
+    const before = p.all()
+    const said = await Promise.resolve(go(p)).then(() => p.refused[0], e => e.message)
+    assert.match(said, /didn't answer.*keeps a key for this account.*nothing was changed/)
+    assert.equal(p.all(), before)
+    // It answers again: the key is asked about, and goes with the account.
+    delete p.app.says.hello
+    await go(p)
+    assert.deepEqual(p.deletes(), [C])
+  })
+}
+
+test("an app that never answered this page (one from before keys) holds up nobody else's sign-out", async () => {
+  const p = page({ keys: [a], says: { hello: () => new Promise(() => {}) } })
+  await p.remove(C)
+  assert.deepEqual(loadAccounts(p.s).map(x => x.pubkey), [A, B])
 })
 
 test("no key here: no question, and the account goes as before", async () => {
