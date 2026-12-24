@@ -12,9 +12,7 @@ pkexec. The app never holds the vault's or the mesh's keys; signing in is the we
   nostr-vault-desktop --open R   open the window on route R (nv_shell.py ROUTES: feed, messages, vault, devices, …)
   nostr-vault-desktop nostr:…    open that link's page (also nostrvault:); it only ever shows a page
 """
-import ctypes
 import faulthandler
-import gc
 import json
 import os
 import shutil
@@ -549,7 +547,7 @@ class App(Gtk.Application):
         self.crashed = False
         self.crash_page_at = None
         win.destroy()
-        GLib.idle_add(release_memory)
+        GLib.idle_add(nv_heal.release_memory)
         if not fp:
             self.stop_restart_timer()  # close, open, close within 3 s: one timer, one count
             self.restart_tries = 0
@@ -988,17 +986,6 @@ def children():
         if fields[1] == me:
             (dead if fields[0] == "Z" else live).append(int(pid))
     return live, dead
-
-
-def release_memory():
-    """After a window closes: free its Python objects now, and give the freed heap back to the system (glibc keeps it
-    otherwise, and the tray would go on showing the closed window's size)."""
-    gc.collect()
-    try:
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
-    except (OSError, AttributeError):
-        pass  # not glibc (musl has no malloc_trim)
-    return False
 
 
 def main():
