@@ -31,6 +31,14 @@ enum MeshPageRules {
         return FipsURL.port(inViewer: viewer) != FipsURL.meshPort && ownDevices.contains(npub)
     }
 
+    /// Whether the app may load `viewer` for the reader. A port other than 80
+    /// on one of My Devices needs a typed address, which covers that whole
+    /// site, or a tap in Saved sites, which covers the saved address only.
+    static func mayLoad(_ viewer: URL, typedSite: URL?, savedPage: URL?, ownDevices: Set<String>) -> Bool {
+        guard needsTyping(viewer, ownDevices: ownDevices) else { return true }
+        return typedSite.map { FipsURL.sameSite($0, viewer) } == true || savedPage == viewer
+    }
+
     /// How long after a touch a link still counts as tapped.
     static let touchWindow: TimeInterval = 3
 
