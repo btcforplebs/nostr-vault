@@ -3,9 +3,9 @@ import Foundation
 /// Your space's Live now panel: the streams (NIP-53 kind 30311) of people
 /// you follow that are on air right now, newest first. The same rules as the
 /// Live tab's Following: the newest event per stream address wins (an ended
-/// stream replaces its own live announcement), the author or the `p` tag
-/// marked Host must be followed, a block on either hides it, and only a
-/// stream that is on air with an HLS URL the player can open counts.
+/// stream replaces its own live announcement), the signer or the live host
+/// (`LiveHost`) must be followed, a block on either or on the host it names
+/// hides it, and only a stream that is on air with an HLS URL the player can open counts.
 /// The web's twin is `web-vault/src/desktop/space/live-now.js`.
 ///
 /// Pure Foundation so MediaLogicTests covers it; `LiveNowModel` fetches.
@@ -17,6 +17,18 @@ enum LiveNow {
     /// How often an open panel asks again: streams start at any time.
     static let refreshEvery: TimeInterval = 2 * 60
 
+    /// The checked events in what the relays sent: each heard once, none too
+    /// old to be on air.
+    static func checked(_ raw: [[String: Any]], now: Int64) -> [LiveStatusBook.Event] {
+        var seen = Set<String>()
+        return raw.compactMap { raw in
+            guard let heard = LiveAnnouncement(raw), !heard.isStale(at: now), !seen.contains(heard.id),
+                  let event = heard.checked() else { return nil }
+            seen.insert(heard.id)
+            return event
+        }
+    }
+
     static func pick(_ events: [LiveStatusBook.Event], follows: Set<String>, blocked: Set<String>,
                      now: Int64) -> [LiveStatusBook.Event] {
         var newest: [String: LiveStatusBook.Event] = [:]
@@ -27,9 +39,7 @@ enum LiveNow {
         }
         return newest.values
             .filter { event in
-                !blocked.contains(event.pubkey) && !blocked.contains(event.host)
-                    && LiveChat.isFollowed(authorPubkey: event.pubkey, tags: event.tags, follows: follows)
-                    && event.isLive(at: now)
+                !event.isBlocked(blocked) && event.isBy(follows) && event.isLive(at: now)
             }
             .sorted {
                 if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }

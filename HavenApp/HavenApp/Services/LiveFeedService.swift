@@ -165,8 +165,8 @@ final class LiveFeedService: ObservableObject {
     /// Drops a stream from the grid without a refetch — used when the owner
     /// blocks its host from the player.
     func removeStreams(byHost pubkey: String) {
-        collected = collected.filter { $0.value.hostPubkey != pubkey }
-        streams = streams.filter { $0.hostPubkey != pubkey }
+        collected = collected.filter { !$0.value.isBlocked([pubkey]) }
+        streams = streams.filter { !$0.isBlocked([pubkey]) }
     }
 
     /// zap.stream is where most live events are published and is worth asking
@@ -190,29 +190,20 @@ final class LiveFeedService: ObservableObject {
 
         guard type == "EVENT", json.count >= 3,
               let event = json[2] as? [String: Any],
-              let id = event["id"] as? String,
-              let pubkey = event["pubkey"] as? String,
-              let createdAt = event["created_at"] as? Int64,
-              let kind = event["kind"] as? Int,
-              let tags = event["tags"] as? [[String]],
-              kind == 30311,
+              let heard = LiveAnnouncement(event),
               // Anyone can sign any created_at; an extreme one traps in the
               // on-air math and sorts a stream above every real one.
-              FeedEventTime.isSane(createdAt),
-              !blocked.contains(pubkey)
+              FeedEventTime.isSane(heard.createdAt),
+              !heard.isStale(at: Int64(Date().timeIntervalSince1970)),
+              let address = heard.address
         else { return }
 
-        if let follows, !LiveChat.isFollowed(authorPubkey: pubkey, tags: tags, follows: follows) { return }
-        if hidesAdult, LiveChat.isAdultStream(tags: tags) { return }
-        guard let stream = LiveStream(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags),
-              // A block on the streamer has to reach their service-published streams too.
-              !blocked.contains(stream.hostPubkey)
-        else { return }
-
+        if hidesAdult, LiveChat.isAdultStream(tags: heard.tags) { return }
         // Addressable: the newest event for an address wins, which is how a
         // stream that has since ended replaces its own live announcement.
-        if let existing = collected[stream.address], existing.createdAt >= stream.createdAt { return }
-        collected[stream.address] = stream
+        if let existing = collected[address], existing.createdAt >= heard.createdAt { return }
+        guard let stream = heard.checked(by: follows, blocked: blocked).flatMap(LiveStream.init) else { return }
+        collected[address] = stream
         publish()
     }
 

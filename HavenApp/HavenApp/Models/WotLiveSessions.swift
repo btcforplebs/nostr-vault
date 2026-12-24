@@ -44,9 +44,9 @@ enum WotLiveSessions {
     // MARK: Streams (NIP-53 kind 30311)
 
     /// Live streams whose host is on `wot`: the newest event per address,
-    /// `status live`, not stale (`LiveChat.isOnAir`). People are the host and
-    /// every `p` participant. The host must be on your web: a `p` tag proves
-    /// nothing, so a stranger's stream must not light up your friend (Tron, #3950).
+    /// `status live`, not stale (`LiveChat.isOnAir`). The host is who counts as
+    /// live (`LiveHost`), and a guest is a member only with their own proof. A
+    /// stream by, or naming as host, someone you blocked shows nobody.
     static func streams(_ events: [LiveStatusBook.Event], wot: Set<String>, blocked: Set<String>,
                         now: Int64) -> [WotLiveSession] {
         var newest: [String: LiveStatusBook.Event] = [:]
@@ -59,14 +59,16 @@ enum WotLiveSessions {
             guard value("status", event.tags) == "live",
                   LiveChat.isOnAir(status: "live", createdAt: event.createdAt,
                                    ends: value("ends", event.tags).flatMap { Int64($0) }, now: now),
-                  wot.contains(event.host), !blocked.contains(event.host) else { return nil }
+                  wot.contains(event.host), !event.isBlocked(blocked) else { return nil }
             var people = [event.host]
             for tag in event.tags where tag.count >= 2 && tag[0] == "p" && isHex(tag[1]) && !people.contains(tag[1]) {
                 people.append(tag[1])
             }
-            let members = people.filter { wot.contains($0) && !blocked.contains($0) }
-            guard !members.isEmpty, let address = event.address else { return nil }
-            let stream = LiveStream(id: event.id, pubkey: event.pubkey, createdAt: event.createdAt, tags: event.tags)
+            let guests = people.dropFirst().filter { wot.contains($0) && !blocked.contains($0) }
+            let proven = LiveHost.provenGuests(guests, signer: event.pubkey, tags: event.tags)
+            let members = [event.host] + guests.filter(proven.contains)
+            guard let address = event.address else { return nil }
+            let stream = LiveStream(event)
             let page = value("streaming", event.tags).flatMap(URL.init(string:)).flatMap(webPage)
                 ?? NostrWebLink.liveStream(authorPubkey: event.pubkey, identifier: stream?.identifier ?? "")?.url
             return WotLiveSession(id: address, kind: .stream,
