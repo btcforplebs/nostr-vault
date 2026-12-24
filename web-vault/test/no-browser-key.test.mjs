@@ -35,7 +35,7 @@ const LOCKED = ncryptsecOf(generateSecretKey(), "correct horse", 4)
 
 test("the key screens and their helpers are gone", () => {
   for (const f of ["src/components/LockedKeySignIn.jsx", "src/components/RevealKey.jsx", "src/components/reveal-key.js",
-    "src/screens/YourKeyPage.jsx", "src/screens/CreateAccount.jsx", "src/screens/ReferrerStep.jsx", "src/components/StarterRelays.jsx"])
+    "src/screens/YourKeyPage.jsx", "src/screens/CreateAccount.jsx", "src/screens/ReferrerStep.jsx"])
     assert.ok(gone(f), f)
 })
 

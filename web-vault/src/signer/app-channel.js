@@ -85,13 +85,16 @@ export const askApp = (op, fields, signals) => channel.here() ? send(op, fields,
 export const askAppScreen = (op, fields = {}) => channel.here() ? send(op, fields, { ms: channel.screenMs }) : Promise.reject(appError("no_answer"))
 
 const HEX64 = /^[0-9a-f]{64}$/
-/** Whether the app is there, and whose keys it has. -> { keys: [pubkey] }, or null: no app, or none that answers. */
+/** The keys the app itself made, not ones brought in, and when: [{ pubkey, at }], `at` in seconds. Anything else is left out. */
+const madeHere = (made, keys) => (Array.isArray(made) ? made : []).filter(m => keys.includes(m?.pubkey) && Number.isSafeInteger(m.at) && m.at > 0).map(({ pubkey, at }) => ({ pubkey, at }))
+/** Whether the app is there, and whose keys it has. -> { keys: [pubkey], made }, or null: no app, or none that answers. */
 export async function appHello() {
   if (!channel.here()) return null
   try {
-    const { keys } = await send("hello", {}, { ms: channel.helloMs })
+    const answer = await send("hello", {}, { ms: channel.helloMs })
     answered = true
-    return { keys: Array.isArray(keys) ? [...new Set(keys.filter(k => HEX64.test(k)))] : [] }
+    const keys = Array.isArray(answer.keys) ? [...new Set(answer.keys.filter(k => HEX64.test(k)))] : []
+    return { keys, made: madeHere(answer.made, keys) }
   } catch { return null }
 }
 
