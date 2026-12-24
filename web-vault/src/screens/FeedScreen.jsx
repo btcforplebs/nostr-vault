@@ -10,7 +10,7 @@ import { TapRoom } from "../components/TapRoom.jsx"
 import { settled } from "../components/motion.js"
 import { useCardSizes } from "../components/card-sizes.js"
 import { AT_TOP_PX, holdBehindPill, holdSpot, readingSpot, rebasePins } from "../components/feed-stay.js"
-import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload } from "../net/feed-window.js"
+import { MAX_NOTES, DRAW_NOTES, GROW_PX, KEEP_BELOW, capNotes, capOlder, readLimit, drawNotes, nextDraw, freshNotes, insertNotes, mergeReload, trimmedTop } from "../net/feed-window.js"
 import { FeedModeMenu, FeedToolbar } from "../components/FeedPickerMenu.jsx"
 import { EditFeeds } from "../components/EditFeeds.jsx"
 import { moreFeedsLink } from "../net/feed-stars.js"
@@ -154,11 +154,12 @@ export function FeedScreen({ ctx }) {
   // One number per feed shown: picking a feed or starting a stranger load bumps it, and work started under an older
   // number (a Following sync, a Global page) no longer writes the status line.
   const seq = useRef(0)
-  // The newest note this screen has ever shown. Only notes newer than this may join above the list: once "Older" has
-  // trimmed the top (the ceiling), a reload's page is newer than the list's own top, and without the watermark the
-  // whole page would go back in above the reader and push them down by every page they had scrolled past (mergeReload).
+  // The newest note this screen has ever shown, and what the ceiling has dropped off the top since (feed-window.js
+  // trimmedTop): once "Older" has trimmed the top, a reload's page is newer than the list's own top, and without this
+  // the whole page would go back in above the reader and push them down by every page they had scrolled past.
   const seenTop = useRef(0)
-  const pick = c => { c = withRelays(withScope(c), me); seq.current++; seenTop.current = 0; saveChoice(c); setChoice(c); setStrange(heldNotes(c)); setStrangePending([]); setStatus(""); setOlderState("") }
+  const trimmed = useRef(null)
+  const pick = c => { c = withRelays(withScope(c), me); seq.current++; seenTop.current = 0; trimmed.current = null; saveChoice(c); setChoice(c); setStrange(heldNotes(c)); setStrangePending([]); setStatus(""); setOlderState("") }
   // Media's Following / Global buttons (FeedView+Toolbar.swift).
   const pickScope = scope => { if (scope !== choice.scope) { saveMediaScope(scope); pick({ ...choice, scope }) } }
   const sayer = () => statusGate(seq, setStatus)
@@ -190,30 +191,36 @@ export function FeedScreen({ ctx }) {
 
   // A sync reloads what Haven has without rebuilding the list. It used to replace it (`setNotes(read)`): every card
   // above the reader was thrown away and drawn again on each reload and the page jumped (145 px measured). What is
-  // already on screen keeps its note object and its row; only the notes that are new go in above, through the same
-  // anchored path the live notes use (`putIn`), and the read is clamped at the ceiling so its cost stops growing
-  // (feed-window.js readLimit, mergeReload).
-  const reload = async () => {
-    const read = await readFeed(vault, follows, { limit: readLimit(shownNow.current.page, shownNow.current.have) })
+  // already on screen keeps its note object and its row; only the notes not shown yet go in, each at its own place by
+  // time, through the same anchored path the live notes use (`putIn`), and the read is clamped at the ceiling so its
+  // cost stops growing (feed-window.js readLimit, mergeReload). `all`: a sync saved notes, and a late relay's can sit
+  // anywhere in the list, so read as far down as the list may go. `top`: the first page alone, while a sync still runs.
+  const reload = async ({ all = false, top = false } = {}) => {
+    const read = await readFeed(vault, follows, { limit: all ? MAX_NOTES : top ? shownNow.current.page : readLimit(shownNow.current.page, shownNow.current.have) })
     const prev = notesNow.current
     setPending([])
     if (!prev?.length) {
       setNotes(capNotes(read))
       seenTop.current = Math.max(seenTop.current, read[0]?.created_at ?? 0)
+      trimmed.current = null
       return read
     }
-    const top = seenTop.current
+    const cut = trimmed.current
     // The note the reader is on, taken before the list changes: it decides which end the ceiling gives way at, and it is
     // the row the anchor below puts back (`stay.current` is only set on the putIn path, which is not the only one).
     const spot = readingSpot(screen.current, feedScroller(screen.current))
-    const merged = mergeReload(prev, read, { max: MAX_NOTES, protect: spot?.id, seenTop: top })
+    const merged = mergeReload(prev, read, { max: MAX_NOTES, protect: spot?.id, trimmed: cut })
     // What is on screen, not what was read: a note the ceiling had to drop (the reader is at the bottom, so the
     // newest gives way) must still count as new on the next reload rather than be forgotten for good.
-    seenTop.current = Math.max(top, merged.notes[0]?.created_at ?? 0)
+    if (merged.cutTop) trimmed.current = trimmedTop(cut, merged.notes, seenTop.current)
+    seenTop.current = Math.max(seenTop.current, merged.notes[0]?.created_at ?? 0)
+    // Late notes can go in above the reader: draw past the row they are on, so it and the page below it are still there.
+    const at = spot ? merged.notes.findIndex(n => n.id === spot.id) : -1
+    if (at >= 0) setDrawCount(n => Math.max(n, at + 1 + KEEP_BELOW))
     // New notes go in through putIn, which records the row the reader is on before the list changes (feed-stay.js).
     // A merge that only moved rows (the ceiling trimmed the top because the reader is at the bottom) is anchored the
     // same way: without a spot, those rows going would shift the reader by their height.
-    if (merged.fresh.length) putIn(merged.fresh, () => setNotes(p => mergeReload(p, read, { max: MAX_NOTES, protect: stay.current?.id, seenTop: top }).notes))
+    if (merged.fresh.length) putIn(merged.fresh, () => setNotes(p => mergeReload(p, read, { max: MAX_NOTES, protect: stay.current?.id, trimmed: cut }).notes))
     else if (merged.changed) putIn([], () => setNotes(merged.notes))
     return read
   }
@@ -231,31 +238,41 @@ export function FeedScreen({ ctx }) {
     // Show notes as each chunk of follows lands, not after the last one. One read at a time, so an older read can't
     // land after a newer one, and at most one waiting: each read is of every follow, and a queue of one per answer
     // kept a first sync's screen busy ~20 s after the last note was saved.
-    let shown = Promise.resolve(), seen = 0, waiting = false
+    let shown = Promise.resolve(), seen = 0, waiting = false, ended = false
     const show = () => {
       if (waiting) return
       waiting = true
-      shown = shown.then(() => { waiting = false; return reload() })
+      shown = shown.then(() => { waiting = false; return reload({ top: !ended }) })
+    }
+    // Every follow read and only a slow relay left (syncFeed's `read`): the line says so, and what that relay still
+    // brings goes in as it lands. Once ended, a newer sync may own the line and the spinner.
+    const end = n => {
+      ended = true
+      markSynced(me, follows)
+      setFailed(null)
+      setSyncing(false)
+      say(n ? `${n} notes saved to your vault` : "Up to date")
     }
     try {
       const onProgress = p => {
-        if (filling) say(`Syncing ${p.done}/${p.of} follows · ${p.stored} saved`)
+        if (ended) {}
+        else if (p.read) { end(p.stored); shown = shown.then(() => reload({ all: p.stored > 0 })).catch(() => {}) }
+        else if (filling) say(`Syncing ${p.done}/${p.of} follows · ${p.stored} saved`)
         if (p.stored > seen) { seen = p.stored; show() }
       }
       // A first sign-in opens on the first page while its fill carries on: draw from that one, don't start another.
       const fill = backgroundFill()
       const n = await (fill ? fill.join(onProgress) : syncFeed(vault, follows, followRelays, { onProgress, outboxes, me }))
       await shown
-      await reload()
-      markSynced(me, follows)
-      setFailed(null)
-      say(n ? `${n} notes saved to your vault` : "Up to date")
+      if (!ended) end(n)
+      await reload({ all: n > 0 })
     } catch (e) {
+      if (ended) return
       failedAgain()
       // An empty feed says it in its own box, with Try again (FeedFailedEmpty); with notes on screen the line stays.
       say(shownNow.current.have ? `Sync failed (${e?.message ?? e}): showing your saved feed` : "")
     }
-    finally { setSyncing(false) }
+    finally { if (!ended) setSyncing(false) }
   }
   // Older, once at a time: it says when there is nothing older, and a failure leaves a Try again rather than a stuck line.
   const olderBusy = useRef(false)
@@ -286,6 +303,7 @@ export function FeedScreen({ ctx }) {
     setNotes(prev => {
       const all = capOlder([...(prev ?? []), ...more.filter(m => !prev?.some(n => n.id === m.id))], MAX_NOTES, { protect: spot?.id })
       if (spot && all.length && all[0].id !== prev?.[0]?.id) stay.current = spot
+      if (all.length && prev?.length && all[0].id !== prev[0].id) trimmed.current = trimmedTop(trimmed.current, all, Math.max(seenTop.current, prev[0].created_at))
       return all
     })
     return more.length
@@ -313,21 +331,21 @@ export function FeedScreen({ ctx }) {
     // older pin re-applies a spot they have left and drags them back: growing below must move nobody (R4).
     rebasePins(screen.current, feedScroller(screen.current))
   }, [notes, strange])
-  // The watermark only ever moves forward, whatever path put the notes on screen (a live note, "Older", a reload): what
-  // it must never do is come back down when the ceiling drops the newest notes off the top.
+  // seenTop only ever moves forward, whatever path put the notes on screen (a live note, "Older", a reload): it must
+  // not come back down when the ceiling drops the newest notes off the top.
   useLayoutEffect(() => { const top = notes?.[0]?.created_at; if (top) seenTop.current = Math.max(seenTop.current, top) }, [notes])
   useEffect(() => {
     if (!following || !follows.length) return
     // `batch`, `unsaved`: notes Haven didn't save (net/feed-live.js), shown from memory beside what /feed has.
-    const show = async (batch = [], { unsaved = false } = {}) => {
+    const show = async (batch = [], { unsaved = false, saved = 0 } = {}) => {
       if (!notesNow.current) return // the first read is still coming and will have them
       // A live batch is already the follows' feed kinds (watchFollowing keeps only those) and is saved: it goes in as
       // it is, without reading Haven's page again per note (Feed perf review 11-27, #2). A catch-up (no batch) reads.
-      const read = batch.length ? [] : await readFeed(vault, follows, { limit: PAGE }).catch(e => { if (unsaved) return []; throw e })
+      const read = batch.length ? [] : await readFeed(vault, follows, { limit: saved ? MAX_NOTES : PAGE }).catch(e => { if (unsaved) return []; throw e })
       // A note the subscription just handed us is new to this screen whatever its `created_at` (freshNotes): relays
-      // deliver late and a sender's clock can be behind, and the watermark was dropping those in silence ("the posts
-      // are not dropping in", Logen 2026-11-10). The watermark still guards the page a reload reads back.
-      const fresh = freshNotes({ read, live: batch, seenTop: seenTop.current })
+      // deliver late and a sender's clock can be behind. What a page read back brings goes in unless it is shown already
+      // or the ceiling trimmed it off the top.
+      const fresh = freshNotes({ list: notesNow.current, read, live: batch, trimmed: trimmed.current })
       if (!fresh.length) return
       const pane = feedScroller(screen.current)
       if (!holdBehindPill({ autoLoad: filtersNow.current.autoLoad, scrollTop: scrollTopOf(pane), postOpen: feedPostOpen() })) {
@@ -337,7 +355,7 @@ export function FeedScreen({ ctx }) {
     }
     const catchUp = async () => {
       if (!navigator.onLine) return
-      try { await syncFeed(vault, follows, followRelays, { outboxes, me }); markSynced(me, follows); await show() } catch {}
+      try { const saved = await syncFeed(vault, follows, followRelays, { outboxes, me }); markSynced(me, follows); await show([], { saved }) } catch {}
     }
     const close = watchFollowing({ vault, follows, relays: followRelays, outboxes: outboxes(), since: Math.floor(Date.now() / 1000) - LIVE_SINCE_S,
       onNotes: (evs, o) => show(evs, o).catch(() => {}), onReopen: catchUp })
@@ -529,7 +547,7 @@ export function FeedScreen({ ctx }) {
   const newCount = media ? 0 : gateFeed(applyFilters(following ? pending : strangePending, filters, { threaded }), gate, { reach }).shown.length
   // What is drawn: at most the window (feed-window.js). The whole list stays in memory under the ceiling; only this
   // many cards are in the DOM.
-  const drawn = shown ? drawNotes(shown, drawCount) : shown
+  const drawn = shown ? drawNotes(shown, drawCount, shown.length) : shown // the list is under the ceiling already, but for the row being read
   // The window grows as the reader nears the bottom of what is drawn (below, and in the effect after it), so the DOM
   // stops at DRAW_NOTES · 41 nodes a card rather than 1,000 cards' worth.
   const windowNow = useRef({ drawn: 0, total: 0 })
@@ -546,7 +564,7 @@ export function FeedScreen({ ctx }) {
     // live note). Re-point those pins at the row the reader is on now first, so none of them re-applies a spot the reader
     // has left: growing the window must never move them (feed-stay.js rebasePins).
     rebasePins(screen.current, pane)
-    setDrawCount(n => nextDraw(n, total))
+    setDrawCount(n => nextDraw(n, total, DRAW_NOTES, total))
   }
   const growNow = useRef(growWindow)
   growNow.current = growWindow

@@ -2,7 +2,7 @@
 // per-sync read without bound, and neither end of the list may eat the notes the reader is on.
 import test from "node:test"
 import assert from "node:assert/strict"
-import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, mergeReload } from "../src/net/feed-window.js"
+import { MAX_NOTES, DRAW_NOTES, GROW_PX, capNotes, capOlder, readLimit, drawNotes, nextDraw, mergeReload, notShown, trimmedTop } from "../src/net/feed-window.js"
 
 const many = n => Array.from({ length: n }, (_, i) => ({ id: String(i), created_at: 1_000_000 - i }))
 
@@ -78,7 +78,7 @@ test("a reload keeps the objects on screen and puts only new notes in above them
   const list = page(100, 1_000_000)                       // what the screen holds
   const read = page(100, 1_000_000)                       // Haven's answer: the same notes, new objects
   const newNote = { id: "new", created_at: 1_000_100 }
-  const { notes, fresh, changed } = mergeReload(list, [newNote, ...read], { seenTop: 1_000_000 })
+  const { notes, fresh, changed } = mergeReload(list, [newNote, ...read])
   assert.deepEqual(fresh.map(n => n.id), ["new"])
   assert.equal(changed, true)
   assert.equal(notes.length, 101)
@@ -89,7 +89,7 @@ test("a reload keeps the objects on screen and puts only new notes in above them
 test("a note the phone deleted is dropped from the list", () => {
   const list = page(4, 1_000_000)
   const read = [list[0], list[2], list[3]]                // p1 is gone from Haven
-  const { notes } = mergeReload(list, read, { seenTop: 1_000_000 })
+  const { notes } = mergeReload(list, read)
   assert.deepEqual(notes.map(n => n.id), ["p0", "p2", "p3"])
 })
 
@@ -100,7 +100,7 @@ test("a reload does not put the page the ceiling dropped back above the reader",
   const older = page(500, 900_000, "o")                   // held: notes 500..999 (oldest at the bottom)
   const read = [page(500, 1_000_000, "p")[0], ...page(500, 1_000_000, "p")]
   const reader = older[10].id
-  const { notes, fresh, changed } = mergeReload(older, read.slice(0, 500), { seenTop: 1_000_000, protect: reader })
+  const { notes, fresh, changed } = mergeReload(older, read.slice(0, 500), { trimmed: trimmedTop(null, older, 1_000_000), protect: reader })
   assert.deepEqual(fresh, [], "nothing in the page is new to the reader")
   assert.equal(changed, false, "the list is left exactly as it was")
   assert.equal(notes, older)
@@ -112,15 +112,58 @@ test("at the ceiling the reader's own note is the one that survives, from either
   const fresh = [{ id: "new", created_at: 1_000_000 }]
   const read = [{ id: "new", created_at: 1_000_000 }]
   // The reader at the top of the block: the oldest note goes, the list stays at the ceiling.
-  const top = mergeReload(older, read, { seenTop: 900_000, protect: older[0].id })
-  assert.equal(top.notes.length, MAX_NOTES)
+  const trimmed = trimmedTop(null, older, 900_000) // the reader went Older past the ceiling
+  const top = mergeReload(older, read, { trimmed, protect: older[0].id })
+  assert.equal(top.notes.length, MAX_NOTES, "far from the end, the ceiling holds")
   assert.equal(top.notes[0].id, "new")
   assert.ok(top.notes.some(n => n.id === older[0].id), "the note in view is still there")
   // The reader at the bottom of it: the newest gives way instead, so the note under the thumb is not deleted.
-  const bottom = mergeReload(older, read, { seenTop: 900_000, protect: older.at(-1).id })
+  const bottom = mergeReload(older, read, { trimmed, protect: older.at(-1).id })
   assert.equal(bottom.notes.length, MAX_NOTES)
   assert.equal(bottom.notes.at(-1).id, older.at(-1).id, "the bottom note the reader is on is kept")
   assert.equal(bottom.notes[0].id, older[0].id, "and the new note from above is what went")
   assert.ok(!bottom.notes.some(n => n.id === "new"), "the list is the block the reader is reading, unchanged")
   assert.equal(fresh.length, 1)
+})
+
+// 2026-12-24: only notes newer than the newest one shown could join, so a group of follows (or a relay) that answered
+// after the first was saved and never shown until the Feed was opened again.
+test("notes a late relay brings go in at their own place, between the ones already there", () => {
+  const list = [{ id: "a", created_at: 100 }, { id: "c", created_at: 80 }, { id: "e", created_at: 10 }]
+  const read = [list[0], { id: "b", created_at: 90 }, list[1], { id: "d", created_at: 70 }]
+  const { notes, fresh, cutTop } = mergeReload(list, read)
+  assert.deepEqual(notes.map(n => n.id), ["a", "b", "c", "d", "e"])
+  assert.deepEqual(fresh.map(n => n.id), ["b", "d"])
+  assert.equal(cutTop, false)
+  assert.equal(notes[2], list[1], "what was on screen keeps its object")
+})
+
+test("late notes above a reader far down keep both the newest and the reader's note", () => {
+  const list = page(100, 1_000_000)
+  const late = Array.from({ length: 480 }, (_, i) => ({ id: `l${i}`, created_at: 999_999 }))
+  const read = [list[0], ...late, ...list.slice(1, 20)]
+  const { notes, cutTop } = mergeReload(list, read, { protect: "p60" })
+  assert.equal(notes[0].id, "p0", "the newest, on screen a moment ago, stays")
+  assert.equal(notes.at(-1).id, "p99", "and what is below the note being read: cut there, the page would end under the reader")
+  assert.equal(cutTop, false)
+})
+
+test("what the ceiling trimmed stays out; a late note in the part still held goes in, and so does a newer one", () => {
+  const older = page(500, 900_000, "o")
+  const cut = trimmedTop(null, older, 1_000_000)
+  assert.deepEqual(cut, { from: 900_000, to: 1_000_000 })
+  const read = [{ id: "new", created_at: 1_000_001 }, { id: "gone", created_at: 950_000 }, { id: "gone2", created_at: 900_000 }, { id: "late", created_at: 899_990 }]
+  assert.deepEqual(notShown(older, read, cut).map(n => n.id), ["new", "late"])
+  // The new one is shown on top, then a second trim drops it: the stretch grows, and the first trim still holds.
+  assert.deepEqual(trimmedTop(cut, [{ id: "x", created_at: 1_000_001 }], 1_000_005), { from: 900_000, to: 1_000_005 })
+})
+
+test("a reader who went Older past the ceiling, near the top of what they have, keeps the new posts a sync brings", () => {
+  const older = page(500, 900_000, "o")
+  const read = page(400, 1_000_400, "new")
+  const { notes, cutTop } = mergeReload(older, read, { trimmed: trimmedTop(null, older, 1_000_000), protect: "o90" })
+  assert.equal(notes[0].id, "new0")
+  assert.equal(cutTop, false)
+  assert.equal(notes.findIndex(n => n.id === "o90"), 490)
+  assert.equal(notes.length, 591, "and 100 are left below the one being read")
 })

@@ -127,10 +127,12 @@ test("the first relay's notes show while a slower relay is still answering", asy
   await until(() => relays.pending() === R, "every default relay asked for chunk 1")
   relays.release() // the fast relay answers; the slow ones haven't
   await until(() => /note from/.test(text(m.el)), "the fast relay's notes on screen")
-  assert.equal(relays.pending(), R - 1, "the slow relays are still being waited on")
-  assert.match(text(m.el), /Syncing 0\/300 follows · 3 saved/)
-  for (let i = 1; i < R; i++) relays.release()
-  await until(() => relays.pending() > 0, "the next chunks' queries")
+  // The slow relays are still being waited on for chunk 1; the fast one is asked for chunks 2 and 3 meanwhile, and a
+  // relay that hasn't answered yet isn't asked for more.
+  await until(() => relays.pending() === R - 1 + 2, "chunks 2 and 3 asked of the fast relay alone")
+  assert.match(text(m.el), /Syncing 100\/300 follows · 3 saved/)
+  for (let i = 1; i < R; i++) relays.release() // the slow relays' chunk 1
+  await until(() => relays.pending() === 2 * R, "chunks 2 and 3 asked of every relay")
   assert.equal((text(m.el).match(/note from/g) ?? []).length, 3, "the slow relay's copies aren't saved twice")
   relays.releaseChunk()
   await until(() => /notes saved to your vault/.test(text(m.el)), "the finished sync")

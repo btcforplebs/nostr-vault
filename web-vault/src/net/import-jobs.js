@@ -19,6 +19,9 @@ export const JOB_ESTIMATES = { setup: 11, replies: 180, older_relays: 240, wider
 export const RUN = { started: 0, unknown: 1, busy: 2, notReady: 3 }
 /** How long setup's lanes may take before a relay is left to older_relays: the user waits for setup. */
 export const SETUP_LANE_MS = 60_000
+/** How long setup waits for a relay that sends nothing once another has given everything it holds (2026-12-24: one bad
+ *  relay of four held a first sign-in up for 21 to 69 s). What it didn't get to is left to older_relays. */
+export const SETUP_GRACE_MS = 3000
 const CHECKPOINT_MS = 2000
 const VERSION = 1
 // Current lists setup brings in with the follow list (the engine's importCurrentLists): mutes, relays, media servers, …
@@ -167,9 +170,11 @@ const lanesWhy = how => (how === "silent" ? "silent" : how === "overran" ? "slow
 async function runSetup(ctx, res, { signal, startDate, deps }) {
   const me = ctx.session.pubkey, relays = ownPostRelays(ctx.account)
   const parts = deps.importParts ?? importParts
-  const r = await partsOrUnreachable(parts, ctx, relays, { startDate, signal, phases: { lanes: true, walk: false, tagged: false }, laneDeadlineMs: deps.laneMs ?? SETUP_LANE_MS }, res)
+  const lists = (deps.currentLists ?? currentLists)(ctx, { signal }) // beside the notes, so a slow relay is waited on once
+  lists.catch(() => {})
+  const r = await partsOrUnreachable(parts, ctx, relays, { startDate, signal, phases: { lanes: true, walk: false, tagged: false }, laneDeadlineMs: deps.laneMs ?? SETUP_LANE_MS, graceMs: deps.graceMs ?? SETUP_GRACE_MS }, res)
   res.stored += r.stored
-  res.stored += await (deps.currentLists ?? currentLists)(ctx, { signal })
+  res.stored += await lists
   if (r.failed) res.partial.push("store_failed")
   // The relays whose lane didn't finish: what they hold is read by older_relays, from where each lane got to.
   const left = Object.entries(r.lanes ?? {}).filter(([, l]) => l.how !== "done")
@@ -184,19 +189,29 @@ async function runSetup(ctx, res, { signal, startDate, deps }) {
 }
 
 /** The follow list and current lists from the account's relays into the vault: the newest of each kind (by d for
- *  30000-range lists). -> how many were stored */
-export async function currentLists(ctx, { signal, query = (r, f, o) => pool.querySync(r, f, o) } = {}) {
+ *  30000-range lists). Every relay is asked at once; `graceMs` after one of the account's own has sent some, what is in
+ *  hand is stored, and a newer list from a slower relay is stored when it comes. -> how many were stored by then */
+export async function currentLists(ctx, { signal, query = (r, f, o) => pool.querySync(r, f, o), graceMs = SETUP_GRACE_MS } = {}) {
   const me = ctx.session.pubkey
-  const relays = uniq([...(ctx.account?.relays?.write ?? []), ...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
-  const evs = await query(relays, { kinds: CURRENT_LIST_KINDS, authors: [me] }, { maxWait: 8000 }).catch(() => [])
-  if (signal?.aborted) return 0
+  const own = new Set([...(ctx.account?.relays?.write ?? []), ...(ctx.account?.relays?.read ?? [])])
   const newest = new Map()
-  for (const e of evs) {
-    if (e?.pubkey !== me) continue
-    const k = e.kind >= 30000 ? `${e.kind}:${(e.tags ?? []).find(t => t[0] === "d")?.[1] ?? ""}` : String(e.kind)
-    if (!newest.has(k) || e.created_at > newest.get(k).created_at) newest.set(k, e)
+  let late = false, had
+  const store = evs => storeAll(ctx.vault.outbox, evs, { tally: {} })
+  const take = evs => {
+    const newer = new Map()
+    for (const e of evs ?? []) {
+      if (e?.pubkey !== me) continue
+      const k = e.kind >= 30000 ? `${e.kind}:${(e.tags ?? []).find(t => t[0] === "d")?.[1] ?? ""}` : String(e.kind)
+      if (!newest.has(k) || e.created_at > newest.get(k).created_at) { newest.set(k, e); newer.set(k, e) }
+    }
+    if (late && newer.size && !signal?.aborted) store([...newer.values()]).catch(() => {})
   }
-  return storeAll(ctx.vault.outbox, [...newest.values()], { tally: {} })
+  const enough = new Promise(resolve => { had = () => setTimeout(resolve, graceMs)?.unref?.() })
+  await Promise.race([enough, Promise.all(uniq([...own, ...DEFAULT_RELAYS, ...PROFILE_RELAYS]).map(url =>
+    Promise.resolve(query([url], { kinds: CURRENT_LIST_KINDS, authors: [me] }, { maxWait: 8000 })).then(evs => { take(evs); if (own.has(url) && evs?.some(e => e?.pubkey === me)) had() }, () => {})))])
+  if (signal?.aborted) return 0
+  late = true
+  return store([...newest.values()])
 }
 
 async function runReplies(ctx, res, { signal, startDate, deps }) {
