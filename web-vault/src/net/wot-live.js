@@ -4,7 +4,8 @@
 // (wot-live-book.js), and each answer as it comes in: nothing waits for the slowest relay or room, and HiveTalk not
 // answering never holds back the streams. The web twin of Apple Services/WotLiveLensService.swift and Android
 // WotLiveLensService.kt.
-import { LIVE_KIND, hostOf, liveRelays } from "../readers/live.js"
+import { LIVE_KIND, liveRelays } from "../readers/live.js"
+import { liveHost } from "../readers/live-host.js"
 import { ownPubkeys } from "../session.js"
 import { pool } from "./pool.js"
 import { WotLiveBook, since, tagValue } from "./wot-live-book.js"
@@ -83,7 +84,7 @@ export function createWotLive({ ask = askRelay, json = getJson, storage = global
     const now = clock(), filters = [{ kinds: [LIVE_KIND], since: since(now), limit: 300 }]
     const known = book.onAir(web, now).slice(0, MAX_NAMED)
     if (known.length) filters.push({ kinds: [LIVE_KIND], authors: [...new Set(known.map(e => e.pubkey))], "#d": [...new Set(known.map(e => tagValue("d", e.tags)))] })
-    const take = ev => { if (on() && ev?.kind === LIVE_KIND && book.take(ev, clock()) && web.has(hostOf(ev.pubkey, ev.tags))) publishSoon() }
+    const take = ev => { if (on() && ev?.kind === LIVE_KIND && book.take(ev, clock()) && web.has(liveHost(ev))) publishSoon() }
     const urls = liveRelays(relays)
     return (await Promise.all(urls.map(u => ask(u, filters, take)))).every(Boolean)
   }

@@ -4,13 +4,14 @@ import test, { afterEach } from "node:test"
 import assert from "node:assert/strict"
 import { createWotLive, liveKey } from "../src/net/wot-live.js"
 import { accountKeys } from "../src/haven/vault.js"
+import { person, signAs } from "./live-people.mjs"
 
-const NOW = 1_900_000_000, ME = "1".repeat(64), A = "a".repeat(64), B = "b".repeat(64)
+const NOW = 1_900_000_000, ME = "1".repeat(64), A = person("a"), B = person("b")
 // A failed test stops its lens too, so its timer never keeps the run going.
 const stops = []
 afterEach(() => { for (const stop of stops.splice(0)) stop() })
 const wait = ms => new Promise(r => setTimeout(r, ms))
-const ev = (pubkey, d, o = {}) => ({ id: d.padStart(64, "0"), kind: 30311, pubkey, created_at: o.at ?? NOW - 30, tags: [["d", d], ["status", o.status ?? "live"]] })
+const ev = (pubkey, d, o = {}) => signAs(pubkey, { at: o.at ?? NOW - 30, tags: [["d", d], ["status", o.status ?? "live"]] })
 const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), key: i => [...m.keys()][i], get length() { return m.size } } }
 /** `relays`: url -> { events, ok, ms }; `hive`: path -> JSON or null */
 function lens({ relays = {}, hive = {}, storage = store(), signedIn = () => true, refreshMs = 60_000, doc } = {}) {
@@ -47,7 +48,7 @@ test("nobody live: it says so only once it has looked", async () => {
 })
 
 test("rooms: the people HiveTalk lists, by prefix, after the streams", async () => {
-  const { live } = lens({ relays: { "wss://r.example": { events: [ev(A, "x")] } }, hive: { "list-rooms": [{ name: "Cafe one" }], "list-users?roomName=Cafe%20one": [{ identity: "bbbbbbbb" }] } })
+  const { live } = lens({ relays: { "wss://r.example": { events: [ev(A, "x")] } }, hive: { "list-rooms": [{ name: "Cafe one" }], "list-users?roomName=Cafe%20one": [{ identity: B.slice(0, 8) }] } })
   live.set(base); const stop = live.start(); await wait(30)
   assert.deepEqual(titles(live), [`30311:${A}:x`, "hive:Cafe one"])
   assert.deepEqual(live.get().sessions[1].members, [B]); stop()

@@ -4,6 +4,9 @@
 import { naddrEncode } from "nostr-tools/nip19"
 import { pool, uniq } from "../net/pool.js"
 import { globalTrust } from "./trust.js"
+import { hostOf, liveHost } from "./live-host.js"
+
+export { hostOf }
 
 export const LIVE_KIND = 30311
 export const CHAT_KIND = 1311
@@ -35,13 +38,8 @@ export function normalizedRelay(raw) {
   try { const u = new URL(s); return /^wss?:$/.test(u.protocol) && u.hostname ? s : null } catch { return null }
 }
 
-/** Who the stream is by: a service may publish it with the real host as a `p` tag marked Host. */
-export function hostOf(author, tags) {
-  return tags.find(t => t.length >= 4 && t[0] === "p" && String(t[3]).toLowerCase() === "host" && t[1])?.[1] ?? author
-}
-
-/** Following: the author or the Host is followed. A followed guest doesn't make the stream theirs. */
-export const isFollowedStream = (author, tags, follows) => follows.has(author) || follows.has(hostOf(author, tags))
+/** Following: who signed the stream or its host (a liveStream's) is followed. A followed guest doesn't make it theirs. */
+export const isFollowedStream = (s, follows) => follows.has(s.author) || follows.has(s.host)
 
 /** Only an HLS playlist plays as a live stream; `streaming` also carries web pages and moq:// links, in any order. */
 export function playableUrl(tags) {
@@ -88,6 +86,16 @@ export function parseStream(ev) {
   }
 }
 
+/** A 30311 for a list of who is live, or null: `host` is who counts as live (live-host.js), `named` whoever the event
+ *  says hosts it. */
+export function liveStream(ev) {
+  const s = parseStream(ev), host = s && liveHost(ev)
+  return host ? { ...s, host, named: s.host } : null
+}
+
+/** Whether a liveStream is by, or names as host, someone blocked. */
+export const isBlockedStream = (s, blocked) => blocked.has(s.author) || blocked.has(s.host) || blocked.has(s.named)
+
 /** Shown only while on air AND something can play it. */
 export const isPlayableLive = (s, now) => !!s.streaming && isOnAir(s, now)
 
@@ -105,10 +113,10 @@ export function pickStreams(evs, { scope, follows, trust = null, blocked = new S
   const follow = new Set(follows)
   const by = new Map()
   for (const ev of evs) {
-    const s = parseStream(ev)
-    if (!s || blocked.has(s.author) || blocked.has(s.host)) continue
-    if (scope === "following" && !isFollowedStream(s.author, ev.tags, follow)) continue
-    if (scope !== "following" && (trust ? !isFollowedStream(s.author, ev.tags, trust) : s.adult)) continue
+    const s = liveStream(ev)
+    if (!s || isBlockedStream(s, blocked)) continue
+    if (scope === "following" && !isFollowedStream(s, follow)) continue
+    if (scope !== "following" && (trust ? !isFollowedStream(s, trust) : s.adult)) continue
     const have = by.get(s.address)
     if (!have || s.createdAt > have.createdAt) by.set(s.address, s)
   }
