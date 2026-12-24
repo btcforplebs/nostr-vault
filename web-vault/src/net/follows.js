@@ -254,7 +254,7 @@ async function changeFollow({ vault, signer, pubkey, target, follow, readRelays,
 export async function publishFollowList({ vault, signer, pubkey, template, writeRelays, publish = (urls, ev) => pool.publish(urls, ev) }) {
   const tagged = (e, code) => Object.assign(e instanceof Error ? e : new Error(String(e)), { code })
   let signed
-  try { signed = await signer.signEvent(template) } catch (e) { throw tagged(e, e?.cancelled ? "cancelled" : "signer") }
+  try { signed = await signer.signEvent(template) } catch (e) { throw tagged(e, e?.cancelled ? "cancelled" : e?.appCode ? "app" : "signer") }
   if (!signed) throw tagged(new Error("Your signer didn't sign it."), "signer")
   let event
   try { event = checkSigned(signed, template, pubkey) } catch (e) { throw tagged(e, signed.pubkey !== pubkey ? "signerKey" : "signerChanged") }

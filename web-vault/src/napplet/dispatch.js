@@ -133,7 +133,7 @@ export function createHandlers({ ident, grant, domains, deps }) {
       if (!ev) return "a deletion names an event of yours the shell can't find"
       if (protectedKind(ev.kind)) return `a napplet can't delete kind ${ev.kind}`
     }
-    found.push(...ids.map(x => byId.get(x).kind))
+    found.push(...ids.map(x => byId.get(x)))
     return null
   }
 
@@ -146,11 +146,11 @@ export function createHandlers({ ident, grant, domains, deps }) {
       const bad = await deletionRefusal(unsigned, found)
       if (bad) return { ok: false, error: bad }
     }
-    if (d.ask && !(await ask(what, { kind: unsigned.kind, content: unsigned.content, tags: unsigned.tags, ...(unsigned.kind === 5 ? { found } : {}) }))) return { ok: false, error: "the user said no" }
+    if (d.ask && !(await ask(what, { kind: unsigned.kind, content: unsigned.content, tags: unsigned.tags, ...(unsigned.kind === 5 ? { found: found.map(ev => ev.kind) } : {}) }))) return { ok: false, error: "the user said no" }
     // The user's Send Delay with Undo (publish-delay.js): nothing is signed until it runs out.
     if (deps.delay && DELAYED_KINDS.has(unsigned.kind) && !(await deps.delay(unsigned))) return { ok: false, error: "undone" }
     unsigned.created_at = Math.floor(Date.now() / 1000)
-    const event = await deps.sign(unsigned)
+    const event = await deps.sign(unsigned, { deleted: found })
     const sent = await deps.publish(event)
     return { ok: !!sent.ok, event, eventId: event.id, relays: sent.relays ?? {}, ...(sent.ok ? {} : { error: sent.error ?? "no relay took it" }) }
   }

@@ -1,4 +1,4 @@
-// Sign-in: a NIP-07 extension or a NIP-46 bunker, or read-only. No secret key, plain or password-locked, is ever typed
+// Sign-in: a NIP-07 extension or a NIP-46 bunker, or read-only; in the Linux app, a key the app keeps (AppKeySignIn.jsx). No secret key, plain or password-locked, is ever typed
 // into or kept by this page (signer/local.js: the web app keeps no key, Logen 2026-12-20).
 // The same options add an account on the Accounts screen; accounts this browser already remembers are listed first.
 import { useEffect, useState } from "preact/hooks"
@@ -10,6 +10,8 @@ import { GetExtension } from "../components/GetExtension.jsx"
 import { GoButton } from "../components/GoButton.jsx"
 import { signerFor } from "../signer/index.js"
 import { checkExtensionAccount } from "../signer/accounts.js"
+import { checkAppAccount } from "../signer/app.js"
+import { AppKeySignIn, useAppKeys } from "../components/AppKeySignIn.jsx"
 import { loadAccounts } from "../session.js"
 import { pool } from "../net/pool.js"
 import { AuthPrompt } from "../components/AuthPrompt.jsx"
@@ -31,6 +33,7 @@ export function SignInScreen({ onSignedIn }) {
     setBusy(account.pubkey); setErr("")
     try {
       if (account.method === "nip07") await checkExtensionAccount(account)
+      if (account.method === "app") await checkAppAccount(account)
       signedIn({ signer: signerFor(account, pool), session: account })
     } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy("") }
   }
@@ -79,11 +82,12 @@ export function SignInOptions({ onSignedIn }) {
   const [bunker, setBunker] = useState("")
   const [busy, setBusy] = useState("")
   const [err, setErr] = useState("")
+  const app = useAppKeys()
   useEffect(() => { findExtension().then(e => setHasExt(!!e)) }, [])
 
   const run = (label, fn) => async () => {
     setBusy(label); setErr("")
-    try { await onSignedIn(await fn()) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy("") }
+    try { const got = await fn(); if (got) await onSignedIn(got) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy("") }
   }
 
   // Two groups: signing in (signer app, bunker link, extension; the rarer ways folded under "More ways"), then a
@@ -91,9 +95,10 @@ export function SignInOptions({ onSignedIn }) {
   return (
     <>
       <div class="signin-group">
-        {hasExt && <button class="primary" disabled={!!busy} onClick={run("ext", extensionSignIn)} aria-busy={busy === "ext" || undefined}>{busy === "ext" ? "Waiting for the extension…" : "Sign in with extension"}</button>}
+        <AppKeySignIn app={app} busy={busy} run={run} />
+        {hasExt && <button class={app ? "" : "primary"} disabled={!!busy} onClick={run("ext", extensionSignIn)} aria-busy={busy === "ext" || undefined}>{busy === "ext" ? "Waiting for the extension…" : "Sign in with extension"}</button>}
         {/* One QR path for a signer app on the phone (Amber, Clave, nsec.app): the way in on a desktop with no extension. */}
-        <NostrConnectSignIn pool={pool} disabled={!!busy && busy !== "qr"} primary={hasExt === false} onSignedIn={onSignedIn} onBusy={b => setBusy(b ? "qr" : "")} />
+        <NostrConnectSignIn pool={pool} disabled={!!busy && busy !== "qr"} primary={hasExt === false && !app} onSignedIn={onSignedIn} onBusy={b => setBusy(b ? "qr" : "")} />
         <form class="bunker-signin" onSubmit={e => { e.preventDefault(); if (bunker.trim() && !busy) run("bunker", () => bunkerSignIn(bunker, pool))() }}>
           <label class="field">
             <span>Or paste a bunker link</span>

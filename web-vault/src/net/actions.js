@@ -105,14 +105,14 @@ export function actionTarget(event) {
  * slowest one's timeout (5 s). The rest finish in the background; `settled` has every relay's answer.
  * -> { event, relay: url, settled: Promise<[{ url, ok, message }]>, inbox: Promise (inbox-targets.js sendToInboxes) };
  * throws when signing fails or no relay took it. `deleted`: for a kind 5, the events it deletes, so the deletion reaches
- * the same inboxes they did (sendToInboxes).
+ * the same inboxes they did (sendToInboxes) and the signer can see what goes (signer/app.js).
  */
 export async function publishAction(ctx, unsigned, { deleted = [] } = {}) {
   const signer = untilCancelled(ctx.signer)
   // Relay hints on e, q and p tags (relay-hints.js, W-O4).
   const hinted = await withRelayHints(unsigned.tags ?? [], unsigned.kind, { vault: ctx.vault, relays: ctx.account.relays.read ?? [] })
   const template = { ...unsigned, tags: appendClientTag(hinted, unsigned.kind) }
-  const event = checkSigned(await signer.signEvent(template), template, ctx.session.pubkey)
+  const event = checkSigned(await signer.signEvent(template, unsigned.kind === 5 ? { deleted } : undefined), template, ctx.session.pubkey)
   const { network, local } = publishRelays(ctx.account.relays.write)
   const urls = [...network, ...local]
   const sends = pool.publish(urls, event)
@@ -179,9 +179,9 @@ const emojiOf = new Map()
 /** This account's reaction to a note, or null. */
 export const reactionOf = id => emojiOf.get(id) ?? null
 
-// The ids of this account's likes on each note, so Unlike knows what to delete.
-const likeIds = new Map()
-const addLikes = (id, ids) => likeIds.set(id, [...new Set([...(likeIds.get(id) ?? []), ...ids])])
+// This account's likes on each note, whole, so Unlike knows what to delete: note id -> Map(like id -> like).
+const likesOf = new Map()
+const addLikes = (id, evs) => likesOf.set(id, new Map([...(likesOf.get(id) ?? []), ...evs.map(ev => [ev.id, ev])]))
 
 /** Reactions and reposts this account already made, from Haven's outbox: still shown as sent after a reload. A like
  *  it has since taken back (a kind 5 for it) doesn't count. */
@@ -196,7 +196,7 @@ export async function loadSent(ctx, id) {
   for (const ev of mine) {
     if (ev.kind === 7 && (gone.has(ev.id) || deleted.has(ev.id))) continue
     const kind = ev.kind === 7 ? "like" : "repost"
-    if (kind === "like") { addLikes(id, [ev.id]); rememberEmoji(ev.tags); if (!emojiOf.has(id)) emojiOf.set(id, ev.content || REACTION) }
+    if (kind === "like") { addLikes(id, [ev]); rememberEmoji(ev.tags); if (!emojiOf.has(id)) emojiOf.set(id, ev.content || REACTION) }
     if (actionState(id)[kind] === undefined) put(id, kind, "sent")
   }
 }
@@ -251,7 +251,7 @@ async function like(ctx, note, emoji) {
   put(note.id, "like", "pending")
   try {
     const { event } = await publishAction(ctx, reactionTemplate(note, emoji))
-    addLikes(note.id, [event.id])
+    addLikes(note.id, [event])
     put(note.id, "like", "sent")
   } catch (e) {
     emojiOf.delete(note.id)
@@ -280,23 +280,19 @@ export function myReaction(id) {
 export async function unlike(ctx, note) {
   put(note.id, "like", "busy")
   try {
-    let ids = likeIds.get(note.id) ?? []
-    // The likes being taken back, so each kind 5 reaches the inboxes the like went to: the copies found on the relays,
-    // else one standing in for them (a like tags only the note's author, reactionTemplate).
-    let likes = [{ kind: 7, pubkey: ctx.session.pubkey, tags: [["p", note.pubkey]] }]
-    if (!ids.length) {
+    if (!likesOf.get(note.id)?.size) {
       const relays = [...new Set([...ctx.account.relays.read, ...ctx.account.relays.write])]
       const found = await pool.querySync(relays, { kinds: [7], authors: [ctx.session.pubkey], "#e": [note.id] }, { maxWait: 6000 })
-      ids = found.filter(ev => ev.pubkey === ctx.session.pubkey && !deleted.has(ev.id)).map(ev => ev.id)
-      if (ids.length) { addLikes(note.id, ids); likes = found.filter(ev => ids.includes(ev.id)) }
+      addLikes(note.id, found.filter(ev => ev.pubkey === ctx.session.pubkey && !deleted.has(ev.id)))
     }
-    if (!ids.length) throw new Error("Your like wasn't found on your relays")
-    for (const id of ids) {
-      await publishAction(ctx, deletionTemplate(id, 7), { deleted: likes.map(ev => (ev.id ? ev : { ...ev, id })) })
-      likeIds.set(note.id, (likeIds.get(note.id) ?? []).filter(x => x !== id))
-      markDeleted([id])
+    const likes = [...likesOf.get(note.id).values()]
+    if (!likes.length) throw new Error("Your like wasn't found on your relays")
+    for (const like of likes) {
+      await publishAction(ctx, deletionTemplate(like.id, 7), { deleted: [like] })
+      likesOf.get(note.id).delete(like.id)
+      markDeleted([like.id])
     }
-    likeIds.delete(note.id)
+    likesOf.delete(note.id)
     emojiOf.delete(note.id)
     put(note.id, "like", undefined)
   } catch (e) {

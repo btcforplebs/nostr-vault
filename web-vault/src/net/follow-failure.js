@@ -12,6 +12,7 @@
  *  - "noRelayList": no own write relays were known, and a fresh lookup of the 10002 confirmed none (or none usable).
  *  - "relayListUnknown": that lookup found no list and not every relay answered, after its retries.
  *  - "signer": the signer threw or returned nothing. "signerKey": it signed with another key.
+ *  - "app": the Linux app said no or didn't answer; `detail` is its own reason (signer/app-channel.js), shown whole.
  *  - "cancelled": you tapped Cancel while the signer was being asked, or while this waited its turn.
  *  - "refused": no network relay took it. "vault": a relay took it but this browser's vault refused it.
  *  - "shrink": the result would drop most follows. "empty": it would publish an empty list.
