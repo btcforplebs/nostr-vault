@@ -1,6 +1,6 @@
 #!/bin/sh
 # Assemble the one nostr-vault .deb, and from the same files the .rpm and Arch package (build.sh runs this):
-#   package.sh <arm64|amd64> <version> <bin dir: havend haven-engine nv-mesh> <web dir> <out dir>
+#   package.sh <arm64|amd64> <version> <bin dir: havend haven-engine nv-mesh nv-signer> <web dir> <out dir>
 # One package for every machine: the vault and its mesh (system services), plus the desktop window and tray. The
 # window's GTK/WebKit libraries are Recommends, so a Pi with no screen (or apt --no-install-recommends) leaves them
 # out and the desktop files just sit unused.
@@ -13,10 +13,12 @@ f() { install -D -m "$1" "$2" "$pkg/$3"; } # f <mode> <from> <to>
 
 # The vault and the mesh.
 for p in havend haven-engine nv-mesh; do f 755 "$bin/$p" "usr/lib/nostr-vault/$p"; done
+f 755 "$bin/nv-signer" usr/lib/nostr-vault/nv-signer # the window's: it holds the account key and signs
 f 755 "$here/lib/prepare" usr/lib/nostr-vault/prepare
+f 755 "$here/lib/hold-port" usr/lib/nostr-vault/hold-port
 f 644 "$here/selinux/nostr-vault.cil" usr/share/nostr-vault/selinux/nostr-vault.cil
 f 755 "$here/bin/nostr-vault-setup" usr/bin/nostr-vault-setup
-for u in nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service; do
+for u in nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service nostr-vault-port.socket nostr-vault-port.service; do
   f 644 "$here/systemd/$u" "lib/systemd/system/$u"
 done
 install -d -m 755 "$pkg/usr/share/nostr-vault"; cp -R "$web" "$pkg/usr/share/nostr-vault/web"
@@ -31,6 +33,7 @@ f 644 "$here/desktop/nv_fonts.py" usr/share/nostr-vault/desktop/nv_fonts.py
 f 644 "$here/desktop/nv_shell.py" usr/share/nostr-vault/desktop/nv_shell.py
 f 644 "$here/desktop/nv_alerts.py" usr/share/nostr-vault/desktop/nv_alerts.py
 f 644 "$here/desktop/nv_drives.py" usr/share/nostr-vault/desktop/nv_drives.py
+for m in nv_port nv_bridge nv_keys nv_key_ui; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
 f 644 "$here/desktop/app.nostrvault.Desktop.desktop" usr/share/applications/app.nostrvault.Desktop.desktop
 f 644 "$here/desktop/nostr-vault-tray.desktop" etc/xdg/autostart/nostr-vault-tray.desktop
 f 644 "$here/desktop/app.nostrvault.setup.policy" usr/share/polkit-1/actions/app.nostrvault.setup.policy

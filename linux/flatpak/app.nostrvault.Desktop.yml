@@ -41,9 +41,10 @@ modules:
         npm_config_cache: /run/build/nostr-vault/flatpak-node/npm-cache
         npm_config_offline: 'true'
     build-commands:
-      # havend and the engine: pure Go, the engine with -tags nolmdb (Badger only), as linux/native/build.sh.
+      # havend, the engine and nv-signer (the window's: it holds the account key): pure Go, the engine with -tags nolmdb (Badger only), as linux/native/build.sh.
       - . ./nv-version.env && cd haven-go && go build -trimpath -ldflags "-s -w -X 'main.version=$NV_VERSION ($NV_COMMIT)'" -o ../out/havend ./cmd/havend
       - cd haven-go && go build -trimpath -ldflags "-s -w" -tags nolmdb -o ../out/haven-engine .
+      - cd haven-go && go build -trimpath -ldflags "-s -w" -o ../out/nv-signer ./cmd/nv-signer
       # The web app: the box build, as linux/native/build.sh.
       - web-relay/tools/build-haven-wasm.sh
       - cd web-relay && npm ci --offline --ignore-scripts --no-audit --no-fund
@@ -52,9 +53,10 @@ modules:
       # Install.
       - install -Dm755 out/havend /app/lib/nostr-vault/havend
       - install -Dm755 out/haven-engine /app/lib/nostr-vault/haven-engine
+      - install -Dm755 out/nv-signer /app/lib/nostr-vault/nv-signer
       - mkdir -p /app/share/nostr-vault && cp -R web-vault/dist /app/share/nostr-vault/web
       - install -Dm755 linux/native/desktop/nostr-vault-desktop /app/bin/nostr-vault-desktop
-      - install -Dm644 -t /app/share/nostr-vault/desktop linux/native/desktop/nv_flatpak.py linux/native/desktop/nv_paint.py linux/native/desktop/nv_heal.py linux/native/desktop/nv_fonts.py linux/native/desktop/nv_shell.py linux/native/desktop/nv_alerts.py linux/native/desktop/nv_drives.py linux/native/desktop/setup.html
+      - install -Dm644 -t /app/share/nostr-vault/desktop linux/native/desktop/nv_flatpak.py linux/native/desktop/nv_paint.py linux/native/desktop/nv_heal.py linux/native/desktop/nv_fonts.py linux/native/desktop/nv_shell.py linux/native/desktop/nv_alerts.py linux/native/desktop/nv_drives.py linux/native/desktop/nv_port.py linux/native/desktop/nv_bridge.py linux/native/desktop/nv_keys.py linux/native/desktop/nv_key_ui.py linux/native/desktop/setup.html
       - install -Dm644 linux/native/desktop/nostr-vault-tray.svg /app/share/icons/hicolor/scalable/apps/app.nostrvault.Desktop-tray.svg
       - for s in 128 256 512; do install -Dm644 icons/icon_${s}x${s}.png /app/share/icons/hicolor/${s}x${s}/apps/app.nostrvault.Desktop.png; done
       - sed -e 's/^Icon=nostr-vault$/Icon=app.nostrvault.Desktop/' linux/native/desktop/app.nostrvault.Desktop.desktop > app.desktop && install -Dm644 app.desktop /app/share/applications/app.nostrvault.Desktop.desktop

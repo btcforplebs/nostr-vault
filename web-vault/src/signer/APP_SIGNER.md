@@ -17,7 +17,14 @@ Two events on `window`. `detail` is always a JSON **string**, so it crosses from
 
 **The page looks for the app** only in a build for a box, when the user agent has `NostrVaultLinux/`. It sends `hello` and waits 3 seconds. No answer means nothing new is shown. So the app's script has to be listening before the page's own scripts run (document start).
 
-**What the window has to check, on every request:** the top frame only, the exact address it opened (`http://127.0.0.1:<port>`, path `/`), and that the vault still holds that port. Otherwise answer `wrong_place`. Listen from a script world of its own, so page code can't reach the app's handler directly.
+**What the window has to check, on every request:** the top frame only, the exact address it opened (`http://127.0.0.1:<port>`, path `/`), and that the vault still holds that port. Otherwise answer `wrong_place`. Ignore a `detail` that isn't a string: it can arrive as an object. Listen from a script world of its own, so page code can't reach the app's handler directly.
+
+"Top frame only" keeps out mini apps and other addresses, but not a frame from the vault's own address: it can send the event on `parent`, and the window hears it as the page. Such a frame can already do anything the page can, so don't count on this check for it.
+
+**A request belongs to the page load that asked.** Without this, an answer sent after the page changed is heard by the next page.
+
+- Check the place and the port again right before every good answer. If either is wrong by then, answer `wrong_place`.
+- When the page goes (a reload, another address, a crash, the window closing), drop its requests without an answer, close their boxes and questions as a no, and end its sign-out tokens.
 
 ## Requests
 
@@ -35,7 +42,7 @@ Two events on `window`. `detail` is always a JSON **string**, so it crosses from
 
 `deleted` holds the whole events a deletion names by id (`kind`, `created_at`, `tags`, `content`). The page leaves out one it doesn't have, and `nv-signer` then asks.
 
-**`token`** is at least 128 random bits. It stands until the window closes, and only for the pubkeys in its `signout`. A `delete` with any other token or pubkey answers `declined` and deletes nothing. Deleting a key that is already gone answers `ok`, because the page tries again after a failure.
+**`token`** is at least 128 random bits. It stands until the page that asked goes, and only for the pubkeys in its `signout`. A `delete` with any other token or pubkey answers `declined` and deletes nothing. Deleting a key that is already gone answers `ok`, because the page tries again after a failure.
 
 **A locked key.** `sign`, `encrypt` and `decrypt` never answer `not_open`: the window unlocks and does the request again. It shows one password box however many requests wait. If the person closes it, everything waiting gets `locked`, and so do later requests with `tapped` false, without a new box. The page asks for things on its own (relay logins, new messages), and a box that keeps coming back can't be dismissed.
 

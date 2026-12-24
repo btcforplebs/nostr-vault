@@ -5,7 +5,8 @@ The vault itself is a system service (nostr-vault.service, havend + the mesh) th
 app. This app shows it: a window with the web app the vault serves (feed, vault, My Devices, settings; the
 same pages a phone gets on the vault's :8080 page) and a tray icon with the vault's status and shortcuts.
 First run (no owner yet): a setup page asks whose vault it is and where it lives, then runs nostr-vault-setup through
-pkexec. The app never holds the vault's or the mesh's keys; signing in is the web app's (as in any browser).
+pkexec. The app never holds the vault's or the mesh's keys. Signing in is the web app's, as in any browser; it can also
+use a key kept on this computer, which stays outside the page (nv_bridge.py).
 
   nostr-vault-desktop            open the window
   nostr-vault-desktop --tray     tray icon only (what login starts)
@@ -21,17 +22,20 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
-import urllib.request
 
 # How WebKit draws (DMA-BUF on, off, or no GPU compositing), picked before WebKit loads; the window then checks that it
 # draws and starts over in the next way if it doesn't (nv_paint.py).
 sys.path.insert(0, os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop"))
+import nv_keys  # noqa: E402  (an account key kept on this computer)
+
+nv_keys.no_crash_files()  # first: the window sees a typed password for a moment
 import nv_paint  # noqa: E402
 import nv_heal  # noqa: E402  (stray WebKit trees; what the window starts gets none of its variables)
 import nv_fonts  # noqa: E402  (a page that spins listing a huge font set: its own small one)
 import nv_shell  # noqa: E402  (alerts, saved files, links from other apps, the unread count)
 import nv_alerts  # noqa: E402  (the tray's "something new" while the window is closed)
+import nv_bridge  # noqa: E402  (what the vault's page may ask of that key, and which page may)
+import nv_port  # noqa: E402  (who holds the vault's port)
 import nv_drives  # noqa: E402  (where the vault could live, for the setup page)
 
 nv_paint.choose()
@@ -69,6 +73,7 @@ if FLATPAK:
 
     ENV_FILE = fp.env_file()
     SUPERVISOR = fp.Supervisor()
+DATA = os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop")  # WebKit's storage, and keys/ (nv_keys.py)
 ICON = fp.APP_ID if fp else "nostr-vault"
 TRAY_ICON = fp.APP_ID + "-tray" if fp else "nostr-vault-tray"  # a Flatpak exports only icons named after its ID
 BG = "#000000"
@@ -217,13 +222,7 @@ def service_state():
 
 
 def answers(port):
-    try:
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).close()
-        return True
-    except urllib.error.HTTPError:
-        return True  # anything answering HTTP is havend
-    except Exception:  # noqa: BLE001 - connection refused, timeout: not up
-        return False
+    return nv_port.answers(port, bool(fp), service_state)
 
 
 class App(Gtk.Application):
@@ -252,6 +251,8 @@ class App(Gtk.Application):
         self.paste_watched = False  # the paste guard's clipboard handlers are connected (once, not per window)
         self.downloads = nv_shell.Downloads(self, log, bool(fp))
         self.alerts = nv_alerts.Alerts(self, log, bool(fp))
+        self.bridge = nv_bridge.Bridge(self, log, bool(fp), lambda: vault_port(self.env), lambda: box_npub(self.env),
+                                       DATA, fp.SIGNER if fp else nv_keys.SIGNER)
         self.paint = nv_paint.Checker(self, log, SUPERVISOR if fp else None)  # does the window draw (nv_paint.py)
 
     # ---- start-up
@@ -446,7 +447,7 @@ class App(Gtk.Application):
     def make_window(self):
         self.stop_restart_timer()
         ctx = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(
-            base_data_directory=os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop"),
+            base_data_directory=DATA,
             base_cache_directory=os.path.join(GLib.get_user_cache_dir(), "nostr-vault-desktop")))
         nv_shell.allow_alerts(ctx, self.origin)
         self.downloads.watch(ctx)
@@ -455,10 +456,11 @@ class App(Gtk.Application):
         ucm.register_script_message_handler("nv")
         ucm.connect("script-message-received::nv", self.on_message)
         self.alerts.watch(ucm)
+        self.bridge.watch(ucm)
         view = WebKit2.WebView(web_context=ctx, user_content_manager=ucm)
         # Sign-ins survive a restart: cookies on disk, next to the web app's own storage.
         ctx.get_cookie_manager().set_persistent_storage(
-            os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop", "cookies.sqlite"),
+            os.path.join(DATA, "cookies.sqlite"),
             WebKit2.CookiePersistentStorage.SQLITE)
         s = view.get_settings()
         s.set_enable_developer_extras(os.environ.get("NV_DESKTOP_DEBUG") == "1")
@@ -505,6 +507,7 @@ class App(Gtk.Application):
         if fp:
             fp.wayland_app_id(win, log)  # the app ID its .desktop file has, not the bus name (nv_flatpak.py)
         self.window, self.view = win, view
+        self.bridge.follow(win, view)
         self.start_watchdog()
         self.paint.watch(view)
 
@@ -646,10 +649,13 @@ class App(Gtk.Application):
         return f"http://127.0.0.1:{vault_port(self.env)}"
 
     def load_vault(self, route):
+        if not self.bridge.port_held():
+            self.load_waiting(route)
+            return
         self.use_view()
         self.page = "vault"
         self.crashed = False
-        self.view.load_uri(self.origin() + "/" + nv_shell.route_hash(route))
+        self.bridge.load(self.view, self.origin() + "/" + nv_shell.route_hash(route))
 
     def load_local(self, name, state):
         """One of this app's own pages (setup, waiting), with its state handed in before its script runs."""
@@ -673,8 +679,9 @@ class App(Gtk.Application):
         self.crashed = crashed
         if crashed:
             self.crash_page_at = time.monotonic()
-        state = "crashed" if crashed else service_state()
-        self.load_local("setup.html", {"page": "waiting", "state": state, "port": vault_port(self.env)})
+        port = vault_port(self.env)
+        state = "crashed" if crashed else "taken" if nv_port.taken(port, bool(fp)) else service_state()
+        self.load_local("setup.html", {"page": "waiting", "state": state, "port": port})
 
     # ---- web view policies
 
@@ -683,6 +690,9 @@ class App(Gtk.Application):
             return False
         uri = decision.get_navigation_action().get_request().get_uri() or ""
         if uri.startswith(self.origin() + "/") or uri == self.origin() or uri.startswith(("about:", "nv-desktop:", "blob:")):
+            if not self.bridge.may_load(uri):
+                decision.ignore()
+                return True
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
                 decision.ignore()
                 view.load_uri(uri)
@@ -896,6 +906,7 @@ class App(Gtk.Application):
                 pass
 
     def do_shutdown(self):
+        self.bridge.close()
         if fp:
             SUPERVISOR.stop()
         Gtk.Application.do_shutdown(self)
