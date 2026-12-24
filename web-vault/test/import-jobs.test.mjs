@@ -135,3 +135,29 @@ test("the card's words", () => {
   assert.deepEqual([jobButton({ status: "never" }, false), jobButton({ status: "done" }, false), jobButton({ status: "running" }, true)], ["Run", "Run again", "Cancel"])
   assert.equal(JOB_TITLE.older_relays, "Older and slower relays")
 })
+
+test("current lists: a silent relay is waited on only briefly after one of your own answered; its newer list is stored when it comes", async () => {
+  const stored = []
+  const vault = { outbox: { event: async e => { stored.push(e.id); return { ok: true } } } }
+  const list = (id, created_at) => ({ id, kind: 10000, pubkey: ME, created_at, tags: [] })
+  let answer
+  // The stand-in relays have the same list and answer first: a.example's answer still counts as your own relay's.
+  const query = ([url]) => !["wss://a.example", "wss://b.example"].includes(url) ? Promise.resolve([list("a", 5)]) : url === "wss://a.example" ? new Promise(r => setTimeout(r, 5, [list("a", 5)])) : url === "wss://b.example" ? new Promise(r => { answer = r }) : Promise.resolve([])
+  assert.equal(await currentLists({ ...ctx, vault }, { query, graceMs: 20 }), 1)
+  assert.deepEqual(stored, ["a"])
+  answer([list("b", 9)])
+  await new Promise(r => setTimeout(r, 5))
+  assert.deepEqual(stored, ["a", "b"], "nothing a slow relay sends is dropped")
+})
+
+test("current lists: a stand-in relay answering first doesn't start the wait: your own relays are given their time", async () => {
+  const stored = []
+  const vault = { outbox: { event: async e => { stored.push(e.id); return { ok: true } } } }
+  const query = async ([url]) => {
+    if (!ctx.account.relays.write.includes(url)) return [{ id: "old", kind: 3, pubkey: ME, created_at: 1, tags: [] }]
+    await new Promise(r => setTimeout(r, 60))
+    return [{ id: "mine", kind: 3, pubkey: ME, created_at: 9, tags: [] }]
+  }
+  await currentLists({ ...ctx, vault }, { query, graceMs: 10 })
+  assert.deepEqual(stored, ["mine"])
+})
