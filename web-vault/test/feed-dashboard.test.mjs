@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { AUTHORS_PER_FILTER, WINDOW_S, attachPopular, buildDashboard, compact, dashboardFilters, fetchDashboard, hasWavlakeTrack, newFollowersSince, oneLine, profilesOf } from "../src/net/feed-dashboard.js"
+import { LIVE_SERVICES } from "../src/readers/live-host.js"
 import { trustedReceipts } from "../src/net/zaps.js"
 
 registerHooks({
@@ -23,7 +24,8 @@ registerHooks({
 
 const now = 1_762_300_000, since = now - WINDOW_S
 const key = () => { const sk = generateSecretKey(); return { sk, pk: getPublicKey(sk) } }
-const [me, a, b, c, stranger, blockedOne] = Array.from({ length: 6 }, key)
+const [me, a, b, c, stranger, blockedOne, service] = Array.from({ length: 7 }, key)
+LIVE_SERVICES.set(service.pk, "a test service")
 const follows = new Set([a.pk, b.pk, c.pk, blockedOne.pk])
 const sign = (who, kind, { content = "", tags = [], at = now - 60 } = {}) => finalizeEvent({ kind, content, tags, created_at: at }, who.sk)
 const hex = n => n.toString(16).padStart(64, "0")
@@ -94,11 +96,12 @@ test("buildDashboard: live streams of follows (author or host), on air and playa
     ...(viewers != null ? [["current_participants", String(viewers)]] : [])] })
   const events = [
     stream(a, "one", { viewers: 3, at: now - 600 }), stream(a, "one", { viewers: 5 }), // same address: newest kept
-    stream(stranger, "hosted", { host: b.pk, viewers: 40 }), // a service's stream with a followed host
+    stream(service, "hosted", { host: b.pk, viewers: 40 }), // a service's stream with a followed host
     stream(stranger, "theirs", {}), // nobody followed
+    stream(stranger, "named", { host: b.pk }), // a stranger naming a followed host, with no proof
     stream(c, "ended", { status: "ended" }),
     stream(c, "stale", { at: now - 2 * 3600 }),
-    stream(stranger, "blockedhost", { host: blockedOne.pk }),
+    stream(service, "blockedhost", { host: blockedOne.pk }),
   ]
   const s = buildDashboard({ events, follows, owner: me.pk, blocked: new Set([blockedOne.pk]), since, now })
   assert.deepEqual(s.live.map(l => [l.identifier, l.viewers]), [["hosted", 40], ["one", 5]])

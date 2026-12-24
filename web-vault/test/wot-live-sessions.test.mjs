@@ -3,16 +3,15 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { npubEncode } from "nostr-tools/nip19"
 import { announcesOf, byPerson, emptyLine, liveWords, prefixIndex, roomNames, roomPeople, roomSession, roomsToAsk, streamSessions } from "../src/net/wot-live-sessions.js"
+import { asService, person, proofBy, signAs } from "./live-people.mjs"
 
-const NOW = 1_900_000_000, A = "a".repeat(64), B = "b".repeat(64), C = "c".repeat(64), S = "5".repeat(64)
+const NOW = 1_900_000_000, A = person("a"), B = person("b"), C = person("c"), S = asService(person("5"))
 const web = new Set([A, B])
-let n = 0
-const stream = (o = {}) => ({ id: (++n).toString(16).padStart(64, "0"), kind: 30311, pubkey: o.by ?? S, created_at: o.at ?? NOW - 60,
-  tags: [["d", o.d ?? "show"], ["status", o.status ?? "live"], ...(o.host ? [["p", o.host, "", o.role ?? "Host"]] : []), ...(o.tags ?? [])] })
+const stream = (o = {}) => signAs(o.by ?? S, { at: o.at ?? NOW - 60, tags: [["d", o.d ?? "show"], ["status", o.status ?? "live"], ...(o.host ? [["p", o.host, "", o.role ?? "Host"]] : []), ...(o.tags ?? [])] })
 const streams = (evs, o = {}) => streamSessions(evs, { web, blocked: new Set(), now: NOW, ...o })
 
 test("a service's stream shows its host, with the page it gives", () => {
-  const [s] = streams([stream({ host: A, tags: [["title", "Morning"], ["streaming", "https://www.shosho.live/x"], ["p", B, "", "Speaker"], ["p", C]] })])
+  const [s] = streams([stream({ host: A, tags: [["title", "Morning"], ["streaming", "https://www.shosho.live/x"], ["p", B, "", "Speaker", proofBy(B, S, "show")], ["p", C]] })])
   assert.deepEqual([s.kind, s.title, s.source, s.members, s.headcount, s.link, s.stream], ["stream", "Morning", "shosho.live", [A, B], 3, "https://www.shosho.live/x", null])
 })
 
@@ -27,18 +26,33 @@ test("a stranger naming your friend as a guest lights nobody up", () => {
   assert.deepEqual(streams([stream({ by: C, host: A, role: "Speaker" })]), [])
 })
 
+test("someone else's stream shows the host it names only with their proof; without it, the stream is its signer's", () => {
+  assert.deepEqual(streams([stream({ by: C, host: A })]), [])
+  assert.deepEqual(streams([stream({ by: B, host: A })])[0].members, [B])
+  assert.deepEqual(streams([stream({ by: C, tags: [["p", A, "", "Host", proofBy(A, C, "show")]] })])[0].members, [A])
+  assert.deepEqual(streams([stream({ by: B, host: A })], { blocked: new Set([A]) }), [], "naming someone you blocked shows nobody")
+})
+
+test("a guest is a member only with their own proof", () => {
+  const guest = (...proof) => streams([stream({ host: A, tags: [["p", B, "", "Speaker", ...proof]] })])[0]
+  assert.deepEqual([guest().members, guest().headcount], [[A], 2])
+  assert.deepEqual(guest(proofBy(A, S, "show")).members, [A], "someone else's")
+  assert.deepEqual(guest(proofBy(B, S, "other")).members, [A], "for another stream")
+  assert.deepEqual(guest(proofBy(B, S, "show")).members, [A, B])
+})
+
 test("ended, or a blocked host, shows none", () => {
   assert.deepEqual(streams([stream({ host: A, status: "ended" })]), [])
   assert.deepEqual(streams([stream({ host: A })], { blocked: new Set([A]) }), [])
 })
 
 test("a stream signed by someone you blocked never makes a friend look live", () => {
-  assert.deepEqual(streams([stream({ by: C, host: A })], { blocked: new Set([C]) }), [])
-  assert.equal(streams([stream({ by: C, host: A })]).length, 1, "not blocked: it does")
+  assert.deepEqual(streams([stream({ host: A })], { blocked: new Set([S]) }), [])
+  assert.equal(streams([stream({ host: A })]).length, 1, "not blocked: it does")
 })
 
 test("a blocked guest isn't in it", () => {
-  assert.deepEqual(streams([stream({ host: A, tags: [["p", B]] })], { blocked: new Set([B]) })[0].members, [A])
+  assert.deepEqual(streams([stream({ host: A, tags: [["p", B, "", "Speaker", proofBy(B, S, "show")]] })], { blocked: new Set([B]) })[0].members, [A])
 })
 
 test("last started first, whichever announced last", () => {
@@ -47,11 +61,11 @@ test("last started first, whichever announced last", () => {
 })
 
 test("a room by key prefix: only the one person it can be, marked as a maybe", () => {
-  const two = "a".repeat(8) + "1".repeat(56), resolve = prefixIndex(new Set([A, B]))
-  const s = roomSession({ name: "cafe", people: ["aaaaaaaa", B, "dddddddd"] }, { resolve, blocked: new Set() })
+  const two = A.slice(0, 8) + "1".repeat(56), resolve = prefixIndex(new Set([A, B]))
+  const s = roomSession({ name: "cafe", people: [A.slice(0, 8), B, "dddddddd"] }, { resolve, blocked: new Set() })
   assert.deepEqual([s.members, [...s.unconfirmed], s.headcount, s.link], [[A, B], [A], 3, "https://honey.hivetalk.org/meet/cafe"])
-  assert.equal(roomSession({ name: "cafe", people: ["aaaaaaaa"] }, { resolve: prefixIndex(new Set([A, two])), blocked: new Set() }), null, "two people have it")
-  assert.equal(roomSession({ name: "cafe", people: ["aaaaaaaa"] }, { resolve, blocked: new Set([A]) }), null)
+  assert.equal(roomSession({ name: "cafe", people: [A.slice(0, 8)] }, { resolve: prefixIndex(new Set([A, two])), blocked: new Set() }), null, "two people have it")
+  assert.equal(roomSession({ name: "cafe", people: [A.slice(0, 8)] }, { resolve, blocked: new Set([A]) }), null)
 })
 
 test("announcements: the newest per room, and only HiveTalk's own pages", () => {
@@ -84,7 +98,7 @@ test("where someone is: their stream before their room", () => {
 })
 
 test("the words, as the apps say them", () => {
-  const name = pk => pk[0].toUpperCase(), base = { title: "Cafe", source: "HiveTalk", headcount: 1200, unconfirmed: new Set([A]) }
+  const name = pk => ({ [A]: "A", [B]: "B", [C]: "C" })[pk], base = { title: "Cafe", source: "HiveTalk", headcount: 1200, unconfirmed: new Set([A]) }
   const room = { ...base, kind: "room", members: [A, B, C] }, st = { ...base, kind: "stream", source: "zap.stream", headcount: 1, members: [B] }
   assert.deepEqual([liveWords.people(room, name), liveWords.detail(room), liveWords.headline(room, A), liveWords.headline(room, B), liveWords.place(room)],
     ["Maybe A, B +1", "Cafe · 1,200 here", "Maybe in this room: Cafe", "In room Cafe", "HiveTalk · 1,200 here"])
