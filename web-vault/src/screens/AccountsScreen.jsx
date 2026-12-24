@@ -2,12 +2,15 @@
 // stores; one is active at a time, and switching reloads into the other. Accounts sign with an extension or a bunker.
 // An older account with a key kept in this browser (method "local") opens on its copy-and-sign-out screen when switched
 // to (screens/LocalKeyExit.jsx); this screen never shows its key.
+// An account whose key the Linux app keeps (method "app") can be backed up here, in the app's own window; the app also
+// asks before its key is deleted, and a no there changes nothing.
 // There is no key import here (the iPhone has one). In box mode the box's first account also sees the accounts the box
 // holds (box/sections/AccountsSection.jsx).
 import { useState } from "preact/hooks"
 import { npubEncode } from "nostr-tools/nip19"
 import { loadAccounts, rememberAccount } from "../session.js"
 import { switchAccount, removeAccount, updateSignIn } from "../signer/accounts.js"
+import { backUpKey } from "../signer/app.js"
 import { pool } from "../net/pool.js"
 import { Avatar } from "../components/Avatar.jsx"
 import { useProfile } from "../components/useProfile.js"
@@ -72,7 +75,7 @@ export function AccountsScreen({ ctx }) {
       </section>
       <section class="card">
         <h3>Your keys</h3>
-        <p class="muted small">For an account that signs with an extension or bunker, Nostr Vault on the web never holds your secret key: the extension or bunker keeps it, and signs for you. Back up your key there. This web app keeps no secret key. A bunker's connection to this browser is stored encrypted, and removing the account or signing out asks the bunker to drop it.</p>
+        <p class="muted small">For an account that signs with an extension or bunker, Nostr Vault on the web never holds your secret key: the extension or bunker keeps it, and signs for you. Back up your key there. This web app keeps no secret key.{accounts.some(a => a.method === "app") ? " A key on this computer is kept by the app, locked with your password: back it up from its account above." : ""} A bunker's connection to this browser is stored encrypted, and removing the account or signing out asks the bunker to drop it.</p>
       </section>
     </main>
   )
@@ -89,13 +92,17 @@ function AccountRow({ account, active, open, ctx, others, onToggle, onRemoved })
     try { await fn() } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy("") }
   }
   const doSwitch = act("switch", () => switchAccount({ account, vault: ctx.vault, signer: ctx.signer }))
+  const doBackUp = act("backup", () => backUpKey(account.pubkey))
   const doRemove = act("remove", async () => {
-    const { failed, revoked } = await removeAccount({ account, pool })
+    const { failed, revoked, cancelled } = await removeAccount({ account, pool })
+    if (cancelled) return setConfirm(false)
     const parts = [`${name} removed from this browser.`]
     if (failed.length) parts.push(`${failed.length} of its stores weren't deleted (Nostr Vault may be open in another tab); they're deleted when it signs in here again and signs out.`)
     if (revoked === false) parts.push("Its bunker didn't confirm it dropped this browser's connection: revoke it in your bunker app.")
     onRemoved(parts.join(" "))
   })
+
+  const backUp = account.method === "app" && <button disabled={!!busy} onClick={doBackUp} aria-busy={busy === "backup" || undefined}>{busy === "backup" ? "Waiting for the app's window…" : "Back up your key"}</button>
 
   return (
     <div class={open ? "account open" : "account"}>
@@ -112,17 +119,18 @@ function AccountRow({ account, active, open, ctx, others, onToggle, onRemoved })
         {active
           ? confirm
             ? <>
-                <p class="muted small">Signing out deletes everything this browser keeps for {name}: its relay's notes, messages and files here, and its sign-in.{others ? " It also un-pairs this browser's paired vaults, for your other accounts too." : ""} Your notes on other relays and on your phone stay.</p>
+                <p class="muted small">Signing out deletes everything this browser keeps for {name}: its relay's notes, messages and files here, and its sign-in{account.method === "app" ? ", with its key on this computer. The app asks you about the key first" : ""}.{others ? " It also un-pairs this browser's paired vaults, for your other accounts too." : ""} Your notes on other relays and on your phone stay.</p>
                 <div class="row"><button class="danger" onClick={ctx.signOut}>Sign out</button><button onClick={() => setConfirm(false)}>Cancel</button></div>
               </>
-            : <button class="danger" onClick={() => setConfirm(true)}>Sign out</button>
+            : <div class="row">{backUp}<button class="danger" onClick={() => setConfirm(true)}>Sign out</button></div>
           : confirm
             ? <>
-                <p class="muted small">This removes {name} from Nostr Vault in this browser, along with its relay's copy here{account.method === "nip46" ? " and its bunker connection" : account.method === "local" ? " and the locked key kept here, which nobody can get back for you (switch to it first to copy it)" : ""}. Nothing on the relays changes, but you will need its signer again to sign back in.</p>
+                <p class="muted small">This removes {name} from Nostr Vault in this browser, along with its relay's copy here{account.method === "nip46" ? " and its bunker connection" : account.method === "app" ? " and its key on this computer (the app asks you about the key first)" : account.method === "local" ? " and the locked key kept here, which nobody can get back for you (switch to it first to copy it)" : ""}. Nothing on the relays changes, but you will need {account.method === "app" ? "the copy of its key you saved" : "its signer"} again to sign back in.</p>
                 <div class="row"><button class="danger" disabled={!!busy} onClick={doRemove} aria-busy={busy === "remove" || undefined}>{busy === "remove" ? "Removing…" : "Remove Account"}</button><button disabled={!!busy} onClick={() => setConfirm(false)}>Cancel</button></div>
               </>
             : <div class="row">
                 <button class="primary" disabled={!!busy} onClick={doSwitch} aria-busy={busy === "switch" || undefined}>{busy === "switch" ? "Switching…" : "Switch to This Account"}</button>
+                {backUp}
                 <button class="danger" disabled={!!busy} onClick={() => setConfirm(true)}>Remove Account</button>
               </div>}
         {err && <p class="error small">{err}</p>}

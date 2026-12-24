@@ -27,7 +27,7 @@ test("one upload auth per 25 files, each naming its files, good for an hour", as
   const t = copyAuthTemplate(hashes(2), 1000)
   assert.deepEqual(t.tags, [["t", "upload"], ["x", hashes(2)[0]], ["x", hashes(2)[1]], ["expiration", "4600"]])
   signs = 0
-  const auths = await signCopyAuths({ signer, session: { pubkey: me } }, hashes(26))
+  const auths = await signCopyAuths({ signer, session: { pubkey: me } }, hashes(26), ["https://a.example", "http://127.0.0.1:3355", "https://b.example"])
   assert.equal(signs, 2)
   assert.equal(auths.length, 2)
   const ev = decode(auths[1])
@@ -35,6 +35,7 @@ test("one upload auth per 25 files, each naming its files, good for an hour", as
   assert.equal(ev.kind, 24242)
   assert.equal(ev.pubkey, me)
   assert.deepEqual(ev.tags.filter(t => t[0] === "x").map(t => t[1]), [hashes(26)[25]])
+  assert.deepEqual(ev.tags.filter(t => t[0] === "server").map(t => t[1]), ["a.example", "127.0.0.1", "b.example"], "each names the servers the box copies to")
   const other = generateSecretKey()
   await assert.rejects(signCopyAuths({ signer: { signEvent: async t => finalizeEvent(t, other) }, session: { pubkey: me } }, hashes(1)), /different account/)
 })

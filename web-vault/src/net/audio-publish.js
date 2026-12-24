@@ -129,7 +129,7 @@ export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globa
   const set = (server, row) => { rows[server] = row; onRows?.({ order, rows: { ...rows } }) }
   const stopped = () => { if (signal?.aborted) throw Object.assign(new Error("Stopped"), { name: "AbortError" }) }
   stopped()
-  const template = uploadAuthTemplate(sha256)
+  const template = uploadAuthTemplate(sha256, undefined, [], order)
   const auth = authHeader(checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey))
   const upload = async server => {
     const no = await precheck(server, { sha256, size, mime, auth, fetch, signal })

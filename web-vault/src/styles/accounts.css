@@ -51,6 +51,7 @@ button.danger { color: var(--danger); }
 .nostrconnect-signin .pair-code { display: flex; justify-content: center; padding: 6px 0; }
 /* Sign-in layout (SignInScreen.jsx SignInOptions): the sign-in group, "More ways" folded, a divider, then just looking. */
 .signin-group { display: grid; gap: 14px; }
+.signin-group > .app-key-note { margin: -4px 0 4px; }
 /* A text box with its arrow button inside the right end (components/GoButton.jsx). */
 .field-inline { position: relative; display: block; }
 .field .field-inline input { width: 100%; box-sizing: border-box; padding-right: 52px; text-overflow: ellipsis; }

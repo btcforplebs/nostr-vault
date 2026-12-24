@@ -2,6 +2,7 @@
 // `PUT /upload` with a kind 24242 authorisation signed by the user's signer, to the account's media servers
 // (kind 10063) or, with none listed, the iPhone's new-account servers. The first server that takes the photo gives the
 // URL that goes in the note, with a NIP-92 imeta tag (NoteTagging.imetaTag).
+import { serverTags, tokensFor } from "./blossom-servers.js"
 import { pool, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { withoutLocation } from "./media-privacy.js"
@@ -52,12 +53,12 @@ export async function sha256Hex(bytes) {
   return [...d].map(b => b.toString(16).padStart(2, "0")).join("")
 }
 
-/** BUD-02 upload authorisation for one blob: scoped to the hash, good for an hour, reused for every server. */
+/** BUD-02 upload authorisation for one blob: scoped to the hash and to `servers` (blossom-servers.js), good for an hour. */
 /** `also`: more hashes the same authorisation covers (BUD-02 lets one name several x), a photo's thumb, so it costs no
  *  second signer prompt. The file's own hash stays first, for a server that only reads the first x. */
-export const uploadAuthTemplate = (sha256, now = Math.floor(Date.now() / 1000), also = []) => ({
+export const uploadAuthTemplate = (sha256, now = Math.floor(Date.now() / 1000), also = [], servers = []) => ({
   kind: 24242, created_at: now, content: `Upload blob ${sha256.slice(0, 8)}...`,
-  tags: [["t", "upload"], ["x", sha256], ...also.filter(x => x && x !== sha256).map(x => ["x", x]), ["expiration", String(now + 3600)]],
+  tags: [["t", "upload"], ["x", sha256], ...also.filter(x => x && x !== sha256).map(x => ["x", x]), ...serverTags(servers), ["expiration", String(now + 3600)]],
 })
 
 const base64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)))
@@ -136,8 +137,10 @@ export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgres
   stopped() // removed before its turn came: no signer prompt for it
   const small = preview ? await smallCopy(preview, file) : null
   stopped()
-  const template = uploadAuthTemplate(sha256, undefined, small ? [small.sha256] : [])
-  const auth = authHeader(checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey))
+  const authFor = tokensFor(servers, async named => {
+    const template = uploadAuthTemplate(sha256, undefined, small ? [small.sha256] : [], named)
+    return authHeader(checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey))
+  })
   const mime = file.type || "application/octet-stream"
   // With a progress callback (the composer's ring) the PUT goes through XMLHttpRequest, which reports progress;
   // otherwise fetch, as before. A fetch passed in (tests) is always used.
@@ -149,6 +152,8 @@ export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgres
   for (const server of servers) {
     stopped()
     if (tries.left <= 0) { errors.push(`${hostOf(server)}: not tried (too many tries)`); continue }
+    const auth = await authFor(server)
+    stopped()
     try {
       onProgress?.(0)
       const no = await precheck(server, { sha256, size: bytes.length, mime, auth, signal, fetch: fetch ?? ((u, o) => globalThis.fetch(u, o)) })

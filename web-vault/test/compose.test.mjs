@@ -63,6 +63,8 @@ test("the upload authorisation is BUD-02's: t upload, x hash, an hour's expirati
   const t = uploadAuthTemplate("ab".repeat(32), 1000)
   assert.equal(t.kind, 24242)
   assert.deepEqual(t.tags, [["t", "upload"], ["x", "ab".repeat(32)], ["expiration", "4600"]])
+  assert.deepEqual(uploadAuthTemplate("ab".repeat(32), 1000, [], ["https://a.example", "https://A.example/x", "https://b.example:8443"]).tags.filter(t => t[0] === "server"),
+    [["server", "a.example"], ["server", "b.example"]], "BUD-11: the servers it is for, once each")
 })
 
 test("a photo goes to the first server that takes it, signed by the account, the hash checked", async () => {
