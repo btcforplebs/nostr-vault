@@ -105,6 +105,18 @@ st=$(curl -s -H "Authorization: $("$KT" auth "$OSK" GET $U)" $U)
 echo "-- owner status: $(echo "$st" | head -c 400)"
 chk "box API answers the owner with the box npub" sh -c "[ -n '$MNPUB' ] && echo '$st' | grep -q '$MNPUB'"
 
+# The box's own terminal: --devices, --unpair and --pair ask the running vault, for root only. None of them touches
+# the settings or restarts anything, and a pipe can't say yes. (A whole pairing: haven-go/cmd/havend/pair_box_e2e_test.go.)
+same() { sha256sum /etc/nostr-vault/vault.env; stat -c '%i %y' /etc/nostr-vault/vault.env; pgrep -x havend; pgrep -x haven-engine; pgrep -x nv-mesh; }
+was=$(same)
+chk "--devices answers root" sh -c "nostr-vault-setup --devices | grep -q 'No devices'"
+for u in nvvault nvmesh nobody; do chk "no answer for $u" sh -c "! runuser -u $u -- /usr/lib/nostr-vault/havend devices"; done
+chk "--unpair with no npub is refused" sh -c '! nostr-vault-setup --unpair'
+chk "--unpair on a box that never paired says where to remove it" sh -c "nostr-vault-setup --unpair '$MNPUB' 2>&1 | grep -q 'on your phone'"
+chk "yes | --pair with no terminal is refused" sh -c "yes | setsid -w nostr-vault-setup --pair 2>&1 | grep -q 'needs a terminal'"
+chk "nothing was added" sh -c "nostr-vault-setup --devices | grep -q 'No devices'"
+chk "--pair, --devices, --unpair left the settings and the services alone" test "$(same)" = "$was"
+
 # Reinstall in place keeps the mesh key; a crash restarts.
 pm_install reinstall >/dev/null 2>&1 && ok "reinstall" || no "reinstall"
 sleep 6

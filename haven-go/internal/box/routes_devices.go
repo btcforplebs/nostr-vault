@@ -2,6 +2,7 @@ package box
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 )
 
@@ -22,33 +23,17 @@ func init() {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remove needs {\"npub\":\"npub1…\"}"})
 			return
 		}
-		seeded, err := a.Devices.pairedState()
-		if err != nil {
+		rep, err := a.removePaired(in.Npub)
+		switch {
+		case errors.Is(err, ErrNotSeeded):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		case errors.Is(err, ErrDeviceNotPaired):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		case err != nil:
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
-		}
-		if !seeded {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "this box still follows your media server list: remove the device from My Devices on your phone"})
-			return
-		}
-		removed, err := a.Devices.RemoveDevice(in.Npub)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		if !removed {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "that device is not paired with this box"})
-			return
-		}
-		// From the set, with no relay read, and into the report's cache, so
-		// the screen shows the device gone now (Tron #2505).
-		rep, ok := a.Devices.PairedChanged()
-		if !ok {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the device left the paired set, but the box could not rewrite its mesh device list"})
-			return
-		}
-		if a.Devices.Removed != nil {
-			a.Devices.Removed()
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"removed": in.Npub, "devices": rep})
 	})

@@ -53,7 +53,7 @@ func TestBoxPairingRunBelongsToTheAccountThatStartedIt(t *testing.T) {
 	if n, _ := api.Pairing.Paired.Npubs(); len(n) != 0 {
 		t.Fatal("the other account got a device stored")
 	}
-	if ps := api.Pairing.Status(owner.pk); ps.State != "hello" { // not over HTTP: a GET in the same second is a replay
+	if ps := api.Pairing.Status(PairAsk{Account: owner.pk}); ps.State != "hello" { // not over HTTP: a GET in the same second is a replay
 		t.Fatalf("the owner's run was touched: %+v", ps)
 	}
 	// The owner cancels; now the other account may pair its own device.
@@ -68,7 +68,7 @@ func TestBoxPairingRunBelongsToTheAccountThatStartedIt(t *testing.T) {
 		t.Fatalf("the code names %s, want the other account", c.Owner)
 	}
 	// And the owner, in turn, sees busy.
-	if ps := api.Pairing.Status(owner.pk); ps.State != "busy" {
+	if ps := api.Pairing.Status(PairAsk{Account: owner.pk}); ps.State != "busy" {
 		t.Fatalf("owner during the other's run: %+v", ps)
 	}
 	// An expired run of another account no longer blocks.
