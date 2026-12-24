@@ -10,7 +10,7 @@ import { withImportLock } from "./import-lock.js"
 import { planFor } from "./feed-outbox-plan.js"
 import { pageRelays } from "./feed-probe.js"
 import { relayMarks, relaySince } from "./feed-marks.js"
-import { askRelay } from "./relay-ask.js"
+import { askRelay, OVER_LIMIT } from "./relay-ask.js"
 import { noteRelayFailure, noteRelayOk } from "./relay-health.js"
 import { reachableRead } from "./feed-fallback.js"
 import { sendToInboxes } from "./inbox-targets.js"
@@ -269,6 +269,9 @@ export async function syncFeed(vault, follows, relays, { onProgress = () => {}, 
     await Promise.all(new Set(wanted.map(e => sent.get(e.id))))
     // In the order the relay sent them: a later note after an earlier one means this isn't its newest page (feed-probe.js).
     const unordered = page.some((e, i) => i > 0 && e.created_at > page[i - 1].created_at)
+    // A relay cut off for ignoring the limit (relay-ask.js), and in no order: reading it in windows would bring the same
+    // flood each time (2026-12-24: 40 s). What it sent is kept, and it isn't asked again this sync.
+    if (unordered && page.length >= limit + OVER_LIMIT) { bad = true; onFailed(url) }
     return { ids: wanted.map(e => e.id), n: page.length, oldest: page.reduce((m, e) => Math.min(m, e.created_at), Infinity), failed: bad, unordered }
   }
   // A follow's own outbox relay alone, paged to the end of its window (no other relay to compare it with).
