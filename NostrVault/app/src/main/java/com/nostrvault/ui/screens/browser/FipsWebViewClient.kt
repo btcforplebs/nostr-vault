@@ -36,6 +36,8 @@ internal class FipsWebViewClient(
     /** The page on screen changed (main thread). */
     var onPage: (String) -> Unit = {}
     var onFinished: (String) -> Unit = {}
+    /** The page now on screen and in history, never one still on its way (main thread). */
+    var onArrived: (String) -> Unit = {}
 
     /** The site URL of the mesh page on screen, or null on a web page. Read on WebView's intercept threads. */
     @Volatile var meshPage: String? = null
@@ -117,7 +119,10 @@ internal class FipsWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = pageOnScreen(url)
 
-    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = pageOnScreen(url)
+    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+        pageOnScreen(url)
+        onArrived(url)
+    }
 
     /** Back/forward from the page cache never asks shouldInterceptRequest: the page on screen is the truth. */
     private fun pageOnScreen(url: String) {
