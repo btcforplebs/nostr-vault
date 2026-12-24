@@ -25,8 +25,6 @@ export const NO_OWN_RELAYS = "Your own relays aren't known: you have no relay li
 /** How old this browser's own copy may be and still be built on when none of the user's relays had a list. */
 export const MAX_LOCAL_AGE = 7 * 86400
 const ASK_MS = 6000
-/** Once most of the account's own relays sent the same newest list, how long a follow waits for the others. */
-export const FOLLOW_GRACE_MS = 1000
 
 /**
  * Whether every one of the account's own relays answered (a real EOSE) the lookup: what "you have no list" needs. With
@@ -116,16 +114,9 @@ export async function askRelay(url, filter, ms = ASK_MS) {
     try {
       // Its own timeout far past ours, so only a real EOSE calls oneose before our timer does.
       sub = relay.subscribe([filter], { eoseTimeout: ms * 10, onevent: ev => events.push(ev), oneose: () => done(true),
-        onclose: () => done(false) }) // refused ("rate-limited") or gone: no answer, and none is coming
+        onclose: () => done(false) }) // refused ("rate-limited"): no answer, and none is coming; what it sent still counts
     } catch { done(false) }
   })
-}
-
-// pubkey -> the newest list a relay sent after a lookup had stopped waiting for it (findLatestList `graceMs`).
-const late = new Map()
-const keepLate = (pubkey, events) => {
-  const ev = newestList((events ?? []).filter(e => e?.kind === 3 && e.pubkey === pubkey && verifiedCopy(e)), pubkey)
-  if (ev && newestList([ev, ...(late.has(pubkey) ? [late.get(pubkey)] : [])], pubkey) === ev) late.set(pubkey, ev)
 }
 
 /**
@@ -138,48 +129,16 @@ const keepLate = (pubkey, events) => {
  * `heard`: how many relays asked, purplepag.es too, sent their EOSE.
  * `reached`: how many own relays connected (answered or slow); one that never connected isn't (followListKnown).
  * `indexAnswered`: purplepag.es sent its EOSE (followListKnown's one-own-relay case).
- * It waits for every relay. With `graceMs` it stops waiting that long after more than half of all the own relays, and
- * at least 2, answered with the newest list seen anywhere (Haven's and the app's copies too): one relay that never
- * answers no longer holds a follow for 6 s. Each relay not waited for counts as connected and silent, so the guard is
- * asked no less. A list one of them sends later is kept (`late`): changeFollow checks it before it publishes, and the next
- * lookup starts from it.
  * `ask` is for tests. -> { base, seen: [kind 3], asked, reached, answered, heard, indexAnswered, netFound, ahead }
  */
-export async function findLatestList({ vault, pubkey, relays, known, ask = askRelay, graceMs }) {
+export async function findLatestList({ vault, pubkey, relays, known, ask = askRelay }) {
   const filter = { kinds: [3], authors: [pubkey] }
   const own = uniq(relays)
   const asked = uniq([...own, ...PROFILE_RELAYS])
-  const got = asked.map(() => null) // each relay's answer
-  let held = null // Haven's lists, once read
-  const [local, replies] = await new Promise(resolve => {
-    let left = asked.length, grace, settled = false
-    const finish = () => {
-      if (settled) return
-      settled = true
-      clearTimeout(grace)
-      resolve([held, got.map(r => r ?? { events: [], answered: false })])
-    }
-    // The newest list anywhere, held by more than half of all the own relays (not only of those that answered so far).
-    const agreed = () => {
-      const lists = got.map(r => (r?.events ?? []).filter(ev => ev?.kind === 3 && ev.pubkey === pubkey && verifiedCopy(ev)))
-      const best = newestList([...held, ...(known ? [known] : []), ...lists.flat()], pubkey)
-      const hold = lists.filter((l, i) => own.includes(asked[i]) && got[i]?.answered && newestList(l, pubkey)?.id === best?.id).length
-      return followsOf(best).length > 0 && hold >= 2 && hold * 2 > own.length
-    }
-    const check = () => {
-      if (settled || !held) return
-      if (!left) return finish()
-      if (graceMs === undefined) return
-      if (!agreed()) { clearTimeout(grace); grace = undefined } else grace ??= setTimeout(finish, graceMs)
-    }
-    vault.outbox.query(filter).catch(() => []).then(evs => { held = [...evs, ...(late.has(pubkey) ? [late.get(pubkey)] : [])]; check() })
-    asked.forEach((url, i) => Promise.resolve().then(() => ask(url, filter)).catch(() => ({ events: [], answered: false })).then(r => {
-      if (settled) return keepLate(pubkey, r?.events)
-      got[i] = r
-      left--
-      check()
-    }))
-  })
+  const [local, replies] = await Promise.all([
+    vault.outbox.query(filter).catch(() => []),
+    Promise.all(asked.map(url => ask(url, filter).catch(() => ({ events: [], answered: false })))),
+  ])
   const net = replies.flatMap(r => r.events).filter(ev => ev?.kind === 3 && ev.pubkey === pubkey && verifiedCopy(ev))
   const answered = replies.filter((r, i) => r.answered && own.includes(asked[i])).length
   const heard = replies.filter(r => r.answered).length
@@ -259,7 +218,7 @@ export function guardRefusal({ base, tags, target, follow, seen = [], appCount =
 export const setFollow = change => inTurn(`3:${change.pubkey}`, () => changeFollow({ ...change, signer: timedSigner(change.signer) }))
   .catch(e => { throw e?.cancelled ? followError("cancelled", change) : e }) // Cancel while it waited its turn
 
-async function changeFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays, graceMs = FOLLOW_GRACE_MS }) {
+async function changeFollow({ vault, signer, pubkey, target, follow, readRelays, writeRelays, ownRelays = [], known, appCount = 0, ask, publish = (urls, ev) => pool.publish(urls, ev), refreshRelays = refreshOwnRelays }) {
   if (!HEX.test(target ?? "")) throw new Error("That isn't a profile that can be followed.")
   if (target === pubkey) throw new Error("You can't follow or unfollow yourself.")
   // No own write relays known on this page: look the relay list up (and save it) before deciding anything. Only a list
@@ -271,7 +230,7 @@ async function changeFollow({ vault, signer, pubkey, target, follow, readRelays,
     ownRelays = got.relays.listed
     writeRelays = got.relays.write
   }
-  const { base, seen, asked, reached, answered, indexAnswered, netFound, ahead } = await findLatestList({ vault, pubkey, relays: ownRelays, known, ask, graceMs })
+  const { base, seen, asked, reached, answered, indexAnswered, netFound, ahead } = await findLatestList({ vault, pubkey, relays: ownRelays, known, ask })
   const tags = editedTags(base, target, follow)
   const refused = guardRefusal({ base, tags, target, follow, seen, appCount, asked, reached, answered, indexAnswered, netFound, ahead })
   // The tap's banner gives the reason in the apps' wording (follow-failure.js); exits with no shared text keep the
@@ -280,13 +239,7 @@ async function changeFollow({ vault, signer, pubkey, target, follow, readRelays,
   // Newer than the base, so no relay keeps the old list over this one on a same-second tie. findLatestList only
   // picks a base dated before now + MAX_SKEW, so this is never later than that.
   const template = { kind: 3, created_at: Math.max(now(), (base?.created_at ?? 0) + 1), tags, content: base?.content ?? "" }
-  // A relay the lookup stopped waiting for sent a newer list while the signer was asked: this one is out of date, so it
-  // goes nowhere. The next try is built on that newer list.
-  const send = (urls, ev) => {
-    if (late.has(pubkey) && newestList([base, late.get(pubkey)].filter(Boolean), pubkey) !== base) throw new Error("A newer follow list just came in from one of your relays. Nothing changed. Try again.")
-    return publish(urls, ev)
-  }
-  const { event, taken, settled } = await publishFollowList({ vault, signer, pubkey, template, writeRelays, publish: send }).catch(e => {
+  const { event, taken, settled } = await publishFollowList({ vault, signer, pubkey, template, writeRelays, publish }).catch(e => {
     throw followError(e?.code ?? "other", { follow, detail: e?.code === "vault" ? e.reason : String(e?.message ?? e) })
   })
   // Following Backup keeps the old list and the new one (loaded late: that module imports this one).
