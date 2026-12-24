@@ -103,7 +103,7 @@
                     <li><a href="/docs/mesh/photo-server/">Photo server <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/remove-a-device/">Remove a device <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/mesh/fips-node/">FIPS Node <span class="docs-nav-tag">3.5</span></a></li>
-                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5</span></a></li>
+                    <li><a href="/docs/mesh/host-a-site/">Host a site <span class="docs-nav-tag">3.5.3</span></a></li>
                     <li><a href="/docs/mesh/advanced/">More options <span class="docs-nav-tag">3.5</span></a></li>
                     <li><a href="/docs/browser-relay/">Browser vault</a></li>
                 </ul>
@@ -184,9 +184,16 @@
                 <h2 id="following-backup">Get old follows back</h2>
                 <p>A buggy app can wipe your follow list. Nostr Vault saves a copy on your device each time it changes, and
                     keeps the last 50. They are in the same place as the versions your vault keeps.</p>
+                <p><strong>iPhone, iPad and Mac (3.5.2):</strong></p>
                 <ol>
-                    <li>Open <span class="path">Settings &rarr; List backups &rarr; Follows</span> (Mac: Settings &rarr; Backups
-                        &rarr; List backups &rarr; Follows; web: Settings &rarr; Recover a List &rarr; Follows).</li>
+                    <li>Open <span class="path">Settings &rarr; Following Backup</span> (Mac: Settings &rarr; Backups).</li>
+                    <li>Pick a snapshot. It shows who you no longer follow and who was added since.</li>
+                    <li>Re-follow one person, or tap <strong>Restore This List</strong> to put the whole list back.</li>
+                    <li>Confirm. The restored list replaces your current one and is published to your relays.</li>
+                </ol>
+                <p><strong>Android and the web</strong> (iPhone, iPad and Mac from 3.5.3):</p>
+                <ol>
+                    <li>Open <span class="path">Settings &rarr; List backups &rarr; Follows</span> (web: Settings &rarr; Recover a List &rarr; Follows).</li>
                     <li>Pick a version. The copies from your device are under <strong>Saved on this device</strong>; the web app
                         shows every version in one list. Tap <strong>Restore</strong> to see who you would follow again and who
                         you would unfollow. Nothing changes yet.</li>
@@ -195,7 +202,7 @@
                         published to your relays.</li>
                 </ol>
                 <p>In the apps, your vault must be running to restore a list.</p>
-                <p>If your list was wiped somewhere else, tap <strong>Scan Relays</strong> under <strong>On your relays</strong>
+                <p>If your list was wiped somewhere else, tap <strong>Scan Relays</strong>
                     to look for older ones there. The web app looks each time you open the page.</p>
                 </section>
 
@@ -255,7 +262,7 @@
                 </div>
                 </section>
             </article>
-            <p class="docs-checked">Checked against Nostr Vault 3.5.3 (iPhone, iPad, Mac 150; Android 167) and the web app.</p>
+            <p class="docs-checked">Checked against Nostr Vault 3.5.2 (iPhone, iPad, Mac), 3.5.3 (Android) and the web app.</p>
             <div class="docs-pager" role="navigation" aria-label="Next and previous">
                 <a class="prev" href="/docs/vault/who-can-reach-you/"><span>Previous</span>Who Can Reach You</a>
                 <a class="next" href="/docs/media/"><span>Next</span>Media servers</a>

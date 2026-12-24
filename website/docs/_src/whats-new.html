@@ -18,9 +18,68 @@
 -->
 
 <section id="v3-5-3">
-<p class="eyebrow">iPhone, iPad and Mac 3.5.3 (153) &middot; Android 3.5.3 (169) &middot; the web</p>
+<p class="eyebrow">Android 3.5.3 (169)<!--if:apple--> &middot; iPhone, iPad and Mac 3.5.3<!--else--> out now &middot; iPhone, iPad and Mac coming soon<!--endif--><!--if:web--> &middot; the web<!--else--> &middot; the web coming soon<!--endif--></p>
 <h2>3.5.3</h2>
+<h3 id="v3-5-3-android">Android</h3>
+<p>Out now, version 3.5.3 (169): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-b169">GitHub</a>.</p>
+<ul>
+    <li><strong>Make a meme.</strong> A new button when you write a post: pick a template or a GIF, type on it and
+        attach it. See <a class="inline" href="/docs/media/#memes">Make a meme</a>.</li>
+    <li><strong>Private bookmarks.</strong> <strong>Bookmark privately</strong> in a note's &bull;&bull;&bull; menu
+        keeps a bookmark only you can see, and you can switch one between public and private. See
+        <a class="inline" href="/docs/vault/#bookmarks">Bookmarks</a>.</li>
+    <li><strong>Host your sites.</strong> A site you added on your Mac can run from your phone too, also in the
+        background. It needs the FIPS Node app<!--if:apple--><!--else-->, and Nostr Vault 3.5.3 on the Mac, coming soon<!--endif-->. See
+        <a class="inline" href="/docs/mesh/host-a-site/#android">Host a site: on Android</a>.</li>
+    <li><strong>See who's live on the globe.</strong> On the WoT tab, people in your web get a red ring while they
+        stream and a purple one while they're in a HiveTalk room. The <strong>Live</strong> button lists them all. See
+        <a class="inline" href="/docs/web-of-trust/#live">Who's live</a>.</li>
+    <li><strong>Links in Messages are cards.</strong> A link to a post, article or live stream shows as a small card.
+        Tap it to load it. Lightning invoices, sound files and Cashu tokens show in the message too. See
+        <a class="inline" href="/docs/messages/#links">Links in messages</a>.</li>
+    <li><strong>Message requests.</strong> Photos and videos in a request wait for your tap. See
+        <a class="inline" href="/docs/messages/#requests">Message requests</a>.</li>
+    <li><strong>Save your ranking for the web.</strong> With a desktop Vault, save its ranking as a file, and the web app
+        can show Hops 3 to 5<!--if:web--><!--else--> once its own update is live<!--endif-->. See <a class="inline" href="/docs/web-of-trust/#web-ranking">Hops 3 to 5 in the web
+        app</a>.</li>
+    <li><strong>Add Account takes what sign-in takes</strong>, in one box: an npub, name@domain, nsec, ncryptsec or
+        bunker link. See <a class="inline" href="/docs/keys/#add">Add another account</a>.</li>
+    <li><strong>Follow backups and list backups are on one page</strong>, List backups. See
+        <a class="inline" href="/docs/backup/#following-backup">Get old follows back</a>.</li>
+    <li><strong>Steadier feed.</strong> Posts open in one smooth move, photos and link cards load without moving the
+        feed, and an open thread keeps its place.</li>
+    <li><strong>Each account has its own relays.</strong> With more than one account, the Relays page shows and saves
+        the relays of the one you're using. See <a class="inline" href="/docs/relays/#accounts">Relays per
+        account</a>.</li>
+    <li><strong>Zaps, boosts and streamed payments</strong> are more careful when your wallet is slow to answer: the app
+        says the payment may still go through, so you can check before you pay again.</li>
+    <li><strong>Boost posts have a Play button.</strong> It plays the episode and opens its show in Audio.</li>
+    <li><strong>Remote signers.</strong> When your signer doesn't answer, the app keeps asking for up to 5 minutes, and
+        you can cancel. See <a class="inline" href="/docs/keys/signers/#tips">Good to know</a>.</li>
+    <li><strong>Fill your feed.</strong> Following people from the guide works, also with Amber.</li>
+    <li><strong>Group chats</strong> stay where you're reading when new messages arrive.</li>
+    <li><strong>Photo zoom.</strong> Double tap grows a photo smoothly, and a pinch springs back.</li>
+    <li><strong>Reposts.</strong> Threaded View says who reposted a note, and By person has the
+        <strong>Reposts</strong> button.</li>
+    <li><strong>Profiles stay in date order</strong> while you scroll back.</li>
+    <li><strong>Recent.</strong> The first page of the Vault tab is now called Recent.</li>
+    <li><strong>Quotes of your posts</strong> show in your notifications also when the other app didn't tag you.</li>
+    <li><strong>Voice rooms.</strong> Your music plays quieter, so voices stay clear.</li>
+    <li><strong>Mesh sites.</strong> A link from a web page to a <code>.fips</code> site asks before it opens. See
+        <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites</a>.</li>
+    <li><strong>Unsent posts come back.</strong> An article, recipe or poll that no relay took stays open with your
+        draft.</li>
+    <li><strong>Podcast shows</strong> keep the details you didn't change when you edit them, such as categories.</li>
+    <li><strong>Preview cards for mesh links.</strong> A <code>.fips</code> link in a post shows as a card. Nothing is
+        contacted until you tap it, and the card says why if it can't load. It loads through the built-in mesh. See
+        <a class="inline" href="/docs/mesh/fips-node/#cards">Preview cards for mesh links</a>.</li>
+    <li><strong>Proof of Work</strong> is for posts only. With it on, likes and private messages go out without the wait.</li>
+    <li>The vault is more stable and handles a full disk better.</li>
+</ul>
 <h3 id="v3-5-3-apple">iPhone, iPad and Mac</h3>
+<!--if:apple--><!--else--><p><span class="tag tag-next">Coming soon</span> 3.5.3 is waiting for the App Store. The App Store has 3.5.2 today.</p>
+<!--endif-->
 <ul>
     <li><strong>New animations</strong> across the app: opening and closing posts and threads, switching tabs. They
         follow Reduce Motion.</li>
@@ -84,63 +143,17 @@
         and categories.</li>
     <li>The vault is more stable and handles a full disk better.</li>
 </ul>
-<h3 id="v3-5-3-android">Android</h3>
-<ul>
-    <li><strong>Make a meme.</strong> A new button when you write a post: pick a template or a GIF, type on it and
-        attach it. See <a class="inline" href="/docs/media/#memes">Make a meme</a>.</li>
-    <li><strong>Private bookmarks.</strong> <strong>Bookmark privately</strong> in a note's &bull;&bull;&bull; menu
-        keeps a bookmark only you can see, and you can switch one between public and private. See
-        <a class="inline" href="/docs/vault/#bookmarks">Bookmarks</a>.</li>
-    <li><strong>Host your sites.</strong> A site you added on your Mac can run from your phone too, also in the
-        background. It needs the FIPS Node app. See
-        <a class="inline" href="/docs/mesh/host-a-site/#android">Host a site: on Android</a>.</li>
-    <li><strong>See who's live on the globe.</strong> On the WoT tab, people in your web get a red ring while they
-        stream and a purple one while they're in a HiveTalk room. The <strong>Live</strong> button lists them all. See
-        <a class="inline" href="/docs/web-of-trust/#live">Who's live</a>.</li>
-    <li><strong>Links in Messages are cards.</strong> A link to a post, article or live stream shows as a small card.
-        Tap it to load it. Lightning invoices, sound files and Cashu tokens show in the message too. See
-        <a class="inline" href="/docs/messages/#links">Links in messages</a>.</li>
-    <li><strong>Message requests.</strong> Photos and videos in a request wait for your tap. See
-        <a class="inline" href="/docs/messages/#requests">Message requests</a>.</li>
-    <li><strong>Save your ranking for the web.</strong> With a desktop Vault, save its ranking as a file, and the web app
-        can show Hops 3 to 5. See <a class="inline" href="/docs/web-of-trust/#web-ranking">Hops 3 to 5 in the web
-        app</a>.</li>
-    <li><strong>Add Account takes what sign-in takes</strong>, in one box: an npub, name@domain, nsec, ncryptsec or
-        bunker link. See <a class="inline" href="/docs/keys/#add">Add another account</a>.</li>
-    <li><strong>Follow backups and list backups are on one page</strong>, List backups. See
-        <a class="inline" href="/docs/backup/#following-backup">Get old follows back</a>.</li>
-    <li><strong>Steadier feed.</strong> Posts open in one smooth move, photos and link cards load without moving the
-        feed, and an open thread keeps its place.</li>
-    <li><strong>Each account has its own relays.</strong> With more than one account, the Relays page shows and saves
-        the relays of the one you're using. See <a class="inline" href="/docs/relays/#accounts">Relays per
-        account</a>.</li>
-    <li><strong>Zaps, boosts and streamed payments</strong> are more careful when your wallet is slow to answer: the app
-        says the payment may still go through, so you can check before you pay again.</li>
-    <li><strong>Boost posts have a Play button.</strong> It plays the episode and opens its show in Audio.</li>
-    <li><strong>Remote signers.</strong> When your signer doesn't answer, the app keeps asking for up to 5 minutes, and
-        you can cancel. See <a class="inline" href="/docs/keys/signers/#tips">Good to know</a>.</li>
-    <li><strong>Fill your feed.</strong> Following people from the guide works, also with Amber.</li>
-    <li><strong>Group chats</strong> stay where you're reading when new messages arrive.</li>
-    <li><strong>Photo zoom.</strong> Double tap grows a photo smoothly, and a pinch springs back.</li>
-    <li><strong>Reposts.</strong> Threaded View says who reposted a note, and By person has the
-        <strong>Reposts</strong> button.</li>
-    <li><strong>Profiles stay in date order</strong> while you scroll back.</li>
-    <li><strong>Recent.</strong> The first page of the Vault tab is now called Recent.</li>
-    <li><strong>Quotes of your posts</strong> show in your notifications also when the other app didn't tag you.</li>
-    <li><strong>Voice rooms.</strong> Your music plays quieter, so voices stay clear.</li>
-    <li><strong>Mesh sites.</strong> A link from a web page to a <code>.fips</code> site asks before it opens. See
-        <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites</a>.</li>
-    <li><strong>Unsent posts come back.</strong> An article, recipe or poll that no relay took stays open with your
-        draft.</li>
-    <li><strong>Podcast shows</strong> keep the details you didn't change when you edit them, such as categories.</li>
-    <li><strong>Preview cards for mesh links.</strong> A <code>.fips</code> link in a post shows as a card. Nothing is
-        contacted until you tap it, and the card says why if it can't load. It loads through the built-in mesh. See
-        <a class="inline" href="/docs/mesh/fips-node/#cards">Preview cards for mesh links</a>.</li>
-    <li><strong>Proof of Work</strong> is for posts only. With it on, likes and private messages go out without the wait.</li>
-    <li>The vault is more stable and handles a full disk better.</li>
-</ul>
 <h3 id="v3-5-3-web">The web</h3>
+<p>In the web app now:</p>
 <ul>
+    <li><strong>Make a meme.</strong> Pick a template or a GIF, type on it and attach it. See
+        <a class="inline" href="/docs/media/#memes">Make a meme</a>.</li>
+    <li><strong>Links in Messages are cards.</strong> A link to a post, article or live stream shows as a small card.
+        Tap it to load it. See <a class="inline" href="/docs/messages/#links">Links in messages</a>.</li>
+</ul>
+<!--if:web--><p>And with this update:</p>
+<!--else--><p><span class="tag tag-next">Coming soon</span> The next update adds:</p>
+<!--endif--><ul>
     <li><strong>See who's live on the globe.</strong> On the WoT tab, people in your web get a red ring while they
         stream and a purple one while they're in a HiveTalk room. The <strong>Live</strong> button lists them all. See
         <a class="inline" href="/docs/web-of-trust/#live">Who's live</a>.</li>
@@ -149,10 +162,8 @@
         the web app</a>.</li>
     <li><strong>Private bookmarks.</strong> <strong>Bookmark privately</strong> in a note's &bull;&bull;&bull; menu
         keeps a bookmark only you can see. See <a class="inline" href="/docs/vault/#bookmarks">Bookmarks</a>.</li>
-    <li><strong>Make a meme.</strong> Pick a template or a GIF, type on it and attach it. See
-        <a class="inline" href="/docs/media/#memes">Make a meme</a>.</li>
-    <li><strong>Links in Messages are cards.</strong> Lightning invoices, sound files and Cashu tokens show in the
-        message too. See <a class="inline" href="/docs/messages/#links">Links in messages</a>.</li>
+    <li><strong>More cards in Messages.</strong> Lightning invoices, sound files and Cashu tokens show in the message. See
+        <a class="inline" href="/docs/messages/#links">Links in messages</a>.</li>
     <li><strong>Boost posts have a Play button</strong> when the web app can find the show. It opens the episode in
         Audio.</li>
     <li><strong>Remote signers.</strong> When your signer doesn't answer, the web app keeps asking for up to 5 minutes,

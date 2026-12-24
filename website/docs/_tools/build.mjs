@@ -41,9 +41,34 @@ const SECTIONS = [
     { key: 'dev', title: 'Developers' },
 ];
 
+// 3.5.3 went out one platform at a time. Set a platform to true the day it is out, then run the build: its new steps
+// replace the old ones and its "coming soon" tags go. Sources use
+//   <!--if:apple-->3.5.3 text<!--else-->text for the version people have now<!--endif-->   (else is optional)
+//   {{soon:apple}} {{soon:web}} {{soon:apple,web}}   a "coming soon" tag, gone once it is out
+const OUT = { apple: false, web: false };
+const OUT_NAMES = { apple: 'iPhone, iPad, Mac', web: 'web' };
+
+function released(raw, rel) {
+    const known = (k) => { if (!(k in OUT)) throw new Error(`${rel}: unknown platform "${k}"`); return OUT[k]; };
+    const text = raw
+        .replace(/<!--if:(\w+)-->([\s\S]*?)<!--endif-->/g, (_, k, inner) => {
+            const [now, before = ''] = inner.split('<!--else-->');
+            return known(k) ? now : before;
+        })
+        .replace(/\{\{soon:([\w,]+)\}\}/g, (_, list) => {
+            const left = list.split(',').filter((k) => !known(k)).map((k) => OUT_NAMES[k]).join(', ');
+            return left && `<span class="tag tag-next">${left[0].toUpperCase()}${left.slice(1)}: coming soon</span>`;
+        });
+    if (/<!--(if:|else|endif)|\{\{soon/.test(text)) throw new Error(`${rel}: an if/else/endif or {{soon}} doesn't match up`);
+    return text;
+}
+
 const BANNERS = {
     '3.0': '<strong>3.0 coming soon.</strong> This page is about Nostr Vault 3.0, which is in testing. The apps you can download today are 2.7.2.',
-    '3.5': '<strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone and iPad 3.5.1, Android 3.5.0 and the web have it. The Mac App Store has 3.3.4 until Mac 3.5 passes review.',
+    '3.5': '<strong>New in 3.5.</strong> This page is about Nostr Vault 3.5: iPhone, iPad and Mac 3.5.2, Android 3.5.3 and the web have it.',
+    '3.5.3': OUT.apple
+        ? '<strong>New in 3.5.3.</strong> This page is about Nostr Vault 3.5.3 on iPhone, iPad, Mac and Android.'
+        : '<strong>Coming soon.</strong> Hosting starts on the Mac, with Nostr Vault 3.5.3, which is waiting for the App Store. iPhone and iPad get it with 3.5.3 too. Android 3.5.3 is out and can host a site once you have added one on a Mac.',
 };
 
 const LABEL_SOURCES = {
@@ -84,7 +109,7 @@ function readPages() {
     const pages = [];
     for (const file of walk(SRC, ['.html'])) {
         const rel = path.relative(SRC, file).replace(/\\/g, '/');
-        const raw = fs.readFileSync(file, 'utf8');
+        const raw = released(fs.readFileSync(file, 'utf8'), rel);
         const m = raw.match(/^<!--page\s*([\s\S]*?)-->\s*/);
         if (!m) throw new Error(`${rel}: no <!--page {…} --> front matter`);
         let meta;

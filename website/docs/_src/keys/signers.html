@@ -36,9 +36,9 @@
 
 <h2 id="setup">Sign in with a signer during setup</h2>
 <ol class="steps">
-    <li>Choose <span class="ui">Bring an account</span>. The next screen has
+    <li>Choose <span class="ui">Bring an account</span>. <!--if:apple-->The next screen has<!--else-->On iPhone and Android, the next screen has<!--endif-->
         <span class="ui">Use a signer app</span> under the box (and <span class="ui">Use Amber</span> on Android when
-        Amber is installed).</li>
+        Amber is installed).<!--if:apple--><!--else--> On a Mac, choose <strong>Remote Signer</strong>.<!--endif--></li>
     <li>The signer opens, or a code shows on screen to scan with a signer on another device.</li>
     <li>Approve the connection in the signer, then come back to Nostr Vault. If the signer didn't open, tap
         <span class="ui">Open Clave again</span> (Android: <span class="ui">Open signer again</span>), or
@@ -46,7 +46,11 @@
 </ol>
 <p>Or paste a <code>bunker://</code> link from any signer app into the same box.</p>
 
-<h2 id="add">Add a signer to an account you already have</h2>
+<!--if:apple--><!--else--><div class="shots mac">
+    <figure><img src="/docs/img/mac/setup-clave.webp" alt="Remote Signer on Mac: Connect with Clave on your iPhone" width="1200" height="1624" loading="lazy"><figcaption>Remote Signer on Mac: Connect with Clave on your iPhone</figcaption></figure>
+</div>
+
+<!--endif--><h2 id="add">Add a signer to an account you already have</h2>
 <ol class="steps">
     <li>Open <span class="path">Settings &rarr; Accounts &amp; Keys</span> and tap the account.</li>
     <li>Tap <span class="ui">Connect Remote Signer</span>.</li>
@@ -80,7 +84,7 @@
         for a pending request.</li>
     <li><span class="tag tag-test">3.5.3</span> If a remote signer doesn't answer, the app keeps asking for up to 5
         minutes and shows <strong>Still trying your signer…</strong> with <span class="ui">Cancel</span> (every app,
-        the web too). On a phone, tablet or Mac, opening Nostr Vault again asks at once.</li>
+        the web too). {{soon:apple,web}} On a phone, tablet or Mac, opening Nostr Vault again asks at once.</li>
     <li>Sending to your own devices doesn't need the signer. Since 3.2.2, with a bunker (or Amber on Android), posts,
         photos and files reach the devices in Your Devices without a tap, signed with the phone's own mesh key. Only a
         copy to a public media server asks your signer.</li>
