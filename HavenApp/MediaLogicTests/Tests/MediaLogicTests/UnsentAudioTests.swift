@@ -70,6 +70,19 @@ final class UnsentAudioTests: XCTestCase {
         XCTAssertTrue(form.contains("if attempt.discarded { Self.takeBack(attempt) }"))
     }
 
+    /// Reading the list and signing it both take a while; the account can change meanwhile.
+    func testAShowListIsOnlySignedByItsOwnAccount() throws {
+        let publisher = try source("Services/Podcast/PodcastPublisher.swift")
+        let start = try XCTUnwrap(publisher.range(of: "static func publishOwnerLists("))
+        let end = try XCTUnwrap(publisher.range(of: "private static func signAsOwner("))
+        let lists = publisher[start.lowerBound..<end.lowerBound]
+        XCTAssertTrue(lists.contains("signAsOwner(t, owner: owner.lowercased(), nostr: nostr)"))
+        XCTAssertFalse(lists.contains("ModePostPublisher.publish("), "that signs as whichever account is active")
+        XCTAssertTrue(publisher.contains("publishOwnerLists(shows: shows, owner: owner, nostr: nostr)"))
+        let page = try source("Views/Podcasts/Publish/PodcastManageShowPage.swift")
+        XCTAssertTrue(page.contains("let owner = owner, asMe = asMe\n        Task {"), "fixed at the tap")
+    }
+
     func testAGroupChatIsFoundByAMembersName() throws {
         let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
         XCTAssertEqual(DMRoom.members(DMRoom.id([a, b])), [a, b])
