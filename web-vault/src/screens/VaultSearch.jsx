@@ -7,6 +7,7 @@ import { ArticleCard } from "../components/ArticleCard.jsx"
 import { useBlocks } from "../components/useBlocks.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { ARTICLE_KIND, SECTIONS, searchVault, terms } from "../net/vault-search.js"
+import { VAULT_FIND, takeVaultSearch } from "../net/vault-search-open.js"
 import { loadMine } from "../net/vault-mine.js"
 import { loadBookmarks } from "../net/bookmarks.js"
 import { entries as bookmarkEntries } from "../net/bookmark-entries.js"
@@ -48,6 +49,14 @@ export function useVaultSearch(ctx) {
   // A short pause, so typing doesn't walk the stores per key; Return searches at once.
   useEffect(() => { const q = text.trim(); if (q === live.current) return; const t = setTimeout(() => run(q), 300); return () => clearTimeout(t) }, [text])
   const now = q => { setText(q); run(q.trim()) }
+  // Words sent from the Web of Trust search ("3 in your Vault"): searched at once.
+  const nowRef = useRef(now)
+  nowRef.current = now
+  useEffect(() => {
+    const take = () => { const q = takeVaultSearch(); if (q) nowRef.current(q) }
+    take()
+    addEventListener(VAULT_FIND, take); return () => removeEventListener(VAULT_FIND, take)
+  }, [])
   return { text, setText, now, found, busy }
 }
 

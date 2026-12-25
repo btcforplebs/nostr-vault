@@ -14,11 +14,12 @@ import { withoutOwnNotes } from "../net/own-notes.js"
 
 const DEBOUNCE_MS = 300
 const storage = () => globalThis.localStorage
+const NONE_MINE = { count: 0, more: false }
 
 /**
  * Search's data, as the screen draws it (and the desktop Reader's Search, napplet/reader-search.js): live results 300 ms
  * after the last key, a pasted profile shown at once, a pasted note opened, Return now. -> { text, setText, found,
- * sources, finished, filter, setFilter, recent, setRecent, submit(onProfile), clear, shown, blocked }. `localFor(text)` ->
+ * sources, finished, slow, mine, filter, setFilter, recent, setRecent, submit(onProfile), clear, shown, blocked }. `localFor(text)` ->
  * pubkeys already on hand to show with the people the sources send (the WoT page's own web, WotSearch.jsx). `othersNotes`
  * leaves out notes by any account signed in here (the WoT page: your own are in the Vault's search, net/own-notes.js).
  */
@@ -27,6 +28,8 @@ export function useSearch(ctx, { localFor, othersNotes = false } = {}) {
   const [found, setFound] = useState(null) // null | { people: [pubkey], notes: [event], direct? } as the sources answered
   const [sources, setSources] = useState([]) // one chip per source: { id, label, state, count, reason }
   const [finished, setFinished] = useState(true)
+  const [slow, setSlow] = useState(false) // two seconds in, for "Nothing found so far"
+  const [mine, setMine] = useState(NONE_MINE) // your own notes that match: the Vault search's, offered from here
   const [filter, setFilter] = useState(NO_FILTER)
   const [recent, setRecent] = useState(() => loadRecent(storage()))
   const seq = useRef(0) // a slow answer to an older query must not replace a newer one
@@ -37,7 +40,7 @@ export function useSearch(ctx, { localFor, othersNotes = false } = {}) {
   useEffect(() => () => cancelSearch.current?.(), [])
   const openNote = id => { location.hash = `#/thread/${id}` } // the thread screen fetches a note Haven lacks
 
-  const stop = () => { cancelSearch.current?.(); cancelSearch.current = null; setSources([]); setFinished(true) }
+  const stop = () => { cancelSearch.current?.(); cancelSearch.current = null; setSources([]); setFinished(true); setSlow(false); setMine(NONE_MINE) }
   const run = (input, n) => {
     const q = parseQuery(input)
     if (q.type !== "search" || q.text.length < MIN_QUERY) stop()
@@ -51,14 +54,14 @@ export function useSearch(ctx, { localFor, othersNotes = false } = {}) {
     if (q.text.length < MIN_QUERY) { setFound(null); return }
     setRecent(saveRecent(storage(), q.text))
     cancelSearch.current?.()
-    setFinished(false) // the last query's results stay up until this one has some
+    setFinished(false); setSlow(false); setMine(NONE_MINE) // the last query's results stay up until this one has some
     cancelSearch.current = startSearch(q.text, {
-      vault: ctx.vault, me: ctx.session.pubkey,
+      vault: ctx.vault, me: ctx.session.pubkey, own: othersNotes ? [...own, ctx.session.pubkey] : [],
       onUpdate: snap => {
         if (n !== seq.current) return
         snap.people.forEach(putProfile)
-        if (snap.people.length || snap.notes.length || snap.finished) setFound({ people: snap.people.map(ev => ev.pubkey), notes: snap.notes })
-        setSources(snap.sources); setFinished(snap.finished)
+        if (snap.people.length || snap.notes.length || snap.finished || snap.slow) setFound({ people: snap.people.map(ev => ev.pubkey), notes: snap.notes })
+        setSources(snap.sources); setFinished(snap.finished); setSlow(snap.slow); setMine(snap.mine)
         if (snap.notes.length) fetchProfiles(ctx.vault, snap.notes.map(ev => ev.pubkey), ctx.account.relays.read).catch(() => {})
       },
     })
@@ -90,5 +93,5 @@ export function useSearch(ctx, { localFor, othersNotes = false } = {}) {
     people: got.direct ? got.people : visiblePeople(uniq([...got.people, ...local]), blocked),
     notes: visibleNotes(othersNotes ? withoutOwnNotes(got.notes, [...own, ctx.session.pubkey]) : got.notes, blocked),
   }, text, { me: ctx.session.pubkey, follows: ctx.account.follows, wot, filter: got.direct ? NO_FILTER : filter, fold: !got.direct, profileOf: getProfile, rankCopy: rankCopyFor(ctx.session.pubkey), own })
-  return { text, setText, found, sources, finished, filter, setFilter, recent, setRecent, submit, clear, shown, blocked }
+  return { text, setText, found, sources, finished, slow, mine, filter, setFilter, recent, setRecent, submit, clear, shown, blocked }
 }
