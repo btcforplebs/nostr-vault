@@ -4,7 +4,7 @@
 // from the phone or a box (net/audio-publish.js SHOW_KEY_ELSEWHERE). Posted only when you press Publish.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext } from "../../net/actions.js"
-import { EMPTY_SHOW, asMeBlocked, findOwnShow, publishShow, showFormFrom, showProblem } from "./podcast-publish.js"
+import { EMPTY_SHOW, asMeBlocked, findOwnShow, publishShow, rebasedForm, showFormFrom, showProblem } from "./podcast-publish.js"
 import { PictureField, useOwnShow } from "./PodcastFields.jsx"
 import { forgetForm, keep, keptOf } from "./kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
@@ -20,11 +20,17 @@ export function PodcastShowScreen({ ctx = actionContext(), find = findOwnShow, p
   const [done, setDone] = useState(false)
   const found = own.found
   const editing = !!found?.show
-  // The show's own words fill the form, unless changes to this same show were kept from before (kept-form.js).
-  useEffect(() => { if (found?.show && keptOf(key, "of") !== found.show.id) setForm(showFormFrom(found.show)) }, [found?.show?.id])
+  // The show's own words fill the form. Changes kept from before (kept-form.js) go on top, also when the show was edited
+  // elsewhere since; `of` is the show they were made to.
+  useEffect(() => {
+    const of = keptOf(key, "of")
+    if (!found?.show || of?.id === found.show.id) return
+    setForm(of ? rebasedForm(form, of, found.show) : showFormFrom(found.show))
+    if (of) { keep(key, "form", rebasedForm(form, of, found.show)); keep(key, "of", found.show) }
+  }, [found?.show?.id])
   if (!ctx) return null
   const readOnly = !ctx.signer || ctx.signer.readOnly
-  const set = (k, v) => setForm(f => { const next = { ...f, [k]: v }; keep(key, "form", next); keep(key, "of", found?.show?.id); return next })
+  const set = (k, v) => setForm(f => { const next = { ...f, [k]: v }; keep(key, "form", next); keep(key, "of", found?.show); return next })
   const problem = showProblem(form, art)
   const blocked = found && asMeBlocked(found.slot)
   const publish = async () => {

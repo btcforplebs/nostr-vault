@@ -4,7 +4,7 @@
 // and a show with its own key publishes from the phone or a box (net/audio-publish.js SHOW_KEY_ELSEWHERE, Tron S5).
 // 10154 is replaceable, so one "as me" show per account: the forms check the account's relays for it first. Kept free
 // of the pages so the tests can build every event.
-import { addingShow, episodeEvent, newGuid, ownerListEvents, showEvent } from "../../net/audio-publish.js"
+import { episodeEvent, newGuid, ownerListEvents, showEvent } from "../../net/audio-publish.js"
 import { publishAction } from "../../net/actions.js"
 import { askRelay } from "../../net/follows.js"
 import { uniq } from "../../net/pool.js"
@@ -38,8 +38,8 @@ export function showFormFrom(ev) {
 
 /**
  * The account's own show and its list of shows, from its relays: { show: newest 10154 or null, list: newest
- * 10064/10164 or null, slot, listKnown, silent }. `answered` counts relays that sent their EOSE (askRelay), so a relay
- * that timed out is never read as "no show". `ask` is for tests.
+ * 10064/10164 or null, lists: the newest of each of the two, slot, listKnown, silent }. `answered` counts relays that
+ * sent their EOSE (askRelay), so a relay that timed out is never read as "no show". `ask` is for tests.
  *
  * `listKnown`: whether `list` is safe to build on. Saving a show signs the whole list again, so one built on an old copy,
  * or on none, drops every other show in it (web bug hunt 2026-12-22, #3). Your own write relays decide it, where the
@@ -56,17 +56,18 @@ export async function findOwnShow(ctx, { ask = askRelay } = {}) {
     ...relays.map(url => ask(url, filter).catch(() => ({ events: [], answered: false }))),
   ])
   let show = null, list = null
+  const kinds = new Map()
   for (const ev of [...(kept ?? []), ...replies.flatMap(r => r.events ?? [])]) {
     if (String(ev?.pubkey ?? "").toLowerCase() !== owner) continue
     if (ev.kind === KIND.nativeShow && isNewer(ev, show)) show = ev
-    else if (OWNER_LIST_KINDS.includes(ev.kind) && isNewer(ev, list)) list = ev
+    else if (OWNER_LIST_KINDS.includes(ev.kind)) { if (isNewer(ev, list)) list = ev; if (isNewer(ev, kinds.get(ev.kind))) kinds.set(ev.kind, ev) }
   }
   const listed = ctx?.account?.relays?.listed ?? []
   const own = relays.map((url, i) => ({ url, ...replies[i] })).filter(r => (listed.length ? listed : ctx?.account?.relays?.write ?? []).includes(r.url))
   const answered = own.filter(r => r.answered).length
   const silent = own.filter(r => !r.answered && r.connected !== false).map(r => r.url)
   const listKnown = own.length > 0 && !silent.length && (answered === own.length || (!!list && answered * 2 > own.length))
-  return { show, list, slot: asMeSlot(!!show, replies.filter(r => r.answered).length), listKnown, silent }
+  return { show, list, lists: [...kinds.values()], slot: asMeSlot(!!show, replies.filter(r => r.answered).length), listKnown, silent }
 }
 
 /** Why the show's Publish is off, or null. */
@@ -77,41 +78,76 @@ export const showProblem = (form, art) => (form.title.trim() ? pictureProblem(ar
 export const pictureProblem = art =>
   art === "sending" ? "Wait for the picture to finish uploading." : art === "failed" ? "The picture didn't upload. Choose it again or remove it." : null
 
+// The form's fields as the show's tags. `many`: the form edits the first one only.
+const FIELDS = [["title", "title"], ["image", "image"], ["description", "description"], ["website", "website", true], ["category", "t", true], ["language", "language"]]
+const written = (field, v) => { const s = String(v ?? "").trim(); return field === "category" ? s.toLowerCase() : s }
+/** The fields of `form` the person changed, against the show the form was filled from. */
+const changedFields = (form, base) => { const was = showFormFrom(base); return FIELDS.filter(([f]) => written(f, form[f]) !== written(f, was[f])) }
+
+/** `form`, filled from `base` and then edited, on top of `latest`: the person's own changes, and the rest as it is now. */
+export function rebasedForm(form, base, latest) {
+  const out = showFormFrom(latest)
+  for (const [f] of changedFields(form, base)) out[f] = form[f]
+  return out
+}
+
+/** The tags of `latest` with only what the person changed: an edit made elsewhere since `base` stays, and so does
+ *  every tag the form doesn't know. The same field changed in both places is the person's. */
+function editedTags(form, me, { latest, base, guid }) {
+  const tags = latest.tags.filter(t => Array.isArray(t)).map(t => [...t])
+  const first = name => tags.findIndex(t => t[0] === name)
+  const put = (at, tag) => { const end = first("alt"); tags.splice(at >= 0 ? at : end >= 0 ? end : tags.length, 0, tag) }
+  for (const [f, name, many] of changedFields(form, base)) {
+    const value = written(f, form[f]), at = first(name), same = v => tags.findIndex(t => t[0] === name && written(f, t[1]) === v)
+    // The one the form showed. Gone since, the first one is what they put in its place, unless it was there all along.
+    const shown = many ? same(written(f, showFormFrom(base)[f])) : -1
+    const stood = many && at >= 0 && (base?.tags ?? []).some(t => t[0] === name && written(f, t[1]) === written(f, tags[at][1]))
+    const old = shown >= 0 ? shown : stood ? -1 : at
+    if (old >= 0) tags.splice(old, 1)
+    if (!value) continue
+    for (let i = same(value); many && i >= 0; i = same(value)) tags.splice(i, 1) // it moves to the front
+    put(at, [name, value])
+    if (f === "title") { const alt = first("alt"); if (alt >= 0) tags.splice(alt, 1, ["alt", `Podcast: ${value}`]) }
+  }
+  // Readers need these three: the account as the host, the show's guid and its kind.
+  const fresh = showEvent({ title: written("title", form.title), owner: me, guid }).tags
+  if (!tags.some(t => t[0] === "p" && String(t[1]).toLowerCase() === me && t[2] === "host")) put(first("p"), fresh.find(t => t[0] === "p"))
+  if (!showGuidOf({ tags })) put(-1, fresh.find(t => t[0] === "i"))
+  const kind = fresh.find(t => t[0] === "k")
+  if (!tags.some(t => t[0] === "k" && t[1] === kind[1])) put(-1, kind)
+  if (first("title") < 0) tags.unshift(fresh.find(t => t[0] === "title"))
+  if (first("alt") < 0) tags.push(fresh.find(t => t[0] === "alt"))
+  return tags
+}
+
+/** Newer than what it replaces, also when that was signed by a clock a little ahead. */
+const after = old => Math.max(Math.floor(Date.now() / 1000), (old?.created_at ?? 0) + 1)
+
+/** The owner's 10064 and 10164 with the account in them: the shows as the newest list has them (`p` tags whole, with
+ *  their relay hints), and each kind's own content and other tags. */
+function listTemplates(me, list, lists) {
+  const isShow = t => t[0] === "p", shows = (list?.tags ?? []).filter(isShow)
+  return ownerListEvents([me]).map(fresh => {
+    const own = [...lists, list].reduce((had, l) => (l?.kind === fresh.kind && isNewer(l, had) ? l : had), null) ?? list
+    const tags = own?.id === list?.id ? list?.tags ?? [] : [...own.tags.filter(t => !isShow(t)), ...shows]
+    return { ...fresh, created_at: after(own), content: own?.content ?? "", tags: [...tags.map(t => [...t]), ...(listedShows(list).has(me) ? [] : [["p", me]])] }
+  })
+}
+
 /**
  * What publishing the show signs, in order: its 10154 (the account is the host, `p … host`), then the owner's 10064 and
  * 10164 with the account added to the shows already listed, so the host claim verifies (R0). Never the owner's kind 0,
- * 10002 or 10063 (ShowPublishFlow.showTemplates, as me). `guid`: the show's own when editing, else new.
+ * 10002 or 10063 (ShowPublishFlow.showTemplates, as me). `previous`: the newest copy of the show being edited, `base`
+ * the one the form was filled from; `guid`: for a show without one. `list`: the newest list, `lists` the newest of
+ * each kind.
  */
-export function showTemplates(form, owner, { guid = newGuid(), list = null, previous = null } = {}) {
+export function showTemplates(form, owner, { guid = newGuid(), list = null, lists = [], previous = null, base = previous } = {}) {
   const me = String(owner).toLowerCase()
-  const kept = keptFromShow(previous)
-  const first = (v, rest) => uniq([v.trim(), ...rest].filter(Boolean))
-  const show = showEvent({
-    title: form.title.trim(), description: form.description.trim() || undefined, image: form.image || undefined,
-    websites: first(form.website, kept.websites), owner: me, guid, cohosts: kept.cohosts,
-    categories: first(form.category.toLowerCase(), kept.categories.map(c => c.toLowerCase())), language: form.language.trim() || undefined,
-  })
-  const host = show.tags.findIndex(t => t[0] === "i")
-  show.tags.splice(host, 0, ...kept.people.filter(t => !(t[1].toLowerCase() === me && t[2] === "host")).map(t => [...t]))
-  show.tags.splice(show.tags.length - 1, 0, ...kept.other.map(t => [...t]))
-  show.content = kept.content
-  return [show, ...ownerListEvents(addingShow(me, [...listedShows(list)]))]
-}
-
-// The tags showEvent writes; any other tag an edit carries over as it was.
-const SHOW_TAGS = new Set(["title", "image", "description", "website", "p", "i", "k", "t", "language", "alt"])
-/** What the form doesn't edit but an edit must keep (showFormFrom reads only the first website and category):
- *  cohosts, everyone else it names with their role (a guest, another host), the websites and categories after the
- *  first, tags from other apps, and the event's own text. */
-function keptFromShow(ev) {
-  const tags = (ev?.tags ?? []).filter(t => Array.isArray(t) && typeof t[0] === "string")
-  const values = name => tags.filter(t => t[0] === name && t[1]).map(t => String(t[1]))
-  return {
-    cohosts: tags.filter(t => t[0] === "p" && t[2] === "cohost" && t[1]).map(t => String(t[1])),
-    people: tags.filter(t => t[0] === "p" && t[2] !== "cohost" && typeof t[1] === "string" && t[1]), content: typeof ev?.content === "string" ? ev.content : "",
-    websites: values("website").slice(1), categories: values("t").slice(1),
-    other: tags.filter(t => !SHOW_TAGS.has(t[0])),
-  }
+  const show = previous
+    ? { kind: KIND.nativeShow, created_at: after(previous), content: previous.content ?? "", tags: editedTags(form, me, { latest: previous, base, guid }) }
+    : showEvent({ title: form.title.trim(), description: form.description.trim() || undefined, image: form.image || undefined, websites: [form.website.trim()],
+      owner: me, guid, categories: [form.category.trim()], language: form.language.trim() || undefined })
+  return [show, ...listTemplates(me, list, lists)]
 }
 
 /** Why the episode's Publish is off, or null. `upload`: { state: "none" | "sending" | "done" | "failed" }. */
@@ -136,9 +172,9 @@ export const listUnknown = (silent = []) => `Your list of shows couldn't be chec
 /**
  * Signs and sends the show. The relays are read once more first: a new show (`found.show` null) is refused unless the
  * slot is still free, as Apple's publishShow does, and any save is refused, with nothing signed, while your list of
- * shows isn't known (findOwnShow `listKnown`). An edit keeps its guid. A show that went out without its list throws with
- * the 10154 as `show`: saving again with that as `found.show` finishes it. -> the 10154 sent. `publish` / `find` are
- * for tests.
+ * shows isn't known (findOwnShow `listKnown`). An edit keeps its guid, and goes on top of a newer copy of the show, one
+ * edited elsewhere while the page was open. A show that went out without its list throws with the 10154 as `show`:
+ * saving again with that as `found.show` finishes it. -> the 10154 sent. `publish` / `find` are for tests.
  */
 export async function publishShow(ctx, form, found, { publish = publishAction, find = findOwnShow } = {}) {
   let { show, list } = found ?? {}
@@ -146,7 +182,8 @@ export async function publishShow(ctx, form, found, { publish = publishAction, f
   if (!show && now.slot !== "free") throw new Error(now.slot === "taken" ? AS_ME_TAKEN : asMeBlocked(now.slot))
   if (!now.listKnown) throw new Error(listUnknown(now.silent))
   if (now.list && isNewer(now.list, list)) list = now.list
-  const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list, previous: show })
+  const latest = show && now.show && isNewer(now.show, show) ? now.show : show
+  const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list, lists: now.lists ?? [], previous: latest, base: show })
   const sent = await publish(ctx, showTemplate)
   // The owner's lists after the show: a reader finds the host claim once both are out. A list that no relay took
   // leaves the show "claimed" until the next save, so it is said, not hidden.
