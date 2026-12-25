@@ -309,10 +309,8 @@ struct ArticleReaderView: View {
         let tags = ArticleEngagement.reactionTags(id: noteId, kind: note.kind, pubkey: note.pubkey, tags: note.tags,
                                                   relayHint: ConfigService.shared.config.replyRelayHint)
         Task {
-            let powSnap = PowPreferences.snapshot()
-            let powDiff = powSnap.reactionEnabled ? powSnap.reactionDifficulty : 0
-            guard let signed = await nostrService.mineAndSignEventAsync(kind: 7, content: ConfigService.shared.config.defaultReactionEmoji,
-                                                                         tags: tags, difficulty: powDiff) else {
+            guard let signed = await nostrService.signEventAsync(kind: 7, content: ConfigService.shared.config.defaultReactionEmoji,
+                                                                 tags: tags) else {
                 await MainActor.run {
                     feedService.likedEventIds.remove(noteId)
                     feedService.saveInteractionState()

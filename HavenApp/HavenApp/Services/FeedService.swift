@@ -376,6 +376,7 @@ class FeedService: ObservableObject {
         var noteStats: [String: NoteStats]
         var popularNoteScores: [String: Double]
         var capturedAt: Date
+        var resumeFrom: Int64? = nil
     }
     var modeCaches: [String: ModeFeedCache] = [:]
     /// Older than this, a cached feed is dropped and the feed loads cold.

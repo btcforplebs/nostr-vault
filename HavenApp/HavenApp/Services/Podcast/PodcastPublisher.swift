@@ -29,7 +29,8 @@ enum PodcastPublisher {
 
     /// A new or edited show, then the owner's 10064 and 10164 with the show
     /// added to what's already there. A show key signs its 10154, kind 0,
-    /// 10002 and 10063. "As me" (`showKey` is the owner) signs only the
+    /// 10002 and 10063; an edit of one that is out leaves the last two as
+    /// they are (`ShowPublishFlow.editTemplates`). "As me" (`showKey` is the owner) signs only the
     /// 10154 with the owner's own signer: the owner's 0, 10002 and 10063 are
     /// never touched, and a new one is refused when the account already has
     /// a 10154 (replaceable, so it would replace that show).
@@ -40,9 +41,25 @@ enum PodcastPublisher {
         // Read the owner's list first: nothing goes out if it can't be read.
         let current = try await currentOwnerList(owner, nostr: nostr)
         let signer: ShowPublishFlow.Signer = ShowPublishFlow.isAsMe(show: showKey, owner: owner) ? .asMe : .ownKey
-        let templates = ShowPublishFlow.showTemplates(show, signer: signer,
+        var templates = ShowPublishFlow.showTemplates(show, signer: signer,
                                                       writeRelays: ConfigService.shared.config.showRelayListWriteRelays,
                                                       servers: servers)
+        // The show's own relays that aren't the account's: an edit goes there
+        // too, or their readers would keep the old copy.
+        var showRelays: [String] = []
+        if let original = show.original, signer == .ownKey {
+            var missing: Set<Int> = []
+            if let known = await PodcastShowDetails.relays(of: showKey, nostr: nostr) {
+                missing = await PodcastShowDetails.missingLists(show: showKey, relays: known, nostr: nostr)
+                // Only from the show's own list: without one, `own` is the
+                // main account's relays, which would link another account to it.
+                if known.listed {
+                    let mine = Set(ConfigService.shared.config.writeRelays.map(ListMerge.relayKey))
+                    showRelays = known.own.filter { !mine.contains(ListMerge.relayKey($0)) }
+                }
+            }
+            templates = ShowPublishFlow.editTemplates(templates, of: original, missing: missing)
+        }
         var sent: [NostrEvent] = []
         // One relay OK per show event before the show counts as out and
         // the owner's list is written (Tao, F4 follow-up 3).
@@ -58,14 +75,17 @@ enum PodcastPublisher {
             for t in templates {
                 let ok = ShowKeyRelayOK(relays: relays)
                 landed.append(ok)
-                sent.append(try await signAsOwner(t, owner: owner, nostr: nostr, onRelayResult: ok.record))
+                sent.append(try await signAsOwner(t, owner: owner, nostr: nostr, newerThan: show.original?.replacedAt(kind: t.kind),
+                                                  onRelayResult: ok.record))
             }
         case .ownKey:
-            for t in templates { sent.append(try signAsShow(t, show: showKey, owner: owner)) }
+            for t in templates {
+                sent.append(try signAsShow(t, show: showKey, owner: owner, newerThan: show.original?.replacedAt(kind: t.kind)))
+            }
             for e in sent {
-                let ok = ShowKeyRelayOK(relays: relays)
+                let ok = ShowKeyRelayOK(relays: relays + showRelays)
                 landed.append(ok)
-                send(e, nostr: nostr, onRelayResult: ok.record)
+                send(e, nostr: nostr, extraRelays: showRelays, onRelayResult: ok.record)
             }
         }
         for ok in landed {
@@ -213,21 +233,21 @@ enum PodcastPublisher {
         return event
     }
 
-    private static func signAsShow(_ t: AudioEventTemplate, show: String, owner: String) throws -> NostrEvent {
+    private static func signAsShow(_ t: AudioEventTemplate, show: String, owner: String, newerThan base: Int64? = nil) throws -> NostrEvent {
         do {
-            return try ShowSigner.sign(kind: t.kind, content: t.content, tags: t.tags, show: show, owner: owner)
+            return try ShowSigner.sign(kind: t.kind, content: t.content, tags: t.tags, show: show, owner: owner, newerThan: base)
         } catch let e as ShowSigner.SignError {
             throw PublishError.show(e)
         }
     }
 
-    private static func send(_ event: NostrEvent, nostr: NostrService,
+    private static func send(_ event: NostrEvent, nostr: NostrService, extraRelays: [String] = [],
                              onRelayResult: ((String, Bool, String) -> Void)? = nil) {
         nostr.postEvent(event, directBroadcast: false)
         nostr.broadcastRawEvent([
             "id": event.id, "pubkey": event.pubkey, "created_at": event.created_at, "kind": event.kind,
             "tags": event.tags, "content": event.content, "sig": event.sig,
-        ], onRelayResult: onRelayResult)
+        ], extraRelays: extraRelays, onRelayResult: onRelayResult)
     }
 }
 

@@ -30,7 +30,7 @@ final class RelaysComposeTargetTests: XCTestCase {
         let strict = try source("Services/StrictRelayPost.swift")
         XCTAssertFalse(strict.contains("postEvent("), "StrictRelayPost must not use the normal fan-out")
         XCTAssertFalse(strict.contains("extraRelays"), "the defaults-adding broadcast adds the write relays")
-        XCTAssertTrue(strict.contains("broadcastRawEvent(rawDict(event), to: relays)"))
+        XCTAssertTrue(strict.contains("broadcastRawEvent(raw, to: [address])"))
 
         let manager = try source("Services/PendingPostManager.swift")
         let sendOnly = try XCTUnwrap(body(of: "sendOnly", in: manager))

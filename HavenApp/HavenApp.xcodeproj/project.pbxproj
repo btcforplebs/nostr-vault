@@ -3121,6 +3121,7 @@
 		C8D5EDDC1399F497C8DD1700 /* ShareProfileSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14F604AA9C64FCDB6590A3C /* ShareProfileSheet.swift */; };
 		C8F706D1FAECE83D36322A6E /* CondensedNoteLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 382B059DAE5A61E52A3387E7 /* CondensedNoteLine.swift */; };
 		C8F9F8DCF05C8D05CBFD37F2 /* MediaItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE2060B412DD17816F0495D8 /* MediaItem.swift */; };
+		C90D7C04EA8A4279CAF1BE9C /* OwnVaultAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7F0B95EF7146D2D82A8394 /* OwnVaultAddress.swift */; };
 		C94480C9506CA7077859DF2C /* WalletLightningAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD0EF6E18042CFE863C1DFFC /* WalletLightningAddress.swift */; };
 		C945A45843070BC0B639694D /* GroupService+Requests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724107F86DC495035428ABC3 /* GroupService+Requests.swift */; };
 		C9556037F1BA1DD87A384BC8 /* LiveStreamPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A69FF314C01604E9AB69A9 /* LiveStreamPlayerView.swift */; };
@@ -3643,6 +3644,7 @@
 		EB757B8BCE5DE46338963484 /* QuotedNoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0470608431CE649B6E55F7D /* QuotedNoteView.swift */; };
 		EB768E6AF0FC0E50D4DC8894 /* KeyPasswordStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49340F07334186EE08FB327 /* KeyPasswordStep.swift */; };
 		EB8BFAB4C98C897995CF8D9F /* FeedPickerMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A932217ECF4B07B2089F6 /* FeedPickerMenu.swift */; };
+		EB92917BF1F0A3497D8B2E26 /* OwnVaultAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7F0B95EF7146D2D82A8394 /* OwnVaultAddress.swift */; };
 		EBD4C737113C58639D211A89 /* MacURLHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4EBD3A1AFEC892483E1E2CA /* MacURLHandler.swift */; };
 		EBD75B2ECB62E5C48B37EC36 /* TutorialContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 451C1EC5891AAECA7401505F /* TutorialContent.swift */; };
 		EBDBBCF393BACEC6DCE2E45F /* StatusShareTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 950A4AEC4559ADDDA57CEE49 /* StatusShareTags.swift */; };
@@ -4777,6 +4779,7 @@
 		5F4CFCA4535A83D3503D9586 /* AudioSkipTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSkipTransport.swift; sourceTree = "<group>"; };
 		5F5DE617DD05A43CC7A57DCE /* UploadServersLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadServersLink.swift; sourceTree = "<group>"; };
 		5F7739F97796221AE1D6FF96 /* DMRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMRoom.swift; sourceTree = "<group>"; };
+		5F7F0B95EF7146D2D82A8394 /* OwnVaultAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnVaultAddress.swift; sourceTree = "<group>"; };
 		5F8EABAA202673763CC700C7 /* DMCacheFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMCacheFile.swift; sourceTree = "<group>"; };
 		5FA8107297F2EF3EFCB08AEC /* FipsMeshService+TemporaryShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FipsMeshService+TemporaryShare.swift"; sourceTree = "<group>"; };
 		5FBE89F888F748F1EC61B0C2 /* ElementBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElementBinding.swift; sourceTree = "<group>"; };
@@ -7885,6 +7888,7 @@
 				11B38405DFCAC6C4C67333A9 /* OwnPostedNote.swift */,
 				B0606DBBA245659E1A9877BD /* OwnRelayListRefresh.swift */,
 				B13172A6FD66FDEC86602027 /* OwnSignedLists.swift */,
+				5F7F0B95EF7146D2D82A8394 /* OwnVaultAddress.swift */,
 				9D844CCF103AABE2CE1B55F7 /* PageKeyboard.swift */,
 				264737BC8AA75A18D2E77AF1 /* PagerNeighbors.swift */,
 				3CBFBDBD520513562F5E4354 /* ParentLookupRelays.swift */,
@@ -10461,6 +10465,7 @@
 				8A3C53968F64FD47C07A8B4E /* OwnPostedNote.swift in Sources */,
 				B472602E3CB5F8CD34DE9A8C /* OwnRelayListRefresh.swift in Sources */,
 				3E7DA4C5AC93B1F2CFF4AE06 /* OwnSignedLists.swift in Sources */,
+				EB92917BF1F0A3497D8B2E26 /* OwnVaultAddress.swift in Sources */,
 				D33E569BC58E1CDE67602BF2 /* OwnerKeyNotSavedAlert.swift in Sources */,
 				8D62AC5434B7F6FE0F9EF680 /* OwnerNotePager.swift in Sources */,
 				33C3DBA932813117EFD2AB23 /* OwnerSessionWarmup.swift in Sources */,
@@ -12434,6 +12439,7 @@
 				BED7DABA51E745D7A6DCEEB0 /* OwnPostedNote.swift in Sources */,
 				EF56AA5358EE771D7AA98C17 /* OwnRelayListRefresh.swift in Sources */,
 				BE69F2EE42826DB3484B6575 /* OwnSignedLists.swift in Sources */,
+				C90D7C04EA8A4279CAF1BE9C /* OwnVaultAddress.swift in Sources */,
 				06F4BCA76F0A5C6F24A6E2DF /* OwnerKeyNotSavedAlert.swift in Sources */,
 				B30BB643D71471968B614E1F /* OwnerNotePager.swift in Sources */,
 				C71CE09138EF387FD0B1448E /* OwnerSessionWarmup.swift in Sources */,

@@ -29,6 +29,9 @@ struct PodcastShowOriginal: Codable, Equatable, Sendable {
     var createdAt: Int64
     /// nil: "as me" (the owner's profile is never touched), or the key has none.
     var profile: Profile?
+    /// Whether the key has a profile couldn't be told, so a save sends none:
+    /// a new one would replace what it didn't see. Optional for old drafts.
+    var profileUnread: Bool?
     var opened: Fields
     /// Every website and category the form opened with. It shows one of each.
     private var openedWebsites: [String]
@@ -52,6 +55,15 @@ struct PodcastShowOriginal: Codable, Equatable, Sendable {
         PodcastID.all(inTags: tags).lazy.compactMap { if case .show(let g) = $0.id { return g } else { return nil } }.first ?? ""
     }
 
+    /// When the event an edit's `kind` replaces was signed; nil when it replaces none.
+    func replacedAt(kind: Int) -> Int64? {
+        switch kind {
+        case PodcastDiscoveryKind.nativeShow: return createdAt
+        case 0: return profile?.createdAt
+        default: return nil
+        }
+    }
+
     static func fields(tags: [[String]], content: String) -> Fields {
         Fields(title: value(tags, "title") ?? value(tags, "name") ?? "",
                description: value(tags, "description") ?? content, image: value(tags, "image") ?? "",
@@ -69,7 +81,9 @@ struct PodcastShowOriginal: Codable, Equatable, Sendable {
         let show = other.createdAt > createdAt ? other : self
         let profiles = [profile, other.profile].compactMap { $0 }
         let newestProfile = profiles.dropFirst().reduce(profiles.first) { $1.createdAt > ($0?.createdAt ?? 0) ? $1 : $0 }
-        return PodcastShowOriginal(tags: show.tags, content: show.content, createdAt: show.createdAt, profile: newestProfile)
+        var newest = PodcastShowOriginal(tags: show.tags, content: show.content, createdAt: show.createdAt, profile: newestProfile)
+        newest.profileUnread = newestProfile == nil ? profileUnread : nil
+        return newest
     }
 
     /// `draft` as a save sends it: its edits, on this copy of the show.

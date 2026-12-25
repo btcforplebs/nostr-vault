@@ -247,7 +247,7 @@ enum class SettingsHelp(val key: String, val title: String, val text: String) {
     ADV_POW(
         "adv.pow",
         "Proof of Work",
-        "Adds extra computation to your posts to discourage spam. Slower to send, harder to spam.",
+        "Adds extra computation to your posts to discourage spam. Slower to send, harder to spam. Reactions and private messages never use it.",
     ),
     ADV_DATABASE(
         "adv.database",

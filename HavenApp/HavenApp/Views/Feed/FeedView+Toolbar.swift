@@ -157,7 +157,7 @@ extension FeedView {
             } else if feedService.feedMode == .media {
                 IconFilterButton(icon: feedService.mediaFeedMode == .following ? "person.2.fill" : "person.2", tooltip: "Following", isSelected: feedService.mediaFeedMode == .following, color: .havenPurple) {
                     feedService.mediaFeedMode = .following
-                    feedService.refresh()
+                    feedService.refreshAfterContactLoad()
                 }
                 IconFilterButton(icon: "globe", tooltip: "Global", isSelected: feedService.mediaFeedMode == .global, color: .havenPurple) {
                     setMediaGlobal()

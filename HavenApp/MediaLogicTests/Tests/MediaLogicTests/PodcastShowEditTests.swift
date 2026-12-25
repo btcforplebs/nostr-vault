@@ -116,6 +116,18 @@ final class PodcastShowEditTests: XCTestCase {
         XCTAssertEqual(PodcastEventBuilder.profile(stale.saving(form(opened))).content, #"{"name":"Now"}"#)
     }
 
+    func testAnEditIsDatedAfterTheCopyItReplaces() throws {
+        var show = copy(tags, at: 20)
+        show.profile?.createdAt = 30
+        XCTAssertEqual([10154, 0, 10002, 10063].map { show.replacedAt(kind: $0) }, [20, 30, nil, nil])
+        let publish = try AppSource.part(of: "Services/Podcast/PodcastPublisher.swift", from: "static func publishShow(", to: "\n    }\n")
+        XCTAssertEqual(publish.components(separatedBy: "newerThan: show.original?.replacedAt(kind: t.kind)").count - 1, 2, "with its own key, and as me")
+        let sign = try AppSource.part(of: "Services/Podcast/ShowSigner.swift", from: "static func sign(kind", to: "\n    }\n")
+        XCTAssertTrue(sign.contains("notBefore: base.map { $0 + 1 }"))
+        let episode = try AppSource.part(of: "Services/Podcast/PodcastPublisher.swift", from: "static func publishEpisode(", to: "\n    }\n")
+        XCTAssertFalse(episode.contains("newerThan"), "only show edits")
+    }
+
     // MARK: - The same field changed on the newest copy too
 
     /// What a save sends after `edit`, with `newest` read again on Save.
