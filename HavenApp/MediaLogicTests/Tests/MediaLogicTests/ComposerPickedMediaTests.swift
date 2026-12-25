@@ -62,6 +62,84 @@ final class ComposerPickedMediaTests: XCTestCase {
         XCTAssertEqual(held.ready(anyUnfinished: false), [], "asked for twice")
     }
 
+    /// Media servers: one quick, one that takes a while and stops if told to.
+    private actor Servers {
+        private(set) var holding: Set<String> = []
+        func put(_ name: String) { holding.insert(name) }
+        func delete(_ names: [String]) { holding.subtract(names) }
+    }
+
+    private func jobs(_ servers: Servers) -> [@Sendable () async -> String?] {
+        [("quick", 20), ("slow", 250)].map { name, ms in
+            {
+                guard (try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)) != nil else { return nil }
+                await servers.put(name)
+                return name
+            }
+        }
+    }
+
+    func testDiscardDuringAnUploadLeavesNoCopy() async throws {
+        let servers = Servers(), jobs = jobs(servers), blob = UUID().uuidString
+        let upload = Task { await RunningUploads.shared.track(blob) { await FirstAnswer.first(jobs, running: $0) } }
+        try await Task.sleep(nanoseconds: 5_000_000)
+        upload.cancel()
+        let link = await upload.value
+        XCTAssertNil(link)
+        await RunningUploads.shared.stop(blob)
+        await servers.delete(["quick", "slow"])
+        try await Task.sleep(nanoseconds: 350_000_000)
+        let left = await servers.holding
+        XCTAssertEqual(left, [])
+    }
+
+    func testDiscardAfterTheFirstServerAnsweredStopsTheSlowerOne() async throws {
+        let servers = Servers(), jobs = jobs(servers), blob = UUID().uuidString
+        let link = await RunningUploads.shared.track(blob) { await FirstAnswer.first(jobs, running: $0) }
+        XCTAssertEqual(link, "quick")
+        await RunningUploads.shared.stop(blob)
+        await servers.delete(["quick", "slow"])
+        try await Task.sleep(nanoseconds: 350_000_000)
+        let left = await servers.holding
+        XCTAssertEqual(left, [], "the slower server got it after the delete")
+    }
+
+    func testTheDeleteWaitsForAServerThatCannotBeStopped() async {
+        let servers = Servers(), blob = UUID().uuidString
+        _ = await RunningUploads.shared.track(blob) { group in
+            await FirstAnswer.first([{ "quick" }, {
+                await Task.detached { try? await Task.sleep(nanoseconds: 100_000_000) }.value
+                await servers.put("slow")
+                return "slow"
+            }], running: group)
+        }
+        await RunningUploads.shared.stop(blob)
+        let there = await servers.holding
+        XCTAssertEqual(there, ["slow"], "all of it has landed before the delete goes out")
+        await RunningUploads.shared.stop(blob)
+    }
+
+    func testCancelAfterPostTakesThePhotosBack() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
+        func code(_ path: String) throws -> String {
+            try String(contentsOf: folder.appendingPathComponent(path), encoding: .utf8).split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("//") }.joined(separator: " ")
+        }
+        // Only a note that was handed on keeps its photos up, and a cancelled one never is.
+        let posting = try code("Views/Compose/ComposeView+Posting.swift")
+        XCTAssertEqual(posting.components(separatedBy: "note.handedOff = true").count - 1, 2)
+        XCTAssertTrue(posting.contains("note.handedOff = true MediaPostQueue.shared.enqueue(queued)"))
+        XCTAssertTrue(posting.contains("note.handedOff = true PendingPostManager.shared.startPost("))
+        XCTAssertTrue(posting.contains("await MainActor.run { guard !note.cancelled else {"))
+        let uploads = try code("Views/Compose/ComposeView+Uploads.swift")
+        XCTAssertTrue(uploads.contains("handedOff: note.handedOff"))
+        XCTAssertTrue(uploads.contains("await service.takeBack(sha256: sha256, servers: servers)"))
+        let delete = try code("Services/Blossom/BlossomService+Delete.swift")
+        XCTAssertTrue(delete.contains("await RunningUploads.shared.stop(sha256) let report = await deleteFromMirrorsReport("))
+        XCTAssertTrue(try code("Services/Blossom/BlossomService+Mirroring.swift").contains("RunningUploads.shared.track(sha256) { group in"))
+    }
+
     // MARK: Pasted links
 
     private func answer(status: Int = 200, _ type: String?, _ ext: String, _ head: String = "\u{89}PNG",

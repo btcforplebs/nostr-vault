@@ -322,10 +322,7 @@ struct ComposeView: View {
                 isPresented: $showingDiscardConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Save Draft") {
-                    note.cancelled = true
-                    performDismiss()
-                }
+                Button("Save Draft") { saveDraftAndDismiss() }
                 Button("Discard", role: .destructive) { discardDraftAndDismiss() }
                 Button("Keep Editing", role: .cancel) { }
             }

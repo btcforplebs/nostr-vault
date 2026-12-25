@@ -189,6 +189,22 @@ extension BlossomService {
         return result
     }
 
+    /// Takes back a blob just put on the outside `servers` (those
+    /// `UploadDeleteRule` allows): what is still going up is stopped first, so
+    /// no slower server ends up with it after the delete.
+    @discardableResult
+    func takeBack(sha256: String, servers: [String]) async -> MirrorDeleteResult {
+        #if os(iOS)
+        await MainActor.run { HomeVaultSender.shared.forgetPublicCopy(blobSha256: sha256) }
+        #endif
+        await RunningUploads.shared.stop(sha256)
+        let report = await deleteFromMirrorsReport(sha256: sha256, photoURL: nil, includeHomeVault: false, onlyServers: servers)
+        if !report.failed.isEmpty {
+            appLog("taken back, but \(sha256.prefix(8)) is still on \(report.failedHosts.joined(separator: ", "))", level: "WARN")
+        }
+        return report
+    }
+
     /// Before a composer upload: asks this device's vault and every server a
     /// later delete would reach (`blossomDeleteTargets` with no photo link)
     /// whether it already has `sha256`. Returns the outside servers asked

@@ -43,7 +43,6 @@ extension ComposeView {
         let lockedRawNpub = configService.config.activeAccountNpub
         let lockedNpub = PostingAccount.resolve(active: lockedRawNpub, owner: configService.config.ownerNpub)
         let lockedHex = configService.activeAccountHexPubkey
-        note.postTapped = true
 
         // Durably persist the current text to disk BEFORE the (potentially long) post
         // begins, so an unexpected crash during upload/mining/broadcast can't lose it.
@@ -203,6 +202,12 @@ extension ComposeView {
                 let macHost = URL(string: configService.config.macRelayHttpsURL)?.host
                 let hosts = unreachableServers.compactMap { URL(string: $0)?.host }
                 await MainActor.run {
+                    // Cancelled while it was put together.
+                    guard !note.cancelled else {
+                        isPosting = false
+                        return
+                    }
+                    note.handedOff = true
                     MediaPostQueue.shared.enqueue(queued)
                     // The queue now holds the post on disk; a draft too would
                     // offer to post it a second time.
@@ -317,6 +322,7 @@ extension ComposeView {
                 // Hand to PendingPostManager — it will broadcast after countdown and then
                 // delete the backing draft. We keep the draft alive until broadcast so a
                 // crash/cancel during the pending window stays recoverable.
+                note.handedOff = true
                 PendingPostManager.shared.startPost(
                     event: event,
                     content: finalContent,

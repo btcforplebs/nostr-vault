@@ -59,10 +59,10 @@ final class ComposerNote: ObservableObject {
     /// Blobs this composer put up that no server had before, by hash, with
     /// the servers asked (`UploadDeleteRule`). Only these may be deleted.
     var freshUploads: [String: UploadDeleteRule.FreshUpload] = [:]
-    /// Post was tapped. Set when the account is locked and never cleared:
-    /// from then on removing or discarding deletes nothing, even after a
-    /// failed send, since a queued or pending note may hold the links.
-    var postTapped = false
+    /// The note went to MediaPostQueue or PendingPostManager. Never cleared:
+    /// from then on removing or discarding deletes nothing, since that note
+    /// holds the links.
+    var handedOff = false
     /// Photos, videos and links picked but not read yet.
     let picks = PickedLoads()
     /// Uploads to take back once nothing else is uploading.

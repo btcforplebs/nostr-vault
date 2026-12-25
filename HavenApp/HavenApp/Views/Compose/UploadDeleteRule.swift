@@ -31,18 +31,18 @@ enum UploadDeleteRule {
     ///   the blob was already out there, or the check could not tell).
     /// - `otherHashes`: the hashes of the photos still in the note; one with
     ///   the same hash still shows this blob.
-    /// - `postTapped`: Post was tapped in this composer. From then on nothing
-    ///   is deleted, even after a failed send: the photo may be in a queued or
-    ///   pending note with its link at the end.
+    /// - `handedOff`: the note went to MediaPostQueue or PendingPostManager,
+    ///   which may still publish its links. From then on nothing is deleted. A
+    ///   post that was stopped or failed before that is in no note.
     /// - `activeHex`: the account a delete would be signed by.
     /// - `anyUnfinished`: a photo still in the note is waiting or uploading.
     ///   Its hash may not be known yet, and a copy of this photo checking the
     ///   servers mid-delete would see it as already there and link to a blob
     ///   about to go (Tron, PR #1514).
     static func deleteTargets(sha256: String, fresh: FreshUpload?, otherHashes: [String?],
-                              postTapped: Bool, activeHex: String,
+                              handedOff: Bool, activeHex: String,
                               anyUnfinished: Bool = false) -> [String]? {
-        guard !postTapped, !anyUnfinished, let fresh, !fresh.servers.isEmpty else { return nil }
+        guard !handedOff, !anyUnfinished, let fresh, !fresh.servers.isEmpty else { return nil }
         guard !otherHashes.contains(sha256) else { return nil }
         // Another account asking would tie the two together at the server.
         guard let signer = fresh.signer, signer == activeHex else { return nil }
