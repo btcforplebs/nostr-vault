@@ -15,8 +15,11 @@ struct GroupJoinSheet: View {
     @State private var groupId = ""
     @State private var code = ""
     @State private var joining = false
+    /// The code the pasted link filled in; another link replaces it.
+    @State private var filledCode: String?
     /// The group being joined right now; closing the sheet cancels it.
     @State private var joiningRef: GroupRef?
+    @State private var attempt: GroupJoinAttempt?
     @State private var failure: String?
     /// The relay took the request but an admin has to let us in: a Requested row now.
     @State private var requested = false
@@ -53,9 +56,10 @@ struct GroupJoinSheet: View {
                         #endif
                         .onChange(of: address) { _, _ in
                             relayCodeUsed = false
-                            // A pasted invite's code goes in the code field.
-                            if case .success(let link)? = parsedLink, let linkCode = link.code,
-                               code.trimmingCharacters(in: .whitespaces).isEmpty { code = linkCode }
+                            // A pasted invite's code goes in the code field, and leaves with its link.
+                            var linkCode: String?
+                            if case .success(let link)? = parsedLink { linkCode = link.code }
+                            (code, filledCode) = GroupLink.codeField(current: code, filled: filledCode, linkCode: linkCode)
                         }
                     if needsId {
                         TextField("Group id", text: $groupId)
@@ -114,6 +118,7 @@ struct GroupJoinSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .onDisappear {
+                attempt?.cancel()
                 if let ref = joiningRef { groups.cancelJoin(ref) }
             }
             .toolbar {
@@ -139,29 +144,26 @@ struct GroupJoinSheet: View {
         joiningRef = ref
         failure = nil
         requested = false
+        let relayInvite = relayCodeUsed ? nil : link.relayCode
+        if relayInvite != nil { relayCodeUsed = true }
+        let attempt = GroupJoinAttempt()
+        self.attempt = attempt
         Task {
-            if !relayCodeUsed, let rc = link.relayCode {
-                relayCodeUsed = true
-                if let why = await groups.claimRelayInviteForJoin(ref, code: rc) {
-                    joining = false
-                    joiningRef = nil
-                    failure = why
-                    return
-                }
-            }
-            let result = await groups.join(ref, code: code)
+            let outcome = await attempt.run(
+                claim: relayInvite.map { rc in { await groups.claimRelayInviteForJoin(ref, code: rc) } },
+                join: { await groups.join(ref, code: code) })
             joining = false
             joiningRef = nil
-            switch result {
-            case .joined:
+            switch outcome {
+            case .cancelled, .answered(.asking), .answered(.requested):
+                break
+            case .inviteRefused(let why), .answered(.failed(let why)):
+                failure = why
+            case .answered(.joined):
                 dismiss()
                 onJoined(ref)
-            case .failed(let why):
-                failure = why
-            case .waiting:
+            case .answered(.waiting):
                 requested = true
-            case .asking, .requested:
-                break
             }
         }
     }

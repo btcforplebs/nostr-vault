@@ -38,6 +38,9 @@ extension VaultView {
         activityHasLoadedOnce = false
         vaultFetchSettled = false
         listHeldSince = nil
+        // Search results and wallet zaps are the old account's too.
+        if isSearchActive { closeVaultSearch() }
+        clearGivenZapsFromWallet()
     }
 
     /// A read started or ended: build again; the swap above decides whether

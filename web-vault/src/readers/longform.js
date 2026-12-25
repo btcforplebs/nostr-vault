@@ -1,7 +1,8 @@
 // Long-form posts (NIP-23, kind 30023): what the Articles and Recipes readers share. Ported from the iPhone app:
 // LongFormMetadata and MarkdownParser (Models/LongFormContent.swift), FeedFilterEngine.dedupeAddressable,
 // VaultNoteScope.isRecipe and NostrWebLink.longForm (Models/NostrWebLink.swift).
-import { decode, naddrEncode } from "nostr-tools/nip19"
+import { decode } from "nostr-tools/nip19"
+import { naddrOf } from "./naddr.js"
 
 export const LONG_FORM_KIND = 30023
 /** The `t` tags that make a long-form post a recipe (zap.cooking writes both). */
@@ -16,6 +17,8 @@ const httpUrl = s => { try { const u = new URL(s); return /^https?:$/.test(u.pro
 
 /** Tag-derived metadata: { title, summary, identifier, image, publishedAt, topics }. `published_at` may carry a
  *  fractional part, so it is read as a number, not an integer. */
+/** The last second a Date can hold: a date past it can't be shown, and asking for it throws. */
+export const LAST_DATE = 8_640_000_000_000
 export function longFormMeta(ev) {
   const tags = ev?.tags ?? []
   const published = Number(first(tags, "published_at"))
@@ -24,7 +27,7 @@ export function longFormMeta(ev) {
     summary: first(tags, "summary"),
     identifier: first(tags, "d"),
     image: httpUrl(first(tags, "image")),
-    publishedAt: Number.isFinite(published) && published > 0 ? published : null,
+    publishedAt: published > 0 && published <= LAST_DATE ? published : null,
     topics: tags.filter(t => t.length >= 2 && t[0] === "t").map(t => String(t[1]).toLowerCase()),
   }
 }
@@ -38,7 +41,7 @@ export function displayTitle(ev) {
 }
 
 /** When it was published, else when the event was signed (unix seconds). */
-export const displayDate = ev => longFormMeta(ev).publishedAt ?? ev.created_at
+export const displayDate = ev => longFormMeta(ev).publishedAt ?? Math.min(ev.created_at, LAST_DATE)
 
 /** Minutes at 200 words a minute, at least 1; null for an empty body. */
 export function readingMinutes(body) {
@@ -64,8 +67,8 @@ export function dedupeAddressable(evs) {
 export function longFormLink(ev) {
   const identifier = first(ev?.tags, "d")
   if (ev?.kind !== LONG_FORM_KIND || !identifier || !/^[0-9a-f]{64}$/.test(ev.pubkey ?? "") || !isRecipe(ev.tags)) return null
-  const naddr = naddrEncode({ kind: ev.kind, pubkey: ev.pubkey, identifier })
-  return { url: `https://zap.cooking/recipe/${naddr}`, site: "zap.cooking" }
+  const naddr = naddrOf({ kind: ev.kind, pubkey: ev.pubkey, identifier })
+  return naddr && { url: `https://zap.cooking/recipe/${naddr}`, site: "zap.cooking" }
 }
 
 // --- Markdown: the iPhone's block subset (headings, bullets, numbered items, quotes, code, images, rules,

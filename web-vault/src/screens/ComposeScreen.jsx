@@ -13,7 +13,7 @@ import { publishOnly, republishOnly } from "../net/publish-only.js"
 import { composeRelays } from "../net/relays-feed.js"
 import { RelaysOnlyLine } from "./compose/RelaysOnlyLine.jsx"
 import { NOTE_SENT_EVENT, composeTarget, findNote, quoteOf, replyTags } from "../net/actions.js"
-import { MAX_PHOTOS, imetaTag, mediaServers, uploadPhoto } from "../net/upload.js"
+import { MAX_PHOTOS, imetaTag, knownMediaServers, uploadPhoto } from "../net/upload.js"
 import { compressImage } from "../net/image-compress.js"
 import { previewOf } from "../net/upload-preview.js" // a photo's thumb / a video's poster for Media grids
 import { uploadQuality } from "../net/upload-quality.js"
@@ -265,7 +265,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     queue.current = queue.current.then(async () => {
       if (stop.signal.aborted) return
       try {
-        servers.current ??= await mediaServers(ctx)
+        servers.current ??= await knownMediaServers(ctx)
         const onProgress = progress => update(id, { progress })
         const ready = await compressImage(file, { quality: uploadQuality() }) // Standard: 2048 px JPEG, no metadata; a video as it is
         const [size, up] = await Promise.all([pixelSize(ready), uploadPhoto(ready, { ctx, servers: servers.current, signal: stop.signal, onProgress, preview: previewOf })])

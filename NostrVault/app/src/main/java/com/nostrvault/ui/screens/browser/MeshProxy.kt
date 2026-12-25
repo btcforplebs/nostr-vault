@@ -16,8 +16,11 @@ import java.util.concurrent.TimeUnit
  * Neither `shouldInterceptRequest` nor the page's policy sees a `<link rel=preconnect>`: Chromium opens that TCP
  * connection by itself, and the emulator test (InAppBrowserMeshLeakTest) caught a mesh page doing it. Mesh
  * requests are still answered, because interception comes before the proxy. Implicit bypass rules (localhost,
- * 127.0.0.1) are removed too, so a page can't reach another app's loopback server either. Web pages run with no
- * override.
+ * 127.0.0.1) are removed too, so a page can't reach another app's loopback server either.
+ *
+ * On a web page only `.fips` names go to that dead end, so none is looked up: a picture's redirect and a
+ * `<link rel=dns-prefetch>` reach no rule of ours either. A phone with a proxy of its own keeps it on web pages,
+ * as an override would replace it.
  *
  * The override is WebView-wide, so one browser decides it at a time: the [owner] whose page is on screen. Another
  * browser can't turn it off underneath a mesh page, and a closed browser ([release]) never touches it again, even
@@ -28,7 +31,8 @@ internal object MeshProxy {
 
     private const val DEAD_END = "http://127.0.0.1:9"
     private val now = Executor { it.run() }
-    private var on: Boolean? = null
+    private enum class Rules { Mesh, Web, None }
+    private var on: Rules? = null
     private var owner: Any? = null
     private val released: MutableSet<Any> = Collections.newSetFromMap(WeakHashMap())
 
@@ -41,7 +45,7 @@ internal object MeshProxy {
         synchronized(this) {
             if (owner in released) return
             this.owner = owner
-            if (!apply(mesh, done)) return
+            if (!apply(if (mesh) Rules.Mesh else webRules(), done)) return
         }
         if (wait) done.await(2, TimeUnit.SECONDS)
     }
@@ -51,22 +55,26 @@ internal object MeshProxy {
         released += owner
         if (this.owner === owner) {
             this.owner = null
-            apply(mesh = false, done = null)
+            apply(Rules.None, done = null)
         }
     }
 
+    private fun webRules(): Rules =
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS) && System.getProperty("http.proxyHost").isNullOrEmpty()) Rules.Web
+        else Rules.None
+
     /** False when there was nothing to change. */
-    private fun apply(mesh: Boolean, done: CountDownLatch?): Boolean {
-        if (!isSupported || on == mesh) return false
-        on = mesh
-        val controller = ProxyController.getInstance()
-        if (mesh) {
-            controller.setProxyOverride(
-                ProxyConfig.Builder().addProxyRule(DEAD_END).removeImplicitRules().build(), now,
-            ) { done?.countDown() }
-        } else {
-            controller.clearProxyOverride(now) { done?.countDown() }
+    private fun apply(rules: Rules, done: CountDownLatch?): Boolean {
+        if (!isSupported || on == rules) return false
+        on = rules
+        val config = ProxyConfig.Builder().addProxyRule(DEAD_END)
+        when (rules) {
+            Rules.Mesh -> config.removeImplicitRules()
+            // Reversed: the list is what goes to the dead end, and everything else goes out as usual.
+            Rules.Web -> config.addBypassRule("*.fips").addBypassRule("*.fips.").addBypassRule("fips").setReverseBypassEnabled(true)
+            Rules.None -> { ProxyController.getInstance().clearProxyOverride(now) { done?.countDown() }; return true }
         }
+        ProxyController.getInstance().setProxyOverride(config.build(), now) { done?.countDown() }
         return true
     }
 }

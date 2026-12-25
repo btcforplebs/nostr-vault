@@ -20,6 +20,8 @@ struct LiveStreamPlayerView: View {
     @State private var showingBlockConfirm = false
     @State var reportingMessage: LiveChatMessage?
     @State private var draft = ""
+    /// Why the last chat message didn't go out.
+    @State private var sendFailure: String?
     @State private var zapSheet: ZapSheetContext?
     @State private var zapFailure: String?
     /// The bolt shows only when this account can zap (a wallet, the zap switch on, a signer).
@@ -203,6 +205,11 @@ struct LiveStreamPlayerView: View {
         } message: {
             Text(attachFailure ?? "")
         }
+        .alert("Message not sent", isPresented: Binding(get: { sendFailure != nil }, set: { if !$0 { sendFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sendFailure ?? "")
+        }
         .alert("No Lightning address", isPresented: $noLightningAddress) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -384,11 +391,14 @@ struct LiveStreamPlayerView: View {
 
     private func sendMessage() {
         let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !chat.isSending else { return }
         draft = ""
         Task {
             let sent = await chat.send(text, stream: stream)
-            if !sent { draft = text }
+            if !sent {
+                draft = UnsentWords.back(text, typedSince: draft)
+                sendFailure = "It wasn't signed. Your message is back in the box."
+            }
         }
     }
 

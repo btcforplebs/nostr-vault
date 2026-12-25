@@ -2,7 +2,7 @@
 // to three public relay hints, its nostrvault.app link, and the note "Post about this" starts the composer with
 // ("Title by Artist", then nostr:naddr, which Nostr Vault draws as a playable card). Plus the NIP-18 q tags for the
 // songs a note embeds, so other apps count it as a quote of the song.
-import { naddrEncode } from "nostr-tools/nip19"
+import { naddrOf } from "./naddr.js"
 import { outboxKey } from "../net/feed-outbox-plan.js"
 import { parseRef } from "../net/quotes.js"
 import { SONG_KINDS } from "./nostr-music.js"
@@ -29,7 +29,7 @@ export function songNaddr(address, relays = []) {
     seen.add(k); hints.push(String(r).trim())
     if (hints.length === MAX_HINTS) break
   }
-  return naddrEncode({ kind: a.kind, pubkey: a.pubkey, identifier: a.d, relays: hints })
+  return naddrOf({ kind: a.kind, pubkey: a.pubkey, identifier: a.d, relays: hints })
 }
 
 /** https://nostrvault.app/thread/<naddr>: the public post page reads an naddr as well as a nevent. */

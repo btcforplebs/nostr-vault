@@ -85,6 +85,17 @@ class SavedSitesTest {
         assertEquals(FipsUrl.Route.Web(web), FipsUrl.route(web, inApp = true))
     }
 
+    /** A page keeps characters such as `|` in its address; a `.fips` one saved with them opens over the mesh again. */
+    @Test fun aFipsSiteWithOddCharactersIsSavedAndOpensOnTheMesh() {
+        for (rest in listOf("/a?b|c", "/{1}|2#x|y", "/?q={\"a\":[1]}", "/%zz^`")) {
+            val site = "http://$mine.fips$rest"
+            assertEquals(site, address("https://$mine.fips:80$rest"))
+            assertEquals(FipsUrl.Route.Mesh(site), FipsUrl.route(site, inApp = false))
+            assertTrue(SavedSite(name = "", address = site).isMesh)
+            assertNull("not an npub", address("http://site.fips$rest"))
+        }
+    }
+
     // Names
 
     @Test fun theNameStartsAsThePagesTitle() {

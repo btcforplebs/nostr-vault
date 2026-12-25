@@ -9,6 +9,11 @@ import com.nostrvault.service.DMService.Companion.TAG
 class DMAccountSwitchedException :
     Exception("You switched accounts before this message went out. It was not sent.")
 
+/** Throws unless [account] is still the active one, with the inbox it had at [generation]. */
+internal fun DMService.requireStillSending(generation: Int, account: String) {
+    if (switchGeneration != generation || nostrService.activeHexPubkey != account) throw DMAccountSwitchedException()
+}
+
 /** [conversations] without one message; a conversation left empty is dropped. */
 internal fun List<DMConversation>.withoutMessage(counterparty: String, messageId: String): List<DMConversation> {
     val index = indexOfFirst { it.id == counterparty }

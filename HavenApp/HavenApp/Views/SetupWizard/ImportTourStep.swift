@@ -17,6 +17,8 @@ struct ImportTourStep: View {
     /// Their own servers picked in the relay check, read for this import
     /// only (not saved).
     var alsoFrom: [String] = []
+    /// Switched off in the relay check: not read, also when it is one of theirs.
+    var skipping: [String] = []
     /// `keptRunning`: they left with the import still going.
     let onEnter: (_ keptRunning: Bool) -> Void
 
@@ -271,14 +273,17 @@ struct ImportTourStep: View {
     private func startImportOnce() {
         guard !started else { return }
         started = true
-        if done { loadCounts(); return }
+        let now = RelayProcessManager.setupRead(config: configService.config, alsoFrom: alsoFrom, skipping: skipping)
+        guard RelayCheck.setupNeedsImport(finished: done, last: relayManager.firstRunRead, now: now) else {
+            return loadCounts()
+        }
         configService.config.importStartDate = Self.importStartDate
         configService.save()
-        relayManager.startFirstRun(config: configService.config, alsoFrom: alsoFrom)
+        relayManager.startFirstRun(config: configService.config, alsoFrom: alsoFrom, skipping: skipping)
     }
 
     private func tryAgain() {
-        relayManager.startFirstRun(config: configService.config, alsoFrom: alsoFrom)
+        relayManager.startFirstRun(config: configService.config, alsoFrom: alsoFrom, skipping: skipping)
     }
 
     /// Seeing every lesson card finishes the tour (and covers Vault and

@@ -31,7 +31,7 @@ test("?text= starts the box and comes off the address", () => {
 })
 test("the prefilled text is only typed in: the send path is untouched by it", () => {
   const src = readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
-  assert.match(src, /useState\(\(\) => dmPrefill\(\)\.text\)/)
+  assert.match(src, /dmPrefill\(\); if \(t\) \{ setText\(/)
   // sendMessage is called only from the form's submit handler.
   assert.equal(src.match(/sendMessage\(/g).length, 1)
   assert.match(src, /const send = async e => \{\s*e\.preventDefault\(\)/)

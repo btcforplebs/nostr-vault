@@ -195,7 +195,8 @@ extension FeedService {
 
     func refresh() {
         guard !isLoadingContacts, !isPaused else { return }
-        // Music has no relay feed to reload; Hashtags reloads its own.
+        // Music has no relay feed to reload; Hashtags and Relays reload their own.
+        if feedMode == .hashtags || feedMode == .relays { ownFeedRefresh.send() }
         if feedMode == .music || feedMode == .hashtags || feedMode == .relays { return }
 
         // Ask the embedded relay to catch up its inbox/outbox from external

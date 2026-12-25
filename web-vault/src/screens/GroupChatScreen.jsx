@@ -13,7 +13,7 @@ import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
 import { activeRecently } from "../net/group-activity.js"
 import { getProfile } from "../net/profiles.js"
-import { boxAfterSend, sendGroupMedia } from "../net/group-photo.js"
+import { STOPPED, boxAfterSend, sendGroupMedia } from "../net/group-photo.js"
 import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, useGroupTray } from "../components/GroupAttach.jsx"
 import { GroupMessageMedia } from "../components/GroupMessageMedia.jsx"
 import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
@@ -24,7 +24,12 @@ import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
 import { discardGroupMessage, previewGroup, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { withoutReplyCode } from "../net/message-refs.js"
-import { backToMessages } from "./ConversationScreen.jsx"
+import { backToMessages, coarse, keyboardLift, sendsOnEnter } from "./ConversationScreen.jsx"
+import { useKeyboardFrame } from "../components/keyboard-frame.js"
+import { useChatDraft } from "../components/useChatDraft.js"
+import { chatDraftKey, freePreviews, givenBack, tokensIn } from "../net/chat-drafts.js"
+import "../net/chat-unsent.js" // asks before a page with an unsent message is left
+import { showToast } from "../components/Toast.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { fetchProfiles } from "../net/profiles.js"
@@ -70,8 +75,13 @@ export function chatRows(st, outgoing, ref) {
 export function GroupChatScreen({ ctx, groupKey: key }) {
   const ref = refOfKey(key)
   const g = useGroups()
-  const [text, setText] = useState("")
-  const [status, setStatus] = useState("")
+  const lift = keyboardLift(useKeyboardFrame(coarse()), globalThis.document?.documentElement.clientHeight ?? 0)
+  // The half-written message, its photos, its reply and how its send ended outlive this screen (net/chat-drafts.js).
+  const draft = useChatDraft(chatDraftKey(ctx.session.pubkey, "group", key))
+  const { text, setText, replying, setReplying, status, uploading } = draft
+  const setStatus = status => draft.put({ status })
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const [info, setInfo] = useState(false)
   // The voice room in place of the chat (group audio G5); opened at once when the mini bar's Back to room brought you.
   const [voice, setVoice] = useState(() => takeRoomOpen(key))
@@ -86,10 +96,9 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
   const end = useRef(null)
   const picker = useRef(null)
-  // Photos and videos ready to go with the next send, in one message (components/GroupAttach.jsx, Apple #3171), and
-  // the uploads' stage ("Uploading 2 of 3…") while they go up.
-  const tray = useGroupTray(key, setStatus)
-  const [uploading, setUploading] = useState("")
+  // Photos and videos ready to go with the next send, in one message (components/GroupAttach.jsx, Apple #3171).
+  // `uploading`: { stage: "Uploading 2 of 3…", stop() } while they go up, here or since you were last in this chat.
+  const tray = useGroupTray(draft, setStatus)
   const [vaultPick, setVaultPick] = useState(false)
   const busy = uploading || (tray.reading ? "reading" : "")
   // Who reacted to which message (GroupReactorsSheet.jsx, Apple #3167): a tap on a bubble's chips opens it.
@@ -99,10 +108,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   useEffect(() => setReactorsOf(""), [key])
   const field = useRef(null)
   // The message the next send replies to (net/group-reply.js): swipe a bubble left, or Reply in its hold bar. Until
-  // sent or ×; another chat drops it.
-  const [replying, setReplying] = useState(null)
+  // sent or ×.
   const startReply = m => { setReplying(m); field.current?.focus() }
-  useEffect(() => setReplying(null), [key])
   const { blocked, loaded } = useBlocks(ctx)
   const blocksLoaded = loaded === true // useBlocks gives no `loaded` before the account's list exists: that is not loaded
   // Messages from outside your web fold behind Reveal (net/group-web-fold.js), judged on the trust set Messages uses
@@ -126,7 +133,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const wanted = memberNamesWanted(st)
   // @ suggests the group's people (members, and anyone who wrote here); a pick goes out as nostr:nprofile naming the
   // group's relay, and that person gets a p tag (ChatMentions.jsx).
-  const mentions = useChatMentions({ field, text, setText, members: wanted, me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], blocked, hint: ref?.relay ?? "" })
+  const mentions = useChatMentions({ field, text, setText, members: wanted, me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], blocked, hint: ref?.relay ?? "", tokens: draft.tokens, setTokens: draft.setTokens })
   useEffect(() => {
     if (!wanted.length || !ctx.vault) return
     fetchProfiles(ctx.vault, wanted, uniq([...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
@@ -167,22 +174,29 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       // Every item goes up first (Blossom; a group isn't encrypted, net/group-photo.js), then ONE message with each
       // link and an imeta per item. The box keeps the words, the tray and the reply until it's sent, so a failed upload
       // can go again; if any upload fails nothing is sent.
-      setUploading("Uploading…")
+      const stopper = new AbortController(), stop = () => stopper.abort()
+      draft.put({ uploading: { stage: "Uploading…", stop } })
       let why
-      try { why = await sendGroupMedia(ctx, ref, t, media, { mentions: pubkeys, replyTo, onStage: s => s && setUploading(s) }) } catch (err) { why = err?.message || "Couldn't upload that." } finally { setUploading("") }
-      if (why) return setStatus(why)
+      try { why = await sendGroupMedia(ctx, ref, t, media, { mentions: pubkeys, replyTo, signal: stopper.signal, onStage: s => draft.put({ uploading: s ? { stage: s, stop } : { stage: "Sending…" } }) }) }
+      catch (err) { why = err?.message || "Couldn't upload that." }
+      if (why) { draft.put({ uploading: null }); return refused(why) }
       // Words typed while it went up (a 100 MB video takes a while) stay in the box; only what was sent is cleared.
-      let kept = false // set by the updater, which Preact runs at once (hooks setState reduces eagerly)
-      setText(cur => { const next = boxAfterSend(cur, typed); kept = !!next; return next })
-      tray.clear(); setReplying(null)
-      if (!kept) mentions.clear()
+      draft.put(d => { const left = boxAfterSend(d.text, typed); return { uploading: null, text: left, tokens: tokensIn(d.tokens, left), items: d.items.filter(i => !media.includes(i)), replying: d.replying === replyTo ? null : d.replying } })
+      freePreviews(media)
       return
     }
-    // A refusal gives the words and the reply back.
+    // The next message can be typed while the signer is asked. A refusal gives the words and the reply back, ahead of it.
     const parent = replyTo
-    setText(""); setReplying(null)
-    const why = await sendGroupMessage(t, ref, { mentions: pubkeys, replyTo: parent })
-    if (why) { setStatus(why); setText(typed); setReplying(r => r ?? parent) } else mentions.clear()
+    draft.put(d => ({ text: "", replying: null, waiting: d.waiting + 1 }))
+    let why
+    try { why = await sendGroupMessage(t, ref, { mentions: pubkeys, replyTo: parent }) } catch (err) { why = err?.message || "Not sent." }
+    draft.put(d => ({ waiting: d.waiting - 1, ...(why ? givenBack(d, { text: typed, replying: parent }) : { tokens: tokensIn(d.tokens, d.text) }) }))
+    if (why) refused(why)
+  }
+  // Why a send ended with nothing sent: under the box, and as a pill too when this chat isn't on screen any more.
+  const refused = why => {
+    setStatus(why)
+    if (!here.current && why !== STOPPED) showToast({ key: `group-send:${key}`, icon: "warn", tone: "error", seconds: 6, message: `Not sent to ${name}. Your message is still in the chat.` })
   }
 
   return (
@@ -229,9 +243,10 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           <div ref={end} class="dm-end" />
         </div>
         {inGroup && g.canSign && (
-          <form class="dm-compose" onSubmit={send}>
+          <form class={`dm-compose${lift != null ? " kb" : ""}`} style={lift != null ? `--kb-lift: ${lift}px` : undefined} onSubmit={send}>
             {status && <div class="status-line error" role="status">{status}</div>}
             <GroupAttachTray items={tray.items} busy={!!uploading} onRemove={tray.remove} />
+            {uploading?.stop && <div class="status-line" role="status">{uploading.stage} <button type="button" class="link" onClick={uploading.stop}>Cancel</button></div>}
             {replyTo && <GroupReplyBar parent={replyTo} me={ctx.session.pubkey} onCancel={() => { setReplying(null); field.current?.focus() }} />}
             {mentions.strip}
             <div class="dm-compose-row">
@@ -243,8 +258,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 attach(files)
               }} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
                 aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
-                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replyTo) { e.preventDefault(); return setReplying(null) } if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !tray.items.length)}>{uploading || (busy === "reading" ? "Reading…" : "Send")}</button>
+                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replyTo) { e.preventDefault(); return setReplying(null) } if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !tray.items.length)}>{uploading?.stage || (busy === "reading" ? "Reading…" : "Send")}</button>
             </div>
           </form>
         )}

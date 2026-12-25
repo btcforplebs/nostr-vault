@@ -318,11 +318,11 @@ enum RelayConfiguration {
     /// the two can't drift apart. Every file is attempted; throws the first
     /// failure after that, so a reload can fall back to a restart.
     static func writeReloadableListFiles(config: HavenConfig, inputs: LaunchInputs, under root: URL,
-                                         alsoFrom: [String] = []) throws {
+                                         alsoFrom: [String] = [], skipping: [String] = []) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .prettyPrinted
         let files: [(String, [String])] = [
-            (config.importSeedRelaysFile, RelayCheck.importSeeds(fixed: inputs.importSeedRelays, own: alsoFrom)),
+            (config.importSeedRelaysFile, RelayCheck.importSeeds(fixed: inputs.importSeedRelays, own: alsoFrom, skipping: skipping)),
             (config.blastrRelaysFile, inputs.blastrRelays),
             (dmRelaysFile, inputs.dmRelays),
         ]

@@ -1,7 +1,7 @@
 // Locked (gated) long-form articles: the body is sold for a zap and ships encrypted, with only a teaser in
 // `content`. The web shows the teaser and a lock card with a link out, never a payment (the iPhone's GatedArticle,
 // GatedArticleTeaser and GatedLockCopy). Unlocking (NIP-98 key request, AES-GCM) is not on the web.
-import { naddrEncode } from "nostr-tools/nip19"
+import { naddrOf } from "./naddr.js"
 
 const HEX64 = /^[0-9a-f]{64}$/i
 
@@ -58,8 +58,8 @@ export function fanfaresLink(ev, gated = gatedArticle(ev)) {
   if (!gated?.isFanfares) return null
   const identifier = ev.tags.find(t => t[0] === "d" && t.length >= 2)?.[1]
   if (identifier != null && HEX64.test(ev.pubkey ?? "")) {
-    const naddr = naddrEncode({ kind: ev.kind, pubkey: ev.pubkey, identifier, relays: gated.relay ? [gated.relay] : [] })
-    return `https://fanfares.io/naddr/${naddr}`
+    const naddr = naddrOf({ kind: ev.kind, pubkey: ev.pubkey, identifier, relays: gated.relay ? [gated.relay] : [] })
+    if (naddr) return `https://fanfares.io/naddr/${naddr}`
   }
   return teaserUnlockUrl(ev.content)
 }

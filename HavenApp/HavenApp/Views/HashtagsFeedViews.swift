@@ -107,6 +107,8 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
             hold.showNow(read: read)
         }
         .onDisappear { model.stop() }
+        .onReceive(feedService.ownFeedRefresh) { model.reload(restart) }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in model.pruneBlocked() }
         // Both say so just before they change; the hold reads after it.
         .onReceive(model.objectWillChange) { hold.changed(paging: model.loadingOlder, read: read) }
         .onReceive(feedService.objectWillChange) { hold.changed(paging: model.loadingOlder, read: read) }
