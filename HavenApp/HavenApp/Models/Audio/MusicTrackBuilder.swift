@@ -80,8 +80,12 @@ enum MusicTrackBuilder {
         if let n = f.trackNumber, n > 0 { tags.append(["track_number", String(n)]) }
         for g in f.genres where !g.isEmpty { tags.append(["t", g.lowercased()]) }
         tags += (f.zapTags ?? []).filter { $0.first == "zap" && $0.count >= 2 }
-        let by = f.artist.flatMap { $0.isEmpty ? nil : " by \($0)" } ?? ""
-        tags.append(["alt", "Song: \(f.title)\(by)"])
+        tags.append(["alt", alt(title: f.title, artist: f.artist)])
         return tags
+    }
+
+    static func alt(title: String, artist: String?) -> String {
+        let by = artist.flatMap { $0.isEmpty ? nil : " by \($0)" } ?? ""
+        return "Song: \(title)\(by)"
     }
 }

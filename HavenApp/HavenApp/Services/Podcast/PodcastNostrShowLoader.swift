@@ -10,6 +10,9 @@ final class PodcastNostrShowLoader: ObservableObject {
     @Published private(set) var shows: [String: DiscoveredNostrShow] = [:]
     @Published private(set) var loading: Set<String> = []
     private var loadedAt: [String: Date] = [:]
+    /// Shows whose own 10154 was read here. The others in `shows` have no
+    /// details yet: not published, or not readable right now.
+    @Published private(set) var detailed: Set<String> = []
 
     private init() {}
 
@@ -21,6 +24,12 @@ final class PodcastNostrShowLoader: ObservableObject {
             return found
         }
         return shows[key]
+    }
+
+    /// The show's own details were read, here or by discovery.
+    func hasDetails(_ pubkey: String) -> Bool {
+        let key = pubkey.lowercased()
+        return detailed.contains(key) || PodcastDiscovery.shared.result.shows.contains { $0.pubkey == key && $0.title != nil }
     }
 
     func load(_ pubkey: String, force: Bool = false) async {
@@ -48,7 +57,10 @@ final class PodcastNostrShowLoader: ObservableObject {
         if !hosts.isEmpty {
             events += await PodcastDiscovery.fetchHostClaims(hosts, readRelays: read)
         }
-        shows[key] = PodcastNostrShowBuilder.show(pubkey: key, events: events)
-        loadedAt[key] = Date()
+        shows[key] = PodcastNostrShowBuilder.reloaded(shows[key], PodcastNostrShowBuilder.show(pubkey: key, events: events),
+                                                      readDetails: meta != nil)
+        if meta != nil { detailed.insert(key) }
+        // Nothing came back: ask again next time instead of keeping "empty".
+        if !events.isEmpty { loadedAt[key] = Date() }
     }
 }

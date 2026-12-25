@@ -5,7 +5,8 @@ import SwiftUI
 /// "Separate show key": a new show key → keep a copy of it
 /// (`ShowKeyCopyStep`, Tron M2) → publish the show's 10154/0/10002/10063.
 /// Either way the show is added to your 10064/10164. Edit keeps the
-/// show's `podcast:guid`. Details are kept as a draft per show until the
+/// show's `podcast:guid` and everything else the form doesn't show
+/// (`PodcastShowOriginal`). Details are kept as a draft per show until the
 /// show is out (a relay took each of its events), so leaving at the copy
 /// step, or no relay taking it, loses nothing.
 struct PodcastShowEditorView: View {
@@ -25,6 +26,11 @@ struct PodcastShowEditorView: View {
     @State private var category = ""
     @State private var showKey: String?
     @State private var guid: String?
+    /// The show being edited, as it is out now.
+    @State private var original: PodcastShowOriginal?
+    @State private var loading = false
+    /// The show couldn't be read, so there is nothing safe to edit.
+    @State private var unread = false
     @State private var step: ShowPublishFlow.Step = .details
     @State private var error: String?
     @State private var signer: ShowPublishFlow.Signer = .asMe
@@ -40,7 +46,17 @@ struct PodcastShowEditorView: View {
                 .font(.appSystem(size: 22, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             switch step {
-            case .details: form
+            case .details:
+                if loading || (editing != nil && showKey == nil) {
+                    HStack(spacing: 8) { ProgressView(); Text("Loading your show…") }
+                } else if unread {
+                    Text("Couldn't load this show from your relays, so it can't be edited right now. Nothing has changed.")
+                        .font(.appSystem(size: 14))
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(.bordered)
+                } else {
+                    form
+                }
             case .keepCopy:
                 if let showKey { ShowKeyCopyStep(show: showKey, title: title) { publish() } }
             case .publishing:
@@ -60,7 +76,7 @@ struct PodcastShowEditorView: View {
                     .foregroundColor(.secondary)
             }
         }
-        .onAppear(perform: load)
+        .task { await load() }
         .task { await checkAsMe() }
     }
 
@@ -101,24 +117,35 @@ struct PodcastShowEditorView: View {
     private var draft: PodcastEventBuilder.Show {
         PodcastEventBuilder.Show(title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: about,
                                  image: cover.isEmpty ? nil : cover, websites: website.isEmpty ? [] : [website],
-                                 owner: owner, guid: ShowPublishFlow.guid(existing: guid),
-                                 categories: category.isEmpty ? [] : [category])
+                                 owner: owner, guid: original?.guid ?? ShowPublishFlow.guid(existing: guid),
+                                 categories: category.isEmpty ? [] : [category], original: original)
     }
 
-    private func load() {
-        guard let editing, showKey == nil else { return }
+    private func load() async {
+        guard let editing, !loading, showKey == nil || unread else { return }
         showKey = editing
-        if let saved = ShowDraftStore.draft(show: editing, owner: owner) {
-            apply(saved)
-        } else if let s = PodcastNostrShowLoader.shared.show(editing) {
-            title = s.title ?? ""; about = s.summary ?? ""; cover = s.imageURL ?? ""
-            website = s.website ?? ""; guid = s.guid
+        unread = false
+        loading = true
+        defer { loading = false }
+        let saved = ShowDraftStore.draft(show: editing, owner: owner)
+        let known = saved?.original != nil || PodcastNostrShowLoader.shared.hasDetails(editing)
+        switch await PodcastShowDetails.load(show: editing, owner: owner, known: known, hasDraft: saved != nil) {
+        case .found(let found):
+            let resumed = saved.map(found.resuming)
+            original = resumed?.original ?? found
+            apply(resumed?.fields ?? found.opened)
+        case .notOut:
+            guard let saved else { return }
+            apply(PodcastShowOriginal.fields(saved))
+            guid = saved.guid
+        case .unread:
+            unread = true
         }
     }
 
-    private func apply(_ s: PodcastEventBuilder.Show) {
-        title = s.title; about = s.description; cover = s.image ?? ""
-        website = s.websites.first ?? ""; category = s.categories.first ?? ""; guid = s.guid
+    private func apply(_ f: PodcastShowOriginal.Fields) {
+        title = f.title; about = f.description; cover = f.image
+        website = f.website; category = f.category
     }
 
     /// New show: is the "as me" slot free? Default follows the answer.
@@ -158,9 +185,16 @@ struct PodcastShowEditorView: View {
     private func publish() {
         guard let showKey else { return }
         step = .publishing
-        let d = draft
+        var d = draft
         let isNew = editing == nil
         Task {
+            if let opened = original {
+                // The edits go on the newest copy, not over a change made elsewhere.
+                d = await PodcastShowDetails.reread(opened, show: showKey, owner: d.owner).saving(d)
+                original = d.original
+                apply(PodcastShowOriginal.fields(d))
+                ShowDraftStore.save(d, show: showKey, owner: d.owner)
+            }
             do {
                 try await PodcastPublisher.publishShow(d, showKey: showKey, servers: config.config.activeBlossomMirrors,
                                                        isNew: isNew)

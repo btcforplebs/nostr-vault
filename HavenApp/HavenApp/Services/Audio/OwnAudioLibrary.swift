@@ -15,6 +15,8 @@ final class OwnAudioLibrary: ObservableObject {
     @Published private(set) var removed: Set<String> = []
     /// Raw tags per address, for an edit that keeps everything we don't write.
     private(set) var tags: [String: [[String]]] = [:]
+    /// And each one's text (lyrics or notes).
+    private var texts: [String: String] = [:]
     private var account = ""
 
     var owner: String { ConfigService.shared.activeAccountHexPubkey.lowercased() }
@@ -24,7 +26,7 @@ final class OwnAudioLibrary: ObservableObject {
     func load() async {
         let hex = owner
         guard !hex.isEmpty else { tracks = []; return }
-        if hex != account { tracks = []; tags = [:]; removed = []; account = hex }
+        if hex != account { tracks = []; tags = [:]; texts = [:]; removed = []; account = hex }
         isLoading = true
         defer { isLoading = false }
         let config = ConfigService.shared.config
@@ -38,6 +40,17 @@ final class OwnAudioLibrary: ObservableObject {
         ingest(events)
     }
 
+    /// The newest copy of each of `songs` read so far, by `d`. One marked
+    /// deleted elsewhere is included, so an edit doesn't bring it back.
+    func songs(_ songs: [NostrTrack]) -> [String: AlbumSong] {
+        var out: [String: AlbumSong] = [:]
+        for s in songs {
+            guard let tags = tags[s.address], let text = texts[s.address] else { continue }
+            out[s.d] = AlbumSong(tags: tags, content: text)
+        }
+        return out
+    }
+
     /// Adds events just published here, so Yours shows them before a reload.
     func ingest(_ events: [NostrEvent]) {
         var all = tracks
@@ -48,6 +61,7 @@ final class OwnAudioLibrary: ObservableObject {
             all.removeAll { $0.address == t.address }
             all.append(t)
             tags[t.address] = e.tags
+            texts[t.address] = e.content
             removed.remove(t.address)
         }
         tracks = NostrTrack.latest(all)

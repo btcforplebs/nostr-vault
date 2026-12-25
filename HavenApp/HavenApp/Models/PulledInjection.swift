@@ -9,6 +9,11 @@ import Foundation
 enum PulledInjection {
     static let queryItem = URLQueryItem(name: "pulled", value: "1")
 
+    /// Whether `relay` is marked `?pulled=1`: it keeps a copy and never sends it on.
+    static func marks(_ relay: String) -> Bool {
+        URLComponents(string: relay)?.queryItems?.contains(queryItem) == true
+    }
+
     static func url(_ relay: String) -> URL? {
         guard var parts = URLComponents(string: relay) else { return nil }
         var items = (parts.queryItems ?? []).filter { $0.name != queryItem.name }

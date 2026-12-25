@@ -16,7 +16,8 @@ struct AlbumPublishForm: View {
     @StateObject private var upload = AudioPublishService(blossom: BlossomService(configService: .shared, nostrService: .shared))
     @State private var details = AlbumPlan.Details()
     @State private var tracks: [AlbumTrackDraft] = []
-    @State private var before: [AlbumTrackDraft] = []
+    /// The album as it was when the form opened.
+    @State private var opened = AlbumPlan.Opened()
     /// Local copies of new files, by track id, for retry and clean-up.
     @State private var files: [String: URL] = [:]
     @State private var queue: [String] = []
@@ -112,9 +113,9 @@ struct AlbumPublishForm: View {
                                         image: album.artworkURL?.absoluteString ?? "", genre: album.genre ?? "")
             let tags = OwnAudioLibrary.shared.tags
             tracks = album.tracks.compactMap { t in
-                tags[t.address].map { AlbumTrackDraft.existing(d: t.d, title: t.title, tags: $0) }
+                tags[t.address].map { AlbumTrackDraft.existing(d: t.d, title: t.title, tags: $0, content: t.notes) }
             }
-            before = tracks
+            opened = AlbumPlan.Opened(details: details, tracks: tracks)
             if tracks.count != album.tracks.count {
                 error = "Some songs on this album couldn't be read. Close and open the sheet again before saving."
             }
@@ -183,16 +184,36 @@ struct AlbumPublishForm: View {
     }
 
     private func publish() {
-        guard let templates = AlbumPlan.templates(details, tracks: tracks) else { return }
-        let gone = AlbumPlan.removed(before: before, after: tracks)
+        guard AlbumPlan.problem(details, tracks: tracks) == nil else { return }
+        let gone = AlbumPlan.removed(before: opened.tracks, after: tracks)
         let library = OwnAudioLibrary.shared
+        let account = library.owner
+        guard editing.map({ $0.tracks.allSatisfy { $0.pubkey == account } }) ?? true else {
+            error = ModePostPublisher.PublishError.accountChanged.localizedDescription
+            return
+        }
         let goneTracks = (editing?.tracks ?? []).filter { gone.contains($0.d) }
         busy = true
         error = nil
         Task {
             defer { busy = false }
+            if let editing {
+                // The newest copies, in case a song changed elsewhere since the
+                // form opened. Offline this keeps the copies already here.
+                await library.load()
+                tracks = AlbumPlan.rereading(tracks, latest: library.songs(editing.tracks))
+            }
+            guard library.owner == account else {
+                error = ModePostPublisher.PublishError.accountChanged.localizedDescription
+                return
+            }
+            // As sent: the form can be typed in while the songs go out.
+            let (details, tracks) = (details, tracks)
+            guard let templates = AlbumPlan.templates(details, tracks: tracks, opened: opened) else { return }
             let result = await library.publish(templates)
             guard !result.failed else {
+                let landed = Set(result.sent.compactMap { e in e.tags.first { $0.count >= 2 && $0[0] == "d" }?[1] })
+                opened.stopped(templates, landed: landed, details: details, tracks: tracks)
                 error = "\(result.sent.count) of \(templates.count) songs went out. Tap again to send the rest."
                 return
             }
