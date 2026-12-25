@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.dm
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.nostrvault.service.DMService
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.components.WrittenAs
@@ -8,8 +9,12 @@ import com.nostrvault.ui.screens.BlossomMediaItem
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -36,6 +41,7 @@ class NewMessageAccountSwitchTest {
     private val sent = mutableListOf<Pair<String, String>>()
     private var afterSend: () -> Unit = {}
     private val dmService = mockk<DMService>(relaxed = true)
+    private val notes = mockk<com.nostrvault.ui.notification.NotificationManager>(relaxed = true)
     private lateinit var vm: NewMessageViewModel
 
     @Before fun setUp() {
@@ -44,6 +50,7 @@ class NewMessageAccountSwitchTest {
             sent += active to secondArg<String>()
             afterSend()
         }
+        every { dmService.scope } returns CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         vm = NewMessageViewModel(
             savedStateHandle = SavedStateHandle(mapOf("pubkey" to them)),
             context = mockk(relaxed = true),
@@ -54,6 +61,7 @@ class NewMessageAccountSwitchTest {
             },
             blossomService = mockk(relaxed = true),
             feedService = mockk(relaxed = true),
+            notificationManager = notes,
             vaultMedia = mockk(relaxed = true),
         )
     }
@@ -116,5 +124,43 @@ class NewMessageAccountSwitchTest {
         testScheduler.advanceUntilIdle()
         assertEquals(listOf(bob to "from bob"), sent)
         assertNull(vm.sendError.value)
+    }
+
+    private fun close() = ViewModelStore().apply { put("page", vm) }.clear()
+
+    @Test fun `Back while it goes out doesn't stop it`() = runTest(scheduler) {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { dmService.sendMessage(any(), any(), any(), any(), any(), any()) } coAnswers {
+            answer.await()
+            sent += active to secondArg<String>()
+        }
+        vm.setMessageText("two photos")
+        vm.attachVault(listOf(hosted(1), hosted(2)))
+        var opened = false
+        vm.send { opened = true }
+        testScheduler.advanceUntilIdle()
+        close()
+        answer.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        assertEquals("the words and both photos", 3, sent.size)
+        assertFalse("the chat isn't opened over the page you went to", opened)
+        verify(exactly = 0) { notes.showError(any()) }
+    }
+
+    @Test fun `one that fails after Back says so, and the words wait in that chat`() = runTest(scheduler) {
+        val answer = CompletableDeferred<Unit>()
+        coEvery { dmService.sendMessage(any(), any(), any(), any(), any(), any()) } coAnswers {
+            answer.await()
+            throw RuntimeException("no relay")
+        }
+        vm.setMessageText("hello")
+        vm.send {}
+        testScheduler.advanceUntilIdle()
+        close()
+        answer.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        verify { notes.showError(match { "didn't send" in it }) }
+        assertNull("bob's chat with them", DMHeldDrafts.take(bob, them))
+        assertEquals("hello", DMHeldDrafts.take(alice, them)?.text)
     }
 }
