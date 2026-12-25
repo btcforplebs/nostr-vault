@@ -17,7 +17,12 @@ final class SharePortalInbox: ObservableObject {
     @Published var presented: NVShareIntent?
 
     /// What the cards are publishing; Discard stops it.
-    let work = ShareCardWork()
+    let work = ShareCardWork { sha256, fresh in
+        guard let servers = UploadDeleteRule.deleteTargets(
+            sha256: sha256, fresh: fresh, otherHashes: [], handedOff: false,
+            activeHex: NostrService.shared.activeHexPubkey) else { return }
+        await BlossomService(configService: .shared, nostrService: .shared).takeBack(sha256: sha256, servers: servers)
+    }
 
     private let claimed: NVShareQueue
 

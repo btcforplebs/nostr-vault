@@ -49,7 +49,8 @@ extension MediaPostShareHandler {
             step(.uploading(done: index, of: files.count))
             // Uploads are signed by the active account: stop if it moved off the lock.
             guard NostrService.shared.activeHexPubkey == lock.hex else { throw ModePostPublisher.PublishError.accountChanged }
-            media.append(try await upload(entry.url, mime: entry.file.mime) { fraction in
+            try Task.checkCancellation()
+            media.append(try await upload(entry.url, mime: entry.file.mime, card: intent.id) { fraction in
                 if let fraction { step(.compressing(progress: fraction)) } else { step(.uploading(done: index, of: files.count)) }
             })
         }
@@ -60,6 +61,7 @@ extension MediaPostShareHandler {
         try await ModePostPublisher.publish(kind: MediaPostShareTags.kind(shape, media: media),
                                             content: MediaPostShareTags.content(caption: caption),
                                             tags: tags, nostrService: NostrService.shared, lockedTo: lock)
+        SharePortalInbox.shared.work.posted(intent.id)
     }
 
     /// One file up, described for its `imeta`. Pictures are shrunk by
@@ -69,7 +71,7 @@ extension MediaPostShareHandler {
     /// `VideoCompressor` (one already small, or one it can't re-encode, goes
     /// as it is); `compressing` gets its progress, then nil once it's done.
     @MainActor
-    private static func upload(_ url: URL, mime: String,
+    private static func upload(_ url: URL, mime: String, card: String,
                                compressing: @escaping (Double?) -> Void) async throws -> MediaPostShareTags.Media {
         var fileURL = url
         var type = mime.lowercased()
@@ -131,7 +133,9 @@ extension MediaPostShareHandler {
             fileURL = named
         }
         let blob = try await ModePostPublisher.upload(fileURL: fileURL, mimeType: type, configService: ConfigService.shared,
-                                                      nostrService: NostrService.shared)
+                                                      nostrService: NostrService.shared, onFresh: { sha256, fresh in
+            SharePortalInbox.shared.work.uploading(card, sha256: sha256, fresh: fresh)
+        })
         var size: CGSize?
         var duration: Double?
         if MediaPostShareTags.isVideo(type) {

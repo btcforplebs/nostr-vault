@@ -102,7 +102,7 @@ final class SharedFilesTests: XCTestCase {
     // MARK: Discard
 
     func testDiscardStopsAPostThatIsStillBeingSigned() async throws {
-        let work = ShareCardWork()
+        let work = ShareCardWork { _, _ in }
         var sent: [String] = []
         for id in ["kept", "discarded"] {
             work.start(id) {
@@ -115,5 +115,51 @@ final class SharedFilesTests: XCTestCase {
         work.stop("discarded")
         try await Task.sleep(nanoseconds: 120_000_000)
         XCTAssertEqual(sent, ["kept"])
+    }
+
+    private let fresh = UploadDeleteRule.FreshUpload(servers: ["https://a"], signer: "me")
+
+    func testDiscardTakesBackWhatWentUpOnceTheUploadHasStopped() async throws {
+        var ended = false, deleted: [String] = []
+        let work = ShareCardWork { sha256, _ in
+            XCTAssertTrue(ended, "deleted while the card was still uploading")
+            deleted.append(sha256)
+        }
+        work.start("card") { [fresh] in
+            work.uploading("card", sha256: "one", fresh: fresh)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            XCTAssertTrue(Task.isCancelled)
+            ended = true
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await work.stop("card").value
+        XCTAssertEqual(deleted, ["one"])
+        await work.stop("card").value
+        XCTAssertEqual(deleted, ["one"], "asked for twice")
+    }
+
+    func testAPostedOrSharedPhotoIsNotTakenBack() async {
+        var deleted: [String] = []
+        let work = ShareCardWork { sha256, _ in deleted.append(sha256) }
+        work.uploading("posted", sha256: "one", fresh: fresh)
+        work.posted("posted")
+        await work.stop("posted").value
+        // The same photo on another card that is still going out.
+        work.uploading("first", sha256: "two", fresh: fresh)
+        work.uploading("second", sha256: "two", fresh: fresh)
+        await work.stop("first").value
+        XCTAssertEqual(deleted, [])
+        await work.stop("second").value
+        XCTAssertEqual(deleted, ["two"])
+    }
+
+    func testAShareCardReportsWhatItUploads() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp/Services")
+        let handler = try String(contentsOf: app.appendingPathComponent("SharePortal/Handlers/MediaPostShareHandler.swift"), encoding: .utf8)
+        XCTAssertTrue(handler.contains("SharePortalInbox.shared.work.uploading(card, sha256: sha256, fresh: fresh)"))
+        XCTAssertTrue(handler.contains("lockedTo: lock)\n        SharePortalInbox.shared.work.posted(intent.id)"))
+        let inbox = try String(contentsOf: app.appendingPathComponent("SharePortal/SharePortalInbox.swift"), encoding: .utf8)
+        XCTAssertTrue(inbox.contains(".takeBack(sha256: sha256, servers: servers)"))
     }
 }
