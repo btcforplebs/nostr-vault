@@ -177,6 +177,8 @@ struct LiveStreamPlayerView: View {
         // Sharing the mini player's, the sound is the video's and plays on.
         .onAppear {
             let mini = MusicPlayerService.shared
+            // Nor a clip left playing in the feed behind this window.
+            VideoPlayerCache.shared.pauseOthers(than: miniPlayer ?? stream.streamingURL.flatMap(VideoPlayerCache.shared.storedPlayer))
             if miniPlayer == nil { mini.pause() } else {
                 // Same player, same item: only its quality goes back up.
                 mini.liveVideoShown(true)
@@ -479,10 +481,13 @@ struct LiveStreamPlayerView: View {
     /// address so the receipt lands in this chat rather than nowhere.
     private func sendZap(amountSats: Int, sheetComment: String = "") {
         guard let lud16 = lightningAddress(for: stream.hostPubkey) else {
+            // The sheet has closed: what was typed there waits in the chat box.
+            if !sheetComment.isEmpty { draft = UnsentWords.back(sheetComment, typedSince: draft) }
             noLightningAddress = true
             return
         }
         // The sheet's comment box, else what's in the chat box. Nothing typed, nothing sent.
+        let words = sheetComment.isEmpty ? draft : sheetComment
         let comment = sheetComment.isEmpty ? ZapComment.content(draft) : sheetComment
         if sheetComment.isEmpty { draft = "" }
         Task {
@@ -497,7 +502,12 @@ struct LiveStreamPlayerView: View {
                 )
             } catch {
                 // Sent and waiting, or not zapped again: the zap pill says so, no alert.
-                if (error as? ZapService.ZapError)?.isQuiet != true { zapFailure = error.localizedDescription }
+                guard (error as? ZapService.ZapError)?.isQuiet != true else { return }
+                zapFailure = error.localizedDescription
+                if !comment.isEmpty {
+                    draft = UnsentWords.back(words, typedSince: draft)
+                    zapFailure = error.localizedDescription + "\n\nYour message is back in the box."
+                }
             }
         }
     }

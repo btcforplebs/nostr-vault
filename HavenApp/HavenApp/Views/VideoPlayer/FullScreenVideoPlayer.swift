@@ -244,6 +244,7 @@ struct FullScreenVideoPlayer: View {
         case .wait: player = prepared
         case .play:
             player = prepared
+            if !prepared.isMuted { VideoPlayerCache.shared.pauseOthers(than: prepared) }
             prepared.play()
             VideoNowPlaying.shared.begin(player: prepared, title: nowPlayingTitle, isLive: isLive, resume: liveResume)
         }
