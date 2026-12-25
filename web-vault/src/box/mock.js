@@ -3,8 +3,9 @@
 const GB = 1e9
 const npub = c => `npub1${c.repeat(58)}`
 
-/** `store`: "startos" or "umbrel" for a box a store installed (NV_UPDATE_VIA, empty NV_MOVE_ROOT). */
-export function mockBox({ now = () => Date.now(), store } = {}) {
+/** `store`: "startos" or "umbrel" for a box a store installed (NV_UPDATE_VIA, empty NV_MOVE_ROOT).
+ *  `update`: how a check for a newer release ends (api-update.js), else nothing newer. */
+export function mockBox({ now = () => Date.now(), store, update } = {}) {
   const state = {
     version: "1.0.0", started: now() - 3 * 86400e3 - 4 * 3600e3,
     path: "/data", used: 18.4 * GB, total: 512 * GB,
@@ -86,6 +87,13 @@ export function mockBox({ now = () => Date.now(), store } = {}) {
     if (method === "POST" && name === "backups/now") return job("backup", `vault-${new Date(now()).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}.zip`)
     if (method === "POST" && name === "backups/restore") return job("restore", JSON.parse(body ?? "{}").name)
     if (method === "POST" && name === "restart") return job("restart")
+    // Update (api-update.js): a check ends on the next read.
+    if (name === "update/check" && method === "POST") { state.update = store ? { state: "managed", via: store } : { state: "checking", running: state.version }; return answer(202, state.update) }
+    if (name === "update" && method === "GET") {
+      const was = state.update ?? { state: store ? "managed" : "idle", ...(store && { via: store }), running: state.version }
+      if (was.state === "checking") state.update = { state: "current", tag: "v1.0.0-linux", ...update, running: state.version, checkedAt: Math.floor(now() / 1000) }
+      return answer(200, was)
+    }
     if (method === "POST" && name === "update") return answer(200, store ? { started: false, managed: true, via: store, from: state.version } : { started: false, manual: true, via: "manual", from: state.version })
     if (method === "POST" && name === "move") {
       if (store) return answer(403, { error: "moving the vault is off on this box: its store manages the disk" })

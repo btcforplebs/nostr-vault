@@ -44,8 +44,24 @@ type Updater struct {
 	BoxDir string
 	Store  string // NV_UPDATE_VIA; set, it wins over Hook
 
+	checker updateChecker // is there a newer release (update_check.go)
+
 	mu      sync.Mutex
 	running bool
+}
+
+// Check answers how the last check for a newer release went; start begins
+// one first. A box a store updates is never checked.
+func (u *Updater) Check(running string, start bool) UpdateCheck {
+	if u.Store != "" {
+		return UpdateCheck{State: UpdateManaged, Running: running, Via: u.Store}
+	}
+	res := u.checker.state(running)
+	if start {
+		res = u.checker.start(running)
+	}
+	res.Hook = u.Hook != ""
+	return res
 }
 
 var ErrUpdateBusy = errors.New("an update is already running")

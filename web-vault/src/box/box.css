@@ -20,3 +20,8 @@
 .box-pair-text { word-break: break-all; font-family: ui-monospace, monospace; font-size: 11px; }
 .box-pair-words { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .box-pair-word { padding: 6px 10px; border-radius: 8px; background: var(--bg-2, rgba(127, 127, 127, 0.15)); font-weight: 600; }
+
+/* Update (sections/UpdateSection.jsx): what's new and the command to run. */
+.box-update .box-update-head { padding-bottom: 0; font-weight: 600; }
+.box-update-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.box-update-command { margin: 0 16px; padding: 10px 12px; border-radius: 8px; background: var(--bg-2, rgba(127, 127, 127, 0.15)); font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
