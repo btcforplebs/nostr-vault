@@ -196,6 +196,10 @@ enum FipsURL {
         if isFipsHost(url.host) {
             return viewerURL(forSite: url).map(Route.mesh) ?? .refusedFips
         }
+        // `http:<npub>.fips/` has no host by this parser's rules, but a browser
+        // fills the slashes in and finds one. This one checks it again as it
+        // loads (`navigation`); another browser would look it up.
+        guard let host = url.host, !host.isEmpty else { return .web(url) }
         return inApp ? .web(url) : .system
     }
 
