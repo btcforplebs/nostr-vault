@@ -452,20 +452,23 @@ class DMService @Inject constructor(
         file: DMFileSend? = null,
         /** Replies to the message with this rumor id (DMReply): NIP-17 only. */
         replyTo: String? = null,
+        /** The account it was written on: sealed and sent as that one, or not at all. */
+        writtenAs: String? = null,
     ) {
         // Nothing goes to someone blocked: the inbox would only hide the chat after (B3).
         if (isBlocked(recipientHexPubkey)) throw DMBlockedRecipientException()
         // Checked before it is encrypted: a sealed DM still hands the key to them.
         com.nostrvault.util.SecretKeyLeak.requireNone(content)
         scope.async {
+            val account = writtenAs ?: nostrService.activeHexPubkey
             if (com.nostrvault.data.model.DMRoom.isRoom(recipientHexPubkey)) {
                 // A room: one rumor to everyone in it (DMRoomSending). NIP-04 has no rooms.
                 if (useNIP04 && file == null) throw Exception("A group chat can't use NIP-04.")
-                sendRoomDM(content, recipientHexPubkey, file, replyTo)
+                sendRoomDM(content, recipientHexPubkey, file, replyTo, account)
             } else if (useNIP04 && file == null) {
-                sendNIP04DM(content, recipientHexPubkey)
+                sendNIP04DM(content, recipientHexPubkey, account)
             } else {
-                sendNIP17DM(content, recipientHexPubkey, file, replyTo)
+                sendNIP17DM(content, recipientHexPubkey, file, replyTo, account)
             }
         }.await()
     }
@@ -501,8 +504,8 @@ class DMService @Inject constructor(
     fun markConversationRead(pubkey: String) = markRead(pubkey)
 
     /** Alias for sendDM, used by DMThreadViewModel. */
-    suspend fun sendMessage(recipientPubkey: String, content: String, useNIP04: Boolean = false, file: DMFileSend? = null, replyTo: String? = null) {
-        sendDM(content, recipientPubkey, useNIP04, file, replyTo)
+    suspend fun sendMessage(recipientPubkey: String, content: String, useNIP04: Boolean = false, file: DMFileSend? = null, replyTo: String? = null, writtenAs: String? = null) {
+        sendDM(content, recipientPubkey, useNIP04, file, replyTo, writtenAs)
     }
 
     fun markAllAsRead() {
