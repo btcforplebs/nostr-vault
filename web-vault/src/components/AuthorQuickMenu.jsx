@@ -9,6 +9,7 @@ import { actionContext } from "../net/actions.js"
 import { setFollow } from "../net/follows.js"
 import { setBlock } from "../net/blocks.js"
 import { WOT_GLOBE } from "./wot-glyph.js"
+import { failedBehind } from "./Moderation.jsx"
 import { READ_ONLY_SHORT } from "../signer/readonly.js"
 
 const nameOf = (p, pk) => p?.display_name || p?.name || pk.slice(0, 8)
@@ -56,15 +57,17 @@ function QuickMenu({ ctx, pubkey, onClose }) {
   const [note, setNote] = useState("")
   const followed = ctx.account.follows.includes(pubkey)
   const readOnly = !!ctx.signer?.readOnly
-  const run = (what, fn, done) => async () => {
+  const here = useRef(true)
+  useEffect(() => () => { here.current = false }, [])
+  const run = (what, fn, done, failed) => async () => {
     if (readOnly) return setNote(READ_ONLY_SHORT)
     setBusy(what); setNote("")
     try { await fn(); setNote(done); setTimeout(onClose, 900) }
-    catch (e) { setNote(String(e?.message ?? e)) }
+    catch (e) { const why = String(e?.message ?? e); if (here.current) setNote(why); else failedBehind(failed, why) }
     finally { setBusy("") }
   }
-  const follow = run("follow", () => toggleFollow(ctx, pubkey, !followed), followed ? `Unfollowed ${name}` : `Following ${name}`)
-  const block = run("block", () => setBlock(ctx, pubkey, { block: true }), `Blocked ${name}`)
+  const follow = run("follow", () => toggleFollow(ctx, pubkey, !followed), followed ? `Unfollowed ${name}` : `Following ${name}`, `${name} wasn't ${followed ? "unfollowed" : "followed"}`)
+  const block = run("block", () => setBlock(ctx, pubkey, { block: true }), `Blocked ${name}`, `${name} wasn't blocked`)
   return (
     <div class="quick-menu" role="menu" aria-label={name}>
       <button type="button" role="menuitem" class={followed ? "unfollow" : "follow"} disabled={!!busy || !ctx.account.loaded} onClick={follow}

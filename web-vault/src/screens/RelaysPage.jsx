@@ -15,9 +15,10 @@ import { RelaysSimple } from "./RelaysSimple.jsx"
 import { RelayStatusPage, useRelayStatusBook } from "./RelayStatusPage.jsx"
 import { RelaysHealth, RelaysFixDialog, RelaysPublishDialog } from "./settings/RelaysHealth.jsx"
 import { RelaysAdvanced, ADVANCED_HASH } from "./settings/RelaysAdvanced.jsx"
-import { RELAYS_WORDS as W, firstListOf, relaysHealth, fixProblem, changeCount, addRecommended, setRowJob, setMessage, startOver } from "./settings/relays-draft.js"
+import { RELAYS_WORDS as W, firstListOf, relaysHealth, fixProblem, changeCount, rebased, addRecommended, setRowJob, setMessage, startOver } from "./settings/relays-draft.js"
 import { rowStatus, relayFromHash } from "../net/relay-row-status.js"
 import { publishList, ListNotSaved, relayEntries, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
+import { useLeaveDraft } from "../components/LeaveDraft.jsx"
 import { SkeletonList } from "../components/Loading.jsx"
 
 export function RelaysPage({ ctx }) {
@@ -42,8 +43,15 @@ export function RelaysPage({ ctx }) {
     return () => { globalThis.removeEventListener?.("online", on); globalThis.removeEventListener?.("offline", off) }
   }, [])
 
-  const early = ({ event }) => { setLoaded({ event, checked: false, pending: true }); setRows(relayEntries(event)) }
-  const load = () => cachedList(ctx, 10002, { on: early }).then(r => { setLoaded(r); setRows(relayEntries(r.event)) }).catch(e => { setLoaded({ event: undefined, checked: false }); setErr(String(e?.message ?? e)) })
+  // Each copy that arrives, Check again's too, goes under the draft: what was changed on screen stays changed.
+  const base = useRef(undefined) // the event the draft was last put on
+  const arrived = r => {
+    const was = relayEntries(base.current), now = relayEntries(r.event)
+    base.current = r.event
+    setLoaded(r); setRows(rows => rebased(rows, was, now))
+  }
+  const early = ({ event }) => arrived({ event, checked: false, pending: true })
+  const load = () => cachedList(ctx, 10002, { on: early }).then(arrived).catch(e => { arrived({ event: base.current, checked: false }); setErr(String(e?.message ?? e)) })
   useEffect(() => { load() }, [])
 
   const mounted = useRef(true)
@@ -71,6 +79,7 @@ export function RelaysPage({ ctx }) {
   const saved = relayEntries(loaded?.event)
   const rowsDirty = !!loaded && !sameRows(rows, saved)
   const changes = loaded ? changeCount(rows, saved, inbox.urls, inbox.saved) : 0
+  const leave = useLeaveDraft({ dirty: changes > 0 && !busy, stays: hash => /^#\/settings\/relays(?=[/?]|$)/.test(hash), title: "Discard your relay changes?", note: "They haven't been saved or published." })
   const problem = (rowsDirty && relayProblem(rows)) || (inbox.dirty && inbox.problem) || ""
   const locked = readOnly || busy || !!loaded?.pending || !!inbox.loaded?.pending
   const checked = !!loaded?.checked && (!inbox.dirty || !!inbox.loaded?.checked)
@@ -100,10 +109,10 @@ export function RelaysPage({ ctx }) {
     if (!sameRows(nextRows, saved)) {
       try {
         const { event, relays } = await publishList(ctx, 10002, relayTags(nextRows, loaded.event), { previous: loaded.event, also, confirmedNoList })
-        setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
+        base.current = event; setLoaded({ event, checked: true }); setRows(relayEntries(event)); keepList(ctx, 10002, event)
         done.push(W.published(W.relayList, publishedLine(relays)))
       } catch (e) {
-        if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
+        if (e instanceof ListNotSaved && e.checked) { base.current = e.latest; setLoaded({ event: e.latest, checked: true }); setRows(relayEntries(e.latest)); keepList(ctx, 10002, e.latest) }
         failed.push(W.notSaved(W.relayList, String(e?.message ?? e)))
       }
     }
@@ -164,6 +173,7 @@ export function RelaysPage({ ctx }) {
 
   return (
     <>
+      {leave.dialog}
       {page}
       {page && !advanced && <>{saveBar}{notes}</>}
       <div class="relays-main" hidden={!!openUrl}>
