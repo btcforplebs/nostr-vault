@@ -332,6 +332,10 @@ struct MacAppCommands: Commands {
                 Button(item.title) { MacWindow.show(tab: item.tab) }
                     .keyboardShortcut(item.key, modifiers: .command)
             }
+            Divider()
+            // The in-app browser with no page: its saved sites, in a window
+            // of its own, so the main window can stay closed.
+            Button("Saved Sites") { InAppBrowser.openMeshBrowser() }
         }
     }
 }
