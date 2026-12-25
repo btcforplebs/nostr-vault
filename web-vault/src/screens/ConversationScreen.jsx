@@ -1,5 +1,5 @@
 // One conversation (iPhone DMThreadView): their messages on the left, the user's on the right, a field and Send at
-// the bottom. Sending is NIP-17 through net/dms.js; the sent text shows at once and stays in memory only. The + menu
+// the bottom. Sending is NIP-17 through net/dms.js; the sent text shows at once. The + menu
 // (components/GroupAttach.jsx, as in a group and on the phones) takes several photos and videos (picked, pasted or
 // dropped), Vault items and a pasted photo; each goes as its own message after the text (net/dm-multi-send.js): a
 // picked one cleaned, encrypted and uploaded first as a kind 15 (net/dm-file.js), a Vault item as its link.
@@ -39,6 +39,7 @@ import { useDmTrust } from "../components/useDmTrust.js"
 import { convInbox } from "../net/dm-trust.js"
 import { useChatDraft } from "../components/useChatDraft.js"
 import { chatDraftKey } from "../net/chat-drafts.js"
+import { startUnsent } from "../net/dm-unsent.js"
 import "../net/chat-unsent.js" // asks before a page with an unsent message is left
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
@@ -68,6 +69,8 @@ export function ConversationScreen({ ctx, peer }) {
   const draft = useChatDraft(chatDraftKey(ctx.session.pubkey, "dm", peer))
   const { text, setText, replying, setReplying } = draft // `replying`: what the next send answers (net/dm-reply.js)
   const [status, setStatus] = useState("")
+  // Unsent messages are kept, encrypted, for when the phone closes the tab; the last visit's are back in their boxes.
+  useEffect(() => { if (!note) startUnsent(ctx) }, [note])
   // The NIP-04 banner's ✕, tapped once in this browser: hidden in every conversation (net/nip04-banner.js).
   const [legacyClosed, setLegacyClosed] = useState(nip04BannerDismissed)
   const closeLegacy = () => { dismissNip04Banner(); setLegacyClosed(true) }
@@ -144,7 +147,7 @@ export function ConversationScreen({ ctx, peer }) {
     // sent straight away. A send that fails stays in the thread as "Not sent" with Try again (net/dms.js).
     const replyTo = replying?.rid ?? null
     // The tray empties now (the bubbles say "(photo)" / "(video)"; the files stay with the sends).
-    setText(""); setStatus(""); mentions.clear(); setReplying(null); tray.clear()
+    setText(""); setStatus(""); mentions.clear(); setReplying(null); tray.clear(); draft.put({ status: "" })
     field.current?.focus()
     draft.put(d => ({ waiting: d.waiting + 1 }))
     const failed = await sendDmBatch(dmSendPlan(t, items), { replyTo, lockFile, send: (words, opts) => sendMessage(ctx, peer, words, opts) }).finally(() => draft.put(d => ({ waiting: d.waiting - 1 })))
@@ -200,13 +203,13 @@ export function ConversationScreen({ ctx, peer }) {
           onDragOver={e => { if ([...(e.dataTransfer?.items ?? [])].some(i => i.kind === "file")) { e.preventDefault(); setDragging(true) } }}
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
           onDrop={e => { e.preventDefault(); setDragging(false); attach(e.dataTransfer?.files) }}>
-          {status && <div class="status-line error" role="status">{status}</div>}
+          {(status || draft.status) && <div class="status-line error" role="status">{status || draft.status}</div>}
           <GroupAttachTray items={tray.items} busy={false} onRemove={tray.remove} />
           {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
           {mentions.strip}
           <div class="dm-compose-row">
             <GroupAttachButton disabled={preparing} room={tray.room} picker={picker} onFiles={attach} onVault={() => setVaultPick(true)} onPaste={pastePhoto} />
-            <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
+            <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); if (!e.currentTarget.value) draft.put({ status: "" }); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
               aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
               onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replying) { e.preventDefault(); return setReplying(null) } if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
               onPaste={e => {
