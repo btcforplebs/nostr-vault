@@ -218,7 +218,7 @@ class MediaPostQueue @Inject constructor(
             if (url == null) {
                 val reasons = BlossomRefusals.takeReasons(sha256)
                 val statuses = BlossomRefusals.take(sha256)
-                val mirrors = configStore.config.value.activeBlossomMirrors
+                val mirrors = configStore.config.value.activeBlossomMirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) }
                 if (MediaPostRetry.allRefused(mirrors, statuses)) {
                     post = post.copy(
                         refusedStatus = mirrors.firstNotNullOfOrNull { statuses[it] },

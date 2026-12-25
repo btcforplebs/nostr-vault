@@ -140,6 +140,10 @@ class WalletViewModel @Inject constructor(
     private val _historyError = MutableStateFlow<String?>(null)
     val historyError = _historyError.asStateFlow()
 
+    /** [historyError] is about "Show more", so it belongs at the end of the list. */
+    private val _historyErrorAtEnd = MutableStateFlow(false)
+    val historyErrorAtEnd = _historyErrorAtEnd.asStateFlow()
+
     /** The wallet, or this connection's permissions, does not share history. */
     private val _historyUnsupported = MutableStateFlow(false)
     val historyUnsupported = _historyUnsupported.asStateFlow()
@@ -187,6 +191,24 @@ class WalletViewModel @Inject constructor(
                 refreshBackupStatus(askSigner = false)
             }
         }
+        // The Wallet page stays open under the wallet's own page, and each has a view model:
+        // what one reads or saves shows on both.
+        viewModelScope.launch {
+            NwcBalanceCache.last.collect { read ->
+                if (read == null || read.uri != config.value.nwcURI) return@collect
+                _lightningBalance.value = read.sats
+                _balanceAt.value = read.atMillis
+                _balanceError.value = null
+            }
+        }
+        viewModelScope.launch {
+            nwcBackupService.written.collect { now ->
+                if (now == null || now.account != nostrService.activeHexPubkey) return@collect
+                backupStatusAccount = now.account
+                _backupStatus.value = now.status
+                _backupChecked.value = true
+            }
+        }
     }
 
     /** Reads the slot again; [askSigner] lets the signer decrypt (the user tapped). */
@@ -199,9 +221,11 @@ class WalletViewModel @Inject constructor(
         backupStatusAccount = account
         viewModelScope.launch {
             if (askSigner) _backupBusy.value = true
+            val before = nwcBackupService.written.value
             val status = nwcBackupService.status(account, askSigner)
             // A switch while the lookup ran: that answer belongs to someone else.
-            if (nostrService.activeHexPubkey == account) {
+            // A save or a removal while it ran: that answer is from before it.
+            if (nostrService.activeHexPubkey == account && nwcBackupService.written.value === before) {
                 _backupStatus.value = status
                 _backupChecked.value = true
             }
@@ -234,17 +258,8 @@ class WalletViewModel @Inject constructor(
             _backupBusy.value = true
             _backupError.value = null
             val problem = if (on) nwcBackupService.save(uri, lock) else nwcBackupService.clear(lock)
-            if (problem != null) {
-                _backupError.value = problem
-            } else if (nostrService.activeHexPubkey == lock.hex) {
-                // Only the account it was done for gets the new state.
-                _backupStatus.value = if (on) {
-                    NwcBackup.plaintextForSaving(uri)?.let { NwcBackup.Status.Saved(it, System.currentTimeMillis() / 1000) }
-                        ?: _backupStatus.value
-                } else {
-                    NwcBackup.Status.Empty
-                }
-            }
+            // Done: the new state comes through nwcBackupService.written, to the account it was done for.
+            if (problem != null) _backupError.value = problem
             _backupBusy.value = false
         }
     }
@@ -524,6 +539,7 @@ class WalletViewModel @Inject constructor(
         _historyLoading.value = true
         _historyError.value = null
         val offset = if (reset) 0 else _transactions.value.size
+        _historyErrorAtEnd.value = offset > 0
         viewModelScope.launch {
             // One after the other: the balance read wakes a sleeping wallet,
             // and its listener then answers history within the same window.

@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,5 +28,19 @@ class ComposeDraftPromptTest {
     @Test
     fun `one long word asks`() {
         assertTrue(composeNeedsDraftPrompt("12345678901"))
+    }
+
+    @Test
+    fun `a photo on its own asks`() {
+        assertTrue(composeNeedsDraftPrompt("", attachments = 1))
+        assertTrue(composeNeedsDraftPrompt("gm", attachments = 2))
+    }
+
+    @Test
+    fun `the question says which photos a draft can't keep`() {
+        assertNull(composeLeftOutOfDraft(0))
+        assertTrue(composeLeftOutOfDraft(1)!!.startsWith("One photo or video hasn't finished"))
+        assertTrue(composeLeftOutOfDraft(3)!!.startsWith("3 photos or videos haven't finished"))
+        assertTrue(composeLeftOutOfDraft(1, savesAnything = false)!!.contains("nothing to save"))
     }
 }

@@ -3,12 +3,14 @@ package com.nostrvault.ui.notification
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nostrvault.ui.components.FilterNote
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -88,14 +90,17 @@ class NotificationManager @Inject constructor() {
      */
     suspend fun <T> zapping(recipientName: String, amountSats: Int, send: suspend () -> Result<T>): Result<T> {
         val id = addZap(recipientName, amountSats)
-        return send().also { result ->
-            result.fold(
-                onSuccess = { markZapSuccess(id) },
-                onFailure = {
-                    if (isZapPending(it)) markZapPending(id, it.message.orEmpty())
-                    else markZapFailed(id, it.message ?: "Zap failed")
-                },
-            )
+        // Leaving the page doesn't take a zap back: it finishes, and the pill says how it ended.
+        return withContext(NonCancellable) {
+            send().also { result ->
+                result.fold(
+                    onSuccess = { markZapSuccess(id) },
+                    onFailure = {
+                        if (isZapPending(it)) markZapPending(id, it.message.orEmpty())
+                        else markZapFailed(id, it.message ?: "Zap failed")
+                    },
+                )
+            }
         }
     }
 

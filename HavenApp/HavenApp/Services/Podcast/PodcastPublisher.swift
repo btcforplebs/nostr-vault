@@ -16,6 +16,8 @@ enum PodcastPublisher {
         case listUnread
         /// "As me" asked for, but the account already has a 10154.
         case asMeTaken
+        /// Another account was switched to before the owner's lists were out.
+        case listAccountChanged
         /// No relay took one of the show's events, so the show isn't out
         /// and the owner's list wasn't touched. The draft stays.
         case notTaken
@@ -67,7 +69,7 @@ enum PodcastPublisher {
         if signer == .asMe { AsMeShowStore.mark(owner) }
 
         let shows = PodcastEventBuilder.adding(showKey, to: current)
-        sent += try await publishOwnerLists(shows: shows, nostr: nostr)
+        sent += try await publishOwnerLists(shows: shows, owner: owner, nostr: nostr)
         return sent
     }
 
@@ -158,14 +160,15 @@ enum PodcastPublisher {
         } catch { throw PublishError.owner }
     }
 
-    /// The owner's authored-podcasts list, written under 10064 and 10164.
-    static func publishOwnerLists(shows: [String], nostr: NostrService = .shared) async throws -> [NostrEvent] {
+    /// `owner`'s authored-podcasts list, written under 10064 and 10164. Reading
+    /// it takes a while, so nothing is signed once another account is active:
+    /// that would replace the other account's list with this one.
+    static func publishOwnerLists(shows: [String], owner: String, nostr: NostrService = .shared) async throws -> [NostrEvent] {
         var out: [NostrEvent] = []
         for t in PodcastEventBuilder.ownerLists(shows: shows) {
             do {
-                out.append(try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
-                                                               nostrService: nostr))
-            } catch { throw PublishError.owner }
+                out.append(try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr))
+            } catch PublishError.show(.accountChanged) { throw PublishError.listAccountChanged }
         }
         return out
     }

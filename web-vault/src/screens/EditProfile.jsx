@@ -64,10 +64,19 @@ export function EditProfile({ ctx, onClose }) {
       onClose()
     } catch (e) { setErr(String(e?.message ?? e)); setSaving(false) }
   }
+  // Stopped when the page is left, also when the signer says yes later, and when its field gets another link by hand.
+  const going = useRef(null)
+  useEffect(() => () => going.current?.abort(), [])
+  const typed = (k, v) => { if (uploading === k) { going.current?.abort(); setUploading("") } set(k, v) }
   const upload = async (key, file) => {
     if (!file) return
+    going.current?.abort()
+    const { signal } = going.current = new AbortController()
     setUploading(key); setUploadErr("")
-    try { set(key, (await uploadPhoto(await jpegOrAsIs(file, key === "banner" ? PROFILE_BANNER : PROFILE_PICTURE), { ctx, servers: await mediaServers(ctx) })).url) } catch (e) { setUploadErr(String(e?.message ?? e)) } finally { setUploading("") }
+    try {
+      const { url } = await uploadPhoto(await jpegOrAsIs(file, key === "banner" ? PROFILE_BANNER : PROFILE_PICTURE), { ctx, servers: await mediaServers(ctx), signal })
+      if (!signal.aborted) set(key, url)
+    } catch (e) { if (!signal.aborted) setUploadErr(String(e?.message ?? e)) } finally { if (!signal.aborted) setUploading("") }
   }
 
   if (!form) return <main class="screen"><p class="empty">Loading your profile…</p></main>
@@ -75,7 +84,7 @@ export function EditProfile({ ctx, onClose }) {
   return (
     <main class="screen edit-profile">
       <header class="screen-head">
-        <button type="button" class="small" disabled={busy} onClick={() => leave.ask(onClose)}>Cancel</button>
+        <button type="button" class="small" disabled={saving} onClick={() => leave.ask(onClose)}>Cancel</button>
         <h2>Edit Profile</h2>
         <button type="button" class="small save" disabled={busy || !changed} onClick={save} aria-busy={saving || undefined}>{saving ? "Saving…" : "Save"}</button>
       </header>
@@ -110,7 +119,7 @@ export function EditProfile({ ctx, onClose }) {
                 ? <textarea rows={4} placeholder={placeholder} value={form[k]} disabled={saving} onInput={e => set(k, e.currentTarget.value)} />
                 : <input type={kind === "url" ? "url" : "text"} inputmode={kind === "email" ? "email" : kind === "url" ? "url" : undefined}
                     autocapitalize={kind ? "off" : undefined} autocorrect={kind ? "off" : undefined} spellcheck={kind ? false : undefined}
-                    placeholder={placeholder} value={form[k]} disabled={saving} onInput={e => set(k, e.currentTarget.value)} />}
+                    placeholder={placeholder} value={form[k]} disabled={saving} onInput={e => typed(k, e.currentTarget.value)} />}
             </label>
           ))}
         </section>

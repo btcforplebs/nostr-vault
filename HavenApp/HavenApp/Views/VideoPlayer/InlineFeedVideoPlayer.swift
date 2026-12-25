@@ -336,7 +336,7 @@ struct InlineFeedVideoPlayer: View {
     private func toggleMute() {
         isMuted.toggle()
         if let player {
-            VideoPlaybackService.shared.setMuted(isMuted, on: player)
+            VideoPlaybackService.shared.setMuted(isMuted, on: player, starts: isPlaying)
         }
     }
 

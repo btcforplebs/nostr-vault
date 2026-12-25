@@ -204,6 +204,7 @@ extension NoteDetailView {
     
     private func zapNote(lud16: String, amount: Int? = nil) async {
         let amountSats = amount ?? (ConfigService.shared.config.quickZapSats)
+        let account = feedService.loadedSnapshotNpub
 
         do {
             try await ZapService.shared.zapNote(
@@ -213,8 +214,7 @@ extension NoteDetailView {
                 amountSats: amountSats
             )
             await MainActor.run {
-                feedService.zappedEventIds[note.id] = amountSats
-                feedService.saveInteractionState()
+                feedService.recordZap(noteId: note.id, sats: amountSats, account: account)
             }
             // Re-fetch engagement after a delay so the zap receipt has time to propagate
             try? await Task.sleep(nanoseconds: 3_000_000_000)

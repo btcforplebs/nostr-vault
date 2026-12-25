@@ -63,7 +63,6 @@ import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.service.groups.GroupService
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.ChatAttachMenu
-import com.nostrvault.ui.screens.dm.DMAttachmentTray
 import com.nostrvault.ui.screens.dm.DMMultiAttach
 import com.nostrvault.ui.screens.dm.DMPastedImage
 import com.nostrvault.ui.components.MessageMentionText
@@ -110,6 +109,7 @@ fun GroupChatScreen(
     viewModel: GroupsViewModel = hiltViewModel(),
     webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
+    val box: GroupChatBox = androidx.lifecycle.viewmodel.compose.viewModel()
     val entries by viewModel.entries.collectAsState()
     val states by viewModel.states.collectAsState()
     val outgoing by viewModel.outgoing.collectAsState()
@@ -124,15 +124,14 @@ fun GroupChatScreen(
     // A TextFieldState (the only field that takes a pasted photo); its selection tells the @ picker where the caret is.
     val draft = rememberTextFieldState()
     // "@Name" picked into the box -> whose it is; each still in the text becomes nostr:nprofile at Send (ChatMentionTokens).
-    val mentionTokens = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    var sending by remember { mutableStateOf(false) }
-    var sendError by remember { mutableStateOf<String?>(null) }
+    val mentionTokens = rememberSaveable(saver = GroupChatBox.MentionsSaver) { androidx.compose.runtime.mutableStateMapOf() }
+    var sending by box::sending
+    var sendError by box::sendError
     val scope = rememberCoroutineScope()
     // Admin tools only for someone in the relay-signed 39001 (GroupAdmin).
     val isAdmin = viewModel.canSign && GroupAdminFrames.isAdmin(state?.admins, viewModel.groups.account)
     var deleting by remember { mutableStateOf<GroupMessage?>(null) }
-    // The message the next one replies to (GroupReply): long-press Reply or a swipe left sets it.
-    var replyingTo by remember { mutableStateOf<GroupMessage?>(null) }
+    var replyingTo by box::replyingTo
     val listState = rememberLazyListState()
     // Messages from outside your web fold behind Reveal (GroupWebFold), one at a time, while the chat is open.
     val trusted by webFold.trusted.collectAsState()
@@ -165,16 +164,12 @@ fun GroupChatScreen(
     val memberKeys = state?.members.orEmpty().map { it.pubkey }
     LaunchedEffect(memberKeys) { if (memberKeys.isNotEmpty()) viewModel.fetchProfiles(memberKeys) }
 
-    // Up to 10 photos, videos and Vault items per message (GroupMediaSender), uploaded when Send is tapped.
-    val tray = remember { DMAttachmentTray<GroupMediaSender.Item>(GroupMediaSender::discard) }
+    val tray = box.tray
     val attachments by tray.items.collectAsState()
-    var uploadLine by remember { mutableStateOf<String?>(null) }
+    var uploadLine by box::uploadLine
     val context = androidx.compose.ui.platform.LocalContext.current
-    // A send in progress outlives the screen (Back mid-upload used to cancel it and lose the words); its pasted copies go
-    // when it ends.
-    val gone = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val inFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { gone.set(true); if (!inFlight.get()) tray.discardAll() } }
+    // A send in progress outlives the screen (Back mid-upload used to cancel it and lose the words).
+    androidx.compose.runtime.DisposableEffect(box) { box.onScreen = true; onDispose { box.onScreen = false } }
     fun attach(media: List<GroupMediaSender.Item>) {
         if (tray.add(media, nip04 = false) < media.size) sendError = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
     }
@@ -226,7 +221,6 @@ fun GroupChatScreen(
         tray.clearFailures()
         sendError = null
         sending = true
-        inFlight.set(true)
         val appContext = context.applicationContext
         GroupChatSendScope.launch {
             // Every item goes up first; one kind 9 then carries them all. A failure before anything
@@ -245,11 +239,14 @@ fun GroupChatScreen(
                     content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags, writtenAs = account,
                 )
             }
-            inFlight.set(false)
-            if (gone.get()) {
+            sending = false
+            // No box on screen to give the words back to: they wait for the chat to be on screen again.
+            if (!outcome.sent && !box.onScreen) {
+                GroupUnsentText.keep(account, ref, text, tokens)
+                android.widget.Toast.makeText(appContext, "Your message with photos didn't send.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            if (box.left) {
                 tray.discardAll()
-                if (!outcome.sent) GroupUnsentText.keep(account, ref, text, tokens)
-                if (!outcome.sent) android.widget.Toast.makeText(appContext, "Your message with photos didn't send.", android.widget.Toast.LENGTH_LONG).show()
                 return@launch
             }
             if (outcome.sent) {
@@ -257,14 +254,13 @@ fun GroupChatScreen(
             } else {
                 outcome.failed.forEach { (id, why) -> tray.markFailed(id, why) }
                 sendError = outcome.sendError
-                if (draft.text.isEmpty()) {
+                if (box.onScreen && draft.text.isEmpty()) {
                     draft.setTextAndPlaceCursorAtEnd(text)
                     mentionTokens.putAll(tokens)
                     writtenAs = account
                 }
                 if (replyingTo == null) replyingTo = parent
             }
-            sending = false
         }
     }
 

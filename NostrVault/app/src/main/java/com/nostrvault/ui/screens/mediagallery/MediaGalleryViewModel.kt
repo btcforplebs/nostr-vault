@@ -512,7 +512,8 @@ class MediaGalleryViewModel @Inject constructor(
 
             notificationManager.updateUploadProgress(uploadId, 1.0f)
 
-            return if (resultUrl != null || blossomService.localBlossomURL() != null) {
+            // The local link counts too (allowLocalFallback); no link at all means nothing was saved anywhere.
+            return if (resultUrl != null) {
                 notificationManager.markUploadSuccess(uploadId)
                 true
             } else {

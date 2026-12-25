@@ -47,6 +47,7 @@ import com.nostrvault.service.BlossomService
 import com.nostrvault.service.DMService
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.launchDetached
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -76,6 +77,7 @@ class NewMessageViewModel @Inject constructor(
     private val blossomService: BlossomService,
     private val feedService: com.nostrvault.service.FeedService,
     private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
+    private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
 ) : ViewModel() {
 
     /** Optional pre-locked recipient (e.g. opened from a profile). null = free picker. */
@@ -199,9 +201,16 @@ class NewMessageViewModel @Inject constructor(
     fun removeAttachment(id: Long) { tray.remove(id); boxChanged() }
     fun pickRoom() = tray.room(nip04 = false)
 
+    /** The page was closed: a send still finishing has no box to hand anything back to. */
+    private var left = false
+
     override fun onCleared() {
+        left = true
         if (!_isSending.value) tray.discardAll()
     }
+
+    private fun tellLeft(recipient: String, message: (String) -> String) =
+        notificationManager.showError(message(DMRoomNames.name(recipient, nostrService.profiles.value)))
 
     fun send(onSent: (String) -> Unit) {
         val recipient = _selectedRecipient.value ?: return
@@ -215,7 +224,8 @@ class NewMessageViewModel @Inject constructor(
             return
         }
 
-        viewModelScope.launch {
+        // Not this page's scope: Back while it goes out must not cancel it (B5, as in a chat).
+        dmService.launchDetached {
             _isSending.value = true
             tray.clearFailures()
             var wordsLeft = text.isNotEmpty()
@@ -234,12 +244,23 @@ class NewMessageViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (left) tellLeft(recipient) { DMSendFailure.leftChatFailure(it, items.isNotEmpty(), e) }
                 // The words didn't go: they and the photos stay in the box.
                 _sendError.value = DMSendFailure.message(e)
-                return@launch
+                return@launchDetached
             } finally {
                 _sendStage.value = null
                 _isSending.value = false
+                if (left) {
+                    // The words wait in that chat, for the account that wrote them.
+                    if (wordsLeft) DMHeldDrafts.keep(account, recipient, DMHeldDrafts.Held(text))
+                    tray.discardAll()
+                }
+            }
+            if (left) {
+                if (wordsLeft) tellLeft(recipient) { WrittenAs.NOT_SENT }
+                else if (failed > 0) tellLeft(recipient) { DMSendFailure.leftChatMediaFailure(it, failed) }
+                return@launchDetached
             }
             // Switched midway: what hadn't gone yet stays in the box.
             if ((wordsLeft || failed > 0) && nostrService.activeHexPubkey != account) _sendError.value = WrittenAs.NOT_SENT

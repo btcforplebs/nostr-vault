@@ -6,6 +6,7 @@ import { freePreviews } from "../net/chat-drafts.js"
 import { preparePhoto } from "../net/dm-photo.js"
 import { MAX_GROUP_MEDIA } from "../net/group-photo.js"
 import { attachmentOf } from "../screens/compose/vault-attachment.js"
+import { withType } from "../screens/compose/media-kind.js"
 import { ComposeVaultPicker } from "../screens/lazy-screens.js"
 import { useGroupAttachStyles } from "./group-attach-styles.js"
 
@@ -17,7 +18,7 @@ const isImageFile = f => /^image\//.test(f?.type ?? "")
 /** The files of a pick or paste the tray takes: photos and videos, in order, no more than `room`.
  *  -> { take: [File], dropped: how many over the room } */
 export function takeFiles(files, room) {
-  const media = [...(files ?? [])].filter(f => isImageFile(f) || isVideoFile(f))
+  const media = [...(files ?? [])].map(withType).filter(f => isImageFile(f) || isVideoFile(f))
   const take = media.slice(0, Math.max(0, room))
   return { take, dropped: media.length - take.length }
 }
@@ -128,6 +129,6 @@ export function GroupAttachTray({ items, busy, onRemove }) {
 }
 
 /** The Vault's grid as a sheet (compose/VaultMediaPicker.jsx), loaded when opened. */
-export function GroupVaultPicker({ ctx, room, onPick, onDevice, onClose }) {
-  return <ComposeVaultPicker ctx={ctx} room={room} onPick={onPick} onDevice={onDevice} onClose={onClose} />
+export function GroupVaultPicker({ ctx, room, onPick, onDevice, onClose, onFailed }) {
+  return <ComposeVaultPicker ctx={ctx} room={room} onPick={onPick} onDevice={onDevice} onClose={onClose} onFailed={why => { onClose(); onFailed?.(why) }} />
 }
