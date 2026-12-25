@@ -646,9 +646,11 @@ struct AccountFeedSnapshot {
     /// The last-post time to save for the feed on screen. Popular, Catch Up and
     /// Underrated are computed: opened from its own saved copy, one carries that
     /// copy's newest post, a time relays were never asked up to. Saved as 0, so
-    /// a feed restored from this asks for its full first window.
-    static func liveTimestamp(of mode: FeedMode, lastEvent: Int64) -> Int64 {
-        mode.isLocalDvm ? 0 : lastEvent
+    /// a feed restored from this asks for its full first window. The same goes
+    /// for a load not finished yet, from the time it began at: the first post to
+    /// arrive moves the feed's own time to now, past everything still to come.
+    static func liveTimestamp(of mode: FeedMode, lastEvent: Int64, unfinishedSince: Int64?) -> Int64 {
+        mode.isLocalDvm ? 0 : unfinishedSince ?? lastEvent
     }
 
     /// The newest saved post, or the feed's own (`live`) time when that is
