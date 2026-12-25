@@ -138,6 +138,11 @@ enum PostingAccount {
         return trimmed.isEmpty ? owner : trimmed
     }
 
+    /// Whether the active account is the one a form was opened as.
+    static func isStill(_ lock: Lock, active: String, owner: String) -> Bool {
+        resolve(active: active, owner: owner) == lock.npub
+    }
+
     /// True only when the account active now is still the one locked at Post,
     /// and the signed note carries that account's key. Anything else must not
     /// be published.
