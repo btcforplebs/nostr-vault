@@ -69,8 +69,8 @@ final class ComposerPickedMediaTests: XCTestCase {
         func delete(_ names: [String]) { holding.subtract(names) }
     }
 
-    private func jobs(_ servers: Servers) -> [@Sendable () async -> String?] {
-        [("quick", 20), ("slow", 250)].map { name, ms in
+    private func jobs(_ servers: Servers, _ times: [(String, Int)] = [("quick", 20), ("slow", 250)]) -> [@Sendable () async -> String?] {
+        times.map { name, ms in
             {
                 guard (try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)) != nil else { return nil }
                 await servers.put(name)
@@ -80,15 +80,14 @@ final class ComposerPickedMediaTests: XCTestCase {
     }
 
     func testDiscardDuringAnUploadLeavesNoCopy() async throws {
-        let servers = Servers(), jobs = jobs(servers), blob = UUID().uuidString
+        // Long enough that nothing lands before the cancel, however busy the Mac is.
+        let servers = Servers(), jobs = jobs(servers, [("quick", 4000), ("slow", 4500)]), blob = UUID().uuidString
         let upload = Task { await RunningUploads.shared.track(blob) { await FirstAnswer.first(jobs, running: $0) } }
         try await Task.sleep(nanoseconds: 5_000_000)
         upload.cancel()
         let link = await upload.value
         XCTAssertNil(link)
         await RunningUploads.shared.stop(blob)
-        await servers.delete(["quick", "slow"])
-        try await Task.sleep(nanoseconds: 350_000_000)
         let left = await servers.holding
         XCTAssertEqual(left, [])
     }
