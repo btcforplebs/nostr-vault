@@ -780,6 +780,9 @@ class Checker:
         from gi.repository import GLib
         if self.restarting:
             return
+        if self.app.bridge.telling():  # "Your password is still in the keyring": first the person closes it
+            GLib.timeout_add(1000, lambda: self.restart(args, failing) and False)
+            return
         self.restarting = True
         app = self.app
         win, view = app.window, app.view
