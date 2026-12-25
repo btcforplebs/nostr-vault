@@ -15,7 +15,14 @@ extension NoteDetailView {
         let zapperPubkey: String
         let amountSats: Int64
         let comment: String
+        let receipt: NostrEvent
+
+        static func == (a: ZapDetail, b: ZapDetail) -> Bool { a.id == b.id && a.comment == b.comment }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
+
+    /// Who a zap on the note being read may pay.
+    var zapRecipients: Set<String> { ZapReceiptCheck.recipients(author: focusedNote.pubkey, tags: focusedNote.tags) }
 
     /// Who zapped this note, biggest first, through the one gate: a blocked
     /// payer's zap goes, and one from outside your web keeps its amount but
@@ -40,13 +47,9 @@ extension NoteDetailView {
             let amountSats = Int64(LiveChat.zapAmountSats(receiptTags: zap.tags,
                                                              requestTags: zapReq["tags"] as? [[String]] ?? []))
             let comment = show == .whole ? zapReq["content"] as? String ?? "" : ""
-            list.append(ZapDetail(id: zap.id, zapperPubkey: senderPubkey, amountSats: amountSats, comment: comment))
+            list.append(ZapDetail(id: zap.id, zapperPubkey: senderPubkey, amountSats: amountSats, comment: comment, receipt: zap))
         }
         return list.sorted { $0.amountSats > $1.amountSats }
-    }
-
-    private var totalZappedSats: Int64 {
-        parsedZaps.reduce(0) { $0 + $1.amountSats }
     }
 
     /// Likes and reposts from inside your web only (Logen 11-27): the counts,
@@ -71,6 +74,8 @@ extension NoteDetailView {
 
     @ViewBuilder
     var engagementDetailSection: some View {
+        // Once: reading them checks every zap request's signature.
+        let zaps = parsedZaps
         // Thin separator between note content and engagement
         Rectangle()
             .fill(Color.havenPurple.opacity(0.15))
@@ -108,7 +113,7 @@ extension NoteDetailView {
             }
 
             // Zaps — compact
-            if !parsedZaps.isEmpty {
+            if !zaps.isEmpty {
                 Button {
                     showingZappersSheet = true
                 } label: {
@@ -116,9 +121,10 @@ extension NoteDetailView {
                         Image(systemName: "bolt.fill")
                             .font(.appSystem(size: 10, weight: .bold))
                             .foregroundColor(.orange)
-                        Text(compactZapText)
+                        Text(Self.compactZapText(zaps))
                             .font(.appSystem(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundColor(.secondary)
+                        ZapNotCheckedLabel(receipts: zaps.map(\.receipt), recipients: zapRecipients)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -126,6 +132,7 @@ extension NoteDetailView {
                     .cornerRadius(8)
                 }
                 .buttonStyle(.plain)
+                .checksZapReceipts(zaps.map(\.receipt), recipients: zapRecipients)
             }
 
             // Reposts — compact
@@ -154,10 +161,11 @@ extension NoteDetailView {
         .padding(.top, 8)
     }
 
-    private var compactZapText: String {
+    private static func compactZapText(_ zaps: [ZapDetail]) -> String {
+        let totalZappedSats = zaps.reduce(Int64(0)) { $0 + $1.amountSats }
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         let totalStr = formatter.string(from: NSNumber(value: totalZappedSats)) ?? "\(totalZappedSats)"
-        return "\(parsedZaps.count) · \(totalStr)"
+        return "\(zaps.count) · \(totalStr)"
     }
 }

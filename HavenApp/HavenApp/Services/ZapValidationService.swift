@@ -11,10 +11,14 @@ import Foundation
 /// who can reach a relay it queries.
 @MainActor
 enum ZapValidationService {
-    /// recipientPubkey -> that recipient's authorized zap-receipt publisher, or nil
-    /// if it couldn't be determined (no lud16, resolution failed, or the provider
-    /// doesn't advertise one). Cached for the app session since this rarely changes.
+    /// Lightning address -> its service's zap-receipt publisher, or nil if the
+    /// service doesn't advertise one. Cached for the app session since this
+    /// rarely changes; by address, so a new wallet is asked anew.
     private static var authorizedPublisherCache: [String: String?] = [:]
+    /// Services being asked now, so a list of zaps asks each one once.
+    private static var asking: [String: Task<String?, Never>] = [:]
+    /// Services that didn't answer, and when to ask again.
+    private static var askAgainAt: [String: Date] = [:]
 
     /// Whether `receipt` (a kind 9735 event) should be trusted as a real zap on
     /// `recipientPubkey`'s behalf.
@@ -39,27 +43,30 @@ enum ZapValidationService {
     }
 
     private static func resolveAuthorizedPublisher(for recipientPubkey: String) async -> String? {
-        if let cached = authorizedPublisherCache[recipientPubkey] {
-            return cached
-        }
-
-        // No profile yet is not an answer: caching nil here would leave this
-        // recipient unresolved for the whole session once it loads.
+        // No profile yet is not an answer: it isn't kept, so this recipient
+        // resolves once it loads.
         guard let profile = NostrService.shared.profiles[recipientPubkey] else { return nil }
-        let resolved: String?
-        do {
-            if let lud16 = profile.lud16, !lud16.isEmpty {
-                resolved = try await LNURLService.resolveAddress(lud16).nostrPubkey
-            } else if let lud06 = profile.lud06, !lud06.isEmpty {
-                resolved = try await LNURLService.resolveRawLNURL(lud06).nostrPubkey
-            } else {
-                resolved = nil
-            }
-        } catch {
-            resolved = nil
-        }
+        let isRaw = profile.lud16?.isEmpty ?? true
+        guard let address = isRaw ? profile.lud06 : profile.lud16, !address.isEmpty else { return nil }
 
-        authorizedPublisherCache[recipientPubkey] = resolved
-        return resolved
+        if let cached = authorizedPublisherCache[address] { return cached }
+        if let asked = asking[address] { return await asked.value }
+        if let again = askAgainAt[address], again > Date() { return nil }
+
+        let ask = Task { () -> String? in
+            defer { asking[address] = nil }
+            do {
+                let publisher = isRaw ? try await LNURLService.resolveRawLNURL(address).nostrPubkey
+                                      : try await LNURLService.resolveAddress(address).nostrPubkey
+                authorizedPublisherCache[address] = .some(publisher)
+                return publisher
+            } catch {
+                // Offline or a slow service: no answer, so nothing to keep.
+                askAgainAt[address] = Date().addingTimeInterval(60)
+                return nil
+            }
+        }
+        asking[address] = ask
+        return await ask.value
     }
 }
