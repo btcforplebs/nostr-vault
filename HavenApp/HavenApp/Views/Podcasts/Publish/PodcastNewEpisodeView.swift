@@ -111,6 +111,7 @@ struct PodcastNewEpisodeView: View {
 
     private func publish() {
         guard let audio else { return }
+        error = nil
         let episode = PodcastEventBuilder.Episode(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: about, notes: notes,
             image: cover.isEmpty ? nil : cover, audio: audio,
