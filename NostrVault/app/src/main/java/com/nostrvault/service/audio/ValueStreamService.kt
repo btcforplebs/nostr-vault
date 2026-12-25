@@ -1,6 +1,7 @@
 package com.nostrvault.service.audio
 
 import android.content.Context
+import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.podcast.PodcastFeedLoader
 import com.nostrvault.data.podcast.PodcastNostrShowLoader
 import com.nostrvault.data.podcast.PodcastShowRef
@@ -27,7 +28,7 @@ import javax.inject.Singleton
  * this counts content time on the media clock, owes each recipient its share ([ValueStreamLedger]) and settles in
  * batches through the linked NWC wallet ([ValueStreamPayer]). Settles happen when a recipient is owed enough, when
  * an episode ends, after 10 minutes paused and when the app leaves the foreground. Ledger and settings stay on this
- * device (the day cap is per device in v1). Runs on the main thread, as the player calls it.
+ * device (the day cap is per device in v1). Each account has its own switch, and only pays for what it listened to. Runs on the main thread, as the player calls it.
  * Apple twin `Services/Audio/ValueStreamService.swift`.
  */
 @Singleton
@@ -38,11 +39,13 @@ class ValueStreamService @Inject constructor(
     private val nostrShows: PodcastNostrShowLoader,
     private val nwcService: NWCService,
     private val walletStatus: WalletStatus,
+    private val configStore: ConfigStore,
 ) : PlaybackObserver {
     private val prefs = context.getSharedPreferences("nv_value_stream", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** The device's rate and limits, with the switch of [account]. */
     private val _settings = MutableStateFlow(read(SETTINGS_KEY) ?: ValueStreamLedger.Settings())
     val settings: StateFlow<ValueStreamLedger.Settings> = _settings.asStateFlow()
     private val _ledger = MutableStateFlow(
@@ -50,7 +53,7 @@ class ValueStreamService @Inject constructor(
     )
     val ledger: StateFlow<ValueStreamLedger> = _ledger.asStateFlow()
 
-    /** Per-episode off switch from the ⚡ pill (S2). */
+    /** Per-episode off switch from the ⚡ pill (S2), under [pausedKey]. */
     private val _pausedEpisodes = MutableStateFlow<Set<String>>(emptySet())
     val pausedEpisodes: StateFlow<Set<String>> = _pausedEpisodes.asStateFlow()
 
@@ -71,13 +74,57 @@ class ValueStreamService @Inject constructor(
     private var settling = false
     private var pausedAtMs: Long? = null
 
+    /** The account [settings] shows. */
+    private var account = ""
+
+    /** Each account has its own switch on disk. Nothing is counted or paid before that. */
+    private var ready = false
+
+    init {
+        scope.launch { configStore.activeAccountHexPubkey.collect { follow() } }
+    }
+
+    /** Shows the switch of the account in use. Called again before anything is counted or paid. */
+    private fun follow() {
+        val now = configStore.activeAccountHexPubkey.value.lowercase()
+        if (now.isEmpty() || (now == account && ready)) return
+        val switches = storedSwitches() ?: return
+        store(switches)
+        ready = true
+        account = now
+        _note.value = null
+        _ledger.value = _ledger.value.adopt(now)
+        _settings.value = _settings.value.copy(enabled = switches.isOn(now))
+        save()
+    }
+
+    /** Read from disk each time, so nothing here can bring back a removed account's switch. */
+    private fun storedSwitches(): ValueStreamSwitches? = ValueStreamSwitches.load(
+        saved = read(SWITCHES_KEY), old = _settings.value.enabled,
+        // Older configs can hold an account as raw hex.
+        accounts = configStore.config.value.allAccountNpubs()
+            .mapNotNull { nostrService.npubToHex(it) ?: it.takeIf { hex -> hex.length == 64 } }.toSet(),
+    )
+
+    private fun store(switches: ValueStreamSwitches) = prefs.edit().putString(SWITCHES_KEY, json.encodeToString(switches.on)).apply()
+
     fun update(settings: ValueStreamLedger.Settings) {
+        if (ready && settings.enabled != _settings.value.enabled) storedSwitches()?.let { store(it.with(account, settings.enabled)) }
         _settings.value = settings
         save()
     }
 
+    /** The account was removed from this phone. */
+    fun forgetAccount(hex: String) {
+        if (read<Map<String, Boolean>>(SWITCHES_KEY) != null) storedSwitches()?.let { store(it.without(hex)) }
+    }
+
+    /** What [pausedEpisodes] keeps an episode under: "off for this episode" is for the account that tapped it. */
+    fun pausedKey(id: String): String = ValueStreamLedger.key(configStore.activeAccountHexPubkey.value, id)
+
     fun setEpisodePaused(id: String, paused: Boolean) {
-        _pausedEpisodes.value = if (paused) _pausedEpisodes.value + id else _pausedEpisodes.value - id
+        val key = pausedKey(id)
+        _pausedEpisodes.value = if (paused) _pausedEpisodes.value + key else _pausedEpisodes.value - key
     }
 
     /** Sats paid today, fees included. */
@@ -86,16 +133,22 @@ class ValueStreamService @Inject constructor(
     // ── From the player ──
 
     override fun observe(track: PlayerTrack, elapsedSec: Double, rate: Double, playing: Boolean) {
+        follow()
         val settings = _settings.value
-        if (!settings.enabled || (track.podcast == null && songAuthor(track) == null)) return
+        if (track.podcast == null && songAuthor(track) == null) return
+        if (!settings.enabled || !ready) {
+            // What plays while the switch is off is never counted, not even once it is on again.
+            this.playing = this.playing?.copy(lastElapsed = elapsedSec, lastWallMs = System.currentTimeMillis())
+            return
+        }
         if (this.playing?.id != track.id) start(track, elapsedSec)
         val p = this.playing ?: return
         val nowMs = System.currentTimeMillis()
         val seconds = ValueStreamLedger.contentSeconds(p.lastElapsed, elapsedSec, (nowMs - p.lastWallMs) / 1000.0, rate, playing)
         this.playing = p.copy(lastElapsed = elapsedSec, lastWallMs = nowMs)
         if (playing) pausedAtMs = null else if (pausedAtMs == null) pausedAtMs = nowMs
-        if (p.id in _pausedEpisodes.value || p.recipients.isEmpty()) return
-        val (next, ok) = _ledger.value.accrue(seconds, settings, p.recipients, p.id, ValueStreamLedger.day(now()), now())
+        if (pausedKey(p.id) in _pausedEpisodes.value || p.recipients.isEmpty()) return
+        val (next, ok) = _ledger.value.accrue(seconds, settings, p.recipients, p.id, ValueStreamLedger.day(now()), now(), account)
         _ledger.value = next
         _note.value = if (ok) ValueRecipients.skippedLine(p.recipients) else "Cap reached: streaming stopped."
         val pausedLong = pausedAtMs?.let { nowMs - it >= PAUSE_FLUSH_MS } == true
@@ -143,9 +196,12 @@ class ValueStreamService @Inject constructor(
     // ── Settle ──
 
     private fun settle(flush: Boolean) {
+        follow()
         val p = playing
-        if (settling || p == null) { save(); return }
-        val due = _ledger.value.due(flush, emptyMap())
+        if (settling || !ready || p == null) { save(); return }
+        // Only what this account owes. The rest waits for the account that listened.
+        val room = _ledger.value.room(_settings.value, p.id, ValueStreamLedger.day(now()))
+        val due = _ledger.value.due(flush, emptyMap(), account, room)
         if (due.isEmpty()) { save(); return }
         settling = true
         val pay: (suspend (String) -> Unit)? =
@@ -158,7 +214,7 @@ class ValueStreamService @Inject constructor(
             try {
                 for (d in due) {
                     val outcome = withContext(Dispatchers.IO) {
-                        ValueStreamPayer.settle(d.address, d.msat, p.show, p.title, pay)
+                        ValueStreamPayer.settle(ValueStreamLedger.parts(d.address).second, d.msat, p.show, p.title, pay)
                     }
                     _ledger.value = when (outcome) {
                         is ValueStreamPayer.Outcome.Paid -> _ledger.value.settled(d.address, d.msat, outcome.feeSat, p.id, day)
@@ -185,6 +241,7 @@ class ValueStreamService @Inject constructor(
 
     companion object {
         private const val SETTINGS_KEY = "settings"
+        private const val SWITCHES_KEY = "accounts"
         private const val LEDGER_KEY = "ledger"
         private const val PAUSE_FLUSH_MS = 10 * 60 * 1000L
 

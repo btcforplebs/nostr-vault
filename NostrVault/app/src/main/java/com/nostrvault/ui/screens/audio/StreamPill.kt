@@ -98,7 +98,7 @@ fun StreamPill(track: PlayerTrack, shown: Boolean = true, model: StreamPillViewM
     }
 
     val payable = who.second.any { it.payable }
-    val isPaused = track.id in paused
+    val isPaused = stream.pausedKey(track.id) in paused
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (settings.enabled && payable) {

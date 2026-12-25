@@ -68,12 +68,12 @@ data class ValueStreamLedger(
      */
     fun accrue(
         seconds: Double, settings: Settings, recipients: List<Recipient>,
-        episode: String, day: String, now: Long,
+        episode: String, day: String, now: Long, account: String = "",
     ): Pair<ValueStreamLedger, Boolean> {
         if (!settings.enabled || seconds <= 0) return this to true
-        if (capped(settings, episode, day)) return this to false
+        if (capped(settings, episode, day, account)) return this to false
         val msat = settings.satsPerMinute.toDouble() * 1000 * seconds / 60 + carryMsat
-        val parts = shares(msat, recipients)
+        val parts = shares(msat, payees(recipients, account))
         val next = owed.toMutableMap()
         var used = 0.0
         for ((address, m) in parts) {
@@ -87,18 +87,47 @@ data class ValueStreamLedger(
         return copy(owed = next, carryMsat = carry) to true
     }
 
-    fun capped(settings: Settings, episode: String, day: String): Boolean =
-        (paidPerEpisode[episode] ?: 0) + owedTotal / 1000 >= settings.capPerEpisode ||
-            (paidPerDay[day] ?: 0) + owedTotal / 1000 >= settings.capPerDay
+    /** What another account owes doesn't count until it pays: it may never do so. */
+    fun capped(settings: Settings, episode: String, day: String, account: String = ""): Boolean {
+        val owes = owed.entries.sumOf { (key, o) ->
+            o.inFlightMsat + if (parts(key).first == account.lowercase()) o.msat else 0L
+        } / 1000
+        return (paidPerEpisode[episode] ?: 0) + owes >= settings.capPerEpisode || (paidPerDay[day] ?: 0) + owes >= settings.capPerDay
+    }
 
-    /** Recipients to pay now, with the msat to send (whole sats). [minSat] is each address's LNURL minimum in sats. */
-    fun due(flush: Boolean, minSat: Map<String, Long>): List<Due> = owed.mapNotNull { (address, o) ->
-        if (o.inFlightMsat != 0L) return@mapNotNull null
-        val sats = o.msat / 1000
-        val min = maxOf(minSat[address] ?: 1, 1)
-        val threshold = if (flush) min else maxOf(min, FLOOR_SATS)
-        if (sats >= threshold) Due(address, sats * 1000) else null
-    }.sortedBy { it.address }
+    /**
+     * Gives what was owed before accounts were kept apart to [account], the one in use: it is the one that would have
+     * paid it.
+     */
+    fun adopt(account: String): ValueStreamLedger {
+        if (account.isEmpty() || owed.keys.none { parts(it).first.isEmpty() }) return this
+        return copy(owed = owed.mapKeys { (key, _) -> if (parts(key).first.isEmpty()) key(account, key) else key })
+    }
+
+    /** Whole sats both limits still allow, with everything in flight counted as paid. */
+    fun room(settings: Settings, episode: String, day: String): Long {
+        val out = owed.values.sumOf { it.inFlightMsat } / 1000
+        val left = minOf(settings.capPerDay - (paidPerDay[day] ?: 0), settings.capPerEpisode - (paidPerEpisode[episode] ?: 0))
+        return maxOf(0, left - out)
+    }
+
+    /**
+     * Recipients to pay now, with the msat to send (whole sats). [minSat] is each address's LNURL minimum in sats. Only
+     * what [account] owes, under the keys it is kept by, and never more than [room] sats together: what another account
+     * paid today counts too.
+     */
+    fun due(flush: Boolean, minSat: Map<String, Long>, account: String = "", room: Long = Long.MAX_VALUE): List<Due> {
+        var left = room
+        return owed.toSortedMap().mapNotNull { (address, o) ->
+            if (o.inFlightMsat != 0L || parts(address).first != account.lowercase()) return@mapNotNull null
+            val sats = minOf(o.msat / 1000, left)
+            val min = maxOf(minSat[address] ?: 1, 1)
+            val threshold = if (flush) min else maxOf(min, FLOOR_SATS)
+            if (sats < threshold) return@mapNotNull null
+            left -= sats
+            Due(address, sats * 1000)
+        }
+    }
 
     fun markInFlight(address: String, msat: Long): ValueStreamLedger {
         val o = owed[address] ?: return this
@@ -137,6 +166,16 @@ data class ValueStreamLedger(
         const val FLOOR_SATS = 50L
         const val MAX_FEE_SHARE = 0.10
         const val LEFTOVER_DAYS = 30L
+
+        /** What [owed] is kept under: the lightning address, and the account that listened. Only that account ever pays it. */
+        fun key(account: String, address: String): String = if (account.isEmpty()) address else "${account.lowercase()}|$address"
+
+        /** The account and the lightning address in a key. No account: from before they were kept apart. */
+        fun parts(key: String): Pair<String, String> = key.substringBefore('|', "") to key.substringAfter('|')
+
+        /** [recipients] as [account] pays them, for [accrue]. */
+        private fun payees(recipients: List<Recipient>, account: String): List<Recipient> =
+            recipients.map { it.copy(address = key(account, it.address)) }
 
         /**
          * Content seconds a tick may count: the media position moved forward by about what the wall clock and rate
