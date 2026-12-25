@@ -46,7 +46,8 @@ test("Cancel stops the upload, and a signer that answers later posts nothing", a
   nav.start()
   const server = mediaServer(t), a = account(), c = await withVideo(a)
   await c.press("Post"); await settle()
-  await c.press("Cancel")
+  await c.press("Cancel"); assert.match(c.text(), /Discard this diVine\?/)
+  await c.press("Discard Changes")
   assert.equal(server.stopped, 1); assert.equal(nav.backs, 1)
   c.unmount()
 
@@ -55,7 +56,7 @@ test("Cancel stops the upload, and a signer that answers later posts nothing", a
   const b = account({ gate: new Promise(r => { sign = r }) }), d = await withVideo(b)
   await d.press("Post"); await settle(8)
   assert.equal(b.asked().length, 1)
-  await d.press("Cancel"); d.unmount()
+  await d.press("Cancel"); await d.press("Discard Changes"); d.unmount()
   sign(); await settle()
   assert.equal(b.stored.length + b.published.length, 0)
 })

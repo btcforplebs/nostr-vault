@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { publishAudio } from "../../net/audio-publish.js"
 import { mediaServers, uploadPhoto } from "../../net/upload.js"
-import { keep, keptOf } from "./kept-form.js"
+import { useLeaveDraft } from "../../components/LeaveDraft.jsx"
+import { opensOver } from "../../net/leave-guard.js"
+import { goBack } from "../../components/nav-depth.js"
+import { forgetForm, keep, keptOf } from "./kept-form.js"
 
 /** The file picked in `input`, which is then emptied: the same file can be picked again after it failed. */
 const fileOf = input => { const f = input.files?.[0]; input.value = ""; return f }
@@ -86,4 +89,16 @@ export function useOwnShow(ctx, find) {
   }
   useEffect(look, [ctx?.session?.pubkey])
   return [own, look]
+}
+
+/** Whether `form` differs from `was`, field by field. */
+export const formChanged = (form, was) => Object.keys(was).some(k => JSON.stringify(form[k]) !== JSON.stringify(was[k]))
+
+/** Asks "Discard <what>?" before Back, a swipe or closing the tab loses a form. Another page opened over it (a tab,
+ *  "Edit show") doesn't ask: the form is kept (kept-form.js) and Back finds it as it was, unless something is still
+ *  uploading, which leaving stops. -> { back(), dialog } */
+export function useLeaveForm({ what, key, dirty, uploading, onDiscard = () => forgetForm(key) }) {
+  const sending = useRef(false); sending.current = uploading
+  const leave = useLeaveDraft({ dirty, stays: () => opensOver() && !sending.current, title: `Discard ${what}?`, note: "Nothing here has been published.", onDiscard })
+  return { back: () => leave.ask(goBack), dialog: leave.dialog }
 }

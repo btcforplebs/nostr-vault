@@ -5,7 +5,7 @@ import { useState } from "preact/hooks"
 import { actionContext, publishAction } from "../../net/actions.js"
 import { titleFromFile } from "../song/song-publish.js"
 import { EMPTY_EPISODE, asMeBlocked, episodeProblem, episodeTemplate, findOwnShow, showFormFrom } from "./podcast-publish.js"
-import { PictureField, useAudioUpload, useOwnShow } from "./PodcastFields.jsx"
+import { PictureField, formChanged, useAudioUpload, useLeaveForm, useOwnShow } from "./PodcastFields.jsx"
 import { forgetForm, useKept } from "./kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
 
@@ -19,6 +19,8 @@ export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow
   const [done, setDone] = useState(false)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const [audioField, upload, resetUpload] = useAudioUpload(ctx, file => setForm(f => (f.title.trim() ? f : { ...f, title: titleFromFile(file.name) })), key)
+  const uploading = upload.state === "sending" || art === "sending"
+  const leave = useLeaveForm({ what: "this episode", key, uploading, dirty: !busy && !done && (formChanged(form, EMPTY_EPISODE) || upload.state !== "none" || art === "sending") })
   if (!ctx) return null
   const readOnly = !ctx.signer || ctx.signer.readOnly
   const found = own.found
@@ -32,7 +34,7 @@ export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow
 
   return (
     <main class="screen song-publish podcast-publish">
-      <header class="screen-head"><button type="button" class="small" onClick={() => history.back()}>‹ Back</button><h2>Publish an episode</h2><span /></header>
+      <header class="screen-head"><button type="button" class="small" onClick={leave.back}>‹ Back</button><h2>Publish an episode</h2><span /></header>
       {readOnly ? <p class="card muted">Watch-only accounts can't publish. Sign in with your key or a signer to post an episode.</p>
         : own.state === "checking" ? <p class="card muted" role="status">Checking your relays for your show…</p>
         : found.slot === "unknown" ? <p class="card" role="alert">{asMeBlocked("unknown")} <button type="button" class="link" onClick={again}>Check again</button></p>
@@ -61,6 +63,7 @@ export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow
             {err && <p class="small song-err" role="alert">{err}</p>}
           </form>
         )}
+      {leave.dialog}
     </main>
   )
 }

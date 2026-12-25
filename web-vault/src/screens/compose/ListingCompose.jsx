@@ -13,6 +13,7 @@ import { PostResult } from "./PostResult.jsx"
 import { forgetIfSent, idbDrafts } from "./drafts.js"
 import { stoppable } from "./stoppable-signer.js"
 import { canGoBack, goBack } from "../../components/nav-depth.js"
+import { guardLeave, opensOver } from "../../net/leave-guard.js"
 import { MARKET_RELAYS } from "../../readers/market.js"
 import { CURRENCIES, EMPTY_LISTING, LISTING_CATEGORIES, LISTING_KIND, MAX_PHOTOS, buildListing, canPublishListing, hasListing,
   listingDraftOf, listingFromDraft, listingHint } from "../../readers/listing.js"
@@ -28,7 +29,7 @@ export function ListingCompose({ ctx }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
   const [err, setErr] = useState("")
-  const [leaving, setLeaving] = useState(false)
+  const [leaving, setLeaving] = useState(null) // { go }: how they were leaving, once they have answered
   const here = useRef(true) // false once this page is gone: a send that ends later moves nobody's page
   useEffect(() => () => { here.current = false }, [])
   const run = useRef(null) // the send under way: Cancel's Discard or Save Draft stops it while the signer still has it
@@ -107,18 +108,30 @@ export function ListingCompose({ ctx }) {
       const clear = () => { for (const p of l.photos) if (p.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview); setL(EMPTY_LISTING) }
       if (await forgetIfSent(sent, { stopSaving: () => setLoaded(false), clear, saving, drafts: drafts.current, key: DRAFT_KEY })) {
         setLoaded(true)
-        if (here.current && canGoBack()) history.back()
+        setLeaving(null)
+        if (here.current && canGoBack()) { left.current = true; history.back() }
       } else setErr("Not sent to any relay. Your listing is still here: try again.")
     } catch (e) { if (!signer.stopped()) setErr(String(e?.message ?? e)) } finally { setBusy(false); run.current = null }
   }
-  const cancel = () => (hasListing(l) ? setLeaving(true) : goBack())
+  // Cancel, Back and a swipe ask. Another page opened over this one (a tab) doesn't: the draft is kept, and Back finds
+  // it. With a photo still going up everything asks, closing the tab too, as the draft wouldn't have that photo.
+  const now = useRef({}); now.current = { dirty: hasListing(l), uploading }
+  const left = useRef(false) // they have answered, or it's listed
+  useEffect(() => {
+    const isDirty = () => !left.current && now.current.dirty
+    const guard = guardLeave(globalThis, { isDirty, stays: () => opensOver() && !now.current.uploading, closing: () => isDirty() && now.current.uploading,
+      ask: to => setLeaving({ go: () => guard.leave(to) }) })
+    return () => guard.stop()
+  }, [])
+  const go = () => { left.current = true; leaving.go() }
+  const cancel = () => (hasListing(l) ? setLeaving({ go: goBack }) : goBack())
   const discard = async () => {
     run.current?.stop()
     await saving.current
     await drafts.current.delete(DRAFT_KEY).catch(() => {})
     setLoaded(false)
-    setL(EMPTY_LISTING); setLeaving(false)
-    goBack()
+    setL(EMPTY_LISTING); setLeaving(null)
+    go()
   }
 
   const field = (key, props) => ({ value: l[key], readOnly: busy, onInput: e => set({ [key]: e.currentTarget.value }), ...props })
@@ -177,13 +190,13 @@ export function ListingCompose({ ctx }) {
         {loaded && hasListing(l) && !result && <p class="muted small kind-note">Draft saved</p>}
       </form>
       {leaving && (
-        <Dialog label="Save this listing as a draft?" onClose={() => setLeaving(false)}>
+        <Dialog label="Save this listing as a draft?" onClose={() => setLeaving(null)}>
           <h3>Save this listing as a draft?</h3>
-          <p class="muted small">Drafts stay in this browser.</p>
+          <p class="muted small">Drafts stay in this browser.{uploading ? " A photo still uploading won't be in it." : ""}</p>
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); goBack() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(null); go() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
-            <button type="button" onClick={() => setLeaving(false)}>Keep Editing</button>
+            <button type="button" onClick={() => setLeaving(null)}>Keep Editing</button>
           </div>
         </Dialog>
       )}
