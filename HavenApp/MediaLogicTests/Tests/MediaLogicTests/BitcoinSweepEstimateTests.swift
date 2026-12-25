@@ -60,4 +60,51 @@ final class BitcoinSweepEstimateTests: XCTestCase {
     func testRejectsNonAddressReply() {
         XCTAssertNil(BitcoinSweepEstimate.AddressFunds(mempoolJSON: Data("Invalid Bitcoin address".utf8)))
     }
+
+    // MARK: A lookup that failed
+
+    func testAFailedBalanceCheckIsNotAnEmptyWallet() throws {
+        XCTAssertEqual(BitcoinSweepEstimate.BalanceCheck(reply: nil), .failed)
+        XCTAssertEqual(BitcoinSweepEstimate.BalanceCheck.failed.buttonTitle, "Try Again")
+        let empty = BitcoinSweepEstimate.AddressFunds(balanceSats: 0, utxoCount: 0)
+        XCTAssertEqual(BitcoinSweepEstimate.BalanceCheck(reply: empty), .ready(empty), "a real 0 still opens")
+
+        let page = try source("Views/BitcoinSweepDisclaimerView.swift")
+        XCTAssertTrue(page.contains("if showSweepFlow, case .ready(let funds) = balanceCheck"))
+        XCTAssertTrue(page.contains("if balanceCheck == .failed { loadBalance() }"))
+    }
+
+    func testFeeRates() throws {
+        let rates = try XCTUnwrap(BitcoinSweepEstimate.FeeRates(
+            json: #"{"fastestFee":12,"halfHourFee":8,"hourFee":5,"economyFee":2,"minimumFee":1}"#))
+        XCTAssertEqual([rates.fastestFee, rates.halfHourFee, rates.economyFee], [12, 8, 2])
+        for json in [#"{"error":"no route to host"}"#, "", "null",
+                     #"{"fastestFee":9223372036854775807,"halfHourFee":8,"economyFee":2}"#,
+                     #"{"fastestFee":12,"halfHourFee":-8,"economyFee":2}"#] {
+            XCTAssertNil(BitcoinSweepEstimate.FeeRates(json: json), json)
+        }
+    }
+
+    func testTheSweepPageEndsItsSpinnerAndSaysTheRateIsAGuess() throws {
+        let page = try source("Views/BitcoinSweepView.swift")
+        let load = try XCTUnwrap(page.range(of: "private func loadFeeEstimates()"))
+        let end = try XCTUnwrap(page.range(of: "private func requestSweep()"))
+        let body = String(page[load.lowerBound..<end.lowerBound])
+        XCTAssertTrue(body.contains("Task.detached"), "the lookup can wait a long time; never on the main thread")
+        XCTAssertFalse(body.contains("else { return }"), "every way out ends the spinner")
+        XCTAssertTrue(page.contains("sat/vB is a guess."))
+    }
+
+    func testTheSweepPageStaysOpenWhileSending() throws {
+        let page = try source("Views/BitcoinSweepView.swift")
+        XCTAssertTrue(page.contains(".interactiveDismissDisabled(sweepState.isSweeping)"))
+        XCTAssertTrue(page.contains(".disabled(sweepState.isSweeping)"))
+    }
+
+    /// The pages can't be built here, so these read their source.
+    private func source(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
 }

@@ -26,6 +26,45 @@ enum BitcoinSweepEstimate {
         vsize(utxoCount: utxoCount) * feeRate
     }
 
+    /// Used, and said to be a guess, when no fee rates could be loaded.
+    static let guessedFeeRate = 5
+
+    /// Current fee rates in sat/vB, as FetchFeeEstimatesC hands them over.
+    struct FeeRates: Decodable, Equatable {
+        let fastestFee: Int
+        let halfHourFee: Int
+        let economyFee: Int
+
+        /// Nil for an `{"error": …}` reply and for rates no block ever asked,
+        /// which would overflow the fee sum and trap the app.
+        init?(json: String) {
+            guard let rates = try? JSONDecoder().decode(FeeRates.self, from: Data(json.utf8)),
+                  [rates.fastestFee, rates.halfHourFee, rates.economyFee].allSatisfy((0...100_000).contains)
+            else { return nil }
+            self = rates
+        }
+    }
+
+    /// The balance lookup before a sweep. A lookup that failed says so: it
+    /// used to open the sweep with "0 sats".
+    enum BalanceCheck: Equatable {
+        case loading
+        case failed
+        case ready(AddressFunds)
+
+        init(reply: AddressFunds?) {
+            if let reply { self = .ready(reply) } else { self = .failed }
+        }
+
+        var buttonTitle: String {
+            switch self {
+            case .loading: return "Loading Balance..."
+            case .failed: return "Try Again"
+            case .ready: return "I Understand - Proceed to Sweep"
+            }
+        }
+    }
+
     /// The spendable balance (sats) of an address and how many unspent outputs
     /// make it up, both funded − spent over confirmed and unconfirmed txos.
     struct AddressFunds: Equatable {
