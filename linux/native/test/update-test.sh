@@ -6,6 +6,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); OLD=${1:-}; NEW=${2:-}; KT=${3:-}
 [ -s "$OLD" ] && [ -s "$NEW" ] && [ -x "$KT" ] || { echo "usage: $0 <old package> <new package> <keytool>" >&2; exit 2; }
+for c in python3 curl ss setpriv unshare; do command -v $c >/dev/null || { echo "this test needs $c" >&2; exit 2; }; done
 pass=0; fail=0
 ok() { echo "PASS: $*"; pass=$((pass+1)); }
 no() { echo "FAIL: $*"; fail=$((fail+1)); }

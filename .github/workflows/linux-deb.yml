@@ -188,6 +188,7 @@ jobs:
             *) old="nostr-vault-3.5.3%2B9993-1-${p##*-1-}"; ext=pkg.tar.zst ;;
           esac
           mkdir -p old && curl -fsSL --retry 5 -o "old/old.$ext" "https://github.com/${{ github.repository }}/releases/download/v3.5.3-linux/$old"
+          [ ${{ matrix.distro }} != fedora ] || docker exec nv dnf install -y -q --setopt=install_weak_deps=False python3 # Fedora's image has none
           docker exec nv sh /w/linux/native/test/update-test.sh "/w/old/old.$ext" "/w/pkgs/$p" /usr/local/bin/keytool
       - name: Start at boot
         run: |
