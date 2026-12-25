@@ -110,7 +110,7 @@ private struct FeedMediaContent: View {
     /// The drawn picture's shape when it isn't the box's: only it takes taps.
     @State private var pictureRatio: CGFloat?
     /// The placeholder came first; what follows keeps the placeholder's box.
-    @State private var waitedForType = false
+    private var waitedForType: Bool { holdsBox && (ownShapes.waitedForType(of: url) || heldShapes?.waitedForType(of: url) == true) }
 
     var body: some View {
         Group {
@@ -359,7 +359,7 @@ private struct FeedMediaContent: View {
     // MARK: - Type Detection
 
     private func detectMediaType() {
-        waitedForType = holdsBox
+        if holdsBox { [ownShapes, heldShapes].forEach { $0?.waitForType(of: url) } }
         // Fast path: extension / MIME hint / detector cache — no network.
         if let kind = MediaKindResolver.cachedKind(for: url) {
             self.mediaType = FeedMediaType(kind)
