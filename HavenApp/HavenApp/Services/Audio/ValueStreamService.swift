@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Streaming sats while listening (F4 design §4c-§4f). Off by default. The
@@ -7,15 +8,25 @@ import Foundation
 /// (`ValueStreamPayer`). Settles happen when a recipient is owed enough,
 /// when an episode ends, after 10 minutes paused and when the app leaves
 /// the foreground. Ledger and settings stay on this device (the day cap is
-/// per device in v1). Android twin `service/audio/ValueStreamService.kt`.
+/// per device in v1). Each account has its own switch, and only pays for what
+/// it listened to. Android twin `service/audio/ValueStreamService.kt`.
 @MainActor
 final class ValueStreamService: ObservableObject {
     static let shared = ValueStreamService()
 
-    @Published var settings: ValueStreamLedger.Settings { didSet { save() } }
+    /// The device's rate and limits, with the switch of `account`.
+    @Published var settings: ValueStreamLedger.Settings {
+        didSet {
+            if settings.enabled != oldValue.enabled, !following, ready, var switches = storedSwitches() {
+                switches.set(settings.enabled, account: account)
+                defaults.set(switches.on, forKey: Self.switchesKey)
+            }
+            save()
+        }
+    }
     @Published private(set) var ledger: ValueStreamLedger
-    /// Per-episode off switch from the ⚡ pill (S2-A).
-    @Published var pausedEpisodes: Set<String> = []
+    /// Per-episode off switch from the ⚡ pill (S2-A), for the account that tapped it.
+    @Published private var pausedEpisodes: Set<String> = []
     /// Why streaming isn't running for what's playing, for the pill.
     @Published private(set) var note: String?
     /// Sats paid today, fees included.
@@ -34,7 +45,15 @@ final class ValueStreamService: ObservableObject {
     private var settling = false
     private var checkedAt = Date.distantPast
     private var pausedAt: Date?
+    /// The account `settings` shows.
+    private var account = ""
+    /// Each account has its own switch on disk. Nothing is counted or paid before that.
+    private var ready = false
+    /// `settings` is changing because the account did, not because someone tapped the switch.
+    private var following = false
+    private var accountWatch: AnyCancellable?
     private let defaults: UserDefaults
+    private static let switchesKey = "valueStream.accounts"
     private static let settingsKey = "valueStream.settings"
     private static let ledgerKey = "valueStream.ledger"
 
@@ -45,6 +64,35 @@ final class ValueStreamService: ObservableObject {
         ledger = defaults.data(forKey: Self.ledgerKey)
             .flatMap { try? JSONDecoder().decode(ValueStreamLedger.self, from: $0) } ?? .init()
         ledger.dropOld(now: Self.now())
+        follow()
+        accountWatch = ConfigService.shared.activeAccountSwitches.sink { [weak self] _ in self?.follow() }
+    }
+
+    /// Shows the switch of the account in use. Called again before anything is counted or paid.
+    private func follow() {
+        let now = ZapPayer.activeAccountHex().lowercased()
+        guard !now.isEmpty, now != account || !ready, let switches = storedSwitches() else { return }
+        defaults.set(switches.on, forKey: Self.switchesKey)
+        ready = true
+        account = now
+        note = nil
+        ledger.adopt(account: now)
+        following = true
+        settings.enabled = switches.isOn(now)
+        following = false
+    }
+
+    /// Read from disk each time: removing an account takes its switch out there.
+    private func storedSwitches() -> ValueStreamSwitches? {
+        .load(saved: defaults.dictionary(forKey: Self.switchesKey) as? [String: Bool], old: settings.enabled,
+              accounts: ConfigService.shared.allAccountHexes)
+    }
+
+    func isPaused(_ id: String) -> Bool { pausedEpisodes.contains(ValueStreamLedger.key(account, id)) }
+
+    func setPaused(_ id: String, _ paused: Bool) {
+        let key = ValueStreamLedger.key(account, id)
+        if paused { pausedEpisodes.insert(key) } else { pausedEpisodes.remove(key) }
     }
 
     static func now() -> Int64 { Int64(Date().timeIntervalSince1970) }
@@ -53,7 +101,14 @@ final class ValueStreamService: ObservableObject {
 
     /// Every tick while playing, and once on pause/stop (`playing` false).
     func observe(_ track: PlayerTrack, elapsed: Double, rate: Double, playing isPlaying: Bool) {
-        guard settings.enabled, track.podcast != nil || Self.songAuthor(track) != nil else { return }
+        follow()
+        guard track.podcast != nil || Self.songAuthor(track) != nil else { return }
+        guard settings.enabled, ready else {
+            // What plays while the switch is off is never counted, not even once it is on again.
+            playing?.lastElapsed = elapsed
+            playing?.lastWall = Date()
+            return
+        }
         if playing?.id != track.id { start(track, at: elapsed) }
         guard var p = playing else { return }
         let wall = Date().timeIntervalSince(p.lastWall)
@@ -64,9 +119,9 @@ final class ValueStreamService: ObservableObject {
         p.recipients = ValueRecipients.updated(p.recipients, fresh: Self.recipients(for: track).1)
         playing = p
         if isPlaying { pausedAt = nil } else if pausedAt == nil { pausedAt = Date() }
-        guard !pausedEpisodes.contains(p.id), !p.recipients.isEmpty else { return }
+        guard !isPaused(p.id), !p.recipients.isEmpty else { return }
         let ok = ledger.accrue(seconds: seconds, settings: settings, recipients: p.recipients,
-                               episode: p.id, day: ValueStreamLedger.day(Self.now()), now: Self.now())
+                               episode: p.id, day: ValueStreamLedger.day(Self.now()), now: Self.now(), account: account)
         note = ok ? ValueRecipients.skippedLine(p.recipients) : "Cap reached: streaming stopped."
         if let since = pausedAt, Date().timeIntervalSince(since) >= 600 { settle(flush: true) } else { settle(flush: false) }
     }
@@ -140,15 +195,18 @@ final class ValueStreamService: ObservableObject {
     // MARK: - Settle
 
     private func settle(flush: Bool) {
-        guard !settling, let p = playing else { save(); return }
-        let due = ledger.due(flush: flush, minSat: [:])
+        follow()
+        guard !settling, ready, let p = playing else { save(); return }
+        let account = account
+        let day = ValueStreamLedger.day(Self.now())
+        // Only what this account owes, from its own wallet. The rest waits for the account that listened.
+        let due = ledger.due(flush: flush, minSat: [:], account: account,
+                             room: ledger.room(settings: settings, episode: p.id, day: day))
         // Nothing is being settled now, so whatever is in flight never got its
         // answer (the app stopped, or the wallet wasn't sure). Ask, at most once a minute.
         let unanswered = Date().timeIntervalSince(checkedAt) >= 60 ? ledger.inFlight : []
         guard !due.isEmpty || !unanswered.isEmpty else { save(); return }
         settling = true
-        let account = ZapPayer.activeAccountHex()
-        let day = ValueStreamLedger.day(Self.now())
         for d in due {
             ledger.markInFlight(d.address, msat: d.msat, sent: .init(episode: p.id, day: day, account: account))
         }
@@ -162,7 +220,8 @@ final class ValueStreamService: ObservableObject {
             if !unanswered.isEmpty { checkedAt = Date() }
             for d in due {
                 let outcome = await ValueStreamPayer.settle(
-                    address: d.address, msat: d.msat, show: p.show, episode: p.title, accountHex: account,
+                    address: ValueStreamLedger.parts(d.address).address, msat: d.msat, show: p.show, episode: p.title,
+                    accountHex: account,
                     willMelt: { [weak self] quote in
                         await self?.melting(d.address, quote)
                     })

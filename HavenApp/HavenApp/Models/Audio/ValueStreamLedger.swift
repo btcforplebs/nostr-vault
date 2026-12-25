@@ -111,11 +111,11 @@ struct ValueStreamLedger: Codable, Equatable {
     /// and neither cap is reached. Returns false when a cap stopped it.
     @discardableResult
     mutating func accrue(seconds: Double, settings: Settings, recipients: [Recipient],
-                         episode: String, day: String, now: Int64) -> Bool {
+                         episode: String, day: String, now: Int64, account: String = "") -> Bool {
         guard settings.enabled, seconds > 0 else { return true }
-        guard !capped(settings: settings, episode: episode, day: day) else { return false }
+        guard !capped(settings: settings, episode: episode, day: day, account: account) else { return false }
         let msat = Double(settings.satsPerMinute) * 1000 * seconds / 60
-        let parts = Self.shares(msat, recipients: recipients)
+        let parts = Self.shares(msat, recipients: Self.payees(recipients, account: account))
         var rest = carry ?? [:]
         for (address, m) in parts {
             let share = m + (rest[address] ?? 0)
@@ -128,25 +128,76 @@ struct ValueStreamLedger: Codable, Equatable {
         return true
     }
 
-    func capped(settings: Settings, episode: String, day: String) -> Bool {
-        (paidPerEpisode[episode] ?? 0) + owedTotal / 1000 >= Int64(settings.capPerEpisode)
-            || (paidPerDay[day] ?? 0) + owedTotal / 1000 >= Int64(settings.capPerDay)
+    /// What another account owes doesn't count until it pays: it may never do so.
+    func capped(settings: Settings, episode: String, day: String, account: String = "") -> Bool {
+        let owes = owed.reduce(0) { sum, o in
+            sum + o.value.inFlightMsat + (Self.parts(o.key).account == account.lowercased() ? o.value.msat : 0)
+        } / 1000
+        return (paidPerEpisode[episode] ?? 0) + owes >= Int64(settings.capPerEpisode)
+            || (paidPerDay[day] ?? 0) + owes >= Int64(settings.capPerDay)
     }
 
     var owedTotal: Int64 { owed.values.reduce(0) { $0 + $1.msat + $1.inFlightMsat } }
 
+    // MARK: - Whose sats
+
+    /// What `owed`, `carry` and `sent` are kept under: the lightning address,
+    /// and the account that listened. Only that account ever pays it.
+    static func key(_ account: String, _ address: String) -> String {
+        account.isEmpty ? address : account.lowercased() + "|" + address
+    }
+
+    /// The account and the lightning address in a key. No account: from before they were kept apart.
+    static func parts(_ key: String) -> (account: String, address: String) {
+        guard let bar = key.firstIndex(of: "|") else { return ("", key) }
+        return (String(key[..<bar]), String(key[key.index(after: bar)...]))
+    }
+
+    /// `recipients` as `account` pays them, for `accrue`.
+    static func payees(_ recipients: [Recipient], account: String) -> [Recipient] {
+        recipients.map { r in
+            var r = r
+            r.address = key(account, r.address)
+            return r
+        }
+    }
+
+    /// Gives what was owed before accounts were kept apart to the account that
+    /// sent it, else to `account`, the one that would have paid it.
+    mutating func adopt(account: String) {
+        guard !account.isEmpty else { return }
+        for old in Set(owed.keys).union((carry ?? [:]).keys) where Self.parts(old).account.isEmpty {
+            let new = Self.key(sent?[old]?.account ?? account, old)
+            if let o = owed.removeValue(forKey: old) { owed[new] = o }
+            if let c = carry?.removeValue(forKey: old) { carry?[new] = c }
+            if let s = sent?.removeValue(forKey: old) { sent?[new] = s }
+        }
+    }
+
+    /// Whole sats both limits still allow, with everything in flight counted as paid.
+    func room(settings: Settings, episode: String, day: String) -> Int64 {
+        let out = owed.values.reduce(0) { $0 + $1.inFlightMsat } / 1000
+        return max(0, min(Int64(settings.capPerDay) - (paidPerDay[day] ?? 0),
+                          Int64(settings.capPerEpisode) - (paidPerEpisode[episode] ?? 0)) - out)
+    }
+
     // MARK: - Settle
 
     /// Recipients to pay now, with the msat to send (whole sats). `minSat`
-    /// is each address's LNURL `minSendable` in sats, when known.
-    func due(flush: Bool, minSat: [String: Int64]) -> [(address: String, msat: Int64)] {
-        owed.compactMap { address, o in
-            guard o.inFlightMsat == 0 else { return nil }
-            let sats = o.msat / 1000
+    /// is each address's LNURL `minSendable` in sats, when known. Only what
+    /// `account` owes, under the keys it is kept by, and never more than
+    /// `room` sats together: what another account paid today counts too.
+    func due(flush: Bool, minSat: [String: Int64], account: String = "", room: Int64 = .max) -> [(address: String, msat: Int64)] {
+        var room = room
+        return owed.sorted { $0.key < $1.key }.compactMap { address, o in
+            guard o.inFlightMsat == 0, Self.parts(address).account == account.lowercased() else { return nil }
+            let sats = Swift.min(o.msat / 1000, room)
             let min = max(minSat[address] ?? 1, 1)
             let threshold = flush ? min : max(min, Self.floorSats)
-            return sats >= threshold ? (address, sats * 1000) : nil
-        }.sorted { $0.address < $1.address }
+            guard sats >= threshold else { return nil }
+            room -= sats
+            return (address, sats * 1000)
+        }
     }
 
     /// True when the mint's fee reserve is too big a share of a settle.
