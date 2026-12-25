@@ -22,10 +22,14 @@ final class VaultSearchSectionsTests: XCTestCase {
         let mine: [N] = [("old", 1), ("new", 50)]
         let liked: [N] = [("l1", 10), ("l2", 99), ("new", 50)]
         let date: (N) -> Date = { Date(timeIntervalSince1970: $0.at) }
-        let before = VaultSearchLogic.ownFirst(mine, then: [], id: { $0.id }, createdAt: date).map(\.id)
-        let after = VaultSearchLogic.ownFirst(mine, then: liked, id: { $0.id }, createdAt: date).map(\.id)
-        XCTAssertEqual(before, ["new", "old"])
-        XCTAssertEqual(after, ["new", "old", "l2", "l1"])
+        let older: [N] = [("o1", 500), ("l1", 10)]
+        func shown(_ groups: [[N]]) -> [String] {
+            VaultSearchLogic.inGroups(groups, id: { $0.id }, createdAt: date).map(\.id)
+        }
+        XCTAssertEqual(shown([mine]), ["new", "old"])
+        XCTAssertEqual(shown([mine, liked]), ["new", "old", "l2", "l1"])
+        // An older one from a relay goes under them, even when it is newer.
+        XCTAssertEqual(shown([mine, liked, older]), ["new", "old", "l2", "l1", "o1"])
     }
 
     func testOwnPostsLandWhileTheSearchGoesOn() {

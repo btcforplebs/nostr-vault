@@ -20,6 +20,11 @@ final class BookmarkService: ObservableObject {
     /// `list` has private bookmarks that couldn't be opened here.
     @Published private(set) var privateUnreadable = false
     private var privateSet: Set<BookmarkList.Entry> { Set(privateList) }
+    /// Private bookmarks already opened since launch, by account, and the
+    /// notes read for them. In memory only: the Vault's search covers every
+    /// account but opens nobody's private list itself.
+    private(set) var openedPrivate: [String: [BookmarkList.Entry]] = [:]
+    private(set) var openedPrivateNotes: [String: [BookmarkList.Entry: NostrEvent]] = [:]
     /// The list version `privateList` is of, and whether it could be opened.
     private var privateOf: String?
     private var privateOpened = false
@@ -96,6 +101,7 @@ final class BookmarkService: ObservableObject {
         guard self.list?.id == list.id else { return }
         privateList = entries ?? []
         privateOpened = entries != nil
+        if let entries { openedPrivate[list.pubkey.lowercased()] = entries }
         privateUnreadable = entries == nil
         privateOf = list.id
     }
@@ -257,10 +263,12 @@ final class BookmarkService: ObservableObject {
         if !missing.isEmpty, !own.isEmpty {
             out.merge(await fetch(missing, from: own)) { held, new in held.created_at >= new.created_at ? held : new }
         }
+        let hidden = Set(parts.hidden)
+        openedPrivateNotes[hex.lowercased(), default: [:]].merge(out.filter { hidden.contains($0.key) }) { _, new in new }
         return out
     }
 
-    private func fetch(_ entries: [BookmarkList.Entry], from urls: [String]) async -> [BookmarkList.Entry: NostrEvent] {
+    func fetch(_ entries: [BookmarkList.Entry], from urls: [String]) async -> [BookmarkList.Entry: NostrEvent] {
         var out: [BookmarkList.Entry: NostrEvent] = [:]
         guard !entries.isEmpty, !urls.isEmpty else { return out }
         let ids = entries.compactMap { if case .event(let id) = $0 { return id } else { return nil } }

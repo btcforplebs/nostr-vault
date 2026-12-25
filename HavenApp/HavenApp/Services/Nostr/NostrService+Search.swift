@@ -35,7 +35,6 @@ extension NostrService {
         request.cachedProfiles = profiles
         request.own = Set([activeHexPubkey, ownerHexPubkey].filter { !$0.isEmpty })
         request.ownNoteAuthors = ConfigService.shared.allAccountHexes
-        request.vaultAccount = ConfigService.shared.activeAccountHexPubkey
         request.follows = Set(follows)
         request.wot = FeedService.shared.webOfTrustForRanking
 

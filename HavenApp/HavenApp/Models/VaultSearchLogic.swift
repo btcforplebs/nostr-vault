@@ -40,16 +40,14 @@ enum VaultSearchLogic {
         return groups
     }
 
-    /// What you wrote, newest first, then what you reposted, liked or
-    /// bookmarked, newest first, each note once. The second part can land
-    /// later without moving a row of the first.
-    static func ownFirst<T>(_ mine: [T], then others: [T], id: (T) -> String, createdAt: (T) -> Date) -> [T] {
+    /// Groups one under the other, each newest first, each note once: what
+    /// you wrote, what you reposted, liked or bookmarked, then older ones as
+    /// relays send them. A group that lands later moves no row above it.
+    static func inGroups<T>(_ groups: [[T]], id: (T) -> String, createdAt: (T) -> Date) -> [T] {
         var seen = Set<String>()
-        func ordered(_ items: [T]) -> [T] {
-            items.filter { seen.insert(id($0)).inserted }.sorted { createdAt($0) > createdAt($1) }
+        return groups.flatMap { group in
+            group.filter { seen.insert(id($0)).inserted }.sorted { createdAt($0) > createdAt($1) }
         }
-        let first = ordered(mine)
-        return first + ordered(others)
     }
 
     static let articleKind = 30023

@@ -75,10 +75,9 @@ final class GlobalSearchSession {
         var macRelay: URL?
         var cachedProfiles: [String: FeedProfile] = [:]
         var own: Set<String> = []
-        /// Every account on this device: notes by these stay out of the answer.
+        /// Every account on this device: notes by these stay out of the
+        /// answer and are counted in `vaultNoteIds`.
         var ownNoteAuthors: Set<String> = []
-        /// The account whose matching notes are counted in `vaultNoteIds`.
-        var vaultAccount = ""
         var follows: Set<String> = []
         /// The rest of the Web of Trust, ranked after follows.
         var wot: Set<String> = []
@@ -351,7 +350,7 @@ final class GlobalSearchSession {
             merge.add(note: note, id: note.id)
             sourceHits[sourceId, default: []].insert(note.id)
         }
-        vaultNoteIds.formUnion(SearchOwnNotes.ids(results.notes, by: request.vaultAccount,
+        vaultNoteIds.formUnion(SearchOwnNotes.ids(results.notes, by: request.ownNoteAuthors,
                                                   pubkey: \.pubkey, id: \.id))
         for profile in results.profiles {
             merge.add(profile: profile, pubkey: profile.pubkey,
@@ -468,8 +467,9 @@ final class GlobalSearchSession {
                 let note = FeedNote(id: id, pubkey: pubkey, content: content,
                                     createdAt: Date(timeIntervalSince1970: TimeInterval(createdAt)),
                                     tags: tags, kind: kind)
-                if pubkey.lowercased() == request.vaultAccount.lowercased() { vaultNoteIds.insert(id) }
-                if !SearchOwnNotes.drop([note], accounts: request.ownNoteAuthors, pubkey: \.pubkey).isEmpty {
+                if SearchOwnNotes.drop([note], accounts: request.ownNoteAuthors, pubkey: \.pubkey).isEmpty {
+                    vaultNoteIds.insert(id)
+                } else {
                     merge.add(note: note, id: id)
                     counted = sourceHits[sub.sourceId, default: []].insert(id).inserted
                 }
