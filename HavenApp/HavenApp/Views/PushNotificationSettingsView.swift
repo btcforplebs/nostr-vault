@@ -4,6 +4,8 @@ import SwiftUI
 struct PushNotificationSettingsView: View {
     @EnvironmentObject var configService: ConfigService
     @ObservedObject private var nostrService = NostrService.shared
+    @ObservedObject private var push = PushNotificationService.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Form {
@@ -17,6 +19,13 @@ struct PushNotificationSettingsView: View {
                             PushNotificationService.shared.requestPermissionAndRegister()
                         }
                     }
+                if configService.config.enablePushNotifications && push.isDenied {
+                    Text("Notifications for Nostr Vault are off in your device's settings, so none will show.")
+                        .foregroundColor(.orange)
+                    if let url = PushNotificationService.systemSettingsURL {
+                        Button("Open Settings") { PlatformURL.open(url) }
+                    }
+                }
             }
 
             if configService.config.enablePushNotifications {
@@ -58,6 +67,9 @@ struct PushNotificationSettingsView: View {
 
             Section {} // spacer for tab bar
         }
+        .onAppear { push.refreshDenied() }
+        // Back from the system's settings.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { push.refreshDenied() } }
         .warmFormBackground()
         .padding(.bottom, 60)
     }

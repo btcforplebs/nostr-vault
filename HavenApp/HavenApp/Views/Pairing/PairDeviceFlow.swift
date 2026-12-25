@@ -428,7 +428,9 @@ final class PairDeviceFlow: ObservableObject {
     }
 
     private func stopRelays() {
-        hello?.stop()
+        // A linked and closing: the other device may not have the ack yet, and
+        // without it only this side is linked.
+        if session != nil, case .linked = step { hello?.stopAfterResends() } else { hello?.stop() }
         hello = nil
     }
 
