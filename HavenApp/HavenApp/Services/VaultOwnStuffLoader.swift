@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Reads the notes behind your accounts' reposts, likes and bookmarks
@@ -27,9 +28,21 @@ final class VaultOwnStuffLoader: ObservableObject {
     private var olderTask: Task<Void, Never>?
     private var accounts: [String] = []
     private var askedAt: [String: Date] = [:]
-    /// The newest bookmark list relays sent for each account. Kept, so a later
-    /// answer with only an older list doesn't bring its entries back.
-    private var newestList: [String: NostrEvent] = [:]
+    /// Kept through `forget`: see `NewestLists`.
+    private var newestList = VaultOwnStuff.NewestLists()
+    private var listWatch: AnyCancellable?
+
+    /// `BookmarkService` drops its list on an account switch, so each one it
+    /// reads or publishes is kept here as it comes in.
+    private init() {
+        listWatch = BookmarkService.shared.$list.compactMap { $0 }.sink { [weak self] list in
+            MainActor.assumeIsolated { self?.keep(list) }
+        }
+    }
+
+    private func keep(_ list: NostrEvent) {
+        newestList.keep(pubkey: list.pubkey, createdAt: list.created_at, tags: list.tags)
+    }
 
     /// Every note `accounts` (lowercased hex) reposted, liked or bookmarked
     /// that this device holds, each once.
@@ -44,6 +57,7 @@ final class VaultOwnStuffLoader: ObservableObject {
             inFlight = (accounts, task)
         }
         let local = await task.value
+        local.lists.forEach(keep)
         // Another search waiting on the same read got here first.
         guard inFlight?.task == task else { return local.found }
         inFlight = nil
@@ -83,6 +97,8 @@ final class VaultOwnStuffLoader: ObservableObject {
         /// Public bookmarks by account: every note, and the articles this
         /// device doesn't hold.
         var bookmarked: [String: [BookmarkList.Entry]] = [:]
+        /// The bookmark lists on this device.
+        var lists: [NostrEvent] = []
         /// When each account's bookmark list on this device was made.
         var listAt: [String: Int64] = [:]
         var held = Set<String>()
@@ -108,6 +124,7 @@ final class VaultOwnStuffLoader: ObservableObject {
         }
         let lists = await nostr.vaultAccountEvents(
             filter: ["kinds": [BookmarkList.kind], "authors": accounts, "limit": 200], from: [base])
+        local.lists = lists
 
         let all = pointers
         let targets = await Task.detached(priority: .userInitiated) {
@@ -241,44 +258,48 @@ final class VaultOwnStuffLoader: ObservableObject {
         let lists = await NostrService.shared.fetchEvents(
             filter: ["kinds": [BookmarkList.kind], "authors": [account], "limit": 5], from: relays)
         guard !Task.isCancelled else { return }
-        let known = lists + [newestList[account], BookmarkService.shared.list].compactMap { $0 }
-        var newer: [BookmarkList.Entry]?
-        if let list = known.filter({ $0.pubkey.lowercased() == account }).max(by: { $0.created_at < $1.created_at }),
-           list.created_at > (local.listAt[account] ?? 0) {
-            newestList[account] = list
-            newer = BookmarkList.entries(list.tags)
-            for case .event(let id) in newer ?? [] { givers[id, default: []].insert(account) }
+        lists.filter { $0.pubkey.lowercased() == account }.forEach(keep)
+        for case .event(let id) in newestList.newer(for: account, than: local.listAt[account]) ?? [] {
+            givers[id, default: []].insert(account)
         }
-        let (ids, articles) = VaultOwnStuff.toAsk(liked: local.liked[account] ?? [],
-                                                  bookmarked: local.bookmarked[account] ?? [], newer: newer)
+        /// By the newest list known right now.
+        func toAsk() -> (ids: [String], articles: [BookmarkList.Entry]) {
+            VaultOwnStuff.toAsk(liked: local.liked[account] ?? [], bookmarked: local.bookmarked[account] ?? [],
+                                newer: newestList.newer(for: account, than: local.listAt[account]))
+        }
+        let (ids, articles) = toAsk()
 
         var seen = Set<String>()
         let missing = VaultOwnStuff.toFetch(ids.filter { seen.insert($0).inserted }, held: local.held,
                                             askedAt: askedAt, now: Date())
         var fetched: [NostrEvent] = []
         if !missing.isEmpty || !articles.isEmpty { isFetchingOlder = true }
-        var waiting = VaultOwnStuff.chunks(missing, of: 100)[...]
+        var waiting = missing[...]
         await withTaskGroup(of: (asked: [String], notes: [NostrEvent]).self) { group in
-            func next() {
-                guard let chunk = waiting.popFirst() else { return }
+            func next(allowed: Set<String>) {
+                guard let chunk = VaultOwnStuff.nextToAsk(&waiting, of: 100, allowed: allowed) else { return }
                 group.addTask {
                     let answer = await NostrService.shared.fetchEvents(filter: ["ids": chunk, "limit": chunk.count], from: relays)
                     let wanted = Set(chunk)
                     return (chunk, answer.filter { wanted.contains($0.id) })
                 }
             }
-            for _ in 0..<3 { next() }
+            for _ in 0..<3 { next(allowed: Set(toAsk().ids)) }
             for await part in group {
                 guard !Task.isCancelled else { return }
                 for id in part.asked { askedAt[id] = Date() }
                 fetched += part.notes
                 if !part.notes.isEmpty { older.append(part.notes.map(Self.note)) }
-                next()
+                next(allowed: Set(toAsk().ids))
             }
         }
         guard !Task.isCancelled else { return }
-        if !articles.isEmpty {
-            let found = await BookmarkService.shared.fetch(articles, from: relays)
+        // One kind and author at a time, which `fetch` asks for in one request.
+        let groups = Dictionary(grouping: articles) { $0.coordinate.map { "\($0.kind):\($0.pubkey)" } ?? "" }
+        for group in groups.values {
+            var left = group[...]
+            guard let open = VaultOwnStuff.nextToAsk(&left, of: group.count, allowed: Set(toAsk().articles)) else { continue }
+            let found = await BookmarkService.shared.fetch(open, from: relays)
             guard !Task.isCancelled else { return }
             for event in found.values { givers[event.id, default: []].insert(account) }
             if !found.isEmpty { older.append(found.values.map(Self.note)) }

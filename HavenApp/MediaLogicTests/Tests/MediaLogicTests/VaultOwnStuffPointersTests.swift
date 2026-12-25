@@ -124,4 +124,33 @@ final class VaultOwnStuffPointersTests: XCTestCase {
         XCTAssertEqual(ask.ids, ["like", "b"])
         XCTAssertEqual(ask.articles, [.address("30023:a:d")])
     }
+
+    /// Made private while the first notes were loading: the next request
+    /// leaves it out, and the ones after it still go.
+    func testABookmarkMadePrivateMidwayIsNotInTheNextRequest() {
+        var lists = VaultOwnStuff.NewestLists()
+        let here: [BookmarkList.Entry] = [.event("b1"), .event("moved"), .event("b2"), .address("30023:a:moved"), .address("30023:a:stays")]
+        func ask() -> (ids: [String], articles: [BookmarkList.Entry]) {
+            VaultOwnStuff.toAsk(liked: ["like"], bookmarked: here, newer: lists.newer(for: "me", than: 10))
+        }
+        var notes = ask().ids[...]
+        var articles = ask().articles[...]
+        XCTAssertEqual(VaultOwnStuff.nextToAsk(&notes, of: 2, allowed: Set(ask().ids)), ["like", "b1"])
+        lists.keep(pubkey: "ME", createdAt: 20, tags: [["a", "30023:a:stays"], ["e", "b2"], ["e", "b1"]])
+        XCTAssertEqual(VaultOwnStuff.nextToAsk(&notes, of: 2, allowed: Set(ask().ids)), ["b2"])
+        XCTAssertNil(VaultOwnStuff.nextToAsk(&notes, of: 2, allowed: Set(ask().ids)))
+        XCTAssertEqual(VaultOwnStuff.nextToAsk(&articles, of: 9, allowed: Set(ask().articles)), [.address("30023:a:stays")])
+    }
+
+    /// After an account switch relays answer with only the old list: the
+    /// newer one seen before still counts.
+    func testAnOlderListDoesNotReplaceTheNewestSeen() {
+        var lists = VaultOwnStuff.NewestLists()
+        lists.keep(pubkey: "me", createdAt: 20, tags: [["e", "stays"]])
+        lists.keep(pubkey: "me", createdAt: 10, tags: [["e", "stays"], ["e", "moved"]])
+        lists.keep(pubkey: "other", createdAt: 30, tags: [["e", "theirs"]])
+        XCTAssertEqual(lists.newer(for: "me", than: 10), [.event("stays")])
+        XCTAssertNil(lists.newer(for: "me", than: 20))
+        XCTAssertNil(lists.newer(for: "nobody", than: nil))
+    }
 }
