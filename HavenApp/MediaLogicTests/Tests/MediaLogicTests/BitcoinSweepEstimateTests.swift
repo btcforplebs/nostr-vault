@@ -78,9 +78,13 @@ final class BitcoinSweepEstimateTests: XCTestCase {
         let rates = try XCTUnwrap(BitcoinSweepEstimate.FeeRates(
             json: #"{"fastestFee":12,"halfHourFee":8,"hourFee":5,"economyFee":2,"minimumFee":1}"#))
         XCTAssertEqual([rates.fastestFee, rates.halfHourFee, rates.economyFee], [12, 8, 2])
+        XCTAssertNotNil(BitcoinSweepEstimate.FeeRates(json: #"{"fastestFee":1,"halfHourFee":1,"economyFee":1}"#))
         for json in [#"{"error":"no route to host"}"#, "", "null",
                      #"{"fastestFee":9223372036854775807,"halfHourFee":8,"economyFee":2}"#,
-                     #"{"fastestFee":12,"halfHourFee":-8,"economyFee":2}"#] {
+                     #"{"fastestFee":12,"halfHourFee":-8,"economyFee":2}"#,
+                     // What Go hands over for a 200 reply with no rates in it.
+                     #"{"fastestFee":0,"halfHourFee":0,"hourFee":0,"economyFee":0,"minimumFee":0}"#,
+                     #"{"fastestFee":12,"halfHourFee":8,"economyFee":0}"#] {
             XCTAssertNil(BitcoinSweepEstimate.FeeRates(json: json), json)
         }
     }

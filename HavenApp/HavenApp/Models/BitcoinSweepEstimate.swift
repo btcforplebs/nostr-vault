@@ -37,9 +37,11 @@ enum BitcoinSweepEstimate {
 
         /// Nil for an `{"error": …}` reply and for rates no block ever asked,
         /// which would overflow the fee sum and trap the app.
+        /// A reply without rates reaches here as zeros (haven-go/bitcoin.go):
+        /// nil too, or the sweep would go out at 1 sat/vB unannounced.
         init?(json: String) {
             guard let rates = try? JSONDecoder().decode(FeeRates.self, from: Data(json.utf8)),
-                  [rates.fastestFee, rates.halfHourFee, rates.economyFee].allSatisfy((0...100_000).contains)
+                  [rates.fastestFee, rates.halfHourFee, rates.economyFee].allSatisfy((1...100_000).contains)
             else { return nil }
             self = rates
         }
