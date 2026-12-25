@@ -18,7 +18,8 @@ type request struct {
 	Nsec      string `json:"nsec"`
 	Ncryptsec string `json:"ncryptsec"`
 	As        string `json:"as"`      // export: "nsec" or "ncryptsec"
-	BoxNpub   string `json:"boxNpub"` // open: this box's mesh npub, if it has one
+	BoxNpub   string `json:"boxNpub"` // open, box: this box's mesh npub, if it has one
+	Check     bool   `json:"check"`   // import: the window opening what it saved, not a key brought in
 
 	Event   *template  `json:"event"`
 	Deleted []template `json:"deleted"` // sign, for a kind 5: the events it deletes
@@ -141,6 +142,8 @@ func (s *signer) handle(line []byte) (res response) {
 		return s.decrypt(req)
 	case "export":
 		return s.export(req)
+	case "box":
+		return s.box(req)
 	}
 	return response{Error: fail("bad_request", "Unknown request.")}
 }

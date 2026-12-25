@@ -21,8 +21,9 @@ One JSON object per line in, one per line out, in order. `id` is anything; it co
 |---|---|---|
 | `status` | | `pubkey` if an account is open |
 | `make` | `password` | `pubkey`, `ncryptsec`, `nsec` (to show once) |
-| `import` | `password`, and `nsec` or `ncryptsec` | `pubkey`, `ncryptsec` |
+| `import` | `password`, and `nsec` or `ncryptsec`; `check` when it is the window opening what it just saved | `pubkey`, `ncryptsec` |
 | `open` | `ncryptsec`, `password`; `pubkey` to check it is the expected account; `boxNpub`, this box's mesh npub | `pubkey` |
+| `box` | `pubkey`, `boxNpub` | `ok`. For a box that got its mesh npub after the account was opened |
 | `close` | | `ok` |
 | `sign` | `pubkey`, `event` (`kind`, `created_at`, `tags`, `content`); for a deletion (kind 5) also `deleted`, the events it deletes | `event`, signed |
 | `encrypt`, `decrypt` | `pubkey`, `scheme` (`nip44` or `nip04`), `peer`, `text` | `text` |
@@ -31,6 +32,12 @@ One JSON object per line in, one per line out, in order. `id` is anything; it co
 | `answer` | `token`, `yes` | what the question was about |
 
 `make` and `import` don't open the account. Save the locked key, read it back, and `open` what was read.
+
+**A key made here.** `make` writes the time in `<pubkey>.lists` (`madeAt`). While there is no kind 0, 3 or 10002 in that file, the window tells the page the key is new (`made`, in `APP_SIGNER.md`), so:
+
+- The first lists of such a key are written there before the signature is given out. If that fails, the answer is `not_saved` and nothing is signed.
+- `import` takes the time out, also for a key that is here already: it may have been used elsewhere. `check` leaves it.
+- For an hour the first save of a list isn't asked about. After that only one dated before the key was made isn't: it can't replace a list saved since.
 
 `delete` removes the signer's own files. Delete the key file and the keyring entry after its `ok`.
 
@@ -51,7 +58,7 @@ When something needs a yes, the answer is `ask` instead: a `token`, and `why`, a
 | `kind_not_listed` | A kind of event the app doesn't normally sign | `kind` |
 | `erase_account` | Asks relays to erase the account (62) | |
 | `delete_account` | Delete this key from the computer | |
-| `list_first` | First save of this list here, so nothing to compare with | `kind`, `now` entries |
+| `list_first` | First save of this list here, so nothing to compare with (not for a key just made, above) | `kind`, `now` entries |
 | `list_emptied` | The list would be empty | `kind`, `was` |
 | `list_shrank` | Over half of 10 or more entries would be gone, counting what was taken out in the last 30 days | `kind`, `was`, `now` still there |
 | `profile_unclear` | The profile isn't valid, or names a field twice | |

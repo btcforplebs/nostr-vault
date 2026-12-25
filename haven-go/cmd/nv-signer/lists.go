@@ -54,7 +54,9 @@ func (a *account) compare(ev *nostr.Event, now time.Time) *listChange {
 	old := a.copies.Lists[ev.Kind]
 	if old == nil {
 		old = &listCopy{Entries: map[string]int64{}}
-		if !a.copies.isNew(now) {
+		// Dated before the key was made, it can't replace a list saved since.
+		older := a.copies.MadeAt != 0 && int64(ev.CreatedAt) < a.copies.MadeAt
+		if !a.copies.isNew(now) && !older {
 			ask(reason{Code: "list_first", Now: len(c.entries)})
 		}
 	}
