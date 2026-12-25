@@ -42,6 +42,12 @@ test("the iPhone's words: Search your Vault, Searching your Vault…, Nothing in
 
 test("no Notes / My notes switch: the search is only ever yours (Logen 12-02)", () => {
   assert.doesNotMatch(src, /My notes|setSearchesMine|searchesMine/)
-  assert.match(src, /searchVault\(stores, q, \{ me, blocked, mine: await mineFor\(me\) \}\)/)
+  assert.match(src, /vaultSearchSession\(\{ accounts, blocked,/) // only what your accounts wrote, liked, reposted or bookmarked
   assert.match(src, /Your posts, replies, reposts, likes and bookmarks\./)
+})
+
+test("whose result it is: a line in the repost style above likes, reposts, bookmarks, tags and links, not above your own post's card", () => {
+  assert.match(src, /!who\?\.length \|\| \(!DID\[kind\] && who\.includes\(item\?\.pubkey\)\)/)
+  assert.match(src, /class="repost-line vault-search-who"/)
+  assert.match(readFileSync(new URL("../src/styles/vault-rows.css", import.meta.url), "utf8"), /\.vault-search-who \{ margin: 8px var\(--gutter\)/)
 })

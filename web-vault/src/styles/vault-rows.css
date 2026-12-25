@@ -10,3 +10,6 @@
 .follower-tag { --tag: var(--purple); padding: 3px 8px; border-radius: 999px; color: var(--tag); font: 700 11px/1.2 var(--font);
   background: color-mix(in srgb, var(--tag) 16%, transparent); }
 .follower-tag.back { --tag: var(--orange); }
+/* Whose result it is, with more than one account signed in: the line a repost wears, lined up with the card under it. */
+.vault-search-who { margin: 8px var(--gutter) 6px; }
+.vault-search-who > span { min-width: 0; overflow-wrap: anywhere; }

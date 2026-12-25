@@ -10,6 +10,7 @@ import { rememberNoteRef } from "../net/note-lookup.js"
 import { visibleNotes, visiblePeople } from "../net/blocks.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { ownPubkeys } from "../session.js"
+import { othersMatching } from "../net/vault-other-accounts.js"
 import { withoutOwnNotes } from "../net/own-notes.js"
 
 const DEBOUNCE_MS = 300
@@ -56,7 +57,7 @@ export function useSearch(ctx, { localFor, othersNotes = false } = {}) {
     cancelSearch.current?.()
     setFinished(false); setSlow(false); setMine(NONE_MINE) // the last query's results stay up until this one has some
     cancelSearch.current = startSearch(q.text, {
-      vault: ctx.vault, me: ctx.session.pubkey, own: othersNotes ? [...own, ctx.session.pubkey] : [],
+      vault: ctx.vault, me: ctx.session.pubkey, own: othersNotes ? [...own, ctx.session.pubkey] : [], alsoMine: othersNotes ? q => othersMatching(ctx.vault, ctx.session.pubkey, [...own], q) : null,
       onUpdate: snap => {
         if (n !== seq.current) return
         snap.people.forEach(putProfile)
