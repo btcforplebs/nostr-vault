@@ -1,5 +1,6 @@
 package com.nostrvault.ui.components
 
+import com.nostrvault.fips.FipsUrl
 import com.nostrvault.util.findAllOnce
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -37,10 +38,13 @@ import kotlinx.coroutines.withContext
 import android.content.Context
 import coil.ImageLoader
 import coil.imageLoader
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.net.InetAddress
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -379,7 +383,7 @@ private const val MAX_OG_REDIRECTS = 5
  */
 private val previewHttp: OkHttpClient by lazy {
     com.nostrvault.service.ImageHttp.root.newBuilder()
-        .dns(UrlSafety.CheckedDns())
+        .dns(PreviewDns)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .addNetworkInterceptor(UrlSafety.reachedPublicInterceptor())
@@ -389,6 +393,15 @@ private val previewHttp: OkHttpClient by lazy {
 /** The page fetch follows redirects itself so each hop's URL is re-checked too. */
 private val ogPageHttp: OkHttpClient by lazy {
     previewHttp.newBuilder().followRedirects(false).followSslRedirects(false).build()
+}
+
+/** [UrlSafety.CheckedDns] for a card's page and picture: a redirect to a `.fips` name is refused here, before any lookup. */
+internal object PreviewDns : Dns {
+    private val checked = UrlSafety.CheckedDns()
+    override fun lookup(hostname: String): List<InetAddress> {
+        if (FipsUrl.isFipsHost(hostname)) throw UnknownHostException("Refused: $hostname is a mesh name")
+        return checked.lookup(hostname)
+    }
 }
 
 private val previewLoaderLock = Any()
@@ -410,7 +423,10 @@ internal fun previewImageLoader(context: Context): ImageLoader {
     }
 }
 
-private suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Dispatchers.IO) {
+/** A mesh name, which must never reach DNS ([com.nostrvault.fips.FipsHostGuard]). */
+private fun isFipsLink(url: String): Boolean = FipsUrl.isFipsHost(FipsUrl.hostOf(url))
+
+internal suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Dispatchers.IO) {
     val empty = OgMetadata(null, null, null, null)
     try {
         // SSRF guard: never fetch internal/private hosts (the app runs a local
@@ -421,7 +437,8 @@ private suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Dispa
         var response: Response? = null
         var hops = 0
         while (true) {
-            if (!UrlSafety.isSafeRemoteUrl(current)) return@withContext empty
+            // The safety check looks the name up, so a `.fips` one stops before it.
+            if (isFipsLink(current) || !UrlSafety.isSafeRemoteUrl(current)) return@withContext empty
             val request = Request.Builder().url(current)
                 .header("User-Agent", "NostrVault/1.0")
                 .build()
@@ -469,7 +486,7 @@ private suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Dispa
         val rawImageUrl = extractMetaContent(html, "og:image")
             ?: extractMetaContent(html, "twitter:image")
         // Guard the image URL too — it is handed to Coil, a second internal-fetch vector.
-        val imageUrl = rawImageUrl?.takeIf { UrlSafety.isSafeRemoteUrl(it) }
+        val imageUrl = rawImageUrl?.takeIf { !isFipsLink(it) && UrlSafety.isSafeRemoteUrl(it) }
         val siteName = decodeEntities(extractMetaContent(html, "og:site_name"))
 
         OgMetadata(title, description, imageUrl, siteName)
