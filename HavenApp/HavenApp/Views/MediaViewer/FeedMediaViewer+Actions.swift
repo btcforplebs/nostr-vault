@@ -102,19 +102,18 @@ extension FeedMediaViewer {
                 // (determineContentType) when the server didn't provide one (e.g. cached data).
                 let contentType = serverContentType ?? determineContentType()
 
-                let saved = await self.blossomService.saveToLocalRelay(
-                    data: data,
+                let saved = await self.blossomService.storeLocally(
+                    source: .data(data),
                     sha256: sha256String,
-                    contentType: contentType
+                    contentType: contentType,
+                    mirrorToExternal: true
                 )
                 await MainActor.run {
                     withAnimation(Motion.panel) {
-                        if saved {
-                            mirrorStatus = .success
-                            isOnMirror = true
-                        } else {
-                            mirrorStatus = .failed("Couldn't save to your vault")
-                        }
+                        let copy = MediaCopyOutcome(saved: saved.map { ($0.mirrors.count, $0.accepted.count) })
+                        mirrorStatus = copy.onServers ? .success(copy.message) : .failed(copy.message)
+                        // Copy link hands out a server's link: only once one has it.
+                        if copy.onServers { isOnMirror = true }
                     }
                 }
             } catch {
@@ -340,11 +339,11 @@ extension FeedMediaViewer {
                 .background(Capsule().fill(Color.blue.opacity(0.85)))
                 .foregroundColor(.white)
 
-            case .success:
+            case .success(let message):
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.appSystem(size: 14, weight: .semibold))
-                    Text("Copied to your media servers")
+                    Text(message)
                         .font(.appSystem(size: 14, weight: .semibold))
                 }
                 .padding(.vertical, 12)

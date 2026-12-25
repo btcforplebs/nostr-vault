@@ -15,7 +15,7 @@ final class InlineVideoTapSoundTests: XCTestCase {
 
     func testChangingMuteKeepsAPlayingVideoPlaying() throws {
         let service = try source("HavenApp/Services/VideoPlaybackService.swift")
-        guard let start = service.range(of: "func setMuted(_ muted: Bool, on player: AVPlayer) {"),
+        guard let start = service.range(of: "func setMuted(_ muted: Bool, on player: AVPlayer, starts: Bool = true) {"),
               let end = service.range(of: "// MARK: Candidate resolution", range: start.upperBound..<service.endIndex)
         else { return XCTFail("setMuted not found") }
         let body = String(service[start.upperBound..<end.lowerBound])

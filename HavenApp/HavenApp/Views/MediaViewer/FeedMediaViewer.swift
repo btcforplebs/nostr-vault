@@ -61,7 +61,7 @@ struct FeedMediaViewer: View {
 
     enum MirrorStatus {
         case loading
-        case success
+        case success(String)
         case failed(String)
     }
 
