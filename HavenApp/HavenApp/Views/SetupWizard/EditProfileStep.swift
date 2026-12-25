@@ -85,6 +85,8 @@ struct EditProfileStep: View {
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
                 await MainActor.run {
+                    // Another photo was picked while this one was loading.
+                    guard item == photoItem else { return }
                     if let jpeg = data.flatMap({ Self.profileJPEG(from: $0) }) {
                         photoJPEG = jpeg
                         photoError = nil

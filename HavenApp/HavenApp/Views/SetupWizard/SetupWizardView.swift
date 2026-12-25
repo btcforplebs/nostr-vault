@@ -84,6 +84,7 @@ struct SetupWizardView: View {
     /// Their own relays picked in the relay check: the import reads them,
     /// nothing saves them.
     @State private var importOwnRelays: [String] = []
+    @State private var importSkippedRelays: [String] = []
 
     /// "Couldn't reach your other device…", over the relay import it fell back to.
     @State private var fallbackNote: String?
@@ -330,12 +331,14 @@ struct SetupWizardView: View {
                 onCopyFromOtherVault: { go(to: OtherVaultCopy.step) }
             )
         case 14:
-            RelayCheckStep(npub: npub, onStart: { own in
+            RelayCheckStep(npub: npub, onStart: { own, off in
                 importOwnRelays = own
+                importSkippedRelays = off
                 goForward()
             }, onSkip: { saveAndComplete() })
         case 13:
-            ImportTourStep(isReadOnly: useNostrIsReadOnly, alsoFrom: importOwnRelays) { _ in
+            ImportTourStep(isReadOnly: useNostrIsReadOnly, alsoFrom: importOwnRelays,
+                           skipping: importSkippedRelays) { _ in
                 // Kept running or not, setup carries on in the running relay.
                 saveAndComplete()
             }
