@@ -3,8 +3,8 @@
 // conversations are bold with a count, as on the iPhone (net/dm-read.js). People outside the user's Web of Trust
 // whom the user never wrote to wait under Requests (net/dm-trust.js, the iPhone's DMTrust): the tray button at the top
 // right opens them at #/messages/requests, and they never count towards an unread badge. The search runs on this
-// device only (MessagesTools.jsx, net/dm-search.js). Its own tab now (Logen 12-02), so the title shows: no Vault menu
-// takes its place.
+// device only (MessagesTools.jsx, net/dm-search.js), and finds joined groups too
+// (net/group-search.js). Its own tab now (Logen 12-02), so the title shows: no Vault menu takes its place.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { GroupsSection, useGroups } from "../components/GroupsSection.jsx"
 import { MessagesTabs, useMessagesTab, useLoudUnreadGroups } from "../components/MessagesTabs.jsx"
@@ -24,6 +24,9 @@ import { conversations, loadedRecently, forgetUnopened, getMessages, lastPreview
 import { SkeletonList } from "../components/Loading.jsx"
 import { hiddenFromUnread, useDmTrust } from "../components/useDmTrust.js"
 import { searchChats } from "../net/dm-search.js"
+import { searchGroups } from "../net/group-search.js"
+import { groupFold } from "../net/group-web-fold.js"
+import { GroupsFound } from "../components/GroupsFound.jsx"
 import { RequestsButton, searchName } from "./MessagesTools.jsx"
 import { MessagesSearchBar, MessagesSearchButton } from "./MessagesSearchToggle.jsx"
 import { MessagesOlder, useOlderMessages } from "./MessagesOlder.jsx"
@@ -162,7 +165,7 @@ export function SignerTrouble({ trouble, retry }) {
 /** Messages: a tab of its own on the phone (Logen 12-02, where Search was) and a rail row on the desktop. */
 export function MessagesScreen({ ctx }) {
   const { messages, note, trouble, retry, refresh, more, loaded, syncing } = useMessages(ctx)
-  const { blocked } = useBlocks(ctx)
+  const { blocked, loaded: blocksLoaded } = useBlocks(ctx)
   const [to, setTo] = useState("")
   const [err, setErr] = useState("")
   const toBox = useRef(null)
@@ -184,11 +187,17 @@ export function MessagesScreen({ ctx }) {
   const { counts, total } = useUnread(ctx, messages, blocked, trusted)
   // Direct | Groups (Logen 12-03), remembered. Requests is part of Direct, so it shows no tabs.
   const [tab, pickTab] = useMessagesTab()
-  const unreadGroups = useLoudUnreadGroups(useGroups()) // muted groups leave the tab dot (group-mute.js)
+  const g = useGroups()
+  const unreadGroups = useLoudUnreadGroups(g) // muted groups leave the tab dot (group-mute.js)
   const groupsTab = !showRequests && tab === "groups"
   // Older messages load while something is typed; the words stay on this page (net/dm-older.js).
   const older = useOlderMessages(ctx, searching && !!query.trim() && !groupsTab, loaded && !syncing)
-  const searchLabel = showRequests ? "Search requests" : "Search messages"
+  // Joined groups by name and by the messages already here; both tabs find them, Requests is people only. Folded as
+  // the chat folds them (GroupsSection.jsx), so a message behind Reveal is never found. null: nothing typed.
+  const foldOf = m => groupFold(m, { me, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded: blocksLoaded === true })
+  const groupsFound = searching && !showRequests ? searchGroups(g, query, { me, foldOf }) : null
+  const canSearch = groupsTab ? g.me === me && g.entries.length > 0 : all.length > 0
+  const searchLabel = showRequests ? "Search requests" : groupsTab ? "Search groups" : "Search messages"
 
   useEffect(() => {
     const relays = uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])
@@ -203,6 +212,8 @@ export function MessagesScreen({ ctx }) {
     location.hash = `#/dm/${pk}`
   }
 
+  const searchBar = <MessagesSearchBar value={query} onInput={setQuery} label={searchLabel} onClose={() => setSearching(false)} />
+
   return (
     <main class="screen">
       {/* Direct | Groups sits where the Feed's picker does, top left, in place of the title (Logen 12-03). */}
@@ -211,11 +222,16 @@ export function MessagesScreen({ ctx }) {
         {showRequests ? <h2>Requests</h2> : <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />}
         <span class="dm-head-actions">
           {!showRequests && !groupsTab && total > 0 && <button type="button" class="small" onClick={() => markRead(me, [...messages.values()].filter(m => inboxPeers.has(m.peer)))}>Mark all read</button>}
-          {!groupsTab && all.length > 0 && <MessagesSearchButton open={searching} onOpen={() => setSearching(true)} label={searchLabel} />}
+          {canSearch && <MessagesSearchButton open={searching} onOpen={() => setSearching(true)} label={searchLabel} />}
           {!showRequests && !groupsTab && <RequestsButton />}
         </span>
       </header>
-      {groupsTab ? <GroupsSection ctx={ctx} /> : <>
+      {groupsTab ? <>
+      {searching && canSearch && searchBar}
+      {!groupsFound ? <GroupsSection ctx={ctx} />
+        : groupsFound.length ? <GroupsFound g={g} found={groupsFound} foldOf={foldOf} />
+        : <div class="empty"><strong>No matches</strong><p class="small">No group name or group message loaded here matches “{query.trim()}”. Opening a group loads more of its messages.</p></div>}
+      </> : <>
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
       <BunkerNote ctx={ctx} />
       <SignerTrouble trouble={trouble} retry={retry} />
@@ -235,14 +251,14 @@ export function MessagesScreen({ ctx }) {
         </div>
       )}
       {err && <div class="status-line error">{err}</div>}
-      {searching && all.length > 0 && <MessagesSearchBar value={query} onInput={setQuery} label={searchLabel} onClose={() => setSearching(false)} />}
+      {searching && canSearch && searchBar}
       {searching && query.trim() && all.length > 0 && !note && <MessagesOlder older={older} />}
       {showRequests && <p class="status-line muted small">From people outside your Web of Trust. Replying moves a conversation to Messages.</p>}
       {!loaded && !all.length ? <>
           {ctx.session.method === "nip46" && <p class="status-line">Your signer may ask you to approve.</p>}
           <SkeletonList rowClass="dm-row" avatar={44} label="Opening your messages…" />
         </>
-        : query && all.length && !list.length ? <div class="empty"><strong>{older.busy ? "Nothing found so far" : "No matches"}</strong><p class="small">Nothing in your {showRequests ? "requests" : "messages"} {older.done && !older.failed.length ? "" : "loaded here "}matches “{query.trim()}”.</p></div>
+        : query && all.length && !list.length ? !groupsFound?.length && <div class="empty"><strong>{older.busy ? "Nothing found so far" : "No matches"}</strong><p class="small">Nothing in your {showRequests ? "requests" : "messages"} {older.done && !older.failed.length ? "" : "loaded here "}matches “{query.trim()}”.</p></div>
         : !list.length ? (note ? null : showRequests ? <div class="empty"><strong>No Requests</strong></div> : (
           // DMInboxView's empty state; the web composer is the "New message to" box above, not a button.
           <div class="empty"><strong>No Messages Yet</strong><p class="small">{requests.length ? <>Start an encrypted conversation with New message above.<br />Requests from people outside your Web of Trust are behind the tray at the top.</> : <>Start an encrypted conversation<br />with New message above</>}</p></div>
@@ -262,6 +278,7 @@ export function MessagesScreen({ ctx }) {
             </span>
           </a>
         ) })}
+      {groupsFound && all.length > 0 && <GroupsFound g={g} found={groupsFound} foldOf={foldOf} title />}
       {showRequests && list.length > 0 && <p class="status-line muted small">These people are outside your Web of Trust, so their messages never notify you. Reply to move a conversation to your inbox.</p>}
       </>}
     </main>

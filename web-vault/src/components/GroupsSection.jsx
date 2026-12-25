@@ -35,6 +35,9 @@ export function GroupFace({ name, picture, size = 44 }) {
     : <span class="group-face group-face-letter" style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">{(name || "#").slice(0, 1).toUpperCase()}</span>
 }
 
+/** One message as a row's second line. */
+const lineOf = m => ({ text: `${m.mine ? "You: " : ""}${lastPreview(groupPreviewText(m.text))}`, at: m.at })
+
 /** A row's second line: why the group can't be shown, else the last message, else where it is in loading. `foldOf`
  *  (message -> FOLDS value, nothing revealed): a last message from outside your web shows its fold label, never its
  *  words, as the chat folds it (net/group-web-fold.js). */
@@ -45,15 +48,16 @@ export function rowLine(g, e, foldOf = null) {
   const last = st?.messages.at(-1)
   const folded = foldOf ? outsideLine(foldOf(last), last) : null
   if (folded) return { text: folded, at: last.at }
-  if (last) return { text: `${last.mine ? "You: " : ""}${lastPreview(groupPreviewText(last.text))}`, at: last.at }
+  if (last) return lineOf(last)
   return { text: st?.loaded ? "No messages yet" : "Loading…" }
 }
 
 /** One group's row; `live` (people in its voice room now) adds a "Live · N" pill. A group muted here (group-mute.js)
  *  keeps its dot, in grey, and wears a bell-slash by its name, so something new still shows without asking for
- *  attention; the bell at its end (or a right-click on it) picks the group's Notifications. */
-function GroupRow({ g, e, me, unread, foldOf, live = 0 }) {
-  const key = groupKey(e.ref), st = g.groups.get(key), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e, foldOf)
+ *  attention; the bell at its end (or a right-click on it) picks the group's Notifications. `hit`: the message a search
+ *  found, shown instead of the last line (GroupsFound.jsx). */
+export function GroupRow({ g, e, me, unread, foldOf, live = 0, hit = null }) {
+  const key = groupKey(e.ref), st = g.groups.get(key), name = st?.info?.name ?? e.name ?? e.ref.id, line = hit ? lineOf(hit) : rowLine(g, e, foldOf)
   const [menu, setMenu] = useState(false)
   const muted = useGroupMute(me, key).mode === "muted"
   return (
