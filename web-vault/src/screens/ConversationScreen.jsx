@@ -22,6 +22,7 @@ import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
 import { useChatScroll } from "../components/chat-scroll.js"
 import { canGoBack } from "../components/nav-depth.js"
+import { withType } from "./compose/media-kind.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
@@ -54,7 +55,7 @@ const isImageFile = f => !f.type || /^image\//.test(f.type)
 // A video goes locked too (net/dm-video.js).
 const isAttachable = f => isImageFile(f) || isVideoFile(f)
 // A pasted image with no type is named as a PNG so the tray (takeFiles) keeps it; preparePhoto still checks it draws.
-const typed = files => [...(files ?? [])].map(f => f.type ? f : new File([f], f.name || "pasted.png", { type: "image/png" }))
+const typed = files => [...(files ?? [])].map(withType).map(f => f.type ? f : new File([f], f.name || "pasted.png", { type: "image/png" }))
 
 export function ConversationScreen({ ctx, peer }) {
   const { messages, note, trouble, retry, refresh, more, loaded } = useMessages(ctx)
@@ -214,7 +215,7 @@ export function ConversationScreen({ ctx, peer }) {
           </div>
         </form>
       )}
-      {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
+      {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onFailed={setStatus} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
         onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
       {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={reactorsChips} me={me} follows={new Set(ctx.account.follows)}
         load={from => from.every(pk => pk === me || followsPk(pk))} onClose={() => setReactorsOf("")} />}

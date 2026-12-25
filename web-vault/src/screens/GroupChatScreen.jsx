@@ -248,7 +248,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
             </div>
           </form>
         )}
-        {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
+        {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onFailed={setStatus} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
           onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
         {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={chipsOf(reactorsOf)} me={ctx.session.pubkey} follows={follows}
           load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))} onClose={() => setReactorsOf("")} />}
