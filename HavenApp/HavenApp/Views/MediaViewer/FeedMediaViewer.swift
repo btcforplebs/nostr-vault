@@ -126,7 +126,14 @@ struct FeedMediaViewer: View {
                 } else if isLoadingType {
                     ProgressView().tint(.white)
                 } else if isVideo {
-                    FullScreenVideoPlayer(url: url, onPiPStart: { performDismiss() })
+                    // Only the page on screen gets a player. The pager builds
+                    // the next page early, and its player took the turn from
+                    // the clip being watched.
+                    if isOnScreen {
+                        FullScreenVideoPlayer(url: url, onPiPStart: { performDismiss() })
+                    } else {
+                        Color.black
+                    }
                 } else if isGIF {
                     AnimatedImage(url: url, contentMode: .fit, shouldAnimate: true)
                 } else {
@@ -230,6 +237,11 @@ struct FeedMediaViewer: View {
             }
             .onAppear {
                 detectType()
+            }
+            .onChange(of: isOnScreen) { _, showing in
+                // Slid away: the clip stops there, not muted and out of sight.
+                guard !showing, isVideo, !PiPManager.shared.isShowing(url) else { return }
+                VideoPlayerCache.shared.storedPlayer(for: url)?.pause()
             }
             
             VStack {

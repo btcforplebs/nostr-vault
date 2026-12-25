@@ -28,6 +28,27 @@ final class VideoPagesTests: XCTestCase {
         XCTAssertEqual(FullScreenTurn.ready(onScreen: false, isMine: false), .standDown)
     }
 
+    /// A pager builds the next page early. Its player would take the turn, so
+    /// the clip being watched stood still while the next one played unseen.
+    func testOnlyThePageOnScreenGetsAPlayer() throws {
+        let page = #"if isOnScreen \{\s*FullScreenVideoPlayer\("#
+        for viewer in ["Views/MediaViewer/FeedMediaViewer.swift", "Views/MediaGallery/MediaGalleryViewer.swift"] {
+            let text = try source(viewer)
+            XCTAssertEqual(text.components(separatedBy: "FullScreenVideoPlayer(").count - 1, 1, viewer)
+            XCTAssertNotNil(text.range(of: page, options: .regularExpression), viewer)
+        }
+        XCTAssertTrue(try source("Views/MediaViewer/FeedMediaPager.swift").contains("isOnScreen: url == selection"))
+    }
+
+    /// Slid away, a clip stops; it used to play on muted behind the page.
+    func testAClipStopsWhenItsPageLeavesOrTheViewerCloses() throws {
+        let text = try source("Views/MediaViewer/FeedMediaViewer.swift")
+        let stop = #"onChange\(of: isOnScreen\)[^}]*guard !showing, isVideo, !PiPManager\.shared\.isShowing\(url\) else \{ return \}\s*VideoPlayerCache\.shared\.storedPlayer\(for: url\)\?\.pause\(\)"#
+        XCTAssertNotNil(text.range(of: stop, options: .regularExpression))
+        let close = #"onDisappear \{\s*guard selection != selected, !PiPManager\.shared\.isShowing\(selection\) else \{ return \}\s*VideoPlayerCache\.shared\.storedPlayer\(for: selection\)\?\.pause\(\)"#
+        XCTAssertNotNil(try source("Views/MediaViewer/FeedMediaPager.swift").range(of: close, options: .regularExpression))
+    }
+
     func testAWatchedVideoIsNeverDropped() {
         XCTAssertEqual(VideoCacheRules.evicted(order: [a, b, c, d], limit: 3, watched: { $0 == self.a }), b)
         XCTAssertEqual(VideoCacheRules.evicted(order: [a, b, c, d], limit: 3, watched: { _ in false }), a)
