@@ -53,7 +53,6 @@ struct SettingsView: View {
         case accounts = "Accounts & Keys"
         case blocked = "Blocked"
         case recentlyDeleted = "Recently Deleted"
-        case followingBackup = "Following Backup"
         case listBackups = "List backups"
         case wallet = "Wallet"
         case privacy = "Privacy"
@@ -97,7 +96,6 @@ struct SettingsView: View {
             case .accounts: return "person.badge.key"
             case .blocked: return "person.crop.circle.badge.xmark"
             case .recentlyDeleted: return "trash"
-            case .followingBackup: return "person.crop.circle.badge.clock"
             case .listBackups: return "clock.arrow.circlepath"
             case .wallet: return "bitcoinsign.circle"
             case .privacy: return "hand.raised"
@@ -141,7 +139,7 @@ struct SettingsView: View {
         let relayTabs: [SettingsTab] = [.devices, .relayAccess, .importNotes, .backup]
         #endif
         return [
-            ("Account", [.accounts, .blocked, .recentlyDeleted, .followingBackup, .listBackups, .wallet, .privacy]),
+            ("Account", [.accounts, .blocked, .recentlyDeleted, .listBackups, .wallet, .privacy]),
             ("Feed & Display", [.feed, .appearance]),
             ("Notifications", [.pushNotifications]),
             ("Relays", [.relays, .blossom]),
@@ -231,7 +229,7 @@ struct SettingsView: View {
             case .account: return [.accounts, .wallet, .bitcoin, .privacy, .blocked]
             case .vault: return [.startup, .devices, .relayAccess, .desktopVaults, .advanced]
             case .relaysMedia: return [.relays, .blossom]
-            case .backups: return [.backup, .followingBackup, .listBackups, .recentlyDeleted, .importNotes]
+            case .backups: return [.backup, .listBackups, .recentlyDeleted, .importNotes]
             case .reading: return [.feed, .appearance, .pushNotifications, .proofOfWork]
             case .help: return [.tutorials, .logs]
             }
@@ -830,7 +828,6 @@ struct SettingsView: View {
         case .fipsMesh: return .teal
         case .backup: return .indigo
         case .startup: return .green
-        case .followingBackup: return .teal
         case .listBackups: return .indigo
         // Stays system green: this list is a categorical palette for the
         // section icons (pink, mint, blue, indigo, teal…), not a status. Using
@@ -895,7 +892,6 @@ struct SettingsView: View {
             case .fipsMesh, .devices: DevicesPage()
             case .startup: StartupSettingsView()
             case .backup: BackupSettingsView()
-            case .followingBackup: FollowingBackupSettingsView()
             case .listBackups: ListBackupView()
             case .blossom: BlossomSettingsView(pushed: pushed)
             case .desktopVaults:
