@@ -48,6 +48,14 @@ struct GroupVoiceSession: Equatable {
     /// Whether `ref`'s room is the one we are in or joining.
     func isIn(_ ref: GroupRef) -> Bool { isActive && self.ref == ref }
 
+    /// Whether the room's group just left the list (left, deleted or removed),
+    /// so the room, and an open microphone, has to go too. A public group
+    /// listened to without joining was never in the list, and stays.
+    func lostGroup(before: Set<GroupRef>, after: Set<GroupRef>) -> Bool {
+        guard isActive, let ref else { return false }
+        return before.contains(ref) && !after.contains(ref)
+    }
+
     // MARK: - Steps
 
     /// Starts a join; returns its attempt number. The caller leaves the old

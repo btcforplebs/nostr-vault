@@ -7,7 +7,14 @@ import Foundation
 /// So a frame counts only from the relay its sub, send or join went to, and
 /// a group's own state (39000-39002) only when the relay's own key signed it.
 /// Pure, so `MediaLogicTests` compiles it. Android twin: service/groups/GroupService.kt.
-enum GroupSubRole: Equatable { case content, metadata, joinWatch }
+enum GroupSubRole: Equatable {
+    case content, metadata, joinWatch
+
+    /// Whether a relay's answer to `answered` ends the warning its refusal of
+    /// `refused` put up. Only the same request counts: a private group's
+    /// details can load while its messages are still refused.
+    static func recovers(refused: GroupSubRole?, answered: GroupSubRole) -> Bool { refused == answered }
+}
 
 enum GroupRouting {
     /// The group and role of sub `id`, if `relayURL` (the socket the frame

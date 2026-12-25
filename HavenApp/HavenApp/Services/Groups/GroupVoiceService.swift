@@ -46,6 +46,15 @@ final class GroupVoiceService: ObservableObject {
                 Task { await self.leave() }
             }
             .store(in: &lifecycle)
+        // Leaving or deleting a group, or being taken out of it, ends its voice room.
+        GroupService.shared.$entries
+            .map { Set($0.map(\.ref)) }
+            .scan((before: Set<GroupRef>(), after: Set<GroupRef>())) { (before: $0.after, after: $1) }
+            .sink { [weak self] change in
+                guard let self, self.session.lostGroup(before: change.before, after: change.after) else { return }
+                Task { await self.leave() }
+            }
+            .store(in: &lifecycle)
         music.publish = { [weak self] data, to in await self?.publishNowPlaying(data, to: to) ?? false }
         music.micOn = { [weak self] in
             guard let self else { return false }
@@ -121,7 +130,11 @@ final class GroupVoiceService: ObservableObject {
     func setMuted(_ muted: Bool) async {
         guard let room, session.phase == .live else { return }
         if !muted {
-            guard session.canToggleMute, await Self.microphoneAllowed() else { return }
+            guard session.canToggleMute else { return }
+            guard await Self.microphoneAllowed() else {
+                ErrorNotificationManager.shared.show("Microphone access is off. Turn it on for Nostr Vault in Settings to talk.")
+                return
+            }
         }
         // Music rides the microphone track: muting stops it.
         if muted { await music.stop() }

@@ -34,6 +34,8 @@ final class GroupService: ObservableObject {
         var metadataLoaded = false
         /// Why the relay won't show this group (its CLOSED reason), shown on the row.
         var problem: String?
+        /// The request that CLOSED was for; the relay answering it ends `problem`.
+        var problemRole: SubRole?
         /// The group's voice room from its 39000, and who is in it (39004)
         /// (`GroupService+Voice.swift`).
         var voice: GroupVoiceSupport?
@@ -397,12 +399,17 @@ final class GroupService: ObservableObject {
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions) else { return }
             if role == .content { states[ref]?.loaded = true }
             if role == .metadata { states[ref]?.metadataLoaded = true }
+            if let state = states[ref], state.problem != nil,
+               SubRole.recovers(refused: state.problemRole, answered: role) {
+                states[ref]?.problem = nil
+            }
         case let .answer(.closed(sub, message)):
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions),
                   role != .joinWatch else { return }
             if GroupFrames.isAuthRequired(message), socket.awaitsAuthRetry(sub) { return }
             states[ref]?.problem = GroupFrames.isAuthRequired(message)
                 ? Self.asksToSignIn(ref) : GroupFrames.reason(message)
+            states[ref]?.problemRole = role
         case let .answer(answer):
             answered(answer, on: socket)
         }

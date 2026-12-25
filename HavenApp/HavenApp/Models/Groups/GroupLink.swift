@@ -133,6 +133,15 @@ struct GroupLink: Equatable {
         return code
     }
 
+    /// The code field after the pasted address changed. A code the last link
+    /// filled in goes with that link; one typed by hand stays.
+    /// `filled` is what a link put there, nil when nothing did.
+    static func codeField(current: String, filled: String?, linkCode: String?) -> (code: String, filled: String?) {
+        let typed = current.trimmingCharacters(in: .whitespaces)
+        guard typed.isEmpty || typed == filled else { return (current, nil) }
+        return (linkCode ?? "", linkCode)
+    }
+
     // MARK: - Writing
     //
     // The same format as web (net/group-link.js) and Android, agreed 12-04:
@@ -192,5 +201,33 @@ struct GroupLink: Equatable {
                      link.appLink(relayKey: relayKey), ref.canonicalId]
         if let code = link.code { lines.append("Invite code: \(code)") }
         return lines.joined(separator: "\n")
+    }
+}
+
+/// One tap on Join: the relay invite first, when the link has one, then the
+/// group. Closing the screen cancels it, so a claim that is answered after
+/// that never goes on to join.
+@MainActor
+final class GroupJoinAttempt {
+    enum Outcome<Answer> {
+        case cancelled
+        /// The relay turned the invite down (its reason); the group wasn't asked.
+        case inviteRefused(String)
+        case answered(Answer)
+    }
+
+    private(set) var isCancelled = false
+
+    func cancel() { isCancelled = true }
+
+    /// `claim` returns nil when the relay took the invite, else why not.
+    func run<Answer>(claim: (() async -> String?)?, join: () async -> Answer) async -> Outcome<Answer> {
+        if let claim {
+            let refused = await claim()
+            if isCancelled { return .cancelled }
+            if let refused { return .inviteRefused(refused) }
+        }
+        guard !isCancelled else { return .cancelled }
+        return .answered(await join())
     }
 }
