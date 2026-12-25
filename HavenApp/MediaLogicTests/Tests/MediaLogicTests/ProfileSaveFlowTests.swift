@@ -84,12 +84,22 @@ final class ProfileSaveFlowTests: XCTestCase {
 
     func testCancelStopsTheProfileSave() throws {
         let src = try source("Views/Profile/ProfileEditView.swift")
-        XCTAssertTrue(src.contains("Button(\"Cancel\") { saveTask?.cancel(); performDismiss() }"))
+        XCTAssertTrue(src.contains("Button(\"Cancel\", action: leave)"))
+        XCTAssertTrue(src.contains("private func close() {\n        saveTask?.cancel()\n        performDismiss()"))
         // Once before the signature, once before it is sent.
         let checks = src.components(separatedBy: "guard !Task.isCancelled else { return .failure(cancelled) }")
         guard checks.count == 3 else { return XCTFail("\(checks.count - 1) cancel checks") }
         XCTAssertTrue(checks[1].contains("signEventAsync(kind: 0"))
         XCTAssertTrue(checks[2].contains("nostrService.postEvent(signed"))
+    }
+
+    /// Cancel dropped typed text without a word, and a swipe did nothing.
+    func testLeavingAChangedFormAsksFirst() throws {
+        let src = try source("Views/Profile/ProfileEditView.swift")
+        XCTAssertTrue(src.contains("if hasChanges || uploading != nil { confirmingDiscard = true } else { close() }"))
+        XCTAssertTrue(src.contains(".asksBeforeSwipe(hasChanges || isSaving || uploading != nil, ask: leave)"))
+        XCTAssertTrue(src.contains("Button(\"Discard\", role: .destructive) { onDiscard?(); close() }"))
+        XCTAssertTrue(try source("Views/Profile/MyProfileView.swift").contains("onDiscard: { draft.discarded() }"))
     }
 
     func testASaveErrorShowsAboveTheForm() throws {

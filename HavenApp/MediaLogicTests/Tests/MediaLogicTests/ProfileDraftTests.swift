@@ -21,6 +21,17 @@ final class ProfileDraftTests: XCTestCase {
         XCTAssertNil(draft.unsaved)
     }
 
+    func testDiscardForgetsTheDraftButNotALaterRefusal() {
+        var draft = ProfileDraft()
+        draft.saved()
+        _ = draft.refused(save: 1, shown: ["name": "Ann"], edited: ["name": "Anna"])
+        draft.discarded()
+        XCTAssertNil(draft.unsaved)
+        draft.saved()
+        XCTAssertTrue(draft.refused(save: 2, shown: ["name": "Ann"], edited: ["name": "Annie"]))
+        XCTAssertEqual(draft.unsaved, ["name": "Annie"])
+    }
+
     func testOnlyWhatWasTypedIsKept() {
         var draft = ProfileDraft()
         draft.saved()
