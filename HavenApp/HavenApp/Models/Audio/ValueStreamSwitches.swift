@@ -5,16 +5,32 @@ import Foundation
 /// one set for the device. Pure. Android twin
 /// `service/audio/ValueStreamSwitches.kt`.
 struct ValueStreamSwitches: Equatable {
-    private(set) var on: [String: Bool]
+    private(set) var on: [String: Bool] = [:]
 
-    /// `saved` once each account has its own. Before that there was one switch
-    /// for all (`old`), and every account on the device keeps what it said.
-    /// Nil while the accounts aren't known yet: ask again later, streaming
-    /// stays off until then.
-    static func load(saved: [String: Bool]?, old: Bool, accounts: Set<String>) -> ValueStreamSwitches? {
-        if let saved { return ValueStreamSwitches(on: saved) }
-        guard !accounts.isEmpty else { return nil }
-        return ValueStreamSwitches(on: old ? Dictionary(uniqueKeysWithValues: accounts.map { ($0.lowercased(), true) }) : [:])
+    static let key = "valueStream.accounts"
+    static let settingsKey = "valueStream.settings"
+
+    /// Before each account had its own there was one switch for all. Every
+    /// account on the device at the update (`accounts`) keeps what it said.
+    /// Runs as the app starts, before an account can be added, so one added
+    /// later starts off. Does nothing once it has run.
+    static func convertOnce(accounts: Set<String>, defaults: UserDefaults = .standard) {
+        guard defaults.dictionary(forKey: key) == nil, oldSwitch(defaults) else { return }
+        ValueStreamSwitches(on: Dictionary(uniqueKeysWithValues: accounts.map { ($0.lowercased(), true) })).save(defaults)
+    }
+
+    /// Nil while the old switch is on and couldn't be converted, as when the
+    /// accounts could not be read. Streaming stays off until then.
+    static func saved(_ defaults: UserDefaults) -> ValueStreamSwitches? {
+        if let on = defaults.dictionary(forKey: key) as? [String: Bool] { return ValueStreamSwitches(on: on) }
+        return oldSwitch(defaults) ? nil : ValueStreamSwitches(on: [:])
+    }
+
+    func save(_ defaults: UserDefaults) { defaults.set(on, forKey: Self.key) }
+
+    private static func oldSwitch(_ defaults: UserDefaults) -> Bool {
+        defaults.data(forKey: settingsKey)
+            .flatMap { try? JSONDecoder().decode(ValueStreamLedger.Settings.self, from: $0) }?.enabled == true
     }
 
     func isOn(_ account: String) -> Bool { !account.isEmpty && on[account.lowercased()] == true }

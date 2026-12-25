@@ -11,22 +11,56 @@ final class ValueStreamAccountTests: XCTestCase {
 
     // MARK: - The switch
 
+    private func defaults(old: Bool?) throws -> UserDefaults {
+        let name = "ValueStreamAccountTests." + UUID().uuidString
+        let d = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { d.removePersistentDomain(forName: name) }
+        if let old {
+            d.set(try JSONEncoder().encode(L.Settings(enabled: old)), forKey: ValueStreamSwitches.settingsKey)
+        }
+        return d
+    }
+
     func testOnUpdateEveryAccountKeepsWhatTheOneSwitchSaid() throws {
-        let wasOn = try XCTUnwrap(ValueStreamSwitches.load(saved: nil, old: true, accounts: [amy, ben]))
-        XCTAssertTrue(wasOn.isOn(amy) && wasOn.isOn(ben))
-        XCTAssertFalse(wasOn.isOn(String(repeating: "c", count: 64)), "an account added later starts off")
-        let wasOff = try XCTUnwrap(ValueStreamSwitches.load(saved: nil, old: false, accounts: [amy, ben]))
-        XCTAssertFalse(wasOff.isOn(amy) || wasOff.isOn(ben))
+        let wasOn = try defaults(old: true)
+        ValueStreamSwitches.convertOnce(accounts: [amy, ben], defaults: wasOn)
+        let on = try XCTUnwrap(ValueStreamSwitches.saved(wasOn))
+        XCTAssertTrue(on.isOn(amy) && on.isOn(ben))
+        for old in [false, nil] {
+            let wasOff = try defaults(old: old)
+            ValueStreamSwitches.convertOnce(accounts: [amy, ben], defaults: wasOff)
+            XCTAssertEqual(ValueStreamSwitches.saved(wasOff), ValueStreamSwitches())
+        }
     }
 
-    func testTheOldSwitchIsReadOnceAndNotBeforeTheAccountsAreKnown() throws {
-        XCTAssertNil(ValueStreamSwitches.load(saved: nil, old: true, accounts: []))
-        let saved = try XCTUnwrap(ValueStreamSwitches.load(saved: [amy: false], old: true, accounts: [amy, ben]))
-        XCTAssertFalse(saved.isOn(amy) || saved.isOn(ben))
+    /// Converted as the app starts, with the accounts there then. Every later start leaves it alone.
+    func testAnAccountAddedAfterTheUpdateStartsOff() throws {
+        let d = try defaults(old: true)
+        ValueStreamSwitches.convertOnce(accounts: [amy], defaults: d)
+        ValueStreamSwitches.convertOnce(accounts: [amy, ben], defaults: d)
+        XCTAssertEqual(ValueStreamSwitches.saved(d)?.isOn(amy), true)
+        XCTAssertEqual(ValueStreamSwitches.saved(d)?.isOn(ben), false)
     }
 
-    func testOneAccountsSwitchLeavesTheOthersAlone() throws {
-        var s = try XCTUnwrap(ValueStreamSwitches.load(saved: nil, old: true, accounts: [amy, ben]))
+    func testSetUpAnewStartsOff() throws {
+        let d = try defaults(old: true)
+        XCTAssertNil(ValueStreamSwitches.saved(d), "not converted: nobody streams")
+        ValueStreamSwitches.convertOnce(accounts: [], defaults: d)
+        ValueStreamSwitches.convertOnce(accounts: [amy], defaults: d)
+        XCTAssertEqual(ValueStreamSwitches.saved(d)?.isOn(amy), false)
+    }
+
+    /// The config is read, then the switch is converted, before anything can add an account.
+    func testItIsConvertedAsTheConfigLoads() throws {
+        let config = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("HavenApp/Services/ConfigService.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(config.range(of: "    init() {")), end = try XCTUnwrap(config.range(of: "    func reload() {"))
+        XCTAssertTrue(config[start.upperBound..<end.lowerBound].contains("ValueStreamSwitches.convertOnce(accounts: allAccountHexes)"))
+    }
+
+    func testOneAccountsSwitchLeavesTheOthersAlone() {
+        var s = ValueStreamSwitches(on: [amy: true, ben: true])
         s.set(false, account: amy.uppercased())
         XCTAssertFalse(s.isOn(amy))
         XCTAssertTrue(s.isOn(ben))

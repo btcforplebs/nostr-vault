@@ -709,6 +709,66 @@
    "sats": 1000,
    "boost": {},
    "streamHour": {}
+  },
+  {
+   "name": "a line break or space around a key or weight is ignored",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+     "",
+     "3\r\n"
+    ],
+    [
+     "zap",
+     " cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "\n\t1 "
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 750,
+    "cal@ln.example": 250
+   },
+   "streamHour": {
+    "bea@ln.example": 450000,
+    "cal@ln.example": 150000
+   }
+  },
+  {
+   "name": "any other blank spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "3\u00a0"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
   }
  ]
 }
