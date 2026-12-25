@@ -86,6 +86,9 @@ extension BlossomService {
             configService.config.activeBlossomMirrors
         }
 
+        // Those whose link a post may carry; the others only get their copy.
+        let outside = PublicMediaLink.publicServers(mirrors)
+
         logger.info("Found \(mirrors.count) configured Blossom mirrors: \(mirrors)")
 
         #if os(iOS)
@@ -129,27 +132,29 @@ extension BlossomService {
                 return .hosted(link)
             }
             await noteFileUploadedIfVaultHasIt(sha256: sha256, contentType: contentType, size: source.byteCount, toHomeVault: toHomeVault)
-            return .savedOnDevice(unreachable: mirrors)
+            return outside.isEmpty ? .homeServersOnly : .savedOnDevice(unreachable: outside)
         }
 
-        // Step 3: Upload to every outside server at once and post as soon as
-        // ONE has it. The others keep uploading in the background; a server
-        // that fails or hangs can't hold the post.
-        var hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: progress)
+        // Step 3: Upload to every server at once and post as soon as ONE that
+        // everyone can reach has it. The others keep uploading in the
+        // background; a server that fails or hangs can't hold the post.
+        let copies = PublicMediaLink.Copies()
+        var hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, copies: copies, progress: progress)
 
         // A sleeping mirror host (e.g. the Mac relay over LAN/Tailscale) is often
         // woken *by* the first pass's connection attempts (wake-on-network) but
-        // isn't up fast enough to serve it. Wait and retry the whole pass once
-        // before handing the post to the queue.
-        if hostedURL == nil, !Task.isCancelled {
-            logger.warning("All Blossom mirrors failed — retrying once in 10s in case a sleeping host is still waking")
-            appLog("first mirror pass failed for all of \(mirrors) — retrying once in 10s", level: "WARN")
+        // isn't up fast enough to serve it. Wait and ask the ones that didn't
+        // take it once more before handing the post to the queue.
+        let missed = copies.missing(from: mirrors)
+        if hostedURL == nil, !missed.isEmpty, !Task.isCancelled {
+            logger.warning("No public link yet — retrying once in 10s in case a sleeping host is still waking")
+            appLog("first mirror pass gave no public link; not taken by \(missed) — retrying those once in 10s", level: "WARN")
             try? await Task.sleep(nanoseconds: 10_000_000_000)
-            hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: progress)
+            hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: missed, authBase64: auth, use: use, copies: copies, progress: progress)
         }
 
         // Taken back while it went up: no file note, and no other way out for it.
-        guard !Task.isCancelled else { return hostedURL.map { .hosted($0) } ?? .savedOnDevice(unreachable: mirrors) }
+        guard !Task.isCancelled else { return hostedURL.map { .hosted($0) } ?? .savedOnDevice(unreachable: outside) }
 
         if let externalURL = hostedURL {
             logger.info("Using external Blossom mirror: \(externalURL.absoluteString)")
@@ -165,8 +170,12 @@ extension BlossomService {
             return .hosted(link)
         }
         await noteFileUploadedIfVaultHasIt(sha256: sha256, contentType: contentType, size: source.byteCount, toHomeVault: toHomeVault)
+        guard !outside.isEmpty else {
+            appLog("post upload stopped at stage 2 of 2 — saved on this device, but every media server is on the home network or the mesh, so there is no link others can open", level: "ERROR")
+            return .homeServersOnly
+        }
         appLog("post upload paused at stage 2 of 2 — saved on this device, no outside server accepted it after two passes; the post will wait for one", level: "WARN")
-        return .savedOnDevice(unreachable: mirrors)
+        return .savedOnDevice(unreachable: outside)
     }
 
     /// The blob is on this phone and on its way to the home vault, but no public
@@ -243,12 +252,13 @@ extension BlossomService {
         }
     }
 
-    /// Uploads to every mirror at once and returns the link from the first
-    /// that accepts the blob — the post doesn't wait for the rest, which
-    /// finish in the background. nil once every mirror has failed.
-    /// `use` as in `uploadAndMirror`.
+    /// Uploads to every mirror at once and returns the first link everyone can
+    /// open (`PublicMediaLink`): a home server gets its copy, but its link is
+    /// never the answer. The post doesn't wait for the rest, which finish in
+    /// the background. nil once every mirror has finished without one.
+    /// `use` as in `uploadAndMirror`; `copies` hears which mirrors took it.
     func firstHostingMirror(source: UploadSource, sha256: String, contentType: String, mirrors: [String], authBase64: String?,
-                            use: UUID? = nil, progress: ((Double) -> Void)?) async -> URL? {
+                            use: UUID? = nil, copies: PublicMediaLink.Copies = PublicMediaLink.Copies(), progress: ((Double) -> Void)?) async -> URL? {
         await BlobsInUse.shared.claim(sha256, by: use ?? UUID())
         // The stragglers outlive this call, so they read their own link to a
         // file source: the caller deletes its temp file once the post is out.
@@ -263,16 +273,15 @@ extension BlossomService {
             }
         }
         let source = raceSource
-        let jobs: [@Sendable () async -> URL?] = mirrors.enumerated().map { index, mirrorURL in
-            { await self.uploadToMirror(source: source, sha256: sha256, contentType: contentType, mirror: mirrorURL, authBase64: authBase64, progress: index == 0 ? progress : nil) }
-        }
         return await RunningUploads.shared.track(sha256) { group in
-            await FirstAnswer.first(jobs, running: group, onLate: { index, url in
+            await PublicMediaLink.first(servers: mirrors, copies: copies, running: group, onLate: { index, url in
                 if let url {
                     self.appLog("background mirror ok — \(mirrors[index]) also has \(sha256.prefix(8)): \(url.absoluteString)")
                 }
             }, onAllDone: {
                 if let raceFile { try? FileManager.default.removeItem(at: raceFile) }
+            }, upload: { index, mirrorURL in
+                await self.uploadToMirror(source: source, sha256: sha256, contentType: contentType, mirror: mirrorURL, authBase64: authBase64, progress: index == 0 ? progress : nil)
             })
         }
     }

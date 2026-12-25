@@ -142,7 +142,8 @@ final class MediaPostQueue: ObservableObject {
             ) else {
                 let reasons = BlossomRefusals.shared.takeReasons(sha256: sha256)
                 let statuses = BlossomRefusals.shared.take(sha256: sha256)
-                let mirrors = ConfigService.shared.config.activeBlossomMirrors
+                // A home server's yes or no doesn't matter here: its link can't go in the post.
+                let mirrors = PublicMediaLink.publicServers(ConfigService.shared.config.activeBlossomMirrors)
                 if MediaPostRetry.allRefused(mirrors: mirrors, statuses: statuses) {
                     post.refusedStatus = mirrors.compactMap { statuses[$0] }.first
                     post.refusedReason = mirrors.compactMap { reasons[$0] }.first

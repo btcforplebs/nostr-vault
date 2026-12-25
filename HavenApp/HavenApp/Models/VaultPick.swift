@@ -15,7 +15,7 @@ enum VaultPick {
     /// `asking` is only called for a link that could work. A server that
     /// doesn't answer may well have the file, so its link is kept.
     static func mustGoUp(link: URL, asking: () async -> BlobPresence) async -> Bool {
-        if MediaShareLink.isLoopback(link) { return true }
+        if !PublicMediaLink.opensForEveryone(link) { return true }
         return await asking() == .absent
     }
 

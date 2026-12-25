@@ -199,6 +199,8 @@ extension ComposeView {
             note.update(id) { $0.upload = .savedOnDevice }
         case .noOutsideServer:
             fail(id, MediaUploadOutcomeMessage.noOutsideServer)
+        case .homeServersOnly:
+            fail(id, MediaUploadOutcomeMessage.homeServersOnly)
         case .vaultDidNotTake:
             fail(id, MediaUploadOutcomeMessage.vaultDidNotTake)
         case .notSavedOnDevice:
@@ -210,7 +212,7 @@ extension ComposeView {
     @MainActor
     private func vaultPickMustGoUp(_ attachment: Attachment, blob: URL) async -> Bool {
         guard let link = attachment.url else { return true }
-        guard let hash = ComposeView.blossomHash(in: blob) else { return MediaShareLink.isLoopback(link) }
+        guard let hash = ComposeView.blossomHash(in: blob) else { return !PublicMediaLink.opensForEveryone(link) }
         return await VaultPick.mustGoUp(link: link) {
             await blossomService.checkPresence(mirror: VaultPick.server(of: link), sha256: hash)
         }

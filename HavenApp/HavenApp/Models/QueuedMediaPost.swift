@@ -95,6 +95,11 @@ enum MediaUploadOutcomeMessage {
     static let noOutsideServer =
         "Your post wasn't sent: no outside media server is set up, so nobody else could see this photo. Add your Mac or another server in Settings → Media Servers, then post again."
 
+    /// Every media server is on the home network or the mesh, so there is no
+    /// link others can open. Also shown for a message, profile or group photo.
+    static let homeServersOnly =
+        "Not sent: your media servers only work on your home network, so nobody else could open this file. Add a public media server in Settings → Media Servers, then try again."
+
     /// This phone has no server of its own and the home vault that passes
     /// photos on (the Mac, or a kiosk) did not take it. Saying "no server is
     /// set up" here sent us looking at settings when the Mac app was closed.

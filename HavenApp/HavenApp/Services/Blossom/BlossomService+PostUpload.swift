@@ -15,6 +15,9 @@ extension BlossomService {
         case savedOnDevice(unreachable: [String])
         /// In this device's relay, and there is no outside server to try.
         case noOutsideServer
+        /// In this device's relay, and every server set up is on the home
+        /// network or the mesh: none gives a link others can open.
+        case homeServersOnly
         /// In this device's relay, with no server of its own, and the home
         /// vault (the Mac, or a kiosk) that would pass it on did not take it.
         case vaultDidNotTake
@@ -27,7 +30,7 @@ extension BlossomService {
             switch self {
             case .hosted: return true
             case .savedOnDevice(let tried): return !tried.isEmpty
-            case .noOutsideServer, .vaultDidNotTake, .notSavedOnDevice: return false
+            case .noOutsideServer, .homeServersOnly, .vaultDidNotTake, .notSavedOnDevice: return false
             }
         }
     }
@@ -50,12 +53,13 @@ extension BlossomService {
     }
 
     /// Send a blob that is already in this device's relay to the outside
-    /// servers, returning the URL of the first that accepts it. What
+    /// servers, returning the first link everyone can open. What
     /// `MediaPostQueue` calls when it retries a waiting post. One pass only —
-    /// the queue itself is the retry.
+    /// the queue itself is the retry. A home server that has the blob from an
+    /// earlier try isn't sent it again.
     func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil) async -> URL? {
-        let mirrors = await MainActor.run { configService.config.activeBlossomMirrors }
-        guard !mirrors.isEmpty else { return nil }
+        let configured = await MainActor.run { configService.config.activeBlossomMirrors }
+        guard !configured.isEmpty else { return nil }
         guard await RelayProcessManager.shared.ensureRelayReady() else {
             appLog("waiting post: this device's relay is not ready yet — will retry", level: "WARN")
             return nil
@@ -82,6 +86,16 @@ extension BlossomService {
         }
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
+        let atHome = Set(configured).subtracting(PublicMediaLink.publicServers(configured))
+        let haveIt = await withTaskGroup(of: String?.self) { group in
+            for server in atHome {
+                group.addTask { await self.checkPresence(mirror: server, sha256: sha256) == .present ? server : nil }
+            }
+            var found: Set<String> = []
+            for await server in group { if let server { found.insert(server) } }
+            return found
+        }
+        let mirrors = configured.filter { !haveIt.contains($0) }
         let auth = await makeUploadAuth(sha256: sha256)
         if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: nil) {
             appLog("waiting post: \(sha256.prefix(8)) now hosted at \(url.absoluteString)")

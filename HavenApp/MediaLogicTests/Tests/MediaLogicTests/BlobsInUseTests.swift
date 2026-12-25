@@ -83,7 +83,7 @@ final class BlobsInUseTests: XCTestCase {
         XCTAssertTrue(delete.contains("try await BlobsInUse.shared.ifUnused(sha256, send)"))
         let up = try source("Services/Blossom/BlossomService+Mirroring.swift")
         XCTAssertEqual(up.components(separatedBy: "await BlobsInUse.shared.claim(sha256, by: ").count - 1, 4)
-        XCTAssertEqual(up.components(separatedBy: "authBase64: auth, use: use, progress: progress)").count - 1, 2)
+        XCTAssertEqual(up.components(separatedBy: "authBase64: auth, use: use, copies: copies, progress: progress)").count - 1, 2)
         XCTAssertTrue(try source("Services/Blossom/BlossomService+LocalUpload.swift").contains("await BlobsInUse.shared.claim(sha256, by: UUID())"))
         XCTAssertTrue(try source("Models/ChatHostedMedia.swift").contains("await BlobsInUse.shared.claim(sha256, by: UUID())"))
         let composer = try source("Views/Compose/ComposeView+Uploads.swift")

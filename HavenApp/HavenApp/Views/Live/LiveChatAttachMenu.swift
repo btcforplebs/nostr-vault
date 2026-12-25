@@ -85,8 +85,8 @@ struct LiveChatAttachMenu: View {
                 blossomMedia: $relayMedia,
                 isLoading: $isLoadingRelayMedia,
                 onSelect: { item in
-                    onLink(item.shareURL(with: configService))
                     showingRelayMedia = false
+                    attachRelayMedia(item)
                 },
                 onAppearLoad: { loadRelayMedia() }
             )
@@ -174,6 +174,39 @@ struct LiveChatAttachMenu: View {
     }
 
     // MARK: - Relay
+
+    /// A file from the vault goes as its link when everyone can open it;
+    /// otherwise it goes up like a photo from the library.
+    private func attachRelayMedia(_ item: MediaItem) {
+        let link = item.shareURL(with: configService)
+        let blob = configService.relayDataDir
+            .appendingPathComponent(configService.config.blossomPath)
+            .appendingPathComponent(item.url.lastPathComponent)
+        isUploading = true
+        Task {
+            defer { isUploading = false }
+            let blossom = BlossomService(configService: configService, nostrService: nostrService)
+            let mustGoUp = await VaultPick.mustGoUp(link: link) {
+                guard let hash = ComposeView.blossomHash(in: blob) else { return .unreachable }
+                return await blossom.checkPresence(mirror: VaultPick.server(of: link), sha256: hash)
+            }
+            guard mustGoUp else { return onLink(link) }
+            do {
+                let listed = item.mimeType.flatMap { UTType(mimeType: $0) } ?? (item.type == .video ? .mpeg4Movie : .jpeg)
+                let type = await VaultPick.contentType(of: blob, listed: listed)
+                guard let copy = VaultPick.namedCopy(of: blob, type: type) else {
+                    throw ModePostPublisher.PublishError.upload("Couldn't read that file from your vault.")
+                }
+                defer { try? FileManager.default.removeItem(at: copy) }
+                let uploaded = try await ModePostPublisher.upload(
+                    fileURL: copy, mimeType: type.preferredMIMEType ?? "application/octet-stream",
+                    configService: configService, nostrService: nostrService)
+                onLink(Self.link(uploaded.url, extension: copy.pathExtension))
+            } catch {
+                onError(error.localizedDescription)
+            }
+        }
+    }
 
     private func loadRelayMedia() {
         guard !isLoadingRelayMedia else { return }
