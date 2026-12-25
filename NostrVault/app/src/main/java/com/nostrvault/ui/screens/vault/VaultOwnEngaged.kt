@@ -78,7 +78,7 @@ internal class VaultOwnEngaged(
     }
 
     /** What the local read could not find: public ids, and each account's bookmarks. */
-    private class Missing(val ids: List<String>, val bookmarks: Map<String, List<BookmarkList.Entry>>)
+    private class Missing(val ids: List<String>, val bookmarks: Map<String, BookmarkService.Saved>)
 
     private suspend fun readLocal(): Missing {
         val accounts = accounts(nostrService)
@@ -98,13 +98,13 @@ internal class VaultOwnEngaged(
         for (chunk in missing.chunked(ID_CHUNK)) {
             eventsById(chunk, routes).forEach { obj -> noteOf(obj)?.let { add(it); missing -= it.id } }
         }
-        val bookmarks = HashMap<String, List<BookmarkList.Entry>>()
+        val bookmarks = HashMap<String, BookmarkService.Saved>()
         val service = bookmarkService
         if (service != null) for (me in accounts) {
-            val entries = service.savedEntries(me, routes)
-            val here = service.fetch(entries, routes)
+            val saved = service.savedEntries(me, routes)
+            val here = service.fetch(saved.entries, routes)
             for ((_, ev) in here) addBookmarked(ev, me)
-            bookmarks[me] = entries.filter { it !in here }
+            bookmarks[me] = saved.copy(entries = saved.entries.filter { it !in here })
         }
         publish()
         return Missing(missing.toList(), bookmarks)
@@ -131,8 +131,10 @@ internal class VaultOwnEngaged(
         val service = bookmarkService ?: return
         for ((me, left) in missing.bookmarks) {
             // The account's relays may hold a newer list than this device does.
-            val entries = (left + service.savedEntries(me, service.listRelays(me)).filter { !holds(it, me) }).distinct()
-            val got = service.events(entries, me, service.openedPrivate(me))
+            val newer = service.savedEntries(me, service.listRelays(me))
+            val entries = (left.entries + newer.entries.filter { !holds(it, me) }).distinct()
+            // Private in either read stays private: its id must never reach a read relay, even if the list has changed since.
+            val got = service.events(entries, me, left.private + newer.private)
             for ((_, ev) in got) addBookmarked(ev, me)
             if (got.isNotEmpty()) publish()
         }

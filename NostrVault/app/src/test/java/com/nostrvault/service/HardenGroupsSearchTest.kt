@@ -110,7 +110,7 @@ class HardenGroupsSearchTest {
         val other = "e".repeat(64)
         service.verify = { true }
         service.query = { _, _ -> listOf(list("a".repeat(64), other, 1, "", pub1), list("b".repeat(64), other, 2, "sealed", priv2)) }
-        assertEquals("the newest list, public part only", listOf(BookmarkList.Entry.Event(priv2)), service.savedEntries(other, listOf("ws://vault")))
+        assertEquals("the newest list, public part only", listOf(BookmarkList.Entry.Event(priv2)), service.savedEntries(other, listOf("ws://vault")).entries)
         assertTrue(service.openedPrivate(other).isEmpty())
     }
 

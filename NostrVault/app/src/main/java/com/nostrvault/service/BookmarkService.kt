@@ -54,23 +54,31 @@ class BookmarkService @Inject constructor(
     @Volatile private var author = ""
     @Volatile private var loadedAt = 0L
 
+    /** An account's bookmarks, and which of them are private: read together, so an id's privacy travels with it. */
+    internal data class Saved(
+        val entries: List<BookmarkList.Entry> = emptyList(),
+        val private: Set<BookmarkList.Entry> = emptySet(),
+    )
+
     /** This device's vault first, then the account's own relays and a few read relays. */
     internal suspend fun listRelays(hex: String): List<String> = sources(hex)
 
     /**
      * [hex]'s bookmarks as the newest list on [urls] has them, for the Vault's
      * search over every account. Private ones only if that account opened this
-     * very list already: nothing is decrypted here.
+     * very list already: nothing is decrypted here. [Saved.private] names every
+     * bookmark known to be private, also when an older list here shows it as public.
      */
-    internal suspend fun savedEntries(hex: String, urls: List<String>): List<BookmarkList.Entry> {
+    internal suspend fun savedEntries(hex: String, urls: List<String>): Saved {
         val filter = "{\"kinds\":[${BookmarkList.KIND}],\"authors\":[\"$hex\"],\"limit\":5}"
         val asked = runCatching { query(listOf(filter), urls) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(emptyList())
         val newest = (asked.mapNotNull(::eventOf) + listOfNotNull(_list.value))
             .filter { it.pubkey == hex && it.kind == BookmarkList.KIND }
-            .maxWithOrNull(compareBy<NostrEvent> { it.createdAt }.thenByDescending { it.id }) ?: return emptyList()
-        val private = opened[hex]?.takeIf { it.first == newest.id }?.second.orEmpty()
-        return (BookmarkList.entries(newest.tags) + private).distinct()
+            .maxWithOrNull(compareBy<NostrEvent> { it.createdAt }.thenByDescending { it.id }) ?: return Saved()
+        val known = opened[hex]
+        val shown = known?.takeIf { it.first == newest.id }?.second.orEmpty()
+        return Saved((BookmarkList.entries(newest.tags) + shown).distinct(), known?.second.orEmpty())
     }
 
     private suspend fun sources(hex: String): List<String> {
