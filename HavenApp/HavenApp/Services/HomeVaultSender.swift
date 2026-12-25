@@ -127,6 +127,15 @@ final class HomeVaultSender: ObservableObject {
         appLog("deleted \(sha256.prefix(8)): no longer queued")
     }
 
+    /// Taken back before it was posted: its public copy is no longer tried.
+    /// The home vault still gets its own.
+    func forgetPublicCopy(blobSha256 sha256: String) {
+        let kept = queue.filter { !($0.kind == .mirror && $0.id == sha256.lowercased()) }
+        guard kept.count != queue.count else { return }
+        queue = kept
+        saveQueue()
+    }
+
     /// A file note for the media vault's `/files` (FileNotesOutbox): the
     /// active owner's, the vault's lane only, the newest word per blob winning.
     func offerFileNote(_ draft: FileNoteDraft) {

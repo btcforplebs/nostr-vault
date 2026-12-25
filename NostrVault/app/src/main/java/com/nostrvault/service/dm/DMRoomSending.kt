@@ -27,10 +27,11 @@ import java.util.UUID
  */
 
 /** Seals [content] to everyone in room [roomId] and sends it (see above). */
-internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file: DMFileSend? = null, replyTo: String? = null) {
+internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file: DMFileSend? = null, replyTo: String? = null, account: String) {
     val generation = switchGeneration
+    requireStillSending(generation, account)
     val cacheKey = loadedCacheKey
-    val ownHex = nostrService.activeHexPubkey
+    val ownHex = account
     val members = DMRoom.sendMembers(roomId, ownHex)
         ?: throw Exception("This group chat can't be sent to (at most ${DMRoom.MAX_OTHERS} people).")
     val at = maxOf(System.currentTimeMillis() / 1000, file?.notBefore ?: 0)
@@ -65,11 +66,11 @@ internal suspend fun DMService.sendRoomDM(content: String, roomId: String, file:
             }
             val selfEvent = sealRoomCopy(content, ownHex, members[0], ownHex, rumor)
                 ?: throw Exception("Your signer could not seal your own copy")
-            if (switchGeneration != generation) throw DMAccountSwitchedException()
+            requireStillSending(generation, account)
 
             val relays = roomRelays(members)
             if (relays.values.all { it.isEmpty() }) throw Exception("Couldn't find a relay to reach them.")
-            if (switchGeneration != generation) throw DMAccountSwitchedException()
+            requireStillSending(generation, account)
             publishing = true
             wrapId(selfEvent)?.let { markOwnSelfWrap(cacheKey, roomId, optimisticId, it) }
             scope.launch { deliverRoom(cacheKey, roomId, optimisticId, members, wraps, relays, selfEvent, ownHex) }

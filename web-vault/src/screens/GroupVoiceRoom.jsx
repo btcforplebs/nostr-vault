@@ -58,6 +58,7 @@ export function roomView(room, ref, trust = null) {
     listenOnly: !room.canPublish,
     muted: room.muted,
     note: room.reason,
+    silent: !!room.silent,
     // A tap on a face opens that person's profile (#/profile/, as on a note). Leaving the group chat keeps the room
     // live: the app-wide mini bar takes over with Mute and Back to room (net/voice-minimise.js).
     people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), micOff: micOff(pk), mine: pk === self, music: playing.has(pk), href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
@@ -127,6 +128,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
       {(status || view?.failed) && <p class="status-line error" role="alert">{status || view.failed} <button type="button" class="link" onClick={join}>Try again</button></p>}
       {view && !view.connecting && !view.failed && <>
         {view.listenOnly && <p class="status-line" role="status">Listen only: {groupHost(ref)} lets you listen here, not talk. Join the group to talk.</p>}
+        {view.silent && <p class="status-line" role="alert">Your browser is holding back the sound. <button type="button" class="primary small" onClick={() => currentRoom()?.hear()}>Turn On Sound</button></p>}
         {view.note && <p class="status-line muted small" role="status">{view.note}</p>}
         <p class={`group-voice-talking-line small${talking ? " group-voice-talking" : " muted"}`} aria-live="polite">
           <TalkingFaces talkers={talkers} shows={pk => faces.has(pk)} size={24} fallback={<GroupDisc name={name} picture={groupPicture} size={24} />} />

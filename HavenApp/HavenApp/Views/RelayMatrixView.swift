@@ -39,6 +39,8 @@ struct RelayMatrixView: View {
     @State private var checking = true
     @State private var confirming = false
     @State private var confirmingDiscard = false
+    /// A leave asked for from outside this page: a Settings row, or Close.
+    @ObservedObject private var leaveGuard = MediaServersLeaveGuard.relays
     @State private var fixing: FixAsk?
     @Environment(\.dismiss) private var dismiss
 
@@ -379,6 +381,8 @@ struct RelayMatrixView: View {
         // Leaving with unsaved edits asks first: nothing was saved or published.
         .navigationBarBackButtonHidden(changes > 0)
         #endif
+        .interactiveDismissDisabled(changes > 0)
+        .onChange(of: changes > 0, initial: true) { _, unsaved in leaveGuard.hasChanges = unsaved }
         .toolbar {
             if inSheet && changes == 0 {
                 ToolbarItem(placement: .cancellationAction) {
@@ -457,13 +461,19 @@ struct RelayMatrixView: View {
         } message: { ask in
             Text(L.fixConfirmBody(fix: ask.fix, others: ask.others, noList: ask.noList))
         }
-        .confirmationDialog(L.Words.discard(changes), isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button(L.Words.discardButton, role: .destructive) { dismiss() }
+        .confirmationDialog(L.Words.discard(changes),
+                            isPresented: Binding(get: { confirmingDiscard || leaveGuard.pendingLeave != nil },
+                                                 set: { if !$0 { confirmingDiscard = false; leaveGuard.cancel() } }),
+                            titleVisibility: .visible) {
+            Button(L.Words.discardButton, role: .destructive) {
+                if leaveGuard.pendingLeave != nil { leaveGuard.proceed() } else { dismiss() }
+            }
             Button(L.Words.keepEditing, role: .cancel) {}
         } message: {
             Text(L.Words.discardBody)
         }
         .onAppear {
+            leaveGuard.hasChanges = changes > 0
             searchRelays = SearchRelaySettings.relays
             probe.probe(([ownRelay] + ownInboxes + rows.map(\.url)).filter { !$0.isEmpty })
             loadDraft()
@@ -480,6 +490,9 @@ struct RelayMatrixView: View {
             refusedCertificates = LocalTLSTrust.refusedHosts
         }
         .onDisappear {
+            // Gone: the next page isn't held up.
+            leaveGuard.cancel()
+            leaveGuard.hasChanges = false
             // Leaving mid-debounce must not drop the blocked list publish.
             if blockedPublishTask != nil {
                 blockedPublishTask?.cancel()

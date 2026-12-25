@@ -16,6 +16,8 @@ enum PodcastPublisher {
         case listUnread
         /// "As me" asked for, but the account already has a 10154.
         case asMeTaken
+        /// Another account was switched to before the owner's lists were out.
+        case listAccountChanged
         /// No relay took one of the show's events, so the show isn't out
         /// and the owner's list wasn't touched. The draft stays.
         case notTaken
@@ -67,7 +69,7 @@ enum PodcastPublisher {
         if signer == .asMe { AsMeShowStore.mark(owner) }
 
         let shows = PodcastEventBuilder.adding(showKey, to: current)
-        sent += try await publishOwnerLists(shows: shows, nostr: nostr)
+        sent += try await publishOwnerLists(shows: shows, owner: owner, nostr: nostr)
         return sent
     }
 
@@ -102,14 +104,50 @@ enum PodcastPublisher {
     /// One episode (kind 54) under the show key. An edit is a new 54 with
     /// the same item guid; deleting the old one is the caller's kind 5.
     /// "As me" shows sign it with the owner's own signer.
+    ///
+    /// Out only once a relay took it. `attempt` keeps a try that wasn't
+    /// confirmed: the next one sends that same event again, or takes it back
+    /// first if the episode changed, so there is never a second one.
     static func publishEpisode(_ episode: PodcastEventBuilder.Episode, showKey: String, owner: String,
-                               nostr: NostrService = .shared) async throws -> NostrEvent {
-        let t = PodcastEventBuilder.episode(episode)
+                               attempt: EpisodeAttempt, nostr: NostrService = .shared) async throws {
+        let owner = owner.lowercased()
+        let ok = ShowKeyRelayOK(relays: ConfigService.shared.config.writeRelays)
+        switch ShowPublishFlow.nextTry(sent: attempt.sent?.episode, sentShow: attempt.sent?.show ?? "", now: episode, show: showKey) {
+        case .resend:
+            guard let sent = attempt.sent else { return }
+            // Never another account's relays with this account's episode.
+            guard ZapPayer.activeAccountHex() == sent.owner else { throw PublishError.show(.accountChanged) }
+            send(sent.event, nostr: nostr, onRelayResult: ok.record)
+        case .replace:
+            try await takeBack(attempt, nostr: nostr)
+            fallthrough
+        case .sign:
+            let e = try await signAndSend(PodcastEventBuilder.episode(episode), showKey: showKey, owner: owner, nostr: nostr,
+                                          onRelayResult: ok.record)
+            attempt.sent = .init(event: e, episode: episode, show: showKey, owner: owner)
+        }
+        guard await ok.outcome() == .accepted else { throw PublishError.notTaken }
+    }
+
+    /// Asks relays to delete an episode that was sent but isn't wanted (kind
+    /// 5, by the same signer). Throws, and keeps `attempt`, when it couldn't
+    /// be signed or no relay took it.
+    static func takeBack(_ attempt: EpisodeAttempt, nostr: NostrService = .shared) async throws {
+        guard let sent = attempt.sent else { return }
+        let ok = ShowKeyRelayOK(relays: ConfigService.shared.config.writeRelays)
+        let request = AudioEventTemplate(kind: 5, content: "", tags: ShowPublishFlow.takeBackTags(eventId: sent.event.id))
+        _ = try await signAndSend(request, showKey: sent.show, owner: sent.owner, nostr: nostr, onRelayResult: ok.record)
+        guard await ok.outcome() == .accepted else { throw PublishError.notTaken }
+        if attempt.sent?.event.id == sent.event.id { attempt.sent = nil }
+    }
+
+    private static func signAndSend(_ t: AudioEventTemplate, showKey: String, owner: String, nostr: NostrService,
+                                    onRelayResult: @escaping (String, Bool, String) -> Void) async throws -> NostrEvent {
         if ShowPublishFlow.isAsMe(show: showKey, owner: owner) {
-            return try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr)
+            return try await signAsOwner(t, owner: owner, nostr: nostr, onRelayResult: onRelayResult)
         }
         let e = try signAsShow(t, show: showKey, owner: owner)
-        send(e, nostr: nostr)
+        send(e, nostr: nostr, onRelayResult: onRelayResult)
         return e
     }
 
@@ -122,14 +160,15 @@ enum PodcastPublisher {
         } catch { throw PublishError.owner }
     }
 
-    /// The owner's authored-podcasts list, written under 10064 and 10164.
-    static func publishOwnerLists(shows: [String], nostr: NostrService = .shared) async throws -> [NostrEvent] {
+    /// `owner`'s authored-podcasts list, written under 10064 and 10164. Reading
+    /// it takes a while, so nothing is signed once another account is active:
+    /// that would replace the other account's list with this one.
+    static func publishOwnerLists(shows: [String], owner: String, nostr: NostrService = .shared) async throws -> [NostrEvent] {
         var out: [NostrEvent] = []
         for t in PodcastEventBuilder.ownerLists(shows: shows) {
             do {
-                out.append(try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
-                                                               nostrService: nostr))
-            } catch { throw PublishError.owner }
+                out.append(try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr))
+            } catch PublishError.show(.accountChanged) { throw PublishError.listAccountChanged }
         }
         return out
     }
@@ -164,6 +203,23 @@ enum PodcastPublisher {
             "tags": event.tags, "content": event.content, "sig": event.sig,
         ], onRelayResult: onRelayResult)
     }
+}
+
+/// The episode a form has sent, until a relay confirms it. It outlives the
+/// form, so one discarded while it was going out is still taken back.
+@MainActor
+final class EpisodeAttempt {
+    struct Sent {
+        let event: NostrEvent
+        let episode: PodcastEventBuilder.Episode
+        let show: String
+        let owner: String
+    }
+    var sent: Sent?
+    /// A publish is running; it finishes the job if the form goes away.
+    var publishing = false
+    /// The form is gone and what it sent wasn't wanted.
+    var discarded = false
 }
 
 /// Accounts this device knows are an "as me" show (their own 10154 was

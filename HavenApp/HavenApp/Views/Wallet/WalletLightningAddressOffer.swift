@@ -13,6 +13,8 @@ struct WalletLightningAddressOffer: View {
     @State private var saving = false
     @State private var saved: String?
     @State private var error: String?
+    /// The account `saved` and `error` are about; another one sees neither.
+    @State private var outcomeFor = ""
 
     private var account: String { nostrService.activeHexPubkey }
     private var current: String? { nostrService.profiles[account]?.lud16 }
@@ -24,7 +26,7 @@ struct WalletLightningAddressOffer: View {
     }
 
     var body: some View {
-        if let saved {
+        if let saved, outcomeFor == account {
             Label("\(saved) is your lightning address now.", systemImage: "checkmark.circle.fill")
                 .font(.appSystem(size: 13, weight: .medium))
                 .foregroundColor(.green)
@@ -66,7 +68,7 @@ struct WalletLightningAddressOffer: View {
                 .buttonStyle(.bordered)
             }
             .disabled(saving)
-            if let error {
+            if let error, outcomeFor == account {
                 Text(error)
                     .font(.appCaption)
                     .foregroundColor(.red)
@@ -93,13 +95,16 @@ struct WalletLightningAddressOffer: View {
         let initial = [ProfileMetadataMerge.lud16: existing.lud16 ?? ""]
         let edited = [ProfileMetadataMerge.lud16: address]
         saving = true
+        saved = nil
         error = nil
+        outcomeFor = pubkey
         Task {
             let result = await ProfileEditView.publish(
                 nostrService: nostrService, existing: existing, formLoadedFor: pubkey,
                 initial: initial, edited: edited,
                 onRefused: {
                     nostrService.profiles[pubkey] = shownBefore
+                    guard outcomeFor == pubkey else { return }
                     saved = nil
                     error = "Not saved: no relay accepted the profile change. Try again."
                 })

@@ -20,6 +20,7 @@ struct PodcastShowEditorView: View {
     @State private var title = ""
     @State private var about = ""
     @State private var cover = ""
+    @State private var coverUploading = false
     @State private var website = ""
     @State private var category = ""
     @State private var showKey: String?
@@ -69,7 +70,7 @@ struct PodcastShowEditorView: View {
             TextField("What it's about", text: $about, axis: .vertical)
                 .lineLimit(3...6)
                 .textFieldStyle(.roundedBorder)
-            PublishCoverPicker(url: $cover)
+            PublishCoverPicker(url: $cover, uploading: $coverUploading)
             TextField("Website (optional)", text: $website)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -89,7 +90,7 @@ struct PodcastShowEditorView: View {
             }
             Button(editing == nil ? "Create show" : "Save changes", action: save)
                 .buttonStyle(.borderedProminent)
-                .disabled(ShowPublishFlow.showProblem(title: title, image: cover, website: website) != nil
+                .disabled(coverUploading || ShowPublishFlow.showProblem(title: title, image: cover, website: website) != nil
                           || (editing == nil && asMeSlot == nil))
             if let why = ShowPublishFlow.showProblem(title: title, image: cover, website: website), !title.isEmpty {
                 Text(why).font(.appSystem(size: 12)).foregroundColor(.secondary)
@@ -186,6 +187,7 @@ struct PodcastShowEditorView: View {
         case .notTaken?: return "No relay took your show, so it isn't out yet. Your details are kept. Try again."
         case .asMeTaken?: return "Your account already is a show, so nothing was sent. Give this one its own key."
         case .show(.accountChanged)?: return "The account changed. Nothing was sent."
+        case .listAccountChanged?: return "The account changed before your list of shows was updated. Switch back and try again."
         case .show(.noKey)?: return "This show's key isn't on this device for this account."
         case .show(.refused(let why))?: return "Not sent: \(why)."
         default: return "Couldn't publish. Try again."

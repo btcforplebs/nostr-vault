@@ -113,7 +113,7 @@ struct HighlightReviewView: View {
         let passage = passage
         let comment = comment
         let url = intent.source.url ?? HighlightPageLink.link(pageLink)
-        Task {
+        SharePortalInbox.shared.work.start(intent.id) {
             do {
                 try await HighlightShareHandler.publish(intent, url: url, passage: passage, comment: comment)
                 close()

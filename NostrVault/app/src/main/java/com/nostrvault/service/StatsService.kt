@@ -491,7 +491,10 @@ class StatsService @Inject constructor(
      * List the blobs a server holds for [pubkey] via the Blossom `/list/<pubkey>`
      * endpoint. [baseUrl] may be the local relay (wss/ws) or an external mirror (https).
      */
-    suspend fun fetchBlobList(pubkey: String, baseUrl: String?): List<BlobDescriptor> = withContext(Dispatchers.IO) {
+    suspend fun fetchBlobList(pubkey: String, baseUrl: String?): List<BlobDescriptor> = blobListOrNull(pubkey, baseUrl).orEmpty()
+
+    /** [fetchBlobList], but null when the server didn't give a list (no answer, an error, not a list). */
+    suspend fun blobListOrNull(pubkey: String, baseUrl: String?): List<BlobDescriptor>? = withContext(Dispatchers.IO) {
         val resolvedBase = baseUrl ?: return@withContext emptyList()
         val httpUrl = wsToHttp(resolvedBase)
 
@@ -504,11 +507,11 @@ class StatsService @Inject constructor(
             val client = if (isLocalhost(resolvedBase)) localListClient else listClient
             val body = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@withContext emptyList()
+            } ?: return@withContext null
             json.decodeFromString<List<BlobDescriptor>>(body)
         } catch (e: Exception) {
             Log.w(TAG, "Blob list fetch failed: ${e.message}")
-            emptyList()
+            null
         }
     }
 

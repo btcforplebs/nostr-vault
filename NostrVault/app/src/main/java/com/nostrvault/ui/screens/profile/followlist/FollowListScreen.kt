@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import com.nostrvault.ui.navigation.FloatingNavBarInset
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import com.nostrvault.ui.theme.Motion
 import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +72,7 @@ fun FollowListScreen(
     viewModel: FollowListViewModel = hiltViewModel(),
 ) {
     val following by viewModel.following.collectAsState()
+    val followingRead by viewModel.followingRead.collectAsState()
     val followers by viewModel.followers.collectAsState()
     val exhausted by viewModel.followersExhausted.collectAsState()
     val pagesDone by viewModel.pagesDone.collectAsState()
@@ -202,16 +205,18 @@ fun FollowListScreen(
         ) {
             if (sections.isEmpty()) {
                 item(key = "empty") {
+                    val canRetry = query.isBlank() && tab == FollowListTab.FOLLOWING && followingRead == FollowingRead.NOT_FOUND
                     Text(
                         when {
                             query.isNotBlank() -> "No one matches “${query.trim()}”"
-                            tab == FollowListTab.FOLLOWING -> "Not following anyone yet"
+                            tab == FollowListTab.FOLLOWING -> followingEmptyLine(followingRead)
                             else -> "No followers found yet"
                         },
                         color = SecondaryText,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        modifier = (if (canRetry) Modifier.clickable(role = Role.Button, onClick = viewModel::retryFollowing) else Modifier)
+                            .fillMaxWidth().padding(vertical = 48.dp),
                     )
                 }
             }

@@ -9,6 +9,8 @@ import { PostResult } from "./PostResult.jsx"
 import { ComposeKinds } from "./ComposeKinds.jsx"
 import { CoverPicker, useCover } from "./CoverPicker.jsx"
 import { forgetIfSent, idbDrafts } from "./drafts.js"
+import { stoppable } from "./stoppable-signer.js"
+import { goBack } from "../../components/nav-depth.js"
 import { LONG_FORM_KIND, articleDraftOf, articleHint, buildArticle, canPublishArticle, hasArticle } from "./article.js"
 
 if (import.meta.env) import("../../readers/readers.css")
@@ -24,6 +26,7 @@ export function ArticleCompose({ ctx }) {
   const [result, setResult] = useState(null)
   const [err, setErr] = useState("")
   const [leaving, setLeaving] = useState(false)
+  const run = useRef(null) // the send under way: Cancel's Discard or Save Draft stops it while the signer still has it
 
   // The draft: loaded once, then saved on every change, one write after another.
   const drafts = useRef(null)
@@ -55,26 +58,29 @@ export function ArticleCompose({ ctx }) {
   const publish = async e => {
     e?.preventDefault()
     if (!canPost) return
+    if (a.cover?.status === "failed") return setErr("The cover photo didn't upload. Retry it or remove it, then publish.")
     setErr(""); setResult(null); setBusy(true)
+    const signer = run.current = stoppable(ctx.signer)
     try {
       const cover = a.cover?.status === "done" ? a.cover : null
       const { content, tags } = buildArticle({ ...a, cover })
-      const sent = await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, LONG_FORM_KIND, content, ctx.account.relays.write, tags)
+      const sent = await publishKind(ctx.vault, signer, ctx.session.pubkey, LONG_FORM_KIND, content, ctx.account.relays.write, tags)
       setResult(sent)
       // Sent: the form and its draft are cleared before anything else (drafts.js forgetIfSent). No relay took it: the
       // article and its cover stay, to try again.
       const clear = () => { if (a.cover?.preview?.startsWith("blob:")) URL.revokeObjectURL(a.cover.preview); setA(EMPTY); setPreviewing(false) }
       if (await forgetIfSent(sent, { stopSaving: () => setLoaded(false), clear, saving, drafts: drafts.current, key: DRAFT_KEY })) setLoaded(true)
       else setErr("Not sent to any relay. Your article is still here: try again.")
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    } catch (e) { if (!signer.stopped()) setErr(String(e?.message ?? e)) } finally { setBusy(false); run.current = null }
   }
-  const cancel = () => (hasArticle(a) ? setLeaving(true) : history.back())
+  const cancel = () => (hasArticle(a) ? setLeaving(true) : goBack())
   const discard = async () => {
+    run.current?.stop()
     await saving.current
     await drafts.current.delete(DRAFT_KEY).catch(() => {})
     setLoaded(false) // so the cleared form isn't saved back over it
     setA(EMPTY); setLeaving(false)
-    history.back()
+    goBack()
   }
 
   const label = busy ? (ctx.signer.method === "nip46" ? "Waiting for your signer…" : "Publishing…") : uploading ? "Uploading…" : "Publish"
@@ -116,7 +122,7 @@ export function ArticleCompose({ ctx }) {
           <h3>Save this article as a draft?</h3>
           <p class="muted small">Drafts stay in this browser.</p>
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { setLeaving(false); history.back() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); goBack() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
             <button type="button" onClick={() => setLeaving(false)}>Keep Editing</button>
           </div>

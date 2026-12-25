@@ -15,13 +15,23 @@ extension ComposeView {
         if hasSavableContent {
             showingDiscardConfirm = true
         } else {
+            note.cancelled = true
             // Closed with nothing kept as a draft: take back what went up.
             withdrawHostedUploads()
             performDismiss()
         }
     }
 
+    /// Save Draft keeps the text and the links in it. A photo still going up
+    /// has no link there, so it would be public with nothing pointing to it.
+    func saveDraftAndDismiss() {
+        note.cancelled = true
+        for attachment in note.attachments where !attachment.upload.isFinished { withdraw(attachment.id) }
+        performDismiss()
+    }
+
     func discardDraftAndDismiss() {
+        note.cancelled = true
         autoSaveTask?.cancel()
         withdrawHostedUploads()
         if let id = draftId {

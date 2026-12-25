@@ -1,0 +1,1 @@
+../../../HavenApp/Shared/NVShareInbox.swift

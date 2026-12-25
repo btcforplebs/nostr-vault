@@ -15,6 +15,8 @@ struct GroupChatView: View {
     /// The `@Name`s in the draft, sent as nprofile (ChatMentionTokens).
     @State private var mentions = ChatMentionTokens()
     @State private var sending = false
+    /// The account this chat was opened as. A switch closes the chat, and Send refuses (DMChatAccountGuard).
+    @State private var openedAs: String?
     /// Off screen: a send still running discards the tray when it ends,
     /// and a pick still being read discards what it reads.
     @State private var offScreen = false
@@ -51,7 +53,7 @@ struct GroupChatView: View {
     private var items: [GroupChatItem] { groups.chatItems(ref) }
     private var state: GroupService.GroupState? { groups.states[ref] }
     private var canSend: Bool {
-        groups.canSign && !sending && (!tray.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        groups.canSign && !sending && !tray.isReading && (!tray.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     var body: some View {
@@ -111,12 +113,18 @@ struct GroupChatView: View {
                 .environmentObject(ConfigService.shared)
         }
         .mediaViewer(item: $showingMedia, namespace: mediaZoom)
+        .modifier(KeepsGroupDraft(ref: ref, account: groups.account, openedAs: $openedAs, draft: $draft, mentions: $mentions) {
+            replyingTo = nil
+            attachTask?.cancel()
+            if !sending { tray.discardAll() }
+            dismiss()
+        })
         // A photo or video dragged in from Photos, Finder or Safari goes on
         // the tray, the same as one picked with the + button (as in a DM).
         .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
             let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: false)
             guard !sending, !fits.isEmpty else { return false }
-            Task { await attachDropped(fits) }
+            Task { await tray.reading { await attachDropped(fits) } }
             return true
         }
         .dropTargetHighlight(isDropTargeted, cornerRadius: 0)
@@ -394,14 +402,14 @@ struct GroupChatView: View {
                         Spacer()
                     }
                 }
-                if !tray.isEmpty {
-                    DMAttachmentRow(items: tray.items, isSending: sending) { tray.remove($0) }
+                if !tray.isEmpty || tray.isReading {
+                    DMAttachmentRow(items: tray.items, isSending: sending, isReading: tray.isReading) { tray.remove($0) }
                         .padding(.horizontal, -14)
                 }
                 HStack(alignment: .bottom, spacing: 10) {
                     // One + for several photos and videos, your vault, and Paste Photo (plan §4).
                     ChatAttachMenu(room: tray.room(nip04: false), disabled: sending,
-                                   onPicked: { items in attachTask = Task { await attach(items) } },
+                                   onPicked: { items in attachTask = Task { await tray.reading { await attach(items) } } },
                                    onVault: attachFromVault, onPaste: pasteClipboardImage)
                     messageField
                         .padding(.horizontal, 16)
@@ -478,19 +486,24 @@ struct GroupChatView: View {
         guard !sending else { return }
         let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: false)
         guard !fits.isEmpty else { sendError = Self.full; return }
-        Task { await attachDropped(fits) }
+        Task { await tray.reading { await attachDropped(fits) } }
     }
     #endif
 
     private func pasteClipboardImage() {
         guard !sending else { return }
-        guard let data = PlatformClipboard.getImageData() else {
-            sendError = "There's no photo on the clipboard."
-            return
-        }
-        switch DMAttachmentTray.photo(data) {
-        case .success(let media): if !tray.add(media, nip04: false) { sendError = Self.full }
-        case .failure(let error): sendError = error.message
+        let account = groups.account
+        Task {
+            await tray.reading {
+                switch await DMAttachmentTray.pasted() {
+                case .success(let media)?:
+                    // Left the chat, or changed account, while it was read: its copy goes.
+                    if offScreen || groups.account != account { return media.discard() }
+                    if !tray.add(media, nip04: false) { sendError = Self.full }
+                case .failure(let error)?: sendError = error.message
+                case nil: sendError = DMAttachmentTray.nothingToPaste
+                }
+            }
         }
     }
 
@@ -498,6 +511,11 @@ struct GroupChatView: View {
 
     private func send() {
         guard canSend else { return }
+        let account = groups.account
+        guard DMChatAccountGuard.maySend(openedAs: openedAs, active: account) else {
+            sendError = "You switched account. Open the chat again to send from this one."
+            return
+        }
         let typed = draft, picked = mentions, parent = replyingTo
         // Each @Name picked from the strip goes out as nostr:nprofile1… (its p tag follows from that).
         let text = picked.resolve(typed, relay: ref.relayURL).content
@@ -513,8 +531,8 @@ struct GroupChatView: View {
         tray.clearFailures()
         // Whatever didn't go comes back: the words, their @Names and the reply.
         func giveBack(_ why: String) {
-            // Left the chat: groups keep no draft, so say so where it shows.
-            if offScreen {
+            // Left the chat, or another account's now: say so where it shows.
+            if offScreen || groups.account != account {
                 ErrorNotificationManager.shared.show("Your group message didn't send: \(why) Type it again in the chat.")
                 return
             }
@@ -526,9 +544,9 @@ struct GroupChatView: View {
             if media.isEmpty {
                 // A failure before anything went out (not signed, read-only) gives
                 // the words back; after that the bubble carries the outcome.
-                if let why = await groups.send(text, to: ref, extraTags: replyTags) { giveBack(why) }
+                if let why = await groups.send(text, to: ref, as: account, extraTags: replyTags) { giveBack(why) }
             } else {
-                let outcome = await GroupMediaSender(ref: ref).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
+                let outcome = await GroupMediaSender(ref: ref, account: account).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
                 if !outcome.failed.isEmpty {
                     for (id, why) in outcome.failed { tray.markFailed(id, reason: why) }
                     giveBack("Not sent: \(outcome.failed.count == 1 ? "one item" : "\(outcome.failed.count) items") couldn't be uploaded.")

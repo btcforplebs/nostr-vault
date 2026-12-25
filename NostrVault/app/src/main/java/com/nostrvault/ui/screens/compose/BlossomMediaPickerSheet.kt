@@ -56,6 +56,7 @@ internal fun BlossomMediaPickerSheet(
     val colors = LocalNostrVaultColors.current
     var blossomMedia by remember { mutableStateOf<List<BlossomMediaItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var unreachable by remember { mutableStateOf<String?>(null) }
     // The Media tab's type filter, shared both ways as on iOS.
     val (typeSelection, onTypeTap) = rememberMediaTypeSelection()
     // The Media tab's sort, so the headings match what that tab shows (iOS
@@ -85,6 +86,7 @@ internal fun BlossomMediaPickerSheet(
             } catch (e: Exception) {
                 Log.e("BlossomPicker", "Failed to load media", e)
                 withContext(Dispatchers.Main) {
+                    unreachable = (e as? com.nostrvault.ui.screens.ServersUnreachable)?.message
                     isLoading = false
                 }
             }
@@ -193,7 +195,7 @@ internal fun BlossomMediaPickerSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (blossomMedia.isEmpty()) "No media on your media servers" else "Nothing of this type",
+                        text = unreachable ?: if (blossomMedia.isEmpty()) "No media on your media servers" else "Nothing of this type",
                         color = SecondaryText,
                         fontSize = 14.sp
                     )

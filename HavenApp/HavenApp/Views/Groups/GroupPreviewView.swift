@@ -24,6 +24,8 @@ struct GroupPreviewView: View {
     @State private var code = ""
     @State private var showingCode = false
     @State private var working = false
+    /// The Join tap in progress; closing the preview cancels it.
+    @State private var attempt: GroupJoinAttempt?
     @State private var failure: String?
     @State private var openChat = false
     /// The account the preview opened under: another account closes it.
@@ -66,6 +68,7 @@ struct GroupPreviewView: View {
         }
         .onDisappear {
             // Closing mid-join takes the request back if it hasn't gone out (GroupJoinSheet's rule).
+            attempt?.cancel()
             if working, !isRequested { groups.cancelJoin(ref) }
             groups.endPreview(ref)
         }
@@ -236,20 +239,19 @@ struct GroupPreviewView: View {
     private func join(code: String?) {
         working = true
         failure = nil
+        let relayInvite = relayCode
+        relayCode = nil
+        let attempt = GroupJoinAttempt()
+        self.attempt = attempt
         Task {
-            if let rc = relayCode, let why = await groups.claimRelayInviteForJoin(ref, code: rc) {
-                relayCode = nil
-                working = false
-                failure = why
-                return
-            }
-            relayCode = nil
-            let result = await groups.join(ref, code: code)
+            let outcome = await attempt.run(
+                claim: relayInvite.map { rc in { await groups.claimRelayInviteForJoin(ref, code: rc) } },
+                join: { await groups.join(ref, code: code) })
             working = false
-            switch result {
-            case .joined: openChat = true
-            case .failed(let why): failure = why
-            case .waiting, .asking, .requested: break
+            switch outcome {
+            case .answered(.joined): openChat = true
+            case .inviteRefused(let why), .answered(.failed(let why)): failure = why
+            case .cancelled, .answered(.waiting), .answered(.asking), .answered(.requested): break
             }
         }
     }

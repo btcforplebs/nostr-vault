@@ -13,9 +13,10 @@ import com.nostrvault.service.BlossomService.Companion.TAG
 import com.nostrvault.service.BlossomService.UploadSource
 
     /**
-     * Uploads to every mirror at once and returns the link from the first that
-     * accepts the blob. The post doesn't wait for the rest: they finish in the
-     * background ([BlossomService.scope]). Same as iOS `firstHostingMirror`.
+     * Uploads to every mirror at once and returns the first link everyone can
+     * open. A server on the home network gets its copy, but its link is never
+     * the answer. The post doesn't wait for the rest: they finish in the
+     * background ([BlossomService.scope]).
      */
     internal suspend fun BlossomService.mirrorUploadPass(
         source: UploadSource,
@@ -45,7 +46,7 @@ import com.nostrvault.service.BlossomService.UploadSource
                         sha256 = sha256,
                         contentType = contentType,
                         authHeader = authHeader,
-                    )
+                    )?.takeUnless { com.nostrvault.relay.isPrivateNetworkURL(it) }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Log.w(TAG, "Mirror to $mirrorUrl failed: ${e.message}")

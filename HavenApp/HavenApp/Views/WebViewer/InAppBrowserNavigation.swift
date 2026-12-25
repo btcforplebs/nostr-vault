@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WebKit
 
 /// The in-app browser's rules for where a page may go.
@@ -50,12 +51,16 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        guard var url = action.request.url else { return decisionHandler(.cancel) }
         let isMain = action.targetFrame?.isMainFrame ?? true
         let isHere = action.targetFrame?.isMainFrame == true
         let fromMesh = webView.url?.scheme?.lowercased() == FipsURL.scheme
         // x.com sends in-app browsers to `x-safari-https://…`: open the real link here.
-        if isMain, let real = FipsURL.unwrapAppRedirect(url) {
+        // One around a `.fips` site is that site's own link: the rules below
+        // ask about it, and it never loads as a web page.
+        if isMain, let real = FipsURL.unwrapAppRedirect(url), FipsURL.isFipsHost(real.host) {
+            url = real
+        } else if isMain, let real = FipsURL.unwrapAppRedirect(url) {
             decisionHandler(.cancel)
             if real == lastUnwrapped {
                 lastUnwrapped = nil
@@ -205,6 +210,18 @@ final class InAppBrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate
     /// The content rules (`FipsURL.browserRulesJSON`): no `.fips` host ever
     /// reaches the network, and a mesh page reaches no internet host at all.
     nonisolated static var blockRules: String { FipsURL.browserRulesJSON }
+
+    /// Sends every `.fips` name in this store to a proxy that isn't there,
+    /// so WebKit never looks one up. The content rules can't do it alone:
+    /// WebKit connects to a tapped link's host before the app is asked. Any
+    /// other host, and a proxy set on the device, work as before. A page's
+    /// WebRTC servers go around it.
+    static func keepFipsNamesOffDNS(in store: WKWebsiteDataStore, port: NWEndpoint.Port = 1) {
+        var nowhere = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: port))
+        nowhere.matchDomains = ["fips"]
+        nowhere.allowFailover = false
+        store.proxyConfigurations = [nowhere]
+    }
 
     static func compileBlockRules() async -> WKContentRuleList? {
         await withCheckedContinuation { continuation in

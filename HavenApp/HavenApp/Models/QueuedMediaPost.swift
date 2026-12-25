@@ -54,11 +54,26 @@ struct QueuedMediaPost: Codable, Identifiable, Equatable {
     var refusedStatus: Int?
     /// The server's own words with that no (`X-Reason`), when it gave any.
     var refusedReason: String?
+    /// A file it still has to upload is no longer on this device, so no try
+    /// can send it. Optional so posts queued by older builds still decode.
+    var fileGone: Bool?
 
     /// Attachments still waiting for an outside server.
     var pendingMedia: [Media] { media.filter { $0.url == nil } }
 
     var isReady: Bool { pendingMedia.isEmpty }
+
+    /// A link saved by an older version may open only on the home network:
+    /// that file waits for a public server again, like one never uploaded.
+    mutating func dropHomeLinks() {
+        for index in media.indices {
+            guard let saved = media[index].url else { continue }
+            let link = URL(string: saved)
+            if let link, PublicMediaLink.opensForEveryone(link) { continue }
+            if media[index].sha256 == nil { media[index].sha256 = link.flatMap(MediaItemSize.blossomHash) }
+            media[index].url = nil
+        }
+    }
 
     /// The event content and tags, or nil while any attachment lacks a URL.
     func assembled() -> (content: String, tags: [[String]])? {
@@ -94,6 +109,11 @@ enum MediaUploadOutcomeMessage {
     /// sent as-is, so it is not queued.
     static let noOutsideServer =
         "Your post wasn't sent: no outside media server is set up, so nobody else could see this photo. Add your Mac or another server in Settings → Media Servers, then post again."
+
+    /// Every media server is on the home network or the mesh, so there is no
+    /// link others can open. Also shown for a message, profile or group photo.
+    static let homeServersOnly =
+        "Not sent: your media servers only work on your home network, so nobody else could open this file. Add a public media server in Settings → Media Servers, then try again."
 
     /// This phone has no server of its own and the home vault that passes
     /// photos on (the Mac, or a kiosk) did not take it. Saying "no server is
@@ -136,6 +156,11 @@ enum PostingAccount {
     static func resolve(active: String, owner: String) -> String {
         let trimmed = active.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? owner : trimmed
+    }
+
+    /// Whether the active account is the one a form was opened as.
+    static func isStill(_ lock: Lock, active: String, owner: String) -> Bool {
+        resolve(active: active, owner: owner) == lock.npub
     }
 
     /// True only when the account active now is still the one locked at Post,

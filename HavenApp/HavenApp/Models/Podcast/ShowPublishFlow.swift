@@ -107,6 +107,29 @@ enum ShowPublishFlow {
         return nil
     }
 
+    /// What Publish does after a try no relay confirmed. That try may still
+    /// come out, and a second episode event would not replace it.
+    enum NextTry: Equatable {
+        /// Nothing is out there yet: sign and send.
+        case sign
+        /// The same episode: send the very same signed event again.
+        case resend
+        /// It was changed since: take the first one back, then sign the new one.
+        case replace
+    }
+
+    static func nextTry(sent: PodcastEventBuilder.Episode?, sentShow: String, now: PodcastEventBuilder.Episode,
+                        show: String) -> NextTry {
+        guard var sent else { return .sign }
+        sent.publishedAt = now.publishedAt // the clock moved on, not the episode
+        return sent == now && sentShow.lowercased() == show.lowercased() ? .resend : .replace
+    }
+
+    /// The deletion request for an episode that was sent but not wanted.
+    static func takeBackTags(eventId: String) -> [[String]] {
+        [["e", eventId], ["k", String(PodcastDiscoveryKind.nativeEpisode)]]
+    }
+
     static func isHTTPS(_ s: String) -> Bool {
         guard let u = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         return u.scheme?.lowercased() == "https" && u.host?.isEmpty == false
