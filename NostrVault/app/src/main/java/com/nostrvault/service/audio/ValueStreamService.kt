@@ -42,12 +42,15 @@ class ValueStreamService @Inject constructor(
     private val walletStatus: WalletStatus,
     private val configStore: ConfigStore,
 ) : PlaybackObserver {
-    private val prefs = context.getSharedPreferences("nv_value_stream", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(ValueStreamSwitches.PREFS, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** The device's rate and limits, with the switch of [account]. */
-    private val _settings = MutableStateFlow(read(SETTINGS_KEY) ?: ValueStreamLedger.Settings())
+    private val _settings = MutableStateFlow(
+        // [follow] turns it on for an account that has it on.
+        (read<ValueStreamLedger.Settings>(ValueStreamSwitches.SETTINGS_KEY) ?: ValueStreamLedger.Settings()).copy(enabled = false),
+    )
     val settings: StateFlow<ValueStreamLedger.Settings> = _settings.asStateFlow()
     private val _ledger = MutableStateFlow(
         (read<ValueStreamLedger>(LEDGER_KEY) ?: ValueStreamLedger()).dropOld(now()).first,
@@ -89,8 +92,8 @@ class ValueStreamService @Inject constructor(
     private fun follow() {
         val now = configStore.activeAccountHexPubkey.value.lowercase()
         if (now.isEmpty() || (now == account && ready)) return
-        val switches = storedSwitches() ?: return
-        store(switches)
+        // Read from disk each time, so nothing here can bring back a removed account's switch.
+        val switches = ValueStreamSwitches.saved(prefs) ?: return
         ready = true
         account = now
         _note.value = null
@@ -99,25 +102,20 @@ class ValueStreamService @Inject constructor(
         save()
     }
 
-    /** Read from disk each time, so nothing here can bring back a removed account's switch. */
-    private fun storedSwitches(): ValueStreamSwitches? = ValueStreamSwitches.load(
-        saved = read(SWITCHES_KEY), old = _settings.value.enabled,
-        // Older configs can hold an account as raw hex.
-        accounts = configStore.config.value.allAccountNpubs()
-            .mapNotNull { nostrService.npubToHex(it) ?: it.takeIf { hex -> hex.length == 64 } }.toSet(),
-    )
-
-    private fun store(switches: ValueStreamSwitches) = prefs.edit().putString(SWITCHES_KEY, json.encodeToString(switches.on)).apply()
-
     fun update(settings: ValueStreamLedger.Settings) {
-        if (ready && settings.enabled != _settings.value.enabled) storedSwitches()?.let { store(it.with(account, settings.enabled)) }
+        if (settings.enabled != _settings.value.enabled) {
+            if (!ready) account = configStore.activeAccountHexPubkey.value.lowercase()
+            (ValueStreamSwitches.saved(prefs) ?: ValueStreamSwitches()).with(account, settings.enabled).save(prefs)
+            ready = account.isNotEmpty()
+            _ledger.value = _ledger.value.adopt(account)
+        }
         _settings.value = settings
         save()
     }
 
     /** The account was removed from this phone. */
     fun forgetAccount(hex: String) {
-        if (read<Map<String, Boolean>>(SWITCHES_KEY) != null) storedSwitches()?.let { store(it.without(hex)) }
+        ValueStreamSwitches.saved(prefs)?.without(hex)?.save(prefs)
     }
 
     /** What [pausedEpisodes] keeps an episode under: "off for this episode" is for the account that tapped it. */
@@ -240,18 +238,17 @@ class ValueStreamService @Inject constructor(
     }
 
     private fun save() {
-        prefs.edit()
-            .putString(SETTINGS_KEY, json.encodeToString(ValueStreamLedger.Settings.serializer(), _settings.value))
-            .putString(LEDGER_KEY, json.encodeToString(ValueStreamLedger.serializer(), _ledger.value))
-            .apply()
+        val edit = prefs.edit()
+        // The old switch for all accounts stays as it was until it is converted, and is off after that.
+        val device = _settings.value.copy(enabled = false)
+        if (ready) edit.putString(ValueStreamSwitches.SETTINGS_KEY, json.encodeToString(ValueStreamLedger.Settings.serializer(), device))
+        edit.putString(LEDGER_KEY, json.encodeToString(ValueStreamLedger.serializer(), _ledger.value)).apply()
     }
 
     private inline fun <reified T> read(key: String): T? =
         prefs.getString(key, null)?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
 
     companion object {
-        private const val SETTINGS_KEY = "settings"
-        private const val SWITCHES_KEY = "accounts"
         private const val LEDGER_KEY = "ledger"
         private const val PAUSE_FLUSH_MS = 10 * 60 * 1000L
 
