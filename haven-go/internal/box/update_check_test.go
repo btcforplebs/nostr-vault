@@ -267,13 +267,13 @@ func TestUpdateCheckRoutes(t *testing.T) {
 	if code, _ := get(member); code != 403 {
 		t.Fatalf("an added account read it: %d", code)
 	}
-	if code, _ := call(t, srv, &member, "POST", "/api/box/update/check", []byte("{}")); code != 403 {
+	if code, _ := call(t, srv, &member, "GET", "/api/box/update/check?t=1", nil); code != 403 {
 		t.Fatalf("an added account started one: %d", code)
 	}
 	if code, out := get(owner); code != 200 || out["state"] != UpdateIdle || len(g.asked) != 0 {
 		t.Fatalf("before a check: %d %v, asked %v", code, out, g.asked)
 	}
-	if code, out := call(t, srv, &owner, "POST", "/api/box/update/check", []byte("{}")); code != 202 || out["state"] != UpdateChecking {
+	if code, out := call(t, srv, &owner, "GET", "/api/box/update/check?t=1", nil); code != 202 || out["state"] != UpdateChecking {
 		t.Fatalf("start: %d %v", code, out)
 	}
 	var out map[string]any
@@ -288,7 +288,7 @@ func TestUpdateCheckRoutes(t *testing.T) {
 	}
 	// A store's box is never checked.
 	api.Updater = &Updater{Store: "umbrel"}
-	if _, out := call(t, srv, &owner, "POST", "/api/box/update/check", []byte(`{"n":2}`)); out["state"] != UpdateManaged || out["via"] != "umbrel" {
+	if _, out := call(t, srv, &owner, "GET", "/api/box/update/check?t=2", nil); out["state"] != UpdateManaged || out["via"] != "umbrel" {
 		t.Fatalf("store: %v", out)
 	}
 }

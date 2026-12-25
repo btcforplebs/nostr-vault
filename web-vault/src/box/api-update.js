@@ -1,6 +1,6 @@
 // Box API, Update area (haven-go/internal/box/update_check.go). First account only. Nothing here installs anything
 // except `update`, which runs the box's own NV_UPDATE_HOOK when it has one.
-//   POST update/check -> { state: "checking", ... }    starts looking for a newer release, answers at once
+//   GET  update/check?t=<ms> -> { state: "checking", ... }    starts looking for a newer release, answers at once
 //   GET  update?t=<ms> -> { state, running, runningUnknown, tag, page, version, notes, publishedAt, system, file, size,
 //                           command, checkedAt, via, hook }
 //     state: "idle" | "checking" | "current" | "available" (only this one has a command) | "noPackage" | "unsigned"
@@ -10,6 +10,6 @@
 /** `call`: api.js's signed caller, (method, name, payload) -> data. */
 export const updateApi = call => ({
   updateState: (t = Date.now()) => call("GET", `update?t=${t}`),
-  checkUpdate: (t = Date.now()) => call("POST", "update/check", { t }),
+  checkUpdate: (t = Date.now()) => call("GET", `update/check?t=${t}`),
   update: () => call("POST", "update", {}),
 })

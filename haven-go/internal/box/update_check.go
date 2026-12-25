@@ -3,14 +3,17 @@ package box
 // Finding the newest Linux release and proving it is ours. Nothing is
 // installed, and the package that is downloaded to be checked is not kept.
 //
-//	POST /api/box/update/check  first account: starts a check, answers at once
-//	GET  /api/box/update        first account: how the last check went (UpdateCheck)
+//	GET /api/box/update/check  first account: starts a check, answers at once
+//	GET /api/box/update        first account: how the last check went (UpdateCheck)
 //
 // A release is ours when it carries SignedListName: a Nostr event signed by
 // one of releaseKeys whose content (releaseList) names the release, its
 // version, what's new and each package's size and sha256. All the owner is
 // shown comes from that list, never from the release page around it. Without
 // a good signature there is no command, only what is wrong.
+//
+// Both are GETs: a check changes nothing in the vault, and the Linux app's
+// signer asks the owner to approve any POST it has no rule for.
 //
 // GitHub is asked only when the owner asks, never on a timer.
 

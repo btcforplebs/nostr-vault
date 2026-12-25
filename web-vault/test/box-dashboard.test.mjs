@@ -142,7 +142,7 @@ test("Update: a newer signed release shows its version, what's new and the comma
   const asked = [], box = mockBox({ update: newer })
   const el = await mount((url, init) => { asked.push(`${init.method} ${new URL(url).pathname}`); return box(url, init) })
   await tick(30)
-  assert.ok(!asked.includes("POST /api/box/update/check"), "opening the screen starts no check")
+  assert.ok(!asked.includes("GET /api/box/update/check"), "opening the screen starts no check")
   await checkUpdate(el)
   const t = el.textContent
   assert.match(t, /New versionVersion 1\.2\.0\+77/)
