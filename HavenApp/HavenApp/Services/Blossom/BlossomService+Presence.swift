@@ -101,11 +101,3 @@ extension BlossomService {
         }
     }
 }
-
-/// Whether one Blossom server holds a blob.
-enum BlobPresence: Sendable, Equatable {
-    case present
-    case absent
-    /// The server did not answer (offline, timeout, 5xx), so we do not know.
-    case unreachable
-}

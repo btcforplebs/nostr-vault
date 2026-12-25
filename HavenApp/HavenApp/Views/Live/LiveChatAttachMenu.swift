@@ -178,10 +178,6 @@ struct LiveChatAttachMenu: View {
     private func loadRelayMedia() {
         guard !isLoadingRelayMedia else { return }
         let relay = RelayProcessManager.shared
-        guard relay.isRunning && !relay.isBooting else {
-            relayMedia = []
-            return
-        }
         isLoadingRelayMedia = true
         Task {
             relayMedia = await ComposeView.relayBlossomMedia(
