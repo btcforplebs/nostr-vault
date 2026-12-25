@@ -16,7 +16,7 @@ enum PodcastShowDetails {
         guard let event = meta.event else {
             let list = try? await PodcastPublisher.currentOwnerList(owner, nostr: nostr)
             return .missing(answered: meta.answered, confirmedNone: meta.confirmedNone, hasDraft: hasDraft,
-                            listed: list.map { $0.contains(key) },
+                            listed: list.map { $0.shows.contains(key) },
                             known: known || meta.ahead || (asMe && AsMeShowStore.has(owner)))
         }
         var profile: PodcastShowOriginal.Profile?
