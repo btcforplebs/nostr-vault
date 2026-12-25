@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nostrvault.ui.theme.*
 import com.nostrvault.ui.components.ProseKeyboardOptions
 
@@ -13,11 +14,15 @@ import com.nostrvault.ui.components.ProseKeyboardOptions
 internal fun HighlightDialog(
     initialPassage: String,
     onDismiss: () -> Unit,
-    onPublish: (String, String) -> Unit,
+    /** The passage, the comment, and what to call with whether it was signed. */
+    onPublish: (String, String, (Boolean) -> Unit) -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
     var passage by remember { mutableStateOf(initialPassage) }
     var comment by remember { mutableStateOf("") }
+    var signing by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
+    val canPublish = passage.isNotBlank() && !signing
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Highlight") },
@@ -39,11 +44,19 @@ internal fun HighlightDialog(
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (refused) Text("Not signed, so nothing was published. Your words are still here.", color = ErrorRed, fontSize = 13.sp)
             }
         },
         confirmButton = {
-            TextButton(onClick = { onPublish(passage, comment) }, enabled = passage.isNotBlank()) {
-                Text("Publish", color = if (passage.isNotBlank()) colors.primary else SecondaryText)
+            TextButton(
+                onClick = {
+                    signing = true
+                    refused = false
+                    onPublish(passage, comment) { signed -> signing = false; refused = !signed }
+                },
+                enabled = canPublish,
+            ) {
+                Text(if (signing) "Signing…" else "Publish", color = if (canPublish) colors.primary else SecondaryText)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

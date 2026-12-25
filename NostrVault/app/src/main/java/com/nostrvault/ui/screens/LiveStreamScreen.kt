@@ -115,6 +115,11 @@ fun LiveStreamScreen(
     val status by viewModel.status.collectAsState()
     val sending by viewModel.sending.collectAsState()
     var chatInput by remember { mutableStateOf("") }
+    // A line that didn't go out comes back, before anything typed since.
+    val unsent by viewModel.unsent.collectAsState()
+    LaunchedEffect(unsent, stream?.address) {
+        stream?.let(viewModel::takeUnsent)?.let { chatInput = if (chatInput.isBlank()) it else "$it $chatInput" }
+    }
     var showZapSheet by remember { mutableStateOf(false) }
     var showHostMenu by remember { mutableStateOf(false) }
     var showReportStream by remember { mutableStateOf(false) }

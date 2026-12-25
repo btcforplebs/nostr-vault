@@ -495,6 +495,16 @@ private fun LnurlAmountInput(
 
 // ── History ───────────────────────────────────────────────────────
 
+/** Where History says it couldn't load: above the payments, or at the end when "Show more" failed. */
+internal data class HistoryNotice(val above: String?, val below: String?)
+
+internal fun historyNotice(error: String?, hasRows: Boolean, atEnd: Boolean): HistoryNotice = when {
+    error == null -> HistoryNotice(null, null)
+    !hasRows -> HistoryNotice(error, null)
+    atEnd -> HistoryNotice(null, error)
+    else -> HistoryNotice("$error\nThe payments below are from before, so new ones may be missing.", null)
+}
+
 @Composable
 private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> Unit) {
     val transactions by viewModel.transactions.collectAsState()
@@ -504,6 +514,7 @@ private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> U
     val me = viewModel.myPubkey
     val loading by viewModel.historyLoading.collectAsState()
     val error by viewModel.historyError.collectAsState()
+    val errorAtEnd by viewModel.historyErrorAtEnd.collectAsState()
     val unsupported by viewModel.historyUnsupported.collectAsState()
     val canLoadMore by viewModel.canLoadMoreHistory.collectAsState()
 
@@ -526,9 +537,10 @@ private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> U
             "Your wallet doesn't share its payment history with apps. If it supports it, " +
                 "reconnect the wallet with \"transaction history\" (list transactions) allowed."
         )
-        error != null && transactions.isEmpty() -> Text(error!!, color = ErrorRed, fontSize = 12.sp)
-        transactions.isEmpty() && !loading -> WalletCaption("No payments yet.")
+        transactions.isEmpty() && !loading && error == null -> WalletCaption("No payments yet.")
         else -> {
+            val notice = historyNotice(error, transactions.isNotEmpty(), errorAtEnd)
+            notice.above?.let { Text(it, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp)) }
             val now = System.currentTimeMillis()
             transactions.forEachIndexed { index, tx ->
                 val zap = zapDetails[tx.id]
@@ -545,6 +557,7 @@ private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> U
                     HorizontalDivider(color = SecondaryText.copy(alpha = 0.2f))
                 }
             }
+            notice.below?.let { Text(it, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
             if (canLoadMore) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
