@@ -101,8 +101,9 @@ struct ComposeView: View {
     @State var showingMediaPicker = false
     @State var showingMemeEditor = false
     @State var isFetchingGif = false
-    /// A pasted video is copied to disk before it attaches, and one from
-    /// another device over Universal Clipboard is still in transit.
+    /// A pasted video is copied to disk before it attaches (one from another
+    /// device over Universal Clipboard is still in transit), and a pasted
+    /// link is downloaded.
     @State var isPastingVideo = false
     @State var showingDiscardConfirm = false
     @StateObject var draftService = DraftService.shared
@@ -321,7 +322,10 @@ struct ComposeView: View {
                 isPresented: $showingDiscardConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Save Draft") { performDismiss() }
+                Button("Save Draft") {
+                    note.cancelled = true
+                    performDismiss()
+                }
                 Button("Discard", role: .destructive) { discardDraftAndDismiss() }
                 Button("Keep Editing", role: .cancel) { }
             }
@@ -344,6 +348,7 @@ struct ComposeView: View {
             .overlay { AccountSwitchFlashLayer() }
             #endif
             .onAppear {
+                note.picks.reopen()
                 // A reply for another account's note: be that account before
                 // anything is typed, so the avatar, the signer and a remote
                 // signer's connection are all that account's.
@@ -380,6 +385,7 @@ struct ComposeView: View {
             }
             .onDisappear {
                 // performDismiss already handles auto-save cancellation and final save.
+                note.picks.close()
                 cleanupAttachmentTempFiles()
             }
             .sheet(isPresented: $showBlossomPicker) {
@@ -460,6 +466,7 @@ struct ComposeView: View {
                                 isFocused: $isEditorFocused,
                                 fontSize: ComposeView.editorFontSize,
                                 minHeight: 200,
+                                isLocked: isPosting,
                                 onPasteMedia: isPosting ? nil : { handlePasteFromClipboard() }
                             )
                                 #if os(iOS)

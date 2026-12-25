@@ -15,6 +15,7 @@ extension ComposeView {
         if hasSavableContent {
             showingDiscardConfirm = true
         } else {
+            note.cancelled = true
             // Closed with nothing kept as a draft: take back what went up.
             withdrawHostedUploads()
             performDismiss()
@@ -22,6 +23,7 @@ extension ComposeView {
     }
 
     func discardDraftAndDismiss() {
+        note.cancelled = true
         autoSaveTask?.cancel()
         withdrawHostedUploads()
         if let id = draftId {

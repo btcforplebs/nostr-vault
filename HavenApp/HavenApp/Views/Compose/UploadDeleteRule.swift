@@ -49,3 +49,23 @@ enum UploadDeleteRule {
         return fresh.servers
     }
 }
+
+/// Deletes that had to wait for another photo's upload to end. Asked once and
+/// refused, a delete used to be forgotten, and the photo stayed on the servers
+/// after the note was thrown away.
+struct HeldUploadDeletes {
+    private(set) var hashes: [String] = []
+
+    /// Remembers a blob whose photo left the note.
+    mutating func hold(_ sha256: String) {
+        if !hashes.contains(sha256) { hashes.append(sha256) }
+    }
+
+    /// Everything held, once nothing is uploading any more; until then it all
+    /// stays held. Each one still goes through `UploadDeleteRule`.
+    mutating func ready(anyUnfinished: Bool) -> [String] {
+        guard !anyUnfinished else { return [] }
+        defer { hashes = [] }
+        return hashes
+    }
+}

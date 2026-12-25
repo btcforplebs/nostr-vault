@@ -75,10 +75,24 @@ extension ComposeView {
             #endif
 
             // 1. Media. Each attachment began uploading when it was picked;
-            // wait only for the ones still going (ComposeView+Uploads).
+            // wait only for the ones still going (ComposeView+Uploads), after
+            // any photo still being read (from iCloud, say) has joined them.
+            if note.picks.open > 0 {
+                isUploading = true
+                guard await note.picks.allArrived() else {
+                    // The alert already says which one couldn't be read.
+                    isUploading = false
+                    isPosting = false
+                    return
+                }
+            }
             if attachments.contains(where: { $0.upload != .hosted }) { isUploading = true }
             let uploadFailure = await finishUploadsForPost(lockedHex: lockedHex)
             isUploading = false
+            guard !note.cancelled else {
+                isPosting = false
+                return
+            }
             if let uploadFailure {
                 error = uploadFailure
                 isPosting = false
@@ -221,6 +235,10 @@ extension ComposeView {
             let accountUnchanged = await MainActor.run {
                 PostingAccount.resolve(active: configService.config.activeAccountNpub, owner: configService.config.ownerNpub) == lockedNpub
             }
+            guard !note.cancelled else {
+                isPosting = false
+                return
+            }
             guard accountUnchanged else {
                 await MainActor.run {
                     ErrorNotificationManager.shared.show(Self.accountChangedMessage)
@@ -257,6 +275,11 @@ extension ComposeView {
             }
 
             DispatchQueue.main.async {
+                // Cancelled while it was signed.
+                guard !note.cancelled else {
+                    isPosting = false
+                    return
+                }
                 // Checked here, in the same main-queue turn that hands the note to
                 // PendingPostManager (which cancels on any later switch), so no
                 // switch can slip in between the check and the hand-off.

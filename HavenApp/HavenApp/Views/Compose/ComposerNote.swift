@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -62,6 +63,17 @@ final class ComposerNote: ObservableObject {
     /// from then on removing or discarding deletes nothing, even after a
     /// failed send, since a queued or pending note may hold the links.
     var postTapped = false
+    /// Photos, videos and links picked but not read yet.
+    let picks = PickedLoads()
+    /// Uploads to take back once nothing else is uploading.
+    var heldDeletes = HeldUploadDeletes()
+    /// Cancel closed the composer while Post was still at work: nothing goes out.
+    var cancelled = false
+    private var picksChange: AnyCancellable?
+
+    init() {
+        picksChange = picks.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+    }
 
     private func shiftAnchors(from old: String, to new: String) {
         guard old != new, !anchors.isEmpty else { return }

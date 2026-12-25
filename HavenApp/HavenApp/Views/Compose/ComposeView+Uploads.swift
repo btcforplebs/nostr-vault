@@ -20,6 +20,7 @@ extension ComposeView {
             await previous?.value
             guard !Task.isCancelled else { return }
             await runUpload(id)
+            deleteHeldUploads()
         }
         note.uploads[id] = task
         note.lastUpload = task
@@ -237,6 +238,7 @@ extension ComposeView {
         if let attachment, attachment.upload == .hosted, let sha256 = attachment.sha256 {
             deleteIfUnused(sha256: sha256)
         }
+        deleteHeldUploads()
     }
 
     /// The note is being thrown away: delete every photo it put on an outside server.
@@ -252,8 +254,23 @@ extension ComposeView {
     /// left in this note has the same hash, Post was never tapped, and the
     /// account that uploaded it is the active one. Only the servers asked
     /// before the upload are sent the delete; this device's vault keeps its copy.
+    ///
+    /// While another photo is uploading it waits, and is asked again when
+    /// that one is done or gone (`deleteHeldUploads`).
     @MainActor
     private func deleteIfUnused(sha256: String) {
+        note.heldDeletes.hold(sha256)
+        deleteHeldUploads()
+    }
+
+    @MainActor
+    private func deleteHeldUploads() {
+        let anyUnfinished = note.attachments.contains { !$0.upload.isFinished }
+        for sha256 in note.heldDeletes.ready(anyUnfinished: anyUnfinished) { deleteNow(sha256: sha256) }
+    }
+
+    @MainActor
+    private func deleteNow(sha256: String) {
         guard let servers = UploadDeleteRule.deleteTargets(
             sha256: sha256, fresh: note.freshUploads[sha256],
             otherHashes: note.attachments.map(\.sha256),
