@@ -210,6 +210,12 @@ class GlobalSearchSession(
         scope.cancel()
     }
 
+    /** Which of these notes this device's own relay holds, whoever else also returned them. */
+    fun onPhone(notes: Collection<FeedNote>): List<FeedNote> = synchronized(lock) {
+        val keys = sourceKeys[PHONE_SOURCE_ID] ?: return emptyList()
+        notes.filter { "n:${it.id}" in keys }
+    }
+
     // ── Sources ──────────────────────────────────────────────────────
 
     /** Sticky facts about how a source's sockets ended; see [finalSourceStatus]. */

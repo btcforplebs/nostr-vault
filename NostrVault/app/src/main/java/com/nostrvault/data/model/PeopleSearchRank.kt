@@ -139,6 +139,18 @@ object PeopleSearchRank {
         return best
     }
 
+    /**
+     * Whether every word of [query] is in [person]'s display name, name or
+     * NIP-05, in any order ("Alma Brook" finds Brook Alma). False for a match
+     * on the bio alone, or one only a search relay can see.
+     */
+    fun matchesName(query: String, person: Person): Boolean {
+        val terms = fold(query).split(' ', '\t', '\n').filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return false
+        val names = folds(person).names
+        return terms.all { term -> names.any { it.contains(term) } }
+    }
+
     // ── Fold cache ──
     // Find someone and mentions rank the whole profile cache on every
     // keystroke; NFKD-folding every name and bio each time cost 7 ms at 2k

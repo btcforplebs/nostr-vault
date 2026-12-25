@@ -112,6 +112,7 @@ internal fun NavGraphBuilder.tabRoutes(
                 onReply = { navController.navigate(Screen.ComposeNote.createRoute(replyToNoteId = it)) },
                 onQuote = { navController.navigate(Screen.ComposeNote.createRoute(quoteToNoteId = it)) },
                 onAddressClick = { navController.navigate(Screen.AddressLink.createRoute(it)) },
+                onVaultSearch = navController::openVaultSearch,
             ),
         )
     }

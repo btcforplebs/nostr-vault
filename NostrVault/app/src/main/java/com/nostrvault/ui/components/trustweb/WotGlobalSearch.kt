@@ -40,6 +40,8 @@ class WotSearchNav(
     val onReply: (String) -> Unit,
     val onQuote: (String) -> Unit,
     val onAddressClick: (String) -> Unit,
+    /** Opens the Vault's search on what was typed here. */
+    val onVaultSearch: (String) -> Unit,
 )
 
 /**
@@ -81,6 +83,7 @@ internal fun WotGlobalSearch(
         onProfileClick = onProfileClick,
         onReply = nav?.onReply ?: {},
         onQuote = nav?.onQuote ?: {},
+        onVaultSearch = nav?.onVaultSearch,
     )
 
     // Your own notes are in the Vault's search; this one is for everyone else.

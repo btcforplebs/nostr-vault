@@ -100,6 +100,10 @@ class SearchViewModel @Inject constructor(
     /** The query the fold last opened itself for, so a fold you closed stays closed while it streams. */
     private var outsideAutoOpenedFor = ""
 
+    /** Notes of yours that match but belong to the Vault's search: "N in your Vault" when nothing else does. */
+    private val _inYourVault = MutableStateFlow(0)
+    val inYourVault = _inYourVault.asStateFlow()
+
     private val _isSearching = MutableStateFlow(false)
     val isSearching = _isSearching.asStateFlow()
 
@@ -392,6 +396,10 @@ class SearchViewModel @Inject constructor(
             unblocked, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey.lowercase()),
         )
         val mine = if (hidesOwnNotes) SearchOwnNotesFilter.apply(unmuted, nostrService.ownSearchPubkeys()) else unmuted
+        // The Vault searches the account in use, on this device: count only what it will find.
+        _inYourVault.value = if (!hidesOwnNotes) 0 else session?.onPhone(
+            unmuted.notes.filter { it.pubkey.equals(nostrService.activeHexPubkey, ignoreCase = true) },
+        )?.size ?: 0
         val shown = _filter.value.apply(mine, nostrService.activeHexPubkey, feedService.followedPubkeys.value.toSet())
         val circle = circle ?: return shown.also { _outside.value = GlobalSearchResults() }
         val split = SearchResultsOrder.apply(shown, sessionQuery, circle)
@@ -416,6 +424,7 @@ class SearchViewModel @Inject constructor(
         session = null
         rawResults = GlobalSearchResults()
         _outside.value = GlobalSearchResults()
+        _inYourVault.value = 0
         _foundAnything.value = false
         _sources.value = emptyList()
     }

@@ -6,6 +6,8 @@ package com.nostrvault.data.model
  * rank copy) counted inside your web. Then split by your web: people and notes
  * from outside fold under "N from outside your web" (Logen 2026-11-13 option
  * B; an exact name outside stays in the fold, 5d1ce4cb #1).
+ * People come before the notes only when their name matches; the ones found by
+ * bio go below, in [GlobalSearchResults.bioProfiles] (Logen 2026-12-25).
  * iOS: `SearchView+Search.filteredResults`.
  */
 object SearchResultsOrder {
@@ -14,7 +16,7 @@ object SearchResultsOrder {
         val inside: GlobalSearchResults = GlobalSearchResults(),
         val outside: GlobalSearchResults = GlobalSearchResults(),
     ) {
-        val outsideCount: Int get() = outside.profiles.size + outside.notes.size
+        val outsideCount: Int get() = outside.profiles.size + outside.notes.size + outside.bioProfiles.size
     }
 
     /** In the rank copy at all: placed by the Haven, so not outside (Logen 5d1ce4cb #6; iOS A3). */
@@ -28,7 +30,12 @@ object SearchResultsOrder {
         val distant = distant(circle)
         val (insideNotes, outsideNotes) = SearchRanking.rankNotes(results.notes, circle.own, circle.follows, circle.web, distant)
             .partition { SearchRanking.tier(it.pubkey, circle.own, circle.follows, circle.web, distant) < SearchRanking.OUTSIDE_TIER }
-        return Split(GlobalSearchResults(insidePeople, insideNotes), GlobalSearchResults(outsidePeople, outsideNotes))
+        return Split(sections(insidePeople, insideNotes, query), sections(outsidePeople, outsideNotes, query))
+    }
+
+    private fun sections(people: List<FeedProfile>, notes: List<FeedNote>, query: String): GlobalSearchResults {
+        val (named, bio) = people.partition { PeopleSearchRank.matchesName(query, PeopleSearchRank.person(it)) }
+        return GlobalSearchResults(named, notes, bio)
     }
 
     /**
