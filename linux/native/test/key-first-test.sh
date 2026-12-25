@@ -20,6 +20,17 @@ chmod 755 "$T"; cp "$HERE/key-first-probe.py" "$T/"; chmod 644 "$T/key-first-pro
 # A session bus that can start nothing: no keyring, whose own prompt nobody here would answer (key-test.sh has those).
 echo '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd"><busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' >"$T/bus.conf"
 way4="" way6=""
+# Up again for whatever comes next, as another device sees it: the page answers about half a second before the relay
+# behind it does (a WebSocket gets a 503 until then). curl keeps a WebSocket open until -m ends it.
+relay_up() {
+  at=$(ip -4 -o addr show scope global | awk '{ sub("/.*", "", $4); print $4; exit }'):$(sed -n 's/^NV_PORT=//p' "$ENV")
+  for i in $(seq 1 60); do
+    [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+      -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://$at/")" = 101 ] && return 0
+    sleep 1
+  done
+  return 1
+}
 back() {
   if [ -e "$T/vault.env" ]; then
     mv -f "$T/vault.env" "$ENV"
@@ -27,9 +38,7 @@ back() {
   fi
   [ -z "$way4" ] || ip route add $way4
   [ -z "$way6" ] || ip -6 route add $way6
-  [ "$WHAT" = flatpak ] || for i in $(seq 1 60); do # up again for whatever comes next
-    curl -fsS -m 3 "http://127.0.0.1:$(sed -n 's/^NV_PORT=//p' "$ENV")/" 2>/dev/null | grep -qi '<html' && break; sleep 1
-  done
+  [ "$WHAT" = flatpak ] || relay_up || { echo "FAIL: the vault put back takes no WebSocket on this machine's network address"; exit 1; }
 }
 trap back EXIT; trap 'exit 130' INT TERM HUP
 if [ "$WHAT" = deb ]; then
