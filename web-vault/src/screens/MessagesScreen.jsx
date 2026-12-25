@@ -26,6 +26,7 @@ import { hiddenFromUnread, useDmTrust } from "../components/useDmTrust.js"
 import { searchChats } from "../net/dm-search.js"
 import { RequestsButton, searchName } from "./MessagesTools.jsx"
 import { MessagesSearchBar, MessagesSearchButton } from "./MessagesSearchToggle.jsx"
+import { MessagesOlder, useOlderMessages } from "./MessagesOlder.jsx"
 import { splitConversations } from "../net/dm-trust.js"
 
 // The people strip under "New message" is the composer's @mention picker; its styles come with it.
@@ -160,7 +161,7 @@ export function SignerTrouble({ trouble, retry }) {
 
 /** Messages: a tab of its own on the phone (Logen 12-02, where Search was) and a rail row on the desktop. */
 export function MessagesScreen({ ctx }) {
-  const { messages, note, trouble, retry, refresh, more, loaded } = useMessages(ctx)
+  const { messages, note, trouble, retry, refresh, more, loaded, syncing } = useMessages(ctx)
   const { blocked } = useBlocks(ctx)
   const [to, setTo] = useState("")
   const [err, setErr] = useState("")
@@ -185,6 +186,8 @@ export function MessagesScreen({ ctx }) {
   const [tab, pickTab] = useMessagesTab()
   const unreadGroups = useLoudUnreadGroups(useGroups()) // muted groups leave the tab dot (group-mute.js)
   const groupsTab = !showRequests && tab === "groups"
+  // Older messages load while something is typed; the words stay on this page (net/dm-older.js).
+  const older = useOlderMessages(ctx, searching && !!query.trim() && !groupsTab, loaded && !syncing)
   const searchLabel = showRequests ? "Search requests" : "Search messages"
 
   useEffect(() => {
@@ -233,12 +236,13 @@ export function MessagesScreen({ ctx }) {
       )}
       {err && <div class="status-line error">{err}</div>}
       {searching && all.length > 0 && <MessagesSearchBar value={query} onInput={setQuery} label={searchLabel} onClose={() => setSearching(false)} />}
+      {searching && query.trim() && all.length > 0 && !note && <MessagesOlder older={older} />}
       {showRequests && <p class="status-line muted small">From people outside your Web of Trust. Replying moves a conversation to Messages.</p>}
       {!loaded && !all.length ? <>
           {ctx.session.method === "nip46" && <p class="status-line">Your signer may ask you to approve.</p>}
           <SkeletonList rowClass="dm-row" avatar={44} label="Opening your messages…" />
         </>
-        : query && all.length && !list.length ? <div class="empty"><strong>No matches</strong><p class="small">Nothing in your {showRequests ? "requests" : "messages"} matches “{query.trim()}”.</p></div>
+        : query && all.length && !list.length ? <div class="empty"><strong>{older.busy ? "Nothing found so far" : "No matches"}</strong><p class="small">Nothing in your {showRequests ? "requests" : "messages"} {older.done && !older.failed.length ? "" : "loaded here "}matches “{query.trim()}”.</p></div>
         : !list.length ? (note ? null : showRequests ? <div class="empty"><strong>No Requests</strong></div> : (
           // DMInboxView's empty state; the web composer is the "New message to" box above, not a button.
           <div class="empty"><strong>No Messages Yet</strong><p class="small">{requests.length ? <>Start an encrypted conversation with New message above.<br />Requests from people outside your Web of Trust are behind the tray at the top.</> : <>Start an encrypted conversation<br />with New message above</>}</p></div>

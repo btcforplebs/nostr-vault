@@ -247,6 +247,12 @@ const waiting = new Map() // id -> event, not asked yet
 // newest message it returned). A later look asks only for what is newer (inboxSince), so coming back to Messages
 // doesn't download the whole inbox again (perf review 2026-11-28 #1: 3.9 MB a visit). Refresh asks in full.
 const readFrom = new Map()
+// Where each relay's full read stopped, for the messages older than that (dm-older.js): url -> [until | null] in
+// dmFilters' order, null once it sent nothing.
+const stoppedAt = new Map()
+export const dmStops = url => stoppedAt.get(url) ?? null
+/** What an inbox is asked for: wraps to you, then the legacy messages to and from you. */
+export const dmFilters = me => [{ kinds: [1059], "#p": [me], limit: 500 }, { kinds: [4], "#p": [me], limit: 200 }, { kinds: [4], authors: [me], limit: 200 }]
 const listeners = new Set()
 let kept = null // this account's sealed cache (dm-cache.js), once opened
 export const getMessages = () => state
@@ -257,7 +263,7 @@ export function resetMessages(pubkey) {
   state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
   opened.clear()
   waiting.clear()
-  readFrom.clear()
+  readFrom.clear(); stoppedAt.clear()
   kept?.close(); kept = null
   refusals.clear()
   forgetDeclinedAuth() // another account's declines aren't this one's
@@ -300,12 +306,14 @@ export const TROUBLE_UNREACHABLE = "Your signer didn't answer, or its relay coul
  * Open `evs` a batch at a time, telling the screens after each batch, at most `limit` of them: never-asked ones first,
  * newest first, then ones the signer refused before. The rest wait for "Open more". -> { added, asked } (`asked`: how
  * many the signer was actually asked about)
+ * `keep: false`: not put in the sealed cache, which holds only so much and would drop newer messages for these.
+ * `rest()`: awaited after each batch, so a long look back leaves the page free to draw and type.
  * - not the user's (null): stays in `opened`, never asked again;
  * - the signer refused: freed to be asked again, until MAX_REFUSALS, then settled; `trouble` says how many;
  * - the signer stopped answering (a bunker that's offline: each request would wait out its timeout): the run stops,
  *   `trouble` says so, and what wasn't asked is asked next time.
  */
-async function take(evs, crypto, me, { limit = Infinity } = {}) {
+async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = null } = {}) {
   let added = 0, refused = 0, asked = 0
   const fresh = []
   for (const ev of evs) {
@@ -327,8 +335,8 @@ async function take(evs, crypto, me, { limit = Infinity } = {}) {
     let n = 0, lost = false, wrong = false
     got.forEach((m, j) => {
       const id = batch[j].id
-      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); kept?.add(m); n++; return }
-      if (!m?.failed) { kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
+      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); if (keep) kept?.add(m); n++; return }
+      if (!m?.failed) { if (keep) kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
       if (m.failed.wrongAccount) { opened.delete(id); lost = wrong = true; return }
       if (m.failed.unreachable) { opened.delete(id); lost = true; return }
       refused++
@@ -344,6 +352,7 @@ async function take(evs, crypto, me, { limit = Infinity } = {}) {
       return { added, asked, unreachable: true, wrongAccount: wrong }
     }
     if (n) { state = { ...state }; changed() }
+    if (rest) await rest()
   }
   if (refused) state = { ...state, trouble: TROUBLE_REFUSED(refused) }
   setMore()
@@ -368,6 +377,20 @@ export function openMore({ session, signer }, { crypto } = {}) {
     const c = crypto ?? cryptoFor(session, { signer })
     if (c.reason || !waiting.size || state.pubkey !== session.pubkey) return { added: 0, asked: 0 }
     return take([...waiting.values()], c, session.pubkey, { limit: openLimit(session) })
+  })
+}
+
+/** Messages found further back (dm-older.js): opened newest first, at most `limit`, then kept in Haven like any other.
+ *  Those past `limit` wait for "Open more". -> { added, asked, fresh } (`fresh`: how many this page hadn't seen) */
+export function openOlder({ vault, session, signer }, evs, { crypto, chat, limit = openLimit(session), store = true, rest } = {}) {
+  return oneAtATime(async () => {
+    const c = crypto ?? cryptoFor(session, { signer }), me = session.pubkey
+    const unseen = evs.filter(ev => ev?.id && !opened.has(ev.id) && !waiting.has(ev.id))
+    if (c.reason || state.pubkey !== me || !unseen.length) return { added: 0, asked: 0, fresh: 0 }
+    // A bunker's messages are kept: each cost the person's other device two requests.
+    const r = await take(unseen, c, me, { limit, keep: session.method === "nip46", rest })
+    if (store) (async () => { const s = chat ?? chatStore(vault); for (const w of unseen) if (w.kind === 1059) await s.event(w).catch(() => {}) })()
+    return { ...r, fresh: unseen.length }
   })
 }
 
@@ -403,7 +426,7 @@ export function loadMessages(ctx, relays, opts = {}) {
 
 // The DM reads answer AUTH (dm-read-auth.js): a Haven inbox hands its wraps only to its owner. `net` is for tests.
 // A bunker account signs in only from `Sign in now` (`button`, Logen df3ddfa2); once it has, the screens look again.
-const readSigning = ctx => ({ sign: (url, template) => authFor(ctx, url)(template), who: ctx.session?.pubkey, authWait: ctx.session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other, button: ctx.session?.method === "nip46" })
+export const readSigning = ctx => ({ sign: (url, template) => authFor(ctx, url)(template), who: ctx.session?.pubkey, authWait: ctx.session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other, button: ctx.session?.method === "nip46" })
 async function load({ vault, session, signer }, relays, { crypto, net = pool, wait = 8000, chat, clock = Date.now, cache = {}, full = false,
   query = (r, f, o) => queryWithAuth(net, r, f, { ...o, ...readSigning({ session, signer }) }) } = {}) {
   const me = session.pubkey
@@ -446,17 +469,14 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       const prev = full ? null : readFrom.get(url)
       const since = inboxSince(prev)
       const f = filter => (since == null ? filter : { ...filter, since })
-      const got = await Promise.all([
-        query([url], f({ kinds: [1059], "#p": [me], limit: 500 }), { maxWait: wait }),
-        query([url], f({ kinds: [4], "#p": [me], limit: 200 }), { maxWait: wait }),
-        query([url], f({ kinds: [4], authors: [me], limit: 200 }), { maxWait: wait }),
-      ].map(p => Promise.resolve(p).catch(() => null)))
+      const got = await Promise.all(dmFilters(me).map(filter => query([url], f(filter), { maxWait: wait })).map(p => Promise.resolve(p).catch(() => null)))
       if (got.every(g => g === null)) return watch.failed()
       const evs = got.flatMap(g => g ?? [])
       // Counted as read only when all three asks answered: a relay that missed one is read in full next time.
       if (state.pubkey === me && got.every(g => g !== null)) {
         const newest = evs.reduce((n, e) => Math.max(n, e.created_at ?? 0), prev?.newest ?? 0)
         readFrom.set(url, { at: began, newest: newest || undefined })
+        if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, got.map(g => (g.length ? Math.min(...g.map(e => e.created_at)) : null)))
       }
       await open(evs)
       watch.answered()

@@ -212,10 +212,11 @@ export const forgetAnswers = () => { answered.clear(); answeredFor = null }
  * Starts one Global search. `onUpdate({ people: [kind 0], notes: [kind 1], sources: [{ id, label, state, count, reason }],
  * finished, slow, mine: { count, more } })` runs as results land; state is "searching" | "found" | "failed". -> cancel():
  * nothing is published after it. `own`: the accounts whose notes are left out, before MAX_NOTES is cut and before a
- * source's hits are counted; `me`'s that match are `mine`, the Vault search's. `slow`: QUIET_MS have passed.
+ * source's hits are counted; those kept here that match are `mine`, the Vault search's
+ * (`alsoMine(text)`: the other accounts' own, vault-other-accounts.js). `slow`: QUIET_MS have passed.
  * `subscribe`, `online` and the timers are for tests.
  */
-export function startSearch(text, { vault, me, own = [], relays = SEARCH_RELAYS, onUpdate, online = globalThis.navigator?.onLine !== false,
+export function startSearch(text, { vault, me, own = [], alsoMine = null, relays = SEARCH_RELAYS, onUpdate, online = globalThis.navigator?.onLine !== false,
   subscribe = (urls, filter, params) => pool.subscribeEose(urls, filter, params), hardCap = HARD_CAP_MS,
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   const key = text.trim().toLowerCase()
@@ -226,13 +227,14 @@ export function startSearch(text, { vault, me, own = [], relays = SEARCH_RELAYS,
   let done = false, cancelled = false, scheduled = null, started = false, cap = null
   const closers = []
   const add = (id, label) => sources.set(id, { id, label, state: "searching", count: 0, hits: new Set(), open: 0, reasons: [] })
+  const countMine = ev => { if (words && matchesNote(words, ev) && !myNotes.has(ev.id)) { myNotes.add(ev.id); publishSoon() } }
   const take = (src, ev) => {
     if (done || !ev?.id) return
     if (ev.kind === 0) { const have = people.get(ev.pubkey); if (!have || ev.created_at > have.created_at) people.set(ev.pubkey, ev) }
     else if (ev.kind !== 1) return
     else if (!mineToo.has(ev.pubkey)) notes.set(ev.id, ev)
     else { // yours: counted for the Vault, never a hit here. Only this browser's copies, which its search reads.
-      if (src.id === HAVEN_SOURCE && ev.pubkey === me && words && matchesNote(words, ev) && !myNotes.has(ev.id)) { myNotes.add(ev.id); publishSoon() }
+      if (src.id === HAVEN_SOURCE && ev.pubkey === me) countMine(ev)
       return
     }
     src.hits.add(ev.kind === 0 ? `p:${ev.pubkey}` : ev.id)
@@ -292,6 +294,7 @@ export function startSearch(text, { vault, me, own = [], relays = SEARCH_RELAYS,
   if (vault) {
     Promise.all([
       readFeed(),
+      alsoMine?.(text).then(evs => { if (!done) evs.forEach(countMine) }).catch(() => {}),
       me ? vault.outbox.query({ kinds: [1], authors: [me], search: text, limit: OWN_NOTE_LIMIT }).catch(() => []).then(evs => { if (evs.length >= OWN_NOTE_LIMIT) moreMine = true; for (const ev of evs) take(haven, ev) }) : null,
     ]).then(() => settle(haven, false))
   } else settle(haven, true, "Vault not open")
