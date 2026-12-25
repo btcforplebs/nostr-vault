@@ -61,7 +61,7 @@ test("the group chat: Join sits in the header beside Info, the Join bar is gone,
   const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
   const head = src.slice(src.indexOf("<header"), src.indexOf("</header>"))
   assert.match(head, /<GroupVoiceJoin [^>]*onOpen=\{openVoice\}/)
-  // The Linux window (no WebRTC) opens the room in the browser from the Join tap itself (voice-handoff.test.mjs).
+  // The Linux window opens the room in the browser from the Join tap itself (voice-handoff.test.mjs).
   assert.match(src, /const openVoice = \(\) => \{ if \(voiceNeedsBrowser\(\)\) openVoiceInBrowser\(ref\); setVoiceJoin\(true\); setVoice\(true\) \}/)
   assert.ok(head.indexOf("<GroupVoiceJoin") < head.indexOf('{info ? "Chat" : "Info"}'), "Join, then Info, at the top right")
   assert.doesNotMatch(src, /GroupVoiceBar /)
