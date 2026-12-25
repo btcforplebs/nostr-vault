@@ -1,4 +1,6 @@
 import Foundation
+import AVFoundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// A file picked from this device's vault for a note. Its link is only good
@@ -15,6 +17,21 @@ enum VaultPick {
     static func mustGoUp(link: URL, asking: () async -> BlobPresence) async -> Bool {
         if MediaShareLink.isLoopback(link) { return true }
         return await asking() == .absent
+    }
+
+    /// What the file is, going by what is in it. The vault lists a file it
+    /// doesn't know under Other, and an older QuickTime video is one of those:
+    /// taken for a photo, its location would not be found. `listed` stands
+    /// when neither a photo nor a movie can be read out of it.
+    static func contentType(of blob: URL, listed: UTType) async -> UTType {
+        if let source = CGImageSourceCreateWithURL(blob as CFURL, nil),
+           let found = (CGImageSourceGetType(source) as String?).flatMap({ UTType($0) }) { return found }
+        if listed.conforms(to: .audiovisualContent) { return listed }
+        // AVFoundation goes by the name too.
+        guard let named = namedCopy(of: blob, type: .quickTimeMovie) else { return listed }
+        defer { try? FileManager.default.removeItem(at: named) }
+        guard let tracks = try? await AVURLAsset(url: named).load(.tracks), !tracks.isEmpty else { return listed }
+        return .quickTimeMovie
     }
 
     /// The vault names a file by its hash alone; location removal and video

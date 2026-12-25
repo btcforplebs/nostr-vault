@@ -194,16 +194,17 @@ extension BlossomService {
     /// whether it already has `sha256`. Returns the outside servers asked
     /// when every one, the vault included, clearly answered 404; nil when any
     /// has it or could not say (`UploadDeleteRule.isFresh`), so a blob already
-    /// in another note is never deleted.
-    func serversLackingBlob(sha256: String) async -> [String]? {
+    /// in another note is never deleted. A file picked from the vault
+    /// (`fromVault`) is there of course, so only the outside servers count.
+    func serversLackingBlob(sha256: String, fromVault: Bool = false) async -> [String]? {
         let outside = await MainActor.run {
             configService.config.blossomDeleteTargets(
                 ownerServerList: nostrService.serverLists[nostrService.activeHexPubkey] ?? [],
                 photoURL: nil, includeHomeVault: false)
         }
-        let vault = await localBlossomURL()
+        let vault = fromVault ? [] : [await localBlossomURL()]
         let statuses = await withTaskGroup(of: Int?.self) { group in
-            for server in [vault] + outside {
+            for server in vault + outside {
                 group.addTask { [self] in await headStatus(server: server, sha256: sha256) }
             }
             var all: [Int?] = []

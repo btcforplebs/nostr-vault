@@ -32,7 +32,7 @@ extension ComposeView {
 
     @MainActor
     private func runUpload(_ id: UUID) async {
-        guard let attachment = note.attachments.first(where: { $0.id == id }) else { return }
+        guard var attachment = note.attachments.first(where: { $0.id == id }) else { return }
         #if os(iOS)
         // An upload started while writing can still be going when the app is
         // left; ask for the time to finish it, and give it back when that
@@ -48,11 +48,14 @@ extension ComposeView {
         if attachment.pickedFromVault, let blob = attachment.relayBlobFile {
             note.update(id) { $0.upload = .uploading(progress: 0) }
             if await vaultPickMustGoUp(attachment, blob: blob) {
+                attachment.type = await VaultPick.contentType(of: blob, listed: attachment.type)
+                mimeType = attachment.type.preferredMIMEType ?? "application/octet-stream"
                 vaultCopy = VaultPick.namedCopy(of: blob, type: attachment.type)
                 guard vaultCopy != nil else { return fail(id, "Couldn't read that file from your vault.") }
                 note.update(id) {
                     $0.url = nil
                     $0.isUploaded = false
+                    $0.type = attachment.type
                 }
             }
             guard !Task.isCancelled, note.attachments.contains(where: { $0.id == id }) else { return }
@@ -131,7 +134,7 @@ extension ComposeView {
                 return fail(id, "Failed to read the file for upload.")
             }
             sha256 = hash
-            freshServers = await blossomService.serversLackingBlob(sha256: hash)
+            freshServers = await blossomService.serversLackingBlob(sha256: hash, fromVault: vaultCopy != nil)
             if vaultCopy != nil, !attachment.isVideo {
                 pixelSize = (try? Data(contentsOf: fileURL, options: .mappedIfSafe)).flatMap { ComposeView.pixelSize(ofImageData: $0) }
             } else {

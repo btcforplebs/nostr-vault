@@ -1,5 +1,6 @@
 import ImageIO
 import UniformTypeIdentifiers
+import AVFoundation
 import XCTest
 @testable import MediaLogic
 
@@ -97,5 +98,90 @@ final class VaultPickTests: XCTestCase {
             XCTAssertFalse(text.contains("!relay.isBooting"), file)
             XCTAssertFalse(text.contains("!relayManager.isBooting"), file)
         }
+    }
+
+    /// A QuickTime video that doesn't start by naming its kind, as older ones don't.
+    private func unnamedVideo() async throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let movie = folder.appendingPathComponent("m.mov")
+        let writer = try AVAssetWriter(outputURL: movie, fileType: .mov)
+        let place = AVMutableMetadataItem()
+        place.identifier = .quickTimeMetadataLocationISO6709
+        place.dataType = kCMMetadataDataType_QuickTimeMetadataLocation_ISO6709 as String
+        place.value = "+01.5000+002.5000/" as NSString
+        writer.metadata = [place]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for n in 0..<3 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try XCTUnwrap(frames.pixelBufferPool), &buffer)
+            XCTAssertTrue(frames.append(try XCTUnwrap(buffer), withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 10)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        var data = try Data(contentsOf: movie)
+        XCTAssertEqual(String(decoding: data[4..<8], as: UTF8.self), "ftyp")
+        data.replaceSubrange(4..<8, with: Data("free".utf8))
+        let blob = folder.appendingPathComponent(sha)
+        try data.write(to: blob)
+        return blob
+    }
+
+    func testAVideoTheVaultDoesNotKnowLosesItsLocationToo() async throws {
+        let blob = try await unnamedVideo()
+        // What the picker calls a file listed under Other.
+        let type = await VaultPick.contentType(of: blob, listed: .image)
+        XCTAssertTrue(type.conforms(to: .movie), "\(type)")
+        let copy = try XCTUnwrap(VaultPick.namedCopy(of: blob, type: type))
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let before = await MediaPrivacy.videoHasLocation(AVURLAsset(url: copy))
+        XCTAssertEqual(before, true)
+        let cleaned = await MediaPrivacy.removingLocation(fromFileAt: copy)
+        let clean = try XCTUnwrap(cleaned)
+        defer { try? FileManager.default.removeItem(at: clean) }
+        let after = await MediaPrivacy.videoHasLocation(AVURLAsset(url: clean))
+        XCTAssertEqual(after, false)
+    }
+
+    func testWhatIsInTheFileDecidesItsKind() async throws {
+        let blob = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: blob) }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(blob as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let photo = await VaultPick.contentType(of: blob, listed: .quickTimeMovie)
+        XCTAssertEqual(photo, .png)
+        try Data("just some text".utf8).write(to: blob)
+        let other = await VaultPick.contentType(of: blob, listed: .image)
+        XCTAssertEqual(other, .image)
+        let song = await VaultPick.contentType(of: blob, listed: .mp3)
+        XCTAssertEqual(song, .mp3)
+    }
+
+    /// The vault always has a file picked from it, which counted as "already
+    /// public somewhere", so taking the photo out again deleted nothing.
+    func testAVaultPhotoTakenOutOfTheNoteIsDeleted() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
+        let delete = try String(contentsOf: app.appendingPathComponent("Services/Blossom/BlossomService+Delete.swift"), encoding: .utf8)
+        XCTAssertTrue(delete.contains("let vault = fromVault ? [] : [await localBlossomURL()]"))
+        XCTAssertTrue(delete.contains("for server in vault + outside {"))
+        let uploads = try String(contentsOf: app.appendingPathComponent("Views/Compose/ComposeView+Uploads.swift"), encoding: .utf8)
+        XCTAssertTrue(uploads.contains("serversLackingBlob(sha256: hash, fromVault: vaultCopy != nil)"))
+        XCTAssertTrue(uploads.contains("await VaultPick.contentType(of: blob, listed: attachment.type)"))
+        // Only the outside servers are asked, and one that has it still blocks the delete.
+        XCTAssertTrue(UploadDeleteRule.isFresh(statuses: [404, 404]))
+        XCTAssertFalse(UploadDeleteRule.isFresh(statuses: [200, 404]))
     }
 }
