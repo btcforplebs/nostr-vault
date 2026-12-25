@@ -39,6 +39,10 @@ struct WalletLightningTab: View {
     @State var transactions: [WalletTransaction] = []
     @State var isLoadingHistory = false
     @State var historyError: String? = nil
+    /// The wallet wouldn't say which sent payments are still on their way.
+    @State var historyUnfinishedUnknown = false
+    /// How many settled payments the wallet has handed over, for the next page.
+    @State var historyLoaded = 0
     @State var historyUnsupported = false
     @State var canLoadMoreHistory = false
     @State var historyRefreshPending = false

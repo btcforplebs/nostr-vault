@@ -197,6 +197,27 @@ struct WalletTransaction: Identifiable, Equatable {
         }
     }
 
+    /// NIP-47 `list_transactions` for payments sent, unpaid ones included.
+    static func unfinishedParams(limit: Int) -> [String: Any] {
+        ["limit": limit, "offset": 0, "unpaid": true, "type": "outgoing"]
+    }
+
+    /// Only sent payments that haven't settled; a wallet may ignore `type`.
+    static func unfinished(_ list: [WalletTransaction]) -> [WalletTransaction] {
+        list.filter { $0.direction == .outgoing && $0.state != .settled }
+    }
+
+    /// The first page of History. The settled list goes first, so a payment
+    /// both lists know shows its final state.
+    static func firstPage(settled: [WalletTransaction], unfinished: [WalletTransaction]) -> [WalletTransaction] {
+        merge(settled, unfinished)
+    }
+
+    /// The line above a list that couldn't be brought up to date.
+    static func staleNote(_ error: String, hasList: Bool) -> String {
+        hasList ? "\(error) This list may be missing recent payments." : error
+    }
+
     /// Wallets return history newest first in theory, not always in
     /// practice; pages are merged and re-sorted, and a payment that shows up
     /// on two pages (the list moved between requests) appears once.

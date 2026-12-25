@@ -32,6 +32,7 @@ final class ValueStreamService: ObservableObject {
 
     private var playing: Playing?
     private var settling = false
+    private var checkedAt = Date.distantPast
     private var pausedAt: Date?
     private let defaults: UserDefaults
     private static let settingsKey = "valueStream.settings"
@@ -128,16 +129,30 @@ final class ValueStreamService: ObservableObject {
     private func settle(flush: Bool) {
         guard !settling, let p = playing else { save(); return }
         let due = ledger.due(flush: flush, minSat: [:])
-        guard !due.isEmpty else { save(); return }
+        // Nothing is being settled now, so whatever is in flight never got its
+        // answer (the app stopped, or the wallet wasn't sure). Ask, at most once a minute.
+        let unanswered = Date().timeIntervalSince(checkedAt) >= 60 ? ledger.inFlight : []
+        guard !due.isEmpty || !unanswered.isEmpty else { save(); return }
         settling = true
         let account = ZapPayer.activeAccountHex()
         let day = ValueStreamLedger.day(Self.now())
-        for d in due { ledger.markInFlight(d.address, msat: d.msat) }
+        for d in due {
+            ledger.markInFlight(d.address, msat: d.msat, sent: .init(episode: p.id, day: day, account: account))
+        }
         save()
         Task {
+            for address in unanswered {
+                let answer = await ValueStreamPayer.check(ledger.sent?[address], accountHex: account)
+                ledger.apply(answer, to: address)
+                save()
+            }
+            if !unanswered.isEmpty { checkedAt = Date() }
             for d in due {
-                let outcome = await ValueStreamPayer.settle(address: d.address, msat: d.msat, show: p.show,
-                                                            episode: p.title, accountHex: account)
+                let outcome = await ValueStreamPayer.settle(
+                    address: d.address, msat: d.msat, show: p.show, episode: p.title, accountHex: account,
+                    willMelt: { [weak self] quote in
+                        await self?.melting(d.address, quote)
+                    })
                 switch outcome {
                 case .paid(let fee): ledger.settled(d.address, msat: d.msat, feeSat: fee, episode: p.id, day: day)
                 case .notNow: ledger.failed(d.address, msat: d.msat)
@@ -147,6 +162,12 @@ final class ValueStreamService: ObservableObject {
             }
             settling = false
         }
+    }
+
+    /// Saved before the wallet pays, so a stopped app can still ask how it ended.
+    private func melting(_ address: String, _ quote: CashuMeltQuote) {
+        ledger.melting(address, mint: quote.mint, quote: quote.id, feeSat: Int64(clamping: quote.feeReserve))
+        save()
     }
 
     private func save() {

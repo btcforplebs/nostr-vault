@@ -62,7 +62,7 @@ struct MarketplaceSellView: View {
                         .lineLimit(1...2)
                 }
 
-                Section("Price") {
+                Section {
                     HStack {
                         TextField(currency == "SATS" ? "21000" : "45.00", text: $price)
                             #if os(iOS)
@@ -76,6 +76,10 @@ struct MarketplaceSellView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                } header: {
+                    Text("Price")
+                } footer: {
+                    if let note = draftForValidation.priceNote { Text(note) }
                 }
 
                 Section {

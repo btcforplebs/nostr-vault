@@ -12,17 +12,28 @@ struct StreamPill: View {
     @ObservedObject private var nostr = NostrService.shared
     @ObservedObject private var shows = PodcastNostrShowLoader.shared
     @ObservedObject private var feeds = PodcastFeedLoader.shared
-    @State private var boosting = false
+    /// The song or episode Boost was opened on. It stays that one while the
+    /// sheet is up, whatever plays next.
+    @State private var boost: BoostTarget?
 
-    private var who: (show: String, recipients: [ValueStreamLedger.Recipient]) {
+    private var payable: Bool {
         // Reads the loaders and profiles observed above, so it refreshes as they arrive.
-        ValueStreamService.recipients(for: track)
+        ValueStreamService.recipients(for: track).1.contains { $0.payable }
     }
-
-    private var payable: Bool { who.recipients.contains { $0.payable } }
     private var isPaused: Bool { stream.pausedEpisodes.contains(track.id) }
 
     var body: some View {
+        // The sheet hangs on the outer stack: the next song may have no pill,
+        // and that must not close a boost someone is writing.
+        VStack(spacing: 0) { row }
+            .sheet(item: $boost) { boost in
+                // Who gets it is read for the boosted track, so a profile that arrives late still counts.
+                let who = ValueStreamService.recipients(for: boost.track)
+                BoostSheet(track: boost.track, show: who.show, recipients: who.1, seconds: boost.seconds)
+            }
+    }
+
+    @ViewBuilder private var row: some View {
         if applies {
             VStack(spacing: 6) {
                 HStack(spacing: 10) {
@@ -37,10 +48,6 @@ struct StreamPill: View {
                 }
             }
             .task(id: track.id) { nostr.fetchMissingProfiles(for: keysToLoad) }
-            .sheet(isPresented: $boosting) {
-                BoostSheet(track: track, show: who.show, recipients: who.recipients,
-                           seconds: MusicPlayerService.shared.elapsed)
-            }
         }
     }
 
@@ -81,7 +88,7 @@ struct StreamPill: View {
     }
 
     private var boostButton: some View {
-        Button { boosting = true } label: {
+        Button { boost = BoostTarget(track: track, seconds: MusicPlayerService.shared.elapsed) } label: {
             Label("Boost", systemImage: "paperplane.fill")
                 .font(.appSystem(size: 14, weight: .semibold))
                 .padding(.horizontal, 14)
@@ -92,4 +99,11 @@ struct StreamPill: View {
         .buttonStyle(.plain)
         .accessibilityHint("Send sats with a message")
     }
+}
+
+/// What a boost is for: the track and the moment Boost was tapped.
+struct BoostTarget: Identifiable {
+    let id = UUID()
+    let track: PlayerTrack
+    let seconds: Double
 }

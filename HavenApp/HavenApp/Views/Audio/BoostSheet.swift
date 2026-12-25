@@ -18,31 +18,41 @@ struct BoostSheet: View {
     @State private var message = ""
     @State private var sending = false
     @State private var results: [String: BoostSender.Result]?
+    /// "It can't be cancelled" (Cancel while the payment is out).
+    @State private var showsUnderway = false
+    /// "Boost again?": an earlier boost here may still be paying.
+    @State private var asksAgain = false
 
     private var payments: [BoostPlan.Payment] { BoostPlan.payments(sats: amount, recipients: recipients) }
 
     private var amount: Int64 {
-        if let typed = Int64(custom.trimmingCharacters(in: .whitespaces)), typed > 0 {
-            return min(typed, BoostPlan.maxSats)
-        }
-        return sats
+        // A typed amount is sent as typed or not at all, never swapped for the preset.
+        typesAmount ? Int64(TypedAmount.sats(custom, max: Int(BoostPlan.maxSats)) ?? 0) : sats
     }
+
+    private var typesAmount: Bool { !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private var cashu: Bool { PayZapsWith.choice(accountHex: ZapPayer.activeAccountHex()) == .cashu }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Amount") {
+                Section {
                     Picker("Amount", selection: $sats) {
                         ForEach(BoostPlan.presets, id: \.self) { Text("\($0)").tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .disabled(!custom.isEmpty)
+                    .disabled(typesAmount)
                     TextField("Other amount (sats)", text: $custom)
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif
+                } header: {
+                    Text("Amount")
+                } footer: {
+                    if typesAmount && amount == 0 {
+                        Text("Type a whole number of sats, up to \(BoostPlan.maxSats.formatted()).")
+                    }
                 }
                 .disabled(sending || results != nil)
                 Section {
@@ -76,18 +86,33 @@ struct BoostSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(results == nil ? "Cancel" : "Done") { dismiss() }
+                    Button(results == nil ? "Cancel" : "Done") {
+                        // Cancel can't take back a payment that has started.
+                        if sending { showsUnderway = true } else { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if sending {
                         ProgressView()
                     } else if results == nil {
-                        Button("Send \(BoostPlan.total(payments)) sats") { send() }
+                        Button("Send \(BoostPlan.total(payments)) sats") { tapSend() }
                             .disabled(payments.isEmpty)
                     }
                 }
             }
             .interactiveDismissDisabled(sending)
+            .alert("Your boost is already being sent", isPresented: $showsUnderway) {
+                Button("Keep open", role: .cancel) {}
+                Button("Close") { dismiss() }
+            } message: {
+                Text("It can't be cancelled now. If you close this, the payment carries on.")
+            }
+            .alert("Boost again?", isPresented: $asksAgain) {
+                Button("Don't boost", role: .cancel) {}
+                Button("Boost again") { send() }
+            } message: {
+                Text("Your last boost here may still be on its way. Boosting again pays a second time.")
+            }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)
@@ -133,13 +158,28 @@ struct BoostSheet: View {
         return NowPlayingView.nostrSongZap(track)?.item ?? AudioZapItem()
     }
 
+    /// One key per song or episode, so closing and opening Boost again still asks.
+    private var pendingKey: String { "boost:\(track.id)" }
+
+    private func tapSend() {
+        if PendingPayments.shared.isPending(pendingKey) { asksAgain = true } else { send() }
+    }
+
     private func send() {
+        guard !sending else { return }
         let toPay = payments
-        let context = BoostSender.Context(episode: track.title, seconds: seconds, message: message, item: item())
+        let context = BoostSender.Context(episode: track.title, seconds: seconds, message: message, item: item(),
+                                          account: ZapPayer.activeAccountHex())
         sending = true
         Task {
-            let out = await BoostSender.send(toPay, context: context)
+            let out = await PendingPayments.shared.run(pendingKey, unclear: { $0.values.contains(.mayStillSettle) }) {
+                await BoostSender.send(toPay, context: context)
+            }
             results = out
+            // Said here too: the sheet may be closed by now.
+            if out.values.contains(.accountChanged) {
+                ErrorNotificationManager.shared.show("You switched accounts, so the rest of your boost wasn't sent.")
+            }
             sending = false
         }
     }
