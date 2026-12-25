@@ -4,15 +4,14 @@
 // offered when signed in read-only. In box mode the box is the first server (box/box-media.js), so a file goes to it.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { megabytes } from "../net/upload.js"
+import { MAX_UPLOAD_BYTES } from "../net/upload-limit.js"
 import { uploadMedia } from "../box/box-media.js"
 import { mediaType } from "../net/blossom-gallery.js"
 import { showToast } from "../components/Toast.jsx"
 
 const hostOf = url => { try { return new URL(url).host } catch { return url } }
 
-/** The largest file the page will read: a file is read whole into memory to hash it, so a multi-GB video would take
- *  the tab down (Tron, #938). 100 MB is also about what public Blossom servers take. iOS has no such cap. */
-export const MAX_UPLOAD_BYTES = 100_000_000
+export { MAX_UPLOAD_BYTES }
 
 /** Uploads `files` one at a time; one over MAX_UPLOAD_BYTES is skipped unread, with its own line. -> { added: [blob], errors: [string] }. `upload` is for tests. */
 export async function uploadFiles(files, { ctx, servers, upload = uploadMedia, now = () => Math.floor(Date.now() / 1000) }) {

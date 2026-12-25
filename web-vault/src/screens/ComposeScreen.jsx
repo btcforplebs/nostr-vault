@@ -14,6 +14,7 @@ import { composeRelays } from "../net/relays-feed.js"
 import { RelaysOnlyLine } from "./compose/RelaysOnlyLine.jsx"
 import { NOTE_SENT_EVENT, composeTarget, findNote, quoteOf, replyTags } from "../net/actions.js"
 import { MAX_PHOTOS, imetaTag, knownMediaServers, uploadPhoto } from "../net/upload.js"
+import { MAX_UPLOAD_BYTES, VIDEO_TOO_BIG } from "../net/upload-limit.js"
 import { compressImage } from "../net/image-compress.js"
 import { previewOf } from "../net/upload-preview.js" // a photo's thumb / a video's poster for Media grids
 import { uploadQuality } from "../net/upload-quality.js"
@@ -51,7 +52,7 @@ import { ComposeAttachments } from "./compose/ComposeAttachments.jsx"
 import { ComposeToolbar } from "./compose/ComposeToolbar.jsx"
 import { attachmentOf } from "./compose/vault-attachment.js"
 import { ComposePreview } from "./compose/ComposePreview.jsx"
-import { isMedia, withType } from "./compose/media-kind.js"
+import { isMedia, isVideo, withType } from "./compose/media-kind.js"
 import { pastedFiles } from "./compose/pasted-files.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, eventHasSecretKey } from "../net/secret-key-leak.js"
@@ -318,9 +319,12 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // Added once the note is with the signer it couldn't be in it, and would be cleared with it: said, not taken.
   const goingOut = () => { if (sending.current) setErr("Not added: your note is already going out."); return sending.current }
   const addFiles = files => {
-    const media = [...files].map(withType).filter(isMedia)
-    if (!media.length || goingOut()) return
-    setErr("")
+    const picked = [...files].map(withType).filter(isMedia)
+    if (!picked.length || goingOut()) return
+    // A video over the limit is refused before it is read; what was picked with it still goes in.
+    const media = picked.filter(f => !(isVideo(f) && f.size > MAX_UPLOAD_BYTES))
+    setErr(media.length < picked.length ? VIDEO_TOO_BIG : "")
+    if (!media.length) return
     const el = box.current
     setDraft(d => {
       const room = MAX_PHOTOS - d.photos.length
