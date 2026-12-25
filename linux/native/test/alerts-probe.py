@@ -107,10 +107,23 @@ wait(1.2)
 say("later")
 opened = until(lambda: app.window is not None, 12)
 say(f"clicked {opened}")
+
+
+def there():
+    return app.page == "vault" and (app.view.get_uri() or "").startswith(app.origin() + "/") and not app.view.is_loading()
+
+
+def missed(what):
+    say(f"{what} (page {app.page}, address {app.view and app.view.get_uri()}, loading {app.view and app.view.is_loading()})")
+
+
+if opened and not until(there):  # nobody touched it: that window would be blank for its owner too
+    missed("the clicked window's page never loaded")
 want["on"] = False
 if opened:
     app.view.reload()
-until(lambda: app.alerts.state.get("on") is False)
+if not until(lambda: app.alerts.state.get("on") is False):
+    missed("the page's off never arrived")
 app.close_window()
 say("off")
 wait(2.5)
