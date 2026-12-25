@@ -133,7 +133,8 @@ extension MediaPostShareHandler {
             fileURL = named
         }
         let blob = try await ModePostPublisher.upload(fileURL: fileURL, mimeType: type, configService: ConfigService.shared,
-                                                      nostrService: NostrService.shared, onFresh: { sha256, fresh in
+                                                      nostrService: NostrService.shared,
+                                                      use: SharePortalInbox.shared.work.use(card), onFresh: { sha256, fresh in
             SharePortalInbox.shared.work.uploading(card, sha256: sha256, fresh: fresh)
         })
         var size: CGSize?

@@ -140,17 +140,39 @@ final class SharedFilesTests: XCTestCase {
 
     func testAPostedOrSharedPhotoIsNotTakenBack() async {
         var deleted: [String] = []
-        let work = ShareCardWork { sha256, _ in deleted.append(sha256) }
+        let inUse = BlobsInUse()
+        let work = ShareCardWork(inUse: inUse) { sha256, _ in deleted.append(sha256) }
+        await inUse.claim("one", by: work.use("posted"))
         work.uploading("posted", sha256: "one", fresh: fresh)
         work.posted("posted")
         await work.stop("posted").value
+        XCTAssertTrue(inUse.isUsed("one"), "the post shows it")
         // The same photo on another card that is still going out.
-        work.uploading("first", sha256: "two", fresh: fresh)
-        work.uploading("second", sha256: "two", fresh: fresh)
+        for card in ["first", "second"] {
+            await inUse.claim("two", by: work.use(card))
+            work.uploading(card, sha256: "two", fresh: fresh)
+        }
         await work.stop("first").value
         XCTAssertEqual(deleted, [])
         await work.stop("second").value
         XCTAssertEqual(deleted, ["two"])
+    }
+
+    /// The card's post couldn't be signed and the card was swiped away; the
+    /// photo then went out from the composer or another card.
+    func testAPhotoPostedElsewhereStaysWhenTheCardIsDiscarded() async {
+        var deleted: [String] = []
+        let inUse = BlobsInUse()
+        let work = ShareCardWork(inUse: inUse) { sha256, _ in deleted.append(sha256) }
+        for (photo, elsewhere) in [("one", UUID()), ("two", work.use("other card"))] {
+            await inUse.claim(photo, by: work.use(photo))
+            work.uploading(photo, sha256: photo, fresh: fresh)
+            // Already on the servers there, so not reported as fresh.
+            await inUse.claim(photo, by: elsewhere)
+        }
+        work.posted("other card")
+        for card in ["one", "two"] { await work.stop(card).value }
+        XCTAssertEqual(deleted, [])
     }
 
     func testAShareCardReportsWhatItUploads() throws {
@@ -158,6 +180,7 @@ final class SharedFilesTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp/Services")
         let handler = try String(contentsOf: app.appendingPathComponent("SharePortal/Handlers/MediaPostShareHandler.swift"), encoding: .utf8)
         XCTAssertTrue(handler.contains("SharePortalInbox.shared.work.uploading(card, sha256: sha256, fresh: fresh)"))
+        XCTAssertTrue(handler.contains("use: SharePortalInbox.shared.work.use(card)"))
         XCTAssertTrue(handler.contains("lockedTo: lock)\n        SharePortalInbox.shared.work.posted(intent.id)"))
         let inbox = try String(contentsOf: app.appendingPathComponent("SharePortal/SharePortalInbox.swift"), encoding: .utf8)
         XCTAssertTrue(inbox.contains(".takeBack(sha256: sha256, servers: servers)"))

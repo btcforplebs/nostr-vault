@@ -12,8 +12,23 @@ final class ShareCardWork {
     private var uploads: [String: [String: Fresh]] = [:]
     /// Deletes one file from the servers it went to.
     private let takeBack: @MainActor (String, Fresh) async -> Void
+    /// What a card's uploads are marked with in `inUse`. Kept while the card
+    /// waits, so a try that failed can go on with the same files.
+    private var uses: [String: UUID] = [:]
+    private let inUse: BlobsInUse
 
-    init(takeBack: @escaping @MainActor (String, Fresh) async -> Void) { self.takeBack = takeBack }
+    init(inUse: BlobsInUse = .shared, takeBack: @escaping @MainActor (String, Fresh) async -> Void) {
+        self.inUse = inUse
+        self.takeBack = takeBack
+    }
+
+    /// The card's id for `BlobsInUse`.
+    func use(_ id: String) -> UUID {
+        if let use = uses[id] { return use }
+        let use = UUID()
+        uses[id] = use
+        return use
+    }
 
     func start(_ id: String, _ work: @escaping @MainActor () async -> Void) {
         running[id]?.task.cancel()
@@ -31,8 +46,11 @@ final class ShareCardWork {
         if uploads[id]?[sha256] == nil { uploads[id, default: [:]][sha256] = fresh }
     }
 
-    /// The post went out: its files are in use now.
-    func posted(_ id: String) { uploads[id] = nil }
+    /// The post went out: its files stay in use.
+    func posted(_ id: String) {
+        uploads[id] = nil
+        uses[id] = nil
+    }
 
     /// Nothing more of it goes out (`ModePostPublisher` checks once signed).
     /// What did go up is deleted once the card's work has ended.
@@ -42,10 +60,11 @@ final class ShareCardWork {
         task?.cancel()
         return Task {
             await task?.value
+            if let use = uses.removeValue(forKey: id) { inUse.release(use) }
             guard let mine = uploads.removeValue(forKey: id) else { return }
             for (sha256, fresh) in mine {
-                // Another card is posting the same photo.
-                guard !uploads.values.contains(where: { $0[sha256] != nil }) else { continue }
+                // Another card, a note or a post has the same photo.
+                guard !inUse.isUsed(sha256) else { continue }
                 await takeBack(sha256, fresh)
             }
         }
