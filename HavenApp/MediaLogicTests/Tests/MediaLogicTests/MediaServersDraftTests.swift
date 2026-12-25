@@ -137,7 +137,7 @@ final class MediaServersDraftTests: XCTestCase {
     func testOnlySavePublishes() throws {
         let src = try source("HavenApp/Views/Settings/BlossomSettingsView.swift")
         XCTAssertEqual(count("publishServerList(", in: src), 1)
-        let save = try body(of: "private func save() {", in: src)
+        let save = try body(of: "private func save() -> Bool {", in: src)
         XCTAssertTrue(save.contains("publish(plan)"))
         // Save's publish and its Try again share one call, which reports back.
         let publish = try body(of: "private func publish(_ plan: MediaServersDraft.SavePlan) {", in: src)
@@ -173,12 +173,60 @@ final class MediaServersDraftTests: XCTestCase {
         XCTAssertTrue(page.contains("Button(\"Save\")"))
         XCTAssertTrue(page.contains("Button(\"Discard\", role: .destructive)"))
         let settings = try source("HavenApp/Views/Settings/SettingsView.swift")
-        XCTAssertTrue(settings.contains("if selectedTab == .blossom { MediaServersLeaveGuard.shared.requestLeave(go) }"))
+        XCTAssertEqual(count("MediaServersLeaveGuard.leaveSettings(go)", in: settings), 2, "the Mac's rows and the iPad's")
+        XCTAssertTrue(try source("HavenApp-iOS/Shell/AccountTabHoldItem.swift")
+            .contains("Button(\"Close\") { MediaServersLeaveGuard.leaveSettings { sheets.open = nil } }"))
+        XCTAssertTrue(try source("HavenApp/Views/Profile/MyProfileView.swift")
+            .contains("Button(\"Close\") { MediaServersLeaveGuard.leaveSettings { showingSettings = false } }"))
         XCTAssertEqual(count("selectedTab = ", in: settings), 2, "every sidebar switch goes through select(_:)")
         for host in ["HavenApp/Views/Compose/UploadServersLink.swift", "HavenApp/Views/MediaGallery/MediaGalleryView.swift"] {
             let src = try source(host)
             XCTAssertTrue(src.contains("BlossomSettingsView(pushed: false)"), host)
             XCTAssertTrue(src.contains("MediaServersLeaveGuard.shared.requestLeave {"), host)
         }
+    }
+
+    /// Save on the way out: a refused one keeps the page and the edits.
+    func testARefusedSaveStaysOnThePage() throws {
+        let page = try source("HavenApp/Views/Settings/BlossomSettingsView.swift")
+        XCTAssertTrue(page.contains("if save() { leaveGuard.proceed() } else { leaveGuard.cancel() }"))
+        let refused = try XCTUnwrap(page.range(of: "publishOutcome = .noPublicServer"))
+        XCTAssertTrue(page[refused.upperBound...].prefix(80).contains("return false"))
+    }
+
+    /// Settings › Relays asks the same way, also when the page is left from outside.
+    func testLeavingRelaysAsksToo() throws {
+        let page = try source("HavenApp/Views/RelayMatrixView.swift")
+        XCTAssertTrue(page.contains("MediaServersLeaveGuard.relays"))
+        XCTAssertTrue(page.contains(".interactiveDismissDisabled(changes > 0)"))
+        XCTAssertTrue(page.contains("leaveGuard.hasChanges = unsaved"))
+        XCTAssertTrue(page.contains("confirmingDiscard || leaveGuard.pendingLeave != nil"))
+    }
+
+    /// The Mac shows Relays and Media Servers on one page: both are asked,
+    /// one after the other, before it closes.
+    @MainActor
+    func testBothPagesAreAskedInTurn() {
+        let media = MediaServersLeaveGuard.shared, relays = MediaServersLeaveGuard.relays
+        defer { for page in [media, relays] { page.cancel(); page.hasChanges = false } }
+        var left = 0
+        MediaServersLeaveGuard.leaveSettings { left += 1 }
+        XCTAssertEqual(left, 1, "nothing unsaved: leaves at once")
+
+        media.hasChanges = true
+        relays.hasChanges = true
+        MediaServersLeaveGuard.leaveSettings { left += 1 }
+        XCTAssertNotNil(media.pendingLeave)
+        XCTAssertNil(relays.pendingLeave)
+        media.proceed()
+        XCTAssertNotNil(relays.pendingLeave)
+        XCTAssertEqual(left, 1)
+        relays.proceed()
+        XCTAssertEqual(left, 2)
+
+        relays.hasChanges = true
+        MediaServersLeaveGuard.leaveSettings { left += 1 }
+        relays.cancel()
+        XCTAssertEqual(left, 2, "Keep editing stays")
     }
 }

@@ -28,3 +28,16 @@ final class MediaServersLeaveGuard: ObservableObject {
 
     func cancel() { pendingLeave = nil }
 }
+
+/// Settings › Relays keeps its edits until Save too, and asks the same way
+/// (`RelayMatrixView`).
+extension MediaServersLeaveGuard {
+    static let relays = MediaServersLeaveGuard()
+
+    /// Leaves whatever Settings page is open: a sidebar row, or Close on the
+    /// sheet. A page that isn't on screen has no changes, and the Mac shows
+    /// both of these on one page, so each is asked in turn.
+    static func leaveSettings(_ leave: @escaping () -> Void) {
+        shared.requestLeave { relays.requestLeave(leave) }
+    }
+}
