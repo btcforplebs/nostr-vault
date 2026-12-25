@@ -178,7 +178,9 @@ extension MediaGalleryView {
     /// `quality` is Original for the Media tab's own picks (full size, your
     /// backup); videos shared into the Vault from another app pass the
     /// Upload Quality setting (Standard: 720p, VideoCompressor), as on Android.
-    func handleUploadFileURLs(_ urls: [URL], quality: ImageCompressor.Quality = .original) {
+    /// `onStored` is told each file that reached the vault.
+    func handleUploadFileURLs(_ urls: [URL], quality: ImageCompressor.Quality = .original,
+                              onStored: ((URL) -> Void)? = nil) {
         guard !urls.isEmpty else { return }
 
         let blossom = blossomService
@@ -266,6 +268,7 @@ extension MediaGalleryView {
 
                     await MainActor.run {
                         if localSuccess {
+                            onStored?(url)
                             MediaUploadNotificationManager.shared.markSuccess(id: notificationId)
                             loadLocalMedia(force: true)
                         } else {
