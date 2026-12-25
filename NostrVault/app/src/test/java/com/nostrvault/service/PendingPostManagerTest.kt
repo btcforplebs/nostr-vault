@@ -53,8 +53,10 @@ class PendingPostManagerTest {
         val configStore = mockk<com.nostrvault.data.local.ConfigStore>()
         every { configStore.accountSwitches } returns switches
         every { configStore.activeAccountHexPubkey } returns activeAccount
-        return PendingPostManager(context, configStore)
+        return PendingPostManager(context, configStore, pills)
     }
+
+    private val pills = mockk<com.nostrvault.ui.notification.NotificationManager>(relaxed = true)
 
     private fun event(id: String) = NostrEvent(id, "pk", 0, 1, emptyList(), "hi", "sig")
 
@@ -376,5 +378,44 @@ class PendingPostManagerTest {
         activeAccount.value = "hex-b"
         advanceUntilIdle()
         assertEquals(0, gone)
+    }
+
+    private fun said(times: Int, noun: String = "post") = verify(exactly = times) {
+        pills.showError(PendingPostManager.backInDrafts(noun), com.nostrvault.ui.notification.ErrorStyle.WARNING, any())
+    }
+
+    @Test fun aPostReplacedByAnotherActionSaysItIsBackInDrafts() = runTest(dispatcher) {
+        for (next in listOf<PendingPostManager.() -> Unit>({ startRepost {} }, { startDelete {} }, { post("e2") })) {
+            io.mockk.clearMocks(pills)
+            val m = manager()
+            val first = m.post("e1")
+            advanceTimeBy(1_000)
+            m.next()
+            assertEquals(1, first.kept)
+            said(1)
+            advanceUntilIdle()
+            assertEquals(0, first.published)
+        }
+    }
+
+    @Test fun anAccountSwitchSaysItToo() = runTest(dispatcher) {
+        val m = manager()
+        runCurrent()
+        val reply = m.post("e1", replyToId = "parent")
+        switches.emit("b")
+        advanceUntilIdle()
+        assertEquals(1, reply.kept)
+        said(1, "reply")
+    }
+
+    @Test fun undoEditAndASentPostSayNothing() = runTest(dispatcher) {
+        val m = manager()
+        m.post("e1"); m.cancel()
+        m.post("e2"); m.requestEdit()
+        m.post("e3"); advanceUntilIdle()
+        m.startRepost {}
+        m.startDelete {}
+        advanceUntilIdle()
+        said(0)
     }
 }
