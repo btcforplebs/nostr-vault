@@ -131,6 +131,8 @@ class BlossomSettingsViewModel @Inject constructor(
             nostrService.publishServerList(
                 onRefused = { why -> _publishStatus.value = "Not published. $why" },
                 onPosted = { _publishStatus.value = "Server list published" },
+                removed = draft.removed,
+                clearing = draft.removesLast,
             )
         } catch (e: Exception) {
             _publishStatus.value = "Failed to publish: ${e.message}"

@@ -21,7 +21,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -48,6 +47,10 @@ class MediaGalleryViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
+
+    private val _serversNotAnswering = MutableStateFlow<List<String>>(emptyList())
+    /** The media servers that didn't answer the last load: files only they hold are missing from the list. */
+    val serversNotAnswering = _serversNotAnswering.asStateFlow()
 
     private val _isUploading = MutableStateFlow(false)
     val isUploading = _isUploading.asStateFlow()
@@ -190,6 +193,7 @@ class MediaGalleryViewModel @Inject constructor(
                     watchVaultFolder()
                     landedDuringLoad.clear()
                     val items = mutableMapOf<String, BlossomMediaItem>()
+                    val silent = mutableListOf<String>()
 
                     // 1. Scan local blossom directory
                     loadLocalBlossomFiles(items)
@@ -208,16 +212,10 @@ class MediaGalleryViewModel @Inject constructor(
                         val mirrors = configStore.config.value.activeBlossomMirrors
                         coroutineScope {
                             mirrors.map { mirror ->
-                                async {
-                                    try {
-                                        fetchMirrorBlobList(mirror, pubkey) to mirror
-                                    } catch (e: Exception) {
-                                        Log.w(TAG, "Mirror list from $mirror failed: ${e.message}")
-                                        null
-                                    }
-                                }
-                            }.awaitAll().filterNotNull().forEach { (blobs, source) ->
-                                mergeBlobs(items, blobs, source = source)
+                                async { mirror to MediaServerList.ask(httpClient, json, mirror, pubkey) }
+                            }.awaitAll().forEach { (source, list) ->
+                                if (list is MediaServerList.Files) mergeBlobs(items, list.blobs, source = source)
+                                if (list == MediaServerList.NoAnswer) silent += source
                             }
                         }
                     }
@@ -229,7 +227,10 @@ class MediaGalleryViewModel @Inject constructor(
                     for (item in landedDuringLoad.values) loaded = MediaLiveRules.landed(loaded, item)
                     for (tile in noteTiles) MediaLiveRules.noteItem(tile)?.let { loaded = MediaLiveRules.noteLanded(loaded, it) }
                     ensureActive()
-                    loadGate.result(load, loaded)?.let { _mediaItems.value = it }
+                    loadGate.result(load, loaded)?.let {
+                        _mediaItems.value = it
+                        _serversNotAnswering.value = silent
+                    }
                 }
             } finally {
                 if (loadGate.isCurrent(load)) _isLoading.value = false
@@ -374,19 +375,6 @@ class MediaGalleryViewModel @Inject constructor(
                 )
             }
         }
-    }
-
-    private fun fetchMirrorBlobList(mirror: String, pubkey: String): List<BlobDescriptor> {
-        val request = Request.Builder()
-            .url("$mirror/list/$pubkey")
-            .get()
-            .build()
-
-        val response = httpClient.newCall(request).execute()
-        if (!response.isSuccessful) return emptyList()
-
-        val body = response.body?.string() ?: return emptyList()
-        return json.decodeFromString<List<BlobDescriptor>>(body)
     }
 
     /**
