@@ -51,6 +51,9 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         private set
     var canGoForward by mutableStateOf(false)
         private set
+    /** The page on screen as a saved site's address; null for one that can't be saved ([SavedSite.addressFor]). */
+    var addressToSave by mutableStateOf<String?>(null)
+        private set
     /** "Waiting for the mesh…" while a mesh page waits for its tree parent. */
     var meshStatus by mutableStateOf<String?>(null)
         private set
@@ -125,6 +128,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         client.onExternal = { handOff(it) }
         client.onLeaveMesh = { leavingMesh = it }
         client.onPage = { url -> pageChanged(url) }
+        client.onArrived = { url -> addressToSave = SavedSite.addressFor(url) }
         client.onFinished = { isLoading = false; refreshNav() }
     }
 
@@ -163,6 +167,15 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
             FipsUrl.Route.System -> handOff(url)
         }
     }
+
+    /** A tap in the reader's own list of saved sites. Only the app's list calls this, never a page. */
+    internal fun openSaved(site: SavedSite) = open(site.address)
+
+    /** The Mesh browser: no page yet, the address bar ready for a `.fips` site. */
+    fun startBlank() { kind = Kind.Mesh }
+
+    /** Nothing opened yet: the saved sites show instead of a page. */
+    val hasNoPage: Boolean get() = address.isEmpty()
 
     /** The address bar's Go. False for text that is not an address. */
     fun submit(text: String): Boolean {
