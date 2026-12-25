@@ -66,6 +66,30 @@ final class SetupSignerPairingTests: XCTestCase {
         }
     }
 
+    /// A setup window left open after setup is done touches no live account.
+    func testNothingIsSavedOnceSetupIsDone() async {
+        store.config.hasCompletedSetup = true
+        store.config.nip46SignerPubkey = "live"
+        let before = SetupSignerPairing.Fields(store.config)
+        await assertCancelled(start(Gate(), signer: "one"))
+        XCTAssertEqual(SetupSignerPairing.Fields(store.config), before)
+    }
+
+    /// Setup finished elsewhere while this signer connected.
+    func testSetupFinishedDuringTheConnectIsLeftAlone() async {
+        let gate = Gate()
+        let task = start(gate, signer: "one")
+        await gate.reached()
+        store.config.hasCompletedSetup = true
+        store.config.signingMode = "local"
+        store.config.nip46SignerPubkey = "live"
+        let live = SetupSignerPairing.Fields(store.config)
+        gate.open()
+        await assertCancelled(task)
+        XCTAssertEqual(SetupSignerPairing.Fields(store.config), live)
+        XCTAssertEqual(closed, ["one"])
+    }
+
     func testCancelThenTheConnectFinishesLate() async {
         let gate = Gate()
         let task = start(gate, signer: "one")

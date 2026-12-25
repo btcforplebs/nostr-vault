@@ -9,10 +9,15 @@ struct MacRelayDomainSettingsView: View {
         Form {
             // MARK: - Domain
             Section {
-                CommitOnEndTextField("relay.yourdomain.com", text: $configService.config.relayURL)
+                CommitOnEndTextField("relay.yourdomain.com", text: Binding(
+                    get: { configService.config.relayURL },
+                    // Listed: the public lists change with it (OwnDomainListing).
+                    set: { OwnDomainListing.shared.setAddress($0) }
+                ))
                     .font(.system(.body, design: .monospaced))
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
+                OwnDomainNotice()
 
                 if !configService.config.sanitizedRelayURL.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -108,6 +113,23 @@ struct MacRelayDomainSettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Copy to clipboard")
+            }
+        }
+    }
+}
+
+/// A public list that still has this Mac's old address, with a way to retry.
+struct OwnDomainNotice: View {
+    @ObservedObject private var listing = OwnDomainListing.shared
+
+    var body: some View {
+        if let line = listing.notice {
+            HStack {
+                Text(line)
+                    .font(.appCaption)
+                    .foregroundColor(.orange)
+                Spacer()
+                Button("Try again") { listing.update() }
             }
         }
     }

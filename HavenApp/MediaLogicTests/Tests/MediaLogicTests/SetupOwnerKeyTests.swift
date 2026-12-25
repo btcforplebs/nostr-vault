@@ -28,6 +28,18 @@ final class SetupOwnerKeyTests: XCTestCase {
         XCTAssertEqual(SetupOwnerKey.action(typedKey: false, hasPassword: false, signer: false, npubKnown: true, stored: .unreadable), .keep)
     }
 
+    /// A key that is not this account's is copied before it is replaced or
+    /// cleared; nothing is copied when nothing is touched.
+    func testAnotherKeyIsCopiedBeforeItGoes() {
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.write, stored: .other, sameNpub: false))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.write, stored: .unreadable, sameNpub: true))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.clear, stored: .other, sameNpub: false))
+        XCTAssertTrue(SetupOwnerKey.needsCopy(.keep, stored: .unreadable, sameNpub: false), "left beside another account")
+        XCTAssertFalse(SetupOwnerKey.needsCopy(.keep, stored: .unreadable, sameNpub: true))
+        XCTAssertFalse(SetupOwnerKey.needsCopy(.write, stored: .none, sameNpub: false))
+        XCTAssertFalse(SetupOwnerKey.needsCopy(.write, stored: .matches, sameNpub: true))
+    }
+
     /// #3: I use Nostr (pasted nsec) → Back → Create an account must not
     /// offer the pasted key as the new one. The same way again keeps a
     /// generated key the person may have written down.

@@ -63,33 +63,40 @@ enum DesktopVaultListEdit {
     static func set(_ on: Bool, vault: DesktopVault, path: DesktopVaultPath, list: DesktopVaultList,
                     vaults: [DesktopVault]? = nil,
                     nostr: NostrService = .shared, done: (@MainActor (Outcome) -> Void)? = nil) {
-        let config = ConfigService.shared.config
-        guard let owner = Bech32.decode(config.ownerNpub)?.hexString.lowercased() else {
-            done?(.notSigned)
-            return
-        }
-        let signer = config.ownerNpub
-        let vaults = vaults ?? config.desktopVaultsInEffect
+        let vaults = vaults ?? ConfigService.shared.config.desktopVaultsInEffect
         Task { @MainActor in
-            guard let base = await newest(list, owner: owner, config: config, nostr: nostr) else {
-                done?(.notLoaded)
-                return
+            let outcome = await edit(list, nostr: nostr) {
+                DesktopVaultsLists.switching(on, vault, path: path, in: list, tags: $0, vaults: vaults)
             }
-            // Never sign one account's list as another's.
-            guard Bech32.decode(ConfigService.shared.config.ownerNpub)?.hexString.lowercased() == owner else {
-                done?(.notSigned)
-                return
-            }
-            switch DesktopVaultsLists.switching(on, vault, path: path, in: list, tags: base.tags, vaults: vaults) {
-            case .refused(let list):
-                done?(.refused(list))
-            case .tags(let tags):
-                guard tags != (base.tags ?? []) else {
-                    done?(.unchanged)
-                    return
-                }
-                done?(await publish(tags, list: list, owner: owner, signer: signer, baseAt: base.createdAt, nostr: nostr))
-            }
+            done?(outcome)
+        }
+    }
+
+    /// This Mac's address changed: the `old` addresses out and `new` in, in
+    /// one edit of `list` (OwnDomainListing).
+    @MainActor
+    static func replaceWeb(_ old: [String], with new: DesktopVault?, list: DesktopVaultList,
+                           vaults: [DesktopVault], nostr: NostrService = .shared) async -> Outcome {
+        await edit(list, nostr: nostr) {
+            DesktopVaultsLists.replacingWeb(old, with: new, in: list, tags: $0, vaults: vaults)
+        }
+    }
+
+    /// Fetches the newest list, applies `change` to its tags and publishes.
+    @MainActor
+    private static func edit(_ list: DesktopVaultList, nostr: NostrService,
+                             _ change: ([[String]]?) -> DesktopVaultListChange) async -> Outcome {
+        let config = ConfigService.shared.config
+        guard let owner = Bech32.decode(config.ownerNpub)?.hexString.lowercased() else { return .notSigned }
+        guard let base = await newest(list, owner: owner, config: config, nostr: nostr) else { return .notLoaded }
+        // Never sign one account's list as another's.
+        guard sameOwner(owner) else { return .notSigned }
+        switch change(base.tags) {
+        case .refused(let list):
+            return .refused(list)
+        case .tags(let tags):
+            guard tags != (base.tags ?? []) else { return .unchanged }
+            return await publish(tags, list: list, owner: owner, signer: config.ownerNpub, baseAt: base.createdAt, nostr: nostr)
         }
     }
 

@@ -10,11 +10,8 @@ import Foundation
 /// import screen after it. A link or copy that fails falls back quietly to
 /// the relay import.
 ///
-/// Pure Foundation so MediaLogicTests can test the routing; the wizard
-/// (SetupWizardView) maps its own path onto `NewToVaultQuestion.Path`.
+/// Pure Foundation so MediaLogicTests can test the routing.
 enum OtherVaultCopy {
-    typealias Path = NewToVaultQuestion.Path
-
     /// The wizard's step number for the scans and the copy.
     static let step = 19
 
@@ -28,9 +25,7 @@ enum OtherVaultCopy {
     static let startDate = "2020-11-01"
 
     /// The link or the copy failed: the relay import, as if Yes had been picked.
-    static func afterFallback(path: Path) -> Int {
-        NewToVaultQuestion.relayImportStep(path: path)
-    }
+    static let afterFallback = NewToVaultQuestion.relayImportStep
 
     /// Back from the copy: to the question.
     static let backStep = NewToVaultQuestion.step

@@ -38,6 +38,14 @@ enum SetupOwnerKey {
         return stored == .other ? .clear : .keep
     }
 
+    /// Whether an encrypted copy of the saved key is kept first
+    /// (SetupKeyCopies): always, unless the same account's key is written
+    /// again. A key nobody can open stays where it is beside another account;
+    /// it is copied then, while the npub saved with it is still its own.
+    static func needsCopy(_ action: Action, stored: Stored, sameNpub: Bool) -> Bool {
+        action == .keep ? stored == .unreadable && !sameNpub : stored == .other || stored == .unreadable
+    }
+
     /// Picking another way in at the front door starts over: keys typed or
     /// generated for the earlier way are not this one's. The same way again
     /// keeps them (a generated key may already be written down).
