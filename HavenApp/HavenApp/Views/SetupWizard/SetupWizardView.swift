@@ -657,6 +657,8 @@ struct SetupWizardView: View {
                     data: photo, mimeType: "image/jpeg", configService: configService, nostrService: nostr
                 ) {
                     profile[ProfileMetadataMerge.picture] = blob.url.absoluteString
+                } else {
+                    ErrorNotificationManager.shared.show("Your profile photo didn't upload. You can add it in Edit Profile.", style: .warning)
                 }
             }
             await fillFirstProfile(profile, as: ownerNpub, hex: ownerHex, named: named)
@@ -686,7 +688,9 @@ struct SetupWizardView: View {
             return
         }
         guard let filled = ProfileMetadataMerge.filling(missing, into: ProfileMetadataMerge.parseContent(base?.content)) else { return }
-        _ = await publishFirstProfile(filled, tags: base?.tags ?? [], as: ownerNpub, hex: hex, after: base)
+        if await publishFirstProfile(filled, tags: base?.tags ?? [], as: ownerNpub, hex: hex, after: base) == nil {
+            ErrorNotificationManager.shared.show("Couldn't finish your profile. You can finish it in Edit Profile.", style: .warning)
+        }
     }
 
     /// Publishes `profile` as the new key's kind 0, dated after `earlier` so

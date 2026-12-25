@@ -73,6 +73,15 @@ final class ProfileSaveFlowTests: XCTestCase {
         XCTAssertTrue(src.contains("await fillFirstProfile(profile, as: ownerNpub, hex: ownerHex, named: named)"))
     }
 
+    /// The photo was dropped without a word when no server took it.
+    func testAPhotoThatIsNotAddedIsSaid() throws {
+        let src = try source("Views/SetupWizard/SetupWizardView.swift")
+        let upload = try XCTUnwrap(src.range(of: "ModePostPublisher.upload("))
+        let next = try XCTUnwrap(src.range(of: "await fillFirstProfile(profile"))
+        XCTAssertTrue(src[upload.lowerBound..<next.lowerBound].contains("} else {\n                    ErrorNotificationManager.shared.show("))
+        XCTAssertTrue(src.contains("after: base) == nil {\n            ErrorNotificationManager.shared.show("), "not signed")
+    }
+
     func testCancelStopsTheProfileSave() throws {
         let src = try source("Views/Profile/ProfileEditView.swift")
         XCTAssertTrue(src.contains("Button(\"Cancel\") { saveTask?.cancel(); performDismiss() }"))
