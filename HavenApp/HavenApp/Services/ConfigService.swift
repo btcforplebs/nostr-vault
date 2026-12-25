@@ -702,8 +702,10 @@ class ConfigService: ObservableObject {
     /// The password is saved to the Keychain namespaced by npub.
     func setCredential(nsec: String, password: String, forNpub npub: String) throws {
         let ncryptsec = try NIP49Service.encrypt(nsec: nsec, password: password)
+        // Without its password in the keychain the saved key can't be opened,
+        // so a refusal changes nothing and is said.
+        guard CredentialStore.storePassword(password, forNpub: npub) else { throw CredentialStore.Refused() }
         config.accountCredentials[npub] = ncryptsec
-        CredentialStore.storePassword(password, forNpub: npub)
         save()
     }
     
