@@ -66,6 +66,29 @@ enum GroupRouting {
         return admins?.contains { $0.pubkey == event.pubkey } == true
     }
 
+    /// Whether `event` ends `member`'s place in `ref`'s group: a 9001 naming
+    /// them or a 9008 deleting the group, from the relay or an admin it lists.
+    static func endsMembership(_ event: GroupWireEvent, ref: GroupRef, member: String,
+                               admins: [GroupMember]?, relayKey: RelayKey) -> Bool {
+        guard event.firstTagValue("h") == ref.groupId else { return false }
+        switch event.kind {
+        case GroupKinds.removeUser:
+            guard event.tags.contains(where: { $0.count >= 2 && $0[0] == "p" && $0[1].lowercased() == member.lowercased() })
+            else { return false }
+        case GroupAdmin.deleteGroupKind: break
+        default: return false
+        }
+        if case .known(let key) = relayKey, event.pubkey == key { return true }
+        return admins?.contains { $0.pubkey == event.pubkey } == true
+    }
+
+    /// Whether the relay's new member list drops `member`, who was on the one
+    /// before. A list that never named them says nothing: some relays leave people out.
+    static func dropsMember(_ member: String, before: [GroupMember]?, after: [GroupMember]) -> Bool {
+        let me = member.lowercased()
+        return before?.contains { $0.pubkey == me } == true && !after.contains { $0.pubkey == me }
+    }
+
     /// 39004 (who is live in the voice room) is the relay's word too: a
     /// stranger's 39004 could show faces in a room they aren't in.
     static func isRelayState(_ kind: Int) -> Bool {

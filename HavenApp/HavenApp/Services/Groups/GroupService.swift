@@ -47,6 +47,10 @@ final class GroupService: ObservableObject {
         /// created_at of the 39000 shown: an older copy (a re-sent REQ
         /// returns the stored one) never replaces a newer one.
         var metadataAt = 0
+        /// The same for `members`: an old list must not take you out, or put you back.
+        var membersAt = 0
+        /// The 9001s and 9008s seen, so one sent again after a reconnect counts once.
+        var removalsSeen = Set<String>()
     }
 
     /// A message of ours that hasn't come back from the relay yet.
@@ -61,6 +65,9 @@ final class GroupService: ObservableObject {
         let frame: String
         var state: GroupSend.State
     }
+
+    /// The account was taken out of a group, or the group was deleted (`receiveRemoval`).
+    let removedFrom = PassthroughSubject<GroupRef, Never>()
 
     @Published private(set) var entries: [GroupList10009.Entry] = []
     // Set only by GroupService and its extensions (GroupService+Sending.swift).
@@ -314,7 +321,8 @@ final class GroupService: ObservableObject {
         if content, !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .content }) {
             let id = subId("gc")
             subscriptions[id] = (ref, .content)
-            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref)])
+            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref),
+                                           GroupFrames.removalFilter(ref)])
         }
         socket.open()
     }
@@ -473,12 +481,14 @@ final class GroupService: ObservableObject {
                 recheckHeldPutUsers(for: ref)
             }
         case GroupKinds.members:
-            if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.members = list }
+            if let list = GroupMember.list(from: event, ref: ref) { receiveMembers(list, at: event.createdAt, ref: ref) }
             confirmJoins(event, ref: ref)
             confirmRequest(event, ref: ref)
         case GroupKinds.putUser:
             confirmJoins(event, ref: ref)
             confirmRequest(event, ref: ref)
+        case GroupKinds.removeUser, GroupAdmin.deleteGroupKind:
+            if role == .content { receiveRemoval(event, ref: ref) }
         case GroupAdmin.deleteEventKind:
             if role == .content { receiveModeration(event, ref: ref) }
         default:

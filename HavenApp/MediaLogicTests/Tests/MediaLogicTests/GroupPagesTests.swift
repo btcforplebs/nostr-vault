@@ -74,6 +74,58 @@ final class GroupPagesTests: XCTestCase {
         XCTAssertFalse(s.lostGroup(before: [ref("a")], after: []))
     }
 
+    // MARK: Taken out by an admin
+
+    private let me = String(repeating: "a", count: 64), admin = String(repeating: "b", count: 64)
+    private let relay = String(repeating: "c", count: 64), stranger = String(repeating: "d", count: 64)
+
+    private func event(_ kind: Int, by: String, _ tags: [[String]]) -> GroupWireEvent {
+        GroupWireEvent(id: String(repeating: "1", count: 64), pubkey: by, createdAt: 1, kind: kind, tags: tags, content: "")
+    }
+
+    func testARemovalCountsOnlyFromTheRelayOrAnAdmin() {
+        let g = ref("a"), admins = [GroupMember(pubkey: admin, roles: ["admin"])]
+        func ends(_ e: GroupWireEvent, _ listed: [GroupMember]?) -> Bool {
+            GroupRouting.endsMembership(e, ref: g, member: me, admins: listed, relayKey: .known(relay))
+        }
+        let out = [["h", "a"], ["p", me]]
+        XCTAssertTrue(ends(event(9001, by: admin, out), admins))
+        XCTAssertTrue(ends(event(9001, by: relay, out), nil))
+        XCTAssertTrue(ends(event(9001, by: admin, [["h", "a"], ["p", stranger], ["p", me.uppercased()]]), admins))
+        XCTAssertTrue(ends(event(9008, by: admin, [["h", "a"]]), admins))
+        XCTAssertFalse(ends(event(9001, by: stranger, out), admins))
+        XCTAssertFalse(ends(event(9008, by: stranger, [["h", "a"]]), admins))
+        XCTAssertFalse(ends(event(9001, by: admin, out), nil), "no admin list yet")
+        XCTAssertFalse(ends(event(9001, by: admin, [["h", "a"], ["p", stranger]]), admins), "someone else")
+        XCTAssertFalse(ends(event(9001, by: admin, [["h", "b"], ["p", me]]), admins), "another group")
+        XCTAssertFalse(ends(event(9000, by: admin, out), admins), "being added")
+    }
+
+    func testAMemberListThatDropsYou() {
+        let mine = GroupMember(pubkey: me, roles: []), other = GroupMember(pubkey: stranger, roles: [])
+        XCTAssertTrue(GroupRouting.dropsMember(me, before: [mine, other], after: [other]))
+        XCTAssertTrue(GroupRouting.dropsMember(me, before: [mine], after: []))
+        XCTAssertFalse(GroupRouting.dropsMember(me, before: [mine], after: [other, mine]))
+        XCTAssertFalse(GroupRouting.dropsMember(me, before: nil, after: [other]), "the first list")
+        XCTAssertFalse(GroupRouting.dropsMember(me, before: [other], after: [other]), "never listed")
+    }
+
+    func testRemovalsAreAskedForAndEndTheRoom() throws {
+        let filter = GroupFrames.removalFilter(ref("a"))
+        XCTAssertEqual(filter["kinds"] as? [Int], [9001, 9008])
+        XCTAssertEqual(filter["#h"] as? [String], ["a"])
+        let service = try source("Services/Groups/GroupService.swift")
+        XCTAssertTrue(service.contains("GroupFrames.removalFilter(ref)"))
+        XCTAssertTrue(service.contains("case GroupKinds.removeUser, GroupAdmin.deleteGroupKind:\n            if role == .content { receiveRemoval(event, ref: ref) }"))
+        XCTAssertTrue(service.contains("receiveMembers(list, at: event.createdAt, ref: ref)"))
+        let admin = try source("Services/Groups/GroupService+Admin.swift")
+        XCTAssertEqual(admin.components(separatedBy: "removedFrom.send(ref)").count - 1, 2)
+        XCTAssertTrue(admin.contains("createdAt >= state.membersAt"))
+        let voice = try source("Services/Groups/GroupVoiceService.swift")
+        let watch = try XCTUnwrap(voice.range(of: "GroupService.shared.removedFrom"))
+        XCTAssertTrue(voice[watch.upperBound...].prefix(700).contains("await self.leave()"))
+    }
+
     // MARK: Wiring
 
     private func source(_ path: String) throws -> String {
