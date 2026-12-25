@@ -1,5 +1,7 @@
 package com.nostrvault.data.model.groups
 
+import com.nostrvault.util.findAllOnce
+
 /**
  * A group link standing in a post, a reply or a message (Logen 12-16: a link
  * in a post opens the group's preview, whose one Join opens the chat):
@@ -52,7 +54,7 @@ object GroupPostLinks {
     /** Every group link in [text], once each by group, in order: (the link as written, its invite). */
     fun inText(text: String): List<Pair<String, GroupLink.Invite>> {
         val out = mutableListOf<Pair<String, GroupLink.Invite>>()
-        for (m in TOKEN.findAll(text)) {
+        for (m in TOKEN.findAllOnce(text)) {
             val inv = invite(m.value) ?: continue
             if (out.none { it.second.ref == inv.ref }) out += m.value to inv
         }

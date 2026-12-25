@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -100,7 +101,8 @@ fun InAppBrowserScreen(
             Text(it, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize())
+            // A web view with nothing to draw yet paints its background over the whole window, so the bar above would vanish.
+            AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize().clipToBounds())
             if (model.hasNoPage) SavedSitesStartPage(savedSites, onOpen = { focus.clearFocus(); model.openSaved(it) })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {

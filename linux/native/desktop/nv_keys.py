@@ -276,6 +276,7 @@ class Keyring:
     GNOME Keyring (48.0) crashes when its prompt is, and every other app loses its passwords until it runs again. So the
     calls have a thread of their own, one after the other, and we only stop waiting."""
     WAIT_S = 60
+    FLATPAK = os.path.exists("/.flatpak-info")
 
     def __init__(self):
         self.secret = self.schema = None
@@ -294,6 +295,7 @@ class Keyring:
         while True:
             work, wait = self.jobs.get()
             try:
+                self._fresh()
                 wait.answer = work()
             except Exception:  # noqa: BLE001  (GLib.Error, whose text is the keyring's own)
                 pass
@@ -319,13 +321,30 @@ class Keyring:
             wait.cancel()
         return None if wait.given_up else wait.answer
 
+    def _fresh(self):
+        """The next call finds the keyring that runs now. libsecret keeps to the one it first met, even after that one
+        has ended and another has taken its place."""
+        self.secret.Service.disconnect()
+
     def _lookup(self, pubkey):
         return self.secret.password_lookup_sync(self.schema, {"account": pubkey}, None)
 
     def _store(self, pubkey, password):
+        first = self.FLATPAK and not os.path.exists(self._flatpak_file())
         self.secret.password_store_sync(self.schema, {"account": pubkey}, self.secret.COLLECTION_DEFAULT,
                                         "Nostr Vault key password", password, None)
-        return self._lookup(pubkey) == password
+        if not self.FLATPAK:
+            return self._lookup(pubkey) == password
+        # The file is locked with a secret the portal gives, and KWallet 6.13's can give one it doesn't keep. So ask for
+        # the secret again, as the next start does. A new file that it doesn't open holds nothing for anyone.
+        self._fresh()
+        kept = False
+        try:
+            kept = self._lookup(pubkey) == password
+        finally:
+            if first and not kept:
+                os.unlink(self._flatpak_file())
+        return kept
 
     @staticmethod
     def _running():
@@ -333,6 +352,32 @@ class Keyring:
         return Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
             "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", ("org.freedesktop.secrets",)),
             None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+
+    @staticmethod
+    def _data():
+        return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+    def _flatpak_file(self):
+        """libsecret's own, for this app alone: a Flatpak doesn't reach the keyring itself."""
+        return os.path.join(self._data(), "keyrings", "default.keyring")
+
+    def _kept_here(self):
+        """Which keyrings have files on this computer. One that is off or has ended still holds our entry, and nothing
+        on the bus says so."""
+        kinds = (("kwalletd", ".kwl"), ("keyrings", ".keyring"))  # KWallet, GNOME Keyring
+        folders = [(os.path.join(self._data(), folder), end) for folder, end in kinds]
+        return [f for f, end in folders if os.path.isdir(f) and any(n.endswith(end) for n in os.listdir(f))]
+
+    def _elsewhere(self):
+        """Which of those isn't the one that answers now: our entry may be in it, even when this one had it too."""
+        from gi.repository import Gio, GLib
+        pid = Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+            "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+            GLib.Variant("(s)", ("org.freedesktop.secrets",)), None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        with open(f"/proc/{pid}/comm", encoding="utf-8") as f:
+            name = f.read()
+        own = "keyrings" if name.startswith("gnome-keyring") else "kwalletd" if name.startswith(("kwalletd", "ksecretd")) else ""
+        return [f for f in self._kept_here() if os.path.basename(f) != own]
 
     def _would_prompt(self):
         s = self.secret
@@ -356,20 +401,30 @@ class Keyring:
             self._put(lambda: self._would_prompt() or self._store(pubkey, password), Waiting())
 
     def forget(self, pubkey):
-        """Whether its entry is gone. True as well with no keyring to ask: then there never was one. A locked keyring
-        keeps the entry and gives no error, so this looks again, locked entries too. Neither call prompts. None: it
-        couldn't tell, as when another call still sits at the keyring's prompt."""
+        """Whether its entry is gone. True as well when there never was a keyring. A locked keyring keeps the entry and
+        gives no error, so this looks again, locked entries too; neither call prompts, but a Flatpak's portal can. None:
+        it couldn't tell, as when the keyring is off, or another call still sits at its prompt."""
         if not self.secret:
             return True
 
         def clear():
             s, entry = self.secret, {"account": pubkey}
+            if self.FLATPAK and not os.path.exists(self._flatpak_file()):
+                return True  # nothing was ever kept, and asking can bring up a prompt
             try:
                 s.password_clear_sync(self.schema, entry, None)
-                return not s.password_search_sync(self.schema, entry, s.SearchFlags.ALL, None)
+                if s.password_search_sync(self.schema, entry, s.SearchFlags.ALL, None):
+                    return False
             except Exception:  # noqa: BLE001  (GLib.Error)
-                # Asking starts the keyring where there is one. A Flatpak's own file isn't on the bus.
-                return True if not os.path.exists("/.flatpak-info") and not self._running() else None
+                # Asking starts the keyring where there is one.
+                return None if self._running() or self._kept_here() else True
+            if self.FLATPAK:
+                try:  # libsecret keeps its file as it was before, the entry still in it
+                    os.unlink(self._flatpak_file() + "~")
+                except FileNotFoundError:
+                    pass
+                return True
+            return None if self._elsewhere() else True  # it may be in one that isn't running
         return self._ask(clear)
 
 
