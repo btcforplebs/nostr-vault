@@ -24,8 +24,8 @@ object SongValueSplit {
      */
     fun payees(tags: List<List<String>>): List<Payee>? {
         val read = tags.filter { it.firstOrNull() == "zap" }.map { tag ->
-            val pubkey = tag.getOrNull(1)?.trim()?.lowercase()?.takeIf(HEX64::matches) ?: return null
-            val raw = tag.getOrNull(3)?.trim().orEmpty()
+            val pubkey = tag.getOrNull(1)?.trim(::blank)?.lowercase()?.takeIf(HEX64::matches) ?: return null
+            val raw = tag.getOrNull(3)?.trim(::blank).orEmpty()
             pubkey to if (raw.isEmpty()) null else millionths(raw) ?: return null
         }
         val weighted = read.any { it.second != null }
@@ -39,6 +39,9 @@ object SongValueSplit {
         if (sums.values.any { it / divisor > MAX_WEIGHT }) return null
         return sums.map { (pubkey, sum) -> Payee(pubkey, (sum / divisor).toInt()) }
     }
+
+    /** What may stand around a pubkey or weight; the same few on iPhone and Mac. */
+    private fun blank(c: Char): Boolean = c in " \t\r\n"
 
     /** "2" or "33.3333" in millionths; null for anything else. */
     private fun millionths(raw: String): Long? {

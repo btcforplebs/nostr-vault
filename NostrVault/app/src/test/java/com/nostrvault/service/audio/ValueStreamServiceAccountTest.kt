@@ -3,7 +3,6 @@ package com.nostrvault.service.audio
 import android.content.Context
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
-import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.WalletState
 import com.nostrvault.service.WalletStatus
@@ -31,7 +30,6 @@ class ValueStreamServiceAccountTest {
     private val ben = "b".repeat(64)
     private val artist = "d".repeat(64)
     private val account = MutableStateFlow(amy)
-    private val config = MutableStateFlow(HavenConfig(ownerNpub = "npub1amy", accountNpubs = listOf("npub1ben")))
     private val prefs = FakePrefs()
     private val song = PlayerTrack("s", "Song", "Artist", null, "https://cdn.example.com/s.mp3", 300, source = AudioSource.NostrTrack("36787:$artist:one"))
     private var at = 0.0
@@ -48,13 +46,18 @@ class ValueStreamServiceAccountTest {
         val context = mockk<Context> { every { getSharedPreferences(any(), any()) } returns prefs }
         val store = mockk<ConfigStore> {
             every { activeAccountHexPubkey } returns account
-            every { this@mockk.config } returns this@ValueStreamServiceAccountTest.config
         }
         val wallet = mockk<WalletStatus> { every { current() } returns WalletState() }
         return ValueStreamService(context, nostr, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), wallet, store)
     }
 
     private fun oldSwitch(on: Boolean) = prefs.edit().putString("settings", """{"enabled":$on,"satsPerMinute":60}""").apply()
+
+    /** The update's first start: [accounts] are the ones on the phone then. */
+    private fun updated(vararg accounts: String = arrayOf(amy, ben)) {
+        oldSwitch(true)
+        ValueStreamSwitches.convertOnce(prefs) { accounts.toList() }
+    }
 
     /** [seconds] of the song, a second per tick: 1 sat each at 60 a minute. */
     private fun ValueStreamService.hear(seconds: Int) = repeat(seconds) {
@@ -68,7 +71,7 @@ class ValueStreamServiceAccountTest {
 
     @Test
     fun turningItOffForOneAccountLeavesTheOtherOn() {
-        oldSwitch(true)
+        updated()
         val s = service()
         assertTrue(s.settings.value.enabled)
         s.update(s.settings.value.copy(enabled = false))
@@ -82,7 +85,7 @@ class ValueStreamServiceAccountTest {
 
     @Test
     fun onlyTheAccountThatListenedOwes() {
-        oldSwitch(true)
+        updated()
         val s = service()
         s.hear(11)   // the first tick only starts the song
         assertEquals(10_000, s.owed(amy))
@@ -94,7 +97,7 @@ class ValueStreamServiceAccountTest {
 
     @Test
     fun whatPlaysWhileItIsOffIsNeverCounted() {
-        oldSwitch(true)
+        updated()
         val s = service()
         s.hear(11)
         account.value = ben
@@ -108,7 +111,7 @@ class ValueStreamServiceAccountTest {
 
     @Test
     fun offForThisEpisodeIsForTheAccountThatTappedIt() {
-        oldSwitch(true)
+        updated()
         val s = service()
         s.hear(1)
         s.setEpisodePaused(song.id, true)
@@ -121,24 +124,43 @@ class ValueStreamServiceAccountTest {
 
     @Test
     fun aRemovedAccountStartsOffWhenItComesBack() {
-        oldSwitch(true)
+        updated()
         val s = service()
         s.forgetAccount(ben)
         account.value = ben
         assertFalse(s.settings.value.enabled)
     }
 
+    /** The first song can come long after the update; an account added in between starts off. */
     @Test
-    fun nothingIsCountedBeforeTheAccountsAreKnown() {
+    fun anAccountAddedBeforeTheFirstSongStartsOff() {
+        updated(amy)
+        val s = service()
+        assertTrue(s.settings.value.enabled)
+        account.value = ben
+        assertFalse(s.settings.value.enabled)
+        s.hear(5)
+        assertEquals(0, s.owed(ben))
+    }
+
+    @Test
+    fun theOldSwitchIsNotLostBeforeItIsConverted() {
         oldSwitch(true)
-        account.value = ""
-        config.value = HavenConfig()
         val s = service()
         s.hear(5)
+        assertFalse(s.settings.value.enabled)
         assertTrue(s.ledger.value.owed.isEmpty())
-        config.value = HavenConfig(ownerNpub = "npub1amy", accountNpubs = listOf("npub1ben"))
+        ValueStreamSwitches.convertOnce(prefs) { listOf(amy) }
+        assertTrue("the next start", service().settings.value.enabled)
+    }
+
+    @Test
+    fun aTapBeforeItIsConvertedIsForThatAccountOnly() {
+        oldSwitch(true)
+        val s = service()
+        s.update(s.settings.value.copy(enabled = true))
+        assertTrue(s.settings.value.enabled)
         account.value = ben
-        s.hear(6)
-        assertEquals("every account kept the switch", 5_000, s.owed(ben))
+        assertFalse(s.settings.value.enabled)
     }
 }

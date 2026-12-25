@@ -1,5 +1,6 @@
 package com.nostrvault.service.audio
 
+import com.nostrvault.service.groups.FakePrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,25 +19,45 @@ class ValueStreamAccountTest {
 
     // ── The switch ──
 
-    @Test
-    fun onUpdateEveryAccountKeepsWhatTheOneSwitchSaid() {
-        val wasOn = ValueStreamSwitches.load(null, old = true, accounts = setOf(amy, ben))!!
-        assertTrue(wasOn.isOn(amy) && wasOn.isOn(ben))
-        assertFalse("an account added later starts off", wasOn.isOn("c".repeat(64)))
-        val wasOff = ValueStreamSwitches.load(null, old = false, accounts = setOf(amy, ben))!!
-        assertFalse(wasOff.isOn(amy) || wasOff.isOn(ben))
+    private fun prefs(old: Boolean?) = FakePrefs().apply {
+        if (old != null) edit().putString(ValueStreamSwitches.SETTINGS_KEY, """{"enabled":$old}""").apply()
     }
 
     @Test
-    fun theOldSwitchIsReadOnceAndNotBeforeTheAccountsAreKnown() {
-        assertNull(ValueStreamSwitches.load(null, old = true, accounts = emptySet()))
-        val saved = ValueStreamSwitches.load(mapOf(amy to false), old = true, accounts = setOf(amy, ben))!!
-        assertFalse(saved.isOn(amy) || saved.isOn(ben))
+    fun onUpdateEveryAccountKeepsWhatTheOneSwitchSaid() {
+        val wasOn = prefs(true)
+        ValueStreamSwitches.convertOnce(wasOn) { listOf(amy, ben) }
+        val on = ValueStreamSwitches.saved(wasOn)!!
+        assertTrue(on.isOn(amy) && on.isOn(ben))
+        for (old in listOf(false, null)) {
+            val wasOff = prefs(old)
+            ValueStreamSwitches.convertOnce(wasOff) { listOf(amy, ben) }
+            assertEquals(ValueStreamSwitches(), ValueStreamSwitches.saved(wasOff))
+        }
+    }
+
+    /** Converted as the app starts, with the accounts there then. Every later start leaves it alone. */
+    @Test
+    fun anAccountAddedAfterTheUpdateStartsOff() {
+        val prefs = prefs(true)
+        ValueStreamSwitches.convertOnce(prefs) { listOf(amy) }
+        ValueStreamSwitches.convertOnce(prefs) { listOf(amy, ben) }
+        assertTrue(ValueStreamSwitches.saved(prefs)!!.isOn(amy))
+        assertFalse(ValueStreamSwitches.saved(prefs)!!.isOn(ben))
+    }
+
+    @Test
+    fun setUpAnewStartsOff() {
+        val prefs = prefs(true)
+        assertNull("not converted: nobody streams", ValueStreamSwitches.saved(prefs))
+        ValueStreamSwitches.convertOnce(prefs) { emptyList() }
+        ValueStreamSwitches.convertOnce(prefs) { listOf(amy) }
+        assertFalse(ValueStreamSwitches.saved(prefs)!!.isOn(amy))
     }
 
     @Test
     fun oneAccountsSwitchLeavesTheOthersAlone() {
-        val s = ValueStreamSwitches.load(null, old = true, accounts = setOf(amy, ben))!!.with(amy.uppercase(), false)
+        val s = ValueStreamSwitches(mapOf(amy to true, ben to true)).with(amy.uppercase(), false)
         assertFalse(s.isOn(amy))
         assertTrue(s.isOn(ben))
         assertFalse("no account: never on", s.with("", true).isOn(""))
