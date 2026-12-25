@@ -23,6 +23,9 @@ struct GlobalSearchSourceStatus: Identifiable, Equatable {
 struct GlobalSearchSnapshot {
     var notes: [FeedNote] = []
     var profiles: [FeedProfile] = []
+    /// Matching notes by the account in use. They are not in `notes`: Vault
+    /// search shows them, and the page points there when nothing else matched.
+    var vaultNoteIds: Set<String> = []
     var sources: [GlobalSearchSourceStatus] = []
     var isFinished = false
 }
@@ -72,6 +75,10 @@ final class GlobalSearchSession {
         var macRelay: URL?
         var cachedProfiles: [String: FeedProfile] = [:]
         var own: Set<String> = []
+        /// Every account on this device: notes by these stay out of the answer.
+        var ownNoteAuthors: Set<String> = []
+        /// The account whose matching notes are counted in `vaultNoteIds`.
+        var vaultAccount = ""
         var follows: Set<String> = []
         /// The rest of the Web of Trust, ranked after follows.
         var wot: Set<String> = []
@@ -105,6 +112,7 @@ final class GlobalSearchSession {
     private let ownStoreMatcher: LocalSearchMatcher?
 
     private var merge = GlobalSearchMerge<FeedNote, FeedProfile>()
+    private var vaultNoteIds: Set<String> = []
     private var sourceOrder: [String] = []
     private var statuses: [String: GlobalSearchSourceStatus] = [:]
     private var progress: [String: GlobalSearchSourceProgress] = [:]
@@ -166,6 +174,23 @@ final class GlobalSearchSession {
     }
 
     // MARK: Sources
+
+    /// The source row before anything has answered, for the page to draw
+    /// from the first key on. Same ids and order as `startSources`.
+    static func plannedSources(searchRelays: [URL], macRelay: URL?) -> [GlobalSearchSourceStatus] {
+        var planned = [GlobalSearchSourceStatus(id: "device", label: deviceLabel, role: .device, state: .searching)]
+        if macRelay != nil {
+            planned.append(GlobalSearchSourceStatus(id: "mac", label: "Desktop vault", role: .mac,
+                                                    state: .searching, detail: "checking"))
+        }
+        for relay in searchRelays {
+            let id = "relay:" + relay.absoluteString
+            guard !planned.contains(where: { $0.id == id }) else { continue }
+            planned.append(GlobalSearchSourceStatus(id: id, label: relay.host ?? relay.absoluteString,
+                                                    role: .relay, state: .searching))
+        }
+        return planned
+    }
 
     private func addSource(id: String, label: String, role: GlobalSearchSourceStatus.Role,
                            pending: Int, detail: String? = nil) {
@@ -322,10 +347,12 @@ final class GlobalSearchSession {
     }
 
     private func ingest(_ results: GlobalSearchResults, sourceId: String) {
-        for note in results.notes {
+        for note in SearchOwnNotes.drop(results.notes, accounts: request.ownNoteAuthors, pubkey: \.pubkey) {
             merge.add(note: note, id: note.id)
             sourceHits[sourceId, default: []].insert(note.id)
         }
+        vaultNoteIds.formUnion(SearchOwnNotes.ids(results.notes, by: request.vaultAccount,
+                                                  pubkey: \.pubkey, id: \.id))
         for profile in results.profiles {
             merge.add(profile: profile, pubkey: profile.pubkey,
                       createdAt: results.profileCreatedAt[profile.pubkey] ?? 0)
@@ -441,8 +468,11 @@ final class GlobalSearchSession {
                 let note = FeedNote(id: id, pubkey: pubkey, content: content,
                                     createdAt: Date(timeIntervalSince1970: TimeInterval(createdAt)),
                                     tags: tags, kind: kind)
-                merge.add(note: note, id: id)
-                counted = sourceHits[sub.sourceId, default: []].insert(id).inserted
+                if pubkey.lowercased() == request.vaultAccount.lowercased() { vaultNoteIds.insert(id) }
+                if !SearchOwnNotes.drop([note], accounts: request.ownNoteAuthors, pubkey: \.pubkey).isEmpty {
+                    merge.add(note: note, id: id)
+                    counted = sourceHits[sub.sourceId, default: []].insert(id).inserted
+                }
             }
         } else if kind == 0, let profile = Self.parseProfile(pubkey: pubkey, content: content) {
             let matches = matcher.map {
@@ -569,14 +599,13 @@ final class GlobalSearchSession {
     private func publishNow() {
         guard !isCancelled else { return }
         let own = request.own, follows = request.follows, wot = request.wot
-        let notes = GlobalSearchRanking.rankNotes(Array(merge.notes.values),
-                                                  own: own, follows: follows, wot: wot,
-                                                  pubkey: { $0.pubkey },
-                                                  createdAt: { $0.createdAt },
-                                                  id: { $0.id })
+        let notes = SearchOwnNotes.ranked(Array(merge.notes.values), accounts: request.ownNoteAuthors,
+                                          follows: follows, wot: wot, limit: Self.maxNotes,
+                                          pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
         let profileOrder = GlobalSearchRanking.rankProfiles(merge.profileOrder, own: own, follows: follows, wot: wot)
         var snapshot = GlobalSearchSnapshot()
-        snapshot.notes = Array(notes.prefix(Self.maxNotes))
+        snapshot.notes = notes
+        snapshot.vaultNoteIds = vaultNoteIds
         snapshot.profiles = profileOrder.compactMap { merge.profiles[$0] }
         snapshot.sources = sourceOrder.compactMap { statuses[$0] }
         snapshot.isFinished = finished

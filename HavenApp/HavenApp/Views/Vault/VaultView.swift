@@ -293,8 +293,10 @@ struct VaultView: View {
             .modifier(RefreshesOnTabCommand(tab: 4, isActive: { !VaultSection.shared.showsMedia }) {
                 refreshAll(.incremental)
             })
+            .modifier(VaultSearchRequestHandler(search: searchVault))
         #else
         viewContent
+            .modifier(VaultSearchRequestHandler(search: searchVault))
         #endif
     }
 

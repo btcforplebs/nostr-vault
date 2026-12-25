@@ -14,13 +14,13 @@ enum SearchRelayDefaults {
     /// profiles fast; search.nos.today is slow (4-16 s) but good; vertexlab and
     /// nostrver.se only search profiles. relay.nostr.band (handshake timeout)
     /// and relay.noswhere.com (0 results for everything) are gone.
+    /// index.hzrd149.com went 2026-12-25: it connects, then closes every
+    /// search with a timeout of its own.
     static let relays = [
         "wss://nostr.wine",
         "wss://search.nos.today",
         "wss://relay.vertexlab.io",
-        "wss://profiles.nostrver.se",
-        // Vertex WoT index run by hzrd149 (NIP-50 people search, no notes; 2026-11-16).
-        "wss://index.hzrd149.com"
+        "wss://profiles.nostrver.se"
     ]
 
     /// UserDefaults key. Absent means "use the defaults", so a device that never

@@ -15,6 +15,38 @@ final class VaultSearchSectionsTests: XCTestCase {
         XCTAssertEqual(groups[.notes]?.map(\.id), [0, 3, 5])
     }
 
+    /// Search audit 4: what you liked lands later, under your own posts, and
+    /// moves none of them.
+    func testYourOwnPostsComeFirstAndDoNotMove() {
+        typealias N = (id: String, at: Double)
+        let mine: [N] = [("old", 1), ("new", 50)]
+        let liked: [N] = [("l1", 10), ("l2", 99), ("new", 50)]
+        let date: (N) -> Date = { Date(timeIntervalSince1970: $0.at) }
+        let before = VaultSearchLogic.ownFirst(mine, then: [], id: { $0.id }, createdAt: date).map(\.id)
+        let after = VaultSearchLogic.ownFirst(mine, then: liked, id: { $0.id }, createdAt: date).map(\.id)
+        XCTAssertEqual(before, ["new", "old"])
+        XCTAssertEqual(after, ["new", "old", "l2", "l1"])
+    }
+
+    func testOwnPostsLandWhileTheSearchGoesOn() {
+        var state = VaultSearchLogic.QueryState()
+        _ = state.typed("ab"); _ = state.started("ab")
+        XCTAssertFalse(state.isReadingTheRest)
+        XCTAssertTrue(state.landedOwn("ab"))
+        XCTAssertEqual(state.status, .searching, "nothing found is not said yet")
+        XCTAssertTrue(state.isReadingTheRest)
+        XCTAssertEqual(state.resultsQuery, "ab")
+        // Asked again before the rest came: not taken for a whole answer.
+        XCTAssertEqual(state.typed("ab"), .run("ab"))
+        XCTAssertTrue(state.landed("ab", as: .done))
+        XCTAssertFalse(state.isReadingTheRest)
+        // Late, or for an older query: dropped.
+        XCTAssertFalse(state.landedOwn("ab"))
+        _ = state.typed("abc"); _ = state.started("abc")
+        XCTAssertFalse(state.landedOwn("ab"))
+        XCTAssertFalse(state.isReadingTheRest)
+    }
+
     func testHashtagsAndLinksStillFoundWithTheSharedRegexes() {
         XCTAssertEqual(VaultSearchLogic.hashtagsInText("a #Bitcoin and #nostr"), ["bitcoin", "nostr"])
         XCTAssertEqual(VaultSearchLogic.hashtagsInText("again #Zap"), ["zap"])

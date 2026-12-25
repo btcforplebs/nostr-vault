@@ -19,8 +19,14 @@ final class VaultOwnStuffLoader {
         return all.filter { kinds.contains($0.kind) }
     }
 
+    /// Whether the next `notes` answers from memory, with nothing to wait for.
+    func isReady(me: String) -> Bool {
+        guard let kept else { return false }
+        return kept.me == me && Date().timeIntervalSince(kept.at) < 60
+    }
+
     private func load(me: String, relayURL: URL?) async -> [FeedNote] {
-        if let kept, kept.me == me, Date().timeIntervalSince(kept.at) < 60 { return kept.notes }
+        if let kept, isReady(me: me) { return kept.notes }
         if let inFlight, inFlight.me == me { return await inFlight.task.value }
         let task = Task { await Self.read(me: me, relayURL: relayURL) }
         inFlight = (me, task)

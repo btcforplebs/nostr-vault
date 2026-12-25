@@ -3,21 +3,6 @@ import Combine
 
 extension SearchView {
     @ViewBuilder
-    var loadingState: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .controlSize(.large)
-                .tint(Color.havenPurple)
-            if pendingDirectNoteId != nil {
-                Text("Looking up note...")
-                    .font(.appSystem(size: 13))
-                    .foregroundColor(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    @ViewBuilder
     var noResultsState: some View {
         VStack(spacing: 16) {
             Image(systemName: "magnifyingglass")
@@ -27,6 +12,8 @@ extension SearchView {
             Text("No results found")
                 .font(.appSystem(size: 14, weight: .semibold))
                 .foregroundColor(.secondary)
+
+            vaultHint
 
             // The filter, not the query, is what emptied the screen.
             if searchFilter.isActive, let snapshot = globalSnapshot,
@@ -78,6 +65,23 @@ extension SearchView {
                             }
                         }
                         .environment(\.feedActions, .make(feedService: feedService, nostrService: nostrService))
+                    }
+                }
+
+                // People only their bio matched, below the notes.
+                if (resultTypeFilter == .all || resultTypeFilter == .users) && !searchResults.bioUsers.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("More users")
+                            .font(.appSystem(size: 13, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 16)
+
+                        LazyVStack(spacing: 8) {
+                            ForEach(searchResults.bioUsers, id: \.pubkey) { profile in
+                                userRow(pubkey: profile.pubkey, profile: profile)
+                            }
+                        }
+                        .padding(.horizontal, 16)
                     }
                 }
 
@@ -139,6 +143,8 @@ extension SearchView {
                 .font(.appSystem(size: 13, weight: .semibold))
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
+
+            if resultTypeFilter == .notes { vaultHint }
 
             if !searchResults.isEmpty {
                 Text("Other tabs have results.")
