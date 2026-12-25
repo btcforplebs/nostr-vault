@@ -1986,6 +1986,7 @@
 		815382857CD478030E356DC1 /* ImageCompressor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 564F6B3D9C170FB23F0FF777 /* ImageCompressor.swift */; };
 		8159EB3B355FA5D3EA0FB3B9 /* AccentSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE6CCCA3A8EE7F9926656C80 /* AccentSettingsSection.swift */; };
 		816ED983CA7EF52234750F47 /* PeerCheckedImageFetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02F9317E88071479512714AB /* PeerCheckedImageFetch.swift */; };
+		81700074C745FA19DF063D45 /* BlobsInUse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627855138A3136468E64B9CA /* BlobsInUse.swift */; };
 		8185A116AF684ACD526CB7CE /* NVShareAction+Display.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11DACF33881364138C48F3B4 /* NVShareAction+Display.swift */; };
 		81A057A4301B1A2F95FF5CD3 /* MeshReach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B653F347FB7F37F72FDEEE00 /* MeshReach.swift */; };
 		81AAA6A945378E0B389D3F1D /* GatedLockCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065299A41018D52E9DF6512 /* GatedLockCopy.swift */; };
@@ -2840,6 +2841,7 @@
 		B9B29FF4E02333236BA730B3 /* UploadQuality+Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25EA028D8446941C2AF440B2 /* UploadQuality+Config.swift */; };
 		B9DD9D1725CAE34690678C52 /* StatusShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29B131C5EF9EE3AE8BEE33B /* StatusShareHandler.swift */; };
 		B9E30C6E1E443D8C7B90B5D5 /* PodcastFollowsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23E9103F9DAE3A50BE7E1BC9 /* PodcastFollowsSection.swift */; };
+		B9EF05EF10DED204A7C4AED7 /* BlobsInUse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627855138A3136468E64B9CA /* BlobsInUse.swift */; };
 		BA044BE21BC71A3EFC45D3C7 /* AvatarFetchFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DB6B148D5ECDEFEA102655C /* AvatarFetchFailure.swift */; };
 		BA11C71362F0FB9D248BB2FC /* WalletSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B4C145BD660E4F7A185A677 /* WalletSettingsView.swift */; };
 		BA23ACF694F32225DF7B7712 /* SolidChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 958924724FDE233A03288815 /* SolidChrome.swift */; };
@@ -4706,6 +4708,7 @@
 		61ECC707931CAB8360C340C3 /* GroupService+Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupService+Voice.swift"; sourceTree = "<group>"; };
 		62216B25B59CBD967BB417B3 /* PodcastEpisodePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastEpisodePage.swift; sourceTree = "<group>"; };
 		62427065E5F9214491C58E82 /* CashuVaultSyncer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuVaultSyncer.swift; sourceTree = "<group>"; };
+		627855138A3136468E64B9CA /* BlobsInUse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlobsInUse.swift; sourceTree = "<group>"; };
 		627B6A3D0FCAFC4B49356337 /* HavenInviteCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HavenInviteCard.swift; sourceTree = "<group>"; };
 		62A3D186CE8979899BC73398 /* WotNewcomersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WotNewcomersView.swift; sourceTree = "<group>"; };
 		62B1CCA082F36A09EF426579 /* MarketScopeGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketScopeGate.swift; sourceTree = "<group>"; };
@@ -6113,6 +6116,7 @@
 			isa = PBXGroup;
 			children = (
 				9053BAEF74D259A303D5CD57 /* BlobCopyRun.swift */,
+				627855138A3136468E64B9CA /* BlobsInUse.swift */,
 				A1A3A9D3D2878269C564C1BA /* BlossomRefusals.swift */,
 				9DBB580AAD32E5EC2FDF1161 /* BlossomService+AutoMirrorSave.swift */,
 				5FBEF0271AE2E33206E9750E /* BlossomService+Delete.swift */,
@@ -9110,6 +9114,7 @@
 				D6B489ACF9177452BF641CAE /* BitcoinSweepView.swift in Sources */,
 				B10A156A2429DB7FF1867BB5 /* BitcoinWalletSettingsView.swift in Sources */,
 				92BAAC238F493C5533857956 /* BlobCopyRun.swift in Sources */,
+				81700074C745FA19DF063D45 /* BlobsInUse.swift in Sources */,
 				3DF818A9990BDF480F1827BE /* BlockedPeople.swift in Sources */,
 				64C711DC2F00F4CEEB963B0E /* BlockedSettingsView.swift in Sources */,
 				F4D74011AB16CFA8E9D10E6B /* BlossomDeleteAuth.swift in Sources */,
@@ -11075,6 +11080,7 @@
 				92BA603CA1FF1A6F13674A52 /* BitcoinSweepView.swift in Sources */,
 				ED2A0B552556F82C3E65951D /* BitcoinWalletSettingsView.swift in Sources */,
 				F7E8DA3139B3A267667DA744 /* BlobCopyRun.swift in Sources */,
+				B9EF05EF10DED204A7C4AED7 /* BlobsInUse.swift in Sources */,
 				F51057FE4AB2D33E7768FFAC /* BlockedPeople.swift in Sources */,
 				DF8A93DDB4F9F51190A37B84 /* BlockedSettingsView.swift in Sources */,
 				75E7DE09D1BEE802A16EECCD /* BlossomDeleteAuth.swift in Sources */,
