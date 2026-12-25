@@ -18,6 +18,8 @@ struct MarketplaceSellView: View {
     @State private var location = ""
 
     @State private var photoItems: [PhotosPickerItem] = []
+    /// Picks still being read; the listing waits for them.
+    @State private var readingPhotos = 0
     /// Picked photos, re-encoded as JPEG, in the order they were picked.
     @State private var photos: [PickedPhoto] = []
 
@@ -119,7 +121,7 @@ struct MarketplaceSellView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("List it") { publish() }
                         .fontWeight(.bold)
-                        .disabled(!draftForValidation.isComplete || isPosting)
+                        .disabled(!draftForValidation.isComplete || isPosting || readingPhotos > 0)
                 }
             }
         }
@@ -147,8 +149,12 @@ struct MarketplaceSellView: View {
                                  maxSelectionCount: Self.maxPhotos - photos.count,
                                  matching: .images) {
                         VStack(spacing: 6) {
-                            Image(systemName: "photo.badge.plus")
-                                .font(.appSystem(size: 22))
+                            if readingPhotos > 0 {
+                                ProgressView().accessibilityLabel("Loading photos")
+                            } else {
+                                Image(systemName: "photo.badge.plus")
+                                    .font(.appSystem(size: 22))
+                            }
                             Text(photos.isEmpty ? "Add photos" : "Add")
                                 .font(.appSystem(size: 11, weight: .semibold))
                         }
@@ -202,6 +208,8 @@ struct MarketplaceSellView: View {
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
+        readingPhotos += 1
+        defer { readingPhotos -= 1 }
         for item in items {
             // HEIC from iPhones doesn't show in browsers; the cover encoder
             // also strips location data and caps the size.

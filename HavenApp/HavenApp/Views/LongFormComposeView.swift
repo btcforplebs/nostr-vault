@@ -37,7 +37,7 @@ struct LongFormComposeView: View {
     @State private var confirmingCancel = false
     /// Bumped when another draft is opened, so a photo still loading for the
     /// previous one is dropped instead of landing on the new one.
-    @State private var coverLoad = 0
+    @State private var coverLoad = LatestAsk()
     @State private var previewing = false
 
     /// A saved draft to open on arrival (the Share Portal's Open in editor).
@@ -70,7 +70,7 @@ struct LongFormComposeView: View {
 
     private func open(_ draft: ComposerDraft) {
         drafts.saveNow(currentDraft, cover: coverData)
-        coverLoad += 1
+        coverLoad.drop()
         coverData = drafts.open(draft)
         coverItem = nil
         title = draft.title
@@ -231,18 +231,18 @@ struct LongFormComposeView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Publish") { publish() }
                         .fontWeight(.bold)
-                        .disabled(!canPost || isPosting)
+                        .disabled(!canPost || isPosting || coverLoad.isWaiting)
                 }
             }
         }
         .onChange(of: coverItem) { _, item in
             guard let item else { return }
-            let load = coverLoad
+            let load = coverLoad.begin()
             Task {
                 // iPhone photos come as HEIC, which browsers and Android
                 // readers of the post can't show; send a JPEG instead.
                 let data = try? await item.loadTransferable(type: Data.self)
-                guard load == coverLoad else { return }
+                guard coverLoad.answered(load) else { return }
                 if let data, let jpeg = Self.coverJPEG(from: data) {
                     coverData = jpeg
                 } else {
@@ -300,7 +300,9 @@ struct LongFormComposeView: View {
                 .fill(Color.secondary.opacity(0.12))
                 .frame(height: 160)
                 .overlay {
-                    if let coverData, let image = Self.image(from: coverData) {
+                    if coverLoad.isWaiting {
+                        ProgressView().accessibilityLabel("Loading photo")
+                    } else if let coverData, let image = Self.image(from: coverData) {
                         image
                             .resizable()
                             .scaledToFill()
@@ -318,7 +320,7 @@ struct LongFormComposeView: View {
         .overlay(alignment: .topTrailing) {
             if coverData != nil {
                 Button {
-                    coverLoad += 1
+                    coverLoad.drop()
                     coverData = nil
                     coverItem = nil
                 } label: {
@@ -392,20 +394,7 @@ struct LongFormComposeView: View {
     }
 
     static func lines(_ text: String) -> [String] {
-        text.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .map { line in
-                // Pasted lists keep their bullets or numbers; drop them so we
-                // don't print "- - 2 eggs" or "1. 1. Preheat".
-                var l = Substring(line)
-                if let first = l.first, "-*•".contains(first) { l = l.dropFirst() }
-                if let dot = l.firstIndex(where: { $0 == "." || $0 == ")" }),
-                   l[..<dot].allSatisfy(\.isNumber), !l[..<dot].isEmpty {
-                    l = l[l.index(after: dot)...]
-                }
-                return l.trimmingCharacters(in: .whitespaces)
-            }
-            .filter { !$0.isEmpty }
+        RecipeLines.parse(text)
     }
 }
 

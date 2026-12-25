@@ -21,6 +21,7 @@ struct AlbumPublishForm: View {
     @State private var files: [String: URL] = [:]
     @State private var queue: [String] = []
     @State private var uploading = false
+    @State private var coverUploading = false
     @State private var picking = false
     @State private var busy = false
     @State private var error: String?
@@ -37,7 +38,7 @@ struct AlbumPublishForm: View {
                 TextField("Album title", text: $details.title).textFieldStyle(.roundedBorder)
                 TextField("Artist", text: $details.artist).textFieldStyle(.roundedBorder)
                 TextField("Genre (optional)", text: $details.genre).textFieldStyle(.roundedBorder)
-                PublishCoverPicker(url: $details.image)
+                PublishCoverPicker(url: $details.image, uploading: $coverUploading)
                 trackList
                 Button { picking = true } label: {
                     Label(tracks.isEmpty ? "Choose audio files" : "Add tracks", systemImage: "plus")
@@ -53,7 +54,7 @@ struct AlbumPublishForm: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(problem != nil || busy)
+                .disabled(problem != nil || busy || coverUploading)
                 if let problem, !tracks.isEmpty || !details.title.isEmpty {
                     Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }

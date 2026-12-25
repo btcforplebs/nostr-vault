@@ -18,6 +18,7 @@ struct PodcastNewEpisodeView: View {
     @State private var about = ""
     @State private var notes = ""
     @State private var cover = ""
+    @State private var coverUploading = false
     @State private var picking = false
     @State private var file: URL?
     @State private var audio: PublishedAudio?
@@ -46,13 +47,13 @@ struct PodcastNewEpisodeView: View {
                 TextField("Show notes (markdown)", text: $notes, axis: .vertical)
                     .lineLimit(4...10)
                     .textFieldStyle(.roundedBorder)
-                PublishCoverPicker(url: $cover)
+                PublishCoverPicker(url: $cover, uploading: $coverUploading)
                 let problem = ShowPublishFlow.episodeProblem(title: title, hasFile: file != nil, uploaded: audio != nil)
                 Button(action: publish) {
                     HStack { if busy { ProgressView().controlSize(.small) }; Text("Publish episode") }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(problem != nil || busy)
+                .disabled(problem != nil || busy || coverUploading)
                 if let problem, file != nil || !title.isEmpty {
                     Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }

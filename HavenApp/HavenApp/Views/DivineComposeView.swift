@@ -243,10 +243,13 @@ struct DivineComposeView: View {
         player?.pause()
         player = nil
         looper = nil
+        // It's being replaced: if the new one can't be used, Post must not
+        // send a clip the preview no longer shows.
+        clip?.cleanUp()
+        clip = nil
         do {
             let prepared = try await PreparedClip.make(from: source)
             try? FileManager.default.removeItem(at: source)
-            clip?.cleanUp()
             clip = prepared
             let item = AVPlayerItem(url: prepared.videoURL)
             let queue = AVQueuePlayer()

@@ -19,6 +19,7 @@ struct NewSongView: View {
     @State private var genre = ""
     @State private var notes = ""
     @State private var cover = ""
+    @State private var coverUploading = false
     @State private var picking = false
     @State private var file: URL?
     @State private var audio: PublishedAudio?
@@ -53,13 +54,13 @@ struct NewSongView: View {
                 TextField("Lyrics or notes (optional)", text: $notes, axis: .vertical)
                     .lineLimit(3...8)
                     .textFieldStyle(.roundedBorder)
-                PublishCoverPicker(url: $cover)
+                PublishCoverPicker(url: $cover, uploading: $coverUploading)
                 SongSplitEditor(recipients: $splits, owner: owner)
                 Button(action: publish) {
                     HStack { if busy { ProgressView().controlSize(.small) }; Text(editing == nil ? "Publish song" : "Save changes") }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(problem != nil || busy)
+                .disabled(problem != nil || busy || coverUploading)
                 if let problem, file != nil || !title.isEmpty {
                     Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }
