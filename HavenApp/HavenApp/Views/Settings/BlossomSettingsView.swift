@@ -261,8 +261,8 @@ struct BlossomSettingsView: View {
                                                  set: { if !$0 { leaveGuard.cancel() } }),
                             titleVisibility: .visible) {
             Button("Save") {
-                save()
-                leaveGuard.proceed()
+                // Refused: nothing was stored, so stay, with the reason shown.
+                if save() { leaveGuard.proceed() } else { leaveGuard.cancel() }
             }
             Button("Discard", role: .destructive) {
                 draft.discard()
@@ -294,7 +294,7 @@ struct BlossomSettingsView: View {
     private var saveBar: some View {
         let changes = draft.changeCount
         return VStack(spacing: 6) {
-            Button(action: save) {
+            Button { save() } label: {
                 Text(changes == 0 ? "Save" : "Save (\(MediaServersDraft.changesLabel(changes)))")
                     .font(.appBody.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -326,10 +326,11 @@ struct BlossomSettingsView: View {
     }
 
     /// Stores the typed servers and publishes the list once, with the mesh
-    /// vaults added and removed on this screen.
-    private func save() {
+    /// vaults added and removed on this screen. False when it was refused.
+    @discardableResult
+    private func save() -> Bool {
         let plan = draft.savePlan
-        guard draft.hasChanges else { return }
+        guard draft.hasChanges else { return true }
         // A list with no public server isn't published (NIP-F1): refuse before
         // anything is stored, as web does, rather than save and publish nothing.
         let nostr = NostrService.shared
@@ -337,7 +338,7 @@ struct BlossomSettingsView: View {
                                       others: []) {
             publishOutcome = .noPublicServer
             retryPlan = nil
-            return
+            return false
         }
         if plan.mirrorsChanged {
             configService.config.blossomMirrors = plan.mirrors
@@ -355,6 +356,7 @@ struct BlossomSettingsView: View {
                 draft.publishedListChanged()
             }
         }
+        return true
     }
     
     /// Publishes the list once and shows what happened under the Save bar.
