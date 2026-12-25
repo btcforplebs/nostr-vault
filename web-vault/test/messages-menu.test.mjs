@@ -66,3 +66,8 @@ test("search is behind a magnifier: no field until it is tapped; Cancel clears a
   assert.match(toggle, /querySelector\("input"\)\?\.focus\(\)/, "focused as it opens")
   assert.match(ms, /const clear = \(\) => \{ setQuery\(""\); setSearching\(false\) \}/, "a dock pick puts it away")
 })
+
+test("the round search button leaves its icon the whole circle: no button padding, no 44px floor", () => {
+  const rule = src("styles/dms.css").match(/^\.dm-requests-btn \{[^}]*\}/m)[0]
+  assert.match(rule, /width: 40px; height: 40px; min-height: 0; padding: 0;/)
+})
