@@ -16,6 +16,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.audio.MusicTrackBuilder
 import com.nostrvault.data.podcast.ShowPublishFlow
 import com.nostrvault.service.audio.PublishedAudio
+import com.nostrvault.ui.components.DiscardGuard
 import com.nostrvault.ui.screens.podcasts.publish.Field
 import com.nostrvault.ui.screens.podcasts.publish.PodcastPublishViewModel
 import com.nostrvault.ui.screens.podcasts.publish.publishMessage
@@ -44,7 +47,7 @@ import java.io.File
  * reads the same tags. Apple twin `NewSongView.swift`.
  */
 @Composable
-fun NewSongPage(onClose: () -> Unit) {
+fun NewSongPage(guard: DiscardGuard, onClose: () -> Unit) {
     val model: PodcastPublishViewModel = hiltViewModel()
     val scope = rememberCoroutineScope()
     val upload = remember { model.newUpload() }
@@ -60,6 +63,11 @@ fun NewSongPage(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
+    // A file on its way up counts too: closing stops it.
+    val changed = !done && (busy || file != null || splitRows.isNotEmpty() || DiscardGuard.filledIn(title, artist, album, genre, notes, cover))
+    SideEffect { guard.changed = changed }
+    // However the sheet closes, the copied file goes.
+    DisposableEffect(Unit) { onDispose { file?.delete() } }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -92,7 +100,7 @@ fun NewSongPage(onClose: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Publish a song", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { file?.delete(); onClose() }) { Text("Close") }
+            TextButton(onClick = { guard.leave(onClose) }) { Text("Close") }
         }
         if (done) {
             Text("✓ Your song is out.", color = PrimaryText, fontSize = 15.sp)
