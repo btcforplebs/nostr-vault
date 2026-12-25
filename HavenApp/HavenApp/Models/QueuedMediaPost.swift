@@ -54,6 +54,9 @@ struct QueuedMediaPost: Codable, Identifiable, Equatable {
     var refusedStatus: Int?
     /// The server's own words with that no (`X-Reason`), when it gave any.
     var refusedReason: String?
+    /// A file it still has to upload is no longer on this device, so no try
+    /// can send it. Optional so posts queued by older builds still decode.
+    var fileGone: Bool?
 
     /// Attachments still waiting for an outside server.
     var pendingMedia: [Media] { media.filter { $0.url == nil } }

@@ -57,7 +57,8 @@ extension BlossomService {
     /// `MediaPostQueue` calls when it retries a waiting post. One pass only —
     /// the queue itself is the retry. A home server that has the blob from an
     /// earlier try isn't sent it again.
-    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil) async -> URL? {
+    /// `onFileGone`: this device no longer has the blob, so no later try will do.
+    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil, onFileGone: (() -> Void)? = nil) async -> URL? {
         let configured = await MainActor.run { configService.config.activeBlossomMirrors }
         guard !configured.isEmpty else { return nil }
         guard await RelayProcessManager.shared.ensureRelayReady() else {
@@ -75,6 +76,12 @@ extension BlossomService {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 appLog("waiting post: blob \(sha256.prefix(8)) not readable from this device's relay (HTTP \(code))", level: "ERROR")
                 try? FileManager.default.removeItem(at: downloaded)
+                // The relay also answers 404 for a file it can't read just now
+                // (a locked phone), so the folder has the last word.
+                if code == 404 {
+                    let folder = await MainActor.run { configService.relayDataDir.appendingPathComponent(configService.config.blossomPath) }
+                    if CopiedInDate.storedFile(sha256: sha256, in: folder) == nil { onFileGone?() }
+                }
                 return nil
             }
             tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("queued-\(sha256)")

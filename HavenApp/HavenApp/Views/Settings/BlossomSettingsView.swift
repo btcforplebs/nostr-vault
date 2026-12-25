@@ -26,16 +26,6 @@ struct BlossomSettingsView: View {
     @State private var retryPlan: MediaServersDraft.SavePlan?
     @Environment(\.dismiss) private var dismiss
     
-    private func waitingLine(_ post: QueuedMediaPost) -> String {
-        if let line = post.refusalLine { return line }
-        if post.needsUser {
-            return "Stopped trying after \(post.attempts) tries. Tap Try sending now."
-        }
-        let since = "Waiting for a media server since \(post.createdAt.formatted(date: .abbreviated, time: .shortened))"
-        guard post.attempts > 0, let next = post.nextAttempt else { return since }
-        return since + ". Next try \(next.formatted(date: .omitted, time: .shortened))."
-    }
-
     var body: some View {
         Form {
             // Posts whose media is on this device but on no outside server
@@ -52,7 +42,7 @@ struct BlossomSettingsView: View {
                                 Text(post.body.isEmpty ? "Post with \(post.media.count) attachment(s)" : post.body)
                                     .font(.appSubheadline)
                                     .lineLimit(2)
-                                Text(waitingLine(post))
+                                Text(post.waitingLine)
                                     .font(.appCaption)
                                     .foregroundColor(post.needsUser ? .orange : .secondary)
                             }

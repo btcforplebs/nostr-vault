@@ -117,7 +117,17 @@ final class MediaPostQueue: ObservableObject {
         }
     }
 
-    /// One attempt at one post. Returns true if it was sent.
+    /// Nothing left to upload: the post stays, stopped, and says why.
+    private func stopForMissingFile(_ post: QueuedMediaPost) {
+        var post = post
+        post.fileGone = true
+        log("waiting post \(post.id.prefix(8)): a file is no longer on this device — stopped, waiting for you", level: "WARN")
+        update(post)
+    }
+
+    /// One attempt at one post. Returns false when the rest of the round
+    /// should wait too; true once it was sent, or can't be for a reason of its
+    /// own (its file is gone).
     private func attempt(id: String) async -> Bool {
         guard var post = posts.first(where: { $0.id == id }) else { return true }
 
@@ -135,12 +145,21 @@ final class MediaPostQueue: ObservableObject {
         let blossom = BlossomService(configService: ConfigService.shared, nostrService: NostrService.shared)
 
         for index in post.media.indices where post.media[index].url == nil {
-            guard let sha256 = post.media[index].sha256 else { continue }
+            guard let sha256 = post.media[index].sha256 else {
+                stopForMissingFile(post)
+                return true
+            }
             BlossomRefusals.shared.clear(sha256: sha256)
+            var fileGone = false
             guard let url = await blossom.hostLocalBlob(
                 sha256: sha256,
-                contentType: post.media[index].mimeType ?? "application/octet-stream"
+                contentType: post.media[index].mimeType ?? "application/octet-stream",
+                onFileGone: { fileGone = true }
             ) else {
+                if fileGone {
+                    stopForMissingFile(post)
+                    return true
+                }
                 let reasons = BlossomRefusals.shared.takeReasons(sha256: sha256)
                 let statuses = BlossomRefusals.shared.take(sha256: sha256)
                 // A home server's yes or no doesn't matter here: its link can't go in the post.
