@@ -38,7 +38,7 @@ class ServerListStatusTest {
         lateinit var posted: () -> Unit
         val nostr = mockk<NostrService>(relaxed = true) {
             every { serverLists } returns MutableStateFlow(emptyMap())
-            every { publishServerList(any(), any(), any()) } answers { refused = secondArg(); posted = thirdArg() }
+            every { publishServerList(any(), any(), any(), any(), any()) } answers { refused = secondArg(); posted = thirdArg() }
         }
         val vm = BlossomSettingsViewModel(store, nostr, mockk(relaxed = true))
         vm.addSuggested("https://two.example")
@@ -50,7 +50,7 @@ class ServerListStatusTest {
         assertEquals("Server list published", vm.publishStatus.value)
     }
 
-    @Test fun `removing the last server says the public list stays`() {
+    @Test fun `with no server and none removed the public list stays`() {
         config.value = HavenConfig(blossomMirrors = emptyList())
         val nostr = mockk<NostrService>(relaxed = true) { every { configStore } returns store }
         var why: String? = null

@@ -1,6 +1,7 @@
 package com.nostrvault.service
 
 import com.nostrvault.relay.blastrRelaysForAccount
+import com.nostrvault.relay.desktopVaultMeshNpubs
 import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.relay.vaultMediaServers
 import android.util.Log
@@ -511,7 +512,8 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         onRefused: (String) -> Unit = {},
         onUnchanged: () -> Unit = {},
         keepAlso: (String) -> Boolean = { false },
-        adjust: (List<List<String>>) -> List<List<String>>? = { it },
+        dropAlso: (String) -> Boolean = { false },
+        adjust: (tags: List<List<String>>, published: List<List<String>>) -> List<List<String>>? = { tags, _ -> tags },
     ) {
         val owner = ownerHexPubkey
         val bases = configStore.config.value.appSupportDir?.let { ListMerge.Bases(java.io.File(it, ListMerge.BASES_FILE)) }
@@ -519,14 +521,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         publishMergedList(kind, owner, forceOwner = true, extraRelays = extraRelays, onPosted = onPosted, onRefused = onRefused,
             onUnchanged = { onUnchanged() }, onNotSigned = { onRefused("It wasn't signed. Try again.") }) { published ->
             val base = bases?.get(baseKey)?.map(ListMerge::key)?.toSet()
-            val keep = { value: String -> base == null || ListMerge.key(value) !in base || keepAlso(value) }
+            val keep = { value: String -> keepAlso(value) || (!dropAlso(value) && (base == null || ListMerge.key(value) !in base)) }
             val tags = if (publishedFirst) {
                 ListMerge.tagsPublishedFirst(name, local, published?.tags.orEmpty(), keep)
             } else {
                 ListMerge.tags(name, local, published?.tags.orEmpty(), keep)
             }
             // Null: [adjust] refused the list. Nothing goes out, so the base stays what was last published.
-            val adjusted = adjust(tags) ?: return@publishMergedList null
+            val adjusted = adjust(tags, published?.tags.orEmpty()) ?: return@publishMergedList null
             bases?.put(baseKey, local)
             adjusted to published?.content.orEmpty()
         }
@@ -601,13 +603,23 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         publishOwnerEntryList(10006, "relay", relays)
     }
 
-    internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}) {
+    /**
+     * [removed]: the typed servers this Save took off, dropped even when this device never published them itself.
+     * [clearing]: that Save removed the last one, so an empty list may go out ([ServerListTags]).
+     */
+    internal fun NostrService.publishServerListImpl(
+        dropMesh: Collection<String> = emptyList(),
+        onRefused: (String) -> Unit = {},
+        onPosted: () -> Unit = {},
+        removed: Collection<String> = emptyList(),
+        clearing: Boolean = false,
+    ) {
         val config = configStore.config.value
         val mirrors = config.activeBlossomMirrors
         // Only what the owner chose on Media Servers changes the mesh entries (Logen 2026-11-08).
         val add = config.serverListAddMesh
         val drop = (dropMesh + config.serverListDropMesh).distinct()
-        if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty()) {
+        if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty() && !clearing) {
             onRefused(ServerListRelays.NOTHING_TO_LIST)
             return
         }
@@ -620,19 +632,22 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // Their published order stays first (BUD-03: the first server is their default); a server
         // only this device has goes after it.
         // Cleared only once the list went out, so a Save that published nothing keeps them for the next one.
+        // The vaults an empty list had to leave out wait here for the next public server.
+        var waiting = emptyList<String>()
         val cleared = {
-            configStore.update { it.copy(serverListAddMesh = it.serverListAddMesh - add.toSet(), serverListDropMesh = it.serverListDropMesh - drop.toSet()) }
+            configStore.update { it.copy(serverListAddMesh = it.serverListAddMesh - add.toSet() + waiting, serverListDropMesh = it.serverListDropMesh - drop.toSet()) }
             fetchServerList(ownerHexPubkey)
             onPosted()
         }
         // A desktop Vault's entry is its media switch's (Desktop Vaults P7, §2.4): a Save neither adds nor drops it.
         val vaultHosts = config.desktopVaultsInEffect.mapNotNull { it.hostKey }.toSet()
         val isVault = { url: String -> com.nostrvault.relay.DesktopVaultsLists.hostKey(url) in vaultHosts }
-        publishOwnerEntryList(10063, "server", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, onUnchanged = { onRefused(ServerListRelays.NOTHING_TO_LIST) }, keepAlso = isVault) { tags ->
-            val servers = tags.filter { it.size >= 2 && it[0] == "server" }.map { it[1] }
-            val merged = com.nostrvault.fips.HomeVaultRules.mergeServerList(servers, servers, add, drop)
-                ?: return@publishOwnerEntryList null
-            merged.map { listOf("server", it) } + tags.filter { it.isNotEmpty() && it[0] != "server" }
+        val removedKeys = removed.map(ListMerge::key).toSet()
+        publishOwnerEntryList(10063, "server", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, onUnchanged = { onRefused(if (clearing) ServerListRelays.NOTHING_TO_CLEAR else ServerListRelays.NOTHING_TO_LIST) }, keepAlso = isVault,
+            dropAlso = { ListMerge.key(it) in removedKeys }) { tags, published ->
+            val next = ServerListTags.next(tags, published, add, drop, clearing) ?: return@publishOwnerEntryList null
+            waiting = next.waitingMesh - config.desktopVaultMeshNpubs.toSet()
+            next.tags
         }
     }
 
@@ -640,8 +655,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 internal object ServerListRelays {
     const val INDEX_RELAY = "wss://purplepag.es"
 
-    /** An empty list is never published, so the old one stays up. */
+    /** An empty list goes out only when the owner removes the last server ([ServerListTags]); else the old one stays up. */
     const val NOTHING_TO_LIST = "Your public list needs at least one public media server, so it stays as it was."
+    const val NOTHING_TO_CLEAR = "Your public list has no media servers on it already."
 
     /**
      * The owner's published 10002 write relays and purplepag.es, minus what the broadcast already
