@@ -1,8 +1,8 @@
 import Foundation
 
 /// The split tags (`zap`) of the Nostr songs handed to the player, by song
-/// address: the player keeps only the address, and Now Playing's Zap needs
-/// the split. Filled where a Nostr song starts playing.
+/// address: the player keeps only the address, and Now Playing's Zap,
+/// boosts and streaming sats need the split. Filled where a Nostr song starts playing.
 @MainActor
 enum NostrSongZapTags {
     private static var byAddress: [String: [[String]]] = [:]

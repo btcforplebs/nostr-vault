@@ -70,7 +70,7 @@ struct BoostSheet: View {
                         HStack {
                             Text(name(r)).foregroundColor(.secondary)
                             Spacer()
-                            Text(r.payable ? "share under 1 sat" : "needs keysend").foregroundColor(.secondary)
+                            Text(ValueRecipients.skippedReason(r)).foregroundColor(.secondary)
                         }
                         .font(.appSystem(size: 14))
                     }
@@ -150,6 +150,7 @@ struct BoostSheet: View {
     private func name(_ r: ValueStreamLedger.Recipient) -> String {
         if let key = r.pubkey, let profile = nostr.profiles[key] { return profile.bestName }
         if r.isFee { return r.name.map { "\($0) (app)" } ?? "App" }
+        if r.lacksAddress { return r.name ?? String(r.address.prefix(8)) }
         return r.name ?? r.address
     }
 

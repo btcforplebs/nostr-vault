@@ -89,13 +89,19 @@ final class ValueStreamService: ObservableObject {
     /// The accounts whose profiles say where to pay for `track`.
     private static func people(for track: PlayerTrack) -> [String] {
         if case .nostr(let key)? = track.podcast?.show { return PodcastNostrShowLoader.shared.show(key)?.hosts ?? [] }
-        return songAuthor(track).map { [$0] } ?? []
+        return songPeople(track)
+    }
+
+    /// Who a Nostr song pays: the people its split names, else its author.
+    static func songPeople(_ track: PlayerTrack) -> [String] {
+        guard case .nostrTrack(let address)? = track.source, let author = songAuthor(track) else { return [] }
+        return SongValueSplit.payees(tags: NostrSongZapTags.tags(for: address))?.map(\.pubkey) ?? [author]
     }
 
     // MARK: - Who
 
     /// An RSS show's value block; a Nostr show's verified hosts' own
-    /// `lud16` (never the show key's, Tron M1); a song's author.
+    /// `lud16` (never the show key's, Tron M1); a song's own split, else its author.
     static func recipients(for track: PlayerTrack) -> (show: String, [ValueStreamLedger.Recipient]) {
         let profiles = NostrService.shared.profiles
         if let podcast = track.podcast {
@@ -112,8 +118,15 @@ final class ValueStreamService: ObservableObject {
                         ValueRecipients.forNostrShow(show: key, verifiedHosts: hosts, lud16: lud16))
             }
         }
-        if let author = songAuthor(track) {
-            return (track.artist, ValueRecipients.forSong(authorLud16: profiles[author]?.lud16, author: author))
+        if case .nostrTrack(let address)? = track.source, let author = songAuthor(track) {
+            var lud16: [String: String] = [:], names: [String: String] = [:]
+            for person in songPeople(track) {
+                guard let profile = profiles[person] else { continue }
+                lud16[person] = profile.lud16
+                names[person] = profile.bestName
+            }
+            return (track.artist, ValueRecipients.forSong(tags: NostrSongZapTags.tags(for: address), author: author,
+                                                          lud16: lud16, names: names))
         }
         return (track.artist, [])
     }

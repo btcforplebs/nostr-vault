@@ -55,12 +55,11 @@ struct StreamPill: View {
         track.podcast != nil || ValueStreamService.songAuthor(track) != nil
     }
 
-    /// A Nostr show's verified hosts and a song's author: their kind 0 holds the address.
+    /// A Nostr show's verified hosts and the people a song pays: their kind 0 holds the address.
     private var keysToLoad: [String] {
         var keys: [String] = []
         if case .nostr(let key)? = track.podcast?.show { keys += shows.show(key)?.hosts ?? [] }
-        if let author = ValueStreamService.songAuthor(track) { keys.append(author) }
-        return keys
+        return keys + ValueStreamService.songPeople(track)
     }
 
     private var pill: some View {
