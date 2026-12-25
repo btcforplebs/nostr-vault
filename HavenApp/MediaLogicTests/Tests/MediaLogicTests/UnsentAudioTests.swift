@@ -11,7 +11,7 @@ final class UnsentAudioTests: XCTestCase {
 
     func testTheSheetAsksBeforeDroppingWork() throws {
         let sheet = try source("Views/Audio/Publish/AudioPublishSheet.swift")
-        XCTAssertTrue(sheet.contains(".interactiveDismissDisabled(hasWork)"))
+        XCTAssertTrue(sheet.contains(".asksBeforeClosing($leaving, title: \"Discard what you haven't published?\", changed: hasWork)"))
         XCTAssertTrue(sheet.contains("Button(\"Close\") { leave { dismiss() } }"))
         XCTAssertEqual(sheet.components(separatedBy: "in leave { edit {").count - 1, 3, "every way out of Yours asks")
         for path in ["Views/Audio/Publish/NewSongView.swift", "Views/Audio/Publish/AlbumPublishForm.swift",

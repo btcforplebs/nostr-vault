@@ -37,11 +37,20 @@ struct PodcastShowEditorView: View {
     /// nil until the relay check answers.
     @State private var asMeSlot: ShowPublishFlow.AsMeSlot?
 
+    /// The form as it opened (empty for a new show).
+    @State private var opened = PodcastShowOriginal.Fields()
+    @State private var leaving: DiscardQuestion?
+    /// Filled in or changed. Past this step it is saved as a draft.
+    private var hasWork: Bool {
+        step == .details && [title, about, cover, website, category]
+            != [opened.title, opened.description, opened.image, opened.website, opened.category]
+    }
+
     private var owner: String { config.activeAccountHexPubkey.lowercased() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MusicBackButton(action: onBack)
+            MusicBackButton { $leaving.leave(changed: hasWork, onBack) }
             Text(editing == nil ? "New show" : "Edit show")
                 .font(.appSystem(size: 22, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
@@ -76,6 +85,8 @@ struct PodcastShowEditorView: View {
                     .foregroundColor(.secondary)
             }
         }
+        .preference(key: UnsentAudioWork.self, value: hasWork)
+        .asksToDiscard($leaving, title: editing == nil ? "Discard this show?" : "Discard your changes?")
         .task { await load() }
         .task { await checkAsMe() }
     }
@@ -146,6 +157,7 @@ struct PodcastShowEditorView: View {
     private func apply(_ f: PodcastShowOriginal.Fields) {
         title = f.title; about = f.description; cover = f.image
         website = f.website; category = f.category
+        opened = f
     }
 
     /// New show: is the "as me" slot free? Default follows the answer.

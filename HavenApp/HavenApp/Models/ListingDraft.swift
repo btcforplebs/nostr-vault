@@ -49,6 +49,12 @@ struct ListingDraft {
         !trimmed(title).isEmpty && normalizedPrice != nil && !imageURLs.isEmpty
     }
 
+    /// Anything filled in or changed, so closing the form asks first.
+    var hasInput: Bool {
+        ![title, summary, description, price, location].allSatisfy { trimmed($0).isEmpty }
+            || !imageURLs.isEmpty || category != .other || currency != Self.currencies[0]
+    }
+
     func content() -> String { trimmed(description) }
 
     func tags(publishedAt: Int, newDTag: () -> String = { UUID().uuidString.lowercased() }) -> [[String]] {

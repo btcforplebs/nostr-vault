@@ -29,6 +29,9 @@ struct MarketplaceSellView: View {
     /// The account the form was opened as; it posts as no other.
     @State private var openedAs: PostingAccount.Lock?
 
+    @State private var leaving: DiscardQuestion?
+    private var changed: Bool { draftForValidation.hasInput || readingPhotos > 0 }
+
     private static let maxPhotos = 8
 
     struct PickedPhoto: Identifiable, Equatable {
@@ -121,7 +124,7 @@ struct MarketplaceSellView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onDismiss() }
+                    Button("Cancel") { $leaving.leave(changed: changed, onDismiss) }
                         .disabled(isPosting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -137,7 +140,7 @@ struct MarketplaceSellView: View {
             Task { await addPhotos(items) }
         }
         .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
-        .interactiveDismissDisabled(isPosting)
+        .asksBeforeClosing($leaving, title: "Discard this listing?", changed: changed, busy: isPosting, close: onDismiss)
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 620, idealHeight: 760)
         #endif
