@@ -1,6 +1,7 @@
 package com.nostrvault.service.audio
 
 import android.content.Context
+import com.nostrvault.data.audio.SongValueSplit
 import com.nostrvault.data.podcast.PodcastFeedLoader
 import com.nostrvault.data.podcast.PodcastNostrShowLoader
 import com.nostrvault.data.podcast.PodcastShowRef
@@ -89,7 +90,8 @@ class ValueStreamService @Inject constructor(
         val settings = _settings.value
         if (!settings.enabled || (track.podcast == null && songAuthor(track) == null)) return
         if (this.playing?.id != track.id) start(track, elapsedSec)
-        val p = this.playing ?: return
+        // A profile that loaded late is paid from then on.
+        val p = this.playing?.let { it.copy(recipients = ValueRecipients.updated(it.recipients, recipients(track).second)) } ?: return
         val nowMs = System.currentTimeMillis()
         val seconds = ValueStreamLedger.contentSeconds(p.lastElapsed, elapsedSec, (nowMs - p.lastWallMs) / 1000.0, rate, playing)
         this.playing = p.copy(lastElapsed = elapsedSec, lastWallMs = nowMs)
@@ -113,11 +115,14 @@ class ValueStreamService @Inject constructor(
         val (show, recipients) = recipients(track)
         playing = Playing(track.id, show, track.title, recipients, elapsedSec, System.currentTimeMillis())
         _note.value = if (recipients.isEmpty()) "No one here takes sats yet." else ValueRecipients.skippedLine(recipients)
+        // `observe` picks their address up as soon as it loads.
+        val missing = songPeople(track).filter { nostrService.profiles.value[it] == null }
+        if (missing.isNotEmpty()) nostrService.fetchMissingProfiles(missing)
     }
 
     // ── Who ──
 
-    /** An RSS show's value block; a Nostr show's verified hosts' own `lud16` (never the show key's, Tron M1); a song's author. */
+    /** An RSS show's value block; a Nostr show's verified hosts' own `lud16` (never the show key's, Tron M1); a song's own split, else its author. */
     fun recipients(track: PlayerTrack): Pair<String, List<ValueStreamLedger.Recipient>> {
         val profiles = nostrService.profiles.value
         track.podcast?.let { podcast ->
@@ -135,7 +140,12 @@ class ValueStreamService @Inject constructor(
             }
         }
         songAuthor(track)?.let { author ->
-            return track.artist to ValueRecipients.forSong(profiles[author]?.lud16, author)
+            val people = songPeople(track).mapNotNull { profiles[it]?.let { p -> it to p } }
+            return track.artist to ValueRecipients.forSong(
+                tags = SongZapSplits.tagsFor((track.source as AudioSource.NostrTrack).address), author = author,
+                lud16 = people.mapNotNull { (key, p) -> p.lud16?.let { key to it } }.toMap(),
+                names = people.associate { (key, p) -> key to p.bestName },
+            )
         }
         return track.artist to emptyList()
     }
@@ -195,6 +205,12 @@ class ValueStreamService @Inject constructor(
             val address = (track.source as? AudioSource.NostrTrack)?.address ?: return null
             val parts = address.split(":")
             return if (parts.size >= 2) parts[1].lowercase() else null
+        }
+
+        /** Who a Nostr song pays: the people its split names, else its author. */
+        fun songPeople(track: PlayerTrack): List<String> {
+            val address = (track.source as? AudioSource.NostrTrack)?.address ?: return emptyList()
+            return SongValueSplit.payees(SongZapSplits.tagsFor(address))?.map { it.pubkey } ?: listOfNotNull(songAuthor(track))
         }
     }
 }
