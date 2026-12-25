@@ -155,6 +155,8 @@ final class VaultSearchModel: ObservableObject {
     @Published private(set) var state = VaultSearchLogic.QueryState()
 
     var status: Status { state.status }
+    /// Your own posts are shown and the rest is still being read.
+    var isReadingTheRest: Bool { state.isReadingTheRest }
     /// The query the results are for.
     var resultsQuery: String { state.resultsQuery }
 
@@ -220,6 +222,12 @@ final class VaultSearchModel: ObservableObject {
                                       noteKinds: Self.noteKinds, allTerms: true,
                                       authors: [me]) { [weak self] found in
             Task { @MainActor in
+                // Your own posts show now: likes, reposts and bookmarks can
+                // take seconds the first time (search audit 4).
+                if !VaultOwnStuffLoader.shared.isReady(me: me) {
+                    self?.land(query, me: me, notes: found.notes, extra: [], as: .searching,
+                               nostrService: nostrService, feedService: feedService, blocked: blocked)
+                }
                 let more = await extra.value
                 self?.land(query, me: me, notes: found.notes, extra: more,
                            as: found.isCutShort ? .cutShort : .done,
@@ -236,7 +244,6 @@ final class VaultSearchModel: ObservableObject {
         let events = nostrService.events
         let feedNotes = feedService.notes
         Task { [weak self] in
-            let more = await extra.value
             let notes = await Task.detached(priority: .userInitiated) { () -> [FeedNote] in
                 var seen = Set<String>()
                 var notes: [FeedNote] = []
@@ -251,30 +258,29 @@ final class VaultSearchModel: ObservableObject {
                 }
                 return notes
             }.value
-            self?.land(query, me: me, notes: notes, extra: more, as: .inMemory,
+            if !VaultOwnStuffLoader.shared.isReady(me: me) {
+                self?.land(query, me: me, notes: notes, extra: [], as: .searching, checked: false,
+                           nostrService: nostrService, feedService: feedService, blocked: blocked)
+            }
+            let more = await extra.value
+            self?.land(query, me: me, notes: notes, extra: more, as: .inMemory, checked: false,
                        nostrService: nostrService, feedService: feedService, blocked: blocked)
         }
     }
 
-    /// Your notes that match plus the reposted, liked and bookmarked ones
-    /// that match, newest first, each once.
+    /// Your notes that match, then the reposted, liked and bookmarked ones
+    /// that match, each once. `.searching`: the second part is still to come.
+    /// `checked`: the relay walk already matched `mine`.
     private func land(_ query: String, me: String, notes mine: [FeedNote], extra: [FeedNote], as result: Status,
-                      nostrService: NostrService, feedService: FeedService, blocked: Set<String>) {
-        guard state.landed(query, as: result) else { return }
+                      checked: Bool = true, nostrService: NostrService, feedService: FeedService, blocked: Set<String>) {
+        guard result == .searching ? state.landedOwn(query) : state.landed(query, as: result) else { return }
         let matcher = LocalSearchMatcher(allTermsOf: query)
-        var seen = Set<String>()
-        var found: [FeedNote] = []
-        // The relay walk already matched yours; the in-memory fallback didn't.
-        for note in mine where note.pubkey.lowercased() == me
-            && (result != .inMemory || (matcher?.matchesNote(content: note.content, tags: note.tags) ?? false))
-            && seen.insert(note.id).inserted {
-            found.append(note)
+        func matches(_ note: FeedNote) -> Bool {
+            matcher?.matchesNote(content: note.content, tags: note.tags) ?? false
         }
-        for note in extra where (matcher?.matchesNote(content: note.content, tags: note.tags) ?? false)
-            && seen.insert(note.id).inserted {
-            found.append(note)
-        }
-        found.sort { $0.createdAt > $1.createdAt }
+        let found = VaultSearchLogic.ownFirst(
+            mine.filter { $0.pubkey.lowercased() == me && (checked || matches($0)) },
+            then: extra.filter(matches), id: \.id, createdAt: \.createdAt)
         let filter = SearchBlockFilter(blocked: blocked)
         let notes = filter.notes(found) { note, blocked in
             FeedFilterEngine.involvesBlocked(note, blocked: blocked,

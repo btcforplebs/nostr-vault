@@ -150,6 +150,7 @@ extension SearchView {
         // a query nothing in memory matched.
         isSearching = searchResults.isEmpty || instantAnswer?.query != trimmed
         globalFinished = false
+        globalSources = nostrService.plannedSearchSources(deviceRelay: feedService.localRelayURL)
         let requestedQuery = trimmed
         liveQuery = trimmed
         globalSearchLifetime.session = nostrService.startGlobalSearch(query: trimmed,
@@ -232,12 +233,18 @@ extension SearchView {
                                                      distant: { circle.copy?[$0] != nil },
                                                      pubkey: \.pubkey)
 
+        // Found by name on top; found only by bio below the notes.
+        let inside = PeopleSearchRank.byName(people.inside, query: trimmedQuery, person: PeopleSearchRank.person)
+        let outside = PeopleSearchRank.byName(people.outside, query: trimmedQuery, person: PeopleSearchRank.person)
+
         var results = SearchResults()
-        for profile in people.inside {
+        for profile in inside.named {
             results.users[profile.pubkey] = profile
         }
-        results.userOrder = people.inside.map(\.pubkey)
-        results.outsideUsers = people.outside
+        results.userOrder = inside.named.map(\.pubkey)
+        results.bioUsers = inside.others
+        results.outsideUsers = outside.named
+        results.outsideBioUsers = outside.others
         // Already ranked own → follows → everyone, newest first in each.
         results.notes = Array(found.inside.prefix(100))
         results.outsideNotes = Array(found.outside.prefix(100))

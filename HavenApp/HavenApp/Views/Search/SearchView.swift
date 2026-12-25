@@ -98,10 +98,14 @@ struct SearchView: View {
         /// Display order for `users` when it matters (Global search is ranked
         /// own → follows → everyone). Empty: sorted by pubkey.
         var userOrder: [String] = []
+        /// People the query matched only outside their names (their bio),
+        /// listed below the notes. Not in `users`.
+        var bioUsers: [FeedProfile] = []
         var notes: [FeedNote] = []
         /// People and notes from outside your web, folded under one line
         /// (SearchView+Outside), in rank order. Not in `users`.
         var outsideUsers: [FeedProfile] = []
+        var outsideBioUsers: [FeedProfile] = []
         var outsideNotes: [FeedNote] = []
         var links: [SearchLink] = []
         var hashtags: [String] = []
@@ -109,10 +113,10 @@ struct SearchView: View {
         static let empty = SearchResults()
 
         var isEmpty: Bool {
-            users.isEmpty && notes.isEmpty && links.isEmpty && hashtags.isEmpty && !hasOutside
+            users.isEmpty && bioUsers.isEmpty && notes.isEmpty && links.isEmpty && hashtags.isEmpty && !hasOutside
         }
 
-        var hasOutside: Bool { !outsideUsers.isEmpty || !outsideNotes.isEmpty }
+        var hasOutside: Bool { !outsideUsers.isEmpty || !outsideBioUsers.isEmpty || !outsideNotes.isEmpty }
 
         var orderedUsers: [(key: String, value: FeedProfile)] {
             guard !userOrder.isEmpty else { return users.sorted(by: { $0.key < $1.key }) }
@@ -125,7 +129,7 @@ struct SearchView: View {
         func isEmpty(for filter: ResultTypeFilter) -> Bool {
             switch filter {
             case .all: return isEmpty
-            case .users: return users.isEmpty && outsideUsers.isEmpty
+            case .users: return users.isEmpty && bioUsers.isEmpty && outsideUsers.isEmpty && outsideBioUsers.isEmpty
             case .notes: return notes.isEmpty && outsideNotes.isEmpty
             case .hashtags: return hashtags.isEmpty
             case .links: return links.isEmpty
@@ -188,26 +192,23 @@ struct SearchView: View {
                 // Results
                 if searchQuery.isEmpty {
                     emptyState
-                } else if !globalSources.isEmpty {
-                    // Global streams: the source strip stays up while results
-                    // arrive, and "no results" waits until every source is done.
+                } else {
+                    // The source strip stays up from the first key on, so the
+                    // list below it never moves, and "no results" waits until
+                    // every source is done.
                     VStack(spacing: 0) {
-                        globalSourceStrip
-                        Divider()
+                        if !globalSources.isEmpty {
+                            globalSourceStrip
+                            Divider()
+                        }
                         if !searchResults.isEmpty {
                             resultsContent
-                        } else if globalFinished {
-                            noResultsState
+                        } else if isSearching || !globalFinished {
+                            waitingState
                         } else {
-                            loadingState
+                            noResultsState
                         }
                     }
-                } else if isSearching {
-                    loadingState
-                } else if searchResults.isEmpty {
-                    noResultsState
-                } else {
-                    resultsContent
                 }
             }
         }

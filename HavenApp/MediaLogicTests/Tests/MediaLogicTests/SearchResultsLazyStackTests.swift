@@ -22,7 +22,7 @@ final class SearchResultsLazyStackTests: XCTestCase {
             let opener = lines[..<i].last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
             XCTAssertTrue(opener.contains("LazyVStack("), "line \(i + 1) is not in a LazyVStack: \(opener)")
         }
-        XCTAssertEqual(lists, 4, "expected the users, notes, hashtags and links lists")
+        XCTAssertEqual(lists, 5, "expected the users, notes, more users, hashtags and links lists")
     }
 
     func testTheResultsScrollStackIsLazy() throws {

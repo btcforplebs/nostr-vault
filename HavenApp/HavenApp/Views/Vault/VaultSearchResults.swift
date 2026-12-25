@@ -50,6 +50,16 @@ struct VaultSearchResults: View {
             case .searching:
                 chips
                 sections
+                if model.isReadingTheRest {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Reading your likes, reposts and bookmarks…")
+                            .font(.appSystem(size: 13))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
         .padding(.vertical, 12)
@@ -158,7 +168,7 @@ struct VaultSearchResults: View {
             }
 
             if section != nil, total > limit {
-                Text("Showing the newest \(limit.formatted()) of \(total.formatted())")
+                Text("Showing the first \(limit.formatted()) of \(total.formatted())")
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 16)

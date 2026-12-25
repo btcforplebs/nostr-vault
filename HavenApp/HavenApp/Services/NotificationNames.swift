@@ -38,6 +38,8 @@ extension Notification.Name {
     /// Opens the Vault (the iOS Vault tab, the Mac's Notes) on its "Vault"
     /// list: the return pill was tapped.
     static let havenOpenVault = Notification.Name("com.haven.openVault")
+    /// Opens the Vault with a search running. Posted by `VaultSearchRequest`.
+    static let havenOpenVaultSearch = Notification.Name("com.haven.openVaultSearch")
     /// Switches the Vault tab to its first list, "Vault": everything new.
     static let havenOpenRelayActivity = Notification.Name("com.haven.openRelayActivity")
     /// Posted when the user taps a repost notification — opens relay page notes section.
