@@ -188,6 +188,8 @@ enum FipsURL {
     /// Even with it off, a `.fips` link never goes to the system browser:
     /// that would resolve the npub through DNS.
     static func route(_ url: URL, inApp: Bool) -> Route {
+        // X's open-in-Safari wrapper around a `.fips` link: the link itself.
+        if let real = unwrapAppRedirect(url), isFipsHost(real.host) { return route(real, inApp: inApp) }
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme == Self.scheme {
             return npub(inViewer: url) != nil ? .mesh(url) : .refusedFips
@@ -233,7 +235,7 @@ enum FipsURL {
 
     static func handoff(for url: URL) -> Handoff {
         let scheme = url.scheme?.lowercased() ?? ""
-        if refusedHandoffSchemes.contains(scheme) { return .refuse }
+        if refusedHandoffSchemes.contains(scheme) || wrapsFips(url) { return .refuse }
         return directHandoffSchemes.contains(scheme) ? .direct : .ask
     }
 
@@ -313,6 +315,16 @@ enum FipsURL {
             return target
         }
         return inner
+    }
+
+    /// An open-in-Safari wrapper that names a `.fips` host, or none this app
+    /// can read: Safari would look it up.
+    private static func wrapsFips(_ url: URL) -> Bool {
+        let text = url.absoluteString
+        guard text.lowercased().hasPrefix(appRedirectPrefix) else { return false }
+        guard let own = URL(string: String(text.dropFirst(appRedirectPrefix.count))),
+              let host = own.host, !host.isEmpty, let real = unwrapAppRedirect(url) else { return true }
+        return isFipsHost(host) || isFipsHost(real.host)
     }
 
     private static let appRedirectPrefix = "x-safari-"
