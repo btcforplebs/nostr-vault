@@ -95,6 +95,38 @@ for (const [kind, Screen, draft] of KINDS.slice(0, 2)) {
   })
 }
 
+for (const [kind, Screen, draft] of KINDS.slice(0, 2)) {
+  for (const answer of ["Discard", "Save Draft"]) {
+    test(`${kind}: ${answer} while the signer is asked about the cover: approved later, the cover isn't uploaded`, async t => {
+      nav.start()
+      const server = mediaServer(t), a = account({ draft: { [kind]: draft } }), signEvent = a.ctx.signer.signEvent
+      let approve, asked = 0
+      a.ctx.signer.signEvent = async e => { if (e.kind === 24242) { asked++; await new Promise(r => { approve = r }) } return signEvent(e) }
+      const c = await draw(Screen, { ctx: a.ctx })
+      const input = c.root.all(n => n.localName === "input" && n.attributes.type === "file")[0]
+      input.files = [picture()]
+      await c.fire(input, "change"); await settle(8)
+      assert.equal(asked, 1, "the signer has it")
+      await c.press("Cancel"); await c.press(answer)
+      c.unmount()
+      approve(); await settle(8)
+      assert.equal(server.puts, 0)
+      assert.equal(a.drafts().has(kind), answer === "Save Draft")
+    })
+  }
+
+  test(`${kind}: a cover going up stops when it's removed, and when the page is left`, async t => {
+    nav.start()
+    const server = mediaServer(t), a = account({ draft: { [kind]: draft } }), c = await draw(Screen, { ctx: a.ctx })
+    const pick = async () => { const input = c.root.all(n => n.localName === "input" && n.attributes.type === "file")[0]; input.files = [picture()]; await c.fire(input, "change"); await settle(8) }
+    await pick(); assert.equal(server.puts, 1)
+    await c.fire(c.root.all(n => n.localName === "button" && n.attributes["aria-label"] === "Remove cover photo")[0], "click")
+    assert.equal(server.stopped, 1); assert.doesNotMatch(c.text(), /Didn't upload/)
+    await pick(); c.unmount(); await settle()
+    assert.equal(server.stopped, 2)
+  })
+}
+
 test("listing: a photo that didn't upload stops List it and can be retried; one going up stops when the page is left", async t => {
   nav.start()
   const server = mediaServer(t)
