@@ -19,7 +19,7 @@ export function VoiceInBrowser({ groupRef: ref, opened: joined = false }) {
     if (ok) timer.current = setTimeout(() => setCopied(null), 2000)
   }
   return <>
-    <p class="status-line" role="status">{opened ? "The voice room opened in your browser" : "Voice rooms open in your browser"}</p>
+    <p role="status">{opened ? "The voice room opened in your browser" : "Voice rooms open in your browser"}</p>
     <div class="group-voice-controls">
       <button type="button" class="primary" onClick={open}>{opened ? "Open again" : "Open in browser"}</button>
       <button type="button" onClick={copy}><span role="status">{copied ? "Copied" : "Copy link"}</span></button>
