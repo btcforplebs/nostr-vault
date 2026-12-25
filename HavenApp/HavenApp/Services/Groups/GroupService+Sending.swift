@@ -27,6 +27,7 @@ extension GroupService {
         }
         outgoing[event.id] = Outgoing(id: event.id, ref: ref, text: body, createdAt: event.createdAt,
                                       tags: event.tags, frame: frame, state: .sending)
+        keepUnsent()
         transmit(event.id)
         return nil
     }
@@ -44,6 +45,7 @@ extension GroupService {
     func discard(_ id: String) {
         guard let item = outgoing[id], case .failed = item.state else { return }
         outgoing[id] = nil
+        keepUnsent()
     }
 
     private func transmit(_ id: String) {
@@ -78,6 +80,7 @@ extension GroupService {
                 states[item.ref]?.timeline.insert(message)
             }
             outgoing[id] = nil
+            keepUnsent()
             machines[id] = nil
             sendAttempts[id] = nil
         case .failed:
@@ -86,6 +89,7 @@ extension GroupService {
             sockets[item.ref.relayURL]?.withdraw(item.frame, id: id)
             item.state = state
             outgoing[id] = item
+            keepUnsent()
             machines[id] = nil
         case .sending:
             break
@@ -284,6 +288,7 @@ extension GroupService {
         store.left(ref)
         GroupListStore.save(store, account: account)
         outgoing = outgoing.filter { $0.value.ref != ref }
+        keepUnsent()
         apply(store.shown)
         writeList()
     }

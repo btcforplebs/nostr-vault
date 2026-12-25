@@ -242,12 +242,15 @@ struct DMThreadView: View {
 
                         Spacer()
 
-                        Button(action: { withAnimation(Motion.toggle) { useNIP04.toggle() } }) {
-                            Text("Switch")
-                                .font(.appSystem(size: 11, weight: .medium))
-                                .foregroundColor(.accentText)
+                        // A chat with several people only works over NIP-17.
+                        if !isRoom {
+                            Button(action: { withAnimation(Motion.toggle) { useNIP04.toggle() } }) {
+                                Text("Switch")
+                                    .font(.appSystem(size: 11, weight: .medium))
+                                    .foregroundColor(.accentText)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 10)

@@ -205,12 +205,12 @@ final class GroupService: ObservableObject {
         subscriptions.removeAll()
         parked.removeAll()
         states.removeAll()
-        outgoing.removeAll()
         relayStates.removeAll()
         publishedList = nil
         listLoaded = false
         listReadFrom.removeAll()
         account = next
+        outgoing = Self.unsent(account: next)
         entries = []
         updateRelayKeys()
         guard !next.isEmpty else { return }
@@ -438,7 +438,7 @@ final class GroupService: ObservableObject {
                 // After the history's EOSE it is new: the DM-style notice (LocalNotificationService+Groups).
                 LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: state.loaded)
             }
-            outgoing[event.id] = nil
+            if outgoing[event.id] != nil { outgoing[event.id] = nil; keepUnsent() }
         case GroupKinds.reaction:
             // Its `h` must be this group, like a message's.
             guard role == .content, event.firstTagValue("h") == ref.groupId,

@@ -111,6 +111,7 @@ struct GroupChatView: View {
                 .environmentObject(ConfigService.shared)
         }
         .mediaViewer(item: $showingMedia, namespace: mediaZoom)
+        .modifier(KeepsGroupDraft(ref: ref, account: groups.account, draft: $draft, mentions: $mentions))
         // A photo or video dragged in from Photos, Finder or Safari goes on
         // the tray, the same as one picked with the + button (as in a DM).
         .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
@@ -549,6 +550,30 @@ struct GroupChatView: View {
             sending = false
             if offScreen { tray.discardAll() }
         }
+    }
+}
+
+/// Half-typed words wait for the chat to open again, as a private chat's do
+/// (DMDrafts: in memory, gone on an account switch).
+private struct KeepsGroupDraft: ViewModifier {
+    let ref: GroupRef
+    let account: String
+    @Binding var draft: String
+    @Binding var mentions: ChatMentionTokens
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard draft.isEmpty,
+                      let kept = DMDrafts.shared.draft(account: account, counterparty: ref.canonicalId) else { return }
+                (draft, mentions) = kept
+            }
+            .onChange(of: draft) { _, _ in keep() }
+            .onChange(of: mentions) { _, _ in keep() }
+    }
+
+    private func keep() {
+        DMDrafts.shared.set(draft, mentions: mentions, account: account, counterparty: ref.canonicalId)
     }
 }
 
