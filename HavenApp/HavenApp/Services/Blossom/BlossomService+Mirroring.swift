@@ -8,6 +8,7 @@ extension BlossomService {
     /// `only` limits the upload to those servers (the ones missing the blob);
     /// nil means every configured server.
     func pushLocalToMirrors(sha256: String, only: [String]? = nil) async -> Bool {
+        await BlobsInUse.shared.claim(sha256, by: UUID())
         let port = await MainActor.run { configService.config.relayPort }
         #if os(macOS)
         let localURLStr = "http://127.0.0.1:\(port)/\(sha256)"
@@ -59,7 +60,12 @@ extension BlossomService {
         }
     }
 
-    func uploadAndMirror(source: UploadSource, sha256: String, contentType: String, skipOutsideServers: Bool, progress: ((Double) -> Void)?) async -> PostUploadOutcome {
+    /// `use`: whose upload it is in `BlobsInUse`, for one that may be taken
+    /// back; without it the blob counts as used from here on.
+    func uploadAndMirror(source: UploadSource, sha256: String, contentType: String, skipOutsideServers: Bool, use: UUID?,
+                         progress: ((Double) -> Void)?) async -> PostUploadOutcome {
+        let use = use ?? UUID()
+        await BlobsInUse.shared.claim(sha256, by: use)
         // One signature for this blob, reused by the local save, the preflight,
         // every retry and every mirror. nil means the key is genuinely
         // unavailable after three tries — each call below then signs its own,
@@ -129,7 +135,7 @@ extension BlossomService {
         // Step 3: Upload to every outside server at once and post as soon as
         // ONE has it. The others keep uploading in the background; a server
         // that fails or hangs can't hold the post.
-        var hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, progress: progress)
+        var hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: progress)
 
         // A sleeping mirror host (e.g. the Mac relay over LAN/Tailscale) is often
         // woken *by* the first pass's connection attempts (wake-on-network) but
@@ -139,7 +145,7 @@ extension BlossomService {
             logger.warning("All Blossom mirrors failed — retrying once in 10s in case a sleeping host is still waking")
             appLog("first mirror pass failed for all of \(mirrors) — retrying once in 10s", level: "WARN")
             try? await Task.sleep(nanoseconds: 10_000_000_000)
-            hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, progress: progress)
+            hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: progress)
         }
 
         // Taken back while it went up: no file note, and no other way out for it.
@@ -240,7 +246,10 @@ extension BlossomService {
     /// Uploads to every mirror at once and returns the link from the first
     /// that accepts the blob — the post doesn't wait for the rest, which
     /// finish in the background. nil once every mirror has failed.
-    func firstHostingMirror(source: UploadSource, sha256: String, contentType: String, mirrors: [String], authBase64: String?, progress: ((Double) -> Void)?) async -> URL? {
+    /// `use` as in `uploadAndMirror`.
+    func firstHostingMirror(source: UploadSource, sha256: String, contentType: String, mirrors: [String], authBase64: String?,
+                            use: UUID? = nil, progress: ((Double) -> Void)?) async -> URL? {
+        await BlobsInUse.shared.claim(sha256, by: use ?? UUID())
         // The stragglers outlive this call, so they read their own link to a
         // file source: the caller deletes its temp file once the post is out.
         var raceSource = source
@@ -386,6 +395,7 @@ extension BlossomService {
                         run: BlobCopyRun = BlobCopyRun()) async -> [String: BlobCopyOutcome] {
         let tag = String(sha256.prefix(8))
         guard !servers.isEmpty else { return [:] }
+        await BlobsInUse.shared.claim(sha256, by: UUID())
         guard let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? Int, size > 0 else {
             appLog("copy \(tag): the file is no longer on this device", level: "WARN")
             return Dictionary(uniqueKeysWithValues: servers.map { ($0, .failed("This file is no longer on this phone.")) })
