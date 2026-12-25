@@ -94,8 +94,16 @@ final class UserListSignGuardTests: XCTestCase {
     func testNoNewSignerTakesItsKindFromAVariable() {
         // Each of these signs a kind it is handed. A new one could sign a list; review it, then add it here.
         XCTAssertEqual(scan().1, [
+            // The wallet's own events on this device's vault: 17375, 7375, 7374, 7376 and their deletions (CashuVaultSync).
+            "HavenApp/Services/Cashu/CashuVaultLink.swift": ["kind"],
+            // Group messages, reactions, joins, leaves and admin actions (GroupKinds), only to the group's relay.
+            "HavenApp/Services/Groups/GroupService+Sending.swift": ["kind"],
+            // 27235, the sign-in for one request to a group's relay.
+            "HavenApp/Services/Groups/GroupService+RelayInvite.swift": ["RelayMembership.httpAuthKind"],
             "HavenApp/Services/ModePostPublisher.swift": ["kind"],
             "HavenApp/Services/NIP17Service.swift": ["eventJSON"],
+            // The manifest of a site hosted on this Mac: 15128 or 35128 (NsiteHostLogic.kind).
+            "HavenApp/Services/NsiteHost/NsiteManifestPublisher.swift": ["eventJSON"],
             "HavenApp/Services/Nostr/NostrService+ListMerge.swift": ["kind"], // List backups › Merge: only on the Save tap, after a fresh editBase matching the merged base and the undo copy in the vault; kinds limited to ListVersionMerge.kinds
             "HavenApp/Services/Nostr/NostrService+ListPublishing.swift": ["kind"],
             // Restore of a list version the vault kept: only on a tap, after a fresh

@@ -106,8 +106,9 @@ final class ScopedImportFileTests: XCTestCase {
                 }
             }
         }
-        // Positive control: the scan sees all four restore sites.
-        XCTAssertGreaterThanOrEqual(sites.count, 4, "\(sites)")
+        // Positive control: the scan sees every restore site: a backup or media in Settings, a backup on the Dashboard.
+        // (The Mac's own setup screens, which had a fourth, are gone.) A new one is added here once it is checked.
+        XCTAssertEqual(sites.sorted(), ["BackupSettingsView.swift:path", "BackupSettingsView.swift:path", "VaultBackupRestore.swift:path"])
         XCTAssertEqual(sites.filter { !$0.hasSuffix(":path") }, [], "a restore reads a copy, not the picked file")
     }
 }
