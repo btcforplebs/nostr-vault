@@ -83,6 +83,20 @@ extension VaultOwnStuff {
         return !accounts.isEmpty && accounts.allSatisfy(hides)
     }
 
+    /// What relays may be asked for: an account's likes and reposts, then its
+    /// public bookmarks. Once a newer list is in (`newer`, its public entries),
+    /// only that one counts: a bookmark missing from it may have been made
+    /// private, and a private bookmark's id is itself private.
+    static func toAsk(liked: [String], bookmarked: [BookmarkList.Entry],
+                      newer: [BookmarkList.Entry]?) -> (ids: [String], articles: [BookmarkList.Entry]) {
+        var ids = liked
+        var articles: [BookmarkList.Entry] = []
+        for entry in newer ?? bookmarked {
+            if case .event(let id) = entry { ids.append(id) } else { articles.append(entry) }
+        }
+        return (ids, articles)
+    }
+
     /// The ids to ask relays for: newest first, never-asked ones before those
     /// asked over `retryAfter` seconds ago, `cap` at most.
     static func toFetch(_ ids: [String], held: Set<String>, askedAt: [String: Date], now: Date,

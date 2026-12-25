@@ -100,4 +100,28 @@ final class VaultOwnStuffPointersTests: XCTestCase {
         XCTAssertEqual(VaultOwnStuff.toFetch(ids, held: ["held"], askedAt: asked, now: now, cap: 1), ["new1"])
         XCTAssertEqual(VaultOwnStuff.chunks([1, 2, 3, 4, 5], of: 2), [[1, 2], [3, 4], [5]])
     }
+
+    /// A bookmark moved to the private part on another device: the newer list
+    /// doesn't show it, so read relays never get its id.
+    func testABookmarkANewerListDoesNotShowIsNotAskedFor() {
+        let old: [BookmarkList.Entry] = [.event("moved"), .event("stays"), .address("30023:a:moved"), .address("30023:a:stays")]
+        let newer = BookmarkList.entries([["a", "30023:a:stays"], ["e", "stays"], ["e", "added"]])
+        let ask = VaultOwnStuff.toAsk(liked: ["like"], bookmarked: old, newer: newer)
+        XCTAssertEqual(ask.ids, ["like", "added", "stays"])
+        XCTAssertEqual(ask.articles, [.address("30023:a:stays")])
+        // Everything made private.
+        let none = VaultOwnStuff.toAsk(liked: ["like"], bookmarked: old, newer: [])
+        XCTAssertEqual(none.ids, ["like"])
+        XCTAssertEqual(none.articles, [])
+    }
+
+    func testALikedNoteIsAskedForWhateverTheListSays() {
+        XCTAssertEqual(VaultOwnStuff.toAsk(liked: ["both"], bookmarked: [.event("both")], newer: []).ids, ["both"])
+    }
+
+    func testWithNoNewerListTheOneHereCounts() {
+        let ask = VaultOwnStuff.toAsk(liked: ["like"], bookmarked: [.event("b"), .address("30023:a:d")], newer: nil)
+        XCTAssertEqual(ask.ids, ["like", "b"])
+        XCTAssertEqual(ask.articles, [.address("30023:a:d")])
+    }
 }
