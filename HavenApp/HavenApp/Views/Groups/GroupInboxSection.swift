@@ -108,6 +108,8 @@ struct GroupRow: View {
     /// This group's notification setting (`GroupMuteStore`): a quiet group's
     /// dot is grey and its name carries a bell-slash (or @ for Mentions only).
     var muting: GroupMuteRule.Setting = .on
+    /// A search hit's matched words, shown instead of the last message.
+    var match: String? = nil
     @EnvironmentObject var nostrService: NostrService
 
     private var quiet: Bool { GroupMuteRule.isQuiet(muting, now: GroupMuteStore.now) }
@@ -159,7 +161,9 @@ struct GroupRow: View {
 
     @ViewBuilder
     private var subtitle: some View {
-        if let problem = groups.problem(for: entry.ref) {
+        if let match {
+            Text(CleanMode.shown(match)).foregroundColor(.secondary)
+        } else if let problem = groups.problem(for: entry.ref) {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
         } else if let last {
