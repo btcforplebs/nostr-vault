@@ -99,4 +99,18 @@ final class ListingDraftTests: XCTestCase {
         XCTAssertEqual(draft(price: "45,50", currency: "EUR").priceNote, "Listed as 45.50 EUR.")
         XCTAssertEqual(draft(price: "free", currency: "EUR").priceNote, "Can't tell what price this is. Type it like 1250 or 45.50.")
     }
+
+    func testOnlyAFilledInFormAsksBeforeClosing() {
+        let blank = ListingDraft(title: " ", summary: "", description: "\n", price: "", currency: "SATS",
+                                 category: .other, location: "", imageURLs: [])
+        XCTAssertFalse(blank.hasInput)
+        for change: (inout ListingDraft) -> Void in [
+            { $0.title = "Lamp" }, { $0.price = "5" }, { $0.location = "Ohio" }, { $0.category = .art }, { $0.currency = "USD" },
+            { $0.imageURLs = [URL(string: "https://pending.invalid")!] },
+        ] {
+            var filled = blank
+            change(&filled)
+            XCTAssertTrue(filled.hasInput, "\(filled)")
+        }
+    }
 }

@@ -33,6 +33,8 @@ struct DivineComposeView: View {
     @State private var openedAs: PostingAccount.Lock?
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
+    @State private var leaving: DiscardQuestion?
+    private var changed: Bool { clip != nil || isPreparing || !(title + caption).isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -70,7 +72,7 @@ struct DivineComposeView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { close() }
+                    Button("Cancel") { $leaving.leave(changed: changed, close) }
                         .disabled(isPosting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -99,7 +101,7 @@ struct DivineComposeView: View {
         #endif
         .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
         .onDisappear { player?.pause() }
-        .interactiveDismissDisabled(isPosting)
+        .asksBeforeClosing($leaving, title: "Discard this video?", changed: changed, busy: isPosting, close: close)
     }
 
     // MARK: - Pieces

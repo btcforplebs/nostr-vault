@@ -6,9 +6,6 @@ import SwiftUI
 /// `AudioPublishSheetState`. Android/web twins: same three segments in the
 /// same order, then Yours.
 struct AudioPublishSheet: View {
-    /// What was asked for while a form still held unsent work.
-    private struct Leaving { let go: () -> Void }
-
     let request: AudioPublishRequest
 
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +20,8 @@ struct AudioPublishSheet: View {
     /// Episode: the show picked from Yours (else the request's).
     @State private var episodeShow: String?
     @State private var hasWork = false
-    @State private var leaving: Leaving?
+    /// What was asked for while a form still held unsent work.
+    @State private var leaving: DiscardQuestion?
 
     private static let yoursAnchor = "audioPublish.yours"
     private static let topAnchor = "audioPublish.top"
@@ -66,13 +64,7 @@ struct AudioPublishSheet: View {
         .onPreferenceChange(UnsentAudioWork.self) { new in
             MainActor.assumeIsolated { hasWork = new }
         }
-        .interactiveDismissDisabled(hasWork)
-        .confirmationDialog("Discard what you haven't published?",
-                            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-                            titleVisibility: .visible, presenting: leaving) { leaving in
-            Button("Discard", role: .destructive, action: leaving.go)
-            Button("Keep editing", role: .cancel) {}
-        }
+        .asksBeforeClosing($leaving, title: "Discard what you haven't published?", changed: hasWork) { dismiss() }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 640)
         #endif
@@ -80,7 +72,7 @@ struct AudioPublishSheet: View {
 
     /// Goes ahead, or asks first when that would drop unsent work.
     private func leave(_ go: @escaping () -> Void) {
-        if hasWork { leaving = Leaving(go: go) } else { go() }
+        $leaving.leave(changed: hasWork, go)
     }
 
     private var header: some View {
