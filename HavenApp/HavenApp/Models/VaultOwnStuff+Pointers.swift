@@ -97,6 +97,37 @@ extension VaultOwnStuff {
         return (ids, articles)
     }
 
+    /// The newest bookmark list seen for each account (lowercased hex), from
+    /// relays or from `BookmarkService`. Outlives an account switch, so a later
+    /// answer with only an older list doesn't bring its entries back.
+    struct NewestLists {
+        private var lists: [String: (createdAt: Int64, entries: [BookmarkList.Entry])] = [:]
+
+        mutating func keep(pubkey: String, createdAt: Int64, tags: [[String]]) {
+            let account = pubkey.lowercased()
+            if let held = lists[account], held.createdAt >= createdAt { return }
+            lists[account] = (createdAt, BookmarkList.entries(tags))
+        }
+
+        /// The public entries of `account`'s list, when it is newer than the
+        /// one made at `listAt`; nil when it isn't.
+        func newer(for account: String, than listAt: Int64?) -> [BookmarkList.Entry]? {
+            guard let held = lists[account], held.createdAt > (listAt ?? 0) else { return nil }
+            return held.entries
+        }
+    }
+
+    /// The next `size` of `waiting` that `allowed` still has; nil at the end.
+    /// Taken just before each request, because a bookmark may be made private
+    /// while the ones before it load.
+    static func nextToAsk<T: Hashable>(_ waiting: inout ArraySlice<T>, of size: Int, allowed: Set<T>) -> [T]? {
+        var out: [T] = []
+        while out.count < size, let next = waiting.popFirst() {
+            if allowed.contains(next) { out.append(next) }
+        }
+        return out.isEmpty ? nil : out
+    }
+
     /// The ids to ask relays for: newest first, never-asked ones before those
     /// asked over `retryAfter` seconds ago, `cap` at most.
     static func toFetch(_ ids: [String], held: Set<String>, askedAt: [String: Date], now: Date,
