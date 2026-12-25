@@ -245,6 +245,11 @@ class SavedSitesTest {
         }
     }
 
+    /** Before its first page a web view paints over the whole window; clipped, Done and the address bar stay in sight. */
+    @Test fun theEmptyPageDoesNotCoverTheAddressBar() {
+        assertTrue(Regex("AndroidView\\(factory = \\{ model\\.webView \\}.*clipToBounds\\(\\)").containsMatchIn(source("InAppBrowserScreen")))
+    }
+
     /** The star names the page that arrived, not one still on its way, and nothing for the browser's own pages. */
     @Test fun theStarSavesThePageOnScreen() {
         mockkObject(MeshProxy)
