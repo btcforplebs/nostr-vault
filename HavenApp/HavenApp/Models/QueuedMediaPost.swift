@@ -60,6 +60,18 @@ struct QueuedMediaPost: Codable, Identifiable, Equatable {
 
     var isReady: Bool { pendingMedia.isEmpty }
 
+    /// A link saved by an older version may open only on the home network:
+    /// that file waits for a public server again, like one never uploaded.
+    mutating func dropHomeLinks() {
+        for index in media.indices {
+            guard let saved = media[index].url else { continue }
+            let link = URL(string: saved)
+            if let link, PublicMediaLink.opensForEveryone(link) { continue }
+            if media[index].sha256 == nil { media[index].sha256 = link.flatMap(MediaItemSize.blossomHash) }
+            media[index].url = nil
+        }
+    }
+
     /// The event content and tags, or nil while any attachment lacks a URL.
     func assembled() -> (content: String, tags: [[String]])? {
         guard isReady else { return nil }

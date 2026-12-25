@@ -52,11 +52,28 @@ final class PublicMediaLinkTests: XCTestCase {
         }
     }
 
+    /// A post left waiting by an older version, one photo already at home.
+    func testAWaitingPostUploadsAHomeLinkAgain() throws {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        var post = QueuedMediaPost(accountNpub: "npub1me", body: "hi", media: [
+            .init(sha256: a, url: "https://192.168.1.20:3355/\(a).jpg"), .init(sha256: b, url: "https://media.example/\(b).jpg"),
+            .init(url: "\(mesh)/\(b).jpg"), .init(sha256: b),
+        ], baseTags: [])
+        post.dropHomeLinks()
+        XCTAssertEqual(post.media.map(\.url), [nil, "https://media.example/\(b).jpg", nil, nil])
+        XCTAssertEqual(post.media.map(\.sha256), [a, b, b, b])
+        XCTAssertNil(post.assembled(), "it waits, and doesn't go out with a home link")
+        for index in post.media.indices { post.media[index].url = "https://media.example/\(index)" }
+        XCTAssertFalse(try XCTUnwrap(post.assembled()).content.contains("192.168"))
+    }
+
     /// Every place that puts a server's answer in front of others asks.
     func testTheAppAsksBeforeUsingALink() throws {
         let uploads = try source("Services/Blossom/BlossomService+Mirroring.swift")
         XCTAssertTrue(uploads.contains("await PublicMediaLink.first(servers: mirrors, copies: copies"))
         XCTAssertTrue(uploads.contains("mirrors: missed, authBase64: auth"), "the second try skips servers that have the file")
+        XCTAssertTrue(uploads.contains("if askFirst.contains(mirrorURL), await self.checkPresence("), "asked in its own upload")
+        XCTAssertTrue(try source("Services/MediaPostQueue.swift").contains("post.dropHomeLinks()\n        let blossom"))
         XCTAssertTrue(try source("Services/MediaPostQueue.swift").contains("PublicMediaLink.publicServers(ConfigService.shared.config.activeBlossomMirrors)"))
         XCTAssertTrue(try source("Models/ChatHostedMedia.swift").contains("!PublicMediaLink.opensForEveryone(item.url)"))
         XCTAssertTrue(try source("Services/Audio/AudioPublishService.swift").contains("guard PublicMediaLink.opensForEveryone(url)"))

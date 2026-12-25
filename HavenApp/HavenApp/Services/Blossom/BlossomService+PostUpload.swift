@@ -87,21 +87,12 @@ extension BlossomService {
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
         let atHome = Set(configured).subtracting(PublicMediaLink.publicServers(configured))
-        let haveIt = await withTaskGroup(of: String?.self) { group in
-            for server in atHome {
-                group.addTask { await self.checkPresence(mirror: server, sha256: sha256) == .present ? server : nil }
-            }
-            var found: Set<String> = []
-            for await server in group { if let server { found.insert(server) } }
-            return found
-        }
-        let mirrors = configured.filter { !haveIt.contains($0) }
         let auth = await makeUploadAuth(sha256: sha256)
-        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: nil) {
+        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: configured, authBase64: auth, use: use, askFirst: atHome, progress: nil) {
             appLog("waiting post: \(sha256.prefix(8)) now hosted at \(url.absoluteString)")
             return url
         }
-        appLog("waiting post: no outside server accepted \(sha256.prefix(8)) yet (\(mirrors))", level: "WARN")
+        appLog("waiting post: no outside server accepted \(sha256.prefix(8)) yet (\(configured))", level: "WARN")
         return nil
     }
 

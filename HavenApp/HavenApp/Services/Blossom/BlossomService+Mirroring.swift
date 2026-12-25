@@ -257,8 +257,10 @@ extension BlossomService {
     /// never the answer. The post doesn't wait for the rest, which finish in
     /// the background. nil once every mirror has finished without one.
     /// `use` as in `uploadAndMirror`; `copies` hears which mirrors took it.
+    /// `askFirst`: home servers that may have it already; each is asked in its
+    /// own upload, so one that doesn't answer holds up no other.
     func firstHostingMirror(source: UploadSource, sha256: String, contentType: String, mirrors: [String], authBase64: String?,
-                            use: UUID? = nil, copies: PublicMediaLink.Copies = PublicMediaLink.Copies(), progress: ((Double) -> Void)?) async -> URL? {
+                            use: UUID? = nil, copies: PublicMediaLink.Copies = PublicMediaLink.Copies(), askFirst: Set<String> = [], progress: ((Double) -> Void)?) async -> URL? {
         await BlobsInUse.shared.claim(sha256, by: use ?? UUID())
         // The stragglers outlive this call, so they read their own link to a
         // file source: the caller deletes its temp file once the post is out.
@@ -281,7 +283,8 @@ extension BlossomService {
             }, onAllDone: {
                 if let raceFile { try? FileManager.default.removeItem(at: raceFile) }
             }, upload: { index, mirrorURL in
-                await self.uploadToMirror(source: source, sha256: sha256, contentType: contentType, mirror: mirrorURL, authBase64: authBase64, progress: index == 0 ? progress : nil)
+                if askFirst.contains(mirrorURL), await self.checkPresence(mirror: mirrorURL, sha256: sha256, session: BlossomPromptSession.shared) == .present { return nil }
+                return await self.uploadToMirror(source: source, sha256: sha256, contentType: contentType, mirror: mirrorURL, authBase64: authBase64, progress: index == 0 ? progress : nil)
             })
         }
     }

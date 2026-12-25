@@ -131,6 +131,7 @@ final class MediaPostQueue: ObservableObject {
 
         post.attempts += 1
         post.lastAttempt = Date()
+        post.dropHomeLinks()
         let blossom = BlossomService(configService: ConfigService.shared, nostrService: NostrService.shared)
 
         for index in post.media.indices where post.media[index].url == nil {
