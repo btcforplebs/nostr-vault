@@ -168,6 +168,9 @@ class ConfigService: ObservableObject {
         // The one-slot Mac setting into the desktop Vault list, once (plan §3).
         config.takeInDesktopVaultSlot()
         
+        // Only the accounts there now keep the old streaming switch. Unreadable: next launch.
+        if !loadFailed || !allAccountHexes.isEmpty { ValueStreamSwitches.convertOnce(accounts: allAccountHexes) }
+
         // Only save if we loaded successfully, recovered, or if it's a fresh install (no .env)
         // This prevents overwriting a "broken" config.json with empty defaults on every startup
         if loadedSuccessfully || recovered || !FileManager.default.fileExists(atPath: envURL.path) {
@@ -285,6 +288,7 @@ class ConfigService: ObservableObject {
             do {
                 try store.preserveUnreadable()
                 loadFailed = false
+                ValueStreamSwitches.convertOnce(accounts: [])   // set up anew: all start off
             } catch {
                 RelayProcessManager.shared.addLog("Not saving config: could not keep a copy of the unreadable config.json (\(error.localizedDescription))", level: "ERROR")
                 return

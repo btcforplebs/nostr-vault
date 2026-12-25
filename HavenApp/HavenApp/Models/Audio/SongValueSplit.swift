@@ -15,6 +15,9 @@ enum SongValueSplit {
     /// The largest weight kept, once the weights are in lowest terms.
     static let maxWeight = 1_000_000_000
 
+    /// What may stand around a pubkey or weight; the same few on Android.
+    private static let blanks = CharacterSet(charactersIn: " \t\r\n")
+
     /// Who `tags` pay, in tag order, one per pubkey (a repeat adds its
     /// weight), or nil when there is no split to follow: no zap tag, one that
     /// can't be read, or nobody with a weight. With no weights at all everyone
@@ -24,7 +27,7 @@ enum SongValueSplit {
         var read: [(pubkey: String, weight: Int?)] = []
         for tag in zaps {
             guard tag.count >= 2, let pubkey = hexKey(tag[1]) else { return nil }
-            let raw = tag.count >= 4 ? tag[3].trimmingCharacters(in: .whitespaces) : ""
+            let raw = tag.count >= 4 ? tag[3].trimmingCharacters(in: blanks) : ""
             if raw.isEmpty {
                 read.append((pubkey, nil))
             } else {
@@ -50,7 +53,7 @@ enum SongValueSplit {
     }
 
     private static func hexKey(_ raw: String) -> String? {
-        let key = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        let key = raw.trimmingCharacters(in: blanks).lowercased()
         return key.utf8.count == 64 && key.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } ? key : nil
     }
 

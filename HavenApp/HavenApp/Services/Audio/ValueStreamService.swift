@@ -17,9 +17,13 @@ final class ValueStreamService: ObservableObject {
     /// The device's rate and limits, with the switch of `account`.
     @Published var settings: ValueStreamLedger.Settings {
         didSet {
-            if settings.enabled != oldValue.enabled, !following, ready, var switches = storedSwitches() {
+            if settings.enabled != oldValue.enabled, !following {
+                if !ready { account = ZapPayer.activeAccountHex().lowercased() }
+                var switches = ValueStreamSwitches.saved(defaults) ?? .init()
                 switches.set(settings.enabled, account: account)
-                defaults.set(switches.on, forKey: Self.switchesKey)
+                switches.save(defaults)
+                ready = !account.isEmpty
+                ledger.adopt(account: account)
             }
             save()
         }
@@ -53,14 +57,14 @@ final class ValueStreamService: ObservableObject {
     private var following = false
     private var accountWatch: AnyCancellable?
     private let defaults: UserDefaults
-    private static let switchesKey = "valueStream.accounts"
-    private static let settingsKey = "valueStream.settings"
     private static let ledgerKey = "valueStream.ledger"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        settings = defaults.data(forKey: Self.settingsKey)
+        var device = defaults.data(forKey: ValueStreamSwitches.settingsKey)
             .flatMap { try? JSONDecoder().decode(ValueStreamLedger.Settings.self, from: $0) } ?? .init()
+        device.enabled = false   // `follow` turns it on for an account that has it on
+        settings = device
         ledger = defaults.data(forKey: Self.ledgerKey)
             .flatMap { try? JSONDecoder().decode(ValueStreamLedger.self, from: $0) } ?? .init()
         ledger.dropOld(now: Self.now())
@@ -69,10 +73,10 @@ final class ValueStreamService: ObservableObject {
     }
 
     /// Shows the switch of the account in use. Called again before anything is counted or paid.
+    /// Read from disk each time: removing an account takes its switch out there.
     private func follow() {
         let now = ZapPayer.activeAccountHex().lowercased()
-        guard !now.isEmpty, now != account || !ready, let switches = storedSwitches() else { return }
-        defaults.set(switches.on, forKey: Self.switchesKey)
+        guard !now.isEmpty, now != account || !ready, let switches = ValueStreamSwitches.saved(defaults) else { return }
         ready = true
         account = now
         note = nil
@@ -80,12 +84,6 @@ final class ValueStreamService: ObservableObject {
         following = true
         settings.enabled = switches.isOn(now)
         following = false
-    }
-
-    /// Read from disk each time: removing an account takes its switch out there.
-    private func storedSwitches() -> ValueStreamSwitches? {
-        .load(saved: defaults.dictionary(forKey: Self.switchesKey) as? [String: Bool], old: settings.enabled,
-              accounts: ConfigService.shared.allAccountHexes)
     }
 
     func isPaused(_ id: String) -> Bool { pausedEpisodes.contains(ValueStreamLedger.key(account, id)) }
@@ -243,7 +241,10 @@ final class ValueStreamService: ObservableObject {
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: Self.settingsKey) }
+        // The old switch for all accounts stays as it was until it is converted, and is off after that.
+        var device = settings
+        device.enabled = false
+        if ready, let data = try? JSONEncoder().encode(device) { defaults.set(data, forKey: ValueStreamSwitches.settingsKey) }
         if let data = try? JSONEncoder().encode(ledger) { defaults.set(data, forKey: Self.ledgerKey) }
     }
 }
