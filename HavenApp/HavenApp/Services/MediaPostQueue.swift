@@ -117,17 +117,7 @@ final class MediaPostQueue: ObservableObject {
         }
     }
 
-    /// Nothing left to upload: the post stays, stopped, and says why.
-    private func stopForMissingFile(_ post: QueuedMediaPost) {
-        var post = post
-        post.fileGone = true
-        log("waiting post \(post.id.prefix(8)): a file is no longer on this device — stopped, waiting for you", level: "WARN")
-        update(post)
-    }
-
-    /// One attempt at one post. Returns false when the rest of the round
-    /// should wait too; true once it was sent, or can't be for a reason of its
-    /// own (its file is gone).
+    /// One attempt at one post. Returns true if it was sent.
     private func attempt(id: String) async -> Bool {
         guard var post = posts.first(where: { $0.id == id }) else { return true }
 
@@ -143,12 +133,14 @@ final class MediaPostQueue: ObservableObject {
         post.lastAttempt = Date()
         post.dropHomeLinks()
         let blossom = BlossomService(configService: ConfigService.shared, nostrService: NostrService.shared)
+        // Nothing to look the file up by. True: the posts behind it still go.
+        if post.media.contains(where: { $0.url == nil && $0.sha256 == nil }) {
+            stopForMissingFile(post)
+            return true
+        }
 
         for index in post.media.indices where post.media[index].url == nil {
-            guard let sha256 = post.media[index].sha256 else {
-                stopForMissingFile(post)
-                return true
-            }
+            guard let sha256 = post.media[index].sha256 else { continue }
             BlossomRefusals.shared.clear(sha256: sha256)
             var fileGone = false
             guard let url = await blossom.hostLocalBlob(
@@ -243,6 +235,14 @@ final class MediaPostQueue: ObservableObject {
         guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         posts[index] = post
         saveToDisk()
+    }
+
+    /// Nothing left to upload: the post stays, stopped, and says why.
+    private func stopForMissingFile(_ post: QueuedMediaPost) {
+        var post = post
+        post.fileGone = true
+        log("waiting post \(post.id.prefix(8)): a file is no longer on this device — stopped, waiting for you", level: "WARN")
+        update(post)
     }
 
     // MARK: - Disk
