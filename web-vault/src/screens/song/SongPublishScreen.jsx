@@ -6,7 +6,7 @@ import { useState } from "preact/hooks"
 import { actionContext, publishAction } from "../../net/actions.js"
 import { EMPTY_SONG, songProblem, songTemplate, titleFromFile } from "./song-publish.js"
 import { SongSplitEditor } from "./SongSplitEditor.jsx"
-import { PictureField, useAudioUpload } from "../podcasts/PodcastFields.jsx"
+import { PictureField, formChanged, useAudioUpload, useLeaveForm } from "../podcasts/PodcastFields.jsx"
 import { forgetForm, useKept } from "../podcasts/kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
 
@@ -19,6 +19,8 @@ export function SongPublishScreen({ ctx = actionContext() }) {
   const [done, setDone] = useState(false)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const [audioField, upload, resetUpload] = useAudioUpload(ctx, file => { setErr(""); setForm(f => (f.title.trim() ? f : { ...f, title: titleFromFile(file.name) })) }, key)
+  const uploading = upload.state === "sending" || art === "sending"
+  const leave = useLeaveForm({ what: "this song", key, uploading, dirty: !busy && !done && (formChanged(form, EMPTY_SONG) || upload.state !== "none" || art === "sending") })
   const readOnly = !ctx?.signer || ctx.signer.readOnly
   if (!ctx) return null
   const problem = songProblem(form, upload, art)
@@ -33,7 +35,7 @@ export function SongPublishScreen({ ctx = actionContext() }) {
 
   return (
     <main class="screen song-publish">
-      <header class="screen-head"><button type="button" class="small" onClick={() => history.back()}>‹ Back</button><h2>Publish a song</h2><span /></header>
+      <header class="screen-head"><button type="button" class="small" onClick={leave.back}>‹ Back</button><h2>Publish a song</h2><span /></header>
       {readOnly ? <p class="card muted">Watch-only accounts can't publish. Sign in with your key or a signer to post a song.</p>
         : done ? (
           <section class="card song-done" role="status">
@@ -59,6 +61,7 @@ export function SongPublishScreen({ ctx = actionContext() }) {
             {err && <p class="small song-err" role="alert">{err}</p>}
           </form>
         )}
+      {leave.dialog}
     </main>
   )
 }

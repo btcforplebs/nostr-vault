@@ -11,6 +11,7 @@ import { pool } from "../../net/pool.js"
 import { PostResult } from "./PostResult.jsx"
 import { reachedRelay } from "./drafts.js"
 import { stoppable } from "./stoppable-signer.js"
+import { useLeaveDraft } from "../../components/LeaveDraft.jsx"
 import { goBack } from "../../components/nav-depth.js"
 import { DIVINE_RELAY, LIMIT_SECONDS, REEL_KIND, clipProblem, divineAnswer, divineRefused, divineRelays, divineTags, lengthShare, lengthText } from "./divine.js"
 
@@ -70,7 +71,7 @@ export function DivineCompose({ ctx }) {
 
   // Cancel stops a post still under way: an upload, or a signer that hasn't answered.
   const run = useRef(null)
-  const cancel = () => { run.current?.stop(); goBack() }
+  const leave = useLeaveDraft({ dirty: !!clip || preparing || posting, title: "Discard this diVine?", note: "It hasn't been posted.", onDiscard: () => run.current?.stop() })
 
   const post = async () => {
     if (!clip || posting) return
@@ -103,7 +104,7 @@ export function DivineCompose({ ctx }) {
   return (
     <main class="screen compose-sheet compose-divine">
       <header class="compose-bar">
-        <button type="button" class="compose-cancel" onClick={cancel}>Cancel</button>
+        <button type="button" class="compose-cancel" onClick={() => leave.ask(goBack)}>Cancel</button>
         <h2>New diVine</h2>
         <button type="button" class="compose-post" disabled={!clip || posting} aria-busy={posting || undefined} onClick={post}>{label}</button>
       </header>
@@ -136,6 +137,7 @@ export function DivineCompose({ ctx }) {
         {warn && <p class="divine-warn" role="status">{warn}</p>}
         {result && <PostResult result={result} />}
       </div>
+      {leave.dialog}
     </main>
   )
 }

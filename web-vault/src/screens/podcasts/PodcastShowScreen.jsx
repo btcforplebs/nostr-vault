@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext } from "../../net/actions.js"
 import { EMPTY_SHOW, asMeBlocked, findOwnShow, publishShow, rebasedForm, showFormFrom, showProblem } from "./podcast-publish.js"
-import { PictureField, useOwnShow } from "./PodcastFields.jsx"
+import { PictureField, formChanged, useLeaveForm, useOwnShow } from "./PodcastFields.jsx"
 import { isNewer } from "../../readers/podcasts/podcast-host-claims.js"
 import { forgetForm, keep, keptOf } from "./kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
@@ -31,6 +31,10 @@ export function PodcastShowScreen({ ctx = actionContext(), find = findOwnShow, p
     setForm(of ? rebasedForm(form, of, found.show) : showFormFrom(found.show))
     if (of) { keep(key, "form", rebasedForm(form, of, found.show)); keep(key, "of", found.show) }
   }, [found])
+  // Discard keeps a show that went out without its list: the next Publish still finishes it.
+  const base = showFormFrom(out.current ?? found?.show)
+  const discard = () => { const of = out.current; forgetForm(key); if (of) { keep(key, "form", showFormFrom(of)); keep(key, "of", of) } }
+  const leave = useLeaveForm({ what: editing ? "your show's changes" : "this show", key, uploading: art === "sending", dirty: !!found && !busy && !done && (formChanged(form, base) || art === "sending"), onDiscard: discard })
   if (!ctx) return null
   const readOnly = !ctx.signer || ctx.signer.readOnly
   const set = (k, v) => setForm(f => { const next = { ...f, [k]: v }; keep(key, "form", next); keep(key, "of", out.current ?? found?.show); return next })
@@ -48,7 +52,7 @@ export function PodcastShowScreen({ ctx = actionContext(), find = findOwnShow, p
 
   return (
     <main class="screen song-publish podcast-publish">
-      <header class="screen-head"><button type="button" class="small" onClick={() => history.back()}>‹ Back</button><h2>{editing ? "Your show" : "Start your show"}</h2><span /></header>
+      <header class="screen-head"><button type="button" class="small" onClick={leave.back}>‹ Back</button><h2>{editing ? "Your show" : "Start your show"}</h2><span /></header>
       {readOnly ? <p class="card muted">Watch-only accounts can't publish. Sign in with your key or a signer to start a show.</p>
         : own.state === "checking" ? <p class="card muted" role="status">Checking your relays for your show…</p>
         : blocked ? <p class="card" role="alert">{blocked} <button type="button" class="link" onClick={again}>Check again</button></p>
@@ -74,6 +78,7 @@ export function PodcastShowScreen({ ctx = actionContext(), find = findOwnShow, p
             {err && <p class="small song-err" role="alert">{err}</p>}
           </form>
         )}
+      {leave.dialog}
     </main>
   )
 }
