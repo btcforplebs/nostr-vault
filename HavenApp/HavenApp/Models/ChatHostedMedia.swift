@@ -67,6 +67,7 @@ struct ChatHostedMedia: Equatable {
             else { throw HostError.notOnServers }
             url = hosted
         } else {
+            if let sha256 { await BlobsInUse.shared.claim(sha256, by: UUID()) }
             url = item.shareURL(with: configService)
         }
         return DMAttachment.videoLink(url, extension: DMFile.fileExtension(mime))

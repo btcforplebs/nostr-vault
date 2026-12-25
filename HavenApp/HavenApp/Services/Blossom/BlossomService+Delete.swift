@@ -63,8 +63,10 @@ extension BlossomService {
     /// `onlyServers` narrows the delete to those servers (the composer's
     /// pre-upload check, `UploadDeleteRule`): a server added since is never
     /// sent a delete for a blob it was not asked about.
+    /// `onlyIfUnused` asks `BlobsInUse` right before each server, and stops at
+    /// the first refusal: something else uses the blob by now.
     func deleteFromMirrorsReport(sha256: String, photoURL: URL?, includeHomeVault: Bool,
-                                 onlyServers: [String]? = nil) async -> MirrorDeleteResult {
+                                 onlyServers: [String]? = nil, onlyIfUnused: Bool = false) async -> MirrorDeleteResult {
         #if os(iOS)
         // Delete everywhere: a send still queued must not put it back.
         if includeHomeVault { await MainActor.run { HomeVaultSender.shared.forget(blobSha256: sha256) } }
@@ -86,7 +88,7 @@ extension BlossomService {
             ? deleteFromMeshDevices(sha256: sha256, includeHomeVault: includeHomeVault)
             : MirrorDeleteResult()
         var result = await deleteFromServers(sha256: sha256, targets: targets, ownerHex: ownerHex,
-                                             includeHomeVault: includeHomeVault)
+                                             includeHomeVault: includeHomeVault, onlyIfUnused: onlyIfUnused)
         let meshResult = await mesh
         result.deleted += meshResult.deleted
         result.failed += meshResult.failed
@@ -105,7 +107,7 @@ extension BlossomService {
 
     /// The HTTP half of `deleteFromMirrorsReport`: one DELETE per server.
     private func deleteFromServers(sha256: String, targets: [String], ownerHex: String,
-                                   includeHomeVault: Bool) async -> MirrorDeleteResult {
+                                   includeHomeVault: Bool, onlyIfUnused: Bool) async -> MirrorDeleteResult {
         var result = MirrorDeleteResult()
         guard !targets.isEmpty else { return result }
 
@@ -166,8 +168,16 @@ extension BlossomService {
             request.setValue("Nostr \(authBase64)", forHTTPHeaderField: "Authorization")
 
             do {
-                let session = isLocalhost(mirrorURL) ? localhostSession : remoteSession
-                let (data, response) = try await session.data(for: request)
+                // A take-back holds up a new upload of the same blob until
+                // the server answers, so its 30 seconds must count.
+                let outside = onlyIfUnused ? BlossomPromptSession.shared : remoteSession
+                let session = isLocalhost(mirrorURL) ? localhostSession : outside
+                let send = { [request] in try await session.data(for: request) }
+                guard let (data, response) = onlyIfUnused
+                    ? try await BlobsInUse.shared.ifUnused(sha256, send) : try await send() else {
+                    logger.info("Not deleting \(sha256.prefix(8)): it is in use again")
+                    return result
+                }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if (200...204).contains(status) {
                     logger.info("Successfully deleted \(sha256.prefix(8)) from mirror \(mirror)")
@@ -187,6 +197,28 @@ extension BlossomService {
         }
 
         return result
+    }
+
+    /// Takes back a blob just put on the outside `servers` (those
+    /// `UploadDeleteRule` allows): what is still going up is stopped first, so
+    /// no slower server ends up with it after the delete. The caller releases
+    /// its own use first (`BlobsInUse`); if anything else uses the blob, now or
+    /// by the time a server is asked, it stays.
+    @discardableResult
+    func takeBack(sha256: String, servers: [String]) async -> MirrorDeleteResult {
+        let stopped: Void? = await BlobsInUse.shared.ifUnused(sha256) {
+            #if os(iOS)
+            await MainActor.run { HomeVaultSender.shared.forgetPublicCopy(blobSha256: sha256) }
+            #endif
+            await RunningUploads.shared.stop(sha256)
+        }
+        guard stopped != nil else { return MirrorDeleteResult() }
+        let report = await deleteFromMirrorsReport(sha256: sha256, photoURL: nil, includeHomeVault: false,
+                                                   onlyServers: servers, onlyIfUnused: true)
+        if !report.failed.isEmpty {
+            appLog("taken back, but \(sha256.prefix(8)) is still on \(report.failedHosts.joined(separator: ", "))", level: "WARN")
+        }
+        return report
     }
 
     /// Before a composer upload: asks this device's vault and every server a
@@ -225,7 +257,7 @@ extension BlossomService {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 10
-        let session = isLocalhost(url) ? localhostSession : remoteSession
+        let session = isLocalhost(url) ? localhostSession : BlossomPromptSession.shared
         guard let (_, response) = try? await session.data(for: request) else { return nil }
         return (response as? HTTPURLResponse)?.statusCode
     }
