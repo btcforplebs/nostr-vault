@@ -4,6 +4,8 @@ import SwiftUI
 
 struct ZappersListView: View {
     let zaps: [NoteDetailView.ZapDetail]
+    /// Who a zap on this note may pay (`ZapReceiptCheck`).
+    let recipients: Set<String>
     var onDismiss: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
     @Environment(\.presentationMode) var presentationMode
@@ -27,6 +29,7 @@ struct ZappersListView: View {
                                     .font(.appSystem(size: 15, weight: .semibold))
                                     .foregroundColor(.primary)
                                 Spacer()
+                                ZapNotCheckedLabel(receipts: [zap.receipt], recipients: recipients, size: 12)
                                 Text("\(zap.amountSats) sats")
                                     .font(.appSystem(size: 13, weight: .bold, design: .monospaced))
                                     .foregroundColor(Color.havenZapGold)

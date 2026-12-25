@@ -112,6 +112,8 @@ struct VaultView: View {
     @State var displayZappedNotes: [NostrEvent] = []
     /// Maps note ID -> list of (zapper pubkey, amount in sats)
     @State var zapMap: [String: [(pubkey: String, amount: Int64)]] = [:]
+    /// The receipts behind `zapMap`, by note, for `ZapNotCheckedLabel`.
+    @State var zapReceiptMap: [String: [NostrEvent]] = [:]
     /// Maps note ID -> list of pubkeys who reposted it
     @State var repostMap: [String: [String]] = [:]
     /// Maps note ID -> list of pubkeys who quoted it

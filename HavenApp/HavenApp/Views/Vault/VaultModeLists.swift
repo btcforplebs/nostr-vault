@@ -195,6 +195,7 @@ extension VaultView {
                                 reactionEmojis: showEngagement ? reactionEmojiMap[event.id] : nil,
                                 latestReactionDate: showEngagement ? latestReactionDates[event.id] : nil,
                                 zappers: showEngagement ? zapMap[event.id] : nil,
+                                zapReceipts: showEngagement ? zapReceiptMap[event.id] ?? [] : [],
                                 reposterPubkeys: showEngagement ? repostMap[event.id] : nil,
                                 quoterPubkeys: showEngagement ? quoteMap[event.id] : nil,
                                 isOtherAccountRow: pageNoteAccount[event.id] != nil
@@ -363,6 +364,7 @@ extension VaultView {
                         VStack(alignment: .leading, spacing: 0) {
                             pageNoteLink(event) {
                                 NoteRow(event: event, truncate: true, zappers: rowZappers,
+                                        zapReceipts: zapReceiptMap[event.id] ?? [],
                                         isOtherAccountRow: pageNoteAccount[event.id] != nil)
                                     .relayFocusOutline(focusedEventId == event.id)
                                     .postListRow(inset: 16, gap: 12)

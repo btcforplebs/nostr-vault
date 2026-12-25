@@ -892,6 +892,7 @@
 		38875C80C09B8D99F90E8510 /* ListWipeAlarmRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695189082F11554D2BAC80B1 /* ListWipeAlarmRule.swift */; };
 		389FB9B3D145EE8F26AFDD76 /* AudioPublishSheetState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1760F9939F42D13A47FECBF /* AudioPublishSheetState.swift */; };
 		38A30CDB22B8B94F2B59688A /* ZoomSwipeWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E23194264AA64ADEF638EDF8 /* ZoomSwipeWatch.swift */; };
+		38AC05A8710695B0FBDFF3C0 /* ZapReceiptCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06BB0EA5B851B38BF063DFB /* ZapReceiptCheck.swift */; };
 		38CA6F090B09B24A5CB3AFAC /* SupportedMediaFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18859E95D1E981CB5491E8F /* SupportedMediaFormats.swift */; };
 		3905E1DE7916209A3982F2B8 /* QuotedNoteSkeleton.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13000616CA698B02FE82B9A /* QuotedNoteSkeleton.swift */; };
 		390E2CFB9580D897263B22D6 /* AnimatedImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FBC15E9329FDE2D78ED1BD1 /* AnimatedImage.swift */; };
@@ -1976,6 +1977,7 @@
 		7B5C4D61FDCD7B1AA4123236 /* PodcastBoosts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3991EDC8783A964F65A3504 /* PodcastBoosts.swift */; };
 		7B63B96C1A2672ED35DAE97E /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70CE0E2EC47B06E218FF6548 /* LogsView.swift */; };
 		7B787F278FEB7878078BCAFB /* FipsSignerPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E5530020DB17B55A59CB78F /* FipsSignerPill.swift */; };
+		7B8D90E5C7803925F08E8243 /* ZapNotCheckedLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05A344BBE4E6DBCA7ABCAF55 /* ZapNotCheckedLabel.swift */; };
 		7B915DA0CC385068311E2B60 /* DMCatchUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D49413971796142180D204C0 /* DMCatchUp.swift */; };
 		7BA99BC18B894F8193CB8130 /* FeedService+NoteBatching.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCC058D0D2E82973E7CFE31 /* FeedService+NoteBatching.swift */; };
 		7BB4BEC226249972459B0B5B /* GroupInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D7C54CF33EA42BA75DDE99 /* GroupInfoView.swift */; };
@@ -2174,6 +2176,7 @@
 		892F5478089FABAD2CBE2DFD /* BrowserRelaySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9517520909196C08A512ADC4 /* BrowserRelaySection.swift */; };
 		89440327256FCFB044CAA230 /* MusicSheetHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B29B5158D01DE5F007A2B1AD /* MusicSheetHost.swift */; };
 		8946B4AAB27A4F292BC7EAAD /* PodcastShowPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE11E9F87E36F32B2785B8E /* PodcastShowPage.swift */; };
+		894AA8A0E21E8B8C34223B65 /* ZapReceiptCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06BB0EA5B851B38BF063DFB /* ZapReceiptCheck.swift */; };
 		89603671680AE49EB1036296 /* KioskDailyBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9046B45F84FD6F8C6FC6AF7 /* KioskDailyBudget.swift */; };
 		89749D278E489AD49445CC0E /* PublicKeyRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD810C2E912881022A5DD25A /* PublicKeyRegistry.swift */; };
 		8986B473114DB9BD028A9EAD /* Bolt11.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC971B12438093F727E8967F /* Bolt11.swift */; };
@@ -2514,6 +2517,7 @@
 		9E817316DD22E9AAA5DB796C /* VaultNewsDot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EE4A76F3D64D98E70FB8BFE /* VaultNewsDot.swift */; };
 		9E9515E2D2407C9192637E03 /* clean-words-en.txt in Resources */ = {isa = PBXBuildFile; fileRef = ADC34BF5614E15AE9C15E2B7 /* clean-words-en.txt */; };
 		9EBACE9543A3F1BC4C3C054D /* SwiftNIP46Handshake.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2003F8C6D98618A746D1E7 /* SwiftNIP46Handshake.swift */; };
+		9ED6BD3ED9A57D5ABCA4EB3B /* ZapReceiptChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CC23438F9C90CB0666340D /* ZapReceiptChecks.swift */; };
 		9ED8EA8F31FCBAA3A5AECBEB /* VaultNoteScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17D5FD74D905BFF2FB07AFF4 /* VaultNoteScope.swift */; };
 		9EDF5386AD9341C408D59EE4 /* FeedReachSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 774373EF6E3A648B43B496F3 /* FeedReachSettingsSection.swift */; };
 		9EE356BFE569AAEC5483D646 /* FeedNoteRow+Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFD316B1F53D755B6C3CBED9 /* FeedNoteRow+Layout.swift */; };
@@ -2783,6 +2787,7 @@
 		B01F35D2452F2CB9B72EC014 /* LiveNow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD9985D2718F64F8D0F52630 /* LiveNow.swift */; };
 		B02C553FAFAED9D4436B33D3 /* VaultStoreReadPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = E990F0858F89C5AAE34BD727 /* VaultStoreReadPlan.swift */; };
 		B035BFBDB173ABD139C9C03B /* PodcastDiscoveryIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7755C0D6D475EAD14D0D8754 /* PodcastDiscoveryIndex.swift */; };
+		B04B4182564DB71CE63DC7E9 /* ZapNotCheckedLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05A344BBE4E6DBCA7ABCAF55 /* ZapNotCheckedLabel.swift */; };
 		B04FACA1181540B81739E6F2 /* BrowserCrashRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765EA458BBC212C8A18F943E /* BrowserCrashRecovery.swift */; };
 		B06A0F4E145FA1BC93E21D35 /* CopyAccountsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A4CAA77B6208DA3C7EB9678 /* CopyAccountsSync.swift */; };
 		B06FA2DF88BCBEA7BBFE23A5 /* PullDownToCloseRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02263EA7B83AAC9AB47B12A /* PullDownToCloseRule.swift */; };
@@ -3252,6 +3257,7 @@
 		D06FA19A57D09637083B0301 /* MusicPlayerService+Live.swift in Sources */ = {isa = PBXBuildFile; fileRef = F41FA7DF59CFE78DEBD5B276 /* MusicPlayerService+Live.swift */; };
 		D070034EA54108DD16BD171F /* ListShrinkRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF690589679CB773B651985 /* ListShrinkRule.swift */; };
 		D09373E41A2F9A24A1A2D444 /* SearchView+Field.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487B81090AF550BD4B42CA2B /* SearchView+Field.swift */; };
+		D0AB16A34C58B21FCB28A2AC /* ZapReceiptChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CC23438F9C90CB0666340D /* ZapReceiptChecks.swift */; };
 		D0C636F72DE50486C58B6AA4 /* QuoteOfMine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17CB11AAC3F426E79C226AE5 /* QuoteOfMine.swift */; };
 		D0EC0042596B84DA13F2FF6A /* VoiceTalkingFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = B804293B6ED982529E3C5657 /* VoiceTalkingFaces.swift */; };
 		D0F4BF03B5713D7425700D6C /* PodcastToolbarButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716C06B7A80E4FAA4A4D3E36 /* PodcastToolbarButtons.swift */; };
@@ -4105,6 +4111,7 @@
 		058C58184529CF26B9154D94 /* ShowKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowKeyStore.swift; sourceTree = "<group>"; };
 		0598E2967767FCE886F397D4 /* NostrNowPlaying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrNowPlaying.swift; sourceTree = "<group>"; };
 		05A18913DF48F35CA4BEF25D /* PodcastsPageFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastsPageFilter.swift; sourceTree = "<group>"; };
+		05A344BBE4E6DBCA7ABCAF55 /* ZapNotCheckedLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapNotCheckedLabel.swift; sourceTree = "<group>"; };
 		05E0BBB952FD78929353F558 /* VideoCaptionsMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoCaptionsMenu.swift; sourceTree = "<group>"; };
 		05E22622B26A3F1A5C9D0A2A /* StatsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsService.swift; sourceTree = "<group>"; };
 		061506DF0D2E98B60D8A9DD9 /* DockSafeAreaInset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockSafeAreaInset.swift; sourceTree = "<group>"; };
@@ -5440,6 +5447,7 @@
 		A7A64F14DD4D2F4DA10D102C /* VideoControlBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoControlBar.swift; sourceTree = "<group>"; };
 		A7AD77351A3E7DE8BA7E0EDB /* GroupMemberWebCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupMemberWebCheck.swift; sourceTree = "<group>"; };
 		A7C03F7570B5D2D2624A421B /* SongZapSplit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongZapSplit.swift; sourceTree = "<group>"; };
+		A7CC23438F9C90CB0666340D /* ZapReceiptChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapReceiptChecks.swift; sourceTree = "<group>"; };
 		A7CE2AC4A883285288FE9EA1 /* PeopleSearchRank.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleSearchRank.swift; sourceTree = "<group>"; };
 		A7EDB2EA15D2E68ACF4B64F0 /* SearchFilterMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchFilterMenu.swift; sourceTree = "<group>"; };
 		A7F7D5B8237EEF6E947F2E02 /* MarketListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketListing.swift; sourceTree = "<group>"; };
@@ -5509,6 +5517,7 @@
 		AF4681EF0C13C38698B551E0 /* PodcastSpamFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastSpamFilter.swift; sourceTree = "<group>"; };
 		B0600FF30DDEB5242A8FB1E0 /* NostrService+EventQueries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NostrService+EventQueries.swift"; sourceTree = "<group>"; };
 		B0606DBBA245659E1A9877BD /* OwnRelayListRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnRelayListRefresh.swift; sourceTree = "<group>"; };
+		B06BB0EA5B851B38BF063DFB /* ZapReceiptCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapReceiptCheck.swift; sourceTree = "<group>"; };
 		B073EAAE5544A4F65885E897 /* CopySavingProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopySavingProgress.swift; sourceTree = "<group>"; };
 		B082AB61C72D6EF9CCFD625B /* PushNotificationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotificationSettingsView.swift; sourceTree = "<group>"; };
 		B087CF75B7B42B9311CE21EC /* PodcastShowOriginal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastShowOriginal.swift; sourceTree = "<group>"; };
@@ -8158,6 +8167,7 @@
 				83B7AE001906426D0D833C0D /* ZapHistory.swift */,
 				D5D2CE6DFCDE4E46DC7C6BB3 /* ZapInvoiceCheck.swift */,
 				06657D09FD1DD91D9D5087A6 /* ZapPending.swift */,
+				B06BB0EA5B851B38BF063DFB /* ZapReceiptCheck.swift */,
 				4A9331CA4EA838E2E644C0DC /* ZeusWakeRules.swift */,
 			);
 			name = Models;
@@ -8247,6 +8257,7 @@
 				FA167559A26C813CF7A609B6 /* ZapBanner */,
 				C24FF7AFE3FFD1EBFFD119FA /* ZapBurstView.swift */,
 				D073E928415EAF56E0DB8924 /* ZapFlightView.swift */,
+				05A344BBE4E6DBCA7ABCAF55 /* ZapNotCheckedLabel.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -8658,6 +8669,7 @@
 				81A23FB1E6EACFCA733F539F /* WebSocketClient+PublishTimeout.swift */,
 				9144D6D096808E1812565161 /* WotLiveLensService.swift */,
 				9BA557D10C9E58C90C37C72A /* ZapHistoryService.swift */,
+				A7CC23438F9C90CB0666340D /* ZapReceiptChecks.swift */,
 				1CDBA172AE28824F02A10662 /* ZapReceiptWatcher.swift */,
 				A6DAA5E7383F9175577A61C7 /* ZapService.swift */,
 				FB4AF522091B10161BB09ED4 /* ZapValidationService.swift */,
@@ -11227,9 +11239,12 @@
 				8226645A0193B8454E903651 /* ZapHistory.swift in Sources */,
 				52C253E70122E23F588C589C /* ZapHistoryService.swift in Sources */,
 				56F2E155683A90D2F9BAF359 /* ZapInvoiceCheck.swift in Sources */,
+				7B8D90E5C7803925F08E8243 /* ZapNotCheckedLabel.swift in Sources */,
 				A34E77F17D236644D0ECA522 /* ZapNotificationBanner.swift in Sources */,
 				8EFF0637EFAD2CF1A500B6E5 /* ZapPayer.swift in Sources */,
 				58D6FB018CF1CB34DF28DA90 /* ZapPending.swift in Sources */,
+				38AC05A8710695B0FBDFF3C0 /* ZapReceiptCheck.swift in Sources */,
+				D0AB16A34C58B21FCB28A2AC /* ZapReceiptChecks.swift in Sources */,
 				4C562693D014CFC62D6156DA /* ZapReceiptWatcher.swift in Sources */,
 				1F3F8F1188446F6C510FE994 /* ZapRepeatPrompt.swift in Sources */,
 				30D8A68AB9D5370D2047AD1D /* ZapService.swift in Sources */,
@@ -13207,9 +13222,12 @@
 				BADF96FFDAD0786D3A218C25 /* ZapHistory.swift in Sources */,
 				AB14121B77BC337AD50021FB /* ZapHistoryService.swift in Sources */,
 				A0D8D9ED7C42C9933AB4888F /* ZapInvoiceCheck.swift in Sources */,
+				B04B4182564DB71CE63DC7E9 /* ZapNotCheckedLabel.swift in Sources */,
 				962210381994714702238AD9 /* ZapNotificationBanner.swift in Sources */,
 				22D85D37A5171D24419B12C2 /* ZapPayer.swift in Sources */,
 				560929F6CE1215B1E78E9F6B /* ZapPending.swift in Sources */,
+				894AA8A0E21E8B8C34223B65 /* ZapReceiptCheck.swift in Sources */,
+				9ED6BD3ED9A57D5ABCA4EB3B /* ZapReceiptChecks.swift in Sources */,
 				234F65B7759DBB752BC42696 /* ZapReceiptWatcher.swift in Sources */,
 				2930C4A87D63BFD1C4815CE8 /* ZapRepeatPrompt.swift in Sources */,
 				4E9D41F92A23243785F106A0 /* ZapService.swift in Sources */,
