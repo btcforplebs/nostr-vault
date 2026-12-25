@@ -41,7 +41,9 @@ final class RelaysFeedModel: ObservableObject {
     private var lookupClients: [WebSocketClient] = []
     private var lookupCancellables = Set<AnyCancellable>()
     private var seen = Set<String>()
-    private var exhausted = false
+    private var end = FeedPageEnd()
+    /// People blocked since the sockets opened; their posts stay out.
+    private var blocked = Set<String>()
     private var generation = 0
     private var page = 0
     /// Ids this feed marked "not found" in FeedService, handed back on stop
@@ -65,11 +67,12 @@ final class RelaysFeedModel: ObservableObject {
         generation += 1
         self.relays = relays
         trust = Self.currentTrust()
+        blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
         if !resuming {
             notes = []
             received = []
             seen = []
-            exhausted = false
+            end = FeedPageEnd()
             status = [:]
         }
         guard !relays.isEmpty else { isLoading = false; return }
@@ -79,7 +82,7 @@ final class RelaysFeedModel: ObservableObject {
             filter["since"] = Int(FeedEventTime.seconds(newest.createdAt))
         }
         let gen = generation
-        open(filter, prefix: "relays", into: &clients, store: { [unowned self] in $0.store(in: &self.cancellables) },
+        open(filter, prefix: "relays", live: true, into: &clients, store: { [unowned self] in $0.store(in: &self.cancellables) },
              onNote: { [weak self] note in
                  guard let self, self.generation == gen else { return }
                  self.insert(note)
@@ -88,6 +91,7 @@ final class RelaysFeedModel: ObservableObject {
                  guard let self, self.generation == gen else { return }
                  self.status[relay] = result
                  if self.status.count >= self.relays.count || result == .ok { self.isLoading = false }
+                 if result == .ok { self.loadMoreIfSparse() }
              })
         // Never spin forever if every relay is slow or down.
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
@@ -103,6 +107,34 @@ final class RelaysFeedModel: ObservableObject {
         guard next != trust else { return }
         trust = next
         notes = received.filter(passes)
+        loadMoreIfSparse()
+    }
+
+    /// Someone was blocked while the feed is open: their posts go at once.
+    func pruneBlocked() {
+        blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+        guard received.contains(where: isBlocked) else { return }
+        received.removeAll(where: isBlocked)
+        notes.removeAll(where: isBlocked)
+    }
+
+    private func isBlocked(_ note: FeedNote) -> Bool {
+        blocked.contains(note.pubkey) || (note.repostedBy.map(blocked.contains) ?? false)
+    }
+
+    /// Pull to refresh: open lines afresh and look for older posts again,
+    /// keeping what is on screen.
+    func reload() {
+        end = FeedPageEnd()
+        start(relays: relays)
+    }
+
+    /// Your web hid nearly everything on a busy relay: look further back
+    /// instead of saying there is nothing.
+    private func loadMoreIfSparse() {
+        guard FeedPageEnd.needsMore(shown: notes.count, received: received.count, screened: trust != nil,
+                                    limit: Self.maxNotes) else { return }
+        loadOlder()
     }
 
     private static func currentTrust() -> Set<String>? {
@@ -152,7 +184,7 @@ final class RelaysFeedModel: ObservableObject {
     }
 
     private func loadOlder() {
-        guard !loadingOlder, !exhausted, let oldest = received.last, !relays.isEmpty else { return }
+        guard !loadingOlder, !end.reached, let oldest = received.last, !relays.isEmpty else { return }
         let filter: [String: Any] = ["kinds": Self.kinds, "limit": Self.pageSize,
                                      "until": Int(FeedEventTime.before(FeedEventTime.seconds(oldest.createdAt)))]
         let gen = generation
@@ -160,21 +192,25 @@ final class RelaysFeedModel: ObservableObject {
         let thisPage = page
         loadingOlder = true
         var added = 0
+        var ended = 0
         var answered = 0
+        let asked = relays.count
         let finish: () -> Void = { [weak self] in
             guard let self, self.generation == gen, self.page == thisPage, self.loadingOlder else { return }
-            if added == 0 { self.exhausted = true }
+            self.end.pageDone(added: added, answered: answered, asked: asked)
             self.stopPage()
+            if answered > 0 { self.loadMoreIfSparse() }
         }
         open(filter, prefix: "relays-older", into: &pageClients, store: { [unowned self] in $0.store(in: &self.pageCancellables) },
              onNote: { [weak self] note in
                  guard let self, self.generation == gen, self.page == thisPage else { return }
                  if self.insert(note) { added += 1 }
              },
-             onEnd: { [weak self] _, _ in
+             onEnd: { [weak self] _, result in
                  guard let self, self.generation == gen, self.page == thisPage else { return }
-                 answered += 1
-                 if answered >= self.relays.count { finish() }
+                 ended += 1
+                 if result != .failed { answered += 1 }
+                 if ended >= asked { finish() }
              })
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { finish() }
     }
@@ -241,13 +277,13 @@ final class RelaysFeedModel: ObservableObject {
 
     /// One socket per picked relay, one REQ each. `onEnd` runs once per relay:
     /// EOSE, CLOSED, or a failed connect.
-    private func open(_ filter: [String: Any], prefix: String, into list: inout [WebSocketClient],
+    private func open(_ filter: [String: Any], prefix: String, live: Bool = false, into list: inout [WebSocketClient],
                       store: (AnyCancellable) -> Void,
                       onNote: @escaping (FeedNote) -> Void,
                       onEnd: @escaping (String, RelayReadStatus) -> Void) {
         let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
         let mutes = MuteListStore.shared.active
-        openRaw(filter, prefix: prefix, into: &list, store: store, parse: { ev in
+        openRaw(filter, prefix: prefix, live: live, into: &list, store: store, parse: { ev in
             Self.note(from: ev, blocked: blocked, mutes: mutes)
         }, onItem: { (pair: (FeedNote, String)) in
             FeedService.shared.cacheRawEvent(id: pair.0.id, json: pair.1)
@@ -264,7 +300,9 @@ final class RelaysFeedModel: ObservableObject {
         }, onItem: onEvent, onEnd: onEnd)
     }
 
-    private func openRaw<Item>(_ filter: [String: Any], prefix: String, into list: inout [WebSocketClient],
+    /// `live` keeps each line: it asks again on every open and dials again after
+    /// a drop, and `onEnd` then reports each answer, not only the first.
+    private func openRaw<Item>(_ filter: [String: Any], prefix: String, live: Bool = false, into list: inout [WebSocketClient],
                                store: (AnyCancellable) -> Void,
                                parse: @escaping ([String: Any]) -> Item?,
                                onItem: @escaping (Item) -> Void,
@@ -282,7 +320,7 @@ final class RelaysFeedModel: ObservableObject {
             var sent = false
             var ended = false
             let end: (RelayReadStatus) -> Void = { result in
-                guard !ended else { return }
+                guard live || !ended else { return }
                 ended = true
                 onEnd(relay, result)
             }
@@ -290,7 +328,7 @@ final class RelaysFeedModel: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak client] state in
                     guard let client else { return }
-                    if state == .connected, !sent {
+                    if state == .connected, !sent, !live {
                         sent = true
                         client.send(text: req)
                     } else if state == .error {
@@ -318,14 +356,19 @@ final class RelaysFeedModel: ObservableObject {
                         end(RelayReadStatus.closed(reason: reason))
                     }
                 })
-            client.connect(url: url)
+            guard live else { client.connect(url: url); continue }
+            let gen = generation
+            store(client.keepOpen(url, wanted: { [weak self, weak client] in
+                guard let self, self.generation == gen else { return false }
+                return self.clients.contains { $0 === client }
+            }, ask: { $0.send(text: req) }))
         }
     }
 
     /// Keeps a post; true when it was new (for paging). Shown when it passes.
     @discardableResult
     private func insert(_ note: FeedNote) -> Bool {
-        guard seen.insert(note.id).inserted else { return false }
+        guard !isBlocked(note), seen.insert(note.id).inserted else { return false }
         Self.insert(note, into: &received)
         if passes(note) { Self.insert(note, into: &notes) }
         return true
