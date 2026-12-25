@@ -96,7 +96,8 @@ enum NVLiveNowLogic {
 /// `nostrvault://live?e=<base64url JSON>`: the stream event itself rides in
 /// the link, so a tap opens the player at once instead of waiting on a relay
 /// for an event the widget already had. Only what `LiveStream` reads is kept:
-/// participant `p` tags (dozens on a busy stream) are dropped, except Host.
+/// participant `p` tags (dozens on a busy stream) are dropped, except the live
+/// host's, so the player opens on the host the tile showed (`LiveHost`).
 enum NVLiveLink {
     static let host = "live"
 
@@ -107,10 +108,10 @@ enum NVLiveLink {
         var tags: [[String]]
     }
 
-    static func url(id: String, pubkey: String, createdAt: Int64, tags: [[String]]) -> URL? {
+    static func url(id: String, pubkey: String, createdAt: Int64, tags: [[String]], host liveHost: String) -> URL? {
         let kept = tags.filter { tag in
             guard tag.first == "p" else { return true }
-            return tag.count >= 4 && tag[3].lowercased() == "host"
+            return tag.count >= 4 && tag[3].lowercased() == "host" && tag[1] == liveHost
         }
         let object: [String: Any] = ["id": id, "pubkey": pubkey, "created_at": createdAt, "tags": kept]
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }

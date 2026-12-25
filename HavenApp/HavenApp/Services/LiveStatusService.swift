@@ -33,9 +33,8 @@ final class LiveStatusService: ObservableObject {
 
     /// The stream `pubkey` is hosting right now, if any.
     func stream(hostedBy pubkey: String) -> LiveStream? {
-        guard liveHosts.contains(pubkey),
-              let event = book.liveEvent(hostedBy: pubkey, at: Self.now) else { return nil }
-        return LiveStream(id: event.id, pubkey: event.pubkey, createdAt: event.createdAt, tags: event.tags)
+        guard liveHosts.contains(pubkey) else { return nil }
+        return book.liveEvent(hostedBy: pubkey, at: Self.now, blocked: Self.blocked).flatMap(LiveStream.init)
     }
 
     /// An avatar for `pubkey` is on screen.
@@ -53,6 +52,7 @@ final class LiveStatusService: ObservableObject {
     // MARK: - Private
 
     private static var now: Int64 { Int64(Date().timeIntervalSince1970) }
+    private static var blocked: Set<String> { ConfigService.shared.activeAccountBlockedHexPubkeys }
 
     private func resetIfAccountChanged() {
         let current = FeedService.shared.currentSnapshotKey()
@@ -92,18 +92,13 @@ final class LiveStatusService: ObservableObject {
               let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
               json.count >= 3, json[0] as? String == "EVENT",
               let event = json[2] as? [String: Any],
-              event["kind"] as? Int == 30311,
-              let id = event["id"] as? String,
-              let pubkey = event["pubkey"] as? String,
-              let createdAt = event["created_at"] as? Int64,
-              let tags = event["tags"] as? [[String]]
+              let heard = LiveAnnouncement(event)
         else { return }
-        if book.ingest(.init(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags)) { republish() }
+        if book.ingest(heard, at: Self.now) { republish() }
     }
 
     private func republish() {
-        let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
-        let hosts = book.liveHosts(at: Self.now).subtracting(blocked)
+        let hosts = book.liveHosts(at: Self.now, blocked: Self.blocked)
         if hosts != liveHosts { liveHosts = hosts }
     }
 }

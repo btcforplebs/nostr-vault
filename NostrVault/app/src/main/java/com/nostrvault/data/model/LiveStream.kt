@@ -9,9 +9,10 @@ package com.nostrvault.data.model
  */
 data class LiveStream(
     /**
-     * Who is streaming: the first `p` tag marked Host, else the signer. A
-     * service such as zap.stream signs every event with its own key and names
-     * the streamer only in that tag, so the signer alone shows the service.
+     * Who is streaming. From [from], whoever the event names: the first `p`
+     * tag marked Host, else the signer, since a service such as zap.stream
+     * signs every event with its own key. In a list of who is live
+     * ([LiveHost]), who counts as live.
      */
     val hostPubkey: String,
     val identifier: String,
@@ -35,12 +36,6 @@ data class LiveStream(
      */
     val chatRelays: List<String> = emptyList(),
     /**
-     * Who the stream belongs to: the signer, plus any `p` tag marked Host. A
-     * service such as zap.stream signs on the host's behalf, so Following and
-     * the Web of Trust judge the stream by these, not by the signer alone.
-     */
-    val hosts: Set<String> = setOf(hostPubkey),
-    /**
      * What the tile tries to draw, best first: `thumb`, a frame of the
      * broadcast itself (zap.stream and its forks, refreshed every republish),
      * then `image`, the cover art. iOS measured 2026-10-04: 3 of 9 live
@@ -49,7 +44,18 @@ data class LiveStream(
     val previewImageUrls: List<String> = listOfNotNull(imageUrl),
     /** Who signed the event. Coordinates (chat, naddr) are built from this. */
     val authorPubkey: String = hostPubkey,
+    /** Who the event names as host, whether or not they count as live. Kept for blocking. */
+    val namedHost: String = hostPubkey,
 ) {
+    /**
+     * Following and the Web of Trust: who signed the stream or its host is one
+     * of [people]. A guest among them doesn't make the stream theirs.
+     */
+    fun isOf(people: Set<String>): Boolean = authorPubkey in people || hostPubkey in people
+
+    /** Whether the stream is by, or names as host, someone blocked. */
+    fun isBlocked(blocked: Set<String>): Boolean = isOf(blocked) || namedHost in blocked
+
     /** The addressable form: what an naddr for this stream points at. */
     val address: String get() = "$KIND:$authorPubkey:$identifier"
 
@@ -121,13 +127,13 @@ data class LiveStream(
                 }
                 .distinct()
 
-            val taggedHosts = tags
+            val namedHost = tags
                 .filter { it.size >= 4 && it[0] == "p" && it[3].equals("host", ignoreCase = true) }
                 .map { it[1].trim() }
-                .filter { it.isNotEmpty() }
+                .firstOrNull { it.isNotEmpty() }
 
             return LiveStream(
-                hostPubkey = taggedHosts.firstOrNull() ?: pubkey,
+                hostPubkey = namedHost ?: pubkey,
                 authorPubkey = pubkey,
                 identifier = identifier,
                 createdAt = createdAt,
@@ -143,7 +149,6 @@ data class LiveStream(
                     ?.map { it.trim() }
                     ?.filter { it.startsWith("wss://") || it.startsWith("ws://") }
                     ?: emptyList(),
-                hosts = setOf(pubkey) + taggedHosts,
                 previewImageUrls = previews,
             )
         }

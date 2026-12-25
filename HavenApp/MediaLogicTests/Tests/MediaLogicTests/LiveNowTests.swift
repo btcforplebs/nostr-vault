@@ -11,7 +11,10 @@ final class LiveNowTests: XCTestCase {
 
     private func event(_ id: String, by pubkey: String, d: String = "s1", at createdAt: Int64,
                        _ extra: [[String]]) -> LiveStatusBook.Event {
-        LiveStatusBook.Event(id: id, pubkey: pubkey, createdAt: createdAt, tags: [["d", d]] + extra)
+        let tags = [["d", d]] + extra
+        // `service` stands in for a streaming service, whose word on the host counts.
+        let host = pubkey == service ? LiveChat.hostPubkey(authorPubkey: pubkey, tags: tags) : pubkey
+        return LiveStatusBook.Event(id: id, pubkey: pubkey, createdAt: createdAt, tags: tags, host: host)
     }
 
     private func ids(_ events: [LiveStatusBook.Event], follows: Set<String>? = nil,

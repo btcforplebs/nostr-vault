@@ -18,6 +18,8 @@ struct InAppBrowserView: View {
     @State private var editing = ""
     @FocusState private var addressFocused: Bool
     @State private var explaining = false
+    @ObservedObject private var savedSites = SavedSitesStore.shared
+    @State private var listingSaved = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +30,7 @@ struct InAppBrowserView: View {
                     // A web view made again after the background (InAppBrowserModel) is placed anew.
                     .id(ObjectIdentifier(model.webView))
                     .ignoresSafeArea(.container, edges: .bottom)
+                if model.hasNoPage { SavedSitesStartPage(store: savedSites, onOpen: openSaved) }
                 if let failure = model.failure { failureCard(failure) }
             }
             .overlay(alignment: .top) { meshStatusPill }
@@ -39,9 +42,13 @@ struct InAppBrowserView: View {
             if focused { editing = model.address }
         }
         .onAppear {
-            // The Mesh browser opens blank: straight to typing an address.
-            if model.startsBlank, model.address.isEmpty { addressFocused = true }
+            // The Mesh browser opens blank: straight to typing an address,
+            // unless there are saved sites the keyboard would cover.
+            savedSites.reload()
+            if model.startsBlank, model.address.isEmpty, savedSites.sites.isEmpty, !savedSites.unreadable { addressFocused = true }
         }
+        .sheet(isPresented: $listingSaved) { SavedSitesSheet(store: savedSites, onOpen: openSaved) }
+        .background { if !listingSaved { Color.clear.savedSitesChangeFailed(savedSites) } }
         .alert("Leave the mesh?", isPresented: leaving, presenting: model.leavingMesh) { _ in
             Button("Open on the web", action: model.leaveMesh)
             Button("Stay on the mesh", role: .cancel) {}
@@ -65,6 +72,11 @@ struct InAppBrowserView: View {
         } message: { url in
             Text("\(siteText(url)) is one of your own devices, on a port other than 80. Links can't open it. Type the address in the bar above.")
         }
+    }
+
+    private func openSaved(_ site: SavedSite) {
+        addressFocused = false
+        model.openSaved(site)
     }
 
     private var leaving: Binding<Bool> { shown(\.leavingMesh) }
@@ -170,7 +182,7 @@ struct InAppBrowserView: View {
         .opacity(model.isLoading ? 1 : 0)
     }
 
-    // MARK: Bottom: back, forward, share, system browser
+    // MARK: Bottom: back, forward, star, saved sites, share, system browser
 
     private var bottomBar: some View {
         HStack {
@@ -181,6 +193,11 @@ struct InAppBrowserView: View {
             Button(action: model.goForward) { Image(systemName: "chevron.forward") }
                 .disabled(!model.canGoForward)
                 .accessibilityLabel("Forward")
+            Spacer()
+            SavedSiteStar(model: model, store: savedSites) { listingSaved = true }
+            Spacer()
+            Button { listingSaved = true } label: { Image(systemName: "list.star").browserBarTarget() }
+                .accessibilityLabel("Saved sites")
             Spacer()
             if let share = model.shareURL {
                 ShareLink(item: share) { Image(systemName: "square.and.arrow.up") }

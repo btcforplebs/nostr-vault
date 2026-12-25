@@ -39,6 +39,11 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
     ;
 
     companion object {
+        private const val LEAVES = "Leaves the mesh"
+
+        /** Whether [title] is one of these pages', never a site's own (the browser's saved sites). */
+        fun isOwnTitle(title: String): Boolean = title == LEAVES || entries.any { it.title == title }
+
         fun of(reply: MeshSiteIngress): MeshPage = when (reply) {
             MeshSiteIngress.MeshOff -> MeshOff
             MeshSiteIngress.EngineOff -> EngineOff
@@ -71,7 +76,7 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
             val t = FipsUrl.htmlEscaped(target)
             val host = FipsUrl.htmlEscaped(FipsUrl.hostOf(target) ?: target)
             return shell(
-                "Leaves the mesh",
+                LEAVES,
                 "<h1>This page sends you to $host</h1><p>That's on the internet, not the mesh: the site would see your IP address.</p>" +
                     "<p><a class=\"b\" href=\"$t\">Open on the web</a></p><p><code>$t</code></p>",
             )

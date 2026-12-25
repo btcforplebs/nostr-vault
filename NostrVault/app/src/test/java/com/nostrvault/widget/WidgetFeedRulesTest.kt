@@ -124,7 +124,21 @@ class WidgetFeedRulesTest {
             add(listOf("streaming", "https://x.example/$address.m3u8"))
             ends?.let { add(listOf("ends", "$it")) }
         },
+        hostChecked = true,
     )
+
+    /** The widget's file from before hosts were checked waits for the next answer; a new one keeps the host it was drawn with. */
+    @Test
+    fun liveNowDropsStreamsSavedBeforeHostsWereChecked() {
+        val now = 1_800_000_000L
+        val named = "e".repeat(64)
+        val item = live("a", now - 60).let { it.copy(tags = it.tags + listOf(listOf("p", named, "", "Host"))) }
+        assertEquals(friend, LiveNowRules.streamOf(item)?.hostPubkey)
+        assertEquals(named, LiveNowRules.streamOf(item)?.namedHost)
+        assertTrue(LiveNowRules.onAir(listOf(item.copy(hostChecked = false)), now).isEmpty())
+        val old = """{"address":"a","host":"$friend","hostName":"f","title":"t","author":"$friend","createdAt":1,"tags":[]}"""
+        assertEquals(false, kotlinx.serialization.json.Json.decodeFromString<VaultSnapshot.LiveItem>(old).hostChecked)
+    }
 
     @Test
     fun liveNowDropsStreamsNotRefreshedWithinAnHour() {
