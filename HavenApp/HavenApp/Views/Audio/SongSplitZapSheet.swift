@@ -12,6 +12,8 @@ struct SongSplitZapSheet: View {
     @EnvironmentObject private var nostrService: NostrService
     @EnvironmentObject private var configService: ConfigService
     @Environment(\.dismiss) private var dismiss
+    /// `.sent` to the wallet, which hasn't confirmed it yet: a clock instead of the check mark.
+    @State private var waiting: Set<String> = []
     @State private var amountText = ""
     @State private var comment = ""
     @State private var status: [String: RowStatus] = [:]
@@ -104,12 +106,14 @@ struct SongSplitZapSheet: View {
         if !loaded { return "Looking up…" }
         if lightningAddress(share.recipient.pubkey) == nil { return "Can't take zaps: skipped" }
         if share.sats == 0 { return "Under 1 sat: skipped" }
-        return "Gets \(share.sats) sats"
+        return waiting.contains(share.recipient.pubkey) ? "Sent to your wallet, not confirmed yet" : "Gets \(share.sats) sats"
     }
 
     @ViewBuilder
     private func statusIcon(_ pubkey: String) -> some View {
         switch status[pubkey] {
+        case _ where waiting.contains(pubkey):
+            Image(systemName: "clock").foregroundColor(.secondary).accessibilityLabel("Not confirmed yet")
         case .sending?: ProgressView().controlSize(.small)
         case .sent?: Image(systemName: "checkmark.circle.fill").foregroundColor(.green).accessibilityLabel("Sent")
         case .failed?: Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityLabel("Failed")
@@ -137,7 +141,10 @@ struct SongSplitZapSheet: View {
                                                        item: item)
                     status[share.recipient.pubkey] = .sent
                 } catch {
-                    status[share.recipient.pubkey] = .failed
+                    let pending: Bool
+                    if case ZapService.ZapError.pending = error { pending = true } else { pending = false }
+                    if pending { waiting.insert(share.recipient.pubkey) }
+                    status[share.recipient.pubkey] = pending ? .sent : .failed
                 }
             }
         }

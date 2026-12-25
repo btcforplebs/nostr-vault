@@ -45,6 +45,10 @@ enum AudioPlaybackRules {
     static let skipBackSeconds: Double = 15
     static let skipForwardSeconds: Double = 30
 
+    /// Repeat is for songs. An episode or a web page has no repeat button, so
+    /// one left on from music must not loop it.
+    static func repeats(_ source: AudioSource?) -> Bool { source?.skipsBySeconds != true }
+
     /// The next speed after `rate`, back to 1× after 2×. A speed off the
     /// list goes to the next one above it.
     static func nextSpeed(after rate: Float) -> Float {
