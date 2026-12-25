@@ -27,6 +27,9 @@ final class VaultOwnStuffLoader: ObservableObject {
     private var olderTask: Task<Void, Never>?
     private var accounts: [String] = []
     private var askedAt: [String: Date] = [:]
+    /// The newest bookmark list relays sent for each account. Kept, so a later
+    /// answer with only an older list doesn't bring its entries back.
+    private var newestList: [String: NostrEvent] = [:]
 
     /// Every note `accounts` (lowercased hex) reposted, liked or bookmarked
     /// that this device holds, each once.
@@ -75,8 +78,11 @@ final class VaultOwnStuffLoader: ObservableObject {
         var found = Found()
         /// Public ids by account, whether held or not.
         var wanted: [String: [String]] = [:]
-        /// Public bookmarks of articles this device doesn't hold, by account.
-        var articles: [String: [BookmarkList.Entry]] = [:]
+        /// The liked and reposted ones of `wanted`, without the bookmarks.
+        var liked: [String: [String]] = [:]
+        /// Public bookmarks by account: every note, and the articles this
+        /// device doesn't hold.
+        var bookmarked: [String: [BookmarkList.Entry]] = [:]
         /// When each account's bookmark list on this device was made.
         var listAt: [String: Int64] = [:]
         var held = Set<String>()
@@ -108,6 +114,7 @@ final class VaultOwnStuffLoader: ObservableObject {
             VaultOwnStuff.targets(of: all, accounts: Set(accounts))
         }.value
         local.wanted = targets.wanted
+        local.liked = targets.wanted
         local.found.givers = targets.givers
 
         // Bookmarks: everyone's public list. Private ones only where that
@@ -122,6 +129,7 @@ final class VaultOwnStuffLoader: ObservableObject {
             local.listAt[account] = newest?.created_at
             for entry in BookmarkList.entries(newest?.tags ?? []) {
                 if case .event(let id) = entry {
+                    local.bookmarked[account, default: []].append(entry)
                     local.wanted[account, default: []].append(id)
                     local.found.givers[id, default: []].insert(account)
                 } else {
@@ -157,7 +165,7 @@ final class VaultOwnStuffLoader: ObservableObject {
                     events[event.id] = event
                     local.found.givers[event.id, default: []].insert(account)
                 }
-                local.articles[account] = open.filter { found[$0] == nil }
+                local.bookmarked[account, default: []] += open.filter { found[$0] == nil }
             }
             for entry in hidden[account] ?? [] {
                 if let note = bookmarks.openedPrivateNotes[account]?[entry] {
@@ -226,24 +234,23 @@ final class VaultOwnStuffLoader: ObservableObject {
     private func fetchOlder(_ local: Local, account: String) async {
         let relays = Self.relays(for: account)
         guard !relays.isEmpty else { return }
-        var ids = local.wanted[account] ?? []
-        var articles = local.articles[account] ?? []
 
-        // The list may have been changed on another device.
+        // The list may have been changed on another device, or here since the
+        // read. A bookmark the newer one doesn't show as public may be private
+        // now, so it is not asked for.
         let lists = await NostrService.shared.fetchEvents(
             filter: ["kinds": [BookmarkList.kind], "authors": [account], "limit": 5], from: relays)
         guard !Task.isCancelled else { return }
-        if let list = lists.filter({ $0.pubkey.lowercased() == account }).max(by: { $0.created_at < $1.created_at }),
+        let known = lists + [newestList[account], BookmarkService.shared.list].compactMap { $0 }
+        var newer: [BookmarkList.Entry]?
+        if let list = known.filter({ $0.pubkey.lowercased() == account }).max(by: { $0.created_at < $1.created_at }),
            list.created_at > (local.listAt[account] ?? 0) {
-            for entry in BookmarkList.entries(list.tags) {
-                if case .event(let id) = entry {
-                    ids.append(id)
-                    givers[id, default: []].insert(account)
-                } else {
-                    articles.append(entry)
-                }
-            }
+            newestList[account] = list
+            newer = BookmarkList.entries(list.tags)
+            for case .event(let id) in newer ?? [] { givers[id, default: []].insert(account) }
         }
+        let (ids, articles) = VaultOwnStuff.toAsk(liked: local.liked[account] ?? [],
+                                                  bookmarked: local.bookmarked[account] ?? [], newer: newer)
 
         var seen = Set<String>()
         let missing = VaultOwnStuff.toFetch(ids.filter { seen.insert($0).inserted }, held: local.held,
