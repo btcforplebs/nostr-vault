@@ -1,23 +1,25 @@
 import SwiftUI
 
-// The "I use Nostr" path (iPhone/iPad): one key field, then the import tour.
+// "Bring an account": one key field, then the import tour.
 // Design: ~/.buzz/OUTBOX/i-use-nostr-mockup.html (Tory, 2026-10-07).
 
 // MARK: - Your key
 
 /// One field for whatever the person already has. What they paste decides
 /// the mode (`IdentityInput`): an npub or name@domain is read-only, a private
-/// key or a signer app can post. Replaces the Full Setup / Browse choice.
+/// key or a signer app can post.
 struct UseNostrKeyStep: View {
     @Binding var npub: String
     @Binding var nsec: String
     @Binding var nsecPassword: String
     @Binding var signingMode: String
-    @Binding var bunkerURI: String
+    @Binding var signer: SetupSignerPairing.Connected?
     let onContinue: () -> Void
 
     @State private var entry = NostrKeyEntry()
     @State private var isWorking = false
+    @State private var nameLookup = SetupNameLookup()
+    @State private var lookingUp = false
     @State private var errorText: String?
     @State private var signerConnected = false
     /// The signer connect running now. Leaving this step cancels it, or it
@@ -68,8 +70,12 @@ struct UseNostrKeyStep: View {
         .opacity(appeared ? 1 : 0)
         .animation(WizardAnimations.fadeIn, value: appeared)
         .onAppear { appeared = true }
-        .onChange(of: entry.text) { _, _ in errorText = nil }
+        .onChange(of: entry.text) { _, _ in
+            errorText = nil
+            stopLookUp()
+        }
         .onDisappear {
+            stopLookUp()
             connecting?.cancel()
             MeshignSignIn.shared.cancel()
         }
@@ -108,17 +114,25 @@ struct UseNostrKeyStep: View {
 
     private func lookUp(_ name: String) {
         isWorking = true
-        Task {
-            defer { isWorking = false }
-            do {
-                finishReadOnly(try await NIP05Lookup.npub(for: name))
-            } catch {
-                errorText = error.localizedDescription
+        lookingUp = true
+        nameLookup.start({ try await NIP05Lookup.npub(for: name) }) { result in
+            isWorking = false
+            lookingUp = false
+            switch result {
+            case .success(let found): finishReadOnly(found)
+            case .failure(let error): errorText = error.localizedDescription
             }
         }
     }
 
-    /// Same storage as the full-setup bunker field (`testBunkerConnection`).
+    /// The field changed or the step was left: a late answer must not become
+    /// the account.
+    private func stopLookUp() {
+        nameLookup.cancel()
+        if lookingUp { isWorking = false }
+        lookingUp = false
+    }
+
     private func connectBunker(_ uri: String) {
         isWorking = true
         connecting?.cancel()
@@ -126,13 +140,14 @@ struct UseNostrKeyStep: View {
             defer { isWorking = false }
             do {
                 let info = try NIP46Service.parseBunkerURI(uri)
-                let pubkey = try await SetupSignerPairing.app.pair {
+                let connected = try await SetupSignerPairing.app.pair {
                     $0.nip46SignerPubkey = info.signerPubkey
                     $0.nip46RelayURL = info.relayURL
                     $0.nip46Secret = info.secret
                     $0.nip46BunkerURI = uri
+                    $0.setupMode = SetupResume.signerPending
                 }
-                adoptSigner(pubkey: pubkey, uri: uri)
+                try adoptSigner(connected)
                 onContinue()
             } catch is CancellationError {
             } catch {
@@ -141,35 +156,41 @@ struct UseNostrKeyStep: View {
         }
     }
 
-    /// Same storage as full setup's "Sign in with Clave". Cancelled, it puts
-    /// the signer fields back and adopts nothing, whenever the signer answers.
+    /// Cancelled, it puts the signer fields back and adopts nothing,
+    /// whenever the signer answers.
     private func pairSigner(_ request: NIP46Service.NostrConnectRequest, signerPubkey: String) async throws {
         let uri = NIP46Service.bunkerURI(for: request, signerPubkey: signerPubkey)
+        // A name still being looked up must not replace the signer's account.
+        stopLookUp()
         // One at a time: a new signer replaces the one still connecting.
         connecting?.cancel()
         let pairing = Task {
-            let pubkey = try await SetupSignerPairing.app.pair {
+            let connected = try await SetupSignerPairing.app.pair {
                 $0.nip46SignerPubkey = signerPubkey
                 $0.nip46RelayURL = request.relays.first ?? ""
                 $0.nip46Secret = ""
                 $0.nip46BunkerURI = uri
                 $0.nip46ClientSecretKey = request.clientSecretKey
                 $0.nip46ClientPubkey = request.clientPubkey
+                $0.setupMode = SetupResume.signerPending
             }
-            adoptSigner(pubkey: pubkey, uri: uri)
+            try adoptSigner(connected)
             signerConnected = true
         }
         connecting = pairing
         try await withTaskCancellationHandler { try await pairing.value } onCancel: { pairing.cancel() }
     }
 
-    private func adoptSigner(pubkey: String, uri: String) {
-        if let pubData = Bech32.hexToData(pubkey),
-           let signerNpub = Bech32.encode(hrp: "npub", data: pubData) {
-            npub = signerNpub
+    private func adoptSigner(_ connected: SetupSignerPairing.Connected) throws {
+        // One started while the signer was connecting.
+        stopLookUp()
+        // Without its account, the one typed before would get this signer.
+        guard let signerNpub = Bech32.hexToData(connected.pubkey).flatMap({ Bech32.encode(hrp: "npub", data: $0) }) else {
+            throw NostrKeyEntry.Problem("The signer answered without an account.")
         }
+        npub = signerNpub
         nsec = ""
-        bunkerURI = uri
+        signer = connected
         signingMode = "nip46"
     }
 }

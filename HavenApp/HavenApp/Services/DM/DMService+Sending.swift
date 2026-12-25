@@ -43,20 +43,21 @@ extension DMService {
 
     /// `stamp` sets the NIP-17 message's time, so a run of photos sent after it sorts below it (DMMultiAttach).
     /// `replyTo` is the rumor id of the message it answers (DMReply); NIP-04 has no replies.
+    /// `lock`: the account that tapped Send; it goes out as that one or not at all (ChatSendLock).
     func sendDM(content: String, to recipientHexPubkey: String, useNIP04: Bool = false, at stamp: Int64? = nil,
-                replyTo: String? = nil) async throws {
+                replyTo: String? = nil, lock: ChatSendLock? = nil) async throws {
         // Checked on the plaintext, before either encryption (SecretKeyLeak).
         guard !SecretKeyLeak.containsSecretKey(content) else { throw SecretKeyLeak.Blocked() }
         // A group chat goes to everyone in it (DMService+RoomSending).
         if DMRoom.isRoom(recipientHexPubkey) {
             guard !useNIP04 else { throw Self.roomError("A group chat can only use NIP-17.") }
-            try await sendRoomDM(content: content, room: recipientHexPubkey, rumorTimestamp: stamp, replyTo: replyTo)
+            try await sendRoomDM(content: content, room: recipientHexPubkey, rumorTimestamp: stamp, replyTo: replyTo, lock: lock)
             return
         }
         if useNIP04 {
-            try await sendNIP04DM(content: content, to: recipientHexPubkey)
+            try await sendNIP04DM(content: content, to: recipientHexPubkey, lock: lock)
         } else {
-            try await sendNIP17DM(content: content, to: recipientHexPubkey, rumorTimestamp: stamp, replyTo: replyTo)
+            try await sendNIP17DM(content: content, to: recipientHexPubkey, rumorTimestamp: stamp, replyTo: replyTo, lock: lock)
         }
     }
 
@@ -66,18 +67,18 @@ extension DMService {
     /// `dim` ("WxH", MediaDim) goes in the rumor's dim tag so other clients size it before loading.
     func sendDMFile(url: URL, encrypted: DMFile.Encrypted, mime: String, dim: String? = nil,
                     to recipientHexPubkey: String, at stamp: Int64? = nil,
-                    replyTo: String? = nil) async throws {
+                    replyTo: String? = nil, lock: ChatSendLock? = nil) async throws {
         let shown = DMFile.link(DMFile.Sealed(url: url, key: encrypted.key, nonce: encrypted.nonce, x: encrypted.x,
                                               ox: encrypted.ox, mime: mime))
         if DMRoom.isRoom(recipientHexPubkey) {
             try await sendRoomDM(content: url.absoluteString, room: recipientHexPubkey, rumorKind: 15,
                                  fileTags: DMFile.tags(encrypted, mime: mime, dim: dim), shown: shown, rumorTimestamp: stamp,
-                                 replyTo: replyTo)
+                                 replyTo: replyTo, lock: lock)
             return
         }
         try await sendNIP17DM(content: url.absoluteString, to: recipientHexPubkey, rumorKind: 15,
                               fileTags: DMFile.tags(encrypted, mime: mime, dim: dim), shown: shown,
-                              rumorTimestamp: stamp, replyTo: replyTo)
+                              rumorTimestamp: stamp, replyTo: replyTo, lock: lock)
     }
 
     /// Send a NIP-17 encrypted DM (default, recommended)
@@ -90,7 +91,8 @@ extension DMService {
     /// caller puts the text back, and nothing is left in the thread.
     private func sendNIP17DM(content: String, to recipientHexPubkey: String, rumorKind: Int = 14,
                              fileTags: [[String]] = [], shown: String? = nil, rumorTimestamp: Int64? = nil,
-                             replyTo: String? = nil) async throws {
+                             replyTo: String? = nil, lock: ChatSendLock? = nil) async throws {
+        try check(lock)
         let ownHexPubkey = loadedAccountPubkey
         guard !ownHexPubkey.isEmpty else {
             throw NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No active account loaded"])
@@ -126,6 +128,7 @@ extension DMService {
 
         // Signing can take seconds with a remote signer: an account switched
         // to meanwhile must not get this message in its threads.
+        try check(lock)
         guard self.switchGeneration == generation else {
             throw NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: "The account changed before the message was sent"])
         }
@@ -196,7 +199,8 @@ extension DMService {
     }
 
     /// Send a NIP-04 legacy DM (for compatibility with older clients)
-    private func sendNIP04DM(content: String, to recipientHexPubkey: String) async throws {
+    private func sendNIP04DM(content: String, to recipientHexPubkey: String, lock: ChatSendLock? = nil) async throws {
+        try check(lock)
         let ownHexPubkey = loadedAccountPubkey
         guard !ownHexPubkey.isEmpty else {
             throw NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No active account loaded"])
@@ -218,6 +222,7 @@ extension DMService {
         guard let event = await NostrService.shared.signEventAsync(kind: 4, content: encryptedContent, tags: tags) else {
             throw NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to sign NIP-04 event"])
         }
+        try check(lock)
         guard self.switchGeneration == generation, event.pubkey.lowercased() == ownHexPubkey.lowercased() else {
             throw NSError(domain: "DMService", code: -1, userInfo: [NSLocalizedDescriptionKey: "The account changed before the message was sent"])
         }

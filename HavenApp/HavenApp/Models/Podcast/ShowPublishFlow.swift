@@ -35,13 +35,51 @@ enum ShowPublishFlow {
     enum AsMeSlot: Equatable {
         case free
         case taken
-        /// No relay answered: treated as taken so nothing gets replaced.
+        /// Too few relays answered: treated as taken so nothing gets replaced.
         case unknown
     }
 
-    static func asMeSlot(found: Bool, answered: Int) -> AsMeSlot {
+    /// `found`: any relay sent one, even when too few answered to edit it.
+    /// Free only on the rule every list goes by (`ListMerge.editBase`): one
+    /// relay without the show may just not hold it, and publishing then
+    /// replaced the show that another one had.
+    static func asMeSlot<Event>(_ base: ListMerge.EditBase<Event>, found: Bool) -> AsMeSlot {
         if found { return .taken }
-        return answered > 0 ? .free : .unknown
+        switch base {
+        case .list: return .taken
+        case .none: return .free
+        case .unknown, .noRelayList: return .unknown
+        }
+    }
+
+    /// The account's list of shows as it is now, to build the next one on.
+    struct OwnerList: Equatable {
+        let shows: [String]
+        /// When the newest copy was signed (nil: there is none); the next one is dated after it.
+        let newestAt: Int64?
+    }
+
+    /// The list from what the relays said about each of its kinds (10064 and
+    /// 10164). Both are written again, so both have to be known: nil when
+    /// either isn't, and then nothing is written.
+    static func ownerList(_ bases: [ListMerge.EditBase<PodcastDiscoveryEvent>], owner: String) -> OwnerList? {
+        var claims = PodcastHostClaims()
+        var newestAt: Int64?
+        for base in bases {
+            switch base {
+            case .list(let event):
+                claims.ingest(event)
+                newestAt = max(newestAt ?? event.createdAt, event.createdAt)
+            case .none: break
+            case .unknown, .noRelayList: return nil
+            }
+        }
+        return OwnerList(shows: (claims.shows(host: owner) ?? []).sorted(), newestAt: newestAt)
+    }
+
+    /// The account has no relay list of its own, so its lists can't be checked anywhere.
+    static func lacksRelayList<Event>(_ bases: [ListMerge.EditBase<Event>]) -> Bool {
+        bases.contains { if case .noRelayList = $0 { return true } else { return false } }
     }
 
     /// The choice a new show starts on: "as me" unless that slot is used.

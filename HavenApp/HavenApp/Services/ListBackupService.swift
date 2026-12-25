@@ -1,9 +1,9 @@
 import Foundation
 
 /// The active account's list versions kept by the vault (its /lists relay),
-/// for the List backups screens and the wipe banner. Following Backup keeps
-/// its own on-device follow snapshots; this is the vault's copy of every
-/// list. Twin of Android `ListBackupService.kt`.
+/// for the List backups screens and the wipe banner. The copies of the
+/// follow list saved on this device are FollowingBackupService's.
+/// Twin of Android `ListBackupService.kt`.
 @MainActor
 final class ListBackupService: ObservableObject {
     static let shared = ListBackupService()
@@ -25,26 +25,34 @@ final class ListBackupService: ObservableObject {
 
     /// Reads every kept version for the active account from the vault: its
     /// own, then the ones a moving-in import filed (`ListHistoryScan`).
-    func load() async {
+    /// True when the vault answered.
+    @discardableResult
+    func load() async -> Bool {
         let config = ConfigService.shared.config
         let npub = config.activeAccountNpub.isEmpty ? config.ownerNpub : config.activeAccountNpub
-        guard let hex = Bech32.decode(npub)?.hexString else { state = .unavailable; return }
+        guard let hex = Bech32.decode(npub)?.hexString else { state = .unavailable; return false }
         if author != hex { groups = [:]; events = [:]; importedIDs = [] }
         author = hex
         state = .loading
         guard let own = await read(hex, imported: false), author == hex else {
             if author == hex { state = .unavailable }
-            return
+            return false
         }
         // No answer for the imported ones (an older vault): only the own.
         let imported = await read(hex, imported: true) ?? []
-        guard author == hex else { return }
+        guard author == hex else { return false }
         let ownIDs = Set(own.map(\.id))
         importedIDs = Set(imported.map(\.id)).subtracting(ownIDs)
         let found = own + imported.filter { importedIDs.contains($0.id) }
         events = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         groups = ListHistory.group(found.map(ListVersion.init), author: hex)
         state = .loaded
+        return true
+    }
+
+    /// Reads the versions unless they are here for `pubkey` already.
+    func loadIfNeeded(for pubkey: String) async {
+        if state != .loaded || author != pubkey { await load() }
     }
 
     /// The ids of the versions an import filed: shown in the List backups
@@ -115,13 +123,14 @@ final class ListBackupService: ObservableObject {
         await load()
         switch await preview(old) {
         case .failure(let error): return error.message
-        case .success(let shown): return await restore(old, preview: shown)
+        case .success(let shown): return await restore(old, preview: shown)?.message
         }
     }
 
     /// Restores `old` after the person confirmed `preview`; nil when done,
-    /// else what to tell them. The versions are read again afterwards.
-    func restore(_ old: ListVersion, preview: NostrService.ListRestorePreview) async -> String? {
+    /// else why not (`.notSent`: no relay took it yet). The versions are read
+    /// again afterwards.
+    func restore(_ old: ListVersion, preview: NostrService.ListRestorePreview) async -> NostrService.ListRestoreError? {
         let error = await NostrService.shared.restoreList(old, shown: preview, vaultVersions: vaultEvents(for: old))
         // Once the versions are read again: the Blocked page and the blocks
         // this device keeps follow the restored block list.
@@ -131,6 +140,6 @@ final class ListBackupService: ObservableObject {
             }
         }
         await load()
-        return error?.message
+        return error
     }
 }

@@ -145,6 +145,8 @@ class ConfigService: ObservableObject {
             config = HavenConfig.default
         }
         
+        finishHalfwaySetup()
+
         // Setup Recovery: If hasCompletedSetup is false but .env exists, then setup was actually done
         var recovered = false
         let envURL = relayDataDir.appendingPathComponent(".env")
@@ -262,7 +264,7 @@ class ConfigService: ObservableObject {
         let blacklistedURL = relayDataDir.appendingPathComponent(config.blacklistedNpubsFile)
         if let data = try? Data(contentsOf: blacklistedURL),
            let list = try? JSONDecoder().decode([String].self, from: data) {
-            config.blacklistedNpubs = list
+            config.blacklistedNpubs = config.ownerBlocks(inVaultFile: list)
         }
     }
     
@@ -471,7 +473,7 @@ class ConfigService: ObservableObject {
         return olds.filter { HavenConfig.hexKey(fromNsec: $0) == current }
     }
 
-    private static func randomPassword() -> String {
+    static func randomPassword() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             return UUID().uuidString + UUID().uuidString
@@ -895,7 +897,7 @@ class ConfigService: ObservableObject {
 
     /// The hex pubkeys one account has blocked.
     func blockedHexPubkeys(forAccount targetNpub: String) -> Set<String> {
-        let blockedNpubs = config.blockedNpubsPerAccount[targetNpub] ?? (targetNpub == config.ownerNpub ? config.blacklistedNpubs : [])
+        let blockedNpubs = config.publicBlocks(of: targetNpub)
         // Read on every tab bar and thread redraw: decoded only when the list changes.
         let hexKeys = Self.blockedMemo.hexSet(blockedNpubs)
         // Private blocks from the list's encrypted part. Never stored in
@@ -904,60 +906,42 @@ class ConfigService: ObservableObject {
     }
 
     func blockProfile(_ npub: String) {
-        let active = config.activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetNpub = active.isEmpty ? config.ownerNpub : active
-
-        var current = config.blockedNpubsPerAccount[targetNpub] ?? []
-        if !current.contains(npub) {
-            current.append(npub)
-            config.blockedNpubsPerAccount[targetNpub] = current
-
-            // Sync owner to blacklistedNpubs for Go backend compatibility
-            if targetNpub == config.ownerNpub {
-                config.blacklistedNpubs = current
-            }
-            save()
-            syncBlacklistToRelay()
-
-            // Post notification for instant UI refresh
-            NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
-
-            // Add this one person to the published mute list
-            NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub], localBlocks: current)
+        let targetNpub = blockingNpub
+        // Blocked privately already: a public block would tell everyone.
+        guard !isBlockedPrivately(npub, for: targetNpub) else {
+            ActionToastManager.shared.show(icon: "eye.slash", message: "Already blocked privately")
+            return
         }
+        guard config.block(npub, for: targetNpub) else { return }
+        blocksChanged()
+        // Add this one person to the published mute list
+        NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub], localBlocks: config.publishableBlocks(of: targetNpub))
     }
 
     func unblockProfile(_ npub: String) {
+        let targetNpub = blockingNpub
+        // Blocked only in the list's encrypted part: nothing to change here,
+        // the published list drops them and the store reopens it.
+        guard config.unblock(npub, for: targetNpub) || isBlockedPrivately(npub, for: targetNpub) else { return }
+        blocksChanged()
+        // Take this one person off the published mute list
+        NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: config.publishableBlocks(of: targetNpub))
+    }
+
+    private var blockingNpub: String {
         let active = config.activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetNpub = active.isEmpty ? config.ownerNpub : active
+        return active.isEmpty ? config.ownerNpub : active
+    }
 
-        // Same fallback as blockedHexPubkeys(forAccount:): an owner whose
-        // blocks only live in the legacy blacklist must still be able to
-        // unblock them, or the dashboard counts people the page can't remove.
-        var current = config.blockedNpubsPerAccount[targetNpub]
-            ?? (targetNpub == config.ownerNpub ? config.blacklistedNpubs : [])
-        if let index = current.firstIndex(of: npub) {
-            current.remove(at: index)
-            config.blockedNpubsPerAccount[targetNpub] = current
+    private func isBlockedPrivately(_ npub: String, for account: String) -> Bool {
+        HavenConfig.blockKey(npub).map(MuteListStore.shared.privatePubkeys(forAccount: account).contains) ?? false
+    }
 
-            // Sync owner to blacklistedNpubs for Go backend compatibility
-            if targetNpub == config.ownerNpub {
-                config.blacklistedNpubs = current
-            }
-            save()
-            syncBlacklistToRelay()
-
-            // Post notification for instant UI refresh
-            NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
-
-            // Take this one person off the published mute list
-            NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: current)
-        } else if let hex = Bech32.decode(npub.trimmingCharacters(in: .whitespacesAndNewlines))?.hexString,
-                  MuteListStore.shared.privatePubkeys(forAccount: targetNpub).contains(hex.lowercased()) {
-            // Blocked only in the list's encrypted part: nothing to change
-            // here, the published list drops them and the store reopens it.
-            NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: current)
-        }
+    /// Saved, sent to the vault, and every screen told at once.
+    private func blocksChanged() {
+        save()
+        syncBlacklistToRelay()
+        NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
     }
 
     /// Pushes the combined (all-accounts) blocked list to the running relay

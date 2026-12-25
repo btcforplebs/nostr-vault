@@ -15,8 +15,11 @@ import SwiftUI
 /// nothing asks to "move" public web and no Mac turns itself off.
 struct PublicOnWebSettingsView: View {
     @EnvironmentObject var configService: ConfigService
+    @ObservedObject private var listing = OwnDomainListing.shared
     /// Why a list change didn't go out (unusable list, unsettled lookup).
     @State private var notice: String?
+    /// The switch's own edits are going out: the address waits for them.
+    @State private var isSwitching = false
 
     /// Never touched: on when a domain is already set, so nothing an owner
     /// published before this switch existed is dropped.
@@ -35,6 +38,9 @@ struct PublicOnWebSettingsView: View {
                         }
                     }
                     .tint(Color.havenPurple)
+                    .disabled(listing.isWorking || isSwitching)
+                    // On, the address below shows it.
+                    if !isOn { OwnDomainNotice() }
                     if let notice {
                         Text(notice)
                             .font(.appCaption)
@@ -48,13 +54,19 @@ struct PublicOnWebSettingsView: View {
             .groupedFormStyleCompat()
             if isOn {
                 MacRelayDomainSettingsView()
+                    .disabled(isSwitching)
             }
         }
     }
 
     private var statusLine: String {
         let config = configService.config
-        if config.listsOwnDomain { return "Listed as wss://\(config.sanitizedRelayURL)" }
+        if listing.isWorking { return "Updating your lists…" }
+        if listing.notice != nil { return "Your lists aren't up to date" }
+        // A name only this network knows is never listed (thisMacVault).
+        if config.listsOwnDomain, !HavenConfig.isPrivateNetworkHost(config.sanitizedRelayURL) {
+            return "Listed as wss://\(config.sanitizedRelayURL)"
+        }
         // Never listed (listsOwnDomain): the switch stays on so the field
         // below stays open to type a domain instead.
         if !config.isLocal, DesktopVaultsEditing.isIPHost(config.sanitizedRelayURL) {
@@ -78,8 +90,10 @@ struct PublicOnWebSettingsView: View {
         if on, DesktopVaultsEditing.isIPHost(https) { return }
         // Relays, then the DM inbox, each from the newest list (rule 7).
         let vaults = config.vaultsWithThisMac(thisMac)
+        isSwitching = true
         DesktopVaultListEdit.set(on, vault: thisMac, path: .web, list: .relays, vaults: vaults) { first in
             DesktopVaultListEdit.set(on, vault: thisMac, path: .web, list: .inbox, vaults: vaults) { second in
+                isSwitching = false
                 let outcomes = [first, second]
                 // A failed edit snaps the switch back, so it never reads off
                 // while the domain is still listed (Tron should-fix 2).

@@ -55,6 +55,10 @@ extension NostrService {
             content = sealed
         }
         let now = Int64(Date().timeIntervalSince1970)
+        // A follow no relay took yet stays when another device changed the list
+        // (heldContactList says so when it can't).
+        if kind == 3 { _ = FeedService.heldContactList(me, seen: current) }
+        let tags = kind == 3 ? FeedService.withUnsentTaps(current, tags: tags, owner: me) : tags
         guard let signed = await signEventAsync(kind: kind, content: content, tags: tags, signAsNpub: npub,
                                                 notBefore: ListMerge.signedAt(now: now, base: current?.created_at)),
               signed.pubkey == me else {
@@ -69,12 +73,6 @@ extension NostrService {
         guard Self.restoreAccountNpub() == npub else {
             return .refused("You switched accounts during the merge. Your vault kept the merged list; this app didn't send it to your relays. Switch back and check it.")
         }
-        postEvent(signed)
-        switch kind {
-        case 3: await FeedService.shared.refreshContactList()
-        case 10000: MuteListStore.shared.ingest(signed)
-        default: break
-        }
-        return nil
+        return await sendNewVersion(signed, on: current)
     }
 }

@@ -390,9 +390,10 @@ struct DMThreadView: View {
             }
             .mediaViewer(item: $showingMediaUrl, namespace: mediaZoom)
             .onChange(of: configService.activeAccountHexPubkey) { _, active in
-                guard DMChatAccountGuard.mustClose(openedAs: openedAsAccount, active: active) else { return }
+                guard DMChatAccountGuard.mustClose(openedAs: openedAsAccount, active: active) else { return takeHeld() }
+                // A send under way stops, and keeps what didn't go (finishSend).
+                if isSending { presence.typedAtSwitch = messageInput } else { tray.discardAll() }
                 messageInput = ""
-                tray.discardAll()
                 dismiss()
             }
             .onAppear {
@@ -404,11 +405,13 @@ struct DMThreadView: View {
                     messageInput = DMDrafts.shared.text(account: draftAccount, counterparty: counterpartyPubkey)
                         ?? initialMessage ?? ""
                 }
+                takeHeld()
                 dmService.markRead(conversationWith: counterpartyPubkey)
                 dmService.visibleConversation = counterpartyPubkey
                 // The header's name for someone not loaded yet (B6).
                 nostrService.fetchMissingProfiles(for: DMRoom.members(counterpartyPubkey))
             }
+            .onReceive(ChatHeldMessages.shared.$revision.dropFirst().receive(on: DispatchQueue.main)) { _ in takeHeld() }
             .onReceive(dmService.$conversations) { all in
                 conversation = DMThreadView.resolve(all, counterpartyPubkey)
             }
@@ -531,8 +534,10 @@ struct DMThreadView: View {
         }
 
         isSending = true
+        presence.typedAtSwitch = ""
         // Each @Name picked from the strip goes out as nostr:nprofile1… (a DM adds no p tag).
-        let messageToSend = mentions.resolve(trimmed, relay: nil).content
+        let words = ChatFailedWords(typed: trimmed, mentions: mentions,
+                                    resolved: mentions.resolve(trimmed, relay: nil).content)
         // NIP-04 has no replies: the bar is hidden there and nothing is tagged.
         let parent = legacy ? nil : replyingTo
         messageInput = ""
@@ -542,12 +547,13 @@ struct DMThreadView: View {
         ChatComposerClear.afterSend(sent: trimmed, read: { messageInput }, clear: { messageInput = "" })
 
         let sender = DMMediaSender(dmService: dmService, configService: configService,
-                                   nostrService: nostrService, to: counterpartyPubkey)
+                                   nostrService: nostrService, to: counterpartyPubkey,
+                                   lock: dmService.sendLock(as: openedAsAccount ?? ""))
         Task { @MainActor in
             if legacy {
-                await sendLegacy(messageToSend, item: items.first, sender: sender)
+                await sendLegacy(words, item: items.first, sender: sender)
             } else {
-                await sendLocked(messageToSend, items: items, sender: sender, replyTo: parent)
+                await sendLocked(words, items: items, sender: sender, replyTo: parent)
             }
         }
     }
@@ -557,76 +563,79 @@ struct DMThreadView: View {
     /// fails stays on the tray in red and the rest still go; Retry sends the
     /// ones left. Words that fail stop the run before any photo goes.
     @MainActor
-    private func sendLocked(_ words: String, items: [DMPickedMedia], sender: DMMediaSender, replyTo parent: DMMessage?) async {
+    private func sendLocked(_ words: ChatFailedWords, items: [DMPickedMedia], sender: DMMediaSender, replyTo parent: DMMessage?) async {
         var last: Int64?
         func stamp() -> Int64 {
             let next = DMMultiAttach.nextStamp(now: Int64(Date().timeIntervalSince1970), after: last)
             last = next
             return next
         }
-        if !words.isEmpty {
+        if !words.isBlank {
             do {
-                try await dmService.sendDM(content: words, to: counterpartyPubkey, at: stamp(), replyTo: parent?.rumorId)
+                try await dmService.sendDM(content: words.resolved, to: counterpartyPubkey, at: stamp(), replyTo: parent?.rumorId,
+                                           lock: sender.lock)
             } catch {
                 // The reply comes back with the words.
                 if presence.isOnScreen, replyingTo == nil { replyingTo = parent }
-                finishSend(words: words, failed: items.count, error: error)
+                finishSend(words: words, failed: items.count, error: error, lock: sender.lock)
                 return
             }
         }
-        var failed = 0
-        for (index, item) in items.enumerated() {
+        let run = await ChatSendRun.each(items, mayGo: { dmService.mayGo(sender.lock) }) { index, item in
             let count = DMMultiAttach.progress(index: index, of: items.count)
             sendStage = count
-            do {
-                // With no words, the first photo or video carries the reply.
-                var itemSender = sender
-                if words.isEmpty, index == 0 { itemSender.replyTo = parent?.rumorId }
-                try await itemSender.sendLocked(item, at: stamp()) { stage in
-                    let line = [count, stage].compactMap { $0 }.joined(separator: " ")
-                    sendStage = line.isEmpty ? nil : line
-                }
-                tray.sent(item.id)
-                item.discard()
-            } catch {
-                #if DEBUG
-                print("Failed to send DM file: \(error)")
-                #endif
-                failed += 1
-                tray.markFailed(item.id, reason: error.localizedDescription)
+            // With no words, the first photo or video carries the reply.
+            var itemSender = sender
+            if words.isBlank, index == 0 { itemSender.replyTo = parent?.rumorId }
+            try await itemSender.sendLocked(item, at: stamp()) { stage in
+                let line = [count, stage].compactMap { $0 }.joined(separator: " ")
+                sendStage = line.isEmpty ? nil : line
             }
+            tray.sent(item.id)
+            item.discard()
         }
-        finishSend(words: "", failed: failed, error: nil)
+        for (index, error) in run.failed {
+            #if DEBUG
+            print("Failed to send DM file: \(error)")
+            #endif
+            tray.markFailed(items[index].id, reason: error.localizedDescription)
+        }
+        finishSend(words: nil, failed: run.failed.count, error: nil, lock: sender.lock)
     }
 
     /// NIP-04 has no file message: the one photo or video is uploaded and its
     /// link goes in the text, as before.
     @MainActor
-    private func sendLegacy(_ words: String, item: DMPickedMedia?, sender: DMMediaSender) async {
+    private func sendLegacy(_ words: ChatFailedWords, item: DMPickedMedia?, sender: DMMediaSender) async {
         do {
             var link: URL?
             if let item { link = try await sender.legacyLink(item) }
-            let content = DMAttachment.content(text: words, mediaURL: link)
-            try await dmService.sendDM(content: content, to: counterpartyPubkey, useNIP04: true)
+            let content = DMAttachment.content(text: words.resolved, mediaURL: link)
+            try await dmService.sendDM(content: content, to: counterpartyPubkey, useNIP04: true, lock: sender.lock)
             if let item {
                 tray.sent(item.id)
                 item.discard()
             }
-            finishSend(words: "", failed: 0, error: nil)
+            finishSend(words: nil, failed: 0, error: nil, lock: sender.lock)
         } catch {
             if let item { tray.markFailed(item.id, reason: error.localizedDescription) }
-            finishSend(words: words, failed: item == nil ? 0 : 1, error: error)
+            finishSend(words: words, failed: item == nil ? 0 : 1, error: error, lock: sender.lock)
         }
     }
 
-    /// Words that didn't go come back into the box (or the draft, if you left);
+    /// Words that didn't go come back into the box, ahead of anything typed
+    /// since (or wait for the chat to open again, if you left);
     /// photos that didn't go stay on the tray in red, with Retry.
     @MainActor
-    private func finishSend(words: String, failed: Int, error: Error?) {
+    private func finishSend(words: ChatFailedWords?, failed: Int, error: Error?, lock: ChatSendLock) {
         sendStage = nil
+        let words = words.flatMap { $0.isBlank ? nil : $0 }
+        if !dmService.mayGo(lock), words != nil || !tray.isEmpty {
+            return keepForSender(words, account: lock.account)
+        }
         guard presence.isOnScreen else {
-            // Closed meanwhile: the words wait as the chat's draft and a pill says so (B5).
-            if !words.isEmpty || failed > 0 {
+            // Closed meanwhile: the words wait for the chat and a pill says so (B5).
+            if words != nil || failed > 0 {
                 DMSendFailedAway.report(words: words, hadMedia: failed > 0, account: draftAccount,
                                         counterparty: counterpartyPubkey,
                                         name: nostrService.profiles[counterpartyPubkey]?.bestName)
@@ -636,9 +645,37 @@ struct DMThreadView: View {
             return
         }
         isSending = false
-        if !words.isEmpty { messageInput = words }
-        // A lone failed photo says why in its own red line; words get the alert.
-        if let error, !words.isEmpty { sendError = error.localizedDescription }
+        if let words {
+            (messageInput, mentions) = words.back(into: messageInput, mentions: mentions)
+            // A lone failed photo says why in its own red line; words get the alert.
+            if let error { sendError = error.localizedDescription }
+        }
+        takeHeld()
+    }
+
+    /// The account changed while it was sending: nothing more goes out, and
+    /// what didn't go waits for this chat to be open as the sender again.
+    private func keepForSender(_ words: ChatFailedWords?, account: String) {
+        let items = tray.takeAll(reason: ChatAccountChanged.message)
+        let since = ChatFailedWords.joined(presence.typedAtSwitch, messageInput)
+        presence.typedAtSwitch = ""
+        messageInput = ""
+        ChatHeldMessages.shared.hold(words: words, items: items, account: account, chat: counterpartyPubkey)
+        ChatHeldMessages.shared.hold(words: ChatFailedWords(typed: since, mentions: mentions,
+                                                            resolved: mentions.resolve(since, relay: nil).content),
+                                     account: account, chat: counterpartyPubkey)
+        isSending = false
+        ErrorNotificationManager.shared.show(ChatAccountChanged.notice(words: words != nil, items: items.count))
+        takeHeld()
+    }
+
+    /// Puts back what this chat, as this account, couldn't send while it was closed.
+    private func takeHeld() {
+        guard !isSending, presence.isOnScreen, let me = openedAsAccount, me == configService.activeAccountHexPubkey,
+              let held = ChatHeldMessages.shared.take(account: me, chat: counterpartyPubkey) else { return }
+        (messageInput, mentions) = held.back(into: messageInput, mentions: mentions)
+        let left = legacy ? held.items : tray.putBack(held.items)
+        ChatHeldMessages.shared.keepRest(left, account: me, chat: counterpartyPubkey)
     }
 }
 

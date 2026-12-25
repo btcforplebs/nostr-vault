@@ -114,9 +114,12 @@ final class ListSaveRulesTests: XCTestCase {
         // NostrService+ListVersionSave.swift: the emoji list and emoji sets (undo copy in the vault first).
         // DesktopVaultListEdit.swift: a desktop Vault's media server switch (10063).
         // NostrService+MuteListBase.swift: the kind 10000 base for blocks and muted words.
+        // NostrService+UnsentLists.swift: whether a list no relay took may be sent again.
+        // PodcastPublisher.swift: the account's shows (10064, 10164) and whether it is a show (10154).
         XCTAssertEqual(sites.sorted(), ["DesktopVaultListEdit.swift", "FeedService+Follow.swift", "NostrService+ListPublishing.swift",
                                         "NostrService+ListPublishing.swift", "NostrService+ListRestore.swift",
-                                        "NostrService+ListVersionSave.swift", "NostrService+MuteListBase.swift"])
+                                        "NostrService+ListVersionSave.swift", "NostrService+MuteListBase.swift", "NostrService+UnsentLists.swift",
+                                        "PodcastPublisher.swift"])
         let interests = try String(contentsOf: app.appendingPathComponent("Services/InterestListService.swift"), encoding: .utf8)
         XCTAssertTrue(interests.contains("InterestList.saveBase(") && interests.contains("own: NostrService.ownListRelays(for: hex)"),
                       "the interest list's save base names the own relays")
@@ -184,7 +187,7 @@ final class ListSaveRulesTests: XCTestCase {
         XCTAssertTrue(filler.contains("for (pk, l) in lists where !own.contains(pk) {"), "the directory filer skips own accounts")
 
         let save = try src("Services/Nostr/NostrService+RelayListSave.swift")
-        XCTAssertTrue(save.contains("noteOwnRelayList(event)\n            postEvent(event)"), "Save in Settings › Relays takes its own 10002")
+        XCTAssertTrue(save.contains("noteOwnRelayList(event)\n        postEvent(event)"), "Save in Settings › Relays takes its own 10002")
         let wizard = try src("Views/SetupWizard/SetupWizardView.swift")
         XCTAssertTrue(wizard.contains("nostr.noteOwnRelayList(relayList)\n                nostr.postEvent(relayList)"), "a new account takes its starter 10002")
 

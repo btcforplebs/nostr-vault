@@ -82,6 +82,7 @@ final class UnsentChatWordsTests: XCTestCase {
         try await settle { model.closed == 1 }
         XCTAssertEqual(model.draft, "", "the box is empty")
         XCTAssertEqual(model.closed, 1)
+        XCTAssertEqual(model.kept, ["\(me): for my group"], "handed over before the box is emptied")
         // A key pressed while it closes.
         model.draft = "for my group!"
         try await Task.sleep(nanoseconds: 100_000_000)
@@ -97,12 +98,15 @@ final class UnsentChatWordsTests: XCTestCase {
     func testAGroupMessageOnlyGoesOutAsTheAccountThatWroteIt() throws {
         let chat = try flat("Views/Groups/GroupChatView.swift")
         XCTAssertTrue(chat.contains("guard DMChatAccountGuard.maySend(openedAs: openedAs, active: account) else {"))
-        XCTAssertTrue(chat.contains("groups.send(text, to: ref, as: account, extraTags: replyTags)"))
-        XCTAssertTrue(chat.contains("GroupMediaSender(ref: ref, account: account)"))
-        XCTAssertTrue(chat.contains("if offScreen || groups.account != account {"), "the words don't come back into another account's box")
-        XCTAssertTrue(try flat("Views/Groups/GroupMediaSender.swift").contains("to: ref, as: account,"))
+        XCTAssertTrue(chat.contains("groups.send(text, to: ref, extraTags: replyTags, lock: lock)"))
+        XCTAssertTrue(chat.contains("GroupMediaSender(ref: ref, lock: lock)"))
+        XCTAssertTrue(chat.contains("if groups.mayGo(lock) { giveBack(why) } else { keepForSender(words, account: lock.account) }"),
+                      "the words don't come back into another account's box")
+        XCTAssertTrue(chat.contains("guard !sending, !offScreen, DMChatAccountGuard.maySend(openedAs: openedAs, active: groups.account),"),
+                      "a chat closing after a switch doesn't take what the next account left")
+        XCTAssertTrue(try flat("Views/Groups/GroupMediaSender.swift").contains("extraTags: imetas + extraTags, lock: lock)"))
         XCTAssertTrue(try flat("Services/Groups/GroupService+Sending.swift")
-            .contains("guard sender == account else { return Self.accountChanged }"))
+            .contains("guard mayGo(lock) else { return ChatAccountChanged.message }"))
     }
 
     func testAFactoryResetForgetsEveryAccountsUnsentGroupMessages() throws {
@@ -167,7 +171,7 @@ private final class OpenGroupChat: ObservableObject {
     @Published var openedAs: String?
     @Published var draft = ""
     @Published var mentions = ChatMentionTokens()
-    var closed = 0
+    var closed = 0, kept: [String] = []
     init(account: String) { self.account = account }
 }
 
@@ -176,6 +180,9 @@ private struct OpenGroupChatView: View {
     let ref: GroupRef
     var body: some View {
         Text(model.draft).modifier(KeepsGroupDraft(ref: ref, account: model.account, openedAs: $model.openedAs, draft: $model.draft,
-                                                   mentions: $model.mentions) { model.closed += 1 })
+                                                   mentions: $model.mentions) {
+            model.closed += 1
+            model.kept.append("\($0): \(model.draft)")
+        })
     }
 }

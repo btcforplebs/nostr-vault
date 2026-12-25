@@ -77,6 +77,21 @@ struct ImportTourStep: View {
         .onChange(of: done) { _, isDone in
             if isDone { loadCounts() }
         }
+        #if os(macOS)
+        // Another program on this Mac can hold the vault's port.
+        .alert(String(localized: "setup.import.alert.portConflict"), isPresented: $relayManager.isPortConflict) {
+            Button(String(localized: "setup.import.alert.retry")) {
+                relayManager.isPortConflict = false
+                tryAgain()
+            }
+            Button(String(localized: "setup.action.cancel"), role: .cancel) {
+                relayManager.isPortConflict = false
+                relayManager.cancelFirstRunSetup()
+            }
+        } message: {
+            Text("Port \(configService.config.relayPort) is currently in use. Stop the other process or change the port in Settings.")
+        }
+        #endif
     }
 
     // MARK: Progress

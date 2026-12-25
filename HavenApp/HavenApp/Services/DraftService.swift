@@ -13,6 +13,8 @@ struct Draft: Identifiable, Equatable, Codable {
     var quotePubkey: String?    // quoted author pubkey
     var tags: [[String]]        // full NIP-10 tags preserved for restore
     var updatedAt: Date
+    /// Meant for these relays only (`DraftRelays`); nil for an ordinary note.
+    var targetRelays: [String]? = nil
 
     var preview: String {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -181,6 +183,7 @@ class DraftService: ObservableObject {
         replyTo: FeedNote?,
         quoteTo: FeedNote?,
         taggedPubkeys: [String],
+        targetRelays: [String]?,
         authorPubkey: String? = nil
     ) async {
         // 1. Always update local state + disk first (guaranteed persistence)
@@ -190,6 +193,7 @@ class DraftService: ObservableObject {
             replyTo: replyTo,
             quoteTo: quoteTo,
             taggedPubkeys: taggedPubkeys,
+            targetRelays: targetRelays,
             authorPubkey: authorPubkey
         )
 
@@ -216,6 +220,7 @@ class DraftService: ObservableObject {
         replyTo: FeedNote?,
         quoteTo: FeedNote?,
         taggedPubkeys: [String],
+        targetRelays: [String]?,
         authorPubkey: String? = nil,
         durable: Bool = true
     ) -> Draft {
@@ -228,7 +233,7 @@ class DraftService: ObservableObject {
         var tags: [[String]] = [
             ["d", draftId],
             ["k", "1"]
-        ]
+        ] + DraftRelays.tags(targetRelays)
 
         if let parent = replyTo {
             let relayHint = ConfigService.shared.config.replyRelayHint
@@ -277,7 +282,8 @@ class DraftService: ObservableObject {
             quoteId: quoteTo?.id,
             quotePubkey: quoteTo?.pubkey,
             tags: tags,
-            updatedAt: Date()
+            updatedAt: Date(),
+            targetRelays: targetRelays
         )
 
         // Update local state + disk synchronously (guaranteed persistence)
@@ -374,7 +380,8 @@ class DraftService: ObservableObject {
                 quoteId: qTag?[1],
                 quotePubkey: qTag != nil && qTag!.count >= 4 ? qTag![3] : nil,
                 tags: tags,
-                updatedAt: opened.createdAt ?? event.createdAtDate
+                updatedAt: opened.createdAt ?? event.createdAtDate,
+                targetRelays: DraftRelays.read(tags)
             ))
         }
         // Kept for the events the relay still has, so the cache doesn't grow.
@@ -395,7 +402,9 @@ class DraftService: ObservableObject {
         for draft in drafts { merged[draft.id] = draft }
         for draft in live {
             if let existing = merged[draft.id] {
-                merged[draft.id] = draft.updatedAt >= existing.updatedAt ? draft : existing
+                var (newer, older) = draft.updatedAt >= existing.updatedAt ? (draft, existing) : (existing, draft)
+                newer.targetRelays = DraftRelays.merged(newer: newer.targetRelays, older: older.targetRelays)
+                merged[draft.id] = newer
             } else {
                 merged[draft.id] = draft
             }

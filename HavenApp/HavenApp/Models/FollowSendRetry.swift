@@ -14,6 +14,19 @@ enum FollowSendRetry {
         return min(3 * pow(2, Double(min(step, 10))), 30)
     }
 
+    /// How long a list no relay takes is sent again at the first pace.
+    static let fastFor: TimeInterval = 10 * 60
+    /// The pace after that (Tod 2026-12-23): about 88 rounds an hour before.
+    static let slow: TimeInterval = 15 * 60
+
+    /// Wait before resend `attempt`. `running`: since the tap, Send again or
+    /// launch it started with. `checked`: enough relays answered the check;
+    /// without that it keeps looking, so it goes out soon after the phone is
+    /// back online. `required`: the account hasn't reached 5 follows yet.
+    static func resendDelay(attempt: Int, running: TimeInterval, checked: Bool, required: Bool) -> TimeInterval {
+        running >= fastFor && checked && !required ? slow : delay(attempt: attempt)
+    }
+
     /// What a follow edit does with the base it found.
     enum Step<Event> {
         /// Sign on this base.

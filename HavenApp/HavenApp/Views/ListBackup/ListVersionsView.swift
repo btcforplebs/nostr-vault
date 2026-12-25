@@ -8,9 +8,21 @@ import SwiftUI
 struct ListVersionsView: View {
     let key: ListHistory.Key
     @ObservedObject private var service = ListBackupService.shared
-    @State private var restoring: ListVersion?
+    @ObservedObject private var config = ConfigService.shared
+    @StateObject private var scan = FollowListScan()
+    @State private var restoring: Restoring?
     @State private var merging = false
 
+    private struct Restoring: Identifiable {
+        let old: ListVersion
+        /// Where a copy from outside the vault came from.
+        var from: String?
+        var id: String { old.id }
+    }
+
+    private var isFollows: Bool { key == FollowListCopies.key }
+    private var npub: String { FeedAccountKey.key(activeNpub: config.config.activeAccountNpub, ownerNpub: config.config.ownerNpub) }
+    private var pubkey: String { Bech32.decode(npub)?.hexString ?? "" }
     private var versions: [ListVersion] { service.groups[key] ?? [] }
     private var canMerge: Bool { ListVersionMerge.canMerge(key.kind) && versions.count >= 2 }
 
@@ -28,9 +40,10 @@ struct ListVersionsView: View {
                 }
             }
             Section {
+                if versions.isEmpty { noVersions }
                 let flagged = ListWipeAlarmRule.flagged(versions, own: OwnListEdits.ids())
                 ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
-                    Button { if index > 0 { restoring = version } } label: { row(version, index: index, flagged: flagged) }
+                    Button { if index > 0 { restoring = Restoring(old: version) } } label: { row(version, index: index, flagged: flagged) }
                         .buttonStyle(.plain)
                         .disabled(index == 0)
                 }
@@ -39,12 +52,41 @@ struct ListVersionsView: View {
             } footer: {
                 Text("Restoring signs the old version again as a new list. Your vault keeps the one it replaces.")
             }
+            if isFollows {
+                FollowCopiesSections(npub: npub, pubkey: pubkey, held: Set(versions.map(\.id)), scan: scan) {
+                    restoring = Restoring(old: $0, from: $1)
+                }
+            }
         }
         .warmFormBackground()
         .formStyle(.grouped)
         .navigationTitle(ListBackupFormat.title(key))
-        .sheet(item: $restoring) { old in ListRestoreView(old: old) }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task(id: npub) {
+            if isFollows {
+                if scan.pubkey != pubkey { scan.reset() }
+                FollowingBackupService.shared.loadIfNeeded(forAccountKey: npub)
+            }
+            await service.loadIfNeeded(for: pubkey)
+        }
+        .onDisappear { scan.stop() }
+        .sheet(item: $restoring) { ListRestoreView(old: $0.old, from: $0.from) }
         .sheet(isPresented: $merging) { ListMergeView(key: key) }
+    }
+
+    @ViewBuilder
+    private var noVersions: some View {
+        switch service.state {
+        case .unavailable:
+            Text("Your vault didn't answer. Make sure it is running, then try again.").foregroundColor(.secondary)
+            Button("Try again") { Task { await service.load() } }
+        case .loaded:
+            Text("Your vault has no versions of this list yet.").foregroundColor(.secondary)
+        case .idle, .loading:
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading your vault…") }
+        }
     }
 
     private var mergeEntry: some View {

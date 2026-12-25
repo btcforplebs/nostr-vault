@@ -14,6 +14,16 @@ final class IdentityInputTests: XCTestCase {
         }
     }
 
+    /// NIP-19's own example profile: read-only, as its npub.
+    func testAProfileLinkIsItsPublicKey() {
+        let profile = "nprofile1qqsrhuxx8l9ex335q7he0f09aej04zpazpl0ne2cgukyawd24mayt8gpp4mhxue69uhhytnc9e3k7mgpz4mhxue69uhkg6nzv9ejuumpv34kytnrdaksjlyr9p"
+        let npub = Bech32.encode(hrp: "npub", data: Bech32.hexToData("3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d")!)!
+        for raw in [profile, "nostr:" + profile, profile.uppercased()] {
+            XCTAssertEqual(IdentityInput(raw), .publicKey(npub), raw)
+        }
+        XCTAssertEqual(IdentityInput(String(profile.dropLast()) + "q"), .unrecognised, "a mistyped one")
+    }
+
     func testNIP05IsReadOnly() {
         XCTAssertEqual(IdentityInput("Alice@Example.com"), .nip05("alice@example.com"))
         XCTAssertEqual(IdentityInput("example.com"), .nip05("example.com"))

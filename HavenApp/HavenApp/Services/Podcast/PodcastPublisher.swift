@@ -12,8 +12,12 @@ enum PodcastPublisher {
     enum PublishError: Error, Equatable {
         case show(ShowSigner.SignError)
         case owner
-        /// The owner's current list couldn't be read, so it wasn't rewritten.
+        /// Too few relays answered to know the owner's current list (or
+        /// whether the account already is a show), so nothing was written.
         case listUnread
+        /// The account has no relay list of its own, so there is nowhere to
+        /// check: trying again can't help.
+        case noRelayList
         /// "As me" asked for, but the account already has a 10154.
         case asMeTaken
         /// Another account was switched to before the owner's lists were out.
@@ -48,6 +52,7 @@ enum PodcastPublisher {
         case .asMe:
             if isNew {
                 let slot = await asMeSlot(owner, nostr: nostr)
+                if slot == .unknown { throw PublishError.listUnread }
                 guard slot == .free else { throw PublishError.asMeTaken }
             }
             for t in templates {
@@ -68,37 +73,52 @@ enum PodcastPublisher {
         }
         if signer == .asMe { AsMeShowStore.mark(owner) }
 
-        let shows = PodcastEventBuilder.adding(showKey, to: current)
-        sent += try await publishOwnerLists(shows: shows, owner: owner, nostr: nostr)
+        let shows = PodcastEventBuilder.adding(showKey, to: current.shows)
+        sent += try await publishOwnerLists(shows: shows, replacing: current, owner: owner, nostr: nostr)
         return sent
     }
 
     /// Whether `owner` already has a 10154 of its own ("as me" show).
     static func asMeSlot(_ owner: String, nostr: NostrService = .shared) async -> ShowPublishFlow.AsMeSlot {
-        let found = await nostr.lookupNewestReplaceable(kind: PodcastDiscoveryKind.nativeShow, for: owner.lowercased(),
-                                                        alsoAsk: ConfigService.shared.config.readRelays)
-        let slot = ShowPublishFlow.asMeSlot(found: found.event != nil, answered: found.answered)
+        let (base, found) = await editBase(PodcastDiscoveryKind.nativeShow, owner: owner.lowercased(), nostr: nostr)
+        let slot = ShowPublishFlow.asMeSlot(base, found: found)
         if slot == .taken { AsMeShowStore.mark(owner) }
         return slot
     }
 
     /// The owner's newest authored-podcasts list across 10064 and 10164.
-    /// Throws when no relay answered: writing a list we couldn't read would
-    /// drop the shows already on it (they are replaceable).
-    static func currentOwnerList(_ owner: String, nostr: NostrService = .shared) async throws -> [String] {
-        let read = ConfigService.shared.config.readRelays
-        var claims = PodcastHostClaims()
-        var answered = 0
-        for kind in PodcastDiscoveryKind.authoredPodcasts {
-            let found = await nostr.lookupNewestReplaceable(kind: kind, for: owner, alsoAsk: read)
-            answered += found.answered
-            if let e = found.event {
-                claims.ingest(PodcastDiscoveryEvent(id: e.id, pubkey: e.pubkey, createdAt: e.created_at,
-                                                    kind: e.kind, tags: e.tags, content: e.content))
-            }
+    /// Throws when too few of the account's relays answered to know it:
+    /// writing a list we couldn't read would drop the shows already on it
+    /// (they are replaceable).
+    static func currentOwnerList(_ owner: String, nostr: NostrService = .shared) async throws -> ShowPublishFlow.OwnerList {
+        // Both at once: each can take the whole timeout.
+        let reads = PodcastDiscoveryKind.authoredPodcasts.map { kind in
+            Task { await editBase(kind, owner: owner.lowercased(), nostr: nostr).base }
         }
-        guard answered > 0 else { throw PublishError.listUnread }
-        return Array(claims.shows(host: owner) ?? []).sorted()
+        var bases: [ListMerge.EditBase<PodcastDiscoveryEvent>] = []
+        for read in reads { bases.append(await read.value) }
+        if ShowPublishFlow.lacksRelayList(bases) { throw PublishError.noRelayList }
+        guard let list = ShowPublishFlow.ownerList(bases, owner: owner) else { throw PublishError.listUnread }
+        return list
+    }
+
+    /// The newest `kind` by `owner`, or "none" only when the account's own
+    /// relays agree, as every other list (`ListMerge.editBase`). `found`: some
+    /// relay sent one, whether or not enough answered.
+    private static func editBase(_ kind: Int, owner: String,
+                                 nostr: NostrService) async -> (base: ListMerge.EditBase<PodcastDiscoveryEvent>, found: Bool) {
+        let ask = ListMerge.editLookupAsk(readRelays: ConfigService.shared.config.readRelays)
+        let lookup = await nostr.lookupNewestReplaceable(kind: kind, for: owner, alsoAsk: ask,
+                                                          timeout: RelayIndexers.ownListTimeout, skipAhead: true)
+        let found = lookup.event != nil || lookup.ahead
+        switch ListMerge.editBase(lookup, held: nil, own: NostrService.ownListRelays(for: owner), createdAt: { $0.created_at }) {
+        case .list(let e):
+            return (.list(PodcastDiscoveryEvent(id: e.id, pubkey: e.pubkey, createdAt: e.created_at,
+                                                kind: e.kind, tags: e.tags, content: e.content)), found)
+        case .none: return (.none, found)
+        case .unknown: return (.unknown, found)
+        case .noRelayList: return (.noRelayList, found)
+        }
     }
 
     /// One episode (kind 54) under the show key. An edit is a new 54 with
@@ -160,31 +180,37 @@ enum PodcastPublisher {
         } catch { throw PublishError.owner }
     }
 
-    /// `owner`'s authored-podcasts list, written under 10064 and 10164. Reading
-    /// it takes a while, so nothing is signed once another account is active:
-    /// that would replace the other account's list with this one.
-    static func publishOwnerLists(shows: [String], owner: String, nostr: NostrService = .shared) async throws -> [NostrEvent] {
+    /// `owner`'s authored-podcasts list, written under 10064 and 10164, only
+    /// while `owner` is still the active account: a publish takes a while, and
+    /// after a switch this used to replace the other account's list.
+    static func publishOwnerLists(shows: [String], replacing current: ShowPublishFlow.OwnerList, owner: String,
+                                  nostr: NostrService = .shared) async throws -> [NostrEvent] {
         var out: [NostrEvent] = []
         for t in PodcastEventBuilder.ownerLists(shows: shows) {
             do {
-                out.append(try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr))
+                out.append(try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr, newerThan: current.newestAt))
             } catch PublishError.show(.accountChanged) { throw PublishError.listAccountChanged }
         }
         return out
     }
 
     /// Signs and sends with the owner's own signer (local or bunker), only
-    /// while `owner` is still the active account.
-    private static func signAsOwner(_ t: AudioEventTemplate, owner: String, nostr: NostrService,
+    /// while `owner` is still the active account. `newerThan`: dated after
+    /// the copy it replaces, so relays keep it when this clock is behind.
+    private static func signAsOwner(_ t: AudioEventTemplate, owner: String, nostr: NostrService, newerThan base: Int64? = nil,
                                     onRelayResult: ((String, Bool, String) -> Void)? = nil) async throws -> NostrEvent {
         let lock = ModePostPublisher.lockAccount(configService: .shared)
         guard lock.hex.lowercased() == owner else { throw PublishError.show(.accountChanged) }
-        do {
-            return try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
-                                                       nostrService: nostr, lockedTo: lock, onRelayResult: onRelayResult)
-        } catch ModePostPublisher.PublishError.accountChanged {
+        let notBefore = base.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }
+        guard let event = await nostr.signEventAsync(kind: t.kind, content: t.content, tags: t.tags,
+                                                     notBefore: notBefore) else { throw PublishError.owner }
+        let config = ConfigService.shared.config
+        guard PostingAccount.signedAsLocked(lockedNpub: lock.npub, lockedHex: lock.hex, activeNow: config.activeAccountNpub,
+                                            owner: config.ownerNpub, eventPubkey: event.pubkey) else {
             throw PublishError.show(.accountChanged)
-        } catch { throw PublishError.owner }
+        }
+        send(event, nostr: nostr, onRelayResult: onRelayResult)
+        return event
     }
 
     private static func signAsShow(_ t: AudioEventTemplate, show: String, owner: String) throws -> NostrEvent {

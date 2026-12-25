@@ -97,4 +97,15 @@ final class FollowSendRetryTests: XCTestCase {
         XCTAssertFalse(src.contains("fail(.refused"), "an unconfirmed broadcast is re-sent, not rolled back")
         XCTAssertFalse(src.contains("fail(.didNotAnswer"), "slow relays wait, not refuse")
     }
+
+    /// A list no relay takes: today's pace for 10 minutes, then every 15 (Tod 2026-12-23).
+    func testAListNoRelayTakesIsSentLessOftenAfterTenMinutes() {
+        func wait(_ attempt: Int, _ running: TimeInterval, checked: Bool = true, required: Bool = false) -> TimeInterval {
+            FollowSendRetry.resendDelay(attempt: attempt, running: running, checked: checked, required: required)
+        }
+        XCTAssertEqual([1, 2, 3, 4, 5, 20].map { wait($0, 599) }, [3, 6, 12, 24, 30, 30])
+        XCTAssertEqual(wait(20, 600), 900)
+        XCTAssertEqual(wait(20, 6000, checked: false), 30, "too few relays answered: goes out soon after it is back online")
+        XCTAssertEqual(wait(20, 6000, required: true), 30, "still in the follow 5 guide")
+    }
 }

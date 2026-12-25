@@ -143,6 +143,21 @@ final class DMAttachmentTray {
         for index in items.indices { items[index].failure = nil }
     }
 
+    /// Hands the items over, files and all, marked with why they didn't go
+    /// (`reason` nil: they weren't being sent).
+    func takeAll(reason: String?) -> [DMPickedMedia] {
+        defer { items.removeAll() }
+        guard let reason else { return items }
+        return items.map { var item = $0; item.failure = reason; return item }
+    }
+
+    /// Puts back items held while the chat was closed; returns the ones that don't fit.
+    func putBack(_ held: [DMPickedMedia]) -> [DMPickedMedia] {
+        let fits = held.prefix(max(0, DMMultiAttach.room(current: items.count, nip04: false)))
+        items += fits
+        return Array(held.dropFirst(fits.count))
+    }
+
     func discardAll() {
         items.forEach { $0.discard() }
         items.removeAll()

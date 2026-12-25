@@ -221,7 +221,6 @@ struct MenuBarView: View {
             showingCompose = true
         }
         .onAppear {
-            FloatingArrowController.shared.dismiss()
             DMService.shared.startListening()
             GroupService.shared.start()
             #if os(macOS)

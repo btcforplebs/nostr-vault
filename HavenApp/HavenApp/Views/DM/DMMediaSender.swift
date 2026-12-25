@@ -10,6 +10,8 @@ struct DMMediaSender {
     let configService: ConfigService
     let nostrService: NostrService
     let to: String
+    /// The account that tapped Send: nothing uploads or goes out as another (ChatSendLock).
+    let lock: ChatSendLock
     /// The message this one answers (DMReply), for the first item of a reply with no words.
     var replyTo: String? = nil
 
@@ -35,8 +37,9 @@ struct DMMediaSender {
         if let hosted = item.hosted {
             // From your vault and already on a public server: its link goes as a message of its own.
             stage(nil)
+            try dmService.check(lock)
             let url = try await hosted.publicURL(configService: configService, nostrService: nostrService)
-            try await dmService.sendDM(content: url.absoluteString, to: to, at: stamp, replyTo: replyTo)
+            try await dmService.sendDM(content: url.absoluteString, to: to, at: stamp, replyTo: replyTo, lock: lock)
             return
         }
         if case .video(let video) = item.source {
@@ -64,16 +67,19 @@ struct DMMediaSender {
 
     /// `dim`: the photo's or video's "WxH" (MediaDim) for the kind 15's dim tag, nil when unknown.
     private func upload(_ plain: Data, _ enc: DMFile.Encrypted, mime: String, dim: String?, at stamp: Int64) async throws {
+        // Reading, compressing and sealing can take a while: asked again before anything leaves.
+        try dmService.check(lock)
         let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
         DMFileTransfer.keep(plain, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
                                                       ox: enc.ox, mime: mime))
         try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, dim: dim, to: to, at: stamp,
-                                       replyTo: replyTo)
+                                       replyTo: replyTo, lock: lock)
     }
 
     /// NIP-04: the item goes up through the same upload as a post's media and
     /// the link it gets is what the message carries.
     func legacyLink(_ item: DMPickedMedia) async throws -> URL {
+        try dmService.check(lock)
         if let hosted = item.hosted {
             return try await hosted.publicURL(configService: configService, nostrService: nostrService)
         }
@@ -84,6 +90,7 @@ struct DMMediaSender {
             return DMAttachment.videoLink(url, extension: video.fileExtension)
         }
         let photo = try await item.preparedPhoto()
+        try dmService.check(lock)
         return try await ModePostPublisher.upload(
             data: photo.data, mimeType: photo.mimeType,
             configService: configService, nostrService: nostrService).url

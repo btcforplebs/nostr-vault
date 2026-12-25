@@ -32,6 +32,10 @@ struct LongFormComposeView: View {
     @State private var openedAs: PostingAccount.Lock?
     @State private var status: String?
     @State private var error: String?
+    /// Signed, but no relay took it.
+    @State private var untaken: UntakenPost<Tapped, NostrEvent>?
+    /// The post's `d` once Publish was tapped, saved with the draft.
+    @State private var identifier: String?
     @StateObject private var drafts: ComposerDraftKeeper
     @State private var showingDrafts = false
     @State private var confirmingCancel = false
@@ -49,6 +53,12 @@ struct LongFormComposeView: View {
         _drafts = StateObject(wrappedValue: ComposerDraftKeeper(kind: flavor == .recipe ? .recipe : .article))
     }
 
+    /// What was in the form when Publish was tapped.
+    private struct Tapped: Equatable {
+        let draft: ComposerDraft
+        let cover: Data?
+    }
+
     private var isRecipe: Bool { flavor == .recipe }
 
     /// Everything typed so far, in the shape drafts are saved in.
@@ -57,6 +67,7 @@ struct LongFormComposeView: View {
         d.title = title
         d.summary = summary
         d.body = body_
+        d.identifier = identifier
         if isRecipe {
             d.prepTime = prepTime
             d.cookTime = cookTime
@@ -76,6 +87,7 @@ struct LongFormComposeView: View {
         title = draft.title
         summary = draft.summary
         body_ = draft.body
+        identifier = draft.identifier
         prepTime = draft.prepTime
         cookTime = draft.cookTime
         servings = draft.servings
@@ -83,6 +95,7 @@ struct LongFormComposeView: View {
         directions = draft.directions
         categories = draft.categories
         error = nil
+        untaken = nil
     }
 
     private func cancelTapped() {
@@ -358,8 +371,20 @@ struct LongFormComposeView: View {
         isPosting = true
         error = nil
         let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
+        let postId = identifier ?? LongFormDraft.newIdentifier(title: title)
+        identifier = postId
+        var saved = currentDraft
+        saved.identifier = postId
+        drafts.saveNow(saved, cover: coverData)
+        let form = Tapped(draft: saved, cover: coverData)
         Task {
             do {
+                if let again = untaken?.event(for: form) {
+                    status = "Publishing…"
+                    try await ModePostPublisher.publishLanded(again, nostrService: nostrService, lockedTo: lock)
+                    finishPosted()
+                    return
+                }
                 var imageURL: URL?
                 if let coverData {
                     try ModePostPublisher.checkStill(lock)
@@ -373,17 +398,16 @@ struct LongFormComposeView: View {
                     title: title, summary: summary, body: body_, imageURL: imageURL,
                     recipe: isRecipe ? .init(prepTime: prepTime, cookTime: cookTime, servings: servings,
                                              ingredients: ingredients, directions: directions,
-                                             categories: categories) : nil)
-                try await ModePostPublisher.publish(
+                                             categories: categories) : nil,
+                    keptIdentifier: postId)
+                let event = try await ModePostPublisher.signed(
                     kind: 30023, content: draft.content(),
                     tags: draft.tags(publishedAt: Int(Date().timeIntervalSince1970)),
                     nostrService: nostrService,
                     lockedTo: lock)
-                if isRecipe { RecipeFeedService.shared.refresh() }
-                drafts.finish()
-                status = nil
-                isPosting = false
-                onDismiss()
+                untaken = UntakenPost(form: form, event: event, at: Date())
+                try await ModePostPublisher.publishLanded(event, nostrService: nostrService, lockedTo: lock)
+                finishPosted()
             } catch {
                 status = nil
                 isPosting = false
@@ -392,6 +416,15 @@ struct LongFormComposeView: View {
                 ErrorNotificationManager.shared.show(error.localizedDescription)
             }
         }
+    }
+
+    /// A relay took it: the draft goes and the composer closes.
+    private func finishPosted() {
+        if isRecipe { RecipeFeedService.shared.refresh() }
+        drafts.finish()
+        status = nil
+        isPosting = false
+        onDismiss()
     }
 
     static func lines(_ text: String) -> [String] {
@@ -416,11 +449,15 @@ struct LongFormDraft {
     var body: String
     var imageURL: URL?
     var recipe: Recipe?
+    /// The `d` saved with the draft, kept over every try.
+    var keptIdentifier: String?
 
     /// The `d` tag: a slug of the title, like zap.cooking's, plus a short
     /// random suffix so two posts with the same title don't replace each other.
-    var identifier: String {
-        "\(Self.slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
+    var identifier: String { keptIdentifier ?? Self.newIdentifier(title: title) }
+
+    static func newIdentifier(title: String) -> String {
+        "\(slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
     }
 
     static func slug(_ text: String) -> String {

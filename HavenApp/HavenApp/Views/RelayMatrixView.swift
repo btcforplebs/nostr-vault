@@ -183,9 +183,16 @@ struct RelayMatrixView: View {
         guard let state = draft else { return }
         let plan = plan(for: state, confirmedNoList: confirmedNoList)
         guard plan.publishes else { commit(state, plan: plan); return }
+        // The last Save has its turn until the signer answers: say so now.
+        if let waiting = trail.atSigner(plan), let refused = RelaysPageLogic.refusal(relayList: waiting.relayList, dmInbox: waiting.dmInbox) {
+            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
+            return
+        }
         let account = account
         let visit = trail.visit(account)
-        Task {
+        // Checked and signed in one turn with the Vault switches: two that
+        // overlapped built on the same list, and the last one signed won.
+        DesktopVaultListEdit.inTurn {
             var fresh = await NostrService.shared.lookupRelayLists(for: account)
             var checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
             // Relays still sending the copy from before our own last Save
@@ -206,12 +213,15 @@ struct RelayMatrixView: View {
             if let refused = RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox) {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
             } else {
-                commit(state, plan: plan)
+                let page = commit(state, plan: plan)
+                await publish(plan, over: fresh, account: account, page: page)
             }
         }
     }
 
-    private func commit(_ state: RelayDraft.State, plan: RelayDraft.Plan) {
+    /// Saves on this device and takes `plan` as published; `publish` sends it.
+    @discardableResult
+    private func commit(_ state: RelayDraft.State, plan: RelayDraft.Plan) -> UUID {
         let new = state.draft
         let account = account
         RelayDraft.write(state, plan: plan, into: &configService.config, account: account,
@@ -227,21 +237,30 @@ struct RelayMatrixView: View {
         // skipped when nothing the relay reads changed.
         RelayProcessManager.shared.applySavedConfig(configService.config)
         let page = trail.began(plan, opened: state.published)
-        // Signed as the account the page edits; a refused sign says so
-        // (#3939: the owner's list was refused silently on another account).
-        if let tags = plan.relayListTags {
-            NostrService.shared.publishRelayListTags(tags, signAsNpub: account, fromDeviceLists: true) { signedAt in
-                trail.settled(.relayList, signedAt: signedAt, of: page)
-                if signedAt == nil { Self.notSignedToast(L.Words.relayList) }
-            }
-        }
-        if let dms = plan.dmRelays {
-            NostrService.shared.publishDMRelays(dms, for: account) { signedAt in
-                trail.settled(.dmInbox, signedAt: signedAt, of: page)
-                if signedAt == nil { Self.notSignedToast(L.Words.dmInbox) }
-            }
-        }
         draft = RelayDraft.saved(state, plan: plan)
+        return page
+    }
+
+    /// Signed as the account the page edits; a refused sign says so
+    /// (#3939: the owner's list was refused silently on another account).
+    private func publish(_ plan: RelayDraft.Plan, over fresh: RelayDraft.Published, account: String, page: UUID) async {
+        async let relayList: Void = publishRelayList(plan, over: fresh.relayListAt, account: account, page: page)
+        async let dmInbox: Void = publishInbox(plan, over: fresh.dmListAt, account: account, page: page)
+        _ = await (relayList, dmInbox)
+    }
+
+    private func publishRelayList(_ plan: RelayDraft.Plan, over: Int64?, account: String, page: UUID) async {
+        guard let tags = plan.relayListTags else { return }
+        let signedAt = await NostrService.shared.publishRelayListTags(tags, signAsNpub: account, fromDeviceLists: true, over: over)
+        trail.settled(.relayList, signedAt: signedAt, of: page)
+        if signedAt == nil { Self.notSignedToast(L.Words.relayList) }
+    }
+
+    private func publishInbox(_ plan: RelayDraft.Plan, over: Int64?, account: String, page: UUID) async {
+        guard let dms = plan.dmRelays else { return }
+        let signedAt = await NostrService.shared.publishDMRelays(dms, for: account, over: over)
+        trail.settled(.dmInbox, signedAt: signedAt, of: page)
+        if signedAt == nil { Self.notSignedToast(L.Words.dmInbox) }
     }
 
     private static func notSignedToast(_ list: String) {

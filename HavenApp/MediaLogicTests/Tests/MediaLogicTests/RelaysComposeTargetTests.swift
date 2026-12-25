@@ -47,8 +47,8 @@ final class RelaysComposeTargetTests: XCTestCase {
     /// an edit from the countdown pill keeps its relays.
     func testComposerAndEditKeepTheTarget() throws {
         let posting = try source("Views/Compose/ComposeView+Posting.swift")
-        XCTAssertTrue(posting.contains("if self.targetRelays == nil {\n                    FeedService.shared.addNote(feedNote)"))
-        XCTAssertTrue(posting.contains("targetRelays: self.targetRelays"))
+        XCTAssertTrue(posting.contains("if self.effectiveTargetRelays == nil {\n                    FeedService.shared.addNote(feedNote)"))
+        XCTAssertTrue(posting.contains("targetRelays: self.effectiveTargetRelays"))
         let manager = try source("Services/PendingPostManager.swift")
         XCTAssertTrue(manager.contains("targetRelays: pendingTargetRelays"))
     }

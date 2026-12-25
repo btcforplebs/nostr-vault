@@ -42,6 +42,22 @@ enum StrictRelayPost {
         }
     }
 
+    /// Whether any of `relays` took it. A relay that neither answers nor fails
+    /// (a dial that hangs) counts as no after `deadline`.
+    static func accepted(_ event: NostrEvent, by relays: [String], nostrService: NostrService,
+                         deadline: TimeInterval = 45) async -> Bool {
+        await withCheckedContinuation { continuation in
+            var waiting = true
+            func finish(_ accepted: Bool) {
+                guard waiting else { return }
+                waiting = false
+                continuation.resume(returning: accepted)
+            }
+            send(event, to: relays, nostrService: nostrService) { finish($0.accepted) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { finish(false) }
+        }
+    }
+
     static func rawDict(_ event: NostrEvent) -> [String: Any] {
         ["id": event.id, "pubkey": event.pubkey, "created_at": event.created_at, "kind": event.kind,
          "tags": event.tags, "content": event.content, "sig": event.sig]

@@ -48,4 +48,20 @@ final class PlayerPodcastTests: XCTestCase {
         XCTAssertEqual(PlayerPodcast(show: .feed("u"), podcastID: nil, link: nil).zapItem.tags, [],
                        "no guid: the zap names only the person")
     }
+
+    /// Hidden bug hunt, pages 19: the show and episode pages zapped a Nostr show's own key, which
+    /// Tron's M1 rules out. They now ask the same `podcaster` rule as the player, tested above.
+    func testThePagesPayWhoThePlayerPays() throws {
+        let row = try String(contentsOf: ZapPendingTests.appFile("Views/Podcasts/PodcasterZapRow.swift"), encoding: .utf8)
+        XCTAssertTrue(row.contains("podcast.podcaster(linkedNpub: linkedNpub, verifiedHosts:"))
+        XCTAssertTrue(row.contains("AudioZapPill(pubkey: who.pubkey"))
+        XCTAssertFalse(row.contains("pubkey: showKey"))
+        let episode = try String(contentsOf: ZapPendingTests.appFile("Views/Podcasts/PodcastEpisodePage.swift"), encoding: .utf8)
+        XCTAssertTrue(episode.contains("await shows.load(key)"), "the hosts are loaded even when the show page was never opened")
+        for page in ["PodcastShowPage", "PodcastEpisodePage"] {
+            let text = try String(contentsOf: ZapPendingTests.appFile("Views/Podcasts/\(page).swift"), encoding: .utf8)
+            XCTAssertTrue(text.contains("PodcasterZapRow(podcast: PlayerPodcast("), page)
+            XCTAssertFalse(text.contains("AudioZapPill("), page)
+        }
+    }
 }
