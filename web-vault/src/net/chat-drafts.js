@@ -1,8 +1,8 @@
 // What's half-written in each private conversation and group chat: the words, who they name, the photos and videos in
 // the tray, and the message being answered. It lives here and not in the screen, so going back to Messages, opening
 // another chat or resizing the window doesn't throw it away (web bug hunt 2026-12-22, #17), and a group send that ends
-// after its chat was left still has somewhere to say so (#16). In memory only: a private message that wasn't sent is
-// never written to this device.
+// after its chat was left still has somewhere to say so (#16). In memory only; dm-unsent.js keeps the private
+// conversations' words encrypted, for a page the phone closes.
 
 const EMPTY = Object.freeze({ text: "", tokens: {}, items: [], replying: null, uploading: null, waiting: 0, status: "" })
 const drafts = new Map() // key -> draft
