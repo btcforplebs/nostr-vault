@@ -20,7 +20,7 @@ struct StreamPill: View {
         // Reads the loaders and profiles observed above, so it refreshes as they arrive.
         ValueStreamService.recipients(for: track).1.contains { $0.payable }
     }
-    private var isPaused: Bool { stream.pausedEpisodes.contains(track.id) }
+    private var isPaused: Bool { stream.isPaused(track.id) }
 
     var body: some View {
         // The sheet hangs on the outer stack: the next song may have no pill,
@@ -65,7 +65,7 @@ struct StreamPill: View {
 
     private var pill: some View {
         Button {
-            if isPaused { stream.pausedEpisodes.remove(track.id) } else { stream.pausedEpisodes.insert(track.id) }
+            stream.setPaused(track.id, !isPaused)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: isPaused ? "bolt.slash.fill" : "bolt.fill")
