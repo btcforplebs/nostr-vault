@@ -168,7 +168,10 @@ extension BlossomService {
             request.setValue("Nostr \(authBase64)", forHTTPHeaderField: "Authorization")
 
             do {
-                let session = isLocalhost(mirrorURL) ? localhostSession : remoteSession
+                // A take-back holds up a new upload of the same blob until
+                // the server answers, so its 30 seconds must count.
+                let outside = onlyIfUnused ? BlossomPromptSession.shared : remoteSession
+                let session = isLocalhost(mirrorURL) ? localhostSession : outside
                 let send = { [request] in try await session.data(for: request) }
                 guard let (data, response) = onlyIfUnused
                     ? try await BlobsInUse.shared.ifUnused(sha256, send) : try await send() else {
@@ -255,7 +258,7 @@ extension BlossomService {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 10
-        let session = isLocalhost(url) ? localhostSession : remoteSession
+        let session = isLocalhost(url) ? localhostSession : BlossomPromptSession.shared
         guard let (_, response) = try? await session.data(for: request) else { return nil }
         return (response as? HTTPURLResponse)?.statusCode
     }
