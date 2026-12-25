@@ -118,6 +118,8 @@ struct ComposeView: View {
     @State var draftQuoteTo: FeedNote? = nil
     /// A saved draft was picked: its reply/quote targets win, nil included.
     @State var draftLoaded = false
+    /// The loaded draft's own "Posting only to…" relays (DraftRelays).
+    @State var draftTargetRelays: [String]? = nil
 
     /// The editor's text size: 16 points scaled like `Font.appSystem(size: 16)`.
     static var editorFontSize: CGFloat {
@@ -151,6 +153,7 @@ struct ComposeView: View {
     /// Started from the Relays feed: the post goes to exactly these relays
     /// and nowhere else (StrictRelayPost). nil is the normal fan-out.
     var targetRelays: [String]? = nil
+    var effectiveTargetRelays: [String]? { DraftRelays.effective(draft: draftTargetRelays, composer: targetRelays) }
     /// The account this note is for (npub), when it isn't simply whichever is
     /// active: a reply from a note opened as another account. nil = active.
     var postAs: String? = nil
@@ -250,8 +253,8 @@ struct ComposeView: View {
                 UploadServersLink()
             }
 
-            if let targetRelays {
-                PostingOnlyToLine(relays: targetRelays)
+            if let relays = effectiveTargetRelays {
+                PostingOnlyToLine(relays: relays)
             }
 
             footer

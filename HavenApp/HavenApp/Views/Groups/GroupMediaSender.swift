@@ -11,8 +11,8 @@ import Foundation
 @MainActor
 struct GroupMediaSender {
     let ref: GroupRef
-    /// Whose message it is: a switch while it uploads stops it.
-    let account: String
+    /// The account that tapped Send: nothing uploads or goes out as another (ChatSendLock).
+    let lock: ChatSendLock
 
     struct Outcome {
         /// Items that couldn't be uploaded, with why. If any, nothing was sent.
@@ -26,21 +26,24 @@ struct GroupMediaSender {
         var outcome = Outcome()
         var links: [URL] = []
         var imetas: [[String]] = []
-        for (index, item) in items.enumerated() {
+        let groups = GroupService.shared
+        let run = await ChatSendRun.each(items, mayGo: { groups.mayGo(lock) }) { index, item in
             // "Uploading", as web and Android say in group chats.
             stage(items.count > 1 ? "Uploading \(index + 1) of \(items.count)…" : nil)
-            do {
-                let (url, imeta) = try await upload(item)
-                links.append(url)
-                imetas.append(imeta)
-            } catch {
-                outcome.failed[item.id] = error.localizedDescription
-            }
+            let (url, imeta) = try await upload(item)
+            links.append(url)
+            imetas.append(imeta)
         }
         stage(nil)
+        // The account changed: the chat keeps it all (GroupChatView).
+        guard run.stoppedAt == nil else {
+            outcome.sendError = ChatAccountChanged.message
+            return outcome
+        }
+        for (index, error) in run.failed { outcome.failed[items[index].id] = error.localizedDescription }
         guard outcome.failed.isEmpty else { return outcome }
-        outcome.sendError = await GroupService.shared.send(GroupPhoto.content(text: text, links: links), to: ref, as: account,
-                                                           extraTags: imetas + extraTags)
+        outcome.sendError = await groups.send(GroupPhoto.content(text: text, links: links), to: ref,
+                                              extraTags: imetas + extraTags, lock: lock)
         return outcome
     }
 
@@ -54,6 +57,7 @@ struct GroupMediaSender {
             let clip = try await video.compressed()
             defer { try? FileManager.default.removeItem(at: clip) }
             let size = await MediaDim.ofVideo(at: clip)
+            try GroupService.shared.check(lock)
             let blob = try await ModePostPublisher.upload(fileURL: clip, mimeType: "video/mp4",
                                                           configService: config, nostrService: nostr)
             let url = GroupPhoto.link(blob.url, mime: "video/mp4")
@@ -61,6 +65,7 @@ struct GroupMediaSender {
                                           width: size?.width, height: size?.height))
         case .pickedPhoto, .photoData:
             let photo = try await item.preparedPhoto()
+            try GroupService.shared.check(lock)
             let blob = try await ModePostPublisher.upload(data: photo.data, mimeType: photo.mimeType,
                                                           configService: config, nostrService: nostr)
             let size = MediaDim.ofImage(photo.data)
