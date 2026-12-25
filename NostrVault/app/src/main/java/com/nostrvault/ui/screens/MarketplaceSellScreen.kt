@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.nostrvault.data.model.ListingDraft
 import com.nostrvault.data.model.MarketCategory
+import com.nostrvault.ui.components.DiscardGuard
+import com.nostrvault.ui.components.DiscardOnBack
+import com.nostrvault.ui.components.DiscardPrompt
+import com.nostrvault.ui.components.rememberDiscardGuard
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -99,6 +104,13 @@ internal fun MarketplaceSellScreen(onDone: () -> Unit, viewModel: ModeComposeVie
         imageUrls = photos.map { "https://pending.invalid" },
     )
 
+    val guard = rememberDiscardGuard()
+    val changed = photos.isNotEmpty() || currency != "SATS" || category != MarketCategory.OTHER ||
+        DiscardGuard.filledIn(title, summary, description, price, location)
+    SideEffect { guard.changed = changed }
+    DiscardOnBack(guard, onDone)
+    DiscardPrompt(guard, "listing")
+    // Last, so it wins while the listing goes out.
     BackHandler(enabled = busy) {}
 
     Scaffold(
@@ -106,7 +118,7 @@ internal fun MarketplaceSellScreen(onDone: () -> Unit, viewModel: ModeComposeVie
             TopAppBar(
                 title = { Text("Sell something") },
                 navigationIcon = {
-                    IconButton(onClick = onDone, enabled = !busy) {
+                    IconButton(onClick = { guard.leave(onDone) }, enabled = !busy) {
                         Icon(NostrVaultIcons.Dismiss, contentDescription = "Cancel")
                     }
                 },
