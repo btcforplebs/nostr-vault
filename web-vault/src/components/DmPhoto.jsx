@@ -29,25 +29,26 @@ function DmImage({ link, load }) {
   const [bigger, setBigger] = useState(false)
   const [src, setSrc] = useState("")
   const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0) // each Try again opens it afresh
   useEffect(() => { if (load) setOn(true) }, [load])
   useEffect(() => {
     if (!on) return
     let url = "", gone = false
     const stop = new AbortController()
-    setBigger(false)
+    setBigger(false); setFailed(false)
     openFileLink(link, { max: tapped ? MAX_FILE : AUTO_SHOW_MAX, signal: stop.signal }).then(blob => {
       if (gone) return
       if (!/^image\//.test(blob.type)) { setFailed(true); return }
       url = URL.createObjectURL(blob); setSrc(url)
     }, e => { if (!gone) { if (e?.tooBig) { setBigger(true); setOn(false) } else setFailed(true) } })
     return () => { gone = true; stop.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [on, link, tapped])
+  }, [on, link, tries, tapped])
   if (!on) {
     let host = ""
     try { host = new URL(parseFileLink(link)?.url ?? "").host } catch {}
     return <button type="button" class="small tap-image" onClick={e => { e.stopPropagation(); setTapped(true); setOn(true) }}>{bigger ? "Bigger than it said. " : ""}Show photo{host ? ` from ${host}` : ""}</button>
   }
-  if (failed) return <span class="dm-photo-failed">This photo couldn't load.</span>
+  if (failed) return <button type="button" class="small tap-image dm-photo-failed" onClick={e => { e.stopPropagation(); setTries(n => n + 1) }}>This photo couldn't load. Try again</button>
   return src ? <img class="note-media" src={src} alt="Photo" /> : <span class="dm-photo-loading">Photo…</span>
 }
 

@@ -32,8 +32,8 @@ class ServerListPublishOnlyOnSaveTest {
         }
         assertEquals(
             listOf(
-                "fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) { publishServerListImpl(dropMesh, onRefused) }",
-                "internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) {",
+                "fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}) { publishServerListImpl(dropMesh, onRefused, onPosted) }",
+                "internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}) {",
             ),
             declared,
         )

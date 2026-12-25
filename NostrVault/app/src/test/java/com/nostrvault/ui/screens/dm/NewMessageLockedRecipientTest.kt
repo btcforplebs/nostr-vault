@@ -33,6 +33,7 @@ class NewMessageLockedRecipientTest {
         nostrService = mockk(relaxed = true) { every { profiles } returns MutableStateFlow(emptyMap()) },
         blossomService = mockk(relaxed = true),
         feedService = mockk(relaxed = true),
+        notificationManager = mockk(relaxed = true),
     )
 
     @Test fun `opened from a profile the recipient is locked and stays`() {

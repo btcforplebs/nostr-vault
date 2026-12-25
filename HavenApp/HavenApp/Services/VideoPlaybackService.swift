@@ -210,8 +210,11 @@ final class VideoPlaybackService: @unchecked Sendable {
     }
 
     /// One place that flips mute AND keeps the audio session consistent with it.
+    /// Turning the sound on stops any other clip playing with sound, unless
+    /// this one is paused and stays so (`starts` false).
     @MainActor
-    func setMuted(_ muted: Bool, on player: AVPlayer) {
+    func setMuted(_ muted: Bool, on player: AVPlayer, starts: Bool = true) {
+        if !muted && starts { VideoPlayerCache.shared.pauseOthers(than: player) }
         player.isMuted = muted
         // Switching the session deactivates it, and iOS stops every player in
         // a deactivated session, this one included: a feed video paused when

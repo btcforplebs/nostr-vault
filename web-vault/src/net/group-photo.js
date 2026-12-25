@@ -31,6 +31,15 @@ export function linkWithExtension(url, mime) {
   } catch { return url }
 }
 
+/** What a stopped send says. */
+export const STOPPED = "Stopped. Nothing was sent."
+/** `work`, or a throw as soon as `signal` stops it: a signer that never answers can't hold the box. */
+const orStopped = (work, signal) => !signal ? work : new Promise((ok, no) => {
+  const stop = () => no(new Error(STOPPED))
+  if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true })
+  Promise.resolve(work).then(ok, no).finally(() => signal.removeEventListener("abort", stop))
+})
+
 /** "Uploading 2 of 3…" while several go up (Apple DMMultiAttach.progress); "Uploading…" for one. */
 export const uploadStage = (index, count) => (count > 1 ? `Uploading ${index + 1} of ${count}…` : "Uploading…")
 
@@ -39,9 +48,9 @@ export const uploadStage = (index, count) => (count > 1 ? `Uploading ${index + 1
  * { hosted: { url, sha256, mime?, size?, width?, height? } } (from the Vault: sent by its link, not uploaded again).
  * Every upload runs first; if any fails it throws ("Photo 2 of 3: …") and nothing is sent, so the draft can go again.
  * -> null when the message is on its way (its bubble shows "Sending…"), else why not.
- * `onStage(text | "")` follows the uploads. `upload`, `servers`, `size`, `send`, `refuse` are for tests.
+ * `onStage(text | "")` follows the uploads. `signal` stops them (STOPPED is thrown); once they are up the message goes. `upload`, `servers`, `size`, `send`, `refuse` are for tests.
  */
-export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], replyTo = null, onStage = () => {}, upload = uploadPhoto, servers, size = mediaSize, send = sendGroupMessage, refuse = groupSendRefusal } = {}) {
+export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], replyTo = null, onStage = () => {}, upload = uploadPhoto, servers, size = mediaSize, send = sendGroupMessage, refuse = groupSendRefusal, signal } = {}) {
   const no = refuse(ref)
   if (no) return no
   const list = (items ?? []).slice(0, MAX_GROUP_MEDIA)
@@ -49,6 +58,7 @@ export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], rep
   let where = null
   const links = [], imeta = [], failed = []
   for (const [i, item] of list.entries()) {
+    if (signal?.aborted) throw new Error(STOPPED)
     onStage(uploadStage(i, list.length))
     try {
       if (item.hosted) {
@@ -59,16 +69,18 @@ export async function sendGroupMedia(ctx, ref, text, items, { mentions = [], rep
         links.push(url); imeta.push(imetaTag({ ...h, url }))
         continue
       }
-      where ??= servers ?? await mediaServers(ctx)
-      const up = await upload(item.file, { ctx, servers: where })
+      where ??= servers ?? await orStopped(mediaServers(ctx), signal)
+      const up = await orStopped(upload(item.file, { ctx, servers: where, signal }), signal)
       // A video's too, turned the way it plays (Apple #3380); the prepared file, not the server's copy.
       const dim = /^(image|video)\//.test(item.file?.type ?? "") ? await size(item.file) : null
       const url = linkWithExtension(up.url, up.mime)
       links.push(url); imeta.push(imetaTag({ ...up, url, ...(dim ?? {}) }))
     } catch (err) {
+      if (signal?.aborted) throw new Error(STOPPED)
       failed.push(`${list.length > 1 ? `${itemName(item)} ${i + 1} of ${list.length}` : itemName(item)}: ${err?.message || err}`)
     }
   }
+  if (signal?.aborted) throw new Error(STOPPED)
   onStage("")
   if (failed.length) throw new Error(`Nothing was sent. ${failed.join(" · ")}`)
   return send(groupMediaContent(text, links), ref, { mentions, replyTo, imeta })

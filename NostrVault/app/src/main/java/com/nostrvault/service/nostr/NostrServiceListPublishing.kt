@@ -509,13 +509,15 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         publishedFirst: Boolean = false,
         onPosted: () -> Unit = {},
         onRefused: (String) -> Unit = {},
+        onUnchanged: () -> Unit = {},
         keepAlso: (String) -> Boolean = { false },
         adjust: (List<List<String>>) -> List<List<String>>? = { it },
     ) {
         val owner = ownerHexPubkey
         val bases = configStore.config.value.appSupportDir?.let { ListMerge.Bases(java.io.File(it, ListMerge.BASES_FILE)) }
         val baseKey = "$kind:$owner"
-        publishMergedList(kind, owner, forceOwner = true, extraRelays = extraRelays, onPosted = onPosted, onRefused = onRefused) { published ->
+        publishMergedList(kind, owner, forceOwner = true, extraRelays = extraRelays, onPosted = onPosted, onRefused = onRefused,
+            onUnchanged = { onUnchanged() }, onNotSigned = { onRefused("It wasn't signed. Try again.") }) { published ->
             val base = bases?.get(baseKey)?.map(ListMerge::key)?.toSet()
             val keep = { value: String -> base == null || ListMerge.key(value) !in base || keepAlso(value) }
             val tags = if (publishedFirst) {
@@ -599,13 +601,16 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         publishOwnerEntryList(10006, "relay", relays)
     }
 
-    internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) {
+    internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}) {
         val config = configStore.config.value
         val mirrors = config.activeBlossomMirrors
         // Only what the owner chose on Media Servers changes the mesh entries (Logen 2026-11-08).
         val add = config.serverListAddMesh
         val drop = (dropMesh + config.serverListDropMesh).distinct()
-        if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty()) return
+        if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty()) {
+            onRefused(ServerListRelays.NOTHING_TO_LIST)
+            return
+        }
         // Every write relay the owner's 10002 names, and purplepag.es, not only this phone's broadcast
         // list: readers look a 10063 up on the author's write relays (Logen 2026-10-22: each list landed
         // on one relay). The owner's list, never an added account's while it is active (#3939).
@@ -618,11 +623,12 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val cleared = {
             configStore.update { it.copy(serverListAddMesh = it.serverListAddMesh - add.toSet(), serverListDropMesh = it.serverListDropMesh - drop.toSet()) }
             fetchServerList(ownerHexPubkey)
+            onPosted()
         }
         // A desktop Vault's entry is its media switch's (Desktop Vaults P7, §2.4): a Save neither adds nor drops it.
         val vaultHosts = config.desktopVaultsInEffect.mapNotNull { it.hostKey }.toSet()
         val isVault = { url: String -> com.nostrvault.relay.DesktopVaultsLists.hostKey(url) in vaultHosts }
-        publishOwnerEntryList(10063, "server", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, keepAlso = isVault) { tags ->
+        publishOwnerEntryList(10063, "server", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, onUnchanged = { onRefused(ServerListRelays.NOTHING_TO_LIST) }, keepAlso = isVault) { tags ->
             val servers = tags.filter { it.size >= 2 && it[0] == "server" }.map { it[1] }
             val merged = com.nostrvault.fips.HomeVaultRules.mergeServerList(servers, servers, add, drop)
                 ?: return@publishOwnerEntryList null
@@ -633,6 +639,9 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
 /** Where a 10063 goes besides the broadcast relays. Pure for the tests. */
 internal object ServerListRelays {
     const val INDEX_RELAY = "wss://purplepag.es"
+
+    /** An empty list is never published, so the old one stays up. */
+    const val NOTHING_TO_LIST = "Your public list needs at least one public media server, so it stays as it was."
 
     /**
      * The owner's published 10002 write relays and purplepag.es, minus what the broadcast already

@@ -80,7 +80,7 @@ test("through dms.js sendMessage: words (kind 14), a locked photo (kind 15), a V
 
 test("the DM screen uses the group's + menu, tray, Vault sheet and who-reacted sheet", () => {
   const conv = src("screens/ConversationScreen.jsx")
-  for (const part of ["<GroupAttachButton", "<GroupAttachTray", "<GroupVaultPicker", "useGroupTray(peer", "useReactorTaps(thread", "<GroupReactorsSheet"]) assert.ok(conv.includes(part), part)
+  for (const part of ["<GroupAttachButton", "<GroupAttachTray", "<GroupVaultPicker", "useGroupTray(draft", "useReactorTaps(thread", "<GroupReactorsSheet"]) assert.ok(conv.includes(part), part)
   assert.doesNotMatch(conv, /dm-photo-button/, "the single Photo button is gone")
   // A chip tap names the bubble's data-id (the wrap id); the chips are keyed on the rumor id.
   assert.match(conv, /chipsOf\(rows\.find\(m => m\.id === reactorsOf\)\?\.rid\)/)

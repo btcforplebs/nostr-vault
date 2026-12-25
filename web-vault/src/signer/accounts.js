@@ -4,6 +4,7 @@ import { loadSession, saveSession, forgetAccount, checkedPubkey } from "../sessi
 import { storeNames, forgetAccountKeys } from "../haven/vault.js"
 import { mediaShapes } from "../net/media-shapes.js"
 import { clearGridShapes } from "../net/media-mosaic.js"
+import { askBeforeSwitch } from "../net/unsent.js"
 import { findExtension } from "./nip07.js"
 import { bunkerSigner } from "./nip46.js"
 import { checkAppAccount } from "./app.js"
@@ -24,6 +25,7 @@ export async function checkExtensionAccount(account, find = findExtension) {
  * is also what makes this page's other tabs stop and reload (vault.js onSignedOutElsewhere).
  */
 export async function switchAccount({ account, vault, signer, storage = localStorage, reload = () => location.replace(location.pathname) }) {
+  askBeforeSwitch() // a message that hasn't gone out would be lost
   if (account.method === "nip07") await checkExtensionAccount(account)
   if (account.method === "app") await checkAppAccount(account)
   await vault?.haven.stop().catch(() => {})

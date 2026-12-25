@@ -111,7 +111,7 @@ struct CalendarReviewView: View {
         let tags = CalendarShareTags.tags(ev, d: UUID().uuidString.lowercased())
         publishing = true
         error = nil
-        Task {
+        SharePortalInbox.shared.work.start(intent.id) {
             do {
                 try await SharePortalPosting.publish(kind: CalendarShareTags.kind(for: ev), content: ev.description,
                                                      tags: tags, for: intent)

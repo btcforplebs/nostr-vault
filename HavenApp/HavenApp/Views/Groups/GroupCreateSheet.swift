@@ -96,6 +96,8 @@ struct GroupCreateSheet: View {
                 }
             }
         }
+        // Closed while creating, the group was still made.
+        .interactiveDismissDisabled(creating)
     }
 
     private func create() {

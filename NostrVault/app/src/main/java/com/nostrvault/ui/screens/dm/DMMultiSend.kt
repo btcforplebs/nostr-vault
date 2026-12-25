@@ -34,6 +34,8 @@ internal object DMMultiSend {
         dmService: DMService,
         /** False once the account switched: nothing more goes out. */
         stillOk: () -> Boolean = { true },
+        /** The account it was written on: the service refuses to seal it as any other. */
+        writtenAs: String? = null,
         onWordsSent: () -> Unit = {},
         onProgress: (String?) -> Unit = {},
         onSent: (DMPickedItem<GroupMediaSender.Item>) -> Unit = {},
@@ -45,13 +47,14 @@ internal object DMMultiSend {
         var last: Long? = null
         if (text.isNotEmpty()) {
             if (!stillOk()) return items.size
-            dmService.sendMessage(recipient, text, false, replyTo = reply)
+            dmService.sendMessage(recipient, text, false, replyTo = reply, writtenAs = writtenAs)
             reply = null
             onWordsSent()
             last = now()
         }
         var failed = 0
         for ((index, item) in items.withIndex()) {
+            if (!stillOk()) return items.size - index
             onProgress(DMMultiAttach.progress(index, items.size))
             try {
                 when (val step = DMVaultSend.plan(item.media)) {
@@ -61,7 +64,7 @@ internal object DMMultiSend {
                         val stamp = DMMultiAttach.nextStamp(now(), last)
                         DMVaultSend.waitMs(System.currentTimeMillis(), stamp).takeIf { it > 0 }?.let { delay(it) }
                         last = stamp
-                        dmService.sendMessage(recipient, step.url, false, replyTo = reply)
+                        dmService.sendMessage(recipient, step.url, false, replyTo = reply, writtenAs = writtenAs)
                     }
                     is DMVaultSend.Step.Lock, is DMVaultSend.Step.LockFile, is DMVaultSend.Step.FetchLock -> {
                         val file = when (step) {
@@ -72,7 +75,7 @@ internal object DMMultiSend {
                         if (!stillOk()) return items.size - index
                         val stamp = DMMultiAttach.nextStamp(now(), last)
                         last = stamp
-                        dmService.sendMessage(recipient, "", false, DMFileSend(file, stamp), replyTo = reply)
+                        dmService.sendMessage(recipient, "", false, DMFileSend(file, stamp), replyTo = reply, writtenAs = writtenAs)
                     }
                 }
                 reply = null

@@ -187,6 +187,7 @@ struct PodcastShowEditorView: View {
         case .notTaken?: return "No relay took your show, so it isn't out yet. Your details are kept. Try again."
         case .asMeTaken?: return "Your account already is a show, so nothing was sent. Give this one its own key."
         case .show(.accountChanged)?: return "The account changed. Nothing was sent."
+        case .listAccountChanged?: return "The account changed before your list of shows was updated. Switch back and try again."
         case .show(.noKey)?: return "This show's key isn't on this device for this account."
         case .show(.refused(let why))?: return "Not sent: \(why)."
         default: return "Couldn't publish. Try again."

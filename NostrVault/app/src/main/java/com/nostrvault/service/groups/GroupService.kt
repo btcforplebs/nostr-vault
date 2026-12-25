@@ -135,6 +135,12 @@ class GroupService internal constructor(
     val states: StateFlow<Map<GroupRef, GroupState>> = _states.asStateFlow()
     internal val _outgoing = MutableStateFlow<Map<String, Outgoing>>(emptyMap())
     val outgoing: StateFlow<Map<String, Outgoing>> = _outgoing.asStateFlow()
+
+    /** Every change to [outgoing] goes through here, so what isn't sent yet is on the device too ([GroupUnsentStore]). */
+    internal fun setOutgoing(next: Map<String, Outgoing>) {
+        _outgoing.value = next
+        GroupUnsentStore.save(prefs, account, next.values)
+    }
     private val _relayStates = MutableStateFlow<Map<String, WebSocketClient.ConnectionState>>(emptyMap())
     val relayStates: StateFlow<Map<String, WebSocketClient.ConnectionState>> = _relayStates.asStateFlow()
     /** The 10009 read finished (found or not) for this account. */
@@ -264,11 +270,22 @@ class GroupService internal constructor(
         publishedList = null
         _listLoaded.value = false
         account = next
+        _outgoing.value = GroupUnsentStore.load(prefs, next, allowLoopback)
         _entries.value = emptyList()
         requests.load()
         if (next.isEmpty()) return
         apply(store().shown(allowLoopback))
         scope.launch { refreshList() }
+    }
+
+    /**
+     * [hex] was removed from this device: its unsent messages go too. If the switch away from it hasn't reached here
+     * yet, this drops the account first, so a send still running can't save its message again.
+     */
+    suspend fun forgetAccount(hex: String) = withContext(main) {
+        if (hex.isEmpty()) return@withContext
+        if (account == hex) load("")
+        GroupUnsentStore.forget(prefs, hex)
     }
 
     internal fun store(): GroupListStore = GroupListStore.load(prefs, account)
@@ -550,7 +567,7 @@ class GroupService internal constructor(
                 if (sub.role != SubRole.CONTENT) return
                 val message = GroupMessage.from(event, ref, account) ?: return
                 if (insert(ref, message) && live && !message.isFromMe) _arrivals.tryEmit(ref to message)
-                if (event.id in _outgoing.value) _outgoing.value = _outgoing.value - event.id
+                if (event.id in _outgoing.value) setOutgoing(_outgoing.value - event.id)
             }
             GroupReacting.DELETE_KIND -> {
                 if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return

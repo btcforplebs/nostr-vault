@@ -27,3 +27,8 @@ export function keyCommand({ key, metaKey = false, ctrlKey = false, altKey = fal
   if (key === "g") return { pending: "g" }
   return SINGLE[key] ? { cmd: SINGLE[key] } : null
 }
+
+/** What is drawn over the page and owns the keys while it's open: a photo or video full screen, a menu, a sheet. */
+export const OVERLAY = "dialog[open], .lightbox, .dash-sheet, .ctx-menu, .side-pop, .vault-menu-list, .more-menu, .zap-picker, #mention-picker"
+/** What ⌘↩ presses in a box with no form: the composer's Post, else the screen's main button. */
+export const SEND_BUTTON = "button.compose-post:not(:disabled), button.primary:not(:disabled)"

@@ -94,6 +94,15 @@ class FollowListViewModel @Inject constructor(
     val followed: StateFlow<List<String>> = feedService.followedPubkeys
 
     private val _following = MutableStateFlow<List<String>>(emptyList())
+    /** Whether [following] is known: an empty list isn't "no one" before that. */
+    private val _followingRead = MutableStateFlow(FollowingRead.LOADING)
+    val followingRead: StateFlow<FollowingRead> = if (isOwn) {
+        feedService.followListIsKnown.map { if (it) FollowingRead.READ else FollowingRead.LOADING }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, FollowingRead.LOADING)
+    } else {
+        _followingRead.asStateFlow()
+    }
+
     /** Contact-list order. */
     val following: StateFlow<List<String>> = if (isOwn) {
         feedService.followedPubkeys
@@ -272,8 +281,16 @@ class FollowListViewModel @Inject constructor(
         _followers.value = next
     }
 
+    /** Try again, after their list couldn't be read. */
+    fun retryFollowing() {
+        if (!isOwn && _followingRead.value == FollowingRead.NOT_FOUND) viewModelScope.launch { loadFollowing() }
+    }
+
     private suspend fun loadFollowing() {
-        val event = nostrService.fetchNewestReplaceable(3, subject, relays) ?: return
+        _followingRead.value = FollowingRead.LOADING
+        val event = nostrService.fetchNewestReplaceable(3, subject, relays)
+        _followingRead.value = if (event == null) FollowingRead.NOT_FOUND else FollowingRead.READ
+        if (event == null) return
         _following.value = event.tags
             .filter { it.size >= 2 && it[0] == "p" && it[1] != subject }
             .map { it[1] }
