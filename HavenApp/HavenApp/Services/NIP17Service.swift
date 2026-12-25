@@ -156,10 +156,8 @@ enum NIP17Service {
             timestamp: giftWrapTimestamp
         )
 
-        // Mine PoW + sign gift wrap with ephemeral key
-        let powSnap = PowPreferences.snapshot()
-        let dmDiff = powSnap.dmEnabled ? powSnap.dmDifficulty : 0
-        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in MineAndSignEventC(p[0], p[1], Int32(dmDiff), Int32(10_000_000)) }) else {
+        // Sign gift wrap with ephemeral key
+        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in SignEventC(p[0], p[1]) }) else {
             throw NIP17Service.NIP17Error.eventSigningFailed
         }
 
@@ -242,10 +240,8 @@ enum NIP17Service {
         let encryptedSeal = try NIP44Service.encrypt(plaintext: sealJSONForEncryption, recipientPubkey: giftWrapRecipient, senderPrivkey: ephemeralSk)
         let giftWrapEventJSON = try buildGiftWrapEventJSON(ephemeralPubkey: ephemeralPk, encryptedContent: encryptedSeal, recipientPubkey: giftWrapRecipient, timestamp: giftWrapTimestamp)
 
-        // Mine PoW + sign gift wrap with ephemeral key
-        let powSnap = PowPreferences.snapshot()
-        let dmDiff = powSnap.dmEnabled ? powSnap.dmDifficulty : 0
-        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in MineAndSignEventC(p[0], p[1], Int32(dmDiff), Int32(10_000_000)) }) else { throw NIP17Error.eventSigningFailed }
+        // Sign gift wrap with ephemeral key
+        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in SignEventC(p[0], p[1]) }) else { throw NIP17Error.eventSigningFailed }
 
         let giftWrapStr = String(cString: giftWrapCStr)
         free(giftWrapCStr)

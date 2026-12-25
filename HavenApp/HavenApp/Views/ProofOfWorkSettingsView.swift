@@ -17,28 +17,6 @@ struct ProofOfWorkSettingsView: View {
             } header: {
                 Text("Notes & Replies")
             }
-
-            Section {
-                Toggle("Enable for Reactions", isOn: $prefs.reactionPowEnabled)
-                if prefs.reactionPowEnabled {
-                    Stepper("Difficulty: \(prefs.reactionDifficulty) bits",
-                            value: $prefs.reactionDifficulty,
-                            in: PowPreferences.minDifficulty...PowPreferences.maxDifficulty)
-                }
-            } header: {
-                Text("Reactions")
-            }
-
-            Section {
-                Toggle("Enable for DMs", isOn: $prefs.dmPowEnabled)
-                if prefs.dmPowEnabled {
-                    Stepper("Difficulty: \(prefs.dmDifficulty) bits",
-                            value: $prefs.dmDifficulty,
-                            in: PowPreferences.minDifficulty...PowPreferences.maxDifficulty)
-                }
-            } header: {
-                Text("Direct Messages")
-            }
         }
         .warmFormBackground()
         #if os(iOS)
