@@ -56,11 +56,19 @@ internal class FipsWebViewClient(
         val fromMesh = FipsUrl.meshNpub(view.url) != null
         // x.com sends in-app browsers to `x-safari-https://…`: open the real link here.
         if (isMain) FipsUrl.unwrapAppRedirect(url)?.let { real ->
-            if (real == lastUnwrapped) { lastUnwrapped = null; onExternal(real) } else { lastUnwrapped = real; view.loadUrl(real) }
+            // A `.fips` link in the wrapper opens over the mesh or is refused: it never leaves for another browser.
+            if (FipsUrl.isFipsHost(FipsUrl.hostOf(real))) FipsUrl.siteUrl(real)?.let { view.loadUrl(it) } ?: showPage(view, MeshPage.Refused, real)
+            else if (real == lastUnwrapped) { lastUnwrapped = null; onExternal(real) }
+            else { lastUnwrapped = real; view.loadUrl(real) }
             return true
         }
         return when (val nav = FipsUrl.navigation(url, isMain, fromMesh)) {
-            FipsUrl.Navigation.Allow -> false
+            FipsUrl.Navigation.Allow -> {
+                // shouldInterceptRequest is never asked about a redirect's target, so a `.fips` one would go to DNS: load it afresh.
+                val site = if (isMain && request.isRedirect) FipsUrl.siteUrl(url) else null
+                site?.let { view.loadUrl(it) }
+                site != null
+            }
             is FipsUrl.Navigation.Load -> { view.loadUrl(nav.url); true }
             FipsUrl.Navigation.Refuse -> {
                 if (isMain) showPage(view, MeshPage.Refused, url)
