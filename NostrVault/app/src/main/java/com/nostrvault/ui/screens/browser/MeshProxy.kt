@@ -1,5 +1,7 @@
 package com.nostrvault.ui.screens.browser
 
+import android.os.Handler
+import android.os.Looper
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -32,7 +34,11 @@ internal object MeshProxy {
     private const val DEAD_END = "http://127.0.0.1:9"
     private val now = Executor { it.run() }
     private enum class Rules { Mesh, Web, None }
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    /** What WebView was last told. Main thread only. */
     private var on: Rules? = null
+    /** What the browser on screen needs, decided on any thread and told to WebView on the main one. */
+    private var wanted = Rules.None
     private var owner: Any? = null
     private val released: MutableSet<Any> = Collections.newSetFromMap(WeakHashMap())
 
@@ -41,40 +47,53 @@ internal object MeshProxy {
      * intercept thread about to hand the page its first byte; the main thread passes false.
      */
     fun set(owner: Any, mesh: Boolean, wait: Boolean) {
-        val done = CountDownLatch(1)
         synchronized(this) {
             if (owner in released) return
             this.owner = owner
-            if (!apply(if (mesh) Rules.Mesh else webRules(), done)) return
+            wanted = if (mesh) Rules.Mesh else webRules()
         }
-        if (wait) done.await(2, TimeUnit.SECONDS)
+        val told = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        onMain { tell(done); told.countDown() }
+        if (wait && told.await(10, TimeUnit.SECONDS)) done.await(2, TimeUnit.SECONDS)
     }
 
     /** [owner] closed: it decides nothing from now on, and the override goes if it was the one that set it. */
-    fun release(owner: Any) = synchronized(this) {
-        released += owner
-        if (this.owner === owner) {
+    fun release(owner: Any) {
+        synchronized(this) {
+            released += owner
+            if (this.owner !== owner) return
             this.owner = null
-            apply(Rules.None, done = null)
+            wanted = Rules.None
         }
+        onMain { tell(CountDownLatch(1)) }
+    }
+
+    /**
+     * WebView's own call waits for the main thread. Made from an intercept thread that held the lock, it crashed the
+     * app whenever the main thread was waiting for that lock: so only the main thread makes it, and nobody waits for
+     * the main thread while holding the lock.
+     */
+    private fun onMain(run: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) run() else main.post(run)
     }
 
     private fun webRules(): Rules =
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS) && System.getProperty("http.proxyHost").isNullOrEmpty()) Rules.Web
         else Rules.None
 
-    /** False when there was nothing to change. */
-    private fun apply(rules: Rules, done: CountDownLatch?): Boolean {
-        if (!isSupported || on == rules) return false
+    /** Tells WebView the latest [wanted], if it doesn't have it. [done] opens once WebView has it. Main thread. */
+    private fun tell(done: CountDownLatch) {
+        val rules = synchronized(this) { wanted }
+        if (!isSupported || on == rules) return done.countDown()
         on = rules
         val config = ProxyConfig.Builder().addProxyRule(DEAD_END)
         when (rules) {
             Rules.Mesh -> config.removeImplicitRules()
             // Reversed: the list is what goes to the dead end, and everything else goes out as usual.
             Rules.Web -> config.addBypassRule("*.fips").addBypassRule("*.fips.").addBypassRule("fips").setReverseBypassEnabled(true)
-            Rules.None -> { ProxyController.getInstance().clearProxyOverride(now) { done?.countDown() }; return true }
+            Rules.None -> return ProxyController.getInstance().clearProxyOverride(now) { done.countDown() }
         }
-        ProxyController.getInstance().setProxyOverride(config.build(), now) { done?.countDown() }
-        return true
+        ProxyController.getInstance().setProxyOverride(config.build(), now) { done.countDown() }
     }
 }
