@@ -32,6 +32,7 @@ const WORDS = {
   unclear_login: "The address to log in to isn't clear, so it wasn't signed.",
   wrong_date: "This computer's clock looks wrong, so it wasn't signed. Check the date and time, then try again.",
   bad_request: "The app couldn't read what it was asked to sign, so nothing was signed.",
+  not_saved: "The app couldn't save its record of this, so nothing was signed. Is this computer's disk full?",
   declined: "You said no, so nothing was signed.",
   cancelled: "You cancelled, so nothing changed.",
   no_key: "This account's key isn't on this computer any more. Add it again under Accounts › Add Account.",

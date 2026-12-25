@@ -393,22 +393,39 @@ class Keys:
         self.keyring = keyring or Keyring()
         self.box_npub = box_npub
         self.opened = None  # the account open now
+        self.box = ""  # the mesh npub nv-signer has for it
 
     def accounts(self):
         return self.files.accounts()
+
+    def made(self):
+        """The keys made here that haven't signed a profile, a follow list or a relay list yet, and when, from
+        nv-signer's own record (copies.go, inMade). A record that is missing or can't be read: not made here."""
+        out = []
+        for pubkey in self.accounts():
+            try:
+                with open(os.path.join(self.files.folder, pubkey + ".lists"), encoding="utf-8") as f:
+                    kept = json.load(f)
+                at, lists = kept.get("madeAt"), kept.get("lists") or {}
+            except (OSError, ValueError, AttributeError):
+                continue
+            if type(at) is int and at > 0 and not any(kind in lists for kind in ("0", "3", "10002")):
+                out.append({"pubkey": pubkey, "at": at})
+        return out
 
     def end(self):
         self.opened = None
         self.signer.end()
 
     def _open(self, pubkey, ncryptsec, password):
-        res = self.signer.call("open", pubkey=pubkey, ncryptsec=ncryptsec, password=password, boxNpub=self.box_npub() or "")
-        self.opened = res["pubkey"]
+        box = self.box_npub() or ""
+        res = self.signer.call("open", pubkey=pubkey, ncryptsec=ncryptsec, password=password, boxNpub=box)
+        self.opened, self.box = res["pubkey"], box
 
     def _save(self, pubkey, ncryptsec, password):
         """The order that loses no key: file, read back, open, and only then the keyring."""
         def opens(locked):
-            if self.signer.call("import", ncryptsec=locked, password=password)["pubkey"] != pubkey:
+            if self.signer.call("import", ncryptsec=locked, password=password, check=True)["pubkey"] != pubkey:
                 raise Trouble("wrong_account", "That key is for another account.")
 
         self.files.save(pubkey, ncryptsec, opens)
@@ -507,6 +524,10 @@ class Keys:
 
     def page(self, op, pubkey, event=None, deleted=None, scheme=None, peer=None, text=None):
         """What the web page may ask for, and nothing else. -> the answer, or one with "ask" for nv_key_ui's Question."""
+        box = self.box_npub() or ""
+        if box and box != self.box and pubkey == self.opened:  # made during setup, before the box had its mesh key
+            self.signer.call("box", pubkey=pubkey, boxNpub=box)
+            self.box = box
         if op == "sign":
             more = {} if deleted is None else {"deleted": deleted}  # the whole events a deletion names by id
             return self.signer.call("sign", pubkey=pubkey, event=event, **more)

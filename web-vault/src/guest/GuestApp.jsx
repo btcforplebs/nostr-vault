@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ThreadScreen, PersonScreen } from "../screens/lazy-screens.js"
 import { SignInScreen } from "../screens/SignInScreen.jsx"
 import { WelcomeScreen } from "../screens/WelcomeScreen.jsx"
+import { useAppKeys } from "../components/AppKeySignIn.jsx"
+import { unusedKeys } from "../signer/app.js"
 import { learn } from "../shell.js"
 import { setActionContext } from "../net/actions.js"
 import { setQuoteSource } from "../net/quotes.js"
@@ -46,6 +48,10 @@ export function GuestApp({ bootHash, onSignedIn, startWith = null }) {
   const viewing = id || person
   // Any other app address (Message, a hashtag, an old link) needs an account: sign-in, with a way back.
   const home = !hash || hash === "#" || hash === "#/"
+  // The Linux app has a key this page doesn't use yet, made or brought in while setting the vault up: sign-in, which
+  // offers it, in place of Welcome's "Bring an account".
+  const app = useAppKeys()
+  useEffect(() => { if (home && app && unusedKeys(app.keys).length) setSigningIn(true) }, [app])
   if (signingIn || (!viewing && !home)) {
     const back = signingIn ? () => setSigningIn(false) : lastId.current ? () => history.back() : () => { location.hash = "#/" }
     return (

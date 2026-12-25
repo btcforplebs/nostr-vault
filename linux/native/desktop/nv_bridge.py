@@ -33,7 +33,7 @@ HANDLER = "nvSigner"
 VERSION = 1
 OPS = ("hello", "sign", "encrypt", "decrypt", "add", "move", "backup", "signout", "delete")
 CODES = {"cancelled", "declined", "locked", "no_key", "signer_gone", "wrong_place", "secret_key", "mesh", "no_server",
-         "unclear_login", "wrong_date", "bad_request"}
+         "unclear_login", "wrong_date", "bad_request", "not_saved"}
 ID = re.compile(r"[0-9a-f]{32}")
 TRIES = 3  # a key that opened and is closed again at once: another account's request got in between
 CLEARED = "offline-copy-cleared"
@@ -335,7 +335,8 @@ class Bridge:
         return pubkey
 
     def _hello(self, ask, _q):
-        self.answer(ask, keys=self.screens.keys.accounts())
+        keys = self.screens.keys
+        self.answer(ask, keys=keys.accounts(), made=keys.made())
 
     def _sign(self, ask, q):
         if not isinstance(q.get("event"), dict):
