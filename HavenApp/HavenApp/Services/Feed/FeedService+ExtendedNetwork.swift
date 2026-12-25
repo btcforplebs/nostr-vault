@@ -33,6 +33,7 @@ extension FeedService {
         }
 
         isLoadingExtendedNetwork = true
+        let account = ConfigService.shared.activeAccountHexPubkey
         connectionStatus = "Analyzing network..."
 
         // One completion, whichever path gets there first. The timer and the
@@ -57,6 +58,8 @@ extension FeedService {
         let candidates: [URL] = ([localRelayURL] + externalRelayURLs).compactMap { $0 }
         fetchExtendedNetworkInParallel(from: candidates, rootPubkeys: followedPubkeys) { [weak self] mutualCounts, everyRelayAnswered in
             guard let self = self else { return }
+            // Asked for the account before a switch: its people aren't this one's.
+            guard account == ConfigService.shared.activeAccountHexPubkey else { return }
             self.extendedNetworkTimeout?.invalidate()
             self.extendedNetworkPubkeys = ContactManager.rankExtendedNetwork(mutualCounts: mutualCounts)
             // Only a tally every relay finished is worth keeping for an hour;
