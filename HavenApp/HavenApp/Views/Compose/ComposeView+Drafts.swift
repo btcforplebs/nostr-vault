@@ -11,7 +11,7 @@ import UIKit
 extension ComposeView {
     func handleCancelTapped() {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasSavableContent = !trimmed.isEmpty && (trimmed.contains(" ") || trimmed.count > 10)
+        let hasSavableContent = !attachments.isEmpty || (!trimmed.isEmpty && (trimmed.contains(" ") || trimmed.count > 10))
         if hasSavableContent {
             showingDiscardConfirm = true
         } else {
@@ -22,12 +22,26 @@ extension ComposeView {
         }
     }
 
-    /// Save Draft keeps the text and the links in it. A photo still going up
-    /// has no link there, so it would be public with nothing pointing to it.
+    /// Save Draft keeps the text and the photos (`keepDraft`). One still
+    /// going up has no link in the text, so its upload is stopped: it would be
+    /// public with nothing pointing to it. It goes up again from the draft.
     func saveDraftAndDismiss() {
         note.cancelled = true
+        autoSaveTask?.cancel()
+        let keptAll = keepDraft(durable: true, author: draftAuthorHex)
+        syncDraft()
+        lastSavedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
         for attachment in note.attachments where !attachment.upload.isFinished { withdraw(attachment.id) }
         performDismiss()
+        if !keptAll {
+            ErrorNotificationManager.shared.show("Your draft is saved, but a photo or video couldn't be kept with it.")
+        }
+    }
+
+    /// The draft's copy in the vault. Photos with no link yet stay on this device.
+    private func syncDraft() {
+        guard let id = draftId else { return }
+        Task { await DraftService.shared.syncDraft(id: id) }
     }
 
     func discardDraftAndDismiss() {
@@ -56,22 +70,9 @@ extension ComposeView {
         if !trimmed.isEmpty
             && (trimmed.contains(" ") || trimmed.count > 10)
             && trimmed != lastSavedContent {
-            let id = draftId ?? UUID().uuidString
-            if draftId == nil { draftId = id }
-
-            // Fire off save — local disk write happens immediately inside saveDraft,
-            // relay sync is best-effort and queued if unavailable
-            Task {
-                await DraftService.shared.saveDraft(
-                    draftId: id,
-                    content: convertMentionsToNostr(content),
-                    replyTo: effectiveReplyTo,
-                    quoteTo: effectiveQuoteTo,
-                    taggedPubkeys: taggedPubkeys,
-                    targetRelays: effectiveTargetRelays,
-                    authorPubkey: draftAuthorHex
-                )
-            }
+            // On disk at once; the vault copy is best-effort and queued if unavailable
+            keepDraft(durable: true, author: draftAuthorHex)
+            syncDraft()
         }
 
         if let onDismiss = onDismiss {
@@ -101,26 +102,12 @@ extension ComposeView {
             // Re-check after waking — a post may have started during the debounce
             guard !isPosting else { return }
 
-            let id = draftId ?? UUID().uuidString
-            if draftId == nil {
-                await MainActor.run { draftId = id }
-            }
-
             // Device copy only. Signing the relay copy here asked a remote
             // signer on every typing pause (about ten signs per note); it is
             // signed once, when the composer closes (performDismiss), so
             // `lastSavedContent` (what the relay has) is left alone.
             await MainActor.run {
-                DraftService.shared.saveDraftLocally(
-                    draftId: id,
-                    content: convertMentionsToNostr(content),
-                    replyTo: effectiveReplyTo,
-                    quoteTo: effectiveQuoteTo,
-                    taggedPubkeys: taggedPubkeys,
-                    targetRelays: effectiveTargetRelays,
-                    authorPubkey: draftAuthorHex,
-                    durable: false
-                )
+                keepDraft(durable: false, author: draftAuthorHex)
             }
         }
     }
@@ -179,6 +166,7 @@ extension ComposeView {
         } else {
             draftQuoteTo = nil
         }
+        restorePhotos(of: draft)
     }
 }
 
