@@ -6,6 +6,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.GatedArticle
+import com.nostrvault.data.model.PostingAccount
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -174,6 +175,20 @@ class GatedArticleServiceTest {
         // Fully paid: paying again sends nothing.
         s.pay(split, splitGated)
         coVerify(exactly = 2) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun aSwitchBetweenSharesDoesntZapTheRestAsTheOtherAccount() = runBlocking {
+        var active = PostingAccount.Lock("npubA", reader)
+        every { nostr.lockPostingAccount() } answers { active }
+        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any()) } coAnswers {
+            active = PostingAccount.Lock("npubB", "d".repeat(64))
+            Result.success(Unit)
+        }
+        val s = service()
+        val error = runCatching { s.pay(split, splitGated) }.exceptionOrNull()
+        assertTrue(error.toString(), error?.message.orEmpty().startsWith("The account changed"))
+        coVerify(exactly = 1) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+        assertEquals(listOf(other), s.unpaidShares(split, splitGated).map { it.pubkey })
     }
 
     @Test fun walletRefusalsMoveNoMoneyButAFailedPaymentMayHave() {

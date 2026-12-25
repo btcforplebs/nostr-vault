@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,6 +68,7 @@ import com.nostrvault.ui.screens.dm.DMMultiAttach
 import com.nostrvault.ui.screens.dm.DMPastedImage
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
+import com.nostrvault.ui.components.WrittenAs
 import com.nostrvault.ui.components.MessageMentionQuery
 import com.nostrvault.ui.components.ChatMentionTokens
 import com.nostrvault.ui.components.hideKeyboardOnDragDown
@@ -184,10 +186,35 @@ fun GroupChatScreen(
         }
     }
 
+    // Whose words and photos these are (WrittenAs): kept with the draft when a switch comes while the chat is under another page.
+    var writtenAs by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        snapshotFlow { Pair(draft.text.isNotBlank() || attachments.isNotEmpty(), draft.text.length) }.collect { (hasContent, _) ->
+            writtenAs = WrittenAs.next(writtenAs, viewModel.groups.account, hasContent)
+        }
+    }
+    // Words that didn't go out after this chat was left come back to the account that wrote them.
+    val unsent = GroupUnsentText.peek(viewModel.groups.account, ref)
+    LaunchedEffect(unsent) {
+        if (unsent != null && draft.text.isEmpty()) {
+            val account = viewModel.groups.account
+            GroupUnsentText.take(account, ref) ?: return@LaunchedEffect
+            draft.setTextAndPlaceCursorAtEnd(unsent.text)
+            mentionTokens.putAll(unsent.mentions)
+            writtenAs = account
+        }
+    }
+
     fun send() {
         val text = draft.text.toString()
         val picked = attachments
         if ((text.isBlank() && picked.isEmpty()) || sending || !viewModel.canSign) return
+        val account = writtenAs.ifEmpty { viewModel.groups.account }
+        // Written on another account: nothing goes out, and the box keeps it.
+        if (!WrittenAs.mayGo(account, viewModel.groups.account)) {
+            sendError = WrittenAs.NOT_SENT
+            return
+        }
         val tokens = mentionTokens.toMap()
         val parent = replyingTo
         val replyTags = parent?.let { GroupReply.tags(it.id, it.senderPubkey, ref.relayUrl, viewModel.groups.account) }.orEmpty()
@@ -200,24 +227,28 @@ fun GroupChatScreen(
         sendError = null
         sending = true
         inFlight.set(true)
-        val account = viewModel.groups.account
         val appContext = context.applicationContext
         GroupChatSendScope.launch {
             // Every item goes up first; one kind 9 then carries them all. A failure before anything
             // went out gives the words back and keeps the tray; after that the bubble carries it.
             val outcome = GroupMediaSender.send(
                 picked, resolved.content,
-                upload = { GroupMediaSender.upload(context, it, viewModel.blossomService) },
+                upload = {
+                    if (viewModel.groups.account != account) throw IllegalStateException(GroupService.ACCOUNT_CHANGED)
+                    GroupMediaSender.upload(context, it, viewModel.blossomService)
+                },
                 onProgress = { uploadLine = it },
             ) { content, imetas ->
                 // A mention in a group also tags its person (MessageMentionQuery.groupPTags); each item adds its imeta.
                 // Another account by now: never post as it.
-                if (viewModel.groups.account != account) GroupService.ACCOUNT_CHANGED
-                else viewModel.groups.sending.send(content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags)
+                viewModel.groups.sending.send(
+                    content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags, writtenAs = account,
+                )
             }
             inFlight.set(false)
             if (gone.get()) {
                 tray.discardAll()
+                if (!outcome.sent) GroupUnsentText.keep(account, ref, text, tokens)
                 if (!outcome.sent) android.widget.Toast.makeText(appContext, "Your message with photos didn't send.", android.widget.Toast.LENGTH_LONG).show()
                 return@launch
             }
@@ -229,6 +260,7 @@ fun GroupChatScreen(
                 if (draft.text.isEmpty()) {
                     draft.setTextAndPlaceCursorAtEnd(text)
                     mentionTokens.putAll(tokens)
+                    writtenAs = account
                 }
                 if (replyingTo == null) replyingTo = parent
             }

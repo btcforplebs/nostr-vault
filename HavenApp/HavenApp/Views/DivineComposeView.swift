@@ -29,6 +29,8 @@ struct DivineComposeView: View {
     @State private var isPosting = false
     @State private var status: String?
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
 
@@ -95,6 +97,7 @@ struct DivineComposeView: View {
             .ignoresSafeArea()
         }
         #endif
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
         .onDisappear { player?.pause() }
         .interactiveDismissDisabled(isPosting)
     }
@@ -269,9 +272,10 @@ struct DivineComposeView: View {
         isPosting = true
         error = nil
         player?.pause()
-        let lock = ModePostPublisher.lockAccount(configService: configService)
+        let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
         Task {
             do {
+                try ModePostPublisher.checkStill(lock)
                 status = "Uploading video…"
                 let video = try await ModePostPublisher.upload(
                     fileURL: clip.videoURL, mimeType: "video/mp4",
@@ -279,6 +283,7 @@ struct DivineComposeView: View {
                     progress: { fraction in
                         Task { @MainActor in status = "Uploading video… \(Int(fraction * 100))%" }
                     })
+                try ModePostPublisher.checkStill(lock)
                 status = "Uploading cover…"
                 let poster = try await ModePostPublisher.upload(
                     data: clip.posterJPEG, mimeType: "image/jpeg",

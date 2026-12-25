@@ -30,6 +30,7 @@ import com.nostrvault.service.LNURLPayResponse
 import com.nostrvault.service.LNURLResolved
 import com.nostrvault.service.LNURLService
 import com.nostrvault.service.LNURLWithdrawResponse
+import com.nostrvault.service.WalletPayments
 import com.nostrvault.ui.components.DestructiveConfirmDialog
 import com.nostrvault.ui.screens.WalletCaption
 import com.nostrvault.ui.screens.WalletQr
@@ -319,11 +320,17 @@ fun WalletLightningTab(
         Spacer(Modifier.height(32.dp))
     }
 
+    // Earlier payments were never confirmed: say so before another goes out. Read again as a
+    // dialog opens, so one that got too old while the page stayed up isn't warned about.
+    val unclearPayments by viewModel.unclearPayments.collectAsState()
+    val unclear = remember(unclearPayments, showPayConfirm, showLnurlPayConfirm) { viewModel.unclearNow() }
+    val warning = if (unclear.isEmpty()) "" else WalletPayments.warning(unclear) + "\n\n"
+
     if (showPayConfirm) {
         val bolt11 = (payTarget as? LightningPayTarget.Invoice)?.bolt11
         DestructiveConfirmDialog(
             title = "Pay Invoice",
-            consequence = when (pastedAmount) {
+            consequence = warning + when (pastedAmount) {
                 is Bolt11Amount.Sats ->
                     "This sends ${formatSats(pastedAmount.sats)} sats from your wallet. " +
                         "Lightning payments cannot be reversed."
@@ -335,8 +342,8 @@ fun WalletLightningTab(
                         "cost. Your wallet will pay whatever it says. Lightning payments cannot " +
                         "be reversed."
             },
-            confirmLabel = "Pay",
-            onConfirm = { if (bolt11 != null) { viewModel.payInvoice(bolt11); sendText = "" } },
+            confirmLabel = if (unclear.isEmpty()) "Pay" else "Pay anyway",
+            onConfirm = { if (bolt11 != null) { viewModel.payInvoice(bolt11, warned = unclear.isNotEmpty()); sendText = "" } },
             onDismiss = { showPayConfirm = false },
         )
     }
@@ -349,11 +356,11 @@ fun WalletLightningTab(
             val name = counterparty
             DestructiveConfirmDialog(
                 title = "Send Payment",
-                consequence = "This sends ${formatSats(check.msat / 1000)} sats from your wallet to " +
+                consequence = warning + "This sends ${formatSats(check.msat / 1000)} sats from your wallet to " +
                     "$name. Lightning payments cannot be reversed.",
-                confirmLabel = "Send",
+                confirmLabel = if (unclear.isEmpty()) "Send" else "Send anyway",
                 onConfirm = {
-                    viewModel.payLnurl(pay, check.msat, name, lnurlComment) { sendText = "" }
+                    viewModel.payLnurl(pay, check.msat, name, lnurlComment, warned = unclear.isNotEmpty()) { sendText = "" }
                 },
                 onDismiss = { showLnurlPayConfirm = false },
             )
@@ -488,6 +495,16 @@ private fun LnurlAmountInput(
 
 // ── History ───────────────────────────────────────────────────────
 
+/** Where History says it couldn't load: above the payments, or at the end when "Show more" failed. */
+internal data class HistoryNotice(val above: String?, val below: String?)
+
+internal fun historyNotice(error: String?, hasRows: Boolean, atEnd: Boolean): HistoryNotice = when {
+    error == null -> HistoryNotice(null, null)
+    !hasRows -> HistoryNotice(error, null)
+    atEnd -> HistoryNotice(null, error)
+    else -> HistoryNotice("$error\nThe payments below are from before, so new ones may be missing.", null)
+}
+
 @Composable
 private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> Unit) {
     val transactions by viewModel.transactions.collectAsState()
@@ -497,6 +514,7 @@ private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> U
     val me = viewModel.myPubkey
     val loading by viewModel.historyLoading.collectAsState()
     val error by viewModel.historyError.collectAsState()
+    val errorAtEnd by viewModel.historyErrorAtEnd.collectAsState()
     val unsupported by viewModel.historyUnsupported.collectAsState()
     val canLoadMore by viewModel.canLoadMoreHistory.collectAsState()
 
@@ -519,9 +537,10 @@ private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> U
             "Your wallet doesn't share its payment history with apps. If it supports it, " +
                 "reconnect the wallet with \"transaction history\" (list transactions) allowed."
         )
-        error != null && transactions.isEmpty() -> Text(error!!, color = ErrorRed, fontSize = 12.sp)
-        transactions.isEmpty() && !loading -> WalletCaption("No payments yet.")
+        transactions.isEmpty() && !loading && error == null -> WalletCaption("No payments yet.")
         else -> {
+            val notice = historyNotice(error, transactions.isNotEmpty(), errorAtEnd)
+            notice.above?.let { Text(it, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp)) }
             val now = System.currentTimeMillis()
             transactions.forEachIndexed { index, tx ->
                 val zap = zapDetails[tx.id]
@@ -538,6 +557,7 @@ private fun WalletHistory(viewModel: WalletViewModel, onNoteClick: (String) -> U
                     HorizontalDivider(color = SecondaryText.copy(alpha = 0.2f))
                 }
             }
+            notice.below?.let { Text(it, color = ErrorRed, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
             if (canLoadMore) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(

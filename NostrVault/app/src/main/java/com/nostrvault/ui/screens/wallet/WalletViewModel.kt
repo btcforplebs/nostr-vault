@@ -25,18 +25,19 @@ import com.nostrvault.service.LNURLPayResponse
 import com.nostrvault.service.LNURLService
 import com.nostrvault.service.LNURLWithdrawResponse
 import com.nostrvault.service.NWCService
-import com.nostrvault.service.NWCException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NWCTimeoutException
 import com.nostrvault.service.MinibitsNwc
 import com.nostrvault.service.WalletApp
 import com.nostrvault.service.WalletAppText
 import com.nostrvault.service.NwcBalanceCache
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.NwcBackupService
 import com.nostrvault.data.model.NwcBackup
 import com.nostrvault.service.ZapHistoryService
+import com.nostrvault.service.WalletPayments
 import com.nostrvault.service.WalletState
 import com.nostrvault.service.WalletStatus
 import com.nostrvault.data.model.FeedNote
@@ -48,14 +49,18 @@ import com.nostrvault.ui.screens.settings.InfoButton
 import com.nostrvault.ui.screens.settings.SettingsHelp
 import com.nostrvault.ui.theme.*
 import com.nostrvault.util.Bolt11
+import com.nostrvault.util.Bolt11Amount
 import com.nostrvault.util.WalletTransaction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -71,6 +76,7 @@ class WalletViewModel @Inject constructor(
     private val zapHistoryService: ZapHistoryService,
     private val nwcBackupService: NwcBackupService,
     private val walletStatus: WalletStatus,
+    private val payments: WalletPayments,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val walletState: StateFlow<WalletState> = walletStatus.state
@@ -111,7 +117,8 @@ class WalletViewModel @Inject constructor(
 
     // Shared operation state
     private val _busy = MutableStateFlow(false)
-    val busy = _busy.asStateFlow()
+    val busy: StateFlow<Boolean> = combine(_busy, payments.paying) { here, paying -> here || paying }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, payments.paying.value)
 
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
@@ -132,6 +139,10 @@ class WalletViewModel @Inject constructor(
 
     private val _historyError = MutableStateFlow<String?>(null)
     val historyError = _historyError.asStateFlow()
+
+    /** [historyError] is about "Show more", so it belongs at the end of the list. */
+    private val _historyErrorAtEnd = MutableStateFlow(false)
+    val historyErrorAtEnd = _historyErrorAtEnd.asStateFlow()
 
     /** The wallet, or this connection's permissions, does not share history. */
     private val _historyUnsupported = MutableStateFlow(false)
@@ -180,6 +191,24 @@ class WalletViewModel @Inject constructor(
                 refreshBackupStatus(askSigner = false)
             }
         }
+        // The Wallet page stays open under the wallet's own page, and each has a view model:
+        // what one reads or saves shows on both.
+        viewModelScope.launch {
+            NwcBalanceCache.last.collect { read ->
+                if (read == null || read.uri != config.value.nwcURI) return@collect
+                _lightningBalance.value = read.sats
+                _balanceAt.value = read.atMillis
+                _balanceError.value = null
+            }
+        }
+        viewModelScope.launch {
+            nwcBackupService.written.collect { now ->
+                if (now == null || now.account != nostrService.activeHexPubkey) return@collect
+                backupStatusAccount = now.account
+                _backupStatus.value = now.status
+                _backupChecked.value = true
+            }
+        }
     }
 
     /** Reads the slot again; [askSigner] lets the signer decrypt (the user tapped). */
@@ -192,9 +221,11 @@ class WalletViewModel @Inject constructor(
         backupStatusAccount = account
         viewModelScope.launch {
             if (askSigner) _backupBusy.value = true
+            val before = nwcBackupService.written.value
             val status = nwcBackupService.status(account, askSigner)
             // A switch while the lookup ran: that answer belongs to someone else.
-            if (nostrService.activeHexPubkey == account) {
+            // A save or a removal while it ran: that answer is from before it.
+            if (nostrService.activeHexPubkey == account && nwcBackupService.written.value === before) {
                 _backupStatus.value = status
                 _backupChecked.value = true
             }
@@ -227,17 +258,8 @@ class WalletViewModel @Inject constructor(
             _backupBusy.value = true
             _backupError.value = null
             val problem = if (on) nwcBackupService.save(uri, lock) else nwcBackupService.clear(lock)
-            if (problem != null) {
-                _backupError.value = problem
-            } else if (nostrService.activeHexPubkey == lock.hex) {
-                // Only the account it was done for gets the new state.
-                _backupStatus.value = if (on) {
-                    NwcBackup.plaintextForSaving(uri)?.let { NwcBackup.Status.Saved(it, System.currentTimeMillis() / 1000) }
-                        ?: _backupStatus.value
-                } else {
-                    NwcBackup.Status.Empty
-                }
-            }
+            // Done: the new state comes through nwcBackupService.written, to the account it was done for.
+            if (problem != null) _backupError.value = problem
             _backupBusy.value = false
         }
     }
@@ -419,82 +441,62 @@ class WalletViewModel @Inject constructor(
 
     fun clearInvoice() { _generatedInvoice.value = null }
 
-    fun payInvoice(bolt11: String) {
+    /** Changes when a payment gets no clear answer, or one ends. The dialogs warn about [unclearNow]. */
+    val unclearPayments: StateFlow<List<WalletPayments.Unclear>> = payments.unclear
+
+    /** The [unclearPayments] still recent enough to go through. */
+    fun unclearNow(): List<WalletPayments.Unclear> = payments.current()
+
+    /** [warned]: the dialog showed the warning about [unclearNow]. */
+    fun payInvoice(bolt11: String, warned: Boolean) {
         val invoice = bolt11.trim()
         if (invoice.isEmpty() || _busy.value) return
-        viewModelScope.launch {
-            _busy.value = true; _error.value = null; _message.value = null
-            try {
-                nwcService.payInvoice(invoice)
-                _message.value = "Payment sent"
-                refreshBalance()
-                loadHistory(reset = true)
-            } catch (e: Exception) {
-                _error.value = e.message ?: "Payment failed"
-            } finally { _busy.value = false }
-        }
+        val what = (Bolt11.amount(invoice) as? Bolt11Amount.Sats)?.let { "${"%,d".format(it.sats)} sats" } ?: "an invoice"
+        follow(payments.pay(what, "Payment sent", warned) { invoice }) {}
     }
 
     /**
-     * Pays a resolved LNURL-pay / lightning address. [onSent] runs only once
-     * the payment went through, so the Send box keeps its text on failure.
+     * Pays a resolved LNURL-pay / lightning address. [onSent] runs once the payment went through, or
+     * may still: the Send box keeps its text only when nothing was paid.
      */
     fun payLnurl(
         pay: LNURLPayResponse,
         amountMsat: Long,
         recipient: String,
         comment: String,
+        warned: Boolean,
         onSent: () -> Unit,
     ) {
         if (_busy.value) return
-        val sats = amountMsat / 1000
-        viewModelScope.launch {
-            _busy.value = true; _error.value = null; _message.value = null
-            var unconfirmed = false
-            try {
-                val invoice = LNURLService.fetchInvoice(
-                    callback = pay.callback,
-                    amountMsat = amountMsat,
-                    comment = comment.trim().ifEmpty { null },
-                )
-                // LUD-06: never pay an invoice for a different amount than the
-                // one asked for — a service that swaps it is either broken or
-                // stealing. Exact msat: whole sats would let it add up to 999.
-                if (Bolt11.msat(invoice) != amountMsat) {
-                    _error.value = "$recipient returned an invoice for a different amount, so nothing was sent."
-                    return@launch
-                }
-                try {
-                    nwcService.payInvoice(invoice)
-                } catch (e: NWCException) {
-                    if (!NWCService.mayStillSettle(e)) throw e
-                    // The request reached the relay and the wallet may be paying
-                    // right now. Retrying would fetch a NEW invoice from the
-                    // service and pay twice, so clear the form instead of
-                    // leaving Send one tap away.
-                    unconfirmed = true
-                    _error.value = "Your wallet didn't confirm the payment. It may still go " +
-                        "through, so check History before sending again."
-                    onSent()
-                    return@launch
-                }
-                _message.value = "Sent ${"%,d".format(sats)} sats to $recipient."
-                onSent()
-                refreshBalance()
-                loadHistory(reset = true)
-            } catch (e: Exception) {
-                _error.value = e.message ?: "Payment failed"
-            } finally {
-                _busy.value = false
-                if (unconfirmed) {
-                    // Look again once a late settlement has had a moment to land.
-                    viewModelScope.launch {
-                        delay(5_000)
-                        refreshBalance()
-                        loadHistory(reset = true)
-                    }
-                }
+        val what = "${"%,d".format(amountMsat / 1000)} sats to $recipient"
+        val started = payments.pay(what, "Sent $what.", warned) {
+            val invoice = LNURLService.fetchInvoice(
+                callback = pay.callback,
+                amountMsat = amountMsat,
+                comment = comment.trim().ifEmpty { null },
+            )
+            // LUD-06: never pay an invoice for a different amount than the
+            // one asked for — a service that swaps it is either broken or
+            // stealing. Exact msat: whole sats would let it add up to 999.
+            if (Bolt11.msat(invoice) != amountMsat) {
+                throw WalletPayments.NothingSent("$recipient returned an invoice for a different amount, so nothing was sent.")
             }
+            invoice
+        }
+        follow(started, onSent)
+    }
+
+    /** Updates this page when [payment] ends. The payment and its result pill don't depend on the page ([WalletPayments]). */
+    private fun follow(payment: Deferred<WalletPayments.Outcome>?, onSent: () -> Unit) {
+        payment ?: return
+        viewModelScope.launch {
+            val outcome = payment.await()
+            if (outcome is WalletPayments.Outcome.NotPaid) return@launch
+            onSent()
+            // Look again once a late settlement has had a moment to land.
+            if (outcome == WalletPayments.Outcome.MayStillPay) delay(5_000)
+            refreshBalance()
+            loadHistory(reset = true)
         }
     }
 
@@ -537,6 +539,7 @@ class WalletViewModel @Inject constructor(
         _historyLoading.value = true
         _historyError.value = null
         val offset = if (reset) 0 else _transactions.value.size
+        _historyErrorAtEnd.value = offset > 0
         viewModelScope.launch {
             // One after the other: the balance read wakes a sleeping wallet,
             // and its listener then answers history within the same window.
@@ -554,6 +557,7 @@ class WalletViewModel @Inject constructor(
             try {
                 val page = nwcService.listTransactions(limit = HISTORY_PAGE_SIZE, offset = offset)
                 _transactions.value = if (reset) page else WalletTransaction.merge(_transactions.value, page)
+                payments.seenInHistory(page)
                 resolveZaps(page)
                 _canLoadMoreHistory.value = page.size >= HISTORY_PAGE_SIZE
                 _historyUnsupported.value = false

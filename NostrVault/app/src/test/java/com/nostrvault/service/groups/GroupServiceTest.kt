@@ -397,4 +397,18 @@ class GroupServiceTest {
         assertTrue("stopped near 64 KB, read $served", served <= 64 * 1024 + 8 * 1024)
         assertEquals("{}", GroupRelayIdentity.readCapped("{}".byteInputStream()))
     }
+
+    /** AN1 bug 2: both accounts are in the group, and the words were typed on the other one. */
+    @Test fun aMessageWrittenOnAnotherAccountIsRefused() = runTest(scheduler) {
+        startWithGroup()
+        val err = async { g.sending.send("hello", ref, writtenAs = "c".repeat(64)) }
+        runCurrent()
+        assertEquals(GroupService.ACCOUNT_CHANGED, err.await())
+        assertTrue(g.outgoing.value.isEmpty())
+        assertTrue(relay().sent.none { it.startsWith("[\"EVENT\"") })
+        val ok = async { g.sending.send("hello", ref, writtenAs = me) }
+        runCurrent()
+        assertNull(ok.await())
+        assertEquals(1, g.outgoing.value.size)
+    }
 }

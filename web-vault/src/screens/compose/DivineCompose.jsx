@@ -8,17 +8,24 @@ import { mediaServers, uploadPhoto } from "../../net/upload.js"
 import { localProfile } from "../../net/profile-edit.js"
 import { pool } from "../../net/pool.js"
 import { PostResult } from "./PostResult.jsx"
+import { reachedRelay } from "./drafts.js"
+import { stoppable } from "./stoppable-signer.js"
+import { goBack } from "../../components/nav-depth.js"
 import { DIVINE_RELAY, LIMIT_SECONDS, REEL_KIND, clipProblem, divineAnswer, divineRefused, divineRelays, divineTags, lengthShare, lengthText } from "./divine.js"
 
 if (import.meta.env) import("../../styles/divine-compose.css")
 
+/** How long a video gets to open: one the browser can't play may answer nothing at all. */
+export const READ_CLIP_MS = 20_000
+
 /** Length, size and a cover frame (a JPEG near the start) of a picked video, read in the page. */
-export function readClip(file, doc = document) {
+export function readClip(file, doc = document, ms = READ_CLIP_MS) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
     const v = doc.createElement("video")
     v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url
-    const fail = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that video.")) }
+    const fail = () => { clearTimeout(timer); URL.revokeObjectURL(url); reject(new Error("Couldn't read that video.")) }
+    const timer = setTimeout(fail, ms)
     v.onerror = fail
     v.onloadedmetadata = () => { v.currentTime = Math.min(0.1, (v.duration || 0) / 2) }
     v.onseeked = () => {
@@ -28,6 +35,7 @@ export function readClip(file, doc = document) {
       c.getContext("2d").drawImage(v, 0, 0, c.width, c.height)
       c.toBlob(poster => {
         if (!poster) return fail()
+        clearTimeout(timer)
         resolve({ url, file, mime: file.type, duration: v.duration, width: v.videoWidth, height: v.videoHeight, poster })
       }, "image/jpeg", 0.8)
     }
@@ -58,34 +66,42 @@ export function DivineCompose({ ctx }) {
     } catch (e) { setErr(String(e?.message ?? e)) } finally { setPreparing(false) }
   }
 
+  // Cancel stops a post still under way: an upload, or a signer that hasn't answered.
+  const run = useRef(null)
+  const cancel = () => { run.current?.stop(); goBack() }
+
   const post = async () => {
     if (!clip || posting) return
+    const signer = stoppable(ctx.signer), uploads = new AbortController(), { signal } = uploads
+    run.current = { stop: () => { signer.stop(); uploads.abort() } }
     setErr(""); setWarn(""); setResult(null)
     try {
-      const servers = await mediaServers(ctx)
       setStatus("Uploading video…")
-      const video = await uploadPhoto(clip.file, { ctx, servers, onProgress: f => setStatus(`Uploading video… ${Math.round(f * 100)}%`) })
+      const servers = await mediaServers(ctx)
+      const video = await uploadPhoto(clip.file, { ctx, servers, signal, onProgress: f => setStatus(`Uploading video… ${Math.round(f * 100)}%`) })
       setStatus("Uploading cover…")
-      const poster = await uploadPhoto(new File([clip.poster], "cover.jpg", { type: "image/jpeg" }), { ctx, servers })
+      const poster = await uploadPhoto(new File([clip.poster], "cover.jpg", { type: "image/jpeg" }), { ctx, servers, signal })
       setStatus("Posting…")
       const t = title.trim(), c = caption.trim()
       const tags = divineTags({ video, poster: poster.url, clip, title: t, caption: c, publishedAt: Math.floor(Date.now() / 1000) })
-      const sent = await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, REEL_KIND, c, divineRelays(ctx.account.relays.write), tags)
+      const sent = await publishKind(ctx.vault, signer, ctx.session.pubkey, REEL_KIND, c, divineRelays(ctx.account.relays.write), tags)
       setResult(sent)
+      // No relay took it: the video and its words stay, to try again.
+      if (!reachedRelay(sent)) return setErr("Not sent to any relay. Your diVine is still here: try again.")
       const divine = divineAnswer(sent.relays)
       if (divine && !divine.ok) setWarn(divineRefused(divine.message))
       // Without the profile diVine shows the post with no name and can't find the account in search.
       localProfile(ctx.vault, ctx.session.pubkey).then(p => p && Promise.allSettled(pool.publish([DIVINE_RELAY], p))).catch(() => {})
       URL.revokeObjectURL(clip.url)
       setClip(null); setTitle(""); setCaption("")
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setStatus(null) }
+    } catch (e) { if (!signal.aborted) setErr(String(e?.message ?? e)) } finally { setStatus(null); run.current = null }
   }
 
   const label = status ? "Posting…" : "Post"
   return (
     <main class="screen compose-sheet compose-divine">
       <header class="compose-bar">
-        <button type="button" class="compose-cancel" onClick={() => history.back()}>Cancel</button>
+        <button type="button" class="compose-cancel" onClick={cancel}>Cancel</button>
         <h2>New diVine</h2>
         <button type="button" class="compose-post" disabled={!clip || posting} aria-busy={posting || undefined} onClick={post}>{label}</button>
       </header>

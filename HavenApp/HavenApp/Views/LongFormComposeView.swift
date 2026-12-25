@@ -362,6 +362,7 @@ struct LongFormComposeView: View {
             do {
                 var imageURL: URL?
                 if let coverData {
+                    try ModePostPublisher.checkStill(lock)
                     status = "Uploading cover…"
                     imageURL = try await ModePostPublisher.upload(
                         data: coverData, mimeType: "image/jpeg",

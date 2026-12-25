@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings
 
+import com.nostrvault.util.launchToTheEnd
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -84,7 +85,7 @@ class AdvancedSettingsViewModel @Inject constructor(
     }
 
     companion object {
-        /** Factory Reset waits this long for the relay to close its databases. */
+        /** Factory Reset and the external-relay switch wait this long for the relay to close its databases. */
         private const val RELAY_STOP_WAIT_MS = 8_000L
 
         /** The confirm text, with the size when it is known (iOS clearMessage). */
@@ -94,16 +95,22 @@ class AdvancedSettingsViewModel @Inject constructor(
         }
     }
 
+    /** The service going away only starts the engine's stop, so wait for that too: it closes the databases. */
+    private suspend fun waitForRelayStop() {
+        withTimeoutOrNull(RELAY_STOP_WAIT_MS) {
+            while (RelayForegroundService.serviceAlive) delay(100)
+            RelayForegroundService.awaitPendingStop()
+        }
+    }
+
     /**
      * Persists the external-relay choice to disk before [onDone] restarts the
      * app. The caller has asked the relay service to stop; exiting before its
      * onDestroy has closed the databases would leave them uncleanly shut.
      */
     fun applyExternalRelay(enabled: Boolean, relayURL: String, blossomURL: String, onDone: () -> Unit) {
-        viewModelScope.launch {
-            withTimeoutOrNull(8_000) {
-                while (RelayForegroundService.serviceAlive) delay(100)
-            }
+        viewModelScope.launchToTheEnd {
+            waitForRelayStop()
             configStore.updateAsync {
                 if (enabled) {
                     it.copy(useExternalRelay = true, externalRelayURL = relayURL, externalBlossomURL = blossomURL)
@@ -123,9 +130,10 @@ class AdvancedSettingsViewModel @Inject constructor(
     }
 
     fun factoryReset(onDone: () -> Unit) {
-        viewModelScope.launch {
+        // To the end: a wipe left halfway would keep the app open on storage that is gone.
+        viewModelScope.launchToTheEnd {
             // The relay closes its databases before they are deleted (bounded: the reset still goes ahead).
-            withTimeoutOrNull(RELAY_STOP_WAIT_MS) { while (RelayForegroundService.serviceAlive) delay(100) }
+            waitForRelayStop()
             configStore.resetApp()
             // Home-screen widgets drop the old account's notes, media and streams now, not at the next tick.
             com.nostrvault.widget.WidgetPublisher.redraw(appContext)

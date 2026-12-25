@@ -13,10 +13,12 @@ export function GifGrid({ onPick, meme = false, autoFocus = true }) {
   const [state, setState] = useState("idle") // idle | busy | done | more | error
   const [err, setErr] = useState("")
   const stop = useRef(null)
+  const last = useRef(null) // what was asked for last, for Try Again: { query, p }
   useEffect(() => () => stop.current?.abort(), [])
 
   const run = async (query, p) => {
     stop.current?.abort()
+    last.current = { query, p }
     const c = (stop.current = new AbortController())
     setState("busy"); setErr("")
     try {
@@ -40,7 +42,7 @@ export function GifGrid({ onPick, meme = false, autoFocus = true }) {
       </form>
       <p class="muted small meme-credit">GIFs from <a href="https://nostr.build" target="_blank" rel="noopener noreferrer">nostr.build</a></p>
       <div class="meme-grid-scroll">
-        {state === "error" && <p class="meme-message" role="alert">{err} {asked || q.trim() ? <button type="button" class="small" onClick={() => run(asked || q.trim(), 0)}>Try Again</button> : null}</p>}
+        {state === "error" && <p class="meme-message" role="alert">{err} <button type="button" class="small" onClick={() => run(last.current.query, last.current.p)}>Try Again</button></p>}
         {state === "idle" && <p class="meme-message muted">Search nostr.build for a GIF.</p>}
         {state === "done" && !items.length && <p class="meme-message muted">No GIFs found for “{asked}”.</p>}
         {items.length > 0 && (

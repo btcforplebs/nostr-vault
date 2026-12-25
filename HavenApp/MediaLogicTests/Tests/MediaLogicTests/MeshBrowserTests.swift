@@ -216,6 +216,7 @@ final class MeshBrowserTests: XCTestCase {
         navigation.ownDevices = { own }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        InAppBrowserNavigation.keepFipsNamesOffDNS(in: config.websiteDataStore)
         config.setURLSchemeHandler(h, forURLScheme: FipsURL.scheme)
         let view = BrowserPageView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
         view.navigationDelegate = navigation

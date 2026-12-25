@@ -154,12 +154,29 @@ class LiveStreamViewModel @Inject constructor(
     fun parkChat() = liveChatService.park()
     fun resumeChat() = liveChatService.resume()
 
+    /** A chat line that didn't go out, for the box to take back: its stream, and the account that wrote it. */
+    data class Unsent(val stream: String, val account: String, val text: String)
+
+    private val _unsent = MutableStateFlow<Unsent?>(null)
+    val unsent: StateFlow<Unsent?> = _unsent.asStateFlow()
+
+    /** The words that didn't go out on [stream], once; null when there are none or another account wrote them. */
+    fun takeUnsent(stream: LiveStream): String? {
+        val held = _unsent.value?.takeIf { it.stream == stream.address } ?: return null
+        _unsent.value = null
+        return held.text.takeIf { held.account == nostrService.activeHexPubkey }
+    }
+
     fun send(stream: LiveStream, text: String) {
+        val account = nostrService.activeHexPubkey
         viewModelScope.launch {
             _sending.value = true
-            val ok = liveChatService.send(stream, text)
+            val problem = liveChatService.send(stream, text)
             _sending.value = false
-            if (!ok) _status.value = "Could not send — no relay accepted it"
+            if (problem != null) {
+                _unsent.value = Unsent(stream.address, account, text)
+                _status.value = problem
+            }
         }
     }
 

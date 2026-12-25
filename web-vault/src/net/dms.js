@@ -664,7 +664,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // A room bubble keeps who it missed (`missed`, the screen names them) and resends to them alone.
   const fail = (err, content, again = {}) => {
     const failed = err?.cancelled ? SEND_FAILED.cancelled : sendFailure(err)
-    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...(again.file ? {} : re), ...again }) } })
+    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...re, ...again }) } })
     throw Object.assign(sendError(failed), { failedId: pid }, err?.cancelled ? { cancelled: true } : {})
   }
   // Cancelled while it waited behind another (dm-multi-send.js): kept as "Not sent", nothing uploaded or asked.
@@ -678,22 +678,22 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     try { const got = await prepare(); if (got && typeof got === "object") file = got; else content = got } catch (e) { return fail(sendError(e?.fixed ? e.message : `The ${word} didn't upload, so nothing was sent.`), text, { prepare, preview }) }
     if (cancelledSince(mark)) return fail(stopped(), content, file ? { prepare: async () => file, preview } : {}) // Try again uses this upload, with its words
   }
-  let rumor
+  let rumor, saidIt = {} // a file whose words went first: they carry the reply, so its Try again doesn't
   if (room) rumor = room.rumor
   else if (file) {
     // A photo is a kind 15 file message of its own (dm-file.js): its words, if any, go first as a kind 14, and the
     // photo one second after so it sorts below them. A failure past here keeps the upload: Try again resends `file`.
     const words = content.trim()
     if (words) {
-      // Its words carry the reply; the photo after them doesn't.
-      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly }) }
+      saidIt = { replyTo: null }
+      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly, ...saidIt }) }
       { const { replyTo: _, ...rest } = shown; putMessage(me, pid, (shown = { ...rest, content: fileOnly })) }
     }
-    rumor = rumorFor(me, members ?? peer, file.content, words ? Math.max(at, now()) + 1 : at, { kind: 15, tags: [...file.tags, ...(words ? [] : replyTags(replyTo))] })
+    rumor = rumorFor(me, members ?? peer, file.content, Math.max(at, now()) + (words ? 1 : 0), { kind: 15, tags: [...file.tags, ...(words ? [] : replyTags(replyTo))] })
     content = file.shown
   } else rumor = rumorFor(me, members ?? peer, content, at, { tags: replyTags(replyTo) })
   // A room's Try again keeps its rumor whatever failed: a signer refusal included, it resends to the same people.
-  const again = room ? { room } : file ? { file, preview: fileOnly } : members ? { room: { rumor, only: members } } : {}
+  const again = room ? { room } : file ? { file, preview: fileOnly, ...saidIt } : members ? { room: { rumor, only: members } } : {}
   const env = { signer, crypto: c, me }
   const lookup = lookupFor(ctx)
   // Tests hand in `query`: those look up afresh; the app uses the kept lookups.

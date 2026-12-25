@@ -1,5 +1,7 @@
 package com.nostrvault.ui.screens
 
+import kotlinx.coroutines.isActive
+import com.nostrvault.util.launchToTheEnd
 import com.nostrvault.service.deleteFromThisDevice
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -143,7 +145,7 @@ class MediaViewerViewModel @Inject constructor(
             return
         }
         _deleteLeftover.value = null
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             val report = withContext(Dispatchers.IO) { blossomService.deleteFromServers(item.sha256, item.displayUrl, includeHomeVault = false) }
             val (message, ok) = com.nostrvault.service.mirrorsDeleteMessage(report)
             when {
@@ -152,7 +154,7 @@ class MediaViewerViewModel @Inject constructor(
                 else -> reportLeftover(message, sticky)
             }
             checkMirrors(item.sha256)
-            onDone()
+            if (viewModelScope.isActive) onDone()
         }
     }
 
@@ -238,6 +240,7 @@ class MediaViewerViewModel @Inject constructor(
      * true only when nothing is left anywhere, so the viewer can close; on a
      * partial delete it stays open with the places named. With [deletePosts],
      * first ask relays to delete your posts that link it (iOS "Delete file and post").
+     * Runs to its end when the viewer is closed meanwhile; [onDone] is then not called.
      */
     fun deleteEverywhere(
         item: BlossomMediaItem,
@@ -250,13 +253,13 @@ class MediaViewerViewModel @Inject constructor(
             return
         }
         _deleteLeftover.value = null
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             // Posts first: if they can't be deleted (signing failed), keep the
             // file too rather than leave them showing a broken image.
             if (deletePosts && nostrService.deleteOwnEvents(referencingBlob = item.sha256) == 0) {
                 notificationManager.showError("Couldn't delete the post, so the file was kept. Try again.")
-                onDone(false)
-                return@launch
+                if (viewModelScope.isActive) onDone(false)
+                return@launchToTheEnd
             }
             val (localOk, report) = withContext(Dispatchers.IO) {
                 val local = async { blossomService.deleteFromLocal(item.sha256) }
@@ -269,7 +272,7 @@ class MediaViewerViewModel @Inject constructor(
             // The cloud badge keeps each server's answer for a day; ask again after every
             // delete, a full one too, so it stops showing the pre-delete count (as iOS does).
             checkMirrors(item.sha256)
-            onDone(leftover == null)
+            if (viewModelScope.isActive) onDone(leftover == null)
         }
     }
 
@@ -282,7 +285,7 @@ class MediaViewerViewModel @Inject constructor(
             notificationManager.showError(DELETE_NO_HASH_MESSAGE)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             when (val result = blossomService.deleteFromThisDevice(item.sha256)) {
                 is com.nostrvault.service.DeleteHereResult.Removed ->
                     notificationManager.showToast("Deleted from this device. Freed ${com.nostrvault.ui.screens.dashboard.formatSize(result.freedBytes)}; " +
@@ -292,7 +295,7 @@ class MediaViewerViewModel @Inject constructor(
             }
             _sourceVersion.value++
             checkMirrors(item.sha256)
-            onDone()
+            if (viewModelScope.isActive) onDone()
         }
     }
 

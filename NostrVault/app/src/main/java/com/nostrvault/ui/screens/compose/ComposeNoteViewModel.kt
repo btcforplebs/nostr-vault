@@ -561,11 +561,21 @@ class ComposeNoteViewModel @Inject constructor(
     suspend fun loadBlossomMediaItems(): List<BlossomMediaItem> = blossomPickerMedia.load()
 
     /** Closing now should ask "Save this note as a draft?" (iOS handleCancelTapped). */
-    fun shouldAskToSaveDraft(): Boolean = composeNeedsDraftPrompt(_content.value)
+    fun shouldAskToSaveDraft(): Boolean = composeNeedsDraftPrompt(_content.value, _attachments.value.size)
 
-    /** "Save Draft": write the draft now rather than waiting on the debounce. Leaving syncs it. */
+    /** What "Save Draft" can't keep now: a photo whose upload isn't done has no link to save. Null when it keeps all. */
+    fun leftOutOfDraft(): String? =
+        composeLeftOutOfDraft(draftNow().let { d -> d.attachments.count { d.hostedUrl(it) == null } }, draftHasSomething())
+
+    /** Whether "Save Draft" has words or a finished photo to keep. */
+    fun draftHasSomething(): Boolean = draftNow().previewBody().isNotBlank()
+
+    private fun draftNow() = ComposeNoteDraft(_content.value, _attachments.value, uploads.states.value)
+
+    /** "Save Draft": write the draft now, photos as their links, rather than waiting on the debounce. Leaving syncs it. */
     fun saveDraftNow() {
         autoSaveJob?.cancel()
+        _content.value = draftNow().previewBody()
         saveDraftLocally()
     }
 

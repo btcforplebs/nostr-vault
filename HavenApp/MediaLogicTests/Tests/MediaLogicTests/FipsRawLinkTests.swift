@@ -112,6 +112,7 @@ final class FipsRawLinkTests: XCTestCase {
         navigation.onOpenMesh = { [weak self] in self?.asked.append($0.absoluteString) }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        InAppBrowserNavigation.keepFipsNamesOffDNS(in: config.websiteDataStore)
         config.setURLSchemeHandler(handler, forURLScheme: FipsURL.scheme)
         let compiled = await InAppBrowserNavigation.compileBlockRules()
         config.userContentController.add(try XCTUnwrap(compiled))

@@ -8,7 +8,7 @@ struct BitcoinSweepView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var destAddress = ""
-    @State private var feeEstimates: FeeEstimates? = nil
+    @State private var feeEstimates: BitcoinSweepEstimate.FeeRates? = nil
     @State private var selectedTier: FeeTier = .normal
     @State private var sweepState: SweepState = .idle
     @State private var loadingFees = true
@@ -37,7 +37,7 @@ struct BitcoinSweepView: View {
             case .fast:    return "Fast"
             }
         }
-        func rate(from e: FeeEstimates) -> Int {
+        func rate(from e: BitcoinSweepEstimate.FeeRates) -> Int {
             switch self {
             case .economy: return e.economyFee
             case .normal:  return e.halfHourFee
@@ -53,13 +53,6 @@ struct BitcoinSweepView: View {
         case failure(String)
     }
 
-    struct FeeEstimates: Decodable {
-        let fastestFee: Int
-        let halfHourFee: Int
-        let hourFee: Int
-        let economyFee: Int
-    }
-
     struct SweepResult: Decodable {
         let txid: String?
         let amount: Int?
@@ -68,7 +61,7 @@ struct BitcoinSweepView: View {
     }
 
     private var currentFeeRate: Int {
-        guard let e = feeEstimates else { return 5 }
+        guard let e = feeEstimates else { return BitcoinSweepEstimate.guessedFeeRate }
         return max(1, selectedTier.rate(from: e))
     }
 
@@ -111,10 +104,13 @@ struct BitcoinSweepView: View {
                         }
                     }
                     .foregroundColor(.accentText)
+                    .disabled(sweepState.isSweeping)
                 }
             }
         }
         .onAppear { loadFeeEstimates() }
+        // The result and its transaction ID show only here.
+        .interactiveDismissDisabled(sweepState.isSweeping)
         .alert("Send entire balance?", isPresented: Binding(
             get: { pending != nil },
             set: { if !$0 { pending = nil } }
@@ -188,6 +184,17 @@ struct BitcoinSweepView: View {
                 HStack(spacing: 8) {
                     ForEach(FeeTier.allCases) { tier in
                         feeTierButton(tier)
+                    }
+                }
+                if feeEstimates == nil, !loadingFees {
+                    HStack(spacing: 8) {
+                        Text("Couldn't load fee rates. \(BitcoinSweepEstimate.guessedFeeRate) sat/vB is a guess.")
+                            .font(.appSystem(size: 12))
+                            .foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Try again") { loadFeeEstimates() }
+                            .font(.appSystem(size: 12))
+                            .buttonStyle(.borderless)
                     }
                 }
             }
@@ -334,16 +341,16 @@ struct BitcoinSweepView: View {
     // MARK: - Logic
 
     private func loadFeeEstimates() {
+        loadingFees = true
         Task {
-            guard let cStr = FetchFeeEstimatesC() else { return }
-            let json = String(cString: cStr)
-            free(cStr)
-            guard let data = json.data(using: .utf8),
-                  let estimates = try? JSONDecoder().decode(FeeEstimates.self, from: data) else { return }
-            await MainActor.run {
-                feeEstimates = estimates
-                loadingFees = false
-            }
+            // Off the main thread: the lookup waits for its answer.
+            let rates = await Task.detached { () -> BitcoinSweepEstimate.FeeRates? in
+                guard let cStr = FetchFeeEstimatesC() else { return nil }
+                defer { free(cStr) }
+                return BitcoinSweepEstimate.FeeRates(json: String(cString: cStr))
+            }.value
+            feeEstimates = rates
+            loadingFees = false
         }
     }
 

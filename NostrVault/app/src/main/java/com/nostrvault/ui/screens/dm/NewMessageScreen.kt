@@ -60,6 +60,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import com.nostrvault.ui.components.ProseKeyboardOptions
+import com.nostrvault.ui.components.WrittenAs
 
 /**
  * Compose a brand-new DM, picking a recipient by profile search or npub.
@@ -160,7 +161,16 @@ class NewMessageViewModel @Inject constructor(
         if (lockedRecipient == null) _selectedRecipient.value = null
     }
 
-    fun setMessageText(text: String) { _messageText.value = text }
+    /** The account the words and photos in the box were written on (WrittenAs); "" while it is empty. */
+    private var writtenAs = ""
+
+    private fun boxChanged() {
+        writtenAs = WrittenAs.next(
+            writtenAs, nostrService.activeHexPubkey, _messageText.value.isNotBlank() || tray.items.value.isNotEmpty(),
+        )
+    }
+
+    fun setMessageText(text: String) { _messageText.value = text; boxChanged() }
 
     fun attach(uris: List<Uri>) = attachItems(uris.map { GroupMediaSender.Item.Picked(it) })
 
@@ -183,9 +193,10 @@ class NewMessageViewModel @Inject constructor(
     private fun attachItems(items: List<GroupMediaSender.Item>) {
         if (items.isEmpty() || _isSending.value) return
         val added = tray.add(items, nip04 = false)
+        boxChanged()
         if (added < items.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
     }
-    fun removeAttachment(id: Long) = tray.remove(id)
+    fun removeAttachment(id: Long) { tray.remove(id); boxChanged() }
     fun pickRoom() = tray.room(nip04 = false)
 
     override fun onCleared() {
@@ -197,16 +208,25 @@ class NewMessageViewModel @Inject constructor(
         val text = _messageText.value.trim()
         val items = tray.items.value
         if ((text.isEmpty() && items.isEmpty()) || _isSending.value) return
+        val account = writtenAs.ifEmpty { nostrService.activeHexPubkey }
+        // Written on another account: nothing goes out, and the box keeps it.
+        if (!WrittenAs.mayGo(account, nostrService.activeHexPubkey)) {
+            _sendError.value = WrittenAs.NOT_SENT
+            return
+        }
 
         viewModelScope.launch {
             _isSending.value = true
             tray.clearFailures()
+            var wordsLeft = text.isNotEmpty()
             val failed = try {
                 // Words as a kind 14, then each photo or video locked as its own kind 15, in order
                 // (DMMultiSend, as in a chat); one that fails stays on the tray in red, with Retry.
                 DMMultiSend.run(
                     context, text, items, recipient, blossomService, dmService,
-                    onWordsSent = { _messageText.value = "" }, // the words went: a retry must not send them twice
+                    stillOk = { nostrService.activeHexPubkey == account },
+                    writtenAs = account,
+                    onWordsSent = { _messageText.value = ""; wordsLeft = false }, // the words went: a retry must not send them twice
                     onProgress = { _sendStage.value = it },
                     onSent = { tray.sent(it.id); GroupMediaSender.discard(it.media) },
                     onFailed = { item, reason -> tray.markFailed(item.id, reason) },
@@ -221,7 +241,9 @@ class NewMessageViewModel @Inject constructor(
                 _sendStage.value = null
                 _isSending.value = false
             }
-            if (failed == 0) onSent(recipient)
+            // Switched midway: what hadn't gone yet stays in the box.
+            if ((wordsLeft || failed > 0) && nostrService.activeHexPubkey != account) _sendError.value = WrittenAs.NOT_SENT
+            else if (failed == 0) onSent(recipient)
         }
     }
 }

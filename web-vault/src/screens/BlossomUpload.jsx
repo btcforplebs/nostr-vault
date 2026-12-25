@@ -2,10 +2,11 @@
 // the first of your media servers that takes it, through the same signed upload as a note's photo (net/upload.js
 // uploadPhoto, one kind 24242 authorisation per file). Copying a file to your other servers stays in its viewer. Not
 // offered when signed in read-only. In box mode the box is the first server (box/box-media.js), so a file goes to it.
-import { useRef, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { megabytes } from "../net/upload.js"
 import { uploadMedia } from "../box/box-media.js"
 import { mediaType } from "../net/blossom-gallery.js"
+import { showToast } from "../components/Toast.jsx"
 
 const hostOf = url => { try { return new URL(url).host } catch { return url } }
 
@@ -46,6 +47,8 @@ function UploadButton({ ctx, servers, onAdded }) {
   const input = useRef(null)
   const [busy, setBusy] = useState("")
   const [note, setNote] = useState("")
+  const here = useRef(true)
+  useEffect(() => () => { here.current = false }, [])
   const pick = async e => {
     const files = [...(e.currentTarget.files ?? [])]
     e.currentTarget.value = ""
@@ -55,7 +58,9 @@ function UploadButton({ ctx, servers, onAdded }) {
     const r = await uploadFiles(files, { ctx, servers })
     setBusy("")
     if (r.added.length) onAdded(r.added)
-    setNote(uploadNote(r, servers))
+    const said = uploadNote(r, servers)
+    if (here.current) setNote(said)
+    else showToast({ key: "vault-upload", icon: r.errors.length ? "warn" : "send", tone: r.errors.length ? "error" : "success", seconds: 8, message: said }) // they went to another page
   }
   return (
     <div class="status-line" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
