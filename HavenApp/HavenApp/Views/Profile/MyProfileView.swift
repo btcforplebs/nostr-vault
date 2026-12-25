@@ -256,7 +256,8 @@ struct MyProfileView: View {
                         onSave: { draft.saved(); applyProfileUpdate($0) },
                         onRefused: { shownBefore, edited in
                             profileRefused(save: save, shownBefore: shownBefore, edited: edited)
-                        })
+                        },
+                        onDiscard: { draft.discarded() })
         .environmentObject(nostrService)
         .environmentObject(configService)
         #if os(iOS)

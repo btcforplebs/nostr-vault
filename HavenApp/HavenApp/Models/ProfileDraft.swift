@@ -15,6 +15,9 @@ struct ProfileDraft: Equatable {
         unsaved = nil
     }
 
+    /// The person chose Discard: the next Edit Profile opens with the profile.
+    mutating func discarded() { unsaved = nil }
+
     /// Every relay refused save number `save`. `shown`: the profile's fields
     /// before it; only what differs from them is kept, so the draft never
     /// brings back a field changed somewhere else since. False when a newer

@@ -9,7 +9,7 @@ import SwiftUI
 struct KeyIsYouStep: View {
     let nsec: String
     let name: String
-    let photoJPEG: Data?
+    let photo: Data?
     /// Makes the key and keeps it (SetupNewKey); false when it could not be
     /// made.
     let onMake: () throws -> Bool
@@ -61,7 +61,7 @@ struct KeyIsYouStep: View {
             VStack(spacing: 8) {
                 ZStack {
                     Circle().fill(WizardColors.bgElevated)
-                    if let preview = photoJPEG.flatMap(EditProfileStep.previewImage) {
+                    if let preview = photo.flatMap(EditProfileStep.previewImage) {
                         Image(decorative: preview, scale: 1).resizable().scaledToFill()
                     } else {
                         Image(systemName: "person.fill")

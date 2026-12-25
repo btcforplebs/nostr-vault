@@ -78,7 +78,7 @@ struct SetupWizardView: View {
 
     // New account state: published once setup completes and the key can sign
     @State private var profileName = ""
-    @State private var profilePhotoJPEG: Data?
+    @State private var profilePhoto: Data?
     /// Their own relays picked in the relay check: the import reads them,
     /// nothing saves them.
     @State private var importOwnRelays: [String] = []
@@ -235,7 +235,7 @@ struct SetupWizardView: View {
             KeyIsYouStep(
                 nsec: nsec,
                 name: profileName,
-                photoJPEG: profilePhotoJPEG,
+                photo: profilePhoto,
                 onMake: keepNewKey,
                 onNext: { show(18) }
             )
@@ -250,7 +250,7 @@ struct SetupWizardView: View {
         case 11:
             EditProfileStep(
                 name: $profileName,
-                photoJPEG: $profilePhotoJPEG,
+                photo: $profilePhoto,
                 onNext: { show(15) }
             )
         case 15:
@@ -547,7 +547,7 @@ struct SetupWizardView: View {
         FillYourVaultCoordinator.shared.requireFive(account: ownerHex)
         TutorialCenter.shared.startIfEligible(.fillYourVault, account: ownerHex)
         let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let photo = profilePhotoJPEG
+        let photo = profilePhoto
         let relays = starterRelays
         let configService = self.configService
 
@@ -581,7 +581,7 @@ struct SetupWizardView: View {
                 // than published as a URL only this phone can serve.
                 _ = await RelayProcessManager.shared.ensureRelayReady(timeout: 30)
                 if let blob = try? await ModePostPublisher.upload(
-                    data: photo, mimeType: "image/jpeg", configService: configService, nostrService: nostr
+                    data: photo, mimeType: ProfilePicture.mimeType(of: photo), configService: configService, nostrService: nostr
                 ) {
                     profile[ProfileMetadataMerge.picture] = blob.url.absoluteString
                 } else {
