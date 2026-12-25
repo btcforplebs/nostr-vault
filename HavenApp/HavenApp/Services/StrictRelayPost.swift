@@ -4,7 +4,8 @@ import Foundation
 /// feed was reading when Post was tapped (plan §2e). Not `postEvent`, which
 /// also writes the local relay / Vault, home vault, browser relay and tagged
 /// people's inboxes, and not the Blastr list: "only those relays" (Logen,
-/// Q3: no Vault copy).
+/// Q3: no Vault copy). When one of them is the owner's own vault, it stores the
+/// post without blasting it (`OwnVaultAddress`).
 /// Android twin: publishFireAndForget(event, relays) from ComposeNoteViewModel.
 @MainActor
 enum StrictRelayPost {
@@ -32,12 +33,19 @@ enum StrictRelayPost {
             return
         }
         var refusals: [(relay: String, reason: String)] = []
-        nostrService.broadcastRawEvent(rawDict(event), to: relays) { relay, success, message in
-            if !success && !message.lowercased().hasPrefix("duplicate:") { refusals.append((relay, message)) }
-            switch tally.record(relay: relay, success: success, message: message) {
-            case .accepted?: completion(Result(accepted: true, refusals: refusals))
-            case .refused?: completion(Result(accepted: false, refusals: refusals))
-            case nil: break
+        let raw = rawDict(event)
+        let config = ConfigService.shared.config
+        for relay in relays {
+            // Your own vault stores the post without blasting it. Answers are
+            // counted and shown under the relay as it was picked.
+            let address = OwnVaultAddress.sending(to: relay, config: config)
+            nostrService.broadcastRawEvent(raw, to: [address]) { _, success, message in
+                if !success && !message.lowercased().hasPrefix("duplicate:") { refusals.append((relay, message)) }
+                switch tally.record(relay: relay, success: success, message: message) {
+                case .accepted?: completion(Result(accepted: true, refusals: refusals))
+                case .refused?: completion(Result(accepted: false, refusals: refusals))
+                case nil: break
+                }
             }
         }
     }
