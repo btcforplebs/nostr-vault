@@ -50,17 +50,7 @@ extension ComposeView {
         // so a cancel or crash in the pending window leaves it recoverable.
         let trimmedForDraft = content.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedForDraft.isEmpty || !attachments.isEmpty {
-            let id = draftId ?? UUID().uuidString
-            draftId = id
-            DraftService.shared.saveDraftLocally(
-                draftId: id,
-                content: convertMentionsToNostr(content),
-                replyTo: effectiveReplyTo,
-                quoteTo: effectiveQuoteTo,
-                taggedPubkeys: taggedPubkeys,
-                targetRelays: effectiveTargetRelays,
-                authorPubkey: lockedHex
-            )
+            keepDraft(durable: true, author: lockedHex)
         }
 
         Task {

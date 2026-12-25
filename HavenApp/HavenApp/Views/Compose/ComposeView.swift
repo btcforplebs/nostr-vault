@@ -331,6 +331,8 @@ struct ComposeView: View {
                 Button("Save Draft") { saveDraftAndDismiss() }
                 Button("Discard", role: .destructive) { discardDraftAndDismiss() }
                 Button("Keep Editing", role: .cancel) { }
+            } message: {
+                if note.picks.open > 0 { Text("A photo or video is still loading and won't be in the draft yet.") }
             }
             // A switch while this is open (the account switcher, a
             // notification tap) moves the note to the new account: the typed
@@ -388,6 +390,7 @@ struct ComposeView: View {
             }
             .onDisappear {
                 // performDismiss already handles auto-save cancellation and final save.
+                keepDraftIfSwipedAway()
                 note.picks.close()
                 cleanupAttachmentTempFiles()
             }

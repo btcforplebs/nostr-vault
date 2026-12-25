@@ -293,7 +293,7 @@ extension ComposeView {
         }
     }
 
-    private func generateVideoThumbnail(url: URL) async -> PlatformImage? {
+    func generateVideoThumbnail(url: URL) async -> PlatformImage? {
         await withCheckedContinuation { continuation in
             let asset = AVAsset(url: url)
             let imageGenerator = AVAssetImageGenerator(asset: asset)
