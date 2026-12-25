@@ -485,6 +485,8 @@ final class PairDeviceFlow: ObservableObject {
 
 /// The pairing sheet: one screen per step of `PairDeviceFlow`.
 struct PairDeviceView: View {
+    /// A device was added here, or turned out to be linked already.
+    var onLinked: () -> Void = {}
     @EnvironmentObject var configService: ConfigService
     @Environment(\.dismiss) private var dismiss
     @StateObject private var holder = PairDeviceFlowHolder()
@@ -519,6 +521,7 @@ struct PairDeviceView: View {
     @ViewBuilder
     private func content(_ flow: PairDeviceFlow) -> some View {
         PairDeviceSteps(flow: flow, done: close)
+            .onReceive(flow.$step) { if case .linked = $0 { onLinked() } }
     }
 }
 

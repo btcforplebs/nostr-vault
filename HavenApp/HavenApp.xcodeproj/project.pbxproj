@@ -1000,6 +1000,7 @@
 		414EE6E4E56CEB3D30E6A9B8 /* MemeEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF1E74B85D121153A158B206 /* MemeEditorView.swift */; };
 		414F04660066494AFC030C40 /* HavenConfig+ThisMacVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8920C1FE4F23188BF487448B /* HavenConfig+ThisMacVault.swift */; };
 		4154AB9BB343944BBCCF0E57 /* MeshSiteRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC0483F9DFD12CDCE049B7B /* MeshSiteRetry.swift */; };
+		41696B4E3A6D138DC2AAFDDB /* MeshForPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB83ADFAEDC5343A1D9BF78 /* MeshForPairing.swift */; };
 		416B034BB33CFC7461C2F161 /* SavedSite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44C40A8628424A7716C84B4E /* SavedSite.swift */; };
 		417A107EDCE8ED4BB06C8C3D /* DMCatchUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D49413971796142180D204C0 /* DMCatchUp.swift */; };
 		417A3F17EA9D35D9EC210031 /* AudioPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83D84DEBD72233CDFDE893C2 /* AudioPlayback.swift */; };
@@ -3178,6 +3179,7 @@
 		CD2BCBA87D7E6A16C61FD29F /* MuteList+DM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72953F47399745F7AB99919F /* MuteList+DM.swift */; };
 		CD488D15F646D7D2F3C945C0 /* GroupService+RelayInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C0700215E03A8ADA619936C /* GroupService+RelayInvite.swift */; };
 		CD50A22CE507B9351B6B3D12 /* VaultOpenRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAAE2DFC08EC3655194E776 /* VaultOpenRequests.swift */; };
+		CD50A7AA319A82151B9521AB /* MeshForPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB83ADFAEDC5343A1D9BF78 /* MeshForPairing.swift */; };
 		CD5E95391ABDC976A31925F9 /* VaultNewsState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 301B08D8931695D7D8A7A086 /* VaultNewsState.swift */; };
 		CD730E06FFDED680951AF275 /* FeedService+ExtendedNetwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EE1AC599A9743E3EFC73CC /* FeedService+ExtendedNetwork.swift */; };
 		CD74B9195E0E2C12D30CB399 /* LiveHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CEDB4122CC563001DBD5A4 /* LiveHost.swift */; };
@@ -6010,6 +6012,7 @@
 		FB5A5080BEBFB65F83A8E757 /* WebSocketClient+LookupConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WebSocketClient+LookupConnection.swift"; sourceTree = "<group>"; };
 		FB8BD98225037AB5950D622E /* LiveStreamLinkCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveStreamLinkCard.swift; sourceTree = "<group>"; };
 		FB947292C26D0CE438FD67F6 /* ListVersionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListVersionsView.swift; sourceTree = "<group>"; };
+		FBB83ADFAEDC5343A1D9BF78 /* MeshForPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshForPairing.swift; sourceTree = "<group>"; };
 		FBB8668F5703C081765EC7C1 /* FeedVisibleRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedVisibleRows.swift; sourceTree = "<group>"; };
 		FBD40EF2AB14E18E29FA05C1 /* FipsMeshService+FipsNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FipsMeshService+FipsNode.swift"; sourceTree = "<group>"; };
 		FBF873EB935F63CCA3824795 /* GroupLinkCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupLinkCard.swift; sourceTree = "<group>"; };
@@ -7827,6 +7830,7 @@
 				41CF6E91B459C440D659F195 /* MeshCopyV2.swift */,
 				66353FF82388024A6211F22C /* MeshDeleteTargets.swift */,
 				CDFEEEE3A5F4A53B832E01EE /* MeshDevices.swift */,
+				FBB83ADFAEDC5343A1D9BF78 /* MeshForPairing.swift */,
 				0BCF9E41E4000421B9812E5B /* MeshignSignInLink.swift */,
 				FA3736EC830D4BBC909C54B4 /* MeshKeepWarm.swift */,
 				FE245B1EAB0D95B313A96D6B /* MeshKeyAuth.swift */,
@@ -10200,6 +10204,7 @@
 				0C8B06F13F0B62F4FEC2309D /* MeshDeviceSetSync.swift in Sources */,
 				8ECF8568B8F80F5213816DF7 /* MeshDevices.swift in Sources */,
 				5EBD31FC940582B640D55D5E /* MeshDiagnostics.swift in Sources */,
+				41696B4E3A6D138DC2AAFDDB /* MeshForPairing.swift in Sources */,
 				EDCC11293EC1A7BB105D2DCE /* MeshIdentityReset.swift in Sources */,
 				9DCCCE19A32AA6BA91CFBBF0 /* MeshKeepWarm.swift in Sources */,
 				4F038CE2543853DF6AB45C80 /* MeshKeyAuth.swift in Sources */,
@@ -12196,6 +12201,7 @@
 				140F3D5A76813B47967BA63B /* MeshDeviceSetSync.swift in Sources */,
 				7A1150CE373429DACC50BDC7 /* MeshDevices.swift in Sources */,
 				3744333FCDE99AEC5B1D2B0B /* MeshDiagnostics.swift in Sources */,
+				CD50A7AA319A82151B9521AB /* MeshForPairing.swift in Sources */,
 				D5F589CB24E1407D75DEF741 /* MeshIdentityReset.swift in Sources */,
 				CB46CF740F6FA85939C77F33 /* MeshKeepWarm.swift in Sources */,
 				01B37CD90AF3FABC3A4638E2 /* MeshKeyAuth.swift in Sources */,
