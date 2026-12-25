@@ -147,9 +147,7 @@ struct DMThreadView: View {
                                             showingMediaUrl = IdentifiableURL(url: url, allURLs: all)
                                         },
                                         canRetry: dmService.canResend(message),
-                                        onRetry: {
-                                            Task { await dmService.resendFailed(message.id, in: counterpartyPubkey) }
-                                        },
+                                        onRetry: { await dmService.resendFailed(message.id, in: counterpartyPubkey) },
                                         onRemove: { dmService.removeFailed(message.id, in: counterpartyPubkey) },
                                         mentionNames: MessageMentions.known(in: message.content, profiles: nostrService.profiles),
                                         onProfile: { showingProfile = IdentifiableString(id: $0) },
@@ -273,14 +271,14 @@ struct DMThreadView: View {
                             .padding(.bottom, 6)
                     }
 
-                    if !tray.isEmpty {
-                        DMAttachmentRow(items: tray.items, isSending: isSending) { tray.remove($0) }
+                    if !tray.isEmpty || tray.isReading {
+                        DMAttachmentRow(items: tray.items, isSending: isSending, isReading: tray.isReading) { tray.remove($0) }
                     }
 
                     // Message input: its own view, so typing re-renders only the
                     // row and not every bubble above (perf audit 2026-12-12 item 9).
                     DMComposerBar(text: $messageInput, mentions: $mentions,
-                                  mayEverSend: !isBlocked && !isSending,
+                                  mayEverSend: !isBlocked && !isSending && !tray.isReading,
                                   isSending: isSending,
                                   trayItems: tray.items.count, failedItems: tray.failedCount,
                                   attachRoom: tray.room(nip04: useNIP04),
@@ -312,7 +310,7 @@ struct DMThreadView: View {
                 // Every file dropped, up to the 10 a message holds.
                 let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: useNIP04)
                 guard !isSending, !fits.isEmpty else { return false }
-                Task { await attachDropped(fits) }
+                Task { await tray.reading { await attachDropped(fits) } }
                 return true
             }
             .dropTargetHighlight(isDropTargeted, cornerRadius: 0)
@@ -383,7 +381,7 @@ struct DMThreadView: View {
             .onChange(of: pickedPhotoItems) { _, items in
                 guard !items.isEmpty else { return }
                 pickedPhotoItems = []
-                Task { await attachPhotos(items) }
+                Task { await tray.reading { await attachPhotos(items) } }
             }
             .mediaViewer(item: $showingMediaUrl, namespace: mediaZoom)
             .onChange(of: configService.activeAccountHexPubkey) { _, active in
@@ -476,20 +474,23 @@ struct DMThreadView: View {
     private func attachPastedFiles(_ providers: [NSItemProvider]) {
         let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: useNIP04)
         guard !isSending, !fits.isEmpty else { return }
-        Task { await attachDropped(fits) }
+        Task { await tray.reading { await attachDropped(fits) } }
     }
     #endif
 
     private func pasteClipboardImage() {
         guard !isSending else { return }
-        guard let data = PlatformClipboard.getImageData() else {
-            sendError = "There's no photo on the clipboard."
-            return
-        }
-        switch DMAttachmentTray.photo(data) {
-        case .success(let media):
-            if !tray.add(media, nip04: useNIP04) { sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
-        case .failure(let error): sendError = error.message
+        Task {
+            await tray.reading {
+                switch await DMAttachmentTray.pasted() {
+                case .success(let media)?:
+                    // Left the chat while it was read: its copy goes.
+                    if !presence.isOnScreen { return media.discard() }
+                    if !tray.add(media, nip04: useNIP04) { sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
+                case .failure(let error)?: sendError = error.message
+                case nil: sendError = DMAttachmentTray.nothingToPaste
+                }
+            }
         }
     }
 
@@ -512,7 +513,7 @@ struct DMThreadView: View {
     private func sendMessage() {
         let trimmed = messageInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = tray.items
-        guard !trimmed.isEmpty || !items.isEmpty, !isSending else { return }
+        guard !trimmed.isEmpty || !items.isEmpty, !isSending, !tray.isReading else { return }
         guard DMChatAccountGuard.maySend(openedAs: openedAsAccount,
                                          active: configService.activeAccountHexPubkey) else {
             sendError = "You switched account. Open the chat again to send from this one."

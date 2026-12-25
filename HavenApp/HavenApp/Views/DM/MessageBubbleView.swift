@@ -11,7 +11,7 @@ struct MessageBubbleView: View {
     var onOpenImage: ((URL, [URL]) -> Void)? = nil
     /// Not sent: whether Try again is offered, and what Try again / Remove do (DMSendStatusLine).
     var canRetry: Bool = false
-    var onRetry: (() -> Void)? = nil
+    var onRetry: (() async -> Void)? = nil
     var onRemove: (() -> Void)? = nil
     /// Settings the bubble draws with (clean mode is read again in the body),
     /// taken when it is made so `==`
