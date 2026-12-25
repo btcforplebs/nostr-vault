@@ -3,7 +3,8 @@ import SwiftUI
 /// Half-typed words wait for the chat to open again, as a private chat's do
 /// (DMDrafts: in memory, gone on an account switch). They belong to the
 /// account the chat was opened as: with both accounts in the group the chat
-/// stays open through a switch, so the box is emptied and `onSwitch` closes it.
+/// stays open through a switch, so `onSwitch` gets the account left, to keep
+/// what it typed (ChatHeldMessages) and close the chat, and the box is emptied.
 struct KeepsGroupDraft: ViewModifier {
     let ref: GroupRef
     /// The account active now.
@@ -11,16 +12,16 @@ struct KeepsGroupDraft: ViewModifier {
     @Binding var openedAs: String?
     @Binding var draft: String
     @Binding var mentions: ChatMentionTokens
-    let onSwitch: () -> Void
+    let onSwitch: (_ left: String) -> Void
 
     func body(content: Content) -> some View {
         content
             .onAppear { open(as: account) }
             .onChange(of: account) { _, active in
                 guard DMChatAccountGuard.mustClose(openedAs: openedAs, active: active) else { return open(as: active) }
+                onSwitch(openedAs ?? "")
                 draft = ""
                 mentions = ChatMentionTokens()
-                onSwitch()
             }
             .onChange(of: draft) { _, _ in keep() }
             .onChange(of: mentions) { _, _ in keep() }

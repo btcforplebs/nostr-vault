@@ -76,9 +76,9 @@ final class UnsentAudioTests: XCTestCase {
         let start = try XCTUnwrap(publisher.range(of: "static func publishOwnerLists("))
         let end = try XCTUnwrap(publisher.range(of: "private static func signAsOwner("))
         let lists = publisher[start.lowerBound..<end.lowerBound]
-        XCTAssertTrue(lists.contains("signAsOwner(t, owner: owner.lowercased(), nostr: nostr)"))
+        XCTAssertTrue(lists.contains("signAsOwner(t, owner: owner.lowercased(), nostr: nostr, newerThan: current.newestAt)"))
         XCTAssertFalse(lists.contains("ModePostPublisher.publish("), "that signs as whichever account is active")
-        XCTAssertTrue(publisher.contains("publishOwnerLists(shows: shows, owner: owner, nostr: nostr)"))
+        XCTAssertTrue(publisher.contains("publishOwnerLists(shows: shows, replacing: current, owner: owner, nostr: nostr)"))
         let page = try source("Views/Podcasts/Publish/PodcastManageShowPage.swift")
         XCTAssertTrue(page.contains("let owner = owner, asMe = asMe\n        Task {"), "fixed at the tap")
     }

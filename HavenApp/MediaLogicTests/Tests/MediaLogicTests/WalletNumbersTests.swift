@@ -69,15 +69,7 @@ final class WalletNumbersTests: XCTestCase {
 }
 
 /// The app's own source files, for screens this package can't build.
-enum AppSource {
-    static func read(_ path: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("HavenApp")
-        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-    }
-
+extension AppSource {
     /// The text from `start` up to the next `end` after it.
     static func part(_ path: String, from start: String, to end: String,
                      file: StaticString = #filePath, line: UInt = #line) throws -> String {
