@@ -30,6 +30,6 @@ class ServerListRelaysTest {
         assertTrue("publish passes them", impl.contains("publishOwnerEntryList(10063, \"server\", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, onUnchanged = "))
         // Desktop Vaults P7: a Vault's media entry is its switch's, never added or dropped by a Save.
         assertTrue("vault hosts", impl.contains("config.desktopVaultsInEffect.mapNotNull { it.hostKey }"))
-        assertTrue("the owner's Media Servers choices", impl.contains("mergeServerList(servers, servers, add, drop)"))
+        assertTrue("the owner's Media Servers choices", impl.contains("ServerListTags.next(tags, published, add, drop, clearing)"))
     }
 }

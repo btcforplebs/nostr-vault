@@ -50,6 +50,22 @@ class ServerListStatusTest {
         assertEquals("Server list published", vm.publishStatus.value)
     }
 
+    @Test fun `only removing the last server asks for an empty list`() {
+        val asked = mutableListOf<Pair<Collection<String>, Boolean>>()
+        val nostr = mockk<NostrService>(relaxed = true) {
+            every { serverLists } returns MutableStateFlow(emptyMap())
+            every { publishServerList(any(), any(), any(), any(), any()) } answers { asked += arg<Collection<String>>(3) to arg<Boolean>(4) }
+        }
+        val vm = BlossomSettingsViewModel(store, nostr, mockk(relaxed = true))
+        vm.addSuggested("https://two.example"); vm.save()
+        vm.removeMirror("https://one.example"); vm.save()
+        vm.removeMirror("https://two.example"); vm.save()
+        assertEquals(
+            listOf(emptyList<String>() to false, listOf("https://one.example") to false, listOf("https://two.example") to true),
+            asked.map { it.first.toList() to it.second },
+        )
+    }
+
     @Test fun `with no server and none removed the public list stays`() {
         config.value = HavenConfig(blossomMirrors = emptyList())
         val nostr = mockk<NostrService>(relaxed = true) { every { configStore } returns store }
