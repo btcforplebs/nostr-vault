@@ -8,6 +8,9 @@
 //   is a message with a secret key in it.
 // - Where: localStorage "nv-dm-unsent:<pubkey>", one per account. Sign-out, removing the account and Reset Everything
 //   delete it, as they do "nv-dm-cache:<pubkey>". It goes as soon as nothing is unsent.
+// - Two tabs share one record, and each box has an entry of its own in it. A box filled from an entry follows it: once
+//   the other tab has sent or emptied it, it is emptied here too, instead of being kept again from here. A box changed
+//   here since stays as it is, as an entry of its own.
 // - Picked photos and videos aren't kept, only words, @ names, the reply and Vault links.
 import * as nip44 from "nostr-tools/nip44"
 import { bytesToHex, hexToBytes } from "nostr-tools/utils"
@@ -51,12 +54,33 @@ export function keepUnsent(me, crypto, { storage = globalThis.localStorage, writ
   let raw = null, sealed = "" // the key, and as the signer sealed it
   let asking = null, askedAt = -Infinity, timer = null, stopped = false, filling = false
   let loaded = !read(storage, me) // what was kept is back in its boxes: until then nothing is written over it
-  const touched = new Set() // conversations changed in this tab: another tab's are left as they are
+  let made = 0 // entries made in this tab
+  const tab = bytesToHex(globalThis.crypto.getRandomValues(new Uint8Array(8)))
+  const touched = new Set() // conversations changed in this tab and not written yet: another tab's are left as they are
+  const typed = new Set() // of those, the ones whose box changed, not just their bubbles
+  const sigs = new Map() // peer -> its box as last looked at
+  const held = new Map() // peer -> { ids, box, view }: the entries its box says, the box then, and what they said then
   const waiting = [] // conversations given back messages that may have gone out after all: { peer, lost: [{ c, at }], typed, put }
   const prefix = chatDraftKey(me, "dm", "")
   const all = () => [...getMessages().messages.values()]
   const mine = () => all().filter(m => m.from === me && (m.pending || m.failed))
   const unsentAt = p => unsentOf(chatDraft(prefix + p), mine().filter(m => m.peer === p), rid => all().find(m => m.rid === rid))
+  const boxOf = p => JSON.stringify(unsentOf(chatDraft(prefix + p), []))
+  const EMPTY_BOX = "null"
+  /** Some of a conversation's entries as one: a box's words, and messages that didn't go out. */
+  const join = xs => ({
+    t: [...new Set(xs.map(x => x.t).filter(t => typeof t === "string" && t))].join("\n"), n: Object.assign({}, ...xs.map(x => x.n)),
+    l: xs.flatMap(x => Array.isArray(x.l) ? x.l : []).filter(l => typeof l?.hosted?.url === "string"), re: xs.find(x => x.re)?.re ?? null,
+    b: xs.flatMap(x => Array.isArray(x.b) ? x.b : []).filter(b => typeof b?.c === "string"),
+  })
+  const entries = stored => { // peer -> its entries
+    const by = new Map()
+    for (const x of (stored?.box ?? []).map(unlock)) if (x) by.set(x.p, [...(by.get(x.p) ?? []), x])
+    return by
+  }
+  const idOf = x => x.i ?? ""
+  /** This tab's box and those entries say the same from here on. */
+  const hold = (p, xs, box = boxOf(p)) => held.set(p, { ids: xs.map(idOf), box, view: JSON.stringify(join(xs)) })
   const drop = () => { try { storage.removeItem(unsentKey(me)) } catch {} }
   const unlock = ct => { // -> { p: peer, ... }, or null for one that isn't this account's or this key's
     try { const x = JSON.parse(nip44.decrypt(ct, raw)); return x.me === me && isPeerId(x.p) ? x : null } catch { return null }
@@ -87,19 +111,55 @@ export function keepUnsent(me, crypto, { storage = globalThis.localStorage, writ
   }
   const key = () => (asking ??= ask().finally(() => { asking = null }))
 
+  /** Another tab changed what is kept: the boxes not changed here since follow it. */
+  const sync = stored => {
+    if (!raw || !loaded || stopped || !signedIn() || stored?.full || (stored && stored.key !== sealed) || !held.size) return
+    const kept = entries(stored)
+    for (const [p, was] of [...held]) {
+      const xs = (kept.get(p) ?? []).filter(x => was.ids.includes(idOf(x))), x = join(xs)
+      if (JSON.stringify(x) === was.view) continue
+      held.delete(p)
+      if (was.box === EMPTY_BOX || boxOf(p) !== was.box) continue
+      filling = true
+      putChatDraft(prefix + p, d => ({ text: boxText(x.b, x.t), tokens: x.n, replying: replyOf(x), status: noteOf(x.b), items: [...linkItems(x.l), ...d.items.filter(i => !i.hosted)] }))
+      filling = false
+      sigs.set(p, boxOf(p))
+      if (xs.length) hold(p, xs)
+    }
+  }
+  const onStorage = e => { if (e.key === unsentKey(me)) sync(read(storage, me)) }
+
   /** Writes what changed here, at once and without waiting for anything: also as the page goes. False: no key for it. */
   const write = () => {
     if (stopped || !touched.size || !signedIn()) return true
     if (!loaded) return false
     const stored = read(storage, me)
     if (!raw || (stored && stored.key !== sealed)) return false
-    const box = (stored?.box ?? []).filter(ct => { const x = unlock(ct); return x && !touched.has(x.p) })
-    for (const p of touched) {
-      const x = unsentAt(p), text = x && JSON.stringify({ me, p, ...x })
-      if (text && new TextEncoder().encode(text).length <= MAX_BYTES) box.push(nip44.encrypt(text, raw))
+    sync(stored)
+    const kept = entries(stored), box = (stored?.box ?? []).filter(ct => { const x = unlock(ct); return x && !touched.has(x.p) })
+    const put = x => {
+      const text = JSON.stringify(x), fits = new TextEncoder().encode(text).length <= MAX_BYTES
+      if (fits) box.push(nip44.encrypt(text, raw))
+      return fits
     }
+    for (const p of touched) {
+      const { b, ...words } = unsentAt(p) ?? {}, ids = held.get(p)?.ids ?? [], bubbles = `${tab}/b`
+      // Other tabs' entries stay, and so do this box's own when only its bubbles changed.
+      for (const x of kept.get(p) ?? []) if (idOf(x) !== bubbles && !(typed.has(p) && ids.includes(idOf(x)))) put(x)
+      if (b) put({ me, p, i: bubbles, b })
+      if (!typed.has(p)) continue
+      held.delete(p)
+      if (!Object.keys(words).length) continue
+      const x = { me, p, i: ids.find(i => i && !i.endsWith("/b")) ?? `${tab}/${++made}`, ...words }
+      hold(p, put(x) ? [x] : [])
+    }
+    touched.clear(); typed.clear()
     if (!box.length) drop()
-    else try { storage.setItem(unsentKey(me), JSON.stringify({ v: 1, key: sealed, box })) } catch { drop() } // full: an old copy could hold what was sent since
+    else try { storage.setItem(unsentKey(me), JSON.stringify({ v: 1, key: sealed, box })) } catch {
+      drop() // full: an old copy could hold what was sent since. `full`: gone for that, so other tabs' boxes stay
+      try { storage.setItem(unsentKey(me), JSON.stringify({ v: 1, key: sealed, box: [], full: 1 })) } catch {}
+      held.clear()
+    }
     return true
   }
   const save = async () => { clearTimeout(timer); timer = null; if (!write() && await key()) { restore(); write() } }
@@ -107,6 +167,8 @@ export function keepUnsent(me, crypto, { storage = globalThis.localStorage, writ
   const idle = () => !read(storage, me) && ![...touched].some(unsentAt)
   const soon = wait => { clearTimeout(timer); timer = setTimeout(() => { if (!stopped && !idle()) save() }, wait) }
 
+  const replyOf = x => x.re ?? x.b.find(b => b.re)?.re ?? null
+  const noteOf = lost => lost.some(b => b.some) ? SOME_HAVE_IT : lost.length ? NOT_SENT_BEFORE : ""
   let had = new Map() // the bubbles as last looked at: id -> its peer, and whether it failed
   const look = () => {
     settle()
@@ -119,6 +181,7 @@ export function keepUnsent(me, crypto, { storage = globalThis.localStorage, writ
   // A message given back to its box whose copy has turned up had gone out: it's taken out again, if the box still says
   // just what was put there.
   const isSent = (peer, { c, at }) => all().some(m => m.from === me && m.peer === peer && !m.pending && !m.failed && m.at >= at && wordsOf(m.content) === c)
+  const linkItems = l => l.map((o, i) => ({ id: `kept-${i}`, hosted: o.hosted, preview: o.hosted.url, video: !!o.video }))
   const boxText = (lost, typed) => [...lost.map(b => b.c), typed].filter(Boolean).join("\n")
   function settle() {
     for (const w of [...waiting]) {
@@ -135,27 +198,32 @@ export function keepUnsent(me, crypto, { storage = globalThis.localStorage, writ
     if (loaded || stopped) return
     loaded = true
     filling = true
-    for (const x of (read(storage, me)?.box ?? []).map(unlock)) {
-      if (!x) continue
-      const k = prefix + x.p, d = chatDraft(k), typed = typeof x.t === "string" ? x.t : ""
-      const lost = (Array.isArray(x.b) ? x.b : []).filter(b => typeof b?.c === "string" && !isSent(x.p, b))
-      const text = boxText(lost, typed), links = Array.isArray(x.l) ? x.l.filter(l => typeof l?.hosted?.url === "string") : []
-      if ((!text && !links.length) || (text && d.text === text)) continue // nothing left of it, or it never left this page
+    for (const [p, xs] of entries(read(storage, me))) {
+      const k = prefix + p, d = chatDraft(k), x = join(xs), words = x.t, links = x.l
+      const lost = x.b.filter(b => !isSent(p, b)), text = boxText(lost, words)
+      if ((!text && !links.length) || (text && d.text === text)) { hold(p, xs); continue } // nothing left of it, or it never left this page
       const put = d.text.trim() ? `${text}\n${d.text}` : text
-      putChatDraft(k, { text: put, tokens: { ...x.n, ...d.tokens }, replying: d.replying ?? x.re ?? lost.find(b => b.re)?.re ?? null,
-        status: lost.some(b => b.some) ? SOME_HAVE_IT : lost.length ? NOT_SENT_BEFORE : "",
-        items: [...links.map((l, i) => ({ id: `kept-${i}`, hosted: l.hosted, preview: l.hosted.url, video: !!l.video })), ...d.items] })
-      if (lost.length) waiting.push({ peer: x.p, lost, typed: [typed, d.text].filter(t => t.trim()).join("\n"), put })
+      putChatDraft(k, { text: put, tokens: { ...x.n, ...d.tokens }, replying: d.replying ?? replyOf({ re: x.re, b: lost }), status: noteOf(lost),
+        items: [...linkItems(links), ...d.items] })
+      hold(p, xs, d.text.trim() || d.items.length ? "" : undefined) // "": it says more than was kept
+      sigs.set(p, boxOf(p))
+      if (lost.length) waiting.push({ peer: p, lost, typed: [words, d.text].filter(t => t.trim()).join("\n"), put })
     }
     filling = false
   }
 
-  const offDrafts = onChatDrafts(k => { if (!filling && k.startsWith(prefix)) { touched.add(k.slice(prefix.length)); soon(writeAfter) } })
+  const offDrafts = onChatDrafts(k => {
+    if (filling || !k.startsWith(prefix)) return
+    const p = k.slice(prefix.length), box = boxOf(p)
+    if (box === (sigs.get(p) ?? EMPTY_BOX)) return // only its note or its "sending" changed
+    sigs.set(p, box); touched.add(p); typed.add(p); soon(writeAfter)
+  })
   const offMessages = onMessages(look)
   // A phone tells a page it is being hidden, then may end it without another word.
   const hidden = () => { if (globalThis.document?.visibilityState === "hidden") write() }
   globalThis.document?.addEventListener?.("visibilitychange", hidden)
   globalThis.addEventListener?.("pagehide", write)
+  globalThis.addEventListener?.("storage", onStorage)
   look()
   return {
     ready: loaded ? Promise.resolve() : key().then(ok => { if (ok) restore() }),
@@ -164,6 +232,7 @@ export function keepUnsent(me, crypto, { storage = globalThis.localStorage, writ
       stopped = true; clearTimeout(timer); raw = null; offDrafts(); offMessages()
       globalThis.document?.removeEventListener?.("visibilitychange", hidden)
       globalThis.removeEventListener?.("pagehide", write)
+      globalThis.removeEventListener?.("storage", onStorage)
     },
   }
 }
