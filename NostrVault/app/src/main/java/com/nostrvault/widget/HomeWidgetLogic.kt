@@ -30,9 +30,9 @@ object LiveNowRules {
      * The streams of people you follow that are on air at [nowSeconds],
      * newest first, as Your space's Live now: the newest event per stream
      * address wins (an ended stream replaces its own live announcement), the
-     * signer or a `p` tag marked Host must be followed, a block on either
-     * hides it, and only a stream on air with an HLS URL the player can open
-     * counts.
+     * signer or the host ([com.nostrvault.data.model.LiveHost]) must be
+     * followed, a block on either or on whoever it names hides it, and only a
+     * stream on air with an HLS URL the player can open counts.
      */
     fun pick(
         streams: List<LiveStream>,
@@ -48,8 +48,7 @@ object LiveNowRules {
         }
         return newest.values
             .filter { s ->
-                s.hosts.none { it in blocked } &&
-                    s.hosts.any { it in follows } &&
+                !s.isBlocked(blocked) && s.isOf(follows) &&
                     s.isPlayableLive && s.isOnAirAt(nowSeconds)
             }
             .sortedWith(compareByDescending<LiveStream> { it.createdAt }.thenByDescending { it.address })
@@ -71,10 +70,15 @@ object LiveNowRules {
      * calling them live.
      */
     fun onAir(items: List<VaultSnapshot.LiveItem>, nowSeconds: Long): List<VaultSnapshot.LiveItem> =
-        items.filter { item ->
-            LiveStream.from(item.author, item.createdAt, item.tags)
-                ?.let { it.isPlayableLive && it.isOnAirAt(nowSeconds) } == true
-        }
+        items.filter { item -> streamOf(item)?.let { it.isPlayableLive && it.isOnAirAt(nowSeconds) } == true }
+
+    /**
+     * The stream [item] was drawn from, with the host it was drawn with. Null
+     * for one saved before hosts were checked: it waits for the next answer.
+     */
+    fun streamOf(item: VaultSnapshot.LiveItem): LiveStream? =
+        if (!item.hostChecked) null
+        else LiveStream.from(item.author, item.createdAt, item.tags)?.copy(hostPubkey = item.host)
 
     /** The calm line drawn when nobody is live (iOS `LiveNow.emptyLine`). */
     fun emptyLine(followsSomeone: Boolean): String =

@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.LiveHost
 import com.nostrvault.data.model.LiveStream
 import com.nostrvault.data.model.ReelsScope
 import com.nostrvault.data.remote.WebSocketClient
@@ -18,7 +19,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
@@ -195,7 +195,8 @@ class LiveFeedService @Inject constructor(
             .mapNotNull { nostrService.npubToHex(it) }
             .toSet()
         // Following: streams a follow hosts. Global: the Web of Trust, or
-        // everyone with the shield off. Either way judged on the hosts.
+        // everyone with the shield off. Either way judged on the signer
+        // and who counts as host (LiveHost).
         val admitted: Set<String>? = when (_scope.value) {
             ReelsScope.FOLLOWING -> feedService.feedAuthorSet()
             ReelsScope.GLOBAL -> {
@@ -236,8 +237,8 @@ class LiveFeedService @Inject constructor(
                 launch {
                     client.messages.collect { raw ->
                         val stream = parseStream(raw, subIds, hidesAdult) ?: return@collect
-                        if (stream.hostPubkey in blocked) return@collect
-                        if (admitted != null && stream.hosts.none { it in admitted }) return@collect
+                        if (stream.isBlocked(blocked)) return@collect
+                        if (admitted != null && !stream.isOf(admitted)) return@collect
                         val snapshot = newestLock.withLock {
                             val existing = newest[stream.address]
                             if (existing != null && existing.createdAt >= stream.createdAt) {
@@ -281,13 +282,13 @@ class LiveFeedService @Inject constructor(
      */
     fun removeStreams(byHost: String) {
         removedHosts.add(byHost)
-        _streams.value = _streams.value.filter { it.hostPubkey != byHost }
+        _streams.value = _streams.value.filter { !it.isBlocked(setOf(byHost)) }
     }
 
     private fun publish(values: Collection<LiveStream>) {
         val now = System.currentTimeMillis() / 1000
         _streams.value = values
-            .filter { it.isPlayableLive && it.isOnAirAt(now) && it.hostPubkey !in removedHosts }
+            .filter { it.isPlayableLive && it.isOnAirAt(now) && !it.isBlocked(removedHosts) }
             .sortedByDescending { it.participants ?: 0 }
     }
 
@@ -301,19 +302,7 @@ class LiveFeedService @Inject constructor(
             null
         } else {
             val event = array[2].jsonObject
-            val kind = event["kind"]?.jsonPrimitive?.content?.toIntOrNull()
-            val tags = event["tags"]?.jsonArray?.map { tag ->
-                tag.jsonArray.map { it.jsonPrimitive.content }
-            } ?: emptyList()
-            if (kind != LiveStream.KIND || (hidesAdult && isAdultStream(tags))) {
-                null
-            } else {
-                LiveStream.from(
-                    pubkey = event["pubkey"]?.jsonPrimitive?.content.orEmpty(),
-                    createdAt = event["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-                    tags = tags,
-                )
-            }
+            if (hidesAdult && isAdultStream(LiveHost.tagsOf(event).orEmpty())) null else LiveHost.stream(event)
         }
     } catch (e: Exception) {
         Log.w(TAG, "unparseable relay message: ${e.message}")

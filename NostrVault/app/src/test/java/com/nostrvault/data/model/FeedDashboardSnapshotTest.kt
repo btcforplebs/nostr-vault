@@ -181,4 +181,20 @@ class FeedDashboardSnapshotTest {
         )
         assertEquals(1, s.tiles.single { it.mode == FeedMode.MUSIC }.count)
     }
+
+    @Test
+    fun `someone else's stream is live under its signer, not the follow it names`() {
+        val service = LiveHost.SERVICES.keys.first()
+        fun live(by: String, blocked: Set<String> = emptySet()) = build(
+            listOf(event(by, kind = LiveStream.KIND, tags = listOf(
+                listOf("d", "x"), listOf("status", "live"), listOf("streaming", "https://x.example/live.m3u8"),
+                listOf("p", alice, "", "Host"),
+            ))),
+            blocked = blocked,
+        ).live.map { it.hostPubkey }
+        assertEquals(emptyList<String>(), live(stranger))
+        assertEquals(listOf(bob), live(bob))
+        assertEquals(listOf(alice), live(service))
+        assertEquals(emptyList<String>(), live(bob, blocked = setOf(alice)))
+    }
 }

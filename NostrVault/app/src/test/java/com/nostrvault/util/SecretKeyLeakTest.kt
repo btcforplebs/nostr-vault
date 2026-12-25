@@ -189,7 +189,7 @@ class SecretKeyLeakTest {
     }
 }
 
-/** Plain secp256k1 for the test only: x-only public key of a secret key (BIP-340). */
+/** Plain secp256k1 for the test only: x-only public key of a secret key, and its signature (BIP-340). */
 internal object TestSecp256k1 {
     private val p = BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F", 16)
     private val gx = BigInteger("79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798", 16)
@@ -209,8 +209,27 @@ internal object TestSecp256k1 {
         return x to y
     }
 
-    fun xOnly(secretHex: String): String {
-        var k = BigInteger(secretHex, 16)
+    fun xOnly(secretHex: String): String = hex(multiply(BigInteger(secretHex, 16)).first)
+
+    /** A signature over [message], with a nonce made from the key and message: made-up keys only. */
+    fun sign(secretHex: String, message: ByteArray): String {
+        val secret = BigInteger(secretHex, 16)
+        val key = multiply(secret)
+        val d = if (key.second.testBit(0)) n - secret else secret
+        val seed = Bip340.taggedHash("test/nonce", bytes(d), message)
+        val nonce = BigInteger(1, seed).mod(n)
+        val r = multiply(nonce)
+        val k = if (r.second.testBit(0)) n - nonce else nonce
+        val e = BigInteger(1, Bip340.taggedHash("BIP0340/challenge", bytes(r.first), bytes(key.first), message)).mod(n)
+        return hex(r.first) + hex((k + e.multiply(d)).mod(n))
+    }
+
+    private val n = BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141", 16)
+    private fun hex(v: BigInteger) = v.toString(16).padStart(64, '0')
+    private fun bytes(v: BigInteger) = hex(v).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private fun multiply(by: BigInteger): Pair<BigInteger, BigInteger> {
+        var k = by
         var r: Pair<BigInteger, BigInteger>? = null
         var q: Pair<BigInteger, BigInteger>? = gx to gy
         while (k > BigInteger.ZERO) {
@@ -218,6 +237,6 @@ internal object TestSecp256k1 {
             q = add(q, q)
             k = k.shiftRight(1)
         }
-        return r!!.first.toString(16).padStart(64, '0')
+        return r!!
     }
 }
