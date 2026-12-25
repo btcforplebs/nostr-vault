@@ -354,7 +354,7 @@ extension FeedMediaViewer {
 
             case .failed(let message):
                 Button {
-                    withAnimation(Motion.bannerOut) { deleteStatus = nil }
+                    withAnimation(Motion.bannerOut) { mirrorStatus = nil }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")

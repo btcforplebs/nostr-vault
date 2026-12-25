@@ -288,15 +288,8 @@ struct DivineComposeView: View {
                                      title: trimmedTitle, caption: trimmedCaption,
                                      publishedAt: Int(Date().timeIntervalSince1970))
 
-                // The relay's own timeout only starts once its socket connects,
-                // so a socket stuck connecting would never report; stop waiting
-                // after a deadline of our own.
                 let once = ResumeOnce()
                 let divineResult = await withCheckedContinuation { (continuation: CheckedContinuation<(Bool, String)?, Never>) in
-                    Task {
-                        try? await Task.sleep(for: .seconds(Self.divineRelayDeadline))
-                        if once.claim() { continuation.resume(returning: (false, "it didn't answer")) }
-                    }
                     Task {
                         do {
                             let event = try await ModePostPublisher.publish(
@@ -308,17 +301,21 @@ struct DivineComposeView: View {
                                 guard relay == ReelsFeedService.divineRelay, once.claim() else { return }
                                 continuation.resume(returning: (ok, message))
                             }
+                            // The relay's own timeout only starts once its socket
+                            // connects, so a socket stuck connecting would never
+                            // report; stop waiting after a deadline of our own.
+                            // It starts here, once the post is signed and sent: a
+                            // slow signer used to close the sheet as "Posted".
+                            Task {
+                                try? await Task.sleep(for: .seconds(Self.divineRelayDeadline))
+                                if once.claim() { continuation.resume(returning: (false, "it didn't answer")) }
+                            }
                             // Without the profile, diVine shows the post with no
                             // name and can't find the account in search.
                             await ModePostPublisher.sendProfile(of: event.pubkey, to: ReelsFeedService.divineRelay,
                                                                 nostrService: nostrService)
                         } catch {
-                            guard once.claim() else {
-                                // The sheet already closed on the relay deadline;
-                                // a refused or failed post must still be seen.
-                                ErrorNotificationManager.shared.show(error.localizedDescription)
-                                return
-                            }
+                            guard once.claim() else { return }
                             self.error = error.localizedDescription
                             continuation.resume(returning: nil)
                         }
