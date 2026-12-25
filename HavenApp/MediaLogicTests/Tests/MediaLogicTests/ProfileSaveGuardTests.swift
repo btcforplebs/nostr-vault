@@ -112,7 +112,7 @@ final class ProfileSaveGuardTests: XCTestCase {
     /// name, never as whichever account is active when the upload finishes.
     func testNewAccountSignsAsItsOwnKey() throws {
         let src = try source("HavenApp/Views/SetupWizard/SetupWizardView.swift")
-        XCTAssertTrue(src.contains("signEventAsync(kind: 0, content: content, tags: [], signAsNpub: ownerNpub,"))
+        XCTAssertTrue(src.contains("signEventAsync(kind: 0, content: content, tags: tags, signAsNpub: ownerNpub,"))
         XCTAssertTrue(src.contains("signEventAsync(kind: 10002, content: \"\", tags: relayTags, signAsNpub: ownerNpub)"))
     }
 
