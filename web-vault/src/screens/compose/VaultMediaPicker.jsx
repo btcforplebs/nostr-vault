@@ -5,7 +5,7 @@
 // "From this device" opens the browser's chooser instead, as the button did before.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mediaServers } from "../../net/upload.js"
-import { withBox } from "../../box/box-media.js"
+import { publicSource, withBox } from "../../box/box-media.js"
 import { listBlobs } from "../../net/blossom-gallery.js"
 import { emptyMediaReason } from "../../net/media-empty-reason.js"
 import { columnsFor, clampAspect, learnShape, shapesNow } from "../../net/media-mosaic.js"
@@ -13,6 +13,14 @@ import { BlossomThumb } from "../../components/BlossomThumb.jsx"
 import { SkeletonGrid } from "../../components/Loading.jsx"
 import { pickable, toggled } from "./vault-attachment.js"
 import { Mosaic, VideoTile, keepMedia, keptMedia, needsAsking, sections } from "../BlossomGallery.jsx"
+
+/** Picked files as others can open them: `ready` with a link that works outside the home network (another server's copy
+ *  when the box listed it first), and the ones only a home-network server holds. -> { ready, home } */
+export function forOthers(blobs) {
+  const ready = [], home = []
+  for (const b of blobs) { let url = null; try { url = publicSource(b) } catch {} if (url) ready.push(url === b.url ? b : { ...b, url }); else home.push(b) }
+  return { ready, home }
+}
 
 /** `room`: attachments the note can still take. `onPick(blobs)`, `onDevice()` (the file chooser), `onClose()`. */
 export function VaultMediaPicker({ ctx, room, onPick, onDevice, onClose }) {
@@ -53,7 +61,13 @@ export function VaultMediaPicker({ ctx, room, onPick, onDevice, onClose }) {
   const blobs = (found?.blobs ?? []).filter(pickable)
   const groups = sections(blobs, "newest")
   const why = found?.done && !blobs.length ? emptyMediaReason({ servers, status: found.status, readOnly: !!ctx.signer?.readOnly }) : ""
-  const add = () => { const by = new Map(blobs.map(b => [b.sha256, b])); onPick(sel.map(s => by.get(s)).filter(Boolean)) }
+  const [homeOnly, setHomeOnly] = useState(0)
+  const add = () => {
+    const by = new Map(blobs.map(b => [b.sha256, b])), { ready, home } = forOthers(sel.map(s => by.get(s)).filter(Boolean))
+    setHomeOnly(home.length)
+    if (home.length) return setSel(ready.map(b => b.sha256))
+    onPick(ready)
+  }
   return (
     <dialog ref={ref} class="mod-dialog compose-vault-picker" aria-label="Add from your Vault" onClose={onClose}
       onCancel={e => { e.preventDefault(); onClose() }} onClick={e => { e.stopPropagation(); if (e.target === ref.current) onClose() }}>
@@ -65,6 +79,7 @@ export function VaultMediaPicker({ ctx, room, onPick, onDevice, onClose }) {
         </header>
         <button type="button" class="small compose-vault-device" onClick={onDevice}>From this device…</button>
         <p class="muted small compose-vault-room">{room > 0 ? `Pick up to ${room}.` : "This note is full."}</p>
+        {homeOnly > 0 && <p class="status-line error" role="alert">{homeOnly === 1 ? "One of those is" : `${homeOnly} of those are`} only on your home network, so nobody else could open {homeOnly === 1 ? "it" : "them"}. Copy {homeOnly === 1 ? "it" : "them"} to a media server in Vault › Media first.</p>}
         <div class="compose-vault-grid" ref={setBox}>
           {!found || (!found.done && !blobs.length)
             ? <SkeletonGrid count={12} gridClass="vault-grid" tileClass="vault-thumb blossom-tile" label="Asking your media servers" />

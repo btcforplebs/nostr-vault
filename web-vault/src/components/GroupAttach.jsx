@@ -43,6 +43,7 @@ export function useGroupTray(draft, onError) {
     try {
       for (const f of take) {
         if (isVideoFile(f)) {
+          if (!f.size) { onError("Couldn't read that video."); continue }
           if (f.size > MAX_GROUP_VIDEO) { onError("That video is too big to send (at most 100 MB)."); continue }
           setItems(l => [...l, { id: ++nextId, file: f, preview: URL.createObjectURL(f), video: true }])
           continue

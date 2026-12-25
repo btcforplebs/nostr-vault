@@ -5,6 +5,7 @@ import { loadSession } from "../session.js"
 
 const sources = new Set()
 const waiting = () => {
+  if (!sources.size) return false
   const me = loadSession()?.pubkey // signed out, or already switched: the leaving was agreed to
   return !!me && [...sources].some(f => f().includes(me))
 }
