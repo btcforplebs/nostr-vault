@@ -5,7 +5,8 @@
 // "From this device" opens the browser's chooser instead, as the button did before.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mediaServers } from "../../net/upload.js"
-import { publicSource, withBox } from "../../box/box-media.js"
+import { withBox } from "../../box/box-media.js"
+import { isPublicHost, normalizedHost } from "../../net/public-relay.js"
 import { listBlobs } from "../../net/blossom-gallery.js"
 import { emptyMediaReason } from "../../net/media-empty-reason.js"
 import { columnsFor, clampAspect, learnShape, shapesNow } from "../../net/media-mosaic.js"
@@ -14,11 +15,25 @@ import { SkeletonGrid } from "../../components/Loading.jsx"
 import { pickable, toggled } from "./vault-attachment.js"
 import { Mosaic, VideoTile, keepMedia, keptMedia, needsAsking, sections } from "../BlossomGallery.jsx"
 
-/** Picked files as others can open them: `ready` with a link that works outside the home network (another server's copy
- *  when the box listed it first), and the ones only a home-network server holds. -> { ready, home } */
+/** Names a home router hands out, which public-relay.js doesn't know. */
+const ROUTER_NAME = /\.(home|fritz\.box|localdomain)$/
+/** A link that can go to other people: https on a public host, so it never says where this home or its box is. */
+function shareable(link) {
+  let u
+  try { u = new URL(link) } catch { return false }
+  return u.protocol === "https:" && !u.username && !u.password && isPublicHost(u.hostname) && !ROUTER_NAME.test(normalizedHost(u.hostname))
+}
+const shareableLink = b => {
+  if (shareable(b.url)) return b.url
+  const server = (b.servers ?? []).find(shareable)
+  return server ? `${server.replace(/\/+$/, "")}/${b.sha256}${/\.[a-z0-9]{1,10}(?=$|[?#])/i.exec(b.url ?? "")?.[0] ?? ""}` : null
+}
+
+/** Picked files as others can open them: `ready` with a public https link (another server's copy when the box, the mesh
+ *  or plain http came first), and the ones with none. -> { ready, home } */
 export function forOthers(blobs) {
   const ready = [], home = []
-  for (const b of blobs) { let url = null; try { url = publicSource(b) } catch {} if (url) ready.push(url === b.url ? b : { ...b, url }); else home.push(b) }
+  for (const b of blobs) { const url = shareableLink(b); if (url) ready.push(url === b.url ? b : { ...b, url }); else home.push(b) }
   return { ready, home }
 }
 

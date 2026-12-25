@@ -83,6 +83,18 @@ test("a file the Vault lists by its home-network link goes by a public server's 
   assert.deepEqual(forOthers([{ ...only, url: "nonsense" }]).ready, [])
 })
 
+test("no home, mesh or Tor address, and no plain http, goes out with a Vault file", () => {
+  const sha = "d".repeat(64), away = "https://media.example"
+  for (const at of ["http://umbrel:3355", "https://umbrel", "http://npub1abc.fips", "https://npub1abc.fips", "https://abc.onion", "https://nas.home", "https://nas.fritz.box", "https://nas.localdomain", "https://nas.home.",
+    "http://203.0.114.9:3355", "http://media.example", "https://192.168.1.20", "https://nas.local", "https://box.tail1.ts.net", "https://[fd00::1]", "https://me:pw@media.example"]) {
+    const only = { sha256: sha, url: `${at}/${sha}.jpg`, servers: [at] }
+    assert.deepEqual(forOthers([only]), { ready: [], home: [only] }, at)
+    assert.equal(forOthers([{ ...only, servers: [at, away] }]).ready[0]?.url, `${away}/${sha}.jpg`, at)
+  }
+  const plain = { sha256: sha, url: "https://homes.example/a.jpg", servers: ["https://homes.example"] }
+  assert.deepEqual(forOthers([plain]).ready, [plain])
+})
+
 test("a photo that couldn't load can be tried again", async () => {
   let asked = 0
   globalThis.fetch = async () => { asked++; throw new Error("offline") }
