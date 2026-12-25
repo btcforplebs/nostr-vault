@@ -30,10 +30,38 @@ final class SearchPageWiringTests: XCTestCase {
 
     /// Audit 4: your own posts land before the wait for likes and bookmarks.
     func testTheVaultShowsYourPostsBeforeWaitingForTheRest() throws {
-        let text = try source("Views/Vault/VaultSearchBar.swift")
+        let text = try source("Views/Vault/VaultSearchModel.swift")
         let parts = text.components(separatedBy: "await extra.value")
         XCTAssertEqual(parts.count, 3, "the relay walk and the in-memory search")
-        for part in parts.dropLast() { XCTAssertTrue(part.suffix(700).contains("as: .searching")) }
+        for part in parts.dropLast() { XCTAssertTrue(part.suffix(700).contains(".searching)")) }
+    }
+
+    /// Every account's posts are searched, and each row says whose it is.
+    func testTheVaultSearchesEveryAccount() throws {
+        XCTAssertTrue(try source("Views/Vault/VaultToolbar.swift").contains(".init(accounts: vaultAccountHexes"))
+        XCTAssertTrue(try source("Views/Vault/VaultSearchModel.swift").contains("authors: accounts)"))
+        XCTAssertTrue(try source("Views/Vault/VaultSearchResults.swift").contains("VaultSearchAccountTag(accounts: accounts)"))
+    }
+
+    /// Nobody's private bookmarks are opened for a search: a signer app would
+    /// ask, and another account's key isn't in use.
+    func testTheSearchNeverOpensAPrivateList() throws {
+        let text = try source("Services/VaultOwnStuffLoader.swift")
+        for call in ["decrypt", "privateEntries()", ".refresh(", ".events(for:"] {
+            XCTAssertFalse(text.replacingOccurrences(of: "nothing here decrypts", with: "").contains(call), call)
+        }
+        XCTAssertTrue(text.contains("bookmarks.openedPrivate[account]"))
+        // What is asked of relays is the public ids only.
+        let relays = try XCTUnwrap(text.components(separatedBy: "// MARK: - From relays").last)
+        XCTAssertFalse(relays.contains("openedPrivate"))
+        XCTAssertFalse(relays.contains("hidden"))
+    }
+
+    /// Audit 2: likes are read page by page, not in one read of 1,500.
+    func testLikesAreReadInPages() throws {
+        let text = try source("Services/VaultOwnStuffLoader.swift")
+        XCTAssertFalse(text.contains("1500"))
+        XCTAssertTrue(text.contains("VaultOwnStuff.everyPage("))
     }
 
     /// Audit 13: people only their bio matched sit under the notes.

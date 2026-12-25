@@ -40,8 +40,8 @@ final class SearchOwnNotesTests: XCTestCase {
 
     func testCountsTheAccountInUseForTheVaultHint() {
         let notes = [Note(id: "1", pubkey: "AA"), Note(id: "2", pubkey: "bb"), Note(id: "3", pubkey: "aa")]
-        XCTAssertEqual(SearchOwnNotes.ids(notes, by: "aa", pubkey: \.pubkey, id: \.id), ["1", "3"])
-        XCTAssertEqual(SearchOwnNotes.ids(notes, by: "", pubkey: \.pubkey, id: \.id), [])
+        XCTAssertEqual(SearchOwnNotes.ids(notes, by: ["AA"], pubkey: \.pubkey, id: \.id), ["1", "3"])
+        XCTAssertEqual(SearchOwnNotes.ids(notes, by: [], pubkey: \.pubkey, id: \.id), [])
     }
 
     func testNoAccountsKeepsEverything() {

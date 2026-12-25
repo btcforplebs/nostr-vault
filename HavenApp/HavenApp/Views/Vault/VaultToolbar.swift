@@ -520,8 +520,16 @@ extension VaultView {
     func runVaultSearch(now: Bool = false) {
         vaultSearch.search(searchQueryDraft, now: now,
                            nostrService: nostrService, feedService: feedService,
-                           blocked: configService.activeAccountBlockedHexPubkeys,
-                           me: configService.activeAccountHexPubkey)
+                           scope: vaultSearchScope)
+    }
+
+    /// Every account on this device, each with the people it blocks.
+    private var vaultSearchScope: VaultSearchModel.Scope {
+        let npubs = vaultAccountNpubsByHex
+        let active = configService.activeAccountHexPubkey.lowercased()
+        var blocked = npubs.mapValues { configService.blockedHexPubkeys(forAccount: $0) }
+        blocked[active] = configService.activeAccountBlockedHexPubkeys
+        return .init(accounts: vaultAccountHexes, active: active, blocked: blocked)
     }
 
     @ViewBuilder
@@ -538,6 +546,7 @@ extension VaultView {
     var vaultSearchResults: some View {
         VaultSearchResults(model: vaultSearch,
                            onProfile: { showingProfilePubkey = $0 },
+                           activeAccount: followersOwnerHex.lowercased(),
                            onNote: { openNote($0) })
             .environment(\.openURL, nostrLinkAction)
     }

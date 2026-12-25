@@ -3,6 +3,7 @@ import Foundation
 /// What the Vault's search covers (Logen 2026-12-02): only your own stuff,
 /// meaning what you wrote (posts and replies) plus the notes you reposted,
 /// liked or bookmarked. Pure, so MediaLogicTests compiles this same file.
+/// Every account signed in on this device counts (Logen 2026-12-25).
 /// The loading is `VaultOwnStuffLoader`.
 enum VaultOwnStuff {
     /// Your reposts (NIP-18: 6, and 16 for other kinds) and likes (NIP-25: 7).

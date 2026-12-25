@@ -24,10 +24,11 @@ enum SearchOwnNotes {
             .prefix(limit))
     }
 
-    /// Ids of the notes `pubkey` wrote, for "N in your Vault".
-    static func ids<N>(_ items: [N], by account: String, pubkey: (N) -> String, id: (N) -> String) -> Set<String> {
-        guard !account.isEmpty else { return [] }
-        let me = account.lowercased()
-        return Set(items.filter { pubkey($0).lowercased() == me }.map(id))
+    /// Ids of the notes your accounts wrote, for "N in your Vault": its
+    /// search covers every account on this device.
+    static func ids<N>(_ items: [N], by accounts: Set<String>, pubkey: (N) -> String, id: (N) -> String) -> Set<String> {
+        guard !accounts.isEmpty else { return [] }
+        let mine = Set(accounts.map { $0.lowercased() })
+        return Set(items.filter { mine.contains(pubkey($0).lowercased()) }.map(id))
     }
 }

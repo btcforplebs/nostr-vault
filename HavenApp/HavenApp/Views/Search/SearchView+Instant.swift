@@ -39,7 +39,7 @@ extension SearchView {
             snapshot.notes = SearchOwnNotes.ranked(found.notes, accounts: accounts, follows: follows, wot: wot,
                                                    limit: SearchInstantLocal.maxNotes,
                                                    pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
-            snapshot.vaultNoteIds = SearchOwnNotes.ids(found.notes, by: me, pubkey: \.pubkey, id: \.id)
+            snapshot.vaultNoteIds = SearchOwnNotes.ids(found.notes, by: accounts, pubkey: \.pubkey, id: \.id)
             // Ranked and trimmed here, off the main thread: a short query can
             // match most of a large cache (about is matched too), and main
             // ranks this list again on every stream update (Tron #3390).
