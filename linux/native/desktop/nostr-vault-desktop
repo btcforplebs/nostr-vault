@@ -61,6 +61,8 @@ for _name, _ver in (("AyatanaAppIndicator3", "0.1"), ("AppIndicator3", "0.1")):
         pass
 
 APP_ID = "app.nostrvault.Desktop"
+GLib.set_prgname(APP_ID)  # the Wayland app_id: KDE finds the window's icon and name by it
+GLib.set_application_name("Nostr Vault")  # else KDE's alerts say the program's name
 ENV_FILE = "/etc/nostr-vault/vault.env"
 SHARE = os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop")
 SETUP = "/usr/bin/nostr-vault-setup"

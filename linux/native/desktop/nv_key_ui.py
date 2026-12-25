@@ -26,6 +26,7 @@ Every done is called once. One screen shows at a time; the rest wait their turn.
 """
 import os
 import tempfile
+import time
 import unicodedata
 
 import gi
@@ -45,11 +46,11 @@ CSS = b"""
 .nv-keys { background-color: #000; color: #fff; }
 .nv-keys * { text-shadow: none; -gtk-icon-shadow: none; }
 .nv-keys label { color: #fff; }
-.nv-keys .title { font-size: 1.7em; font-weight: 700; }
+.nv-keys .heading { font-size: 1.7em; font-weight: 700; }
 .nv-keys .lead, .nv-keys .note { color: rgba(255,255,255,0.66); }
 .nv-keys .note { font-size: 0.92em; }
 .nv-keys .field { color: rgba(255,255,255,0.66); font-weight: 600; font-size: 0.92em; }
-.nv-keys .error { color: #ff6961; }
+.nv-keys .error { color: #ff6961; background: none; }
 .nv-keys .mono { font-family: monospace; font-size: 0.95em; }
 .nv-keys .card { background: #1c1c1e; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 12px 14px; }
 .nv-keys entry { background: #1c1c1e; color: #fff; caret-color: #fff; border: 1px solid rgba(255,255,255,0.3);
@@ -65,7 +66,8 @@ CSS = b"""
 .nv-keys button.danger, .nv-keys button.danger label { color: #ff6961; }
 .nv-keys button:disabled { opacity: 0.45; }
 .nv-keys button.small { padding: 6px 12px; border-radius: 9px; }
-.nv-keys checkbutton { outline-color: #fff; }
+.nv-keys checkbutton, .nv-keys radiobutton { outline: 0 solid #fff; }
+.nv-keys checkbutton:focus, .nv-keys radiobutton:focus { outline-width: 2px; }
 .nv-keys check, .nv-keys radio { background: #1c1c1e; border: 1px solid rgba(255,255,255,0.5); color: #fff; min-width: 18px; min-height: 18px; }
 .nv-keys check:checked, .nv-keys radio:checked { background: #e67326; border-color: #e67326; }
 """
@@ -138,24 +140,33 @@ def sentence(r):
     }.get(r.get("code"), "Do something this app doesn't normally do.")
 
 
+def in_front():
+    """Whether a window of ours has the keyboard."""
+    return any(w.is_active() for w in Gtk.Window.list_toplevels())
+
+
 # ---- the clipboard
 
 class SecretClipboard:
     """Copies a key marked as a secret: clipboard histories (Klipper, CopyQ, wl-clipboard's watchers) skip what carries
     KDE's x-kde-passwordManagerHint. Gtk.Clipboard can't add that from Python, so a widget nobody sees owns the clipboard
-    itself. Cleared after CLEAR_S, unless something else was copied since."""
+    itself. Cleared once the person has been in another app and is back, and after CLEAR_S in any case, unless something
+    else was copied since.
+
+    GNOME's desktop reads whatever is copied, the moment it is copied, and puts it back when the owner clears it or ends.
+    So a text request gets nothing while our own window is in front: whoever pastes is in another app."""
     TEXT = ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING")
     HINT = "x-kde-passwordManagerHint"
 
     def __init__(self):
-        self.text, self.timer = None, 0
+        self.text, self.copied, self.away, self.timer, self.cleared = None, 0, 0, 0, None
         self.owner = Gtk.Invisible()
         self.owner.realize()
         self.owner.connect("selection-get", self._give)
         self.owner.connect("selection-clear-event", self._lost)
 
-    def copy(self, text):
-        self.text = text.encode()
+    def copy(self, text, cleared=lambda: None):
+        self.text, self.copied, self.away, self.cleared = text.encode(), time.monotonic(), 0, cleared
         if not Gtk.selection_owner_set(self.owner, Gdk.SELECTION_CLIPBOARD, Gtk.get_current_event_time()):
             self.text = None
             return False
@@ -163,13 +174,20 @@ class SecretClipboard:
         Gtk.selection_clear_targets(self.owner, Gdk.SELECTION_CLIPBOARD)
         Gtk.selection_add_targets(self.owner, Gdk.SELECTION_CLIPBOARD,
                                   [Gtk.TargetEntry.new(t, 0, 0) for t in self.TEXT] + [Gtk.TargetEntry.new(self.HINT, 0, 1)])
-        if self.timer:
-            GLib.source_remove(self.timer)
-        self.timer = GLib.timeout_add(CLEAR_S * 1000, self.clear)  # timeout_add_seconds may come a second late
+        self.timer = self.timer or GLib.timeout_add(250, self._look)
         return True
 
+    def _look(self):
+        away, self.away = self.away, 0 if in_front() else self.away + 1
+        # Less than 3 looks isn't away: one of our windows closed, and the next one has the keyboard in a moment.
+        if away > 2 and not self.away or time.monotonic() - self.copied >= CLEAR_S:
+            self.clear()
+        if self.text is None:
+            self.timer = 0
+        return self.text is not None
+
     def _give(self, _w, data, info, _time):
-        if self.text is not None:
+        if self.text is not None and (info or not in_front()):
             data.set(data.get_target(), 8, b"secret" if info else self.text)
 
     def _lost(self, *_):
@@ -179,8 +197,8 @@ class SecretClipboard:
     def clear(self):
         if self.text is not None:
             Gtk.selection_owner_set(None, Gdk.SELECTION_CLIPBOARD, Gdk.CURRENT_TIME)
-        self.text, self.timer = None, 0
-        return False
+            self.text = None
+            self.cleared()
 
 
 # ---- one window, its pages
@@ -198,17 +216,24 @@ def label(text, *classes, **props):
 
 
 class Screen(Gtk.Window):
-    """A modal window over the app's, one page at a time. `finish(result)` closes it and answers, once."""
+    """A window over the app's, one page at a time. `finish(result)` closes it and answers, once. What is in the app's
+    window can't be used meanwhile. The window isn't modal: GTK then drops the app's own close, and a logout waits for it."""
 
     def __init__(self, screens, done, cancelled=None):
-        super().__init__(title="Nostr Vault", modal=True, resizable=False, default_width=460,
+        super().__init__(title="Nostr Vault", resizable=False, default_width=460,
                          window_position=Gtk.WindowPosition.CENTER_ON_PARENT, type_hint=Gdk.WindowTypeHint.DIALOG)
         self.screens, self.keys, self.done = screens, screens.keys, done
         self.closes_as = cancelled  # what closing the window answers
         self.busy = False
         parent = screens.parent()
+        self.under = None
         if parent is not None:
             self.set_transient_for(parent)
+            # The keyboard comes back here when the app's window is clicked: nothing in it takes any.
+            self.under = parent, parent.get_child(), parent.get_focus(), parent.connect(
+                "focus-in-event", lambda *_: self.get_visible() and self.present())
+            if parent.get_child() is not None:
+                parent.get_child().set_sensitive(False)
         self.get_style_context().add_class("nv-keys")
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
         area = self.get_screen().get_display().get_monitor(0)
@@ -233,27 +258,46 @@ class Screen(Gtk.Window):
         done, self.done = self.done, None
         if done is None:
             return
+        self.error = None
         self.destroy()
+        self._give_back()
         nv_keys.Unreadable.end()
         self.screens.finished()
         done(result)
 
+    def _give_back(self):
+        """The app's window can be used again, from where it was. What is in it may be another widget by now (nv_paint.py)."""
+        if self.under is None or self.under[0].in_destruction():
+            return
+        parent, child, focus, handler = self.under
+        parent.disconnect(handler)
+        for w in {child, parent.get_child()} - {None}:
+            w.set_sensitive(True)
+        if focus is not None and focus.get_toplevel() is parent:
+            focus.grab_focus()
+
     def page(self, title, lead):
         """Starts a page; the old one and what was typed in it are gone."""
+        self.error = None
         old = self.scroll.get_child()
         if old is not None:
             old.destroy()
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=28)
         self.scroll.add(self.box)
-        heading = label(title, "title")
+        heading = label(title, "heading")
         heading.get_accessible().set_role(Atk.Role.HEADING)
         self.box.add(heading)
+        self.heard = []
         if lead:
-            self.box.add(label(lead, "lead", margin_bottom=12))
-        self.error = None
+            self.text(lead, "lead", margin_bottom=12)
         self.locked = []
         self.set_title(title)
         self.get_accessible().set_description(lead or "")
+
+    def text(self, text, *classes, **props):
+        """Words that explain the page. A screen reader stops only at what can have the focus, so show() has it read them there."""
+        self.box.add(label(text, *classes, **props))
+        self.heard.append(text)
 
     def field(self, name, secret=True, note=None):
         head = label(name, "field", margin_top=6)
@@ -308,12 +352,15 @@ class Screen(Gtk.Window):
         self.show_all()
         self.resize(460, 1)
         if focus is not None:
+            a = focus.get_accessible()
+            a.set_description(" ".join([*self.heard, a.get_description() or ""]).strip())
             focus.grab_focus()
         self.present()
 
     def work(self, work, done, doing="Working… Your computer may ask to unlock its keyring.", focus=None):
         """Runs it on the keys' thread with the page held still. A Trouble is said on the page."""
         self.busy = True
+        had = self.get_focus()  # a control that can't be used loses it
         for w in self.locked:
             w.set_sensitive(False)
         self.say(doing)
@@ -324,6 +371,8 @@ class Screen(Gtk.Window):
                 return
             for w in self.locked:
                 w.set_sensitive(True)
+            if had is not None and self.get_focus() is None:
+                had.grab_focus()
             if trouble is not None:
                 self.say(str(trouble), bad=True, focus=focus)
             else:
@@ -370,8 +419,14 @@ class Screen(Gtk.Window):
             eye.get_accessible().set_name(("Show " if hide else "Hide ") + name)
 
         def copy_it():
-            ok = self.screens.clipboard().copy(value)
-            self.say(f"Copied. It leaves the clipboard in {CLEAR_S} seconds." if ok else "It couldn't be copied.", bad=not ok)
+            line, said = self.error, "Copied. Paste it, then come back here to clear it."
+
+            def cleared():
+                if self.error is line and line.get_text() == said:
+                    self.say("Cleared from the clipboard.")
+
+            ok = self.screens.clipboard().copy(value, cleared)
+            self.say(said if ok else "It couldn't be copied.", bad=not ok)
 
         if hidden:
             eye = self.button("Show", show_it, "small", into=row)
@@ -476,8 +531,8 @@ class KeyScreens:
     @staticmethod
     def _keyring_note(s, saved):
         if not saved.remembered:
-            s.box.add(label("This computer's keyring didn't take the password, so you'll type it each time you open the app.",
-                            "note", margin_top=6))
+            s.text("This computer's keyring didn't take the password, so you'll type it each time you open the app.",
+                   "note", margin_top=6)
 
     def bring(self, done):
         self.open(self._bring, done)
@@ -545,7 +600,7 @@ class KeyScreens:
 
     def unlock(self, pubkey, done):
         """The keyring is asked first, and only shows its own prompt. The screen comes when it has no answer, or has
-        kept us waiting: its password box works either way."""
+        kept us waiting and its prompt isn't in front (we'd cover it): its password box works either way."""
         waiting = nv_keys.Waiting()
         # entry: the screen is asked for, maybe behind another one. screen: it is up. text, bad: what it says first.
         state = {"over": False, "asked": True, "entry": None, "screen": None, "text": "", "bad": False}
@@ -570,6 +625,8 @@ class KeyScreens:
 
         def late():
             if not state["over"] and state["entry"] is None and state["asked"]:
+                if self.parent() is not None and not in_front():
+                    return True
                 show("Waiting for this computer's keyring. You can type the password instead.")
             return False
 
@@ -691,8 +748,8 @@ class KeyScreens:
         s.page("Your password is still in the keyring" if seen else "Your password may still be in the keyring",
                "Your key is deleted from this computer, but the app couldn't "
                + ("remove its password from" if seen else "check that its password is gone from") + " this computer's keyring.")
-        s.box.add(label("To remove it, open \u201cPasswords and Keys\u201d (on KDE, \u201cKWalletManager\u201d), unlock the "
-                        "keyring and delete \u201cNostr Vault key password\u201d.", "card"))
+        s.text("To remove it, open \u201cPasswords and Keys\u201d (on KDE, \u201cKWalletManager\u201d), unlock the "
+               "keyring and delete \u201cNostr Vault key password\u201d.", "card")
         s.show(s.button("OK", lambda: s.finish(None), "main", default=True))
 
     # ---- what the page asks for
@@ -712,8 +769,8 @@ class KeyScreens:
     def _question(self, s, why):
         s.page("Is this you?", "Nostr Vault wants to:")
         for r in why:
-            s.box.add(label(sentence(r), "card"))
-        s.box.add(label("If you didn't just do this, say no.", "note", margin_top=6))
+            s.text(sentence(r), "card")
+        s.text("If you didn't just do this, say no.", "note", margin_top=6)
         no = s.button("No", lambda: s.finish(False), "main", default=True)
         s.button("Yes, do it", lambda: s.finish(True))
         s.show(no)

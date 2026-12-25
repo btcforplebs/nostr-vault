@@ -29,6 +29,10 @@ ENGINE = os.path.join(APP, "lib", "nostr-vault", "haven-engine")
 WEB = os.path.join(APP, "share", "nostr-vault", "web")
 NPUB = re.compile(r"^npub1[02-9ac-hj-np-z]{58}$")
 LOG_MAX = 5 * 1024 * 1024
+# havend, asked to stop (SIGTERM) when the app ends in whatever way (1: PR_SET_PDEATHSIG): the sandbox can outlive the app,
+# and a vault still running in it kept the port from the next one.
+WITH_APP = ("/usr/bin/python3", "-I", "-c", "import ctypes, os, sys\nctypes.CDLL(None).prctl(1, 15)\n"
+            "if os.getppid() == int(sys.argv[1]): os.execv(sys.argv[2], sys.argv[2:])")
 
 
 def wayland_app_id(win, log):
@@ -266,7 +270,7 @@ class Supervisor:
         launcher.take_stdout_fd(fd)
         launcher.take_fd(os.dup(self.port.fileno()), 3)
         try:
-            self.proc = launcher.spawnv([HAVEND])
+            self.proc = launcher.spawnv([*WITH_APP, str(os.getpid()), HAVEND])
         except GLib.Error as e:
             self.proc = None
             self.state_word = "failed"
