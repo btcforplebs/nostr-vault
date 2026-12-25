@@ -154,8 +154,7 @@ class SecretClipboard:
     else was copied since.
 
     GNOME's desktop reads whatever is copied, the moment it is copied, and puts it back when the owner clears it or ends.
-    So a text request in the first FRESH_S, with our own window still in front, gets nothing: nobody can paste that fast."""
-    FRESH_S = 1
+    So a text request gets nothing while our own window is in front: whoever pastes is in another app."""
     TEXT = ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING")
     HINT = "x-kde-passwordManagerHint"
 
@@ -188,7 +187,7 @@ class SecretClipboard:
         return self.text is not None
 
     def _give(self, _w, data, info, _time):
-        if self.text is not None and (info or time.monotonic() - self.copied > self.FRESH_S or not in_front()):
+        if self.text is not None and (info or not in_front()):
             data.set(data.get_target(), 8, b"secret" if info else self.text)
 
     def _lost(self, *_):

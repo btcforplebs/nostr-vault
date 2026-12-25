@@ -521,11 +521,12 @@ class Screens(unittest.TestCase):
         self.fill(PW)
         self.click("Continue")
         self.wait_title("Your secret key")
-        ui.SecretClipboard.FRESH_S = 0.4
         self.click("Copy")
         self.assertIn("Copied. Paste it, then come back here to clear it.", self.words())
         self.assertEqual(read("UTF8_STRING"), "", "whoever reads it at once (GNOME) gets it, and keeps it")
-        rest(0.5)
+        rest(1.2)
+        self.assertEqual(read("UTF8_STRING"), "", "read late, with our window in front: a clipboard history, or a slow moment")
+        self.front(False)  # another app has the keyboard: a real paste
         self.assertEqual(read("UTF8_STRING"), made.nsec)
         self.assertEqual(read("x-kde-passwordManagerHint"), "secret")
         self.wait_words("Cleared from the clipboard.")
@@ -539,7 +540,6 @@ class Screens(unittest.TestCase):
         # Pasted in another app, and back.
         ui.CLEAR_S = 60
         self.screens.clipboard().copy(made.nsec)
-        self.front(False)  # another app has the keyboard: a real paste, however soon
         self.assertEqual(read("UTF8_STRING"), made.nsec)
         rest(1)
         self.assertEqual(read("UTF8_STRING"), made.nsec)

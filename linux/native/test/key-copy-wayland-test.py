@@ -79,7 +79,9 @@ def main():
         mouse("mousemove_relative", "1", "1")
         mouse("click", "1")
         check("read at once, as GNOME does to keep it: only the mark", offered() == (False, True))
-        rest(1)
+        rest(1.2)
+        check("read later, still in front: the same", offered() == (False, True))
+        ui.in_front = lambda: False  # wl-paste takes no keyboard, as an app someone pastes in would
         check("copied, and marked as a secret", offered() == (True, True))
         mouse("click", "1")
         rest(1)
