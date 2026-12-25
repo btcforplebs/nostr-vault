@@ -32,6 +32,7 @@ const WORDS = {
   unsigned: r => ({ text: `Version ${short(r.tag)} is out, but your vault can't check that it's ours, so it gives no command. You can read about it on the release page.`, link: true }),
   badSignature: r => ({ text: `Don't install version ${short(r.tag)}. Its signature isn't ours.`, bad: true }),
   badFile: r => ({ text: `Don't install version ${short(r.version)}. The package on the release page isn't the one we signed.`, bad: true }),
+  docker: () => ({ text: "Nostr Vault can't check for updates in Docker yet." }),
   unreachable: () => ({ text: "Couldn't check for updates: GitHub didn't answer. Try again in a while.", bad: true }),
 }
 
@@ -63,7 +64,7 @@ function Update({ api, version, store: given }) {
       <Row label="Running" value={version ? `Version ${version}` : "—"} />
       {store ? <p class="muted small box-pad">Updates come from {store}: update Nostr Vault there.</p>
         : <>
-          <button type="button" class="settings-row box-action" disabled={checking} aria-busy={checking || undefined} onClick={check}>{checking ? "Checking…" : "Check for update"}</button>
+          {res?.state !== "docker" && <button type="button" class="settings-row box-action" disabled={checking} aria-busy={checking || undefined} onClick={check}>{checking ? "Checking…" : "Check for update"}</button>}
           {checking && <p class="muted small box-pad" role="status">Your vault is looking for a newer version. If there is one, it downloads the package to check it, so this can take a few minutes.</p>}
           {words && <p class={`small box-pad ${words.bad ? "error" : "muted"}`} role={words.bad ? "alert" : "status"}>{words.text}{words.link && <> <a href={releasePage(res.page)} target="_blank" rel="noopener noreferrer">Release page</a></>}</p>}
           {res?.state === "available" && <Newer r={res} />}
@@ -79,7 +80,6 @@ function Update({ api, version, store: given }) {
 const HOW = {
   alpine: "Run this as root on the computer your vault runs on:",
   flatpak: "Run this in a terminal on this computer, then quit Nostr Vault from its tray icon and open it again:",
-  docker: "Run this in the folder with your compose.yml, on the computer your vault runs on:",
 }
 
 function Newer({ r }) {
@@ -95,7 +95,7 @@ function Newer({ r }) {
       <p class="muted small box-pad">{HOW[r.system] ?? "Run this in a terminal on the computer your vault runs on:"}</p>
       <pre class="box-update-command" ref={shown}>{r.command}</pre>
       <div class="box-buttons box-pad"><button type="button" class="small" onClick={copy}>{copied || "Copy command"}</button></div>
-      <p class="muted small box-pad">{r.system === "docker" ? "Signed by us." : `Signed by us, and the package matches (${bytes(r.size)}). The command checks it again before it installs.`} Your vault, owner and port stay. There is no automatic way back to the old version.</p>
+      <p class="muted small box-pad">Signed by us, and the package matches ({bytes(r.size)}). The command checks it again before it installs. Your vault, owner and port stay. There is no automatic way back to the old version.</p>
     </div>
   )
 }

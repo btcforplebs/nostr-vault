@@ -5,6 +5,7 @@
 //                           command, checkedAt, via, hook }
 //     state: "idle" | "checking" | "current" | "available" (only this one has a command) | "noPackage" | "unsigned"
 //            | "badSignature" | "badFile" | "unreachable" | "managed" (a store, `via`, updates the box)
+//            | "docker" (never looks: a container doesn't know its version)
 //   POST update       -> { started, manual, managed, via, from }       api.js
 // `t` only makes each ask its own: the box takes a signature once, and two in a second for one address are the same one.
 /** `call`: api.js's signed caller, (method, name, payload) -> data. */

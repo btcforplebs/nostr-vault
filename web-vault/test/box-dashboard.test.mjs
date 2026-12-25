@@ -167,6 +167,15 @@ test("Update: without good proof there are words and never a command", async () 
   }
 })
 
+test("Update: in Docker it says it can't check, with no button, version or command", async () => {
+  const el = await mount(mockBox({ update: { ...newer, state: "docker", system: "docker" } }))
+  for (let i = 0; i < 100 && !/in Docker/.test(el.textContent); i++) await tick(20) // the answer to opening the screen
+  assert.match(el.textContent, /Nostr Vault can't check for updates in Docker yet\./)
+  assert.ok(!/New version|1\.2\.0/.test(el.textContent), el.textContent)
+  assert.ok(!button(el, "Check for update") && !button(el, "Copy command") && !all(el).some(n => n.localName === "pre"))
+  render(null, el)
+})
+
 test("Update: a link on the answer that isn't our release page is not used", async () => {
   const el = await mount(mockBox({ update: { ...newer, state: "unsigned", page: "https://evil.example/x" } }))
   await checkUpdate(el)

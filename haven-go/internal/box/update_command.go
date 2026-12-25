@@ -7,7 +7,6 @@ package box
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 )
@@ -94,18 +93,11 @@ func flatpakScope(info string) string {
 	return ""
 }
 
-var signedImage = regexp.MustCompile(`^ghcr\.io/btcforplebs/nostr-vault-linux@sha256:[0-9a-f]{64}$`)
-
 // pick finds this system's package in a checked list. The name is made here
 // and looked up, never read from the list, so only a name of ours (and a
-// sha256 that is 64 hex digits) ever gets into the command.
+// sha256 that is 64 hex digits) ever gets into the command. Docker gets none:
+// see UpdateDocker.
 func (s updateSystem) pick(l releaseList) (updatePackage, bool) {
-	if s.Kind == "docker" {
-		if !signedImage.MatchString(l.Image) {
-			return updatePackage{}, false
-		}
-		return updatePackage{Command: "NV_IMAGE=" + l.Image + " docker compose up -d"}, true
-	}
 	machine := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[s.Arch]
 	if machine == "" {
 		return updatePackage{}, false
