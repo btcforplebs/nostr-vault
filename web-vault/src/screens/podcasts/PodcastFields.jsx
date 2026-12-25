@@ -9,15 +9,20 @@ import { keep, keptOf } from "./kept-form.js"
 const fileOf = input => { const f = input.files?.[0]; input.value = ""; return f }
 
 /** A picture, uploaded to the account's media servers as it's picked. `value` is its link, `onChange(url)`;
- *  `onState("none" | "sending" | "done" | "failed")` follows the upload, so Publish can wait for it. */
+ *  `onState("none" | "sending" | "done" | "failed")` follows the upload, so Publish can wait for it. Remove, another pick
+ *  or leaving the page stops an upload, also one the signer says yes to later. */
 export function PictureField({ ctx, label, value, onChange, onState }) {
   const [art, setArtNow] = useState({ state: "none" })
   const setArt = a => { setArtNow(a); onState?.(a.state) }
+  const stop = useRef(null)
+  useEffect(() => () => stop.current?.abort(), [])
   const pick = async file => {
     if (!file) return
+    stop.current?.abort()
+    const { signal } = stop.current = new AbortController()
     setArt({ state: "sending" })
-    try { const up = await uploadPhoto(file, { ctx, servers: await mediaServers(ctx) }); onChange(up.url); setArt({ state: "done" }) }
-    catch (e) { setArt({ state: "failed", error: String(e?.message ?? e) }) }
+    try { const up = await uploadPhoto(file, { ctx, servers: await mediaServers(ctx), signal }); if (!signal.aborted) { onChange(up.url); setArt({ state: "done" }) } }
+    catch (e) { if (!signal.aborted) setArt({ state: "failed", error: String(e?.message ?? e) }) }
   }
   return (
     <div class="song-field">
@@ -26,7 +31,7 @@ export function PictureField({ ctx, label, value, onChange, onState }) {
         {value ? <img class="song-art" src={value} alt={label} referrerpolicy="no-referrer" /> : <span class="song-art empty" aria-hidden="true" />}
         <label class="song-file small">{art.state === "sending" ? "Uploading…" : value ? "Change" : "Choose a picture"}
           <input type="file" accept="image/*" disabled={art.state === "sending"} onChange={e => pick(fileOf(e.currentTarget))} /></label>
-        {(value || art.state === "failed") && <button type="button" class="small" onClick={() => { onChange(""); setArt({ state: "none" }) }}>Remove</button>}
+        {(value || art.state === "failed" || art.state === "sending") && <button type="button" class="small" onClick={() => { stop.current?.abort(); onChange(""); setArt({ state: "none" }) }}>Remove</button>}
       </div>
       {art.state === "failed" && <p class="small song-err" role="alert">{art.error}</p>}
     </div>
