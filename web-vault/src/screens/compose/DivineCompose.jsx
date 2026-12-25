@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { publishKind } from "../../net/sync.js"
 import { mediaServers, uploadPhoto } from "../../net/upload.js"
+import { MAX_UPLOAD_BYTES, VIDEO_TOO_BIG } from "../../net/upload-limit.js"
 import { localProfile } from "../../net/profile-edit.js"
 import { pool } from "../../net/pool.js"
 import { PostResult } from "./PostResult.jsx"
@@ -58,6 +59,7 @@ export function DivineCompose({ ctx }) {
 
   const take = async file => {
     if (!file) return
+    if (file.size > MAX_UPLOAD_BYTES) return setErr(VIDEO_TOO_BIG)
     setErr(""); setPreparing(true)
     try {
       const c = await readClip(file)
