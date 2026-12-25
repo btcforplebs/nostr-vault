@@ -25,6 +25,8 @@ struct AlbumPublishForm: View {
     @State private var picking = false
     @State private var busy = false
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
     @State private var done = false
     @State private var loaded = false
 
@@ -47,7 +49,7 @@ struct AlbumPublishForm: View {
                 .disabled(busy)
                 if uploading, !upload.order.isEmpty { AudioUploadRows(service: upload) }
                 let problem = AlbumPlan.problem(details, tracks: tracks)
-                Button(action: publish) {
+                Button(action: publishAsOpened) {
                     HStack {
                         if busy { ProgressView().controlSize(.small) }
                         Text(editing == nil ? "Publish album" : "Save album")
@@ -68,6 +70,7 @@ struct AlbumPublishForm: View {
             if case .success(let urls) = result { add(urls) }
         }
         .onAppear(perform: prefill)
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: .shared) } }
     }
 
     @ViewBuilder
@@ -159,6 +162,16 @@ struct AlbumPublishForm: View {
         tracks.removeAll { $0.id == id }
         queue.removeAll { $0 == id }
         if let f = files.removeValue(forKey: id) { try? FileManager.default.removeItem(at: f) }
+    }
+
+    /// Only as the account the form was opened as: its files went up as that one.
+    private func publishAsOpened() {
+        do {
+            if let openedAs { try ModePostPublisher.checkStill(openedAs) }
+            publish()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func publish() {

@@ -25,6 +25,8 @@ struct NewSongView: View {
     @State private var audio: PublishedAudio?
     @State private var busy = false
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
     @State private var done = false
     @State private var splits: [SongZapSplit.Recipient] = []
 
@@ -56,7 +58,7 @@ struct NewSongView: View {
                     .textFieldStyle(.roundedBorder)
                 PublishCoverPicker(url: $cover, uploading: $coverUploading)
                 SongSplitEditor(recipients: $splits, owner: owner)
-                Button(action: publish) {
+                Button(action: publishAsOpened) {
                     HStack { if busy { ProgressView().controlSize(.small) }; Text(editing == nil ? "Publish song" : "Save changes") }
                 }
                 .buttonStyle(.borderedProminent)
@@ -79,6 +81,7 @@ struct NewSongView: View {
             }
         }
         .onAppear(perform: prefill)
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: .shared) } }
     }
 
     private var problem: String? {
@@ -115,6 +118,16 @@ struct NewSongView: View {
             } catch {
                 self.error = PickedAudioFile.uploadMessage(error)
             }
+        }
+    }
+
+    /// Only as the account the form was opened as: its files went up as that one.
+    private func publishAsOpened() {
+        do {
+            if let openedAs { try ModePostPublisher.checkStill(openedAs) }
+            publish()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 

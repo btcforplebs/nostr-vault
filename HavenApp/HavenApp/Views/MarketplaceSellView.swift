@@ -26,6 +26,8 @@ struct MarketplaceSellView: View {
     @State private var isPosting = false
     @State private var status: String?
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
 
     private static let maxPhotos = 8
 
@@ -130,6 +132,7 @@ struct MarketplaceSellView: View {
             photoItems = []
             Task { await addPhotos(items) }
         }
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
         .interactiveDismissDisabled(isPosting)
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 620, idealHeight: 760)
@@ -235,12 +238,13 @@ struct MarketplaceSellView: View {
     private func publish() {
         isPosting = true
         error = nil
-        let lock = ModePostPublisher.lockAccount(configService: configService)
+        let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
         let toUpload = photos
         Task {
             do {
                 var urls: [URL] = []
                 for (index, photo) in toUpload.enumerated() {
+                    try ModePostPublisher.checkStill(lock)
                     status = toUpload.count == 1 ? "Uploading photo…" : "Uploading photo \(index + 1) of \(toUpload.count)…"
                     let blob = try await ModePostPublisher.upload(
                         data: photo.jpeg, mimeType: "image/jpeg",
