@@ -282,6 +282,7 @@ struct FeedActions {
                 // A repost is zapped as the note it carries: its id, its author.
                 let note = feedService.originalNote(for: note)
                 let amountSats = amount ?? (ConfigService.shared.config.quickZapSats)
+                let account = feedService.loadedSnapshotNpub
                 do {
                     try await ZapService.shared.zapNote(
                         noteId: note.id,
@@ -291,8 +292,7 @@ struct FeedActions {
                         message: comment
                     )
                     await MainActor.run {
-                        feedService.zappedEventIds[note.id] = amountSats
-                        feedService.saveInteractionState()
+                        feedService.recordZap(noteId: note.id, sats: amountSats, account: account)
                     }
                     return true
                 } catch {

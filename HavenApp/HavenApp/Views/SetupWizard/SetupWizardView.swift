@@ -638,6 +638,10 @@ struct SetupWizardView: View {
                 profile[ProfileMetadataMerge.name] = name
                 profile[ProfileMetadataMerge.displayName] = name
             }
+            // The name goes out before the photo: the upload can take half a
+            // minute and more, and an app closed meanwhile would leave the
+            // account with neither.
+            let named = await publishFirstProfile(profile, as: ownerNpub, hex: ownerHex, after: nil)
             if let photo {
                 // The upload signs with this key and stores the blob in the
                 // device's relay before mirroring it, so wait for the relay.
@@ -650,13 +654,25 @@ struct SetupWizardView: View {
                     profile[ProfileMetadataMerge.picture] = blob.url.absoluteString
                 }
             }
-            guard !profile.isEmpty,
-                  let content = ProfileMetadataMerge.encode(profile),
-                  let metadata = await nostr.signEventAsync(kind: 0, content: content, tags: [], signAsNpub: ownerNpub),
-                  ProfileSaveGuard.mayPublish(kind: metadata.kind, signedPubkey: metadata.pubkey,
-                                              profilePubkey: ownerHex, formLoadedFor: ownerHex) else { return }
-            nostr.postEvent(metadata)
+            guard named == nil || profile[ProfileMetadataMerge.picture] != nil else { return }
+            _ = await publishFirstProfile(profile, as: ownerNpub, hex: ownerHex, after: named)
         }
+    }
+
+    /// Publishes `profile` as the new key's kind 0, dated after `earlier` so
+    /// it replaces it. nil when there was nothing to publish or no signature.
+    @MainActor
+    private func publishFirstProfile(_ profile: [String: Any], as ownerNpub: String, hex: String,
+                                     after earlier: NostrEvent?) async -> NostrEvent? {
+        let nostr = NostrService.shared
+        guard !profile.isEmpty,
+              let content = ProfileMetadataMerge.encode(profile),
+              let metadata = await nostr.signEventAsync(kind: 0, content: content, tags: [], signAsNpub: ownerNpub,
+                notBefore: ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: earlier?.created_at)),
+              ProfileSaveGuard.mayPublish(kind: metadata.kind, signedPubkey: metadata.pubkey,
+                                          profilePubkey: hex, formLoadedFor: hex) else { return nil }
+        nostr.postEvent(metadata)
+        return metadata
     }
 
     private var processKillOverlay: some View {
