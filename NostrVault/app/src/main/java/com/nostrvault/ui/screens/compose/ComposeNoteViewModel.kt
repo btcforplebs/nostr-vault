@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.ui.screens.groups.GroupMediaSender
 import com.nostrvault.service.isReadOnlyAccount
 import com.nostrvault.service.readsForeignUri
 import android.content.ClipboardManager
@@ -366,7 +367,7 @@ class ComposeNoteViewModel @Inject constructor(
         configStore.update { it.copy(saveGifsToBlossom = on) }
     }
 
-    /** A picked GIF is downloading: one at a time, and Post waits for it (iOS isFetchingGif). */
+    /** A picked GIF, a pasted link or a file on your own network is downloading: one at a time, and Post waits for it (iOS isFetchingGif). */
     private val _isFetchingGif = MutableStateFlow(false)
     val isFetchingGif: StateFlow<Boolean> = _isFetchingGif.asStateFlow()
 
@@ -466,7 +467,8 @@ class ComposeNoteViewModel @Inject constructor(
     /**
      * Attaches media picked from the relay picker. It shows in the attachment
      * strip like a fresh upload; posting publishes its existing URL with an
-     * `imeta` and does not upload it again.
+     * `imeta` and does not upload it again. One that only this phone or your own
+     * network has is uploaded like a photo from the phone.
      */
     fun addBlossomMedia(item: BlossomMediaItem) {
         _showBlossomPicker.value = false
@@ -475,16 +477,32 @@ class ComposeNoteViewModel @Inject constructor(
             _error.value = "A note can carry $MAX_ATTACHMENTS attachments."
             return
         }
+        val copy = item.localFile?.takeIf { it.exists() }
+        // Nobody else can open this phone's or your home network's link, so the file itself goes up with the post.
+        val private = GroupMediaSender.onlyYouCanOpen(item.displayUrl)
+        if (private && copy == null) {
+            if (GroupMediaSender.isLoopback(item.displayUrl)) {
+                _error.value = GroupMediaSender.DEVICE_ONLY
+                return
+            }
+            fetchThen({ it.message ?: GroupMediaSender.FETCH_FAILED }) {
+                val file = File.createTempFile("vault_pick_", ".tmp", context.cacheDir)
+                GroupMediaSender.fetchCopy(item.displayUrl, item.sha256, file)
+                val fetched = item.copy(localFile = file);
+                { addBlossomMedia(fetched) }
+            }
+            return
+        }
         val mime = blobMimeType(item.mimeType, item.localFile?.name ?: item.displayUrl)
         attach(listOf(Attachment(
-            uri = item.localFile?.let { Uri.fromFile(it) } ?: Uri.parse(item.displayUrl),
+            uri = copy?.let { Uri.fromFile(it) } ?: Uri.parse(item.displayUrl),
             mimeType = mime ?: when {
                 item.isVideo -> "video/*"
                 item.isAudio -> "audio/*"
                 else -> "image/*"
             },
             isVideo = item.isVideo,
-            hostedUrl = item.displayUrl,
+            hostedUrl = item.displayUrl.takeUnless { private },
             sha256 = item.sha256,
             localFile = item.localFile,
             byteCount = item.size,
@@ -518,9 +536,7 @@ class ComposeNoteViewModel @Inject constructor(
                     val isMediaUrl = ext in listOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "webm")
                     if (isMediaUrl && _attachments.value.size < MAX_ATTACHMENTS) {
                         // Download and add as attachment
-                        viewModelScope.launch {
-                            downloadAndAttachUrl(text)
-                        }
+                        downloadAndAttachUrl(text)
                         return
                     }
                 }
@@ -531,30 +547,38 @@ class ComposeNoteViewModel @Inject constructor(
         }
     }
 
-    private suspend fun downloadAndAttachUrl(url: String) = withContext(Dispatchers.IO) {
-        try {
-            val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
-            val mimeType = try {
-                PastedMediaUrl.download(url, tempFile)
-            } catch (e: Exception) {
-                tempFile.delete()
+    /**
+     * Downloads with [fetch] and then runs what it returns, which attaches it. One at a time, and Post waits
+     * ([isFetchingGif]), so nothing still on its way is left out of the post without a word.
+     */
+    private fun fetchThen(failed: (Exception) -> String, fetch: suspend () -> () -> Unit) {
+        if (_isFetchingGif.value) {
+            _error.value = "The last one is still downloading. Try again in a moment."
+            return
+        }
+        _isFetchingGif.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { fetch() }()
+            } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            }
-            val isVideo = mimeType.startsWith("video/")
-
-            val uri = Uri.fromFile(tempFile)
-            withContext(Dispatchers.Main) {
-                attach(listOf(Attachment(
-                    uri = uri,
-                    mimeType = mimeType,
-                    isVideo = isVideo
-                )))
-            }
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                _error.value = "Failed to download media from URL: ${e.message}"
+            } catch (e: Exception) {
+                _error.value = failed(e)
+            } finally {
+                _isFetchingGif.value = false
             }
         }
+    }
+
+    private fun downloadAndAttachUrl(url: String) = fetchThen({ "Failed to download media from URL: ${it.message}" }) {
+        val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
+        val mimeType = try {
+            PastedMediaUrl.download(url, tempFile)
+        } catch (e: Exception) {
+            tempFile.delete()
+            throw e
+        };
+        { attach(listOf(Attachment(uri = Uri.fromFile(tempFile), mimeType = mimeType, isVideo = mimeType.startsWith("video/")))) }
     }
 
     /** The owner's media for the relay picker; see [BlossomPickerMedia]. */

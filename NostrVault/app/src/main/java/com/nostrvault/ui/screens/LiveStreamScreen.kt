@@ -607,6 +607,7 @@ fun LiveStreamScreen(
                     uploadFile = { file, mime ->
                         viewModel.uploadChatMedia(Uri.fromFile(file), addLink, mimeType = mime, deleteAfter = file)
                     },
+                    uploadCopy = { file, mime -> viewModel.uploadChatMedia(Uri.fromFile(file), addLink, mimeType = mime) },
                     saveGifsToBlossom = saveGifsToBlossom,
                     onSaveGifsToBlossomChange = viewModel::setSaveGifsToBlossom,
                     onError = { viewModel.showStatus(it) },
