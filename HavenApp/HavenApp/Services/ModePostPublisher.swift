@@ -79,6 +79,8 @@ enum ModePostPublisher {
             throw PublishError.upload("No outside media server took the upload. Try again when one is reachable.")
         case .noOutsideServer:
             throw PublishError.upload(MediaUploadOutcomeMessage.noOutsideServer)
+        case .homeServersOnly:
+            throw PublishError.upload(MediaUploadOutcomeMessage.homeServersOnly)
         case .vaultDidNotTake:
             throw PublishError.upload(MediaUploadOutcomeMessage.vaultDidNotTake)
         case .notSavedOnDevice:

@@ -2,8 +2,8 @@ import Foundation
 
 /// A photo or video picked from your vault (the Blossom grid) for a chat
 /// message. It is already hosted, so it goes as its link, with no upload; a
-/// blob only on this device's relay is put on your media servers first
-/// (`BlossomService.hostLocalBlob`), since nobody else can reach 127.0.0.1.
+/// blob whose link only opens at home is put on your media servers first
+/// (`BlossomService.hostLocalBlob`).
 /// Not in a NIP-17 DM: there a blob only on this device is read back
 /// (`localBytes`) and goes locked like a picked photo, never made public.
 struct ChatHostedMedia: Equatable {
@@ -35,14 +35,15 @@ struct ChatHostedMedia: Equatable {
     }
 
     enum HostError: LocalizedError {
-        case notOnServers
+        case notOnServers, homeServersOnly
         var errorDescription: String? {
-            "That one is only on this device and couldn't be put on your media servers. Check them in Settings, then try again."
+            if self == .homeServersOnly { return MediaUploadOutcomeMessage.homeServersOnly }
+            return "That one is only on this device and couldn't be put on your media servers. Check them in Settings, then try again."
         }
     }
 
-    /// Only on this device's relay (a loopback link), so not public yet.
-    var isOnThisDeviceOnly: Bool { MediaShareLink.isLoopback(item.url) }
+    /// On this device's relay with a link nobody else can open, so not public yet.
+    var isOnThisDeviceOnly: Bool { !PublicMediaLink.opensForEveryone(item.url) }
 
     /// The blob's bytes from this device's own relay, for a locked DM file.
     @MainActor
@@ -60,7 +61,8 @@ struct ChatHostedMedia: Equatable {
     @MainActor
     func publicURL(configService: ConfigService, nostrService: NostrService) async throws -> URL {
         var url = item.url
-        if MediaShareLink.isLoopback(url) {
+        if isOnThisDeviceOnly {
+            guard !PublicMediaLink.publicServers(configService.config.activeBlossomMirrors).isEmpty else { throw HostError.homeServersOnly }
             guard let sha256,
                   let hosted = await BlossomService(configService: configService, nostrService: nostrService)
                     .hostLocalBlob(sha256: sha256, contentType: mime)

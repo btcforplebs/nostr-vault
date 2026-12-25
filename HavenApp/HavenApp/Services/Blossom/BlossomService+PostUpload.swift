@@ -15,6 +15,9 @@ extension BlossomService {
         case savedOnDevice(unreachable: [String])
         /// In this device's relay, and there is no outside server to try.
         case noOutsideServer
+        /// In this device's relay, and every server set up is on the home
+        /// network or the mesh: none gives a link others can open.
+        case homeServersOnly
         /// In this device's relay, with no server of its own, and the home
         /// vault (the Mac, or a kiosk) that would pass it on did not take it.
         case vaultDidNotTake
@@ -27,7 +30,7 @@ extension BlossomService {
             switch self {
             case .hosted: return true
             case .savedOnDevice(let tried): return !tried.isEmpty
-            case .noOutsideServer, .vaultDidNotTake, .notSavedOnDevice: return false
+            case .noOutsideServer, .homeServersOnly, .vaultDidNotTake, .notSavedOnDevice: return false
             }
         }
     }
@@ -50,12 +53,14 @@ extension BlossomService {
     }
 
     /// Send a blob that is already in this device's relay to the outside
-    /// servers, returning the URL of the first that accepts it. What
+    /// servers, returning the first link everyone can open. What
     /// `MediaPostQueue` calls when it retries a waiting post. One pass only —
-    /// the queue itself is the retry.
-    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil) async -> URL? {
-        let mirrors = await MainActor.run { configService.config.activeBlossomMirrors }
-        guard !mirrors.isEmpty else { return nil }
+    /// the queue itself is the retry. A home server that has the blob from an
+    /// earlier try isn't sent it again.
+    /// `onFileGone`: this device no longer has the blob, so no later try will do.
+    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil, onFileGone: (() -> Void)? = nil) async -> URL? {
+        let configured = await MainActor.run { configService.config.activeBlossomMirrors }
+        guard !configured.isEmpty else { return nil }
         guard await RelayProcessManager.shared.ensureRelayReady() else {
             appLog("waiting post: this device's relay is not ready yet — will retry", level: "WARN")
             return nil
@@ -71,6 +76,12 @@ extension BlossomService {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 appLog("waiting post: blob \(sha256.prefix(8)) not readable from this device's relay (HTTP \(code))", level: "ERROR")
                 try? FileManager.default.removeItem(at: downloaded)
+                // The relay also answers 404 for a file it can't read just now
+                // (a locked phone), so the folder has the last word.
+                if code == 404 {
+                    let folder = await MainActor.run { configService.relayDataDir.appendingPathComponent(configService.config.blossomPath) }
+                    if CopiedInDate.storedFile(sha256: sha256, in: folder) == nil { onFileGone?() }
+                }
                 return nil
             }
             tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("queued-\(sha256)")
@@ -82,12 +93,13 @@ extension BlossomService {
         }
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
+        let atHome = Set(configured).subtracting(PublicMediaLink.publicServers(configured))
         let auth = await makeUploadAuth(sha256: sha256)
-        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: nil) {
+        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: configured, authBase64: auth, use: use, askFirst: atHome, progress: nil) {
             appLog("waiting post: \(sha256.prefix(8)) now hosted at \(url.absoluteString)")
             return url
         }
-        appLog("waiting post: no outside server accepted \(sha256.prefix(8)) yet (\(mirrors))", level: "WARN")
+        appLog("waiting post: no outside server accepted \(sha256.prefix(8)) yet (\(configured))", level: "WARN")
         return nil
     }
 

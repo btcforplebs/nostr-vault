@@ -36,4 +36,22 @@ final class MediaRefusalReasonTests: XCTestCase {
         XCTAssertEqual(back.refusedStatus, 403)
         XCTAssertNil(back.refusedReason)
     }
+
+    /// Its photo is gone from this device: it stops at once, says so, and
+    /// doesn't offer a try that can't work.
+    func testAMissingFileIsNamed() throws {
+        var p = post()
+        p.attempts = 1
+        p.fileGone = true
+        XCTAssertTrue(p.needsUser)
+        XCTAssertNil(p.nextAttempt)
+        XCTAssertTrue(p.waitingLine.contains("no longer on this device") && p.waitingLine.contains("Discard it"), p.waitingLine)
+        XCTAssertFalse(p.waitingLine.contains("Try sending now"))
+        XCTAssertEqual(try JSONDecoder().decode(QueuedMediaPost.self, from: JSONEncoder().encode(p)).fileGone, true)
+        p.resetForUserRetry()
+        XCTAssertNil(p.fileGone, "Try sending now looks again: the file may be back")
+        XCTAssertTrue(p.waitingLine.hasPrefix("Waiting for a media server since"))
+        p.attempts = MediaPostRetry.maxAutomaticAttempts
+        XCTAssertEqual(p.waitingLine, "Stopped trying after 10 tries. Tap Try sending now.")
+    }
 }
