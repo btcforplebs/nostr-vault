@@ -79,7 +79,7 @@ if [ -n "$six" ]; then
 else echo "NOTE: no IPv6 here"; fi
 
 # Setup cut off halfway leaves no copy of its settings, and clears away what a killed one left.
-mkdir -p "$T/cut"; printf '#!/bin/sh\n[ "$1 $2" = "-q is-active" ] && { ls -A /etc/nostr-vault >%s/during; sleep 2; }\nexec /usr/bin/systemctl "$@"\n' "$T" >"$T/cut/systemctl"; chmod 755 "$T/cut/systemctl"
+mkdir -p "$T/cut"; printf '#!/bin/sh\nls -A /etc/nostr-vault | grep "^.vault.env" >%s/during && sleep 2\nexec /usr/bin/systemctl "$@"\n' "$T" >"$T/cut/systemctl"; chmod 755 "$T/cut/systemctl"
 was=$(kept)
 for sig in INT TERM HUP KILL; do
   rm -f "$T/during"
