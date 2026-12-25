@@ -20,3 +20,10 @@ export function startNavDepth(win = window) {
 
 /** True when history.back() goes to another of this app's pages. */
 export const canGoBack = (win = globalThis) => (win.history?.state?.nvDepth ?? 0) > 0
+
+/** Closes a page: back to the one before it, or to `home` when it was the first page opened, where going back would do
+ *  nothing or leave the app. */
+export function goBack(home = "#/feed", win = globalThis) {
+  if (win.history?.state?.nvDepth === 0) win.location.hash = home
+  else win.history.back()
+}
