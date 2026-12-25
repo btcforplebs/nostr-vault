@@ -32,6 +32,8 @@ struct ValueStreamLedger: Codable, Equatable {
         var pubkey: String? = nil
 
         var payable: Bool { type == "lnaddress" && address.contains("@") }
+        /// Named in a song's split, with no lightning address known: `address` is their pubkey.
+        var lacksAddress: Bool { !payable && pubkey != nil && address == pubkey }
     }
 
     struct Owed: Codable, Equatable {

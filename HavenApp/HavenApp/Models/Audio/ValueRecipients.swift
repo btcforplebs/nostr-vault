@@ -9,7 +9,8 @@ import Foundation
 ///   10064/10164 lists the show, R0), split evenly. Never the show key's own
 ///   kind 0: a leaked show key could edit it and take every payment while
 ///   the badge still shows.
-/// - Song (36787): its author's `lud16`.
+/// - Song (36787): the people its own split names (`SongValueSplit`), each at
+///   the `lud16` in their own kind 0; with no split, its author's `lud16`.
 /// Android twin `service/audio/ValueRecipients.kt`.
 enum ValueRecipients {
     typealias Recipient = ValueStreamLedger.Recipient
@@ -35,10 +36,24 @@ enum ValueRecipients {
         return [Recipient(name: nil, address: a, split: 1, pubkey: author)]
     }
 
+    /// A song by its own split, else its author alone. Someone whose lightning
+    /// address isn't known stays in the list under their pubkey, which can't be
+    /// paid: their part is not sent, and never goes to the others.
+    static func forSong(tags: [[String]], author: String, lud16: [String: String], names: [String: String] = [:]) -> [Recipient] {
+        guard let payees = SongValueSplit.payees(tags: tags) else {
+            return forSong(authorLud16: lud16[author], author: author)
+        }
+        return payees.map { p in
+            let address = lud16[p.pubkey].flatMap { $0.contains("@") ? $0 : nil }
+            return Recipient(name: names[p.pubkey], address: address ?? p.pubkey, split: p.weight, pubkey: p.pubkey)
+        }
+    }
+
     /// Who to pay from now on: `fresh` once a profile that loaded late adds
     /// someone, else who is being paid already.
     static func updated(_ current: [Recipient], fresh: [Recipient]) -> [Recipient] {
-        fresh.count > current.count ? fresh : current
+        let (now, then) = (fresh.filter(\.payable).count, current.filter(\.payable).count)
+        return now > then || (now == then && fresh.count > current.count) ? fresh : current
     }
 
     /// "2 of 3 recipients can be paid; Alice's node needs keysend."
@@ -48,6 +63,15 @@ enum ValueRecipients {
         let payable = recipients.filter { $0.payable && !$0.isFee }.count
         let total = recipients.filter { !$0.isFee }.count
         let names = skipped.map { $0.name ?? "One recipient" }.joined(separator: ", ")
+        if skipped.allSatisfy(\.lacksAddress) {
+            return "\(payable) of \(total) recipients can be paid; no lightning address found for \(names)."
+        }
         return "\(payable) of \(total) recipients can be paid; \(names) needs keysend."
+    }
+
+    /// Why someone gets nothing of a boost, beside their name.
+    static func skippedReason(_ r: Recipient) -> String {
+        if r.payable { return "share under 1 sat" }
+        return r.lacksAddress ? "no lightning address found" : "needs keysend"
     }
 }
