@@ -105,32 +105,38 @@ extension BlossomService {
         }
         #else
         let toHomeVault = false
-        let forwardTo: String? = nil
         #endif
 
         guard !mirrors.isEmpty else {
-            if let forwardTo, let link = await kioskOnlyLink(toHomeVault: toHomeVault, mirrors: [forwardTo], sha256: sha256, contentType: contentType, vaultForwards: true) {
-                appLog("post upload ok — on the home vault, which passes it on to \(forwardTo)")
-                await noteFileUploaded(sha256: sha256, contentType: contentType, size: source.byteCount, servers: [forwardTo])
-                return .hosted(link)
-            }
-            // A vault was asked to pass it on and did not take it: the fix is
-            // the vault (is the app open?), not adding a server (2026-10-21).
+            #if os(iOS)
             if let forwardTo {
-                appLog("post upload stopped at stage 2 of 2 — saved on this device; the home vault did not take it to pass on to \(forwardTo)", level: "ERROR")
-                return .vaultDidNotTake
+                // The fix is the vault (is the app open?), not adding a server (2026-10-21).
+                guard toHomeVault, await HomeVaultSender.shared.ensureOnVault(sha256: sha256) else {
+                    appLog("post upload stopped at stage 2 of 2 — saved on this device; the home vault did not take it to pass on to \(forwardTo)", level: "ERROR")
+                    return .vaultDidNotTake
+                }
+                // The vault passes it on within seconds when it can. Until the
+                // public server has it, its link opens for nobody.
+                for wait in skipOutsideServers ? [0] : [0, 2, 3, 5] as [UInt64] {
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                    guard !Task.isCancelled else { break }
+                    if let link = await passedOnLink(sha256: sha256, contentType: contentType) {
+                        appLog("post upload ok — the home vault passed it on to \(forwardTo)")
+                        await noteFileUploaded(sha256: sha256, contentType: contentType, size: source.byteCount, servers: [forwardTo])
+                        return .hosted(link)
+                    }
+                }
+                await noteFileUploadedIfVaultHasIt(sha256: sha256, contentType: contentType, size: source.byteCount, toHomeVault: true)
+                appLog("post upload paused at stage 2 of 2 — on the home vault, not on \(forwardTo) yet; the post will wait for it", level: "WARN")
+                return .savedOnDevice(unreachable: [forwardTo])
             }
+            #endif
             appLog("post upload stopped at stage 2 of 2 — saved on this device, but no outside Blossom server is configured" + (toHomeVault ? " and the home vault did not confirm it" : ""), level: "ERROR")
             return .noOutsideServer
         }
 
         if skipOutsideServers {
             appLog("saved \(sha256.prefix(8)) on this device only — an earlier attachment found every outside server down")
-            if let link = await kioskOnlyLink(toHomeVault: toHomeVault, mirrors: mirrors, sha256: sha256, contentType: contentType) {
-                await noteFileUploaded(sha256: sha256, contentType: contentType, size: source.byteCount,
-                                       servers: HomeVaultLogic.fileNoteServers(configured: mirrors, hosted: link))
-                return .hosted(link)
-            }
             await noteFileUploadedIfVaultHasIt(sha256: sha256, contentType: contentType, size: source.byteCount, toHomeVault: toHomeVault)
             return outside.isEmpty ? .homeServersOnly : .savedOnDevice(unreachable: outside)
         }
@@ -164,11 +170,6 @@ extension BlossomService {
             return .hosted(externalURL)
         }
 
-        if let link = await kioskOnlyLink(toHomeVault: toHomeVault, mirrors: mirrors, sha256: sha256, contentType: contentType) {
-            await noteFileUploaded(sha256: sha256, contentType: contentType, size: source.byteCount,
-                                   servers: HomeVaultLogic.fileNoteServers(configured: mirrors, hosted: link))
-            return .hosted(link)
-        }
         await noteFileUploadedIfVaultHasIt(sha256: sha256, contentType: contentType, size: source.byteCount, toHomeVault: toHomeVault)
         guard !outside.isEmpty else {
             appLog("post upload stopped at stage 2 of 2 — saved on this device, but every media server is on the home network or the mesh, so there is no link others can open", level: "ERROR")
@@ -178,46 +179,33 @@ extension BlossomService {
         return .savedOnDevice(unreachable: outside)
     }
 
-    /// The blob is on this phone and on its way to the home vault, but no public
-    /// server has it yet. The note goes out now (Logen's call) with the link the
-    /// first public server will serve it at, and the public upload keeps being
-    /// retried; NIP-F1 readers find the kiosk copy by hash meanwhile. nil: hold
-    /// the note as before.
-    /// `vaultForwards`: the vault was asked to pass it on, so this phone's own
-    /// public upload is only the fallback and waits longer.
-    private func kioskOnlyLink(toHomeVault: Bool, mirrors: [String], sha256: String, contentType: String, vaultForwards: Bool = false) async -> URL? {
-        #if os(iOS)
-        guard toHomeVault,
-              let server = HomeVaultLogic.linkServer(mirrors: mirrors, sha256: sha256, contentType: contentType),
-              let link = HomeVaultLogic.publicBlobURL(server: server, sha256: sha256, contentType: contentType) else { return nil }
-        // Only once the vault really holds it: queued is not enough (Tron, #473).
-        guard await HomeVaultSender.shared.ensureOnVault(sha256: sha256) else {
-            appLog("\(sha256.prefix(8)) not confirmed on the home vault — the post waits for a public server as before")
-            return nil
+    #if os(iOS)
+    /// For a phone with no media server of its own, whose home vault passes
+    /// its files on: the link at the owner's public server, once that server
+    /// really has the file; nil until then.
+    /// `waitingSince`: when the post began to wait. After a while the phone
+    /// puts the file up itself (`forwardFallbackDelay`).
+    func passedOnLink(sha256: String, contentType: String, waitingSince: Date? = nil) async -> URL? {
+        let server = await MainActor.run {
+            HomeVaultLogic.forwardServer(phoneMirrors: configService.config.activeBlossomMirrors,
+                                         ownerServerList: nostrService.serverLists[nostrService.activeHexPubkey] ?? [])
         }
-        let signer = await MainActor.run { nostrService.activeHexPubkey }
-        let queued = await MainActor.run {
-            HomeVaultSender.shared.enqueue(mirrorSha256: sha256, contentType: contentType, signer: signer, server: server,
-                                           firstTryAfter: vaultForwards ? HomeVaultLogic.forwardFallbackDelay : 60)
-        }
-        guard queued else { return nil }
-        appLog("\(sha256.prefix(8)) is on the home vault; the note links \(link.absoluteString) and the public upload keeps retrying")
+        guard let server, let link = HomeVaultLogic.publicBlobURL(server: server, sha256: sha256, contentType: contentType) else { return nil }
+        if await checkPresence(mirror: server, sha256: sha256, session: BlossomPromptSession.shared) == .present { return link }
+        guard HomeVaultLogic.phoneUploadsItself(waitingSince: waitingSince, now: Date()),
+              await mirrorFromLocal(sha256: sha256, contentType: contentType, server: server) else { return nil }
         return link
-        #else
-        return nil
-        #endif
     }
 
-    #if os(iOS)
-    /// One more public upload of a blob this phone already holds (the
-    /// kiosk-only case), to `server`, the one the note names. True once that
-    /// server has it; another server alone leaves the link dead.
+    /// One more public upload of a blob this phone already holds, to `server`,
+    /// the one the note names. True once that server has it; another server
+    /// alone leaves the link dead.
     func mirrorFromLocal(sha256: String, contentType: String, server: String?) async -> Bool {
         guard let server else { return false }
         // The vault may have passed it on already (photos through the Mac):
         // never send the same photo up twice over mobile data.
         if await checkPresence(mirror: server, sha256: sha256) == .present {
-            appLog("kiosk-only \(sha256.prefix(8)) is already on \(server)")
+            appLog("home-vault-only \(sha256.prefix(8)) is already on \(server)")
             return true
         }
         guard let file = await HomeVaultTransport.localBlobFile(sha256: sha256) else { return false }
@@ -227,7 +215,7 @@ extension BlossomService {
         // One server asked, so any result is that server taking it. The URL it
         // returns is its descriptor's, which may name a CDN host (Tron, #473).
         let done = !urls.isEmpty
-        if done { appLog("kiosk-only \(sha256.prefix(8)) is now on \(server), where the note links it") }
+        if done { appLog("home-vault-only \(sha256.prefix(8)) is now on \(server), where the note links it") }
         return done
     }
     #endif

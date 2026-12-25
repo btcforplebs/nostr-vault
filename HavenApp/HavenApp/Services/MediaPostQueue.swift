@@ -154,6 +154,7 @@ final class MediaPostQueue: ObservableObject {
             guard let url = await blossom.hostLocalBlob(
                 sha256: sha256,
                 contentType: post.media[index].mimeType ?? "application/octet-stream",
+                waitingSince: post.createdAt,
                 onFileGone: { fileGone = true }
             ) else {
                 if fileGone {

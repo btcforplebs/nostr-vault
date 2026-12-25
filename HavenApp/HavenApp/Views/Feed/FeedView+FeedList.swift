@@ -110,6 +110,8 @@ extension FeedView {
                                 .padding(.bottom, 8)
                         }
 
+                        WaitingPostsBanner()
+
                         if showsByPerson {
                             byPersonFeedView(proxy)
                         } else if feedService.feedMode == .media {

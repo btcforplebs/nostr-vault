@@ -202,18 +202,8 @@ final class HomeVaultSender: ObservableObject {
         return add(HomeVaultItem(kind: .blob, id: sha256, ownerHex: signer, eventJSON: nil, contentType: contentType, added: Date(), attempts: 0, notBefore: nil, server: forwardTo))
     }
 
-    /// The public upload of a blob a note names on `server` (kiosk-only
-    /// case). Retried until that server has it. False when the queue is full:
-    /// the note must then wait instead of naming a link nothing will fill.
-    /// `firstTryAfter`: longer when the vault is passing it on itself.
-    func enqueue(mirrorSha256 sha256: String, contentType: String, signer: String, server: String, firstTryAfter: TimeInterval = 60) -> Bool {
-        add(HomeVaultItem(kind: .mirror, id: sha256, ownerHex: signer, eventJSON: nil, contentType: contentType,
-                          added: Date(), attempts: 0, notBefore: Date().addingTimeInterval(firstTryAfter), server: server))
-    }
-
-    /// Make sure the home vault holds `sha256` now, for a note about to link
-    /// it with no public copy yet (Tao: never publish a note that points
-    /// nowhere). Bounded: the composer waits at most `timeout`. True once the
+    /// Make sure the home vault holds `sha256` now, to pass it on to the
+    /// owner's public server. Bounded: the composer waits at most `timeout`. True once the
     /// vault confirms it, by HEAD or by taking the upload.
     func ensureOnVault(sha256: String, timeout: TimeInterval = 45) async -> Bool {
         guard let vault = mediaVault, vault.ownerHex == NostrService.shared.activeHexPubkey else { return false }

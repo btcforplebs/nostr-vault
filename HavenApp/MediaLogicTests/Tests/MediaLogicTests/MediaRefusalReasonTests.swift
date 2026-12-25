@@ -12,9 +12,9 @@ final class MediaRefusalReasonTests: XCTestCase {
         var p = post()
         XCTAssertNil(p.refusalLine)
         p.refusedStatus = 413
-        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413). Change servers below, then tap Try sending now.")
+        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413). Change your media servers in Settings, then tap Try sending now.")
         p.refusedReason = "file too large, max 50 MB"
-        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413: file too large, max 50 MB). Change servers below, then tap Try sending now.")
+        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413: file too large, max 50 MB). Change your media servers in Settings, then tap Try sending now.")
     }
 
     func testTryAgainForgetsTheReason() {
