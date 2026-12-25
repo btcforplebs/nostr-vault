@@ -53,7 +53,7 @@ extension QueuedMediaPost {
     var refusalLine: String? {
         guard let status = refusedStatus else { return nil }
         let why = refusedReason.map { ": \($0)" } ?? ""
-        return "Your media servers refused this file (HTTP \(status)\(why)). Change servers below, then tap Try sending now."
+        return "Your media servers refused this file (HTTP \(status)\(why)). Change your media servers in Settings, then tap Try sending now."
     }
 
     /// What that page says about a post that is waiting or has stopped.

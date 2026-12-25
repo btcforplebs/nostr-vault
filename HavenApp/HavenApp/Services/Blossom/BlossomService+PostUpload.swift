@@ -10,7 +10,8 @@ extension BlossomService {
     enum PostUploadOutcome {
         /// An outside server accepted it; this URL goes in the note.
         case hosted(URL)
-        /// In this device's relay, but no outside server took it. The post can
+        /// In this device's relay (and maybe on the home vault), but no outside
+        /// server has it yet: there is no link others can open. The post can
         /// wait for one (`MediaPostQueue`). `unreachable` is what was tried.
         case savedOnDevice(unreachable: [String])
         /// In this device's relay, and there is no outside server to try.
@@ -58,9 +59,16 @@ extension BlossomService {
     /// the queue itself is the retry. A home server that has the blob from an
     /// earlier try isn't sent it again.
     /// `onFileGone`: this device no longer has the blob, so no later try will do.
-    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil, onFileGone: (() -> Void)? = nil) async -> URL? {
+    /// `waitingSince`: when the post began to wait (`passedOnLink`).
+    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil, waitingSince: Date? = nil, onFileGone: (() -> Void)? = nil) async -> URL? {
         let configured = await MainActor.run { configService.config.activeBlossomMirrors }
-        guard !configured.isEmpty else { return nil }
+        guard !configured.isEmpty else {
+            #if os(iOS)
+            return await passedOnLink(sha256: sha256, contentType: contentType, waitingSince: waitingSince)
+            #else
+            return nil
+            #endif
+        }
         guard await RelayProcessManager.shared.ensureRelayReady() else {
             appLog("waiting post: this device's relay is not ready yet — will retry", level: "WARN")
             return nil
