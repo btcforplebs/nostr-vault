@@ -1411,6 +1411,7 @@
 		5CE31AC90EAD6AF82BDF4EEC /* FeedService+InteractionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8296ED91C5A2F87876E23F0B /* FeedService+InteractionState.swift */; };
 		5D3A26DE7D548163403F4A0E /* PodcastNostrShowBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B4C68058B0A3C980A74B64 /* PodcastNostrShowBuilder.swift */; };
 		5D588B05776909677F6F0BC0 /* TutorialProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD57608996E7CA8D632A0147 /* TutorialProgress.swift */; };
+		5D59DDB24F538DF1C514ACBA /* BlossomPromptSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A3DCA0129EE09A811EACCE /* BlossomPromptSession.swift */; };
 		5DA291BDEE67D19D58BE85B9 /* DMService+ReactionSending.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31B7236377E6B306056FB792 /* DMService+ReactionSending.swift */; };
 		5DB7FC9A6987E3D8EF326708 /* ProfileContent+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FEC6DB9D99B45B49569D8A5 /* ProfileContent+Sections.swift */; };
 		5DD8637417ED9A76B1BE6390 /* LightMediaMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8134437B666FCA2736A6CC /* LightMediaMode.swift */; };
@@ -2149,6 +2150,7 @@
 		8BCE165B756B95023138B820 /* ListVersionWording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0006A2B10762A75E950F4478 /* ListVersionWording.swift */; };
 		8BCFB7A25679C782E36A14E4 /* FollowDistanceWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FC48ED34DF70C295C3DD1C /* FollowDistanceWords.swift */; };
 		8BDF1857A949D5DF277197DE /* ReelsFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A98C1C315AD9DCB214071B65 /* ReelsFeedView.swift */; };
+		8C257C67D1CB7324E4DBF885 /* BlossomPromptSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A3DCA0129EE09A811EACCE /* BlossomPromptSession.swift */; };
 		8C353599FEBE2E147C2A8EEE /* Confident.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 4B5A4A8F28D8FA1A5E59F7EC /* Confident.mp3 */; };
 		8C3BD71D4EE345968FB81D1E /* FeedService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC33568A91E5B5B737A03D1F /* FeedService.swift */; };
 		8C3BF4FDAC2B63C3E4DD8E39 /* PillLaneStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E19D4039CEF9C7FA5E2991 /* PillLaneStack.swift */; };
@@ -5269,6 +5271,7 @@
 		A671FC7A2A4BFABC2FF9F8DD /* NVTileFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NVTileFetcher.swift; sourceTree = "<group>"; };
 		A67C16EBFAAF02E0D3F5F572 /* SchnorrVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchnorrVerifier.swift; sourceTree = "<group>"; };
 		A698A0B00E4898A4D240AC3E /* HtreeLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HtreeLink.swift; sourceTree = "<group>"; };
+		A6A3DCA0129EE09A811EACCE /* BlossomPromptSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlossomPromptSession.swift; sourceTree = "<group>"; };
 		A6BE0E091BAC1028A89B70F5 /* RepostedNoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepostedNoteView.swift; sourceTree = "<group>"; };
 		A6DAA5E7383F9175577A61C7 /* ZapService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapService.swift; sourceTree = "<group>"; };
 		A6EC4BA6AA86B289B9CF5128 /* PodcastsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodcastsTabView.swift; sourceTree = "<group>"; };
@@ -6117,6 +6120,7 @@
 			children = (
 				9053BAEF74D259A303D5CD57 /* BlobCopyRun.swift */,
 				627855138A3136468E64B9CA /* BlobsInUse.swift */,
+				A6A3DCA0129EE09A811EACCE /* BlossomPromptSession.swift */,
 				A1A3A9D3D2878269C564C1BA /* BlossomRefusals.swift */,
 				9DBB580AAD32E5EC2FDF1161 /* BlossomService+AutoMirrorSave.swift */,
 				5FBEF0271AE2E33206E9750E /* BlossomService+Delete.swift */,
@@ -9122,6 +9126,7 @@
 				E0A5461B68AE422C1589FC94 /* BlossomMediaCache.swift in Sources */,
 				29FDF203010DFCDF7E9BA986 /* BlossomMediaPickerSheet.swift in Sources */,
 				F7DB53EC4F75BBF25215260F /* BlossomPresenceDisk.swift in Sources */,
+				8C257C67D1CB7324E4DBF885 /* BlossomPromptSession.swift in Sources */,
 				35108990B103EC071DA3AF0A /* BlossomRefusals.swift in Sources */,
 				661705CFB83FC6C5D01D6686 /* BlossomService+AutoMirrorSave.swift in Sources */,
 				34ABB371B2BBB34885D7DF24 /* BlossomService+Delete.swift in Sources */,
@@ -11088,6 +11093,7 @@
 				8FEB6F24A3984B98CCF81E56 /* BlossomMediaCache.swift in Sources */,
 				16F6670579A7DABAC4B5BDBE /* BlossomMediaPickerSheet.swift in Sources */,
 				32FD41A6A136EC3CC6833772 /* BlossomPresenceDisk.swift in Sources */,
+				5D59DDB24F538DF1C514ACBA /* BlossomPromptSession.swift in Sources */,
 				D57485896D44F977C83F4A5C /* BlossomRefusals.swift in Sources */,
 				621200F8A9FFCEA649945C2D /* BlossomService+AutoMirrorSave.swift in Sources */,
 				B1B790EA826AFAA926ADC444 /* BlossomService+Delete.swift in Sources */,
