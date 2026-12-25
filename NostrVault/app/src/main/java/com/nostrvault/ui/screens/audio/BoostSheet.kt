@@ -37,6 +37,7 @@ import com.nostrvault.data.audio.AudioCommentTarget
 import com.nostrvault.data.audio.AudioZapItem
 import com.nostrvault.data.audio.BoostPlan
 import com.nostrvault.service.audio.BoostSender
+import com.nostrvault.service.audio.ValueRecipients
 import com.nostrvault.service.audio.ValueStreamLedger
 import com.nostrvault.service.audio.ValueStreamService
 import com.nostrvault.service.music.PlayerTrack
@@ -73,7 +74,7 @@ fun BoostSheet(
 
     fun name(r: ValueStreamLedger.Recipient): String =
         r.pubkey?.let { profiles[it]?.bestName?.takeIf { n -> n.isNotBlank() } }
-            ?: if (r.isFee) r.name?.let { "$it (app)" } ?: "App" else r.name ?: r.address
+            ?: if (r.isFee) r.name?.let { "$it (app)" } ?: "App" else r.name ?: if (r.lacksAddress) r.address.take(8) else r.address
 
     ModalBottomSheet(
         onDismissRequest = { if (!sending) onDismiss() },
@@ -127,7 +128,7 @@ fun BoostSheet(
             BoostPlan.skipped(recipients, payments).forEach { r ->
                 Row {
                     Text(name(r), color = SecondaryText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Text(if (r.payable) "share under 1 sat" else "needs keysend", color = SecondaryText, fontSize = 14.sp)
+                    Text(ValueRecipients.skippedReason(r), color = SecondaryText, fontSize = 14.sp)
                 }
             }
             Text(BoostPlan.FEE_LINE, color = SecondaryText, fontSize = 12.sp)
