@@ -81,6 +81,21 @@ final class FipsLinkPreviewTests: XCTestCase {
         }
     }
 
+    /// Raw `|`, `{` and `}`: the `.fips` card, never the card that fetches by itself.
+    func testRawCharactersInALinkChangeNothing() async throws {
+        for (raw, asked) in [("/a|b", "/a%7Cb"), ("/a{b}", "/a%7Bb%7D"), ("/?a|b={c}", "/?a%7Cb=%7Bc%7D"),
+                             ("/#a|b", "/"), ("/#{b}", "/")] {
+            for url in [link(raw), try XCTUnwrap(URL(dataRepresentation: Data("http://\(Self.npub).fips\(raw)".utf8), relativeTo: nil))] {
+                XCTAssertEqual(FipsLinkPreview.site(for: url)?.absoluteString, "nvfips://\(Self.npub)\(asked)", raw)
+                XCTAssertFalse(PrivateHostGuard.allows(url), raw)
+            }
+        }
+        // A picture and a redirect with them stay on the site too.
+        site.routes["/fips-directory"] = .html("<title>T</title><meta property=\"og:image\" content=\"http://\(Self.npub).fips/c|{d}.png\">")
+        guard case .found(_, let picture?) = await reader().page(for: link()) else { return XCTFail("no preview") }
+        XCTAssertEqual(picture.absoluteString, "nvfips://\(Self.npub)/c%7C%7Bd%7D.png")
+    }
+
     func testTheGuardForOtherLinksStaysShut() {
         XCTAssertFalse(PrivateHostGuard.allows(link()))
         XCTAssertFalse(PrivateHostGuard.allows(URL(string: "http://[fd00::1]/")!))
