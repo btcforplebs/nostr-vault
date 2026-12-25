@@ -7,6 +7,8 @@ struct AudioPlayerView: View {
     @State private var isPlaying = false
     @State private var progress: Double = 0.0
     @State private var duration: Double = 0.0
+    /// The slider is held, or its jump hasn't landed: the clock leaves it alone.
+    @State private var isScrubbing = false
     
     // Timer to update scrub bar
     let timer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
@@ -37,10 +39,7 @@ struct AudioPlayerView: View {
             // Scrubber
             VStack(spacing: 8) {
                 Slider(value: $progress, in: 0...(duration > 0 ? duration : 1), onEditingChanged: { editing in
-                    if !editing {
-                        let targetTime = CMTime(seconds: progress, preferredTimescale: 600)
-                        player?.seek(to: targetTime)
-                    }
+                    if editing { isScrubbing = true } else { jump(to: progress) }
                 })
                 .accentColor(.havenPurple)
                 
@@ -93,9 +92,14 @@ struct AudioPlayerView: View {
         }
         .onReceive(timer) { _ in
             guard let player = player else { return }
-            if isPlaying {
+            if isPlaying && !isScrubbing {
                 progress = player.currentTime().seconds
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime).receive(on: DispatchQueue.main)) { note in
+            guard let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
+            isPlaying = false
+            if !isScrubbing { progress = duration }
         }
     }
     
@@ -114,7 +118,7 @@ struct AudioPlayerView: View {
         Task {
             if let duration = try? await newPlayer.currentItem?.asset.load(.duration) {
                 await MainActor.run {
-                    self.duration = duration.seconds
+                    self.duration = duration.seconds.isFinite ? duration.seconds : 0
                 }
             }
         }
@@ -131,6 +135,7 @@ struct AudioPlayerView: View {
         if isPlaying {
             player.pause()
         } else {
+            if VideoPlayerControls.startsOver(current: player.currentTime().seconds, duration: duration) { jump(to: 0) }
             player.play()
         }
         isPlaying.toggle()
@@ -139,9 +144,17 @@ struct AudioPlayerView: View {
     private func seek(seconds: Double) {
         guard let player = player else { return }
         let currentTime = player.currentTime().seconds
-        let newTime = max(0, min(currentTime + seconds, duration))
-        player.seek(to: CMTime(seconds: newTime, preferredTimescale: 600))
-        progress = newTime
+        jump(to: VideoPlayerControls.skipTarget(current: currentTime, by: seconds, duration: duration))
+    }
+
+    private func jump(to seconds: Double) {
+        progress = seconds
+        guard let player else { isScrubbing = false; return }
+        isScrubbing = true
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { finished in
+            // A newer jump took over: that one lets go of the slider.
+            if finished { DispatchQueue.main.async { isScrubbing = false } }
+        }
     }
     
     private func formatTime(_ seconds: Double) -> String { VideoPlayerControls.clock(seconds) }
