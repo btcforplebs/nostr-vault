@@ -198,6 +198,9 @@ final class VaultSearchModel: ObservableObject {
     /// Your notes (`mine`, already matched), then the reposted, liked and
     /// bookmarked ones that match, then any older ones relays already sent.
     /// `.searching`: only the first part is here.
+    /// Never inlined: with this inside `run`, a release build crashes the Swift
+    /// 6.4 optimiser (SimplifyCFG).
+    @inline(never)
     private func land(_ query: String, mine: [FeedNote], rest: [FeedNote], as status: Status, scope: Scope,
                       feedService: FeedService) {
         guard status == .searching ? state.landedOwn(query) : state.landed(query, as: status) else { return }
