@@ -25,10 +25,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * Runs the Vault's search against the local relay (iOS `VaultSearchModel`):
- * only your own stuff. Your posts, replies, articles and media come from a
- * walk of the phone relay for your key ([GlobalSearchSession]); the notes you
- * liked, reposted or bookmarked from [engaged], read once and matched in
- * memory. Everyone else's notes are the WoT page's search. Lives on [scope]'s
+ * only your own stuff, for every account signed in on this device. Your posts,
+ * replies, articles and media come from a walk of the phone relay for your
+ * keys ([GlobalSearchSession]); the notes you liked, reposted or bookmarked
+ * from [engaged], read once and matched in memory. Old ones it is still
+ * fetching from relays join the results when they arrive. Everyone else's notes are the WoT page's search. Lives on [scope]'s
  * main thread; the walk runs on its own IO sockets and the sorting into
  * sections on [Dispatchers.Default].
  */
@@ -36,12 +37,14 @@ internal class VaultSearchModel(
     private val scope: CoroutineScope,
     private val nostrService: NostrService,
     private val feedService: FeedService,
-    private val engaged: VaultOwnEngaged = VaultOwnEngaged(nostrService, feedService, null),
+    private val engaged: VaultOwnEngaged = VaultOwnEngaged(scope, nostrService, feedService, null),
 ) {
     data class Results(
         val notes: List<FeedNote> = emptyList(),
         val hashtags: List<String> = emptyList(),
         val links: List<VaultSearchLogic.Link> = emptyList(),
+        /** By note: which of your accounts it is from (wrote, liked, reposted or bookmarked it). Empty with one account. */
+        val accounts: Map<String, List<String>> = emptyMap(),
     ) {
         fun notes(section: VaultSearchLogic.Section): List<FeedNote> =
             notes.filter { VaultSearchLogic.section(it.kind) == section }
@@ -67,16 +70,39 @@ internal class VaultSearchModel(
     private var pending: Job? = null
     private var session: GlobalSearchSession? = null
 
-    /** The account in use: whose notes are searched. Empty before sign-in. */
-    private fun noteAuthors(): Set<String> =
-        setOfNotNull(nostrService.configStore.activeAccountHexPubkey.value.takeIf { it.isNotEmpty() })
+    /** Your own notes the last finished search found, so late arrivals can join them. */
+    private var ownFound: Pair<String, List<FeedNote>>? = null
+    private var lateJoin: Job? = null
 
-    /** Your liked, reposted and bookmarked notes that match [matcher] (off the main thread). */
-    private suspend fun engagedMatches(matcher: SearchTermMatcher): List<FeedNote> {
-        val notes = engaged.notes()
-        return withContext(Dispatchers.Default) {
+    /** Every account on this device, the one in use first: whose notes are searched. Empty before sign-in. */
+    private fun noteAuthors(): Set<String> = VaultOwnEngaged.accounts(nostrService).toCollection(LinkedHashSet())
+
+    /** The liked, reposted and bookmarked notes of [from] that match [matcher] (off the main thread). */
+    private suspend fun matching(from: VaultOwnEngaged.Engaged, matcher: SearchTermMatcher): List<FeedNote> =
+        withContext(Dispatchers.Default) {
             val kinds = VaultSearchLogic.NOTE_KINDS.toHashSet()
-            notes.filter { it.kind in kinds && matcher.matchesNote(it.content, it.tags) }
+            from.notes.filter { it.kind in kinds && matcher.matchesNote(it.content, it.tags) }
+        }
+
+    private suspend fun engagedMatches(matcher: SearchTermMatcher): List<FeedNote> = matching(engaged.load(), matcher)
+
+    /** The last search's own notes, kept for [joinLateArrivals]; asking once more covers what came while it landed. */
+    private suspend fun landed(query: String, own: List<FeedNote>, engagedCount: Int, matcher: SearchTermMatcher) {
+        ownFound = query to own
+        val now = matching(engaged.found.value, matcher)
+        if (now.size != engagedCount && query == state.resultsQuery) land(query, own + now, state.status, noteAuthors())
+    }
+
+    /** Old liked notes come in from relays after the search is done: the results on screen take them in. */
+    private fun joinLateArrivals() {
+        if (lateJoin != null) return
+        lateJoin = scope.launch {
+            engaged.found.collect { now ->
+                val (query, own) = ownFound ?: return@collect
+                if (query != state.live || query != state.resultsQuery) return@collect
+                val matcher = SearchTermMatcher.create(query) ?: return@collect
+                land(query, own + matching(now, matcher), state.status, noteAuthors())
+            }
         }
     }
 
@@ -111,6 +137,9 @@ internal class VaultSearchModel(
         pending?.cancel()
         pending = null
         stopWalk()
+        lateJoin?.cancel()
+        lateJoin = null
+        ownFound = null
         _results.value = Results()
         state.reset()
         publishState()
@@ -125,6 +154,7 @@ internal class VaultSearchModel(
         if (!state.started(query)) return
         publishState()
         stopWalk()
+        joinLateArrivals()
         val config = nostrService.configStore.config.value
         val relayUp = RelayForegroundService.relayStatus.value == RelayForegroundService.RelayStatus.RUNNING
         val base = config.nostrURL
@@ -156,10 +186,15 @@ internal class VaultSearchModel(
             if (searchState.isRunning && searchState.results.profiles.isEmpty() && searchState.results.notes.isEmpty()) {
                 return@first false
             }
-            val notes = if (searchState.isRunning) searchState.results.notes
-            else searchState.results.notes + engagedFound.await()
-            land(query, notes, result, authors)
-            !searchState.isRunning
+            val own = searchState.results.notes
+            if (searchState.isRunning) {
+                land(query, own, result, authors)
+                return@first false
+            }
+            val engagedNotes = engagedFound.await()
+            land(query, own + engagedNotes, result, authors)
+            landed(query, own, engagedNotes.size, matcher)
+            true
         }
         if (session === walk) {
             nostrService.mergeSearchProfiles(walk.finishedResults?.profiles.orEmpty())
@@ -187,14 +222,17 @@ internal class VaultSearchModel(
             }
             notes
         }
-        land(query, notes + engagedMatches(matcher), Status.IN_MEMORY, authors)
+        val engagedFound = engagedMatches(matcher)
+        land(query, notes + engagedFound, Status.IN_MEMORY, authors)
+        landed(query, notes, engagedFound.size, matcher)
     }
 
     /** Sorts what was found into sections, off the main thread, and shows it if the field still holds [query]. */
     private suspend fun land(query: String, found: List<FeedNote>, result: Status, authors: Set<String>) {
         val blocked = feedService.blockedHexForActiveAccount()
+        val engagedBy = engaged.found.value.accounts
         val sections = withContext(Dispatchers.Default) {
-            sectionsFor(query, found, blocked, authorOf = { feedService.findNote(it)?.pubkey }, authors = authors)
+            sectionsFor(query, found, blocked, authorOf = { feedService.findNote(it)?.pubkey }, authors = authors, engagedBy = engagedBy)
         }
         if (result == Status.SEARCHING) {
             // Matches so far, while the walk is still going: the status stays as it is.
@@ -225,7 +263,9 @@ internal class VaultSearchModel(
          * with ([found]), blocked people's notes taken out, each note once,
          * newest first, and the hashtags and links those notes carry. No
          * People: finding people is the WoT page's search. [authors] (you)
-         * are never dropped as blocked.
+         * are never dropped as blocked. With more than one account, each note
+         * says which it is from, in the order of [authors]: its writer, and
+         * whoever liked, reposted or bookmarked it ([engagedBy]).
          */
         fun sectionsFor(
             query: String,
@@ -233,6 +273,7 @@ internal class VaultSearchModel(
             blocked: Set<String>,
             authorOf: (String) -> String? = { null },
             authors: Set<String> = emptySet(),
+            engagedBy: Map<String, Set<String>> = emptyMap(),
         ): Results {
             val kinds = VaultSearchLogic.NOTE_KINDS.toHashSet()
             val notes = found
@@ -243,6 +284,9 @@ internal class VaultSearchModel(
                 notes = notes,
                 hashtags = VaultSearchLogic.hashtags(notes.map { it.content to it.tags }, query),
                 links = VaultSearchLogic.links(notes.map { it.id to it.content }),
+                accounts = if (authors.size < 2) emptyMap() else notes.associate { note ->
+                    note.id to authors.filter { it == note.pubkey || it in engagedBy[note.id].orEmpty() }
+                },
             )
         }
     }

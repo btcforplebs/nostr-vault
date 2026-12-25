@@ -127,6 +127,19 @@ class GlobalSearchSession(
         /** haven's publicly readable routes: outbox, follows' notes, notes tagging the owner. */
         val READABLE_ROUTES = listOf("", "/feed", "/inbox")
 
+        /** The sources [plan] will ask, each still searching. */
+        fun sourcesOf(plan: Plan): List<SearchSourceState> = buildList {
+            if (plan.phoneRelayUrl != null) {
+                add(SearchSourceState(PHONE_SOURCE_ID, "Phone", SearchSourceKind.PHONE))
+            }
+            if (plan.macRelayUrl != null) {
+                add(SearchSourceState(MAC_SOURCE_ID, "Desktop vault", SearchSourceKind.MAC))
+            }
+            plan.searchRelays.distinct().forEach { url ->
+                add(SearchSourceState(url, SearchRelayUrls.label(url), SearchSourceKind.RELAY))
+            }
+        }
+
         const val PHONE_SOURCE_ID = "phone"
         const val MAC_SOURCE_ID = "mac"
 
@@ -142,17 +155,7 @@ class GlobalSearchSession(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val accumulator = GlobalSearchAccumulator()
-    private val sources: MutableList<SearchSourceState> = buildList {
-        if (plan.phoneRelayUrl != null) {
-            add(SearchSourceState(PHONE_SOURCE_ID, "Phone", SearchSourceKind.PHONE))
-        }
-        if (plan.macRelayUrl != null) {
-            add(SearchSourceState(MAC_SOURCE_ID, "Desktop vault", SearchSourceKind.MAC))
-        }
-        plan.searchRelays.distinct().forEach { url ->
-            add(SearchSourceState(url, SearchRelayUrls.label(url), SearchSourceKind.RELAY))
-        }
-    }.toMutableList()
+    private val sources: MutableList<SearchSourceState> = sourcesOf(plan).toMutableList()
     /** Result keys each source returned, so a chip counts what that source found, not what was new. */
     private val sourceKeys = HashMap<String, MutableSet<String>>()
     private val dirty = AtomicBoolean(false)
@@ -182,9 +185,9 @@ class GlobalSearchSession(
     fun start() {
         if (!started.compareAndSet(false, true)) return
 
-        if (plan.phoneRelayUrl != null && noteAuthors == null) addCachedProfiles()
-
-        val workers = sources.map { src -> scope.launch { runSource(src) } }
+        // Off the caller's thread, which is main: thousands of saved profiles are matched here.
+        val saved = if (plan.phoneRelayUrl != null && noteAuthors == null) scope.launch { addCachedProfiles() } else null
+        val workers = sources.map { src -> scope.launch { runSource(src) } } + listOfNotNull(saved)
         val publisher = scope.launch {
             while (isActive) {
                 delay(PUBLISH_INTERVAL_MS)

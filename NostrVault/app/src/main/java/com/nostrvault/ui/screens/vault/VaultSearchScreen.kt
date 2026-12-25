@@ -52,7 +52,7 @@ internal fun VaultSearchScreen(
     val scope = rememberCoroutineScope()
     val bookmarks = com.nostrvault.ui.components.rememberBookmarkService()
     val model = remember(nostrService, feedService) {
-        VaultSearchModel(scope, nostrService, feedService, VaultOwnEngaged(nostrService, feedService, bookmarks))
+        VaultSearchModel(scope, nostrService, feedService, VaultOwnEngaged(scope, nostrService, feedService, bookmarks))
     }
     DisposableEffect(model) { onDispose { model.cancel() } }
     var text by rememberSaveable { mutableStateOf("") }

@@ -53,7 +53,7 @@ class HardenGroupsSearchTest {
         assertEquals(listOf("2".repeat(64), "3".repeat(64)), out.notes.map { it.id })
         assertEquals(results, SearchBlockFilter.applyMutes(results, MuteRules(MutedThings()), setOf(me)))
         // Wired into the search screen's visible results.
-        val vm = File("src/main/java/com/nostrvault/ui/screens/search/SearchViewModel.kt").readText()
+        val vm = File("src/main/java/com/nostrvault/ui/screens/search/SearchPage.kt").readText()
         assertTrue(Regex("""SearchBlockFilter\.applyMutes\(\s*unblocked,""").containsMatchIn(vm))
     }
 
@@ -92,5 +92,41 @@ class HardenGroupsSearchTest {
         }
         assertTrue(asked.any { (ids, urls) -> priv2 in ids && urls == listOf("wss://own.example") })
         assertTrue(asked.any { (ids, urls) -> pub1 in ids && "wss://read.example" in urls })
+    }
+
+    // ── Vault search over every account ──
+
+    private fun list(id: String, by: String, at: Long, content: String = "", vararg ids: String): JsonObject = buildJsonObject {
+        put("id", id); put("pubkey", by); put("created_at", at); put("kind", BookmarkList.KIND); put("content", content)
+        put("tags", buildJsonArray { ids.forEach { add(buildJsonArray { add(JsonPrimitive("e")); add(JsonPrimitive(it)) }) } })
+        put("sig", "0".repeat(128))
+    }
+
+    @Test fun anotherAccountsPrivateBookmarksStayShutAndNoSignerIsAsked() = runBlocking {
+        val config = mockk<ConfigStore>(relaxed = true)
+        every { config.activeAccountHexPubkey } returns MutableStateFlow(me)
+        // Strict: any call on it, decrypting included, fails the test.
+        val service = BookmarkService(config, mockk<NostrService>())
+        val other = "e".repeat(64)
+        service.verify = { true }
+        service.query = { _, _ -> listOf(list("a".repeat(64), other, 1, "", pub1), list("b".repeat(64), other, 2, "sealed", priv2)) }
+        assertEquals("the newest list, public part only", listOf(BookmarkList.Entry.Event(priv2)), service.savedEntries(other, listOf("ws://vault")))
+        assertTrue(service.openedPrivate(other).isEmpty())
+    }
+
+    @Test fun anotherAccountsPrivateBookmarkIsNeverAskedOfAReadRelay() = runBlocking {
+        val config = mockk<ConfigStore>(relaxed = true)
+        every { config.activeAccountHexPubkey } returns MutableStateFlow(me)
+        val service = BookmarkService(config, mockk())
+        val other = "e".repeat(64)
+        val askedFor = mutableListOf<String>()
+        val asked = mutableListOf<Pair<Boolean, List<String>>>()
+        service.verify = { true }
+        service.relays = { hex -> askedFor += hex; BookmarkService.Relays(listOf("ws://vault"), listOf("wss://$hex.example"), listOf("wss://read.example")) }
+        service.query = { filters, urls -> asked += (priv1 in filters.single()) to urls; emptyList() }
+        service.events(listOf(pub1, priv1).map { BookmarkList.Entry.Event(it) }, other, setOf(BookmarkList.Entry.Event(priv1)))
+        assertEquals(listOf(other), askedFor)
+        assertTrue(asked.none { (private, urls) -> private && "wss://read.example" in urls })
+        assertTrue(asked.any { (private, urls) -> private && urls == listOf("wss://$other.example") })
     }
 }
