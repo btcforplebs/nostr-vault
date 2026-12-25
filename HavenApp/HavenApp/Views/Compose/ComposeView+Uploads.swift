@@ -20,6 +20,7 @@ extension ComposeView {
             await previous?.value
             guard !Task.isCancelled else { return }
             await runUpload(id)
+            deleteHeldUploads()
         }
         note.uploads[id] = task
         note.lastUpload = task
@@ -140,6 +141,7 @@ extension ComposeView {
             } else {
                 pixelSize = await ComposeView.pixelSize(ofVideoAt: fileURL)
             }
+            guard !Task.isCancelled else { return }
             byteCount = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? Int
             outcome = await blossomService.uploadForPost(fileURL: fileURL, sha256: hash, contentType: mimeType,
                                                          skipOutsideServers: skipOutside, progress: progress)
@@ -151,6 +153,7 @@ extension ComposeView {
             let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             sha256 = hash
             freshServers = await blossomService.serversLackingBlob(sha256: hash)
+            guard !Task.isCancelled else { return }
             pixelSize = ComposeView.pixelSize(ofImageData: data)
             byteCount = data.count
             outcome = await blossomService.uploadForPost(data: data, sha256: hash, contentType: mimeType,
@@ -160,13 +163,13 @@ extension ComposeView {
         }
 
         let signer = UploadSigner.recorded(atStart: signerAtStart, atEnd: nostrService.activeHexPubkey)
-        if case .hosted = outcome, let sha256, let freshServers, note.freshUploads[sha256] == nil {
+        if outcome.mayBeOutside, let sha256, let freshServers, note.freshUploads[sha256] == nil {
             note.freshUploads[sha256] = .init(servers: freshServers, signer: signer)
         }
         // Taken out while it was going up: nothing to record, and take back
         // what landed on an outside server anyway.
         guard !Task.isCancelled, note.attachments.contains(where: { $0.id == id }) else {
-            if case .hosted = outcome, let sha256 { deleteIfUnused(sha256: sha256) }
+            if outcome.mayBeOutside, let sha256 { deleteIfUnused(sha256: sha256) }
             return
         }
         note.update(id) {
@@ -245,10 +248,16 @@ extension ComposeView {
         }
         await awaitUploads()
         for attachment in note.attachments where attachment.upload == .savedOnDevice {
+            guard !note.cancelled else { return nil }
             guard let sha256 = attachment.sha256 else { continue }
             let mime = attachment.type.preferredMIMEType ?? "application/octet-stream"
             let signerAtStart = nostrService.activeHexPubkey
             if let url = await blossomService.hostLocalBlob(sha256: sha256, contentType: mime) {
+                // Discarded while a server took it after all.
+                guard note.attachments.contains(where: { $0.id == attachment.id }) else {
+                    deleteIfUnused(sha256: sha256)
+                    continue
+                }
                 let signer = UploadSigner.recorded(atStart: signerAtStart, atEnd: nostrService.activeHexPubkey)
                 note.update(attachment.id) { $0.signer = signer }
                 land(attachment.id, at: url)
@@ -270,6 +279,7 @@ extension ComposeView {
         if let attachment, attachment.upload == .hosted, let sha256 = attachment.sha256 {
             deleteIfUnused(sha256: sha256)
         }
+        deleteHeldUploads()
     }
 
     /// The note is being thrown away: delete every photo it put on an outside server.
@@ -282,24 +292,35 @@ extension ComposeView {
 
     /// Deletes a blob this composer put up, when `UploadDeleteRule` allows
     /// it: no server had it before (so no other note shows it), no photo
-    /// left in this note has the same hash, Post was never tapped, and the
-    /// account that uploaded it is the active one. Only the servers asked
+    /// left in this note has the same hash, the note wasn't handed off to be
+    /// sent, and the account that uploaded it is the active one. Only the servers asked
     /// before the upload are sent the delete; this device's vault keeps its copy.
+    ///
+    /// While another photo is uploading it waits, and is asked again when
+    /// that one is done or gone (`deleteHeldUploads`).
     @MainActor
     private func deleteIfUnused(sha256: String) {
+        note.heldDeletes.hold(sha256)
+        deleteHeldUploads()
+    }
+
+    @MainActor
+    private func deleteHeldUploads() {
+        let anyUnfinished = note.attachments.contains { !$0.upload.isFinished }
+        for sha256 in note.heldDeletes.ready(anyUnfinished: anyUnfinished) { deleteNow(sha256: sha256) }
+    }
+
+    @MainActor
+    private func deleteNow(sha256: String) {
         guard let servers = UploadDeleteRule.deleteTargets(
             sha256: sha256, fresh: note.freshUploads[sha256],
             otherHashes: note.attachments.map(\.sha256),
-            postTapped: note.postTapped, activeHex: nostrService.activeHexPubkey,
+            handedOff: note.handedOff, activeHex: nostrService.activeHexPubkey,
             anyUnfinished: note.attachments.contains { !$0.upload.isFinished }) else { return }
         note.freshUploads[sha256] = nil
         let service = blossomService
         Task.detached(priority: .utility) {
-            let report = await service.deleteFromMirrorsReport(sha256: sha256, photoURL: nil,
-                                                               includeHomeVault: false, onlyServers: servers)
-            if !report.failed.isEmpty {
-                print("ComposeView: removed photo \(sha256.prefix(8)) still on \(report.failedHosts.joined(separator: ", "))")
-            }
+            await service.takeBack(sha256: sha256, servers: servers)
         }
     }
 }
