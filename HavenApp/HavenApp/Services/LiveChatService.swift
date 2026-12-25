@@ -44,8 +44,7 @@ final class LiveChatService: ObservableObject {
         address = stream.address
         collected.removeAll()
         messages = []
-        openSockets(for: stream, since: nil,
-                    reactionsSince: Int64(Date().timeIntervalSince1970) - ReactionWire.streamSlack)
+        openSockets(for: stream, reactionsSince: Int64(Date().timeIntervalSince1970) - ReactionWire.streamSlack)
     }
 
     /// The stream whose sockets `pauseInBackground` closed.
@@ -65,27 +64,19 @@ final class LiveChatService: ObservableObject {
     func resumeInForeground() {
         guard let stream = pausedStream, address == stream.address else { return }
         pausedStream = nil
-        let newest = collected.values.map(\.createdAt).max()
-        openSockets(for: stream, since: newest.map { $0 - 60 }, reactionsSince: Int64(Date().timeIntervalSince1970))
+        openSockets(for: stream, reactionsSince: Int64(Date().timeIntervalSince1970))
     }
 
     /// `reactionsSince`: a minute back on open; from now on a resume, since
     /// old reactions never float.
-    private func openSockets(for stream: LiveStream, since: Int64?, reactionsSince: Int64) {
+    private func openSockets(for stream: LiveStream, reactionsSince: Int64) {
         let relayURLs = Self.relayURLs(for: stream)
         guard !relayURLs.isEmpty else { return }
 
         let subId = "livechat-\(UUID().uuidString.prefix(8))"
         // Reactions ride the same sockets on a REQ of their own (plan §5b).
-        let reactionReq = LiveReactionFeed.request(subId: "livereact-\(UUID().uuidString.prefix(8))",
-                                                   address: stream.address, since: reactionsSince)
+        let reactionSubId = "livereact-\(UUID().uuidString.prefix(8))"
         let me = ConfigService.shared.activeAccountHexPubkey
-        var filter: [String: Any] = [
-            "kinds": [1311, 9735],
-            "#a": [stream.address],
-            "limit": 100
-        ]
-        if let since { filter["since"] = since }
         // The one gate (`WebGate.chatRow`): chat from outside your web stays
         // out; the host, the stream's publisher and you always show. A zap
         // from outside keeps its amount, not its words.
@@ -124,16 +115,29 @@ final class LiveChatService: ObservableObject {
                 }
                 .store(in: &cancellables)
 
-            client.connect(url: url)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                let req = ["REQ", subId, filter] as [Any]
-                if let data = try? JSONSerialization.data(withJSONObject: req),
-                   let text = String(data: data, encoding: .utf8) {
+            // A dropped line is dialled again, and picks up from the newest row.
+            var opened = false
+            client.keepOpen(url, wanted: { [weak self, weak client] in
+                self?.clients.contains { $0 === client } ?? false
+            }, ask: { [weak self] client in
+                guard let self, self.address == address else { return }
+                if let text = self.chatRequest(subId: subId, address: address) { client.send(text: text) }
+                let since = opened ? Int64(Date().timeIntervalSince1970) : reactionsSince
+                if let text = LiveReactionFeed.request(subId: reactionSubId, address: address, since: since) {
                     client.send(text: text)
                 }
-                if let reactionReq { client.send(text: reactionReq) }
-            }
+                opened = true
+            }).store(in: &cancellables)
         }
+    }
+
+    /// The chat REQ: everything recent, or from a minute before the newest
+    /// row already here (rows are skipped by id).
+    private func chatRequest(subId: String, address: String) -> String? {
+        var filter: [String: Any] = ["kinds": [1311, 9735], "#a": [address], "limit": 100]
+        if let newest = collected.values.map(\.createdAt).max() { filter["since"] = newest - 60 }
+        guard let data = try? JSONSerialization.data(withJSONObject: ["REQ", subId, filter] as [Any]) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     func disconnect() {
@@ -289,6 +293,8 @@ final class LiveChatService: ObservableObject {
               let id = event["id"] as? String,
               let pubkey = event["pubkey"] as? String,
               let createdAt = event["created_at"] as? Int64,
+              // A date far ahead would pin its line at the bottom for good.
+              FeedEventTime.isSane(createdAt),
               let kind = event["kind"] as? Int,
               let tags = event["tags"] as? [[String]],
               let content = event["content"] as? String

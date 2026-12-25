@@ -37,7 +37,7 @@ enum BoostSender {
         do { pay = try await LNURLService.resolveAddress(p.recipient.address) } catch {
             return .failed("lightning address didn't answer")
         }
-        guard msat >= pay.minSendable else { return .failed("under their minimum of \((pay.minSendable + 999) / 1000) sats") }
+        guard msat >= pay.minSendable else { return .failed("under their minimum of \(LNURLAmountRange.satsRoundedUp(msat: pay.minSendable)) sats") }
         guard msat <= pay.maxSendable else { return .failed("over their maximum") }
 
         var zapRequest: NostrEvent?

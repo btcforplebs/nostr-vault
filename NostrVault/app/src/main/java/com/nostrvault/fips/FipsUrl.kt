@@ -1,7 +1,8 @@
 package com.nostrvault.fips
 
-import java.net.URI
 import java.net.URLDecoder
+import java.text.Normalizer
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Addresses for the in-app browser: which links open in it, and how a `<npub>.fips` site maps onto the mesh
@@ -22,7 +23,7 @@ object FipsUrl {
 
     /** Any host under `.fips`, npub or not (case-insensitive, trailing dot too). */
     fun isFipsHost(host: String?): Boolean {
-        val h = host?.lowercase()?.removeSuffix(".") ?: return false
+        val h = host?.lowercase()?.trimEnd('.') ?: return false
         return h == "fips" || h.endsWith(".fips")
     }
 
@@ -33,13 +34,79 @@ object FipsUrl {
         return h.removeSuffix(".fips").takeIf { npubRegex.matches(it) }
     }
 
-    private fun parse(url: String): URI? = try { URI(url.trim()) } catch (_: Exception) { null }
+    /** A URL's parts as written. [authority] is null when it names no host (`mailto:`, `data:`). */
+    private class Parts(val scheme: String, val authority: String?, val path: String, val query: String?, val fragment: String?) {
+        private val hostAndPort = authority?.let(::plainAuthority).orEmpty()
+        // An IPv6 host has colons of its own, inside its brackets.
+        private val hostEnd = hostAndPort.indexOfAny(charArrayOf(':', '/', '\\', '?', '#'), if (hostAndPort.startsWith("[")) hostAndPort.indexOf(']') + 1 else 0)
+            .let { if (it < 0) hostAndPort.length else it }
+        val host: String? = hostAndPort.substring(0, hostEnd).ifEmpty { null }
+        /** What follows the host, without its colon: "" for no port. */
+        val port: String = hostAndPort.substring(hostEnd).removePrefix(":")
+    }
 
-    private fun schemeOf(url: String): String =
-        parse(url)?.scheme?.lowercase() ?: url.substringBefore(':', "").lowercase()
+    private val schemeRegex = Regex("^[A-Za-z][A-Za-z0-9+.-]*(?=:)")
+    private val webSchemes = setOf("http", "https", "ws", "wss")
 
-    /** The host of an absolute hierarchical URL, without IPv6 brackets. Null for `mailto:`, `data:`, junk. */
-    fun hostOf(url: String): String? = parse(url)?.takeIf { !it.isOpaque }?.let { it.host ?: it.rawAuthority?.substringAfterLast('@')?.substringBefore(':') }
+    /**
+     * [url] split where a browser splits it, whatever characters it holds. `java.net.URI` refuses a whole URL over one
+     * raw `|` or `{`, which a WebView leaves in it, and then a `.fips` host would go unseen. Null without a scheme.
+     */
+    private fun split(url: String): Parts? {
+        // A browser trims the ends and drops line breaks and tabs.
+        val text = url.trim { it <= ' ' }.filterNot { it == '\t' || it == '\n' || it == '\r' }
+        val scheme = schemeRegex.find(text)?.value ?: return null
+        val web = scheme.lowercase() in webSchemes
+        val afterScheme = text.substring(scheme.length + 1)
+        val rest = when {
+            // Any number of slashes, either way round, opens an http(s) host.
+            web -> afterScheme.trimStart('/', '\\')
+            afterScheme.startsWith("//") -> afterScheme.substring(2)
+            else -> null
+        }
+        val authority = rest?.takeWhile { it != '/' && it != '?' && it != '#' && !(web && it == '\\') }
+        val tail = rest?.substring(authority.orEmpty().length) ?: afterScheme
+        val beforeFragment = tail.substringBefore('#')
+        val path = beforeFragment.substringBefore('?')
+        return Parts(
+            scheme.lowercase(), authority, if (web) path.replace('\\', '/') else path,
+            query = if ('?' in beforeFragment) beforeFragment.substringAfter('?') else null,
+            fragment = if ('#' in tail) tail.substringAfter('#') else null,
+        )
+    }
+
+    /**
+     * The host and port in [authority], without a name and password, read as a browser reads them: `site%2Efips`,
+     * `site\u3002fips` and full-width letters are all `site.fips`.
+     */
+    private fun plainAuthority(authority: String): String {
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < authority.length) {
+            val code = if (authority[i] == '%' && i + 2 < authority.length) authority.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (code != null && authority[i + 1] != '+' && authority[i + 1] != '-') { bytes.write(code); i += 3; continue }
+            val end = i + Character.charCount(authority.codePointAt(i))
+            bytes.write(authority.substring(i, end).toByteArray())
+            i = end
+        }
+        val plain = bytes.toByteArray().decodeToString().substringAfterLast('@')
+        if (plain.all { it.code in 0x21..0x7E }) return plain
+        return Normalizer.normalize(plain, Normalizer.Form.NFKC).replace('\u3002', '.').filterNot(::drawsNothing)
+    }
+
+    /** What a browser leaves out of a host name: soft hyphens, joiners, variation selectors, control characters. */
+    private fun drawsNothing(c: Char): Boolean = c <= ' ' || c.isISOControl() || c.category == CharCategory.FORMAT ||
+        c == '\u034F' || c in '\u180B'..'\u180F' || c in '\uFE00'..'\uFE0F'
+
+    private fun schemeOf(url: String): String = split(url)?.scheme.orEmpty()
+
+    /** The host of a URL that names one, read as a browser reads it. Null for `mailto:`, `data:`, junk. */
+    fun hostOf(url: String): String? = split(url)?.host
+
+    /** [text] with spaces and control characters percent-encoded, as a browser sends them; the rest stays as it is. */
+    private fun sendable(text: String): String =
+        if (text.none { it <= ' ' || it == '\u007F' }) text
+        else text.map { if (it <= ' ' || it == '\u007F') "%%%02X".format(it.code) else it.toString() }.joinToString("")
 
     /**
      * `http(s)://<npub>.fips[:port]/a?b#c` as the browser loads it: `http://<npub>.fips[:port]/a?b#c`, port 80
@@ -47,23 +114,21 @@ object FipsUrl {
      * end-to-end encrypted to that npub, and the door speaks plain HTTP. User info is dropped.
      */
     fun siteUrl(url: String): String? {
-        val uri = parse(url)?.takeIf { !it.isOpaque } ?: return null
-        val scheme = uri.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return null
-        val npub = npubInFipsHost(hostOf(url)) ?: return null
-        if (uri.port != -1 && uri.port !in 1..65535) return null
-        val port = if (uri.port == -1 || uri.port == MESH_PORT) "" else ":${uri.port}"
-        val path = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
-        val query = uri.rawQuery?.let { "?$it" } ?: ""
-        val fragment = uri.rawFragment?.let { "#$it" } ?: ""
-        return "http://$npub.fips$port$path$query$fragment"
+        val parts = split(url)?.takeIf { it.scheme == "http" || it.scheme == "https" } ?: return null
+        val npub = npubInFipsHost(parts.host) ?: return null
+        val number = if (parts.port.isEmpty()) MESH_PORT else parts.port.takeIf { p -> p.all { it in '0'..'9' } }?.toIntOrNull()
+        if (number == null || number !in 1..65535) return null
+        val port = if (number == MESH_PORT) "" else ":$number"
+        val query = parts.query?.let { "?$it" } ?: ""
+        val fragment = parts.fragment?.let { "#$it" } ?: ""
+        return "http://$npub.fips$port" + sendable(parts.path.ifEmpty { "/" } + query + fragment)
     }
 
     /** The npub a page URL reads from over the mesh, or null for anything else. */
     fun meshNpub(url: String?): String? = url?.let { siteUrl(it) }?.let { npubInFipsHost(hostOf(it)) }
 
     /** The port a site URL names: its own, or [MESH_PORT]. */
-    fun portOf(site: String): Int = parse(site)?.port?.takeIf { it != -1 } ?: MESH_PORT
+    fun portOf(site: String): Int = split(site)?.port?.toIntOrNull() ?: MESH_PORT
 
     /**
      * Whether two `http(s)://<npub>.fips[:port]/…` URLs are one site: the same npub **and** port. One node may
@@ -71,27 +136,21 @@ object FipsUrl {
      */
     fun sameSite(a: String?, b: String?): Boolean {
         if (a == null || b == null) return false
-        val npub = fipsNpub(a) ?: return false
-        return npub == fipsNpub(b) && portOf(a) == portOf(b)
+        val npub = meshNpub(a) ?: return false
+        return npub == meshNpub(b) && portOf(a) == portOf(b)
     }
-
-    /** The npub an http(s) `.fips` URL names, on any port. */
-    private fun fipsNpub(url: String): String? =
-        npubInFipsHost(hostOf(url))?.takeIf { schemeOf(url) == "http" || schemeOf(url) == "https" }
 
     /**
      * The loopback door request for a site URL: `<base><path>?<query>`, where `base` is the engine's
      * `http://127.0.0.1:<port>/<token>`. The fragment stays in the page. Null when either is not one.
      */
     fun doorUrl(base: String, site: String): String? {
-        val b = parse(base) ?: return null
-        if (b.scheme?.lowercase() != "http" || (b.host != "127.0.0.1" && b.host != "[::1]" && b.host != "::1")) return null
-        val s = parse(siteUrl(site) ?: return null) ?: return null
+        val b = split(base) ?: return null
+        if (b.scheme != "http" || (b.host != "127.0.0.1" && b.host != "[::1]")) return null
+        val s = split(siteUrl(site) ?: return null) ?: return null
         if (portOf(site) != MESH_PORT) return null
         val root = base.trimEnd('/')
-        val path = s.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
-        val query = s.rawQuery?.let { "?$it" } ?: ""
-        return root + path + query
+        return root + s.path + (s.query?.let { "?$it" } ?: "")
     }
 
     /** The `Host` the site gets: its own name (and port, when not 80), as a browser on a FIPS daemon sends it. */
@@ -106,11 +165,9 @@ object FipsUrl {
      * navigation rules then handle). Null for a `.fips` target the door can't serve, so it never reaches DNS.
      */
     fun redirectTarget(location: String, from: String): String? {
-        val resolved = try { URI(from).resolve(location.trim()) } catch (_: Exception) { return null }
-        val text = resolved.toString()
-        val scheme = resolved.scheme?.lowercase() ?: return null
-        if (isFipsHost(hostOf(text))) return siteUrl(text)
-        return text.takeIf { scheme == "http" || scheme == "https" }
+        // Only http(s) comes out of this, and it takes the characters a browser takes.
+        val text = from.toHttpUrlOrNull()?.resolve(location.trim())?.toString() ?: return null
+        return if (isFipsHost(hostOf(text))) siteUrl(text) else text
     }
 
     // Link taps
@@ -191,10 +248,7 @@ object FipsUrl {
     fun leaveTarget(url: String): String? {
         if (schemeOf(url) != LEAVE_SCHEME) return null
         val text = try { URLDecoder.decode(url.trim().substring(LEAVE_SCHEME.length + 1).replace("+", "%2B"), "UTF-8") } catch (_: Exception) { return null }
-        val target = parse(text) ?: return null
-        val s = target.scheme?.lowercase()
-        if ((s != "http" && s != "https") || hostOf(text).isNullOrEmpty()) return null
-        return text
+        return text.takeIf { isWebLink(it) }
     }
 
     private const val APP_REDIRECT_PREFIX = "x-safari-"
@@ -210,7 +264,7 @@ object FipsUrl {
         val rest = text.substring(APP_REDIRECT_PREFIX.length)
         val inner = rest.substringBefore(':').lowercase() + ":" + rest.substringAfter(':', "")
         if (!isWebLink(inner)) return null
-        val target = parse(inner)?.rawQuery?.split('&')
+        val target = split(inner)?.query?.split('&')
             ?.firstOrNull { it.startsWith("url=") }
             ?.let { try { URLDecoder.decode(it.removePrefix("url=").replace("+", "%2B"), "UTF-8") } catch (_: Exception) { null } }
         return target?.takeIf { isWebLink(it) } ?: inner
@@ -305,7 +359,7 @@ object FipsUrl {
         val t = text.trim()
         if (t.isEmpty() || t.contains(' ')) return null
         val scheme = schemeOf(t)
-        if ((scheme == "http" || scheme == "https") && t.contains("://") && !hostOf(t).isNullOrEmpty()) return t
+        if ((scheme == "http" || scheme == "https") && !hostOf(t).isNullOrEmpty()) return t
         val hostPart = t.substringBefore('/').substringBefore(':')
         val url = (if (isFipsHost(hostPart)) "http://" else "https://") + t
         return url.takeIf { !hostOf(it).isNullOrEmpty() }

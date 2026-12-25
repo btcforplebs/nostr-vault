@@ -58,6 +58,11 @@ struct RelayPickerSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
+                        // An address typed but not added yet counts; one that isn't a relay stays, with why.
+                        if !pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            add()
+                            guard pasteError == nil else { return }
+                        }
                         store.save(draft)
                         dismiss()
                         onDone()

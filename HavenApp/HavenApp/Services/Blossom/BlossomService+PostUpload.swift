@@ -20,6 +20,16 @@ extension BlossomService {
         case vaultDidNotTake
         /// Never reached this device's relay.
         case notSavedOnDevice
+
+        /// Whether an outside server may have the blob. One that never
+        /// answered can still have taken it.
+        var mayBeOutside: Bool {
+            switch self {
+            case .hosted: return true
+            case .savedOnDevice(let tried): return !tried.isEmpty
+            case .noOutsideServer, .vaultDidNotTake, .notSavedOnDevice: return false
+            }
+        }
     }
 
     /// Upload a post attachment: this device's relay first, then the outside

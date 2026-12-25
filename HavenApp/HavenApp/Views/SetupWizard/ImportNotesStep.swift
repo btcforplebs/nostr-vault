@@ -151,16 +151,8 @@ struct ImportNotesStep: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     DatePicker(String(localized: "setup.import.startDate"), selection: Binding(
-                        get: {
-                            let formatter = DateFormatter()
-                            formatter.dateFormat = "yyyy-MM-dd"
-                            return formatter.date(from: configService.config.importStartDate) ?? Date()
-                        },
-                        set: {
-                            let formatter = DateFormatter()
-                            formatter.dateFormat = "yyyy-MM-dd"
-                            configService.config.importStartDate = formatter.string(from: $0)
-                        }
+                        get: { ImportStartDate.date(from: configService.config.importStartDate) ?? Date() },
+                        set: { configService.config.importStartDate = ImportStartDate.text(from: $0) }
                     ), displayedComponents: .date)
                     .font(.appSystem(size: 14))
                     .foregroundColor(WizardColors.textPrimary)

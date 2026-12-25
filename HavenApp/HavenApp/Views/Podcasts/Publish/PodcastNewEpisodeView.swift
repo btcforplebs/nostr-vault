@@ -18,12 +18,21 @@ struct PodcastNewEpisodeView: View {
     @State private var about = ""
     @State private var notes = ""
     @State private var cover = ""
+    @State private var coverUploading = false
     @State private var picking = false
     @State private var file: URL?
     @State private var audio: PublishedAudio?
     @State private var busy = false
     @State private var error: String?
     @State private var done = false
+    /// One per form: a second try is the same episode.
+    @State private var guid = PodcastEventBuilder.newGUID()
+
+    /// What was sent and not confirmed yet.
+    @State private var attempt = EpisodeAttempt()
+
+    /// Typed or uploaded, and not out yet.
+    private var hasWork: Bool { !done && (file != nil || !(title + about + notes + cover).isEmpty) }
 
     private var owner: String { config.activeAccountHexPubkey.lowercased() }
 
@@ -46,13 +55,13 @@ struct PodcastNewEpisodeView: View {
                 TextField("Show notes (markdown)", text: $notes, axis: .vertical)
                     .lineLimit(4...10)
                     .textFieldStyle(.roundedBorder)
-                PublishCoverPicker(url: $cover)
+                PublishCoverPicker(url: $cover, uploading: $coverUploading)
                 let problem = ShowPublishFlow.episodeProblem(title: title, hasFile: file != nil, uploaded: audio != nil)
                 Button(action: publish) {
                     HStack { if busy { ProgressView().controlSize(.small) }; Text("Publish episode") }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(problem != nil || busy)
+                .disabled(problem != nil || busy || coverUploading)
                 if let problem, file != nil || !title.isEmpty {
                     Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }
@@ -61,6 +70,13 @@ struct PodcastNewEpisodeView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.appSystem(size: 13)).foregroundColor(.secondary)
             }
+        }
+        .preference(key: UnsentAudioWork.self, value: hasWork)
+        .onAppear { attempt.discarded = false }
+        .onDisappear {
+            guard !done else { return }
+            attempt.discarded = true
+            if !attempt.publishing { Self.takeBack(attempt) }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { send(url) }
@@ -109,20 +125,40 @@ struct PodcastNewEpisodeView: View {
         }
     }
 
+    /// Discarded after a try no relay confirmed: that try could still come out.
+    private static func takeBack(_ attempt: EpisodeAttempt) {
+        guard attempt.sent != nil else { return }
+        Task {
+            do { try await PodcastPublisher.takeBack(attempt) } catch {
+                ErrorNotificationManager.shared.show("Couldn't take back the episode you discarded, so it may still come out.")
+            }
+        }
+    }
+
     private func publish() {
         guard let audio else { return }
+        error = nil
         let episode = PodcastEventBuilder.Episode(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: about, notes: notes,
             image: cover.isEmpty ? nil : cover, audio: audio,
-            publishedAt: Int64(Date().timeIntervalSince1970), guid: PodcastEventBuilder.newGUID())
+            publishedAt: Int64(Date().timeIntervalSince1970), guid: guid)
         busy = true
+        attempt.publishing = true
         Task {
             defer { busy = false }
             do {
-                _ = try await PodcastPublisher.publishEpisode(episode, showKey: show, owner: owner)
+                defer {
+                    attempt.publishing = false
+                    if attempt.discarded { Self.takeBack(attempt) }
+                }
+                try await PodcastPublisher.publishEpisode(episode, showKey: show, owner: owner, attempt: attempt)
+                if attempt.discarded { return }
+                attempt.sent = nil
                 if let file { try? FileManager.default.removeItem(at: file) }
                 done = true
                 await PodcastNostrShowLoader.shared.load(show, force: true)
+            } catch PodcastPublisher.PublishError.notTaken {
+                self.error = "No relay took the episode, so it isn't out yet. It is all still here. Try again."
             } catch {
                 self.error = PodcastShowEditorView.message(error)
             }

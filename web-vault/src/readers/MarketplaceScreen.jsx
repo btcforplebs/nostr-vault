@@ -32,7 +32,7 @@ export function MarketplaceScreen({ ctx }) {
   const load = async () => {
     const n = ++seq.current
     if (!follows.length) return setStatus("")
-    if (navigator.onLine === false) return setStatus("Offline: the Marketplace needs the network")
+    if (navigator.onLine === false) { setFailed(true); setListings(l => l ?? []); return setStatus("Offline: the Marketplace needs the network") }
     setStatus("Loading listings…")
     setFailed(false)
     try {

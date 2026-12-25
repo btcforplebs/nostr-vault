@@ -5,18 +5,8 @@ struct ImportSettingsView: View {
 
     private var importDateBinding: Binding<Date> {
         Binding<Date>(
-            get: {
-                let fmt = DateFormatter()
-                fmt.dateFormat = "yyyy-MM-dd"
-                fmt.timeZone = TimeZone(identifier: "UTC")
-                return fmt.date(from: configService.config.importStartDate) ?? Date()
-            },
-            set: { newDate in
-                let fmt = DateFormatter()
-                fmt.dateFormat = "yyyy-MM-dd"
-                fmt.timeZone = TimeZone(identifier: "UTC")
-                configService.config.importStartDate = fmt.string(from: newDate)
-            }
+            get: { ImportStartDate.date(from: configService.config.importStartDate) ?? Date() },
+            set: { configService.config.importStartDate = ImportStartDate.text(from: $0) }
         )
     }
 

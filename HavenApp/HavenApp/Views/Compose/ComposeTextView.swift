@@ -18,6 +18,10 @@ struct ComposeTextView {
     @Binding var isFocused: Bool
     var fontSize: CGFloat
     var minHeight: CGFloat
+    /// The note is going out: typing is refused until it has gone or failed,
+    /// since words typed now would be in neither the post nor a draft. Links
+    /// the app writes in still go through.
+    var isLocked = false
     /// ⌘V with a photo or video on the clipboard (ComposePasteRule): the
     /// composer attaches it. Mac only; iOS binds ⌘V in PastesClipboardImage.
     var onPasteMedia: (() -> Void)? = nil
@@ -127,6 +131,10 @@ extension ComposeTextView: UIViewRepresentable {
 }
 
 extension ComposeTextView.Coordinator: UITextViewDelegate {
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        !parent.isLocked
+    }
+
     func textViewDidChange(_ textView: UITextView) {
         report(text: textView.text ?? "", selection: textView.selectedRange)
     }
@@ -205,6 +213,10 @@ extension ComposeTextView: NSViewRepresentable {
 }
 
 extension ComposeTextView.Coordinator: NSTextViewDelegate {
+    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        !parent.isLocked
+    }
+
     func textDidChange(_ notification: Notification) {
         guard let view = notification.object as? NSTextView else { return }
         report(text: view.string, selection: view.selectedRange())

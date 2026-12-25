@@ -14,6 +14,7 @@ on:
       - "linux/native/**"
       - "HavenApp/Resources/Assets.xcassets/MenuBarIcon.imageset/**"
       - "linux/mesh/**"
+      - "haven-go/cmd/havend/port.go" # takes the port systemd holds
       - "web-vault/src/net/client-tag.js"
       - "web-vault/src/net/voice-handoff.js" # mic-test.sh's handoff check mirrors it
       - "web-vault/tools/client-tag-e2e.mjs"
@@ -69,6 +70,8 @@ jobs:
         run: apt-get install -y -q --no-install-recommends python3-gi && /usr/bin/python3 -I linux/native/test/shell-test.py
       - name: The tray's alerts (nv_alerts.py)
         run: /usr/bin/python3 -I linux/native/test/alerts-test.py
+      - name: The account key - who holds the port, and which address is the vault's page
+        run: /usr/bin/python3 -I linux/native/test/key-place-test.py
       - name: Build
         run: NV_PKG_FORMATS="rpm archlinux" linux/native/build.sh ${{ matrix.arch }}
       - name: What was built
@@ -124,6 +127,11 @@ jobs:
         run: cd debs && python3 -c 'import json,hashlib; m=json.load(open("nostr-vault-linux.json")); assert m["files"]; [print(f, "ok") if hashlib.sha256(open(f,"rb").read()).hexdigest()==h else exit(f+" sha mismatch") for f,h in m["files"].items()]'
       - name: Install test (headless)
         run: sudo KT="$RUNNER_TEMP/keytool" sh linux/native/test/install-test.sh debs/nostr-vault_*_${{ matrix.arch }}.deb headless
+      # From the last release whose vault opened its own port, back to it, and on again (linux/native/test/update-test.sh).
+      - name: Update from 3.5.3, back, and again
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/old.deb" "https://github.com/${{ github.repository }}/releases/download/v3.5.3-linux/nostr-vault_3.5.3%2B9993_${{ matrix.arch }}.deb"
+          sudo sh linux/native/test/update-test.sh "$RUNNER_TEMP/old.deb" debs/nostr-vault_*_${{ matrix.arch }}.deb "$RUNNER_TEMP/keytool"
 
   # The .rpm on Fedora and the Arch package on Arch, each arch on its own runner, in a container that boots systemd.
   # install-test.sh as for the .deb (install, setup, reinstall, remove), then install again over the kept settings
@@ -172,6 +180,16 @@ jobs:
         run: |
           p=$(cd pkgs && ls ${{ matrix.pkg }}); echo "$p"
           docker exec nv env KT=/usr/local/bin/keytool sh /w/linux/native/test/install-test.sh "/w/pkgs/$p" headless
+      - name: Update from 3.5.3, back, and again
+        run: |
+          p=$(cd pkgs && ls ${{ matrix.pkg }})
+          case "$p" in
+            *.rpm) old="nostr-vault-3.5.3%2B9993-1.${p##*-1.}"; ext=rpm ;;
+            *) old="nostr-vault-3.5.3%2B9993-1-${p##*-1-}"; ext=pkg.tar.zst ;;
+          esac
+          mkdir -p old && curl -fsSL --retry 5 -o "old/old.$ext" "https://github.com/${{ github.repository }}/releases/download/v3.5.3-linux/$old"
+          [ ${{ matrix.distro }} != fedora ] || docker exec nv dnf install -y -q --setopt=install_weak_deps=False python3 # Fedora's image has none
+          docker exec nv sh /w/linux/native/test/update-test.sh "/w/old/old.$ext" "/w/pkgs/$p" /usr/local/bin/keytool
       - name: Start at boot
         run: |
           p=$(cd pkgs && ls ${{ matrix.pkg }})
@@ -203,7 +221,7 @@ jobs:
   # Software rendering only: no runner has a GPU, so this can't show a GPU driver's own failure.
   window-test:
     needs: build
-    timeout-minutes: 50
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -247,7 +265,7 @@ jobs:
           # systemd, then what the test drives the window with: Xvfb, sway + grim, ImageMagick, dbus-run-session, a font,
           # and PulseAudio for the mic test's fake sound server (a sine as the only mic).
           case ${{ matrix.distro }} in
-            ubuntu|debian) prep='apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus dbus-user-session procps iproute2 curl ca-certificates xvfb sway grim imagemagick fonts-dejavu-core xdotool xclip libglib2.0-bin pulseaudio pulseaudio-utils && apt-get clean' ;;
+            ubuntu|debian) prep='apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus dbus-user-session procps iproute2 curl ca-certificates xvfb xauth sway grim imagemagick fonts-dejavu-core xdotool xclip libglib2.0-bin pulseaudio pulseaudio-utils && apt-get clean' ;;
             fedora) prep='dnf install -y -q --allowerasing systemd procps-ng iproute util-linux curl findutils xorg-x11-server-Xvfb sway grim ImageMagick dbus-daemon dejavu-sans-fonts xdotool xclip pulseaudio pulseaudio-utils && dnf clean all' ;;
             arch) prep="sed -i -e 's/^CheckSpace/#CheckSpace/' -e '/^\\[options\\]/a DisableSandbox' /etc/pacman.conf && pacman -Syu --noconfirm --needed systemd procps-ng iproute2 util-linux curl findutils xorg-server-xvfb sway grim imagemagick dbus ttf-dejavu xdotool xclip pulseaudio && pacman -Scc --noconfirm"
               # A dated Arch: every package as the Arch Linux Archive had it that day (-uu also downgrades).
@@ -349,6 +367,14 @@ jobs:
           docker exec -e NV_WT_OWNER="$o" nv sh /w/linux/native/test/window-test.sh x11 desk /tmp/nvwt-out || r=1
           docker exec -e NV_WT_OWNER="$o" nv sh /w/linux/native/test/window-test.sh wayland desk /tmp/nvwt-out || r=1
           exit $r
+      - name: X11 - the account key in the real window (who can ask, each request, a stopped vault, a crash)
+        run: |
+          # A crash leaves its file where the program is, so the crash test's control can see one. (Set here: a
+          # container whose systemd has a crash collector changes it for the whole machine as it boots.)
+          sudo sysctl -w kernel.core_pattern=core
+          r=0
+          for t in probe stopped crash; do docker exec nv sh /w/linux/native/test/key-window-test.sh $t /tmp/nvwt-out/key-window || r=1; done
+          exit $r
       - name: Client tag, end to end - a note signed with the window's user agent says "on Linux" on the relay
         run: |
           # The user agent the window's web view gave its pages (window-test.sh's setup stage), the throwaway owner's
@@ -359,6 +385,20 @@ jobs:
           # The throwaway owner's public key, so anyone can check a public relay holds nothing from this run.
           echo "throwaway owner (hex): $(docker exec nv cut -d' ' -f3 /root/owner.key)"
           node web-vault/tools/client-tag-e2e.mjs "ws://$ip:8080" "$(docker exec nv cut -d' ' -f1 /root/owner.key)" "$ua"
+      - name: Nobody else gets the vault's port - stopped, restarting, crash-looping, at boot
+        # (After what needs the container's network: a start can take its address away.)
+        run: |
+          r=0
+          docker exec nv sh /w/linux/native/test/port-test.sh || r=1
+          docker exec nv sh /w/linux/native/test/port-test.sh before-boot
+          docker exec nv cp -a /tmp/nvwt-out /root/ # a start empties /tmp
+          docker stop -t 60 nv && docker start nv
+          # (Up to 3 minutes for the vault, as in "Start at boot" above.)
+          for i in $(seq 1 30); do case $(docker exec nv systemctl is-system-running --wait 2>/dev/null) in running|degraded) break ;; esac; sleep 1; done
+          docker exec nv sh -c 'for i in $(seq 1 90); do systemctl -q is-active nostr-vault && break; sleep 2; done'
+          docker exec nv sh /w/linux/native/test/port-test.sh after-boot || r=1
+          docker exec nv cp -a /root/nvwt-out /tmp/
+          exit $r
       # Last: it fails on today's Arch (its WebKitGTK now has WebRTC, so Join hands nothing to the browser), and a failed
       # step skips the ones after it.
       - name: The window gets the mic for a voice room (a fake PulseAudio sine, never a real mic)

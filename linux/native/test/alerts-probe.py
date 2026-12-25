@@ -44,6 +44,8 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 PORT = srv.server_address[1]
 tmp = tempfile.mkdtemp()
 m.vault_port = lambda _env: PORT
+m.nv_port.held = lambda *_a: True  # and the one who should hold the port (nv_port.py)
+m.service_state = lambda: "active"
 m.read_env = lambda: {"NV_OWNER": "npub1probe", "NV_PORT": str(PORT)}
 A.news_file = lambda *_a: tmp + "/news.json"
 A.state_file = lambda: tmp + "/alerts.json"

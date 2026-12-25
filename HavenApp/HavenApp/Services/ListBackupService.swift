@@ -123,6 +123,13 @@ final class ListBackupService: ObservableObject {
     /// else what to tell them. The versions are read again afterwards.
     func restore(_ old: ListVersion, preview: NostrService.ListRestorePreview) async -> String? {
         let error = await NostrService.shared.restoreList(old, shown: preview, vaultVersions: vaultEvents(for: old))
+        // Once the versions are read again: the Blocked page and the blocks
+        // this device keeps follow the restored block list.
+        defer {
+            if error == nil, old.kind == 10000, let restored = vaultEvents(for: old).first {
+                NostrService.shared.applyOwnMuteList(restored)
+            }
+        }
         await load()
         return error?.message
     }

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Avatar } from "../components/Avatar.jsx"
 import { formFields, hasChanges, latestProfile, localProfile, removedNotice, saveProfile } from "../net/profile-edit.js"
+import { useLeaveDraft } from "../components/LeaveDraft.jsx"
 import { showToast } from "../components/Toast.jsx"
 import { toastSaveResult } from "../components/profile-save-toast.js"
 import { mediaServers, uploadPhoto } from "../net/upload.js"
@@ -32,15 +33,17 @@ export function EditProfile({ ctx, onClose }) {
 
   const touched = useRef(false)
 
-  // Opens with this browser's copy at once; a newer one from the relays replaces it while nothing has been typed.
+  // Opens with this browser's copy at once; a newer one from the relays replaces it while nothing has been typed. With no
+  // copy here the form waits for the relays, so it never looks like an empty profile.
   useEffect(() => {
     let live = true
     const show = ev => { const f = formFields(ev); setInitial(f); setForm(f) }
     localProfile(ctx.vault, me).catch(() => undefined).then(async local => {
       if (!live) return
-      show(local)
+      if (local) show(local)
       const { event } = await latestProfile(ctx).catch(() => ({}))
-      if (live && event && event.created_at > (local?.created_at ?? 0) && !touched.current) show(event)
+      if (live && !local) show(event)
+      else if (live && event && event.created_at > local.created_at && !touched.current) show(event)
     })
     return () => { live = false }
   }, [])
@@ -48,6 +51,7 @@ export function EditProfile({ ctx, onClose }) {
   const set = (k, v) => { touched.current = true; setForm(f => ({ ...f, [k]: v })) }
   const changed = !!form && hasChanges(initial, form)
   const busy = saving || !!uploading
+  const leave = useLeaveDraft({ dirty: (changed || !!uploading) && !saving, title: "Discard your profile changes?", note: "They haven't been saved." })
 
   const save = async () => {
     setErr(""); setSaving(true)
@@ -66,12 +70,12 @@ export function EditProfile({ ctx, onClose }) {
     try { set(key, (await uploadPhoto(await jpegOrAsIs(file, key === "banner" ? PROFILE_BANNER : PROFILE_PICTURE), { ctx, servers: await mediaServers(ctx) })).url) } catch (e) { setUploadErr(String(e?.message ?? e)) } finally { setUploading("") }
   }
 
-  if (!form) return <main class="screen"><p class="empty">Loading…</p></main>
+  if (!form) return <main class="screen"><p class="empty">Loading your profile…</p></main>
   const shown = form.display_name.trim() || form.name.trim() || "Unnamed"
   return (
     <main class="screen edit-profile">
       <header class="screen-head">
-        <button type="button" class="small" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" class="small" disabled={busy} onClick={() => leave.ask(onClose)}>Cancel</button>
         <h2>Edit Profile</h2>
         <button type="button" class="small save" disabled={busy || !changed} onClick={save} aria-busy={saving || undefined}>{saving ? "Saving…" : "Save"}</button>
       </header>
@@ -112,6 +116,7 @@ export function EditProfile({ ctx, onClose }) {
         </section>
       ))}
       {err && <p class="error edit-error" role="alert">{err}</p>}
+      {leave.dialog}
     </main>
   )
 }

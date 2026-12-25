@@ -243,7 +243,7 @@ struct MyProfileView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { showingSettings = false }
+                        Button("Close") { MediaServersLeaveGuard.leaveSettings { showingSettings = false } }
                             .foregroundColor(.accentText)
                     }
                 }

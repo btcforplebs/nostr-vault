@@ -52,6 +52,7 @@ window.nvTap = (stub) => {
 };
 </script>""" % js.replace("</script", "<\\/script")
 
+m.nv_port.held = lambda *_a: True  # this page stands in for the vault's: no one holds its port (nv_port.py)
 app = m.App()
 app.register(None)
 app.make_window()

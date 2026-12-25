@@ -46,6 +46,8 @@ struct FullScreenVideoPlayer: View {
     /// a sideways swipe pages, and none while zoomed in.
     @Environment(\.videoCanPage) private var canPage
     @Environment(\.videoZoomed) private var zoomed
+    /// Read after a wait: this page may be gone, or another one sliding in.
+    @State private var visit = VideoPageVisit()
     /// A frame is on the layer: the poster fades.
     @State private var frameReady = false
 
@@ -123,6 +125,7 @@ struct FullScreenVideoPlayer: View {
             if showControls { scheduleAutoHide() }
         }
         .onAppear {
+            visit.onScreen = true
             // Opening a new video full-screen takes over from any running PiP
             if PiPManager.shared.isPiPActive && PiPManager.shared.activeURL != url {
                 PiPManager.shared.stop()
@@ -136,6 +139,12 @@ struct FullScreenVideoPlayer: View {
             VideoPlayerCache.shared.activeFullScreenURL = url
             setupPlayer()
             scheduleAutoHide()
+        }
+        // The page that slid in went back out: this one has its turn again.
+        .onReceive(VideoPlayerCache.shared.$activeFullScreenURL) { active in
+            if let active { visit.displaced = active != url; return }
+            guard visit.displaced, visit.onScreen, sharedPlayer == nil else { return }
+            DispatchQueue.main.async { takeTurnBack() }
         }
         #if os(iOS)
         // Back from another app: a live stream on screen carries on with the
@@ -158,6 +167,7 @@ struct FullScreenVideoPlayer: View {
             streamEnded = true
         }
         .onDisappear {
+            visit.onScreen = false
             hideControlsWork?.cancel()
             hideControlsWork = nil
             if sharedPlayer != nil {
@@ -186,8 +196,11 @@ struct FullScreenVideoPlayer: View {
                 return
             }
             PiPManager.shared.detach(url: url)
-            PiPManager.shared.onPiPWillStart = nil
-            VideoPlayerCache.shared.activeFullScreenURL = nil
+            let handsBack = FullScreenTurn.handsBack(active: VideoPlayerCache.shared.activeFullScreenURL, mine: url)
+            if handsBack {
+                PiPManager.shared.onPiPWillStart = nil
+                VideoPlayerCache.shared.activeFullScreenURL = nil
+            }
             // The feed card shares this player: back to 1×, and the lock
             // screen goes back to the music.
             if let player {
@@ -197,8 +210,9 @@ struct FullScreenVideoPlayer: View {
             // Restore standard inline muted play
             player?.isMuted = true
             player = nil
-            // Restore audio session to allow mixing with background music
-            AudioSessionManager.shared.enableMixingWithOthers()
+            // Restore audio session to allow mixing with background music,
+            // unless the next page is playing.
+            if handsBack { AudioSessionManager.shared.enableMixingWithOthers() }
         }
     }
 
@@ -220,16 +234,38 @@ struct FullScreenVideoPlayer: View {
         return { VideoPlaybackService.shared.rejoinLive($0, sourceURL: url) }
     }
 
-    /// Closed while the player was being prepared: onDisappear has already
-    /// run and cleared this, so nothing plays and the lock screen is not
-    /// taken by a clip that is gone (Tron, #2255).
-    private var stillOnScreen: Bool { VideoPlayerCache.shared.activeFullScreenURL == url }
+    /// The player is ready. Closed while it was being prepared: nothing
+    /// plays and the lock screen is not taken by a clip that is gone (Tron,
+    /// #2255). Another page has the turn: kept, and plays when it comes back.
+    private func show(_ prepared: AVPlayer) {
+        switch FullScreenTurn.ready(onScreen: visit.onScreen,
+                                    isMine: VideoPlayerCache.shared.activeFullScreenURL == url) {
+        case .standDown: standDown(prepared)
+        case .wait: player = prepared
+        case .play:
+            player = prepared
+            prepared.play()
+            VideoNowPlaying.shared.begin(player: prepared, title: nowPlayingTitle, isLive: isLive, resume: liveResume)
+        }
+    }
+
+    private func takeTurnBack() {
+        guard visit.onScreen, sharedPlayer == nil, VideoPlayerCache.shared.activeFullScreenURL == nil else { return }
+        VideoPlayerCache.shared.activeFullScreenURL = url
+        PiPManager.shared.onPiPWillStart = { onPiPStart?() }
+        guard let player else { return }
+        AudioSessionManager.shared.enablePlayback()
+        player.isMuted = false
+        show(player)
+    }
 
     /// The player came back after close with full-screen sound policy
     /// applied: put it back as the feed card's (muted), and give other apps
     /// their audio back unless another full-screen clip or PiP owns it now
     /// (Tron, #2255 follow-up).
     private func standDown(_ prepared: AVPlayer) {
+        // Closed and opened again: the new page has this same player.
+        guard VideoPlayerCache.shared.activeFullScreenURL != url else { return }
         prepared.isMuted = true
         guard VideoPlayerCache.shared.activeFullScreenURL == nil else { return }
         #if os(iOS)
@@ -319,10 +355,7 @@ struct FullScreenVideoPlayer: View {
         }
         meshFile = file
         let meshPlayer = await VideoPlaybackService.shared.preparedPlayer(for: file, mimeHint: mimeType, intent: .fullScreen)
-        guard stillOnScreen else { return standDown(meshPlayer) }
-        player = meshPlayer
-        meshPlayer.play()
-        VideoNowPlaying.shared.begin(player: meshPlayer, title: nowPlayingTitle, isLive: isLive, resume: liveResume)
+        show(meshPlayer)
     }
 
     private func setupPlayer() {
@@ -332,10 +365,7 @@ struct FullScreenVideoPlayer: View {
             let cachedPlayer = await VideoPlaybackService.shared.preparedPlayer(
                 for: url, mimeHint: mimeType, intent: .fullScreen
             )
-            guard stillOnScreen else { return standDown(cachedPlayer) }
-            self.player = cachedPlayer
-            cachedPlayer.play()
-            VideoNowPlaying.shared.begin(player: cachedPlayer, title: nowPlayingTitle, isLive: isLive, resume: liveResume)
+            show(cachedPlayer)
         }
     }
 }

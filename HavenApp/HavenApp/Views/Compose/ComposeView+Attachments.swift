@@ -23,6 +23,7 @@ extension ComposeView {
         let items = selectedItems
         guard !items.isEmpty else { return }
         selectedItems = []
+        note.picks.begin()
         let loads: [() async -> PickedLoad] = items.map { item in
             // Check ALL supported content types — .first can be a non-video type
             // even for videos (e.g. HEVC, iCloud items, combined pickers).
@@ -33,12 +34,16 @@ extension ComposeView {
                 : { await self.loadImageItem(item, contentType: contentType) }
         }
         Task { @MainActor in
+            var failed = false
             await ComposerPlacement.deliverInPickedOrder(loads) { result in
                 switch result {
                 case .attachment(let attachment): self.appendAttachment(attachment)
-                case .failed(let message): self.error = message
+                case .failed(let message):
+                    failed = true
+                    self.error = message
                 }
             }
+            note.picks.end(failed: failed)
         }
     }
 
@@ -92,11 +97,15 @@ extension ComposeView {
     /// note has room; the rest meets the attachment limit's message.
     @MainActor
     func attachDropped(_ providers: [NSItemProvider]) async {
+        note.picks.begin()
+        var failed = false
+        defer { note.picks.end(failed: failed) }
         var loaded: [DroppedMedia] = []
         for provider in providers.prefix(remainingAttachmentSlots + 1) {
             if let media = await DroppedMedia.load(provider, acceptingVideo: true) { loaded.append(media) }
         }
         guard !loaded.isEmpty else {
+            failed = true
             error = "Couldn't read what was dropped."
             return
         }
@@ -194,6 +203,12 @@ extension ComposeView {
     /// buttons that stopped responding.
     @discardableResult
     private func appendAttachment(_ attachment: Attachment) -> Bool {
+        // Read after the composer closed: nothing to attach it to, and it
+        // must not go up to the servers.
+        guard !note.picks.isClosed else {
+            if let fileURL = attachment.fileURL { try? FileManager.default.removeItem(at: fileURL) }
+            return false
+        }
         guard attachments.count < Self.maxAttachments else {
             if let fileURL = attachment.fileURL {
                 try? FileManager.default.removeItem(at: fileURL)
@@ -317,6 +332,7 @@ extension ComposeView {
         }
         guard !isAttachmentLimitReached, !isFetchingGif else { return }
         isFetchingGif = true
+        note.picks.begin()
         Task {
             do {
                 let data: Data
@@ -330,11 +346,13 @@ extension ComposeView {
                 await MainActor.run {
                     appendAttachment(Attachment(data: data, fileURL: nil, type: type))
                     isFetchingGif = false
+                    note.picks.end()
                 }
             } catch {
                 await MainActor.run {
                     self.error = "Could not fetch GIF: \(error.localizedDescription)"
                     isFetchingGif = false
+                    note.picks.end(failed: true)
                 }
             }
         }
@@ -357,11 +375,13 @@ extension ComposeView {
         // attach that frame instead of the video.
         if PlatformClipboard.hasVideo() {
             isPastingVideo = true
+            note.picks.begin()
             Task {
                 let video = await PlatformClipboard.copyVideoToTemporaryFile()
                 let thumbnail: PlatformImage? = if let video { await generateVideoThumbnail(url: video) } else { nil }
                 await MainActor.run {
                     isPastingVideo = false
+                    defer { note.picks.end(failed: video == nil) }
                     guard let video else {
                         error = "Couldn't read the video on the clipboard."
                         return
@@ -399,62 +419,64 @@ extension ComposeView {
             let trimmed = clipboardString.trimmingCharacters(in: .whitespacesAndNewlines)
             if let pasted = URL(string: trimmed),
                (pasted.scheme == "http" || pasted.scheme == "https") {
-                let url = pasted
-                let ext = url.pathExtension.lowercased()
-                let hasKnownExt = SupportedMediaFormats.allExtensions.contains(ext)
-                // Media URL — download and add as attachment
-                Task {
-                    guard let (data, response) = try? await URLSession.shared.data(from: url) else {
-                        await MainActor.run { error = "Failed to download media from URL" }
-                        return
-                    }
-                    // Determine the media type from extension, or fall back to Content-Type
-                    let httpResponse = response as? HTTPURLResponse
-                    let contentType = httpResponse?.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-                    let resolvedExt: String
-                    if hasKnownExt {
-                        resolvedExt = ext
-                    } else if let mimeExt = SupportedMediaFormats.extension(forMime: contentType) {
-                        resolvedExt = mimeExt
-                    } else if !hasKnownExt {
-                        // Not a recognized media URL
-                        await MainActor.run { error = "Clipboard does not contain an image or media URL" }
-                        return
-                    } else {
-                        resolvedExt = ext
-                    }
-                    let isVideo = SupportedMediaFormats.videoExtensions.contains(resolvedExt)
-                    if isVideo {
-                        let tempURL = FileManager.default.temporaryDirectory
-                            .appendingPathComponent("haven-paste-\(UUID().uuidString)")
-                            .appendingPathExtension(resolvedExt)
-                        try? data.write(to: tempURL)
-                        let thumbnail = await generateVideoThumbnail(url: tempURL)
-                        let derivedType = UTType(filenameExtension: resolvedExt) ?? .mpeg4Movie
-                        await MainActor.run {
-                            appendAttachment(Attachment(
-                                data: nil,
-                                fileURL: tempURL,
-                                type: derivedType,
-                                thumbnail: thumbnail
-                            ))
-                        }
-                    } else {
-                        let derivedType = UTType(filenameExtension: resolvedExt) ?? .jpeg
-                        await MainActor.run {
-                            appendAttachment(Attachment(
-                                data: data,
-                                fileURL: nil,
-                                type: derivedType
-                            ))
-                        }
-                    }
-                }
+                attachLink(pasted)
             } else {
                 error = "Clipboard does not contain an image or media URL"
             }
         } else {
             error = "Clipboard is empty"
+        }
+    }
+
+    /// Downloads a pasted media link and attaches the file, once the answer
+    /// proves to be a photo or video (`PastedMedia`). To disk, not memory: a
+    /// linked video can be hundreds of megabytes.
+    private func attachLink(_ link: URL) {
+        isPastingVideo = true
+        note.picks.begin()
+        Task { @MainActor in
+            var failed = true
+            defer {
+                isPastingVideo = false
+                note.picks.end(failed: failed)
+            }
+            guard let (downloaded, response) = try? await URLSession.shared.download(from: link) else {
+                error = "Failed to download media from URL"
+                return
+            }
+            defer { try? FileManager.default.removeItem(at: downloaded) }
+            let http = response as? HTTPURLResponse
+            let bytes = (try? downloaded.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let head = (try? FileHandle(forReadingFrom: downloaded)).flatMap { handle -> Data? in
+                defer { try? handle.close() }
+                return try? handle.read(upToCount: 512)
+            } ?? Data()
+            switch PastedMedia.fileExtension(status: http?.statusCode ?? 200,
+                                             contentType: http?.value(forHTTPHeaderField: "Content-Type"),
+                                             linkExtension: link.pathExtension, head: head, byteCount: bytes) {
+            case .failure(let refusal):
+                error = refusal.localizedDescription
+            case .success(let ext):
+                let type = UTType(filenameExtension: ext)
+                if SupportedMediaFormats.videoExtensions.contains(ext) {
+                    let file = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("haven-paste-\(UUID().uuidString)")
+                        .appendingPathExtension(ext)
+                    guard (try? FileManager.default.moveItem(at: downloaded, to: file)) != nil else {
+                        error = "Failed to download media from URL"
+                        return
+                    }
+                    let thumbnail = await generateVideoThumbnail(url: file)
+                    appendAttachment(Attachment(data: nil, fileURL: file, type: type ?? .mpeg4Movie, thumbnail: thumbnail))
+                } else {
+                    guard let data = try? Data(contentsOf: downloaded) else {
+                        error = "Failed to download media from URL"
+                        return
+                    }
+                    appendAttachment(Attachment(data: data, fileURL: nil, type: type ?? .jpeg))
+                }
+                failed = false
+            }
         }
     }
 }

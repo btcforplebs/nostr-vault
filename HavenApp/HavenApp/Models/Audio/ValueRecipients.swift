@@ -35,6 +35,12 @@ enum ValueRecipients {
         return [Recipient(name: nil, address: a, split: 1, pubkey: author)]
     }
 
+    /// Who to pay from now on: `fresh` once a profile that loaded late adds
+    /// someone, else who is being paid already.
+    static func updated(_ current: [Recipient], fresh: [Recipient]) -> [Recipient] {
+        fresh.count > current.count ? fresh : current
+    }
+
     /// "2 of 3 recipients can be paid; Alice's node needs keysend."
     static func skippedLine(_ recipients: [Recipient]) -> String? {
         let skipped = recipients.filter { !$0.payable && !$0.isFee }

@@ -12,6 +12,8 @@ struct DesktopVaultListedSection: View {
     let vault: DesktopVault
     @Binding var lists: [DesktopVaultList: [[String]]]
     let loading: Bool
+    /// Reads the lists again after a failed load.
+    let onRetry: () -> Void
     @EnvironmentObject var configService: ConfigService
     @State private var busy: Set<String> = []
     @State private var line: String?
@@ -31,6 +33,8 @@ struct DesktopVaultListedSection: View {
                     ProgressView().controlSize(.small)
                     Text("Loading your lists…").font(.appCaption).foregroundColor(.secondary)
                 }
+            } else if DesktopVaultList.allCases.contains(where: { lists[$0] == nil }) {
+                Button("Try Again", action: onRetry)
             }
         } header: {
             Text("Show it in your public lists")

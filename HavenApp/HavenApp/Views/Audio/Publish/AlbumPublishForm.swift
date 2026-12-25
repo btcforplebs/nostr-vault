@@ -21,11 +21,19 @@ struct AlbumPublishForm: View {
     @State private var files: [String: URL] = [:]
     @State private var queue: [String] = []
     @State private var uploading = false
+    @State private var coverUploading = false
     @State private var picking = false
     @State private var busy = false
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
     @State private var done = false
     @State private var loaded = false
+    @State private var openedDetails = AlbumPlan.Details()
+    @State private var openedTracks: [AlbumTrackDraft] = []
+
+    /// Typed, changed or uploaded, and not out yet.
+    private var hasWork: Bool { !done && (details != openedDetails || tracks != openedTracks) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -37,7 +45,7 @@ struct AlbumPublishForm: View {
                 TextField("Album title", text: $details.title).textFieldStyle(.roundedBorder)
                 TextField("Artist", text: $details.artist).textFieldStyle(.roundedBorder)
                 TextField("Genre (optional)", text: $details.genre).textFieldStyle(.roundedBorder)
-                PublishCoverPicker(url: $details.image)
+                PublishCoverPicker(url: $details.image, uploading: $coverUploading)
                 trackList
                 Button { picking = true } label: {
                     Label(tracks.isEmpty ? "Choose audio files" : "Add tracks", systemImage: "plus")
@@ -46,14 +54,14 @@ struct AlbumPublishForm: View {
                 .disabled(busy)
                 if uploading, !upload.order.isEmpty { AudioUploadRows(service: upload) }
                 let problem = AlbumPlan.problem(details, tracks: tracks)
-                Button(action: publish) {
+                Button(action: publishAsOpened) {
                     HStack {
                         if busy { ProgressView().controlSize(.small) }
                         Text(editing == nil ? "Publish album" : "Save album")
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(problem != nil || busy)
+                .disabled(problem != nil || busy || coverUploading)
                 if let problem, !tracks.isEmpty || !details.title.isEmpty {
                     Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }
@@ -63,10 +71,12 @@ struct AlbumPublishForm: View {
                     .font(.appSystem(size: 13)).foregroundColor(.secondary)
             }
         }
+        .preference(key: UnsentAudioWork.self, value: hasWork)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { add(urls) }
         }
         .onAppear(perform: prefill)
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: .shared) } }
     }
 
     @ViewBuilder
@@ -109,6 +119,8 @@ struct AlbumPublishForm: View {
                 error = "Some songs on this album couldn't be read. Close and open the sheet again before saving."
             }
         }
+        openedDetails = details
+        openedTracks = tracks
         if !initialFiles.isEmpty { add(initialFiles) }
     }
 
@@ -158,6 +170,16 @@ struct AlbumPublishForm: View {
         tracks.removeAll { $0.id == id }
         queue.removeAll { $0 == id }
         if let f = files.removeValue(forKey: id) { try? FileManager.default.removeItem(at: f) }
+    }
+
+    /// Only as the account the form was opened as: its files went up as that one.
+    private func publishAsOpened() {
+        do {
+            if let openedAs { try ModePostPublisher.checkStill(openedAs) }
+            publish()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func publish() {

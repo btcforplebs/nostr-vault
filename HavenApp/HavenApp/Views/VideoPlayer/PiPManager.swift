@@ -27,6 +27,8 @@ final class PiPManager: NSObject, ObservableObject {
     private var sharedPlayback = false
     /// `start()` was asked before PiP was possible: start as soon as it is.
     private var startWhenPossible = false
+    /// A second clip asked for PiP: it starts once the first has closed.
+    private var nextInline: (layer: AVPlayerLayer, url: URL, player: AVPlayer)?
 
     static var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
 
@@ -88,7 +90,10 @@ final class PiPManager: NSObject, ObservableObject {
     /// A feed video's PiP button: its layer goes to PiP with sound on.
     @MainActor
     func startInline(layer: AVPlayerLayer, url: URL, player: AVPlayer) {
-        if isPiPActive && activeURL != url { stop() }
+        if isPiPActive && activeURL != url {
+            nextInline = (layer, url, player)
+            return stop()
+        }
         VideoPlaybackService.shared.setMuted(false, on: player)
         attach(layer: layer, url: url)
         start()
@@ -104,6 +109,9 @@ final class PiPManager: NSObject, ObservableObject {
 
     /// True while PiP plays `url`.
     func isShowing(_ url: URL) -> Bool { isPiPActive && activeURL == url }
+
+    /// PiP has this video, or is about to.
+    func holds(_ url: URL) -> Bool { activeURL == url && (isPiPActive || startWhenPossible) }
 
     private func teardown() {
         possibleObservation?.invalidate()
@@ -151,6 +159,10 @@ extension PiPManager: AVPictureInPictureControllerDelegate {
             }
         }
         teardown()
+        if let next = nextInline {
+            nextInline = nil
+            MainActor.assumeIsolated { startInline(layer: next.layer, url: next.url, player: next.player) }
+        }
     }
 
     func pictureInPictureController(

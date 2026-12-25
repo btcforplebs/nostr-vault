@@ -275,7 +275,7 @@ extension RelayProcessManager {
         // (applySavedConfig). First run: setup also reads their own servers /
         // the other vault.
         try? RelayConfiguration.writeReloadableListFiles(config: config, inputs: inputs, under: relayDataDir,
-                                                         alsoFrom: firstRunAlsoFrom ?? [])
+                                                         alsoFrom: firstRunAlsoFrom ?? [], skipping: firstRunSkipping)
 
         // whitelisted_npubs.json and private_reader_npubs.json
         HavenConfig.writeVaultAccountFiles(whitelist: inputs.whitelistedNpubs, readers: inputs.privateReaderNpubs,

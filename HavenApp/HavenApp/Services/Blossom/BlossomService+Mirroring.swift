@@ -72,6 +72,8 @@ extension BlossomService {
             appLog("post upload FAILED at stage 1 of 2 — the blob never reached this device's own relay", level: "ERROR")
             return .notSavedOnDevice
         }
+        // Taken back meanwhile: it goes no further than this device.
+        guard !Task.isCancelled else { return .savedOnDevice(unreachable: []) }
 
         // Step 2: Get mirrors on main actor
         let mirrors = await MainActor.run {
@@ -133,12 +135,15 @@ extension BlossomService {
         // woken *by* the first pass's connection attempts (wake-on-network) but
         // isn't up fast enough to serve it. Wait and retry the whole pass once
         // before handing the post to the queue.
-        if hostedURL == nil {
+        if hostedURL == nil, !Task.isCancelled {
             logger.warning("All Blossom mirrors failed — retrying once in 10s in case a sleeping host is still waking")
             appLog("first mirror pass failed for all of \(mirrors) — retrying once in 10s", level: "WARN")
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, progress: progress)
         }
+
+        // Taken back while it went up: no file note, and no other way out for it.
+        guard !Task.isCancelled else { return hostedURL.map { .hosted($0) } ?? .savedOnDevice(unreachable: mirrors) }
 
         if let externalURL = hostedURL {
             logger.info("Using external Blossom mirror: \(externalURL.absoluteString)")
@@ -252,17 +257,20 @@ extension BlossomService {
         let jobs: [@Sendable () async -> URL?] = mirrors.enumerated().map { index, mirrorURL in
             { await self.uploadToMirror(source: source, sha256: sha256, contentType: contentType, mirror: mirrorURL, authBase64: authBase64, progress: index == 0 ? progress : nil) }
         }
-        return await FirstAnswer.first(jobs, onLate: { index, url in
-            if let url {
-                self.appLog("background mirror ok — \(mirrors[index]) also has \(sha256.prefix(8)): \(url.absoluteString)")
-            }
-        }, onAllDone: {
-            if let raceFile { try? FileManager.default.removeItem(at: raceFile) }
-        })
+        return await RunningUploads.shared.track(sha256) { group in
+            await FirstAnswer.first(jobs, running: group, onLate: { index, url in
+                if let url {
+                    self.appLog("background mirror ok — \(mirrors[index]) also has \(sha256.prefix(8)): \(url.absoluteString)")
+                }
+            }, onAllDone: {
+                if let raceFile { try? FileManager.default.removeItem(at: raceFile) }
+            })
+        }
     }
 
     /// BUD-06 preflight, then the BUD-02 upload, to one mirror.
     private func uploadToMirror(source: UploadSource, sha256: String, contentType: String, mirror mirrorURL: String, authBase64: String?, progress: ((Double) -> Void)?) async -> URL? {
+        guard !Task.isCancelled else { return nil }
         let useLocalSession = URL(string: mirrorURL).map { isLocalhost($0) } ?? false
         // BUD-06: Preflight check — skip mirror if server rejects
         let accepted = await preflightCheck(

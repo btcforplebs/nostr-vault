@@ -274,6 +274,7 @@ struct SearchView: View {
                 openNote(note)
             }
         }
+        .onReceive(feedService.$unavailableNoteIds) { endLookupIfMissing($0) }
         .onReceive(feedService.$parentNotesCache) { cache in
             guard let noteId = pendingDirectNoteId else { return }
             if let note = cache[noteId] ?? feedService.findNote(id: noteId) {
