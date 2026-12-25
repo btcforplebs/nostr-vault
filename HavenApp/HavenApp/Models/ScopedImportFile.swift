@@ -5,11 +5,12 @@ import Foundation
 /// of the restored data. The security scope is held until the engine has
 /// finished reading, not just until the call returns.
 enum ScopedImportFile {
-    struct Access {
-        var start: (URL) -> Bool
-        var stop: (URL) -> Void
+    struct Access: Sendable {
+        var start: @Sendable (URL) -> Bool
+        var stop: @Sendable (URL) -> Void
         /// Brings a file stored in iCloud Drive down to this device first.
-        var download: (URL) -> Void
+        /// Waits until it is here, so never on the main thread.
+        var download: @Sendable (URL) -> Void
 
         static let system = Access(
             start: { $0.startAccessingSecurityScopedResource() },
@@ -22,17 +23,21 @@ enum ScopedImportFile {
     }
 
     /// Opens `url`, then calls `body` with its own path and a `finished` to
-    /// call once the reader is done (it closes the scope, once).
+    /// call once the reader is done (it closes the scope, once). Returns at
+    /// once; `body` runs on the main thread when the file is on this device.
+    @MainActor
     static func read(_ url: URL, access: Access = .system,
-                     _ body: (_ path: String, _ finished: @escaping @Sendable () -> Void) -> Void) {
+                     _ body: @escaping @MainActor (_ path: String, _ finished: @escaping @Sendable () -> Void) -> Void) {
         // A file that needs no scope (the Mac's open panel, the app's own
         // folder) returns false here and is read all the same.
         let scoped = access.start(url)
-        access.download(url)
-        let once = Once()
-        body(url.path) {
-            guard once.first() else { return }
-            if scoped { access.stop(url) }
+        Task {
+            await Task.detached(priority: .userInitiated) { access.download(url) }.value
+            let once = Once()
+            body(url.path) {
+                guard once.first() else { return }
+                if scoped { access.stop(url) }
+            }
         }
     }
 
