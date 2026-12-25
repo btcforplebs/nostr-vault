@@ -401,8 +401,6 @@ jobs:
           docker exec nv sh /w/linux/native/test/port-test.sh after-boot || r=1
           docker exec nv cp -a /root/nvwt-out /tmp/
           exit $r
-      # Last: it fails on today's Arch (its WebKitGTK now has WebRTC, so Join hands nothing to the browser), and a failed
-      # step skips the ones after it.
       - name: The window gets the mic for a voice room (a fake PulseAudio sine, never a real mic)
         run: docker exec nv sh /w/linux/native/test/mic-test.sh /tmp/nvwt-out
       - name: Screenshots

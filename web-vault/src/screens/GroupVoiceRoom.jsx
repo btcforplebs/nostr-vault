@@ -19,7 +19,8 @@ import { useDmTrust } from "../components/useDmTrust.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { getGroups } from "../net/groups.js"
 import { RoomMusic } from "../components/RoomMusic.jsx"
-import { VOICE_HANDOFF_NOTE, voiceHandoffUrl, voiceNeedsBrowser } from "../net/voice-handoff.js"
+import { VoiceInBrowser } from "../components/VoiceInBrowser.jsx"
+import { voiceNeedsBrowser } from "../net/voice-handoff.js"
 
 /** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
 export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("livekit-client"), name = "" } = {}) {
@@ -119,7 +120,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
         <h3>Voice room</h3>
         <button type="button" class="small" title="Keep the room going and close this" onClick={onClose}>Minimize</button>
       </header>
-      {toBrowser && <p class="status-line" role="status">{VOICE_HANDOFF_NOTE} <a href={voiceHandoffUrl(ref)} target="_blank" rel="noopener">Open it again</a></p>}
+      {toBrowser && <VoiceInBrowser key={groupKey(ref)} groupRef={ref} opened={autoJoin} />}
       {!toBrowser && <>
       <p class="muted small">Audio goes through {groupHost(ref)}'s voice server, which can hear it.</p>
       {(joining || view?.connecting) && <p class="status-line" role="status">Joining…</p>}

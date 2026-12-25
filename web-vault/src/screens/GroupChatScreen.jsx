@@ -86,7 +86,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   // The voice room in place of the chat (group audio G5); opened at once when the mini bar's Back to room brought you.
   const [voice, setVoice] = useState(() => takeRoomOpen(key))
   const [voiceJoin, setVoiceJoin] = useState(false) // opened from Join (joins at once), not from the presence strip (idle)
-  // The Linux window has no WebRTC: Join opens the room in the browser, from the tap itself (net/voice-handoff.js).
+  // The Linux window can't join a voice room: Join opens the room in the browser, from the tap itself (net/voice-handoff.js).
   const openVoice = () => { if (voiceNeedsBrowser()) openVoiceInBrowser(ref); setVoiceJoin(true); setVoice(true) }
   const peekVoice = () => { setVoiceJoin(false); setVoice(true) }
   // Leaving the group's chat keeps its voice room live: the app-wide mini bar (GroupVoiceMiniBar.jsx) has its Mute,
