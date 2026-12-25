@@ -27,6 +27,9 @@ struct PodcastNewEpisodeView: View {
     /// One per form: a second try is the same episode.
     @State private var guid = PodcastEventBuilder.newGUID()
 
+    /// What was sent and not confirmed yet.
+    @State private var attempt = EpisodeAttempt()
+
     /// Typed or uploaded, and not out yet.
     private var hasWork: Bool { !done && (file != nil || !(title + about + notes + cover).isEmpty) }
 
@@ -68,6 +71,12 @@ struct PodcastNewEpisodeView: View {
             }
         }
         .preference(key: UnsentAudioWork.self, value: hasWork)
+        .onAppear { attempt.discarded = false }
+        .onDisappear {
+            guard !done else { return }
+            attempt.discarded = true
+            if !attempt.publishing { Self.takeBack(attempt) }
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { send(url) }
         }
@@ -115,6 +124,16 @@ struct PodcastNewEpisodeView: View {
         }
     }
 
+    /// Discarded after a try no relay confirmed: that try could still come out.
+    private static func takeBack(_ attempt: EpisodeAttempt) {
+        guard attempt.sent != nil else { return }
+        Task {
+            do { try await PodcastPublisher.takeBack(attempt) } catch {
+                ErrorNotificationManager.shared.show("Couldn't take back the episode you discarded, so it may still come out.")
+            }
+        }
+    }
+
     private func publish() {
         guard let audio else { return }
         error = nil
@@ -123,10 +142,17 @@ struct PodcastNewEpisodeView: View {
             image: cover.isEmpty ? nil : cover, audio: audio,
             publishedAt: Int64(Date().timeIntervalSince1970), guid: guid)
         busy = true
+        attempt.publishing = true
         Task {
             defer { busy = false }
             do {
-                _ = try await PodcastPublisher.publishEpisode(episode, showKey: show, owner: owner)
+                defer {
+                    attempt.publishing = false
+                    if attempt.discarded { Self.takeBack(attempt) }
+                }
+                try await PodcastPublisher.publishEpisode(episode, showKey: show, owner: owner, attempt: attempt)
+                if attempt.discarded { return }
+                attempt.sent = nil
                 if let file { try? FileManager.default.removeItem(at: file) }
                 done = true
                 await PodcastNostrShowLoader.shared.load(show, force: true)
