@@ -18,6 +18,7 @@ on:
       - "linux/native/test/mic-probe.py"
       - "linux/native/test/voice-handoff-probe.py"
       - "linux/native/test/key-window-*"
+      - "linux/native/test/key-first-*"
       - "linux/native/test/port-thief.py"
       - "haven-go/cmd/havend/port.go"
       - "haven-go/cmd/nv-signer/**"
@@ -122,7 +123,7 @@ jobs:
         run: |
           sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils
           NV_MT_FLATPAK=1 sh ../native/test/mic-test.sh "$RUNNER_TEMP/window"
-      - name: The account key in the real window, the port, a crash, and a copy saved outside the sandbox
+      - name: The account key in the real window, the port, a crash, a copy saved outside the sandbox, and the first start
         working-directory: linux/flatpak
         run: |
           # Installed for everyone: the test runs it as throwaway users.
@@ -134,7 +135,9 @@ jobs:
           r=0
           for t in probe port crash backup; do
             sudo sh ../native/test/key-window-flatpak.sh $t "$RUNNER_TEMP/keytool" /tmp/nv-key-window || r=1; done
-          sudo chown -R "$USER" /tmp/nv-key-window && cp -r /tmp/nv-key-window "$RUNNER_TEMP/window/key-window"
+          sudo sh ../native/test/key-first-test.sh flatpak /tmp/nv-key-first || r=1
+          sudo chown -R "$USER" /tmp/nv-key-window /tmp/nv-key-first
+          cp -r /tmp/nv-key-window "$RUNNER_TEMP/window/key-window"; cp -r /tmp/nv-key-first "$RUNNER_TEMP/window/key-first"
           exit $r
       - uses: actions/upload-artifact@v4
         if: always()
