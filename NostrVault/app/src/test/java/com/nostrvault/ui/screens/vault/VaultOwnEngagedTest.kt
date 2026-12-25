@@ -52,8 +52,9 @@ class VaultOwnEngagedTest {
     /**
      * Opens [opened], then runs the whole gathering. Before the read from the
      * account's relays, the list becomes [later] and is opened. Returns every place [secret]'s id was sent.
+     * With [neverOpened] the app has no list open: each read only sees what its relays answer.
      */
-    private fun placesAsked(opened: JsonObject, later: JsonObject): List<List<String>> = runBlocking {
+    private fun placesAsked(opened: JsonObject, later: JsonObject, neverOpened: Boolean = false): List<List<String>> = runBlocking {
         val config = mockk<ConfigStore>(relaxed = true)
         every { config.activeAccountHexPubkey } returns MutableStateFlow(me)
         every { config.config } returns MutableStateFlow(HavenConfig())
@@ -79,14 +80,16 @@ class VaultOwnEngagedTest {
         service.query = { filters, urls ->
             val filter = filters.single()
             if ("[${BookmarkList.KIND}]" in filter) {
-                if (own in urls) { current = later; service.refresh(force = true); listOf(later) } else listOf(opened)
+                if (own in urls) { if (!neverOpened) { current = later; service.refresh(force = true) }; listOf(later) } else listOf(opened)
             } else {
                 if (secret in filter) { asked += urls; if (own in urls) sentOut.complete(Unit) }
                 emptyList()
             }
         }
-        service.refresh(force = true)
-        assertEquals("the private bookmark was opened", setOf<BookmarkList.Entry>(BookmarkList.Entry.Event(secret)), service.openedPrivate(me))
+        if (!neverOpened) {
+            service.refresh(force = true)
+            assertEquals("the private bookmark was opened", setOf<BookmarkList.Entry>(BookmarkList.Entry.Event(secret)), service.openedPrivate(me))
+        }
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
@@ -103,6 +106,50 @@ class VaultOwnEngagedTest {
         val asked = placesAsked(list('a', 1, "sealed"), later = list('b', 2, ""))
         assertTrue("asked $asked", asked.none { read in it })
         assertTrue("its own relays may be asked", listOf(own) in asked)
+    }
+
+    /** The phone's old list shows it in public; the newer one has it in a locked part nobody opened. */
+    @Test
+    fun aBookmarkOnlyAnOldListShowsNeverReachesAReadRelay() {
+        val asked = placesAsked(list('a', 1, "", secret), later = list('b', 2, "sealed"), neverOpened = true)
+        assertTrue("asked $asked", asked.none { read in it })
+        assertTrue("its own relays may be asked", listOf(own) in asked)
+    }
+
+    /** The same the other way round: the phone holds the newer, locked list and a relay still has the old one. */
+    @Test
+    fun aBookmarkOnlyARelaysOldListShowsNeverReachesAReadRelay() {
+        val asked = placesAsked(list('b', 2, "sealed"), later = list('a', 1, "", secret), neverOpened = true)
+        assertTrue("asked $asked", asked.none { read in it })
+        assertTrue("its own relays may be asked", listOf(own) in asked)
+    }
+
+    /** A signer that doesn't answer at first, then does when the Bookmarks page asks again. */
+    @Test
+    fun aFailedUnlockIsNotSavedAsNoPrivateBookmarks() = runBlocking {
+        val config = mockk<ConfigStore>(relaxed = true)
+        every { config.activeAccountHexPubkey } returns MutableStateFlow(me)
+        every { config.config } returns MutableStateFlow(HavenConfig())
+        val nostr = mockk<NostrService>(relaxed = true)
+        coEvery { nostr.ownListRelays(any()) } returns listOf(own)
+        val shown = "3".repeat(64)
+        coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns listOf(list('a', 1, "sealed", shown))
+        mockkStatic(opener)
+        coEvery { nostr.decryptOwnList(any(), any(), any()) } returnsMany listOf(null, """[["e","$secret"]]""")
+        val service = BookmarkService(config, nostr)
+        val asked = mutableListOf<Pair<String, List<String>>>()
+        service.verify = { true }
+        service.relays = { BookmarkService.Relays(listOf("ws://vault"), listOf(own), listOf(read)) }
+        service.query = { filters, urls -> asked += filters.single() to urls; emptyList() }
+        service.refresh(force = true)
+        assertEquals("a failed unlock is not saved", null, service.privateSet.value)
+
+        val private = service.privateEntries()
+        assertEquals(listOf<BookmarkList.Entry>(BookmarkList.Entry.Event(secret)), private)
+        service.events(private + BookmarkList.Entry.Event(shown))
+        assertTrue("asked $asked", asked.none { (filter, urls) -> secret in filter && read in urls })
+        assertTrue("its own relays may be asked", asked.any { (filter, urls) -> secret in filter && urls == listOf(own) })
+        assertTrue("a public one still goes to the read relays", asked.any { (filter, urls) -> shown in filter && read in urls })
     }
 
     /** Another account's list is not kept open, so an old copy on this device can be all a search sees. */

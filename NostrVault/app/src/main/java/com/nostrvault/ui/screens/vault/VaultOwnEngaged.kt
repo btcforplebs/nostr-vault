@@ -134,7 +134,10 @@ internal class VaultOwnEngaged(
             val newer = service.savedEntries(me, service.listRelays(me))
             val entries = (left.entries + newer.entries.filter { !holds(it, me) }).distinct()
             // Private in either read stays private: its id must never reach a read relay, even if the list has changed since.
-            val got = service.events(entries, me, left.private + newer.private)
+            // So does whatever the newest list doesn't show: it may be in the locked part, which can't be read here.
+            var unshown = entries - newer.entries.toSet()
+            if (left.at > newer.at) unshown = unshown + (entries - left.entries.toSet())
+            val got = service.events(entries, me, left.private + newer.private + unshown)
             for ((_, ev) in got) addBookmarked(ev, me)
             if (got.isNotEmpty()) publish()
         }
