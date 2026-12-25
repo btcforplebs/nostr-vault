@@ -1,6 +1,7 @@
 package com.nostrvault.ui.navigation
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -13,31 +14,34 @@ import com.nostrvault.ui.theme.NostrVaultIcons
  * account, let go: the app switches to it. Same engine and look as the Feed
  * and Vault menus ([DockHoldMenu]), but centered on screen, growing up from
  * the middle button. Above the accounts, then a divider: App settings,
- * Mesh settings (Logen 2026-11-06) and Relay settings (Relays page plan
- * D-O11), so it opens with one account too.
+ * Mesh settings (Logen 2026-11-06), Relay settings (Relays page plan D-O11)
+ * and the Mesh browser, so it opens with one account too.
  * iOS: BottomTabBar's account switch menu.
  */
 @Stable
 object AccountTabPicker {
-    /** Rows are accounts, by npub, then the two settings rows by these ids. */
+    /** Rows are accounts, by npub, then the settings rows and the Mesh browser by these ids. */
     val menu = DockHoldMenu<String>()
 
     const val APP_SETTINGS = "menu:app-settings"
     const val MESH_SETTINGS = "menu:mesh-settings"
     const val RELAY_SETTINGS = "menu:relay-settings"
+    /** The in-app browser, empty, on the saved sites. */
+    const val MESH_BROWSER = "menu:mesh-browser"
 
     /**
      * The rows in menu order. The overlay draws them bottom-up, so this reads
-     * top to bottom as: App settings, Vault Mesh, Relay settings, a divider,
-     * the accounts.
+     * top to bottom as: App settings, Vault Mesh, Relay settings, Mesh
+     * browser, a divider, the accounts.
      */
-    fun items(npubs: List<String>): List<String> = npubs + listOf(RELAY_SETTINGS, MESH_SETTINGS, APP_SETTINGS)
+    fun items(npubs: List<String>): List<String> = npubs + listOf(MESH_BROWSER, RELAY_SETTINGS, MESH_SETTINGS, APP_SETTINGS)
 
-    /** A settings row's name; null for an account. */
+    /** A settings row's or the Mesh browser's name; null for an account. */
     fun settingsLabel(id: String): String? = when (id) {
         APP_SETTINGS -> "App settings"
         MESH_SETTINGS -> "Vault Mesh"
         RELAY_SETTINGS -> "Relay settings"
+        MESH_BROWSER -> "Mesh browser"
         else -> null
     }
 }
@@ -59,7 +63,8 @@ fun AccountTabPickerOverlay(
                     DockHoldRow(NostrVaultIcons.Settings, "App settings", current = false)
                 AccountTabPicker.MESH_SETTINGS -> DockHoldRow(NostrVaultIcons.Mesh, "Vault Mesh", current = false)
                 AccountTabPicker.RELAY_SETTINGS ->
-                    DockHoldRow(Icons.Filled.SettingsInputAntenna, "Relay settings", current = false, dividerBelow = true)
+                    DockHoldRow(Icons.Filled.SettingsInputAntenna, "Relay settings", current = false)
+                AccountTabPicker.MESH_BROWSER -> DockHoldRow(Icons.Filled.Explore, "Mesh browser", current = false, dividerBelow = true)
                 else -> {
                     val a = byNpub[id]
                     DockHoldRow(
