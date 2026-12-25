@@ -35,22 +35,25 @@ extension BlossomService {
     /// Upload a post attachment: this device's relay first, then the outside
     /// Blossom servers. `skipOutsideServers` saves locally only — used once an
     /// earlier attachment of the same post found every outside server down,
-    /// so the rest don't each wait out the same retry.
-    func uploadForPost(data: Data, sha256: String, contentType: String = "application/octet-stream", skipOutsideServers: Bool = false, progress: ((Double) -> Void)? = nil) async -> PostUploadOutcome {
-        return await uploadAndMirror(source: .data(data), sha256: sha256, contentType: contentType, skipOutsideServers: skipOutsideServers, progress: progress)
+    /// so the rest don't each wait out the same retry. `use`: whose it is in
+    /// `BlobsInUse`, for an upload that may be taken back later.
+    func uploadForPost(data: Data, sha256: String, contentType: String = "application/octet-stream", skipOutsideServers: Bool = false,
+                       use: UUID? = nil, progress: ((Double) -> Void)? = nil) async -> PostUploadOutcome {
+        return await uploadAndMirror(source: .data(data), sha256: sha256, contentType: contentType, skipOutsideServers: skipOutsideServers, use: use, progress: progress)
     }
 
     /// File-based variant that streams the upload from disk — use for large
     /// videos so the file doesn't sit fully in memory during upload.
-    func uploadForPost(fileURL: URL, sha256: String, contentType: String = "application/octet-stream", skipOutsideServers: Bool = false, progress: ((Double) -> Void)? = nil) async -> PostUploadOutcome {
-        return await uploadAndMirror(source: .file(fileURL), sha256: sha256, contentType: contentType, skipOutsideServers: skipOutsideServers, progress: progress)
+    func uploadForPost(fileURL: URL, sha256: String, contentType: String = "application/octet-stream", skipOutsideServers: Bool = false,
+                       use: UUID? = nil, progress: ((Double) -> Void)? = nil) async -> PostUploadOutcome {
+        return await uploadAndMirror(source: .file(fileURL), sha256: sha256, contentType: contentType, skipOutsideServers: skipOutsideServers, use: use, progress: progress)
     }
 
     /// Send a blob that is already in this device's relay to the outside
     /// servers, returning the URL of the first that accepts it. What
     /// `MediaPostQueue` calls when it retries a waiting post. One pass only —
     /// the queue itself is the retry.
-    func hostLocalBlob(sha256: String, contentType: String) async -> URL? {
+    func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil) async -> URL? {
         let mirrors = await MainActor.run { configService.config.activeBlossomMirrors }
         guard !mirrors.isEmpty else { return nil }
         guard await RelayProcessManager.shared.ensureRelayReady() else {
@@ -80,7 +83,7 @@ extension BlossomService {
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
         let auth = await makeUploadAuth(sha256: sha256)
-        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, progress: nil) {
+        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, progress: nil) {
             appLog("waiting post: \(sha256.prefix(8)) now hosted at \(url.absoluteString)")
             return url
         }

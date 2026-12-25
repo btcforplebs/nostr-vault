@@ -42,6 +42,14 @@ extension ComposeView {
         defer { backgroundTime.end() }
         #endif
         var mimeType = attachment.type.preferredMIMEType ?? "application/octet-stream"
+        // This photo is in use until it leaves the note (`BlobsInUse`), so a
+        // delete for another note doesn't take it out of this one. One that
+        // left while it was going up is let go here.
+        defer { if !note.attachments.contains(where: { $0.id == id }) { letGo(id) } }
+        if let picked = attachment.url.flatMap({ ComposeView.blossomHash(in: $0) })
+            ?? attachment.relayBlobFile.flatMap({ ComposeView.blossomHash(in: $0) }) {
+            await BlobsInUse.shared.claim(picked, by: id)
+        }
 
         // Picked from the vault, and nobody else can open its link: up it goes.
         var vaultCopy: URL?
@@ -135,6 +143,7 @@ extension ComposeView {
                 return fail(id, "Failed to read the file for upload.")
             }
             sha256 = hash
+            await BlobsInUse.shared.claim(hash, by: id)
             freshServers = await blossomService.serversLackingBlob(sha256: hash, fromVault: vaultCopy != nil)
             if vaultCopy != nil, !attachment.isVideo {
                 pixelSize = (try? Data(contentsOf: fileURL, options: .mappedIfSafe)).flatMap { ComposeView.pixelSize(ofImageData: $0) }
@@ -144,7 +153,7 @@ extension ComposeView {
             guard !Task.isCancelled else { return }
             byteCount = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? Int
             outcome = await blossomService.uploadForPost(fileURL: fileURL, sha256: hash, contentType: mimeType,
-                                                         skipOutsideServers: skipOutside, progress: progress)
+                                                         skipOutsideServers: skipOutside, use: id, progress: progress)
         } else if let originalData = attachment.data {
             // Never upload where it was taken (MediaPrivacy).
             guard let data = MediaPrivacy.removingLocation(fromImageData: originalData) else {
@@ -152,12 +161,13 @@ extension ComposeView {
             }
             let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             sha256 = hash
+            await BlobsInUse.shared.claim(hash, by: id)
             freshServers = await blossomService.serversLackingBlob(sha256: hash)
             guard !Task.isCancelled else { return }
             pixelSize = ComposeView.pixelSize(ofImageData: data)
             byteCount = data.count
             outcome = await blossomService.uploadForPost(data: data, sha256: hash, contentType: mimeType,
-                                                         skipOutsideServers: skipOutside, progress: progress)
+                                                         skipOutsideServers: skipOutside, use: id, progress: progress)
         } else {
             outcome = .notSavedOnDevice
         }
@@ -169,6 +179,7 @@ extension ComposeView {
         // Taken out while it was going up: nothing to record, and take back
         // what landed on an outside server anyway.
         guard !Task.isCancelled, note.attachments.contains(where: { $0.id == id }) else {
+            letGo(id)
             if outcome.mayBeOutside, let sha256 { deleteIfUnused(sha256: sha256) }
             return
         }
@@ -252,9 +263,10 @@ extension ComposeView {
             guard let sha256 = attachment.sha256 else { continue }
             let mime = attachment.type.preferredMIMEType ?? "application/octet-stream"
             let signerAtStart = nostrService.activeHexPubkey
-            if let url = await blossomService.hostLocalBlob(sha256: sha256, contentType: mime) {
+            if let url = await blossomService.hostLocalBlob(sha256: sha256, contentType: mime, use: attachment.id) {
                 // Discarded while a server took it after all.
                 guard note.attachments.contains(where: { $0.id == attachment.id }) else {
+                    letGo(attachment.id)
                     deleteIfUnused(sha256: sha256)
                     continue
                 }
@@ -276,10 +288,18 @@ extension ComposeView {
     func withdraw(_ id: UUID) {
         let attachment = note.attachments.first(where: { $0.id == id })
         note.remove(id)
+        letGo(id)
         if let attachment, attachment.upload == .hosted, let sha256 = attachment.sha256 {
             deleteIfUnused(sha256: sha256)
         }
         deleteHeldUploads()
+    }
+
+    /// The attachment is out of the note, so the note no longer uses its blob.
+    /// One that was handed off with the note stays in use.
+    @MainActor
+    private func letGo(_ id: UUID) {
+        if !note.handedOff { BlobsInUse.shared.release(id) }
     }
 
     /// The note is being thrown away: delete every photo it put on an outside server.
@@ -295,6 +315,7 @@ extension ComposeView {
     /// left in this note has the same hash, the note wasn't handed off to be
     /// sent, and the account that uploaded it is the active one. Only the servers asked
     /// before the upload are sent the delete; this device's vault keeps its copy.
+    /// Another note or card using the same photo keeps it there (`BlobsInUse`).
     ///
     /// While another photo is uploading it waits, and is asked again when
     /// that one is done or gone (`deleteHeldUploads`).

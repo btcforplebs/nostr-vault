@@ -135,7 +135,7 @@ final class ComposerPickedMediaTests: XCTestCase {
         XCTAssertTrue(uploads.contains("handedOff: note.handedOff"))
         XCTAssertTrue(uploads.contains("await service.takeBack(sha256: sha256, servers: servers)"))
         let delete = try code("Services/Blossom/BlossomService+Delete.swift")
-        XCTAssertTrue(delete.contains("await RunningUploads.shared.stop(sha256) let report = await deleteFromMirrorsReport("))
+        XCTAssertTrue(delete.contains("await RunningUploads.shared.stop(sha256) } guard stopped != nil else { return MirrorDeleteResult() } let report = await deleteFromMirrorsReport("))
         XCTAssertTrue(try code("Services/Blossom/BlossomService+Mirroring.swift").contains("RunningUploads.shared.track(sha256) { group in"))
     }
 
