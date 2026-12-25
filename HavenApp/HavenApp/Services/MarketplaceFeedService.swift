@@ -69,7 +69,30 @@ final class MarketplaceFeedService: ObservableObject {
         "wss://nostr.mom",
     ]
 
-    private init() {}
+    /// Whose people the results on hand were asked for.
+    private var loadedAccount: String?
+    private var accountWatch: AnyCancellable?
+    /// The page is on screen, so an account switch loads it again at once.
+    private var isShown = false
+
+    private init() {
+        accountWatch = ConfigService.shared.activeAccountSwitches.sink { [weak self] _ in self?.accountSwitched() }
+    }
+
+    /// Another account: its page never shows the last one's people.
+    private func accountSwitched() {
+        disconnect()
+        book.removeAll()
+        listings = []
+        selectedCategory = nil
+        followSetIsEmpty = false
+        loadFailed = false
+        isLoading = false
+        loadedAccount = nil
+        if isShown { refresh() }
+    }
+
+    func pageHidden() { isShown = false }
 
     /// Someone you follow while this Global page is open joins `trust` at
     /// once, so their posts pass from the next arrival instead of after a
@@ -95,9 +118,17 @@ final class MarketplaceFeedService: ObservableObject {
         return listings.filter { $0.category == selectedCategory }
     }
 
+    /// Loaded for another account, or before this one's follow list was in.
+    private var needsOtherPeople: Bool {
+        loadedAccount != ConfigService.shared.activeAccountHexPubkey
+            || (followSetIsEmpty && !FeedService.shared.followedPubkeys.isEmpty)
+    }
+
     /// Loads on first open, and again once the results have gone stale.
     /// Cheap to call from `onAppear`.
     func loadIfNeeded() {
+        isShown = true
+        if needsOtherPeople { return refresh() }
         if isLoading { return }
         if let lastLoadedAt, lastLoadedScope == scope,
            lastLoadedEveryone == ConfigService.shared.config.globalShowsEveryone,
@@ -135,6 +166,7 @@ final class MarketplaceFeedService: ObservableObject {
         relayAnswered = false
         followSetIsEmpty = false
         isLoading = true
+        loadedAccount = ConfigService.shared.activeAccountHexPubkey
 
         var filter: [String: Any] = [
             "kinds": MarketListing.kinds,
@@ -234,18 +266,20 @@ final class MarketplaceFeedService: ObservableObject {
     private func publish() {
         listings = book.listings
         if !listings.isEmpty {
-            isLoading = false
+            // Still loading while the chosen category has nothing yet.
+            isLoading = visibleListings.isEmpty
             loadFailed = false
             lastLoadedAt = Date()
             lastLoadedScope = scope
-        }
-        if let selectedCategory, !categories.contains(selectedCategory) {
-            self.selectedCategory = nil
         }
     }
 
     private func finishLoading() {
         isLoading = false
+        // Checked once the relays are done, not on the first post to arrive.
+        if let selectedCategory, !categories.contains(selectedCategory) {
+            self.selectedCategory = nil
+        }
         loadFailed = listings.isEmpty && !relayAnswered
         if !listings.isEmpty {
             lastLoadedAt = Date()
