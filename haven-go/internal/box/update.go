@@ -51,10 +51,14 @@ type Updater struct {
 }
 
 // Check answers how the last check for a newer release went; start begins
-// one first. A box a store updates is never checked.
+// one first. A box a store updates is never checked, and neither is a
+// container: its version is a commit, so an older release would look newer.
 func (u *Updater) Check(running string, start bool) UpdateCheck {
 	if u.Store != "" {
 		return UpdateCheck{State: UpdateManaged, Running: running, Via: u.Store}
+	}
+	if u.checker.find().Kind == "docker" {
+		return UpdateCheck{State: UpdateDocker, Running: running, System: "docker", Hook: u.Hook != ""}
 	}
 	res := u.checker.state(running)
 	if start {

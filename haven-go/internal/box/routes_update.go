@@ -10,7 +10,7 @@ func init() {
 	handle("GET /api/box/update", FirstAccount, func(a *API, w http.ResponseWriter, _ *http.Request, _ Caller, _ []byte) {
 		writeJSON(w, http.StatusOK, a.Updater.Check(a.Version, false))
 	})
-	handle("POST /api/box/update/check", FirstAccount, func(a *API, w http.ResponseWriter, _ *http.Request, _ Caller, _ []byte) {
+	handle("GET /api/box/update/check", FirstAccount, func(a *API, w http.ResponseWriter, _ *http.Request, _ Caller, _ []byte) {
 		writeJSON(w, http.StatusAccepted, a.Updater.Check(a.Version, true))
 	})
 	handle("POST /api/box/update", FirstAccount, func(a *API, w http.ResponseWriter, _ *http.Request, _ Caller, _ []byte) {

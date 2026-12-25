@@ -3,14 +3,17 @@ package box
 // Finding the newest Linux release and proving it is ours. Nothing is
 // installed, and the package that is downloaded to be checked is not kept.
 //
-//	POST /api/box/update/check  first account: starts a check, answers at once
-//	GET  /api/box/update        first account: how the last check went (UpdateCheck)
+//	GET /api/box/update/check  first account: starts a check, answers at once
+//	GET /api/box/update        first account: how the last check went (UpdateCheck)
 //
 // A release is ours when it carries SignedListName: a Nostr event signed by
 // one of releaseKeys whose content (releaseList) names the release, its
 // version, what's new and each package's size and sha256. All the owner is
 // shown comes from that list, never from the release page around it. Without
 // a good signature there is no command, only what is wrong.
+//
+// Both are GETs: a check changes nothing in the vault, and the Linux app's
+// signer asks the owner to approve any POST it has no rule for.
 //
 // GitHub is asked only when the owner asks, never on a timer.
 
@@ -70,6 +73,7 @@ const (
 	UpdateBadFile     = "badFile"      // newer and signed, but the package isn't the one that was signed
 	UpdateUnreachable = "unreachable"  // GitHub didn't answer
 	UpdateManaged     = "managed"      // a store (Via) updates the box
+	UpdateDocker      = "docker"       // a container: it doesn't know its own version, so nothing is looked for
 )
 
 // UpdateCheck is the API's answer. Version, Notes, Published, File and Size
@@ -97,7 +101,7 @@ type releaseList struct {
 	Tag     string                 `json:"tag"`     // v3.5.4-linux
 	Version string                 `json:"version"` // 3.5.4+10050, as the packages are named
 	Notes   string                 `json:"notes"`
-	Image   string                 `json:"image"` // the Docker image by digest; optional
+	Image   string                 `json:"image"` // the Docker image by digest; not used yet
 	Files   map[string]releaseFile `json:"files"`
 }
 
@@ -217,28 +221,29 @@ func (c *updateChecker) check(ctx context.Context, running string) (UpdateCheck,
 	}
 	res.Version, res.Notes, res.Published = list.Version, list.Notes, at
 
-	find := c.system
-	if find == nil {
-		find = thisSystem
-	}
-	sys := find()
+	sys := c.find()
 	res.System = sys.Kind
 	pkg, ok := sys.pick(list)
 	if !ok {
 		res.State = UpdateNoPackage
 		return res, nil
 	}
-	if pkg.Name != "" { // the Docker image has no file: Docker checks the digest itself
-		res.File, res.Size = pkg.Name, pkg.Size
-		if err := c.checkFile(ctx, tag, pkg); err != nil {
-			if errors.Is(err, errBadFile) {
-				res.State = UpdateBadFile
-			}
-			return res, err
+	res.File, res.Size = pkg.Name, pkg.Size
+	if err := c.checkFile(ctx, tag, pkg); err != nil {
+		if errors.Is(err, errBadFile) {
+			res.State = UpdateBadFile
 		}
+		return res, err
 	}
 	res.State, res.Command = UpdateAvailable, pkg.Command
 	return res, nil
+}
+
+func (c *updateChecker) find() updateSystem {
+	if c.system != nil {
+		return c.system()
+	}
+	return thisSystem()
 }
 
 // newestTag is the highest vX.Y.Z-linux among the published releases. GitHub's

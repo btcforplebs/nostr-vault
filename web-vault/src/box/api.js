@@ -5,7 +5,7 @@
 //   GET  storage  -> { path, used, free, total }                       bytes
 //   GET  devices  -> { box: { npub, name }, devices: [{ npub, name, role, approved, lastSeen }] }
 //                    havend: the owner's 10063 has no names or seen times, so name is "" and lastSeen is left out
-//   GET  update, POST update/check                                     is there a newer release: api-update.js
+//   GET  update, GET update/check                                      is there a newer release: api-update.js
 //   POST update   -> { started, manual, managed, via, from, to }       manual: nothing on the box can update it;
 //                    havend: started only with NV_UPDATE_HOOK set       the owner installs the newer package
 //                    managed: a store updates the box, via "startos" or "umbrel" (NV_UPDATE_VIA)

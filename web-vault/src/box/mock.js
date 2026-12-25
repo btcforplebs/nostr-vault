@@ -88,7 +88,8 @@ export function mockBox({ now = () => Date.now(), store, update } = {}) {
     if (method === "POST" && name === "backups/restore") return job("restore", JSON.parse(body ?? "{}").name)
     if (method === "POST" && name === "restart") return job("restart")
     // Update (api-update.js): a check ends on the next read.
-    if (name === "update/check" && method === "POST") { state.update = store ? { state: "managed", via: store } : { state: "checking", running: state.version }; return answer(202, state.update) }
+    if (update?.state === "docker" && /^update(\/check)?$/.test(name) && method === "GET") return answer(200, { ...update, running: state.version })
+    if (name === "update/check" && method === "GET") { state.update = store ? { state: "managed", via: store } : { state: "checking", running: state.version }; return answer(202, state.update) }
     if (name === "update" && method === "GET") {
       const was = state.update ?? { state: store ? "managed" : "idle", ...(store && { via: store }), running: state.version }
       if (was.state === "checking") state.update = { state: "current", tag: "v1.0.0-linux", ...update, running: state.version, checkedAt: Math.floor(now() / 1000) }

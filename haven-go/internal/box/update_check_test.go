@@ -211,8 +211,7 @@ func TestUpdateSystems(t *testing.T) {
 		"nostr-vault-3.5.4_p7-r0.x86_64.apk", "nostr-vault-3.5.4+7-x86_64.flatpak"} {
 		files[n] = releaseFile{SHA256: strings.Repeat("a", 64), Size: 1}
 	}
-	digest := "ghcr.io/btcforplebs/nostr-vault-linux@sha256:" + strings.Repeat("b", 64)
-	list := releaseList{Tag: "v3.5.4-linux", Version: "3.5.4+7", Files: files, Image: digest}
+	list := releaseList{Tag: "v3.5.4-linux", Version: "3.5.4+7", Files: files}
 	for name, c := range map[string]struct {
 		exe   string
 		files map[string]string
@@ -231,7 +230,7 @@ func TestUpdateSystems(t *testing.T) {
 		"no os-release":   {native, nil, "", ""},
 		"Flatpak, user":   {flat, map[string]string{".flatpak-info": "[Instance]\napp-path=/home/a/.local/share/flatpak/app/x/files\n"}, "flatpak", "&& flatpak install --user ./nostr-vault-3.5.4+7-x86_64.flatpak"},
 		"Flatpak, system": {flat, map[string]string{".flatpak-info": "app-path=/var/lib/flatpak/app/x/files\n"}, "flatpak", "&& flatpak install --system ./nostr-vault-3.5.4+7-x86_64.flatpak"},
-		"Docker":          {image, map[string]string{"etc/os-release": "ID=debian\n"}, "docker", "NV_IMAGE=" + digest + " docker compose up -d"},
+		"Docker":          {image, map[string]string{"etc/os-release": "ID=debian\n"}, "docker", ""},
 		"built by hand":   {"/home/a/havend", map[string]string{"etc/os-release": "ID=debian\n"}, "", ""},
 	} {
 		root := t.TempDir()
@@ -245,10 +244,55 @@ func TestUpdateSystems(t *testing.T) {
 			t.Errorf("%s: %+v %q, want %s …%s", name, s, pkg.Command, c.kind, c.ends)
 		}
 	}
-	list.Image = "ghcr.io/btcforplebs/nostr-vault-linux:latest; reboot"
-	if _, ok := (updateSystem{Kind: "docker"}).pick(list); ok {
-		t.Error("an image that isn't ours by digest got a command")
+}
+
+// GitHub hides everything after a genuine signed 3.5.4. A 3.5.9 container's
+// version is a commit, so 3.5.4 would look newer: it is offered nothing.
+func TestDockerIsNotOfferedAnOlderRelease(t *testing.T) {
+	g := newFakeGitHub(t)
+	l := g.list()
+	l.Image = "ghcr.io/btcforplebs/nostr-vault-linux@sha256:" + strings.Repeat("b", 64)
+	g.publish(t, g.key, releaseEvent(l))
+	u := &Updater{Hook: "/hook"}
+	u.checker.system = func() updateSystem { return updateSystem{Kind: "docker", Arch: "arm64"} }
+	for _, running := range []string{"1e7a2025cabc", "3.5.9+10100 (1e7a2025c)"} {
+		for _, start := range []bool{false, true, false} {
+			if res := u.Check(running, start); res != (UpdateCheck{State: UpdateDocker, Running: running, System: "docker", Hook: true}) {
+				t.Errorf("%s, start %v: %+v", running, start, res)
+			}
+		}
+		// The check itself has no command for it either.
+		if res, _ := u.checker.check(t.Context(), running); res.State == UpdateAvailable || res.Command != "" {
+			t.Errorf("%s: %+v", running, res)
+		}
 	}
+}
+
+// An npub (or a space) in the list would make every release read as not ours.
+func TestReleaseKeysAreHex(t *testing.T) {
+	if err := badReleaseKeys(releaseKeys); err != nil {
+		t.Error(err)
+	}
+	pk := newTestKey(t).pk
+	for keys, good := range map[string]bool{"": true, pk: true, pk + "," + newTestKey(t).pk: true,
+		"npub1xtscya34g58tk0z605fvr788k263gsu6cy9x0mhnm87echrgufzsevkk5s": false, pk + ", " + pk: false, pk + ",": false,
+		strings.ToUpper("ab" + pk[2:]): false, pk[1:]: false} {
+		if err := badReleaseKeys(keys); (err == nil) != good {
+			t.Errorf("%q: %v", keys, err)
+		}
+	}
+}
+
+func badReleaseKeys(keys string) error {
+	if keys == "" {
+		return nil // no release key yet
+	}
+	for _, k := range strings.Split(keys, ",") {
+		if !sha256Hex.MatchString(k) || !nostr.IsValidPublicKey(k) {
+			return fmt.Errorf("releaseKeys: %q is not a public key as 64 lower-case hex digits", k)
+		}
+	}
+	return nil
 }
 
 // Over the API: the first account only, checking at once, then the answer.
@@ -267,13 +311,13 @@ func TestUpdateCheckRoutes(t *testing.T) {
 	if code, _ := get(member); code != 403 {
 		t.Fatalf("an added account read it: %d", code)
 	}
-	if code, _ := call(t, srv, &member, "POST", "/api/box/update/check", []byte("{}")); code != 403 {
+	if code, _ := call(t, srv, &member, "GET", "/api/box/update/check?t=1", nil); code != 403 {
 		t.Fatalf("an added account started one: %d", code)
 	}
 	if code, out := get(owner); code != 200 || out["state"] != UpdateIdle || len(g.asked) != 0 {
 		t.Fatalf("before a check: %d %v, asked %v", code, out, g.asked)
 	}
-	if code, out := call(t, srv, &owner, "POST", "/api/box/update/check", []byte("{}")); code != 202 || out["state"] != UpdateChecking {
+	if code, out := call(t, srv, &owner, "GET", "/api/box/update/check?t=1", nil); code != 202 || out["state"] != UpdateChecking {
 		t.Fatalf("start: %d %v", code, out)
 	}
 	var out map[string]any
@@ -288,7 +332,7 @@ func TestUpdateCheckRoutes(t *testing.T) {
 	}
 	// A store's box is never checked.
 	api.Updater = &Updater{Store: "umbrel"}
-	if _, out := call(t, srv, &owner, "POST", "/api/box/update/check", []byte(`{"n":2}`)); out["state"] != UpdateManaged || out["via"] != "umbrel" {
+	if _, out := call(t, srv, &owner, "GET", "/api/box/update/check?t=2", nil); out["state"] != UpdateManaged || out["via"] != "umbrel" {
 		t.Fatalf("store: %v", out)
 	}
 }
