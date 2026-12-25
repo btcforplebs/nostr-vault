@@ -126,9 +126,12 @@ class BlossomSettingsViewModel @Inject constructor(
         configStore.update { draft.saveInto(it, System.currentTimeMillis() / 1000) }
         _draft.value = draft.saved()
         try {
-            _publishStatus.value = "Server list published"
+            _publishStatus.value = "Publishing your server list…"
             // Nothing goes out over a list that isn't known (no relay list, or the relays didn't answer): say why.
-            nostrService.publishServerList(onRefused = { why -> _publishStatus.value = "Not published. $why" })
+            nostrService.publishServerList(
+                onRefused = { why -> _publishStatus.value = "Not published. $why" },
+                onPosted = { _publishStatus.value = "Server list published" },
+            )
         } catch (e: Exception) {
             _publishStatus.value = "Failed to publish: ${e.message}"
         }
@@ -245,8 +248,10 @@ fun BlossomSettingsScreen(
 
             // Publish status
             if (publishStatus.isNotBlank()) {
+                val failed = publishStatus.startsWith("Not published") || publishStatus.startsWith("Failed")
+                val tint = if (failed) ErrorRed else SuccessGreen
                 Surface(
-                    color = SuccessGreen.copy(alpha = 0.1f),
+                    color = tint.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -257,15 +262,15 @@ fun BlossomSettingsScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Icon(
-                            NostrVaultIcons.Check,
+                            if (failed) NostrVaultIcons.Alert else NostrVaultIcons.Check,
                             contentDescription = null,
-                            tint = SuccessGreen,
+                            tint = tint,
                             modifier = Modifier.size(14.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = publishStatus,
-                            color = SuccessGreen,
+                            color = tint,
                             fontSize = 12.sp,
                             modifier = Modifier.weight(1f),
                         )

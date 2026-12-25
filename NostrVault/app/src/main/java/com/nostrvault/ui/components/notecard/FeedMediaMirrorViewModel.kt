@@ -1,5 +1,7 @@
 package com.nostrvault.ui.components
 
+import kotlinx.coroutines.isActive
+import com.nostrvault.util.launchToTheEnd
 import com.nostrvault.service.deleteFromThisDevice
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -190,11 +192,11 @@ class FeedMediaMirrorViewModel @Inject constructor(
     ) {
         fun onMessage(message: String, ok: Boolean) {
             if (ok) notificationManager.showToast(message) else notificationManager.showError(message)
-            onDone()
+            if (viewModelScope.isActive) onDone()
         }
         val sha = extractSha256(url) ?: return onMessage(DELETE_NO_HASH_MESSAGE, ok = false)
         if (_deleting.value) return
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             _deleting.value = true
             try {
                 when (scope) {
@@ -209,7 +211,7 @@ class FeedMediaMirrorViewModel @Inject constructor(
                         // keep the file too rather than leave them broken.
                         if (deletePosts && nostrService.deleteOwnEvents(referencingBlob = sha) == 0) {
                             onMessage("Couldn't delete the post, so the file was kept. Try again.", ok = false)
-                            return@launch
+                            return@launchToTheEnd
                         }
                         val (localOk, report) = withContext(Dispatchers.IO) {
                             val local = async { blossomService.deleteFromLocal(sha) }
@@ -219,7 +221,7 @@ class FeedMediaMirrorViewModel @Inject constructor(
                         refreshCloudBadges(sha)
                         val leftover = deleteEverywhereLeftover(localDeleted = localOk, mirrors = report)
                         onMessage(leftover ?: "Deleted everywhere", ok = leftover == null)
-                        if (leftover == null) onAllGone()
+                        if (leftover == null && viewModelScope.isActive) onAllGone()
                     }
                     // Not offered in the feed; the same guard if it ever is.
                     DeleteScope.THIS_DEVICE -> {
