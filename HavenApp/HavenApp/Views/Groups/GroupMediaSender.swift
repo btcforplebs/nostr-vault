@@ -11,6 +11,8 @@ import Foundation
 @MainActor
 struct GroupMediaSender {
     let ref: GroupRef
+    /// Whose message it is: a switch while it uploads stops it.
+    let account: String
 
     struct Outcome {
         /// Items that couldn't be uploaded, with why. If any, nothing was sent.
@@ -37,7 +39,7 @@ struct GroupMediaSender {
         }
         stage(nil)
         guard outcome.failed.isEmpty else { return outcome }
-        outcome.sendError = await GroupService.shared.send(GroupPhoto.content(text: text, links: links), to: ref,
+        outcome.sendError = await GroupService.shared.send(GroupPhoto.content(text: text, links: links), to: ref, as: account,
                                                            extraTags: imetas + extraTags)
         return outcome
     }

@@ -60,6 +60,12 @@ enum GroupFrames {
         ["kinds": [GroupKinds.reaction, GroupKinds.deletion, 9005], "#h": [ref.groupId], "limit": limit]
     }
 
+    /// People taken out (9001) and the group being deleted (9008), so a voice
+    /// room you no longer belong in ends at once.
+    static func removalFilter(_ ref: GroupRef, limit: Int = 20) -> [String: Any] {
+        ["kinds": [GroupKinds.removeUser, GroupAdmin.deleteGroupKind], "#h": [ref.groupId], "limit": limit]
+    }
+
     /// A reaction to group message `messageId` by `author` (NIP-25 + NIP-29).
     static func reactionTags(_ ref: GroupRef, messageId: String, author: String, emojiTag: [String]?, content: String) -> [[String]] {
         [["h", ref.groupId], ["e", messageId], ["p", author], ["k", String(GroupKinds.chat)]]

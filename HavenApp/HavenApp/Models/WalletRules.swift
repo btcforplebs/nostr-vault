@@ -21,6 +21,17 @@ enum WalletRules {
         return sats
     }
 
+    /// All the sats there will ever be. Past this a typed amount is a slip,
+    /// and in msats it still fits an Int.
+    static let maxInvoiceSats = 2_100_000_000_000_000
+
+    /// A typed "Create Invoice" amount in msats, or nil when it is empty, zero
+    /// or more than there is (17 digits overflowed the multiply and crashed).
+    static func invoiceMsats(fromText text: String) -> Int? {
+        guard let sats = Int(text), (1...maxInvoiceSats).contains(sats) else { return nil }
+        return sats * 1000
+    }
+
     /// One-tap zap presets on the Wallet screen, in sats.
     static let zapPresets = [21, 100, 500, 1_000]
 

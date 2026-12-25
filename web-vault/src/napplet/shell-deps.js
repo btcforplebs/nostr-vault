@@ -1,6 +1,7 @@
 // The shell's real pieces, as dispatch.js wants them (`deps`), for the signed-in app's ctx ({ vault, session,
 // signer, account }). Kept apart from dispatch.js so its tests run on fakes. Everything here already exists in the
 // app: Haven's routes, the signer, the pool and its relay rules, the block list, Blossom upload, notices.
+import "../net/chat-unsent.js" // asks before a page with an unsent message is left
 import { removeDmReaction, sendDmReaction } from "../net/dm-react.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, DEFAULT_RELAYS, uniq } from "../net/pool.js"

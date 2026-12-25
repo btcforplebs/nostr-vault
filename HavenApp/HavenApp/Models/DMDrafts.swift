@@ -9,6 +9,8 @@ final class DMDrafts {
     static let shared = DMDrafts()
 
     private var texts: [String: String] = [:]
+    /// Whose each `@Name` in a kept text is (group chats).
+    private var mentions: [String: ChatMentionTokens] = [:]
 
     static func key(account: String, counterparty: String) -> String {
         "\(account.lowercased())|\(counterparty.lowercased())"
@@ -28,9 +30,23 @@ final class DMDrafts {
         }
     }
 
+    /// The same with its `@Name`s, for a group's chat.
+    func draft(account: String, counterparty: String) -> (text: String, mentions: ChatMentionTokens)? {
+        text(account: account, counterparty: counterparty).map {
+            ($0, mentions[Self.key(account: account, counterparty: counterparty)] ?? ChatMentionTokens())
+        }
+    }
+
+    func set(_ text: String, mentions picked: ChatMentionTokens, account: String, counterparty: String) {
+        set(text, account: account, counterparty: counterparty)
+        let key = Self.key(account: account, counterparty: counterparty)
+        mentions[key] = texts[key] == nil || picked.isEmpty ? nil : picked
+    }
+
     /// Every draft but `account`'s.
     func keepOnly(account: String) {
         let prefix = account.lowercased() + "|"
         texts = texts.filter { $0.key.hasPrefix(prefix) }
+        mentions = mentions.filter { $0.key.hasPrefix(prefix) }
     }
 }

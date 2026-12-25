@@ -24,6 +24,11 @@ enum VideoPlayerControls {
         return min(target, duration)
     }
 
+    /// Play at the end of a clip starts it over.
+    static func startsOver(current: Double, duration: Double) -> Bool {
+        duration > 0 && current.isFinite && current >= duration - 0.25
+    }
+
     /// A live stream has no speed or skip: it plays at the broadcast's edge.
     static func showsSpeedAndSkip(isLive: Bool) -> Bool { !isLive }
 
@@ -90,5 +95,35 @@ enum VideoPlayerControls {
         let total = Int(seconds.rounded(.down))
         let h = total / 3600, m = total % 3600 / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+/// Which full-screen page has the sound while the viewer slides between two:
+/// the next page appears before the last one goes.
+enum FullScreenTurn {
+    enum Ready: Equatable { case play, wait, standDown }
+
+    /// A page's player is ready: play, wait for its turn (another page has
+    /// it and may slide back out), or stand down (this page is gone).
+    static func ready(onScreen: Bool, isMine: Bool) -> Ready {
+        guard onScreen else { return .standDown }
+        return isMine ? .play : .wait
+    }
+
+    /// A page going away hands the turn back only when no other page took it.
+    static func handsBack(active: URL?, mine: URL) -> Bool { active == nil || active == mine }
+}
+
+enum VideoCacheRules {
+    /// One clip with sound at a time: the others to pause when one starts.
+    /// A muted clip is silent, so it plays on.
+    static func silenced<Key: Hashable>(_ players: [(key: Key, playing: Bool, muted: Bool)], starting: Key?) -> [Key] {
+        players.filter { $0.key != starting && $0.playing && !$0.muted }.map(\.key)
+    }
+
+    /// The player to drop when more than `limit` are kept, oldest first;
+    /// never one that is being watched.
+    static func evicted(order: [URL], limit: Int, watched: (URL) -> Bool) -> URL? {
+        order.count > limit ? order.first { !watched($0) } : nil
     }
 }

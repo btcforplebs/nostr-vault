@@ -85,10 +85,6 @@ struct ChatAttachMenu: View {
     private func loadVault() {
         guard !isLoadingVault else { return }
         let relay = RelayProcessManager.shared
-        guard relay.isRunning && !relay.isBooting else {
-            vaultMedia = []
-            return
-        }
         isLoadingVault = true
         Task {
             vaultMedia = await ComposeView.relayBlossomMedia(

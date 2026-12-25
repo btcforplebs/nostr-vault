@@ -215,28 +215,33 @@ extension VaultView {
     func fetchGivenZapsFromWallet() {
         let owner = nostrService.activeHexPubkey
         let nwcURI = configService.config.nwcURI
-        guard !owner.isEmpty, !nwcURI.isEmpty, !walletGivenLoading else { return }
+        guard !owner.isEmpty, !nwcURI.isEmpty else { return }
         let key = owner + "|" + nwcURI
+        // A read still running for another account or wallet doesn't hold this
+        // one up: it stops at the next page, and its answer is dropped.
         guard walletGivenKey != key else { return }
+        clearGivenZapsFromWallet()
         walletGivenKey = key
         walletGivenLoading = true
-        walletGivenNotes = []
-        walletGivenAmounts = [:]
-        walletGivenTimes = [:]
 
         Task {
+            var unanswered = false
             defer {
-                walletGivenLoading = false
-                scheduleUpdateDisplayData()
+                if walletGivenKey == key {
+                    walletGivenLoading = false
+                    if unanswered { walletGivenKey = nil }
+                    scheduleUpdateDisplayData()
+                }
             }
             var sent: [WalletTransaction] = []
             let pageSize = 50
             for page in 0..<4 {  // the 200 most recent payments
                 guard let txs = try? await NWCService.listTransactions(limit: pageSize, offset: page * pageSize) else {
                     // Unsupported or unreachable: try again on the next visit.
-                    if page == 0 { walletGivenKey = nil }
+                    unanswered = page == 0
                     break
                 }
+                guard walletGivenKey == key else { return }
                 sent += txs.filter { $0.direction == .outgoing && $0.state == .settled }
                 if txs.count < pageSize { break }
             }
@@ -260,6 +265,15 @@ extension VaultView {
             walletGivenAmounts = amounts
             walletGivenTimes = times
         }
+    }
+
+    /// Nothing "given" on screen, and no read whose answer still counts.
+    func clearGivenZapsFromWallet() {
+        walletGivenKey = nil
+        walletGivenLoading = false
+        walletGivenNotes = []
+        walletGivenAmounts = [:]
+        walletGivenTimes = [:]
     }
 
     /// Fetch notes referenced by zap receipts that aren't already in the events array.

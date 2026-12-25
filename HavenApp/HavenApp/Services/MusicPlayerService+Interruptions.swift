@@ -31,7 +31,7 @@ extension MusicPlayerService {
             AudioResumeStore.shared.finish(track)
             ValueStreamService.shared.ended(track)
         }
-        if repeatMode == .one, current?.isLive != true {
+        if repeatMode == .one, current?.isLive != true, AudioPlaybackRules.repeats(current?.source) {
             seek(to: 0)
             resume()
         } else if hasNext {

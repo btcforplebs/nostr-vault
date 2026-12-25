@@ -10,11 +10,12 @@ enum DMFileTransfer {
     static let lockedFileFallback = "https://nostr.download"
 
     enum TransferError: LocalizedError {
-        case notUploaded, notSaved, meshOnly, http(Int), tooLarge, videoTooLarge(Int)
+        case notUploaded, homeServersOnly, notSaved, meshOnly, http(Int), tooLarge, videoTooLarge(Int)
 
         var errorDescription: String? {
             switch self {
             case .notUploaded: return "The file didn't upload, so nothing was sent."
+            case .homeServersOnly: return MediaUploadOutcomeMessage.homeServersOnly
             case .notSaved: return "The file couldn't be saved on this device."
             case .meshOnly: return "This file is on a mesh address and can't be opened here."
             case .http(let code): return "The file couldn't be downloaded (HTTP \(code))."
@@ -37,17 +38,17 @@ enum DMFileTransfer {
     static func upload(_ enc: DMFile.Encrypted, configService: ConfigService, nostrService: NostrService) async throws -> URL {
         let blossom = BlossomService(configService: configService, nostrService: nostrService)
         let type = "application/octet-stream"
-        if case .hosted(let url) = await blossom.uploadForPost(data: enc.cipher, sha256: enc.x, contentType: type),
-           names(url, enc.x) {
-            return url
-        }
+        let outcome = await blossom.uploadForPost(data: enc.cipher, sha256: enc.x, contentType: type)
+        if case .hosted(let url) = outcome, names(url, enc.x) { return url }
+        var failure = TransferError.notUploaded
+        if case .homeServersOnly = outcome { failure = .homeServersOnly }
         let mirrors = configService.config.activeBlossomMirrors
         let fallbackHost = URL(string: lockedFileFallback)?.host
-        if mirrors.contains(where: { URL(string: $0)?.host == fallbackHost }) { throw TransferError.notUploaded }
+        if mirrors.contains(where: { URL(string: $0)?.host == fallbackHost }) { throw failure }
         let auth = await blossom.makeUploadAuth(sha256: enc.x)
         guard let url = await blossom.firstHostingMirror(source: .data(enc.cipher), sha256: enc.x, contentType: type,
                                                          mirrors: [lockedFileFallback], authBase64: auth, progress: nil),
-              names(url, enc.x) else { throw TransferError.notUploaded }
+              names(url, enc.x) else { throw failure }
         return url
     }
 

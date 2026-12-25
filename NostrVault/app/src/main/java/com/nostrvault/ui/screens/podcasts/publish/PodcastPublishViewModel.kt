@@ -116,7 +116,11 @@ class PodcastPublishViewModel @Inject constructor(
         val bitmap = runCatching {
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
         }.getOrNull() ?: return@withContext null
-        val scaled = scaleDown(bitmap, 3000)
+        // The new JPEG drops the orientation tag, so the pixels are turned instead.
+        val rotation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees }
+        }.getOrNull() ?: 0
+        val scaled = com.nostrvault.service.media.uprightForJpeg(bitmap, rotation, 3000)
         val file = File(context.cacheDir, "audio-publish/cover-${UUID.randomUUID()}.jpg").apply { parentFile?.mkdirs() }
         try {
             file.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
@@ -132,12 +136,5 @@ class PodcastPublishViewModel @Inject constructor(
         } finally {
             file.delete()
         }
-    }
-
-    private fun scaleDown(b: android.graphics.Bitmap, max: Int): android.graphics.Bitmap {
-        val big = maxOf(b.width, b.height)
-        if (big <= max) return b
-        val f = max.toFloat() / big
-        return android.graphics.Bitmap.createScaledBitmap(b, (b.width * f).toInt(), (b.height * f).toInt(), true)
     }
 }

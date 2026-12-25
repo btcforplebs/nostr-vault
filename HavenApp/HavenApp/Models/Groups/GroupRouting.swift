@@ -7,7 +7,28 @@ import Foundation
 /// So a frame counts only from the relay its sub, send or join went to, and
 /// a group's own state (39000-39002) only when the relay's own key signed it.
 /// Pure, so `MediaLogicTests` compiles it. Android twin: service/groups/GroupService.kt.
-enum GroupSubRole: Equatable { case content, metadata, joinWatch }
+enum GroupSubRole: Equatable {
+    case content, metadata, joinWatch
+
+    /// Whether a relay's answer to `answered` ends the warning its refusal of
+    /// `refused` put up. Only the same request counts: a private group's
+    /// details can load while its messages are still refused.
+    static func recovers(refused: GroupSubRole?, answered: GroupSubRole) -> Bool { refused == answered }
+}
+
+/// Which 9001s and 9008s are new. What the relay had stored when the group was
+/// opened may be from an earlier stay, and it comes again after every
+/// reconnect. It is remembered before anyone asks who signed it: that early,
+/// the relay's key and the admin list usually aren't in yet.
+struct GroupRemovals: Equatable {
+    private var seen = Set<String>()
+
+    /// Whether this one takes you out now. `loaded`: the stored events are all in.
+    mutating func counts(_ id: String, loaded: Bool, endsMembership: Bool) -> Bool {
+        guard loaded else { seen.insert(id); return false }
+        return endsMembership && seen.insert(id).inserted
+    }
+}
 
 enum GroupRouting {
     /// The group and role of sub `id`, if `relayURL` (the socket the frame
@@ -57,6 +78,29 @@ enum GroupRouting {
         guard event.kind == GroupKinds.putUser else { return true }
         if case .known(let key) = relayKey, event.pubkey == key { return true }
         return admins?.contains { $0.pubkey == event.pubkey } == true
+    }
+
+    /// Whether `event` ends `member`'s place in `ref`'s group: a 9001 naming
+    /// them or a 9008 deleting the group, from the relay or an admin it lists.
+    static func endsMembership(_ event: GroupWireEvent, ref: GroupRef, member: String,
+                               admins: [GroupMember]?, relayKey: RelayKey) -> Bool {
+        guard event.firstTagValue("h") == ref.groupId else { return false }
+        switch event.kind {
+        case GroupKinds.removeUser:
+            guard event.tags.contains(where: { $0.count >= 2 && $0[0] == "p" && $0[1].lowercased() == member.lowercased() })
+            else { return false }
+        case GroupAdmin.deleteGroupKind: break
+        default: return false
+        }
+        if case .known(let key) = relayKey, event.pubkey == key { return true }
+        return admins?.contains { $0.pubkey == event.pubkey } == true
+    }
+
+    /// Whether the relay's new member list drops `member`, who was on the one
+    /// before. A list that never named them says nothing: some relays leave people out.
+    static func dropsMember(_ member: String, before: [GroupMember]?, after: [GroupMember]) -> Bool {
+        let me = member.lowercased()
+        return before?.contains { $0.pubkey == me } == true && !after.contains { $0.pubkey == me }
     }
 
     /// 39004 (who is live in the voice room) is the relay's word too: a

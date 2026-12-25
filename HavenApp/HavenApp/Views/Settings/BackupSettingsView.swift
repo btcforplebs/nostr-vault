@@ -13,11 +13,13 @@ struct BackupSettingsView: View {
     @State private var isExportingJSONL = false
     @State private var isImportingJSONL = false
     @State private var isImportingBlossom = false
+    /// How the last export or import went. Stays until the next one starts: a
+    /// restore can take minutes, and nobody watches for the four seconds it used to show.
     @State private var statusMessage = ""
     /// A refused restore ("This backup isn't…") is a failure too.
     private var statusFailed: Bool {
         statusMessage.contains("failed") || statusMessage.contains("Failed") || statusMessage.contains("Error")
-            || statusMessage.contains("This backup isn't")
+            || statusMessage.contains("This backup isn't") || statusMessage.hasPrefix("Import error")
     }
     @State private var activeImportType: ImportType?
     @State private var showFileImporter = false
@@ -147,7 +149,6 @@ struct BackupSettingsView: View {
                 isExportingJSONL = false
                 guard success else {
                     statusMessage = "JSONL export failed"
-                    clearStatus()
                     return
                 }
                 // "Last backup" only once the file is really saved or shared, not on a cancel.
@@ -187,7 +188,6 @@ struct BackupSettingsView: View {
             performJSONLRestore(from: url)
         case .failure(let error):
             statusMessage = "Import error: \(error.localizedDescription)"
-            clearStatus()
         }
     }
     #endif
@@ -205,7 +205,6 @@ struct BackupSettingsView: View {
                     isImportingJSONL = false
                     // Checked against this vault's owner, not the active account.
                     statusMessage = BackupRestoreCode.error(code: code) ?? "Notes restored successfully!"
-                    clearStatus()
                 }
             }
         }
@@ -237,7 +236,6 @@ struct BackupSettingsView: View {
             performBlossomRestore(from: url)
         case .failure(let error):
             statusMessage = "Import error: \(error.localizedDescription)"
-            clearStatus()
         }
     }
     #endif
@@ -253,7 +251,6 @@ struct BackupSettingsView: View {
                 Task { @MainActor in
                     isImportingBlossom = false
                     statusMessage = success ? "Media restored successfully!" : "Media restore failed. No vault media found in that file."
-                    clearStatus()
                 }
             }
         }
@@ -285,7 +282,6 @@ struct BackupSettingsView: View {
             statusMessage = "Export cancelled"
             try? FileManager.default.removeItem(atPath: tempPath)
         }
-        clearStatus()
     }
     #endif
     
@@ -314,11 +310,5 @@ struct BackupSettingsView: View {
         top.present(activityVC, animated: true)
     }
     #endif
-    
-    private func clearStatus() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            statusMessage = ""
-        }
-    }
 
 }

@@ -61,7 +61,7 @@ struct FeedMediaViewer: View {
 
     enum MirrorStatus {
         case loading
-        case success
+        case success(String)
         case failed(String)
     }
 
@@ -156,6 +156,8 @@ struct FeedMediaViewer: View {
                                 scale = 1.0
                                 offset = .zero
                             }
+                            // The next pan starts from here, not from the last one.
+                            lastOffset = .zero
                         }
                     }
             )

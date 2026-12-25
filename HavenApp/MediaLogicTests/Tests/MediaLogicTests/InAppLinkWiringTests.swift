@@ -28,6 +28,8 @@ final class InAppLinkWiringTests: XCTestCase {
         "Views/Components/FipsSignerPill.swift", // opens FIPS Node / Meshign / the FIPS Node page
         "Views/FipsNode/FipsNodeLinkSection.swift", // Mac: "Open FIPS Node" (fipsnode://)
         "Views/Dashboard/MacVaultAdvancedRows.swift", // Mac: opens this Mac's own relay web UI
+        "Views/QRScannerView.swift", // "Open Settings" when the camera isn't allowed
+        "Views/PushNotificationSettingsView.swift", // "Open Settings" when notifications are off there
     ]
 
     /// Every Swift file under Views/ that opens a URL with the system directly.

@@ -6,6 +6,9 @@ import SwiftUI
 /// `AudioPublishSheetState`. Android/web twins: same three segments in the
 /// same order, then Yours.
 struct AudioPublishSheet: View {
+    /// What was asked for while a form still held unsent work.
+    private struct Leaving { let go: () -> Void }
+
     let request: AudioPublishRequest
 
     @Environment(\.dismiss) private var dismiss
@@ -19,6 +22,8 @@ struct AudioPublishSheet: View {
     @State private var albumFiles: [URL] = []
     /// Episode: the show picked from Yours (else the request's).
     @State private var episodeShow: String?
+    @State private var hasWork = false
+    @State private var leaving: Leaving?
 
     private static let yoursAnchor = "audioPublish.yours"
     private static let topAnchor = "audioPublish.top"
@@ -28,7 +33,7 @@ struct AudioPublishSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header.id(Self.topAnchor)
-                    Picker("What to publish", selection: $kind) {
+                    Picker("What to publish", selection: Binding(get: { kind }, set: { new in if new != kind { leave { kind = new } } })) {
                         ForEach(AudioPublishKind.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -36,9 +41,9 @@ struct AudioPublishSheet: View {
                     .accessibilityLabel("What to publish")
                     form.id(formID)
                     Divider().padding(.vertical, 4)
-                    AudioYoursSection(onEditSong: { track in edit { editingSong = track; kind = .song } },
-                                      onEditAlbum: { album in edit { editingAlbum = album; kind = .album } },
-                                      onNewEpisode: { show in edit { episodeShow = show; kind = .episode } })
+                    AudioYoursSection(onEditSong: { track in leave { edit { editingSong = track; kind = .song } } },
+                                      onEditAlbum: { album in leave { edit { editingAlbum = album; kind = .album } } },
+                                      onNewEpisode: { show in leave { edit { episodeShow = show; kind = .episode } } })
                         .id(Self.yoursAnchor)
                 }
                 .padding(20)
@@ -58,9 +63,24 @@ struct AudioPublishSheet: View {
             }
             .onChange(of: formID) { _, _ in withAnimation { proxy.scrollTo(Self.topAnchor, anchor: .top) } }
         }
+        .onPreferenceChange(UnsentAudioWork.self) { new in
+            MainActor.assumeIsolated { hasWork = new }
+        }
+        .interactiveDismissDisabled(hasWork)
+        .confirmationDialog("Discard what you haven't published?",
+                            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            titleVisibility: .visible, presenting: leaving) { leaving in
+            Button("Discard", role: .destructive, action: leaving.go)
+            Button("Keep editing", role: .cancel) {}
+        }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 640)
         #endif
+    }
+
+    /// Goes ahead, or asks first when that would drop unsent work.
+    private func leave(_ go: @escaping () -> Void) {
+        if hasWork { leaving = Leaving(go: go) } else { go() }
     }
 
     private var header: some View {
@@ -69,7 +89,7 @@ struct AudioPublishSheet: View {
                 .font(.appSystem(size: 22, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button("Close") { dismiss() }
+            Button("Close") { leave { dismiss() } }
                 .keyboardShortcut(.cancelAction)
         }
     }
@@ -101,4 +121,10 @@ struct AudioPublishSheet: View {
         change()
         formID = UUID()
     }
+}
+
+/// A publish form says whether it holds anything typed or uploaded that isn't out yet.
+struct UnsentAudioWork: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }

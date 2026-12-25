@@ -164,9 +164,9 @@ struct PlatformClipboard {
         guard let items = NSPasteboard.general.pasteboardItems else { return nil }
         for item in items {
             if let data = item.data(forType: NSPasteboard.PasteboardType.png) { return data }
-            if let data = item.data(forType: NSPasteboard.PasteboardType.tiff) { return data }
+            if let data = item.data(forType: NSPasteboard.PasteboardType.tiff) { return PastedMedia.readable(data) }
             // Also check for generic image type
-            if let data = item.data(forType: NSPasteboard.PasteboardType("public.image")) { return data }
+            if let data = item.data(forType: NSPasteboard.PasteboardType("public.image")) { return PastedMedia.readable(data) }
         }
         return nil
         #elseif canImport(UIKit)
@@ -187,7 +187,8 @@ struct PlatformClipboard {
     /// would pull all of it into memory.
     static func copyVideoToTemporaryFile() async -> URL? {
         #if canImport(AppKit)
-        // Finder puts file URLs on the pasteboard. The file is already on disk.
+        // Finder puts file URLs on the pasteboard. The file is already on disk;
+        // a copy of it goes up, since the caller deletes what it gets.
         let urls = NSPasteboard.general.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
@@ -195,7 +196,8 @@ struct PlatformClipboard {
         if let file = urls.first(where: { url in
             UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
         }) {
-            return file
+            let copy = temporaryVideoURL(extension: file.pathExtension)
+            return (try? FileManager.default.copyItem(at: file, to: copy)) == nil ? nil : copy
         }
         // A clip copied on an iPhone or iPad arrives over Universal Clipboard
         // as the movie's bytes, not a file URL. There is no file-backed read

@@ -113,6 +113,7 @@ struct HashtagFeedView: View {
         .onChange(of: everyone) { _, _ in restart() }
         .onChange(of: feedService.wotCacheRead) { _, _ in restart() }
         .onDisappear { model.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in model.pruneBlocked() }
         .alert(String(localized: "feed.alert.sensitiveContent.title"), isPresented: $showingEveryoneWarning) {
             Button(String(localized: "feed.alert.sensitiveContent.proceed"), role: .destructive) {
                 configService.config.globalShowsEveryone = true
