@@ -28,6 +28,15 @@ protocol SignerPairingStore: AnyObject {
 @MainActor
 struct SetupSignerPairing {
     let store: SignerPairingStore
+    /// A signer that connected, and exactly what it connected with. The
+    /// window keeps it: the shared fields may be another window's by the time
+    /// this account is saved.
+    struct Connected: Equatable {
+        /// The signer's account, hex.
+        let pubkey: String
+        let fields: Fields
+    }
+
     /// Connects with the shared fields. Returns the signer's account, hex.
     let connect: @MainActor () async throws -> String
     /// A cancelled connect ended: closes what it opened to this signer.
@@ -39,7 +48,7 @@ struct SetupSignerPairing {
 
     /// Setup only: once it is done the shared fields are the live account's,
     /// and a setup window left open must not touch them.
-    func pair(_ write: (inout HavenConfig) -> Void) async throws -> String {
+    func pair(_ write: (inout HavenConfig) -> Void) async throws -> Connected {
         guard !store.config.hasCompletedSetup else { throw CancellationError() }
         Self.latest += 1
         let this = Self.latest
@@ -54,8 +63,8 @@ struct SetupSignerPairing {
         do {
             let pubkey = try await UnstoppableWork.value(of: connect, late: { closeLate(host) })
             guard this == Self.latest else {
-                // A newer try replaced this one while it connected: the
-                // shared fields are that one's now.
+                // A newer try, or an account saved in another window, took
+                // the shared fields while this one connected.
                 closeLate(host)
                 throw CancellationError()
             }
@@ -64,9 +73,14 @@ struct SetupSignerPairing {
                 closeLate(host)
                 throw CancellationError()
             }
-            return pubkey
+            return Connected(pubkey: pubkey, fields: Fields(store.config))
         } catch {
-            guard this == Self.latest else { throw error }
+            guard this == Self.latest else {
+                // The signer may have answered all the same (for an account
+                // saved meanwhile). A cancelled one is closed when it ends.
+                if !(error is CancellationError) { closeLate(host) }
+                throw error
+            }
             Self.saved = nil
             guard !store.config.hasCompletedSetup else { throw error }
             if error is CancellationError {
@@ -77,6 +91,25 @@ struct SetupSignerPairing {
             }
             throw error
         }
+    }
+
+    /// Puts what the account now in `config.ownerNpub` signs with in the
+    /// shared fields: `signer` if it is that account's own, else none. Any
+    /// other try still running, or connected since, is replaced; it closes
+    /// its signer when it ends. `finishing`: also in the account's own entry,
+    /// where nothing from an earlier try may stay.
+    static func save(_ signer: Connected?, finishing: Bool, in config: inout HavenConfig) {
+        latest += 1
+        saved = nil
+        let npub = config.ownerNpub
+        config.clearGlobalBunkerFields()
+        if let signer, signer.pubkey.lowercased() == NpubValidation.hexPubkey(fromNpub: npub)?.lowercased() {
+            signer.fields.write(to: &config)
+        }
+        guard finishing else { return }
+        config.accountBunkerConfigs[npub] = nil
+        config.accountSigningModes[npub] = nil
+        config.adoptGlobalBunkerConfigForOwner()
     }
 
     /// The shared signer fields setup writes.

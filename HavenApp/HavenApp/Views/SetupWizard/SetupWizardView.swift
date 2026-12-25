@@ -67,10 +67,12 @@ struct SetupWizardView: View {
     @State private var nsec = ""
     @State private var nsecPassword = ""
     @State private var signingMode = "local"
-    @State private var bunkerURI = ""
-    /// New to Nostr's key, kept for the whole run so going back and forth
-    /// at the front door never swaps it (SetupOwnerKey.MadeKey).
-    @State private var madeKey = SetupOwnerKey.MadeKey<(npub: String, nsec: String)>()
+    /// The signer this window connected, with its own link and app key.
+    @State private var signer: SetupSignerPairing.Connected?
+    /// New to Nostr's key, the same one for the whole run and after a
+    /// restart (SetupNewKey).
+    @State private var newKey = SetupNewKey(publicKey: SetupKeyTools.app.publicKey)
+    @State private var askCarryOn = false
 
     @State private var keySaver = SetupKeySaver()
 
@@ -151,6 +153,15 @@ struct SetupWizardView: View {
                 // Outside the ScrollView so it can fill the height and pin
                 // its buttons to the bottom.
                 WelcomeStepView(onChoose: choosePath)
+                    .alert("Carry on with your key?", isPresented: $askCarryOn) {
+                        Button("Carry on") { startNewAccount { try newKey.carryOn() } }
+                        Button("Start over with a new key", role: .destructive) {
+                            startNewAccount { try newKey.startOver() }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("You already made a key on this device. If you backed it up, carry on with it. If you start over, it's removed from this device.")
+                    }
                     .frame(maxWidth: 560)
                     .padding(.horizontal, 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -222,11 +233,10 @@ struct SetupWizardView: View {
         switch currentStep {
         case 9:
             KeyIsYouStep(
-                npub: $npub,
-                nsec: $nsec,
+                nsec: nsec,
                 name: profileName,
                 photoJPEG: profilePhotoJPEG,
-                onMade: { madeKey.remember($0) },
+                onMake: keepNewKey,
                 onNext: { show(18) }
             )
         case 18:
@@ -259,7 +269,7 @@ struct SetupWizardView: View {
                 nsec: $nsec,
                 nsecPassword: $nsecPassword,
                 signingMode: $signingMode,
-                bunkerURI: $bunkerURI,
+                signer: $signer,
                 onContinue: { goForward() }
             )
         case OtherVaultCopy.step:
@@ -293,36 +303,77 @@ struct SetupWizardView: View {
         // Setup's window can be opened again after it is done (the Mac's
         // Window menu): nothing here may touch the account then.
         guard !configService.config.hasCompletedSetup else { dismiss(); return }
+        if path == .newToNostr {
+            do {
+                // Made before the app was closed, and maybe written down.
+                askCarryOn = try newKey.hasEarlier()
+                if !askCarryOn { startNewAccount {} }
+            } catch { fail(error.localizedDescription) }
+        } else {
+            begin(path)
+            // Nothing to save until its key step: saving here blanked the
+            // npub beside a key still saved.
+            show(12)
+        }
+    }
+
+    /// "Create an account", once `prepare` has settled which key it is about.
+    /// Nothing of it is saved before the lock step: quit halfway, the account
+    /// already in config.json is as it was.
+    private func startNewAccount(_ prepare: () throws -> Void) {
+        guard !configService.config.hasCompletedSetup else { dismiss(); return }
+        do { try prepare() } catch { fail(error.localizedDescription); return }
+        begin(.newToNostr)
+        // The new key is made now, silently: the people step leaves it out.
+        // Coming back to this way, even via Bring an account, hands back the
+        // same key: it may already be written down or copied as the spare.
+        if let pair = newKey.take(orMake: NewKeyPair.generate) {
+            npub = pair.npub
+            nsec = pair.nsec
+        }
+        show(11)
+    }
+
+    private func begin(_ path: SetupPath) {
         // Another way in starts over: a key typed or generated for the
         // earlier way must not carry into this one (bug hunt 2026-11-05).
         if SetupOwnerKey.resetsTypedKeys(from: setupPath, to: path) {
             npub = ""
             nsec = ""
             nsecPassword = ""
-            bunkerURI = ""
+            signer = nil
             signingMode = "local"
         }
         setupPath = path
         // Follows picked on an earlier way through are not this run's.
         SetupReferral().pendingFollows = []
-        // The new key is made now, silently: the people step leaves it out
-        // and the key step only shows it. Coming back to this way, even via
-        // I use Nostr, hands back the same key: it may already be written
-        // down or copied as the spare.
-        if path == .newToNostr, let pair = madeKey.take(orMake: NewKeyPair.generate) {
-            npub = pair.npub
-            nsec = pair.nsec
-        }
-        // "Bring an account" has nothing to save until its key step: saving
-        // here blanked the npub beside a key still saved.
-        if path == .newToNostr { go(to: 11) } else { show(12) }
+    }
+
+    /// The key about to be shown goes into the keychain first. False when the
+    /// engine could not make one.
+    private func keepNewKey() throws -> Bool {
+        guard !configService.config.hasCompletedSetup else { dismiss(); return false }
+        guard let pair = try newKey.keep(orMake: NewKeyPair.generate) else { return false }
+        npub = pair.npub
+        nsec = pair.nsec
+        return true
+    }
+
+    private func fail(_ message: String) {
+        setupError = message
+        showSetupError = true
     }
 
     private func goForward() {
         switch currentStep {
         case NewToVaultQuestion.previous: go(to: NewToVaultQuestion.step) // your key → New to Nostr Vault?
         case NewToVaultQuestion.relayImportStep: go(to: 13) // relay check → import tour
-        case 15: go(to: 9) // people (new to Nostr) → your key
+        case 15: // people (new to Nostr) → your key
+            // Not kept, not shown. Not made (false), the step offers to try again.
+            do {
+                _ = try keepNewKey()
+                show(9)
+            } catch { fail(error.localizedDescription) }
         default: break
         }
     }
@@ -376,7 +427,7 @@ struct SetupWizardView: View {
     }
 
     /// False when nothing was saved. A failure to save the key shows why.
-    private func saveIntermediateConfig() -> Bool {
+    private func saveIntermediateConfig(finishing: Bool = false) -> Bool {
         // Setup finished in another window: this one has nothing to save.
         guard !configService.config.hasCompletedSetup else {
             dismiss()
@@ -390,14 +441,15 @@ struct SetupWizardView: View {
                               signer: signingMode == "nip46", in: &config, tools: .app)
             configService.config = config
         } catch {
-            setupError = "Your key was not saved: \(error.localizedDescription)"
-            showSetupError = true
+            fail("Your key was not saved: \(error.localizedDescription)")
             return false
         }
         configService.config.ownerNpub = npub
         configService.config.relayURL = SetupResume.relayAddress(configService.config)
         configService.config.dbEngine = "badger"
-        configService.config.signingMode = setupPath == .newToNostr ? "local" : signingMode
+        // This window's signer or none: never the one another window is
+        // connecting. The setup mode it carries is replaced just below.
+        SetupSignerPairing.save(signingMode == "nip46" ? signer : nil, finishing: finishing, in: &configService.config)
         if setupPath == .newToNostr {
             configService.config.setupMode = "newuser"
             // Following when people were picked. With none, FeedService's
@@ -411,20 +463,19 @@ struct SetupWizardView: View {
             // What was pasted decided it: a key or signer can post.
             configService.config.setupMode = useNostrIsReadOnly ? "browse" : "full"
         }
-        if signingMode == "nip46" {
-            configService.config.nip46BunkerURI = bunkerURI
-        }
+        configService.config.hasCompletedSetup = finishing
         configService.save()
         return true
     }
 
     private func saveAndComplete() {
-        guard saveIntermediateConfig() else { return }
-        configService.config.adoptGlobalBunkerConfigForOwner()
-        configService.config.hasCompletedSetup = true
         // The push switch is set by the answer to the notification prompt,
         // asked once you're in (NotificationAsk), not switched on before it.
-        configService.save()
+        guard saveIntermediateConfig(finishing: true) else { return }
+        // The only place the new key goes: any earlier, a quit or a save that
+        // failed would lose the one the person backed up.
+        let configFile = configService.relayDataDir.deletingLastPathComponent().appendingPathComponent("config.json")
+        if SetupNewKey.isDone(configService.config, onDisk: try? Data(contentsOf: configFile)) { try? newKey.forget() }
         configService.refreshActiveAccountHex()
 
         // An existing account's DM inbox list (kind 10050) becomes this

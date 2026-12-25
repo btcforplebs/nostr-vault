@@ -624,7 +624,8 @@ struct HavenConfig: Codable, Equatable {
             ?? defaults.relayListsPerAccount
 
         // Migration: move global NIP-46 config into per-account dict
-        if accountBunkerConfigs.isEmpty {
+        // (not a signer that hasn't answered setup yet: whose it is isn't known)
+        if accountBunkerConfigs.isEmpty, hasCompletedSetup || setupMode != SetupResume.signerPending {
             adoptGlobalBunkerConfigForOwner()
         }
 
