@@ -170,8 +170,11 @@ struct ComposeView: View {
         var isUploaded: Bool = false
         var thumbnail: PlatformImage?
         /// For relay-picked media: the blob in the local Blossom directory,
-        /// read only for `imeta` dimensions and size. Never uploaded or deleted.
+        /// read for `imeta` dimensions and size, and sent up (as a copy) when
+        /// its link opens for nobody else. Never deleted.
         var relayBlobFile: URL? = nil
+        /// Just picked from the vault: its link is checked first (`VaultPick`).
+        var pickedFromVault = false
 
         /// Where its upload has got to; it starts when the attachment is picked.
         var upload: ComposerUploadState = .waiting

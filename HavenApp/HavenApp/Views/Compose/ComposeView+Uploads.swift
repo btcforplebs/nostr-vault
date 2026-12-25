@@ -42,8 +42,24 @@ extension ComposeView {
         #endif
         var mimeType = attachment.type.preferredMIMEType ?? "application/octet-stream"
 
+        // Picked from the vault, and nobody else can open its link: up it goes.
+        var vaultCopy: URL?
+        defer { if let vaultCopy { try? FileManager.default.removeItem(at: vaultCopy) } }
+        if attachment.pickedFromVault, let blob = attachment.relayBlobFile {
+            note.update(id) { $0.upload = .uploading(progress: 0) }
+            if await vaultPickMustGoUp(attachment, blob: blob) {
+                vaultCopy = VaultPick.namedCopy(of: blob, type: attachment.type)
+                guard vaultCopy != nil else { return fail(id, "Couldn't read that file from your vault.") }
+                note.update(id) {
+                    $0.url = nil
+                    $0.isUploaded = false
+                }
+            }
+            guard !Task.isCancelled, note.attachments.contains(where: { $0.id == id }) else { return }
+        }
+
         // Picked from the relay: already hosted, nothing to upload.
-        if attachment.data == nil, attachment.fileURL == nil, let hostedURL = attachment.url {
+        if vaultCopy == nil, attachment.data == nil, attachment.fileURL == nil, let hostedURL = attachment.url {
             let blob = attachment.relayBlobFile
             var pixelSize: CGSize?
             if let blob {
@@ -82,12 +98,12 @@ extension ComposeView {
         // Asked before the upload: was this blob new to every server a delete
         // would reach? Only then may removing it delete it (UploadDeleteRule).
         var freshServers: [String]?
-        if let pickedURL = attachment.fileURL {
+        if let pickedURL = attachment.fileURL ?? vaultCopy {
             // A video goes up at 720p (VideoCompressor); one already small,
             // or one that can't be re-encoded, goes up as it is. Settings ›
             // Upload Quality › Original sends it as it is too.
             var originalURL = pickedURL
-            if attachment.isVideo {
+            if attachment.isVideo, vaultCopy == nil {
                 note.update(id) { $0.upload = .compressing(progress: 0) }
                 let compressed = await VideoCompressor.compressed(fileAt: pickedURL, quality: UploadQuality.current) { fraction in
                     Task { @MainActor in
@@ -112,11 +128,15 @@ extension ComposeView {
             }
             defer { if fileURL != originalURL { try? FileManager.default.removeItem(at: fileURL) } }
             guard let hash = ComposeView.streamingSHA256(of: fileURL) else {
-                return fail(id, "Failed to read video file for upload.")
+                return fail(id, "Failed to read the file for upload.")
             }
             sha256 = hash
             freshServers = await blossomService.serversLackingBlob(sha256: hash)
-            pixelSize = await ComposeView.pixelSize(ofVideoAt: fileURL)
+            if vaultCopy != nil, !attachment.isVideo {
+                pixelSize = (try? Data(contentsOf: fileURL, options: .mappedIfSafe)).flatMap { ComposeView.pixelSize(ofImageData: $0) }
+            } else {
+                pixelSize = await ComposeView.pixelSize(ofVideoAt: fileURL)
+            }
             byteCount = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? Int
             outcome = await blossomService.uploadForPost(fileURL: fileURL, sha256: hash, contentType: mimeType,
                                                          skipOutsideServers: skipOutside, progress: progress)
@@ -166,6 +186,16 @@ extension ComposeView {
             fail(id, MediaUploadOutcomeMessage.vaultDidNotTake)
         case .notSavedOnDevice:
             fail(id, MediaUploadOutcomeMessage.notSavedOnDevice)
+        }
+    }
+
+    /// No link left (it went up before, or failed), or one nobody can open.
+    @MainActor
+    private func vaultPickMustGoUp(_ attachment: Attachment, blob: URL) async -> Bool {
+        guard let link = attachment.url else { return true }
+        guard let hash = ComposeView.blossomHash(in: blob) else { return MediaShareLink.isLoopback(link) }
+        return await VaultPick.mustGoUp(link: link) {
+            await blossomService.checkPresence(mirror: VaultPick.server(of: link), sha256: hash)
         }
     }
 

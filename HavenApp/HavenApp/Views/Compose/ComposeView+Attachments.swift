@@ -263,7 +263,8 @@ extension ComposeView {
             isUploaded: true,
             relayBlobFile: configService.relayDataDir
                 .appendingPathComponent(configService.config.blossomPath)
-                .appendingPathComponent(item.url.lastPathComponent)
+                .appendingPathComponent(item.url.lastPathComponent),
+            pickedFromVault: true
         ))
     }
 
