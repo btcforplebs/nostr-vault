@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.environ.get("NV_DESKTOP_SHARE") or os.path.join(HERE, "..", "desktop"))
@@ -47,11 +48,33 @@ def inside(w, kind):
     return out
 
 
+class Dialog:
+    """Stands in for the desktop's save dialog."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def run(self):
+        return Gtk.ResponseType.ACCEPT if self.path else Gtk.ResponseType.CANCEL
+
+    def get_filename(self):
+        return self.path
+
+    def set_do_overwrite_confirmation(self, _):
+        pass
+
+    set_current_name = set_do_overwrite_confirmation
+
+    def destroy(self):
+        pass
+
+
 class Screens(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.main = Gtk.Window(title="Test window", default_width=900, default_height=760)
-        cls.main.add(Gtk.Label(label="The app's window"))
+        cls.page = Gtk.Entry(text="The app's window")
+        cls.main.add(cls.page)
         cls.main.show_all()
         rest(0.3)
 
@@ -59,6 +82,9 @@ class Screens(unittest.TestCase):
         self.top = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.top)
         self.start()
+        self.front(True)
+        self.page.grab_focus()
+        self.addCleanup(self.usable)
         self.addCleanup(lambda: self.screens.end())
         self.got = []
 
@@ -69,7 +95,19 @@ class Screens(unittest.TestCase):
     def done(self, *result):
         self.got.append(result[0] if len(result) == 1 else result)
 
+    def usable(self):
+        """After every test: what is in the app's window can be used again, from where it was."""
+        self.assertTrue(self.page.is_sensitive(), "the app's window stayed dead")
+        self.assertIs(self.main.get_focus(), self.page)
+
     # ---- a person's hands and eyes
+
+    def front(self, ours):
+        """Whether a window of ours has the keyboard, said here: there's no window manager, and the locked keyring's own
+        prompt takes the keyboard."""
+        fake = mock.patch.object(ui, "in_front", lambda: ours)
+        fake.start()
+        self.addCleanup(fake.stop)
 
     @property
     def s(self):
@@ -133,6 +171,17 @@ class Screens(unittest.TestCase):
                 self.assertEqual(len(w.get_attributes().get_attributes()), 1)
         focus = s.get_focus()
         self.assertIsNotNone(focus, "nothing has the focus")
+        # A screen reader reads what has the focus, and nothing else: it has to have the page's explanations.
+        read = focus.get_accessible().get_description() or ""
+        explained = [w for w in inside(s, Gtk.Label) if w.get_style_context().has_class("lead") or
+                     w.get_style_context().has_class("card") and not w.get_style_context().has_class("mono")]
+        self.assertTrue(explained or s.heard, "explains nothing")
+        for text in [w.get_text() for w in explained] + s.heard:
+            self.assertIn(text, read)
+        self.assertFalse([w for w in inside(s, Gtk.Label) if w.get_style_context().has_class("title")], "the desktop's own title style")
+        # The app's window waits, and can still be closed (GTK drops the close of a window under a modal one).
+        self.assertFalse(self.page.is_sensitive(), "the page can be used under a key screen")
+        self.assertFalse(s.get_modal())
 
     def key(self, w, keyval):
         ev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
@@ -141,6 +190,54 @@ class Screens(unittest.TestCase):
         w.event(ev)
 
     # ---- the screens
+
+    def test_one_at_a_time_and_the_page_comes_back(self):
+        """However a screen is closed. The page can't open a second one meanwhile."""
+        ways = {"Cancel": lambda: self.click("Cancel"), "Esc": lambda: self.key(self.s, Gdk.KEY_Escape),
+                "the window's X": lambda: self.s.emit("delete-event", Gdk.Event.new(Gdk.EventType.DELETE)),
+                "done": lambda: self.s.finish(None), "the app closes": lambda: self.screens.end()}
+        for name, way in ways.items():
+            with self.subTest(name):
+                self.start()
+                self.usable()
+                self.screens.add(self.done)
+                first = self.s
+                self.screens.add(self.done)
+                rest(0.1)
+                self.assertIs(self.screens.current, first)
+                self.assertEqual(len([w for w in Gtk.Window.list_toplevels() if isinstance(w, ui.Screen)]), 1)
+                self.assertFalse(self.page.is_sensitive())
+                with mock.patch.object(first, "present") as front:
+                    self.main.emit("focus-in-event", Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE))
+                    front.assert_called_once()
+                way()
+                if name != "the app closes":
+                    spin(lambda first=first: self.screens.current not in (None, first))
+                    self.assertFalse(self.page.is_sensitive(), "usable under the next one")
+                    self.click("Cancel")
+                spin(lambda: len(self.got) == 2)
+                self.got.clear()
+                self.usable()
+        # What is in the app's window was swapped for something else meanwhile (nv_paint.py).
+        self.screens.add(self.done)
+        self.main.remove(self.page)
+        new = Gtk.Entry(sensitive=False)
+        self.main.add(new)
+        self.click("Cancel")
+        self.assertIsNone(self.result())
+        self.assertTrue(new.is_sensitive() and self.page.get_sensitive())
+        new.destroy()
+        self.main.add(self.page)
+        self.page.grab_focus()
+        # The app's window is gone before the screen is.
+        gone = Gtk.Window()
+        gone.add(Gtk.Entry())
+        gone.show_all()
+        self.screens.parent = lambda: gone
+        self.screens.add(self.done)
+        gone.destroy()
+        self.click("Cancel")
+        self.assertIsNone(self.result())
 
     def test_make(self):
         self.screens.add(self.done)
@@ -279,8 +376,13 @@ class Screens(unittest.TestCase):
         prompt = threading.Event()
         self.addCleanup(prompt.set)
         self.keys.keyring._lookup = lambda _pk: prompt.wait(30) and None
-        self.screens.unlock(made.pubkey, self.done)
-        self.wait_words("Waiting for this computer's keyring")
+        with mock.patch.object(k.Keyring, "WAIT_S", 60):
+            self.front(False)
+            self.screens.unlock(made.pubkey, self.done)
+            rest(3.5)
+            self.assertIsNone(self.screens.current, "covers the keyring's prompt")
+            self.front(True)
+            self.wait_words("Waiting for this computer's keyring")
         self.fits()
         self.still("17-unlock-waiting")
         self.fill(PW)
@@ -301,9 +403,17 @@ class Screens(unittest.TestCase):
         self.fill(PW)
         self.click("Continue")
         self.wait_title("Your locked key")
-        self.assertIn(self.keys.files.read(made.pubkey), self.words())
         self.fits()
         self.still("12-back-up-locked")
+        for to in (None, os.path.join(self.top, "saved.txt")):  # the desktop's own dialog: cancelled, then a place chosen
+            save = self.buttons()["Save it to a file…"]
+            save.grab_focus()
+            with mock.patch.object(Gtk.FileChooserNative, "new", lambda *_a, to=to: Dialog(to)):
+                save.clicked()
+            spin(lambda: not self.s.busy)
+            self.assertIs(self.s.get_focus(), save, "lost the focus")
+        self.assertIn("Saved as saved.txt.", self.words())
+        self.assertIn(self.keys.files.read(made.pubkey), self.words())
         path = os.path.join(self.top, "copy.txt")
         ui.write_copy(path, "ncryptsec1test")
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
@@ -411,16 +521,33 @@ class Screens(unittest.TestCase):
         self.fill(PW)
         self.click("Continue")
         self.wait_title("Your secret key")
+        ui.SecretClipboard.FRESH_S = 0.4
         self.click("Copy")
-        self.assertIn("Copied", self.words())
+        self.assertIn("Copied. Paste it, then come back here to clear it.", self.words())
+        self.assertEqual(read("UTF8_STRING"), "", "whoever reads it at once (GNOME) gets it, and keeps it")
+        rest(0.5)
         self.assertEqual(read("UTF8_STRING"), made.nsec)
         self.assertEqual(read("x-kde-passwordManagerHint"), "secret")
+        self.wait_words("Cleared from the clipboard.")
+        self.click("Copy")
+        rest(0.5)
         self.click("Done")
         self.result()
         self.assertEqual(read("UTF8_STRING"), made.nsec, "gone as soon as the screen closed")
         rest(2.5)
         self.assertEqual(read("UTF8_STRING"), "", "still there after its time")
+        # Pasted in another app, and back.
+        ui.CLEAR_S = 60
+        self.screens.clipboard().copy(made.nsec)
+        self.front(False)  # another app has the keyboard: a real paste, however soon
+        self.assertEqual(read("UTF8_STRING"), made.nsec)
+        rest(1)
+        self.assertEqual(read("UTF8_STRING"), made.nsec)
+        self.front(True)
+        rest(0.5)
+        self.assertEqual(read("UTF8_STRING"), "", "still there after coming back")
         # Something copied since stays.
+        ui.CLEAR_S = 2
         self.screens.clipboard().copy("x")
         other = subprocess.Popen(["xclip", "-selection", "clipboard", "-quiet"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
         other.stdin.write(b"mine")
