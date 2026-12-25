@@ -20,6 +20,8 @@
 //	                    update answers managed
 //	NV_DATA_DIR         data dir, default /data
 //	NV_PORT             the box's port, default 8080
+//	NV_PORT_HANDED      "systemd" or "parent": the port comes already open from
+//	                    whoever keeps it (port.go); unset = havend opens it
 //	NV_WEB_DIR          built web app; unset = the vault's own page at /
 //	NV_ENGINE_BIN       vault engine, default /usr/local/bin/haven-engine
 //	NV_ENGINE_PORT      engine's loopback port, default 3355
@@ -56,7 +58,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -114,13 +115,18 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
+	port, err := openBoxPort(cfg)
+	if err != nil {
+		return err
+	}
+
 	if cfg.Claiming() {
 		// The box's terminal is told there is no owner yet.
 		if err := box.PrepareControlDir(&cfg); err != nil {
 			log.Printf("box: runtime dir: %v", err)
 		}
 		stopLocal := startLocalSocket(ctx, cfg, nil)
-		err := serveClaim(ctx, cfg)
+		err := serveClaim(ctx, cfg, port)
 		stopLocal()
 		if err != nil {
 			return err
@@ -276,7 +282,6 @@ func run(args []string) error {
 	front := &box.Front{API: api, Engine: box.EngineProxy(cfg.EnginePort), Web: web}
 
 	srv := &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.Port)),
 		Handler:           front,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
@@ -287,8 +292,13 @@ func run(args []string) error {
 	log.Printf("havend %s: owner %s, box %s, vault %s, listening on :%d, mesh door on 127.0.0.1:%d",
 		cfg.Version, cfg.OwnerNpub, boxNpub, vaultDir, cfg.Port, cfg.MeshDoorPort)
 
+	ln, err := port.listen()
+	if err != nil {
+		engine.Stop()
+		return err
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	select {
 	case err := <-errc:
 		engine.Stop()
@@ -318,16 +328,19 @@ func startLocalSocket(ctx context.Context, cfg box.Config, api *box.API) (stop f
 
 // serveClaim runs claim mode on NV_PORT until the box is claimed or stopped:
 // only the setup page, no engine and no box API (box/claim.go).
-func serveClaim(ctx context.Context, cfg box.Config) error {
+func serveClaim(ctx context.Context, cfg box.Config, port *boxPort) error {
 	claim := box.NewClaim(cfg)
 	srv := &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.Port)),
 		Handler:           claim,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	log.Printf("havend %s: no owner yet, claim mode on :%d (open it and enter your npub with the setup code)", cfg.Version, cfg.Port)
+	ln, err := port.listen()
+	if err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	select {
 	case err := <-errc:
 		return err

@@ -91,6 +91,11 @@
       $("wtext").textContent = "The page crashed. Your vault is still running."
       $("wdot").className = "dot failed"
       $("reload").hidden = false
+    } else if (state.state === "taken") {
+      $("wtitle").textContent = "Your vault can't open its page"
+      $("wtext").textContent = "Another program on this computer is using port " + state.port + ". Close it, and the window opens your vault."
+      $("wdot").className = "dot failed"
+      $("logs").hidden = false
     } else if (failed) {
       $("wtitle").textContent = "Your vault isn't running"
       $("wtext").textContent = state.state === "failed" ? "It stopped with an error." : "It's stopped."

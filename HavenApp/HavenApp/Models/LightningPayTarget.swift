@@ -82,11 +82,17 @@ struct LNURLAmountRange: Equatable {
     let maxMsat: Int
 
     /// Smallest whole sat the service accepts (rounded up).
-    var minSats: Int { (minMsat + 999) / 1000 }
+    var minSats: Int { Self.satsRoundedUp(msat: minMsat) }
     /// Largest whole sat the service accepts (rounded down).
     var maxSats: Int { maxMsat / 1000 }
     /// Services that take exactly one amount (a fixed-price LNURL).
     var isFixed: Bool { minSats == maxSats }
+
+    /// Msats as whole sats, rounded up. A server names these numbers, so the
+    /// sum must hold for any of them: `msat + 999` traps near the largest Int.
+    static func satsRoundedUp(msat: Int) -> Int {
+        msat / 1000 + (msat % 1000 > 0 ? 1 : 0)
+    }
 
     enum Check: Equatable {
         case ok(msat: Int)
@@ -180,7 +186,9 @@ struct WalletTransaction: Identifiable, Equatable {
         self.settledAt = settledAt
     }
 
-    private static func number(_ v: Any?) -> Int? {
+    /// Also reads the wallet's balance (`NWCService.getBalance`). Nil for a
+    /// number no Int holds, which `Int(_: Double)` would trap on.
+    static func number(_ v: Any?) -> Int? {
         switch v {
         case let i as Int: return i
         case let d as Double: return Int(exactly: d.rounded(.towardZero))

@@ -116,7 +116,8 @@ extension SearchView {
                     searchResults = .empty
                     // A pasted nevent's author and hint: the lookup asks their relays on a miss.
                     feedService.rememberNevent(trimmed)
-                    feedService.fetchMissingNote(id: id)
+                    feedService.fetchMissingNote(id: id, force: true)
+                    endLookupIfMissing(feedService.unavailableNoteIds)
                 }
             case .profile(let pubkey):
                 var results = SearchResults()
@@ -284,5 +285,13 @@ extension SearchView {
         }
 
         return links
+    }
+
+    /// The pasted note isn't on any relay asked: say "No results" instead of
+    /// looking for ever.
+    func endLookupIfMissing(_ unavailable: Set<String>) {
+        guard let id = pendingDirectNoteId, unavailable.contains(id) else { return }
+        pendingDirectNoteId = nil
+        isSearching = false
     }
 }

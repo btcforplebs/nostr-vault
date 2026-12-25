@@ -27,6 +27,12 @@ struct ListRestoreView: View {
                     } else if let problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
+                        Button("Try Again") {
+                            self.problem = nil
+                            preview = nil
+                            Task { await load() }
+                        }
+                            .disabled(working)
                     } else if preview == nil {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)

@@ -5,7 +5,7 @@
 // (#/compose?type=listing). What isn't listed yet is kept as a draft.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { publishKind } from "../../net/sync.js"
-import { mediaServers, uploadPhoto } from "../../net/upload.js"
+import { knownMediaServers as mediaServers, uploadPhoto } from "../../net/upload.js"
 import { COVER, jpegOrAsIs } from "../../net/image-compress.js"
 import { uniq } from "../../net/pool.js"
 import { Dialog } from "../../components/Moderation.jsx"

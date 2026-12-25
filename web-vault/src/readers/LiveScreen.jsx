@@ -41,7 +41,7 @@ export function LiveScreen({ ctx }) {
   const load = async () => {
     const n = ++seq.current
     if (scope === "following" && !follows.length) { setStreams([]); return setStatus("") }
-    if (navigator.onLine === false) return setStatus("Offline: Live needs the network")
+    if (navigator.onLine === false) { setFailed(true); setStreams(l => l ?? []); return setStatus("Offline: Live needs the network") }
     setStatus("Looking for live streams…")
     setFailed(false)
     try {

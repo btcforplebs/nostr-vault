@@ -10,10 +10,14 @@ struct HighlightDraft: Identifiable {
 /// add a thought, which makes it a quote highlight.
 struct HighlightSheet: View {
     let draft: HighlightDraft
-    let onPublish: (String, String) -> Void
+    /// Publishes the passage and comment: nil once it is on its way, else why not.
+    /// The sheet stays open with both until then, so a failed signing loses nothing.
+    let onPublish: (String, String) async -> String?
     @Environment(\.dismiss) private var dismiss
     @State private var passage = ""
     @State private var comment = ""
+    @State private var publishing = false
+    @State private var failure: String?
 
     private var canPublish: Bool { !passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -33,21 +37,26 @@ struct HighlightSheet: View {
                     TextField("Add a comment", text: $comment, axis: .vertical)
                         .lineLimit(2...5)
                 }
+                if let failure {
+                    Section { Label(failure, systemImage: "exclamationmark.circle.fill").foregroundColor(.red) }
+                }
             }
+            .disabled(publishing)
+            .interactiveDismissDisabled(publishing)
             .navigationTitle("Highlight")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { dismiss() }.disabled(publishing)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Publish") {
-                        onPublish(passage, comment)
-                        dismiss()
+                    if publishing {
+                        ProgressView()
+                    } else {
+                        Button("Publish", action: publish).disabled(!canPublish)
                     }
-                    .disabled(!canPublish)
                 }
             }
         }
@@ -55,5 +64,15 @@ struct HighlightSheet: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 380)
         #endif
+    }
+
+    private func publish() {
+        publishing = true
+        failure = nil
+        Task {
+            failure = await onPublish(passage, comment)
+            publishing = false
+            if failure == nil { dismiss() }
+        }
     }
 }

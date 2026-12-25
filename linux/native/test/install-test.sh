@@ -67,6 +67,9 @@ echo "throwaway owner $ONPUB"
 chk "setup refuses a bad npub" sh -c '! nostr-vault-setup --owner npub1nope'
 if nostr-vault-setup --owner "$ONPUB" --sd-ok >/tmp/setup.log 2>&1; then ok "setup"; else no "setup"; cat /tmp/setup.log; fi
 sleep 8
+holder() { ss -Hltne "sport = :8080" | grep -c 'uid:'; } # the lines with a user other than root: none, when systemd holds it
+chk "systemd holds the port, as root" sh -c "systemctl -q is-active nostr-vault-port.socket && systemctl -q is-enabled nostr-vault-port.socket"
+chk "and nobody else listens there" test "$(holder)" = 0
 chk "nostr-vault active" systemctl -q is-active nostr-vault
 chk "nostr-vault-mesh active" systemctl -q is-active nostr-vault-mesh
 chk "enabled on boot" systemctl -q is-enabled nostr-vault
@@ -132,6 +135,7 @@ fi
 # Remove leaves the data (the owner's notes) and stops the services.
 pm_remove >/dev/null 2>&1 && ok "remove" || no "remove"
 chk "after remove: vault stopped" sh -c '! systemctl -q is-active nostr-vault'
+chk "after remove: the port is let go" sh -c "! ss -Hltn 'sport = :8080' | grep -q ."
 chk "after remove: data kept" test -s $D/mesh/npub
 chk "after remove: settings kept" grep -q "^NV_OWNER=$ONPUB" /etc/nostr-vault/vault.env
 [ "$fail" = 0 ] || journalctl -u nostr-vault -u nostr-vault-mesh --no-pager -n 60

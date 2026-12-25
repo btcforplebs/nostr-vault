@@ -91,8 +91,13 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
     # spin-stage.sh's stand-in vault: vault.env names an owner and its port, put back as it was after (before setup).
     E=/etc/nostr-vault/vault.env; [ -e "$E" ] && cp -p "$E" /tmp/nvwt-vault.env.orig
     mkdir -p /etc/nostr-vault && printf 'NV_OWNER=npub1spinstagetest\nNV_PORT=%s\n' "${NV_WT_SPIN_PORT:-18471}" >"$E" && chmod 644 "$E"
-    runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" NV_WT_SPIN_SERVER=/tmp/nvwt-spin-server.py \
-      NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"; r=$?
+    # The window takes a page only from a port root holds, of a vault that runs (nv_port.py): root opens it here and the
+    # stand-in gets it as fd 9, and a systemctl of the stage's own says the vault is active.
+    mkdir -p /tmp/nvwt-bin; printf '#!/bin/sh\n[ "$*" = "is-active nostr-vault.service" ] && { echo active; exit 0; }\nexec /usr/bin/systemctl "$@"\n' >/tmp/nvwt-bin/systemctl; chmod -R 755 /tmp/nvwt-bin
+    python3 -I -c 'import os, socket, sys
+s = socket.create_server(("127.0.0.1", int(sys.argv[1])), backlog=128); os.dup2(s.fileno(), 9); os.execvp(sys.argv[2], sys.argv[2:])' "${NV_WT_SPIN_PORT:-18471}" \
+      runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" NV_WT_SPIN_SERVER=/tmp/nvwt-spin-server.py NV_WT_PORT_FD=9 \
+      NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="/tmp/nvwt-bin:$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"; r=$?
     if [ -e /tmp/nvwt-vault.env.orig ]; then mv /tmp/nvwt-vault.env.orig "$E"; else rm -f "$E"; fi
     exit $r
   fi
@@ -148,7 +153,7 @@ c=$(colours "$OUT/$MODE-$STAGE-0-empty.png")
 if [ "$c" -lt "$MIN_COLOURS" ]; then ok "control: the empty display is flat ($c colours)"; else abort "the empty display has $c colours: this check can't see a blank window"; fi
 
 # start <name> <command…>: the window, in its own D-Bus session (so it is its own app, not a message to another one).
-start() { n=$1; shift; dbus-run-session -- "$@" >"$OUT/$MODE-$STAGE-$n.log" 2>&1 & APID=$!; }
+start() { n=$1; shift; dbus-run-session -- "$@" >"$OUT/$MODE-$STAGE-$n.log" 2>&1 9>&- & APID=$!; }
 stop() { kill "$APID" 2>/dev/null; pkill -u "$(id -u)" -f WebKitWebProcess 2>/dev/null; pkill -u "$(id -u)" -f nostr-vault-desktop 2>/dev/null; [ -n "${RUN:-}" ] && pkill -u "$(id -u)" -f "python3 -I $RUN/" 2>/dev/null; APID=""; sleep 2; }
 # (The last, only python3 -I $RUN/<copy> (sway's config is in $RUN too): a control copy that started itself over in another drawing mode is no longer a
 # child of its dbus-run-session, and its name doesn't say nostr-vault-desktop: left, it opened windows in later stages.)

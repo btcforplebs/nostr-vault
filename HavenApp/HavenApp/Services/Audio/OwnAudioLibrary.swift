@@ -67,14 +67,17 @@ final class OwnAudioLibrary: ObservableObject {
     }
 
     /// Signs and sends song templates as the owner, in order. Stops at the
-    /// first failure and returns what went out.
+    /// first one that fails or that no relay takes, and returns what went out.
     func publish(_ templates: [AudioEventTemplate]) async -> (sent: [NostrEvent], failed: Bool) {
         let lock = ModePostPublisher.lockAccount(configService: .shared)
         var sent: [NostrEvent] = []
         for t in templates {
             do {
-                sent.append(try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
-                                                                nostrService: .shared, lockedTo: lock))
+                let ok = ShowKeyRelayOK(relays: ConfigService.shared.config.writeRelays)
+                let event = try await ModePostPublisher.publish(kind: t.kind, content: t.content, tags: t.tags,
+                                                                nostrService: .shared, lockedTo: lock, onRelayResult: ok.record)
+                guard await ok.outcome() == .accepted else { throw PodcastPublisher.PublishError.notTaken }
+                sent.append(event)
             } catch {
                 ingest(sent)
                 NostrMusicSource.shared.insertPublished(sent)

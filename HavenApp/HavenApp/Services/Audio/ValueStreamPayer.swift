@@ -18,7 +18,7 @@ enum ValueStreamPayer {
     /// The service's `minSendable`, in sats, for the ledger's thresholds.
     static func minSendableSat(_ address: String) async -> Int64? {
         guard let pay = try? await LNURLService.resolveAddress(address) else { return nil }
-        return Int64((pay.minSendable + 999) / 1000)
+        return Int64(LNURLAmountRange.satsRoundedUp(msat: pay.minSendable))
     }
 
     static func settle(address: String, msat: Int64, show: String, episode: String, accountHex: String) async -> Outcome {

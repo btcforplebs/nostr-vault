@@ -60,6 +60,7 @@ final class ValueStreamService: ObservableObject {
                                                        rate: rate, playing: isPlaying)
         p.lastElapsed = elapsed
         p.lastWall = Date()
+        p.recipients = ValueRecipients.updated(p.recipients, fresh: Self.recipients(for: track).1)
         playing = p
         if isPlaying { pausedAt = nil } else if pausedAt == nil { pausedAt = Date() }
         guard !pausedEpisodes.contains(p.id), !p.recipients.isEmpty else { return }
@@ -78,6 +79,16 @@ final class ValueStreamService: ObservableObject {
         playing = Playing(id: track.id, show: show, title: track.title, recipients: recipients,
                           lastElapsed: elapsed, lastWall: Date())
         note = recipients.isEmpty ? "No one here takes sats yet." : ValueRecipients.skippedLine(recipients)
+        // `observe` picks their address up as soon as it loads.
+        let nostr = NostrService.shared
+        let missing = Self.people(for: track).filter { nostr.profiles[$0] == nil }
+        if !missing.isEmpty { nostr.fetchMissingProfiles(for: missing) }
+    }
+
+    /// The accounts whose profiles say where to pay for `track`.
+    private static func people(for track: PlayerTrack) -> [String] {
+        if case .nostr(let key)? = track.podcast?.show { return PodcastNostrShowLoader.shared.show(key)?.hosts ?? [] }
+        return songAuthor(track).map { [$0] } ?? []
     }
 
     // MARK: - Who

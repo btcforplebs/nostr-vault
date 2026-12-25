@@ -8,7 +8,8 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
 fi
 if [ "$1" = purge ]; then
   data=$(sed -n 's/^NV_DATA_DIR=//p' /etc/nostr-vault/vault.env 2>/dev/null | tail -1)
-  rm -rf /etc/nostr-vault /etc/systemd/system/nostr-vault.service.d /etc/systemd/system/nostr-vault-mesh.service.d
+  rm -rf /etc/nostr-vault /etc/systemd/system/nostr-vault.service.d /etc/systemd/system/nostr-vault-mesh.service.d \
+    /etc/systemd/system/nostr-vault-port.socket.d
   echo "Nostr Vault's data is left in ${data:-/var/lib/nostr-vault}. Delete it yourself if you don't want it."
 fi
 if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
