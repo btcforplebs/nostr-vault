@@ -37,7 +37,7 @@ One JSON object per line in, one per line out, in order. `id` is anything; it co
 
 - The first lists of such a key are written there before the signature is given out. If that fails, the answer is `not_saved` and nothing is signed.
 - `import` takes the time out, also for a key that is here already: it may have been used elsewhere. `check` leaves it.
-- For an hour the first save of a list isn't asked about. After that only one dated before the key was made isn't: it can't replace a list saved since.
+- For an hour the first save of a list isn't asked about. After that only one dated before the key was made isn't: it can't replace a list saved since, and the next one is still asked about.
 
 `delete` removes the signer's own files. Delete the key file and the keyring entry after its `ok`.
 

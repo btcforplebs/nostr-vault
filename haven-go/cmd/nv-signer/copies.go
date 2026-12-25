@@ -34,6 +34,9 @@ type listCopy struct {
 	Entries   map[string]int64  `json:"entries"`
 	Lightning map[string]string `json:"lightning,omitempty"`
 	IDs       []string          `json:"ids,omitempty"`
+	// Early: only signed dated before the key was made. It replaced nothing,
+	// so the first one that can is still asked about.
+	Early bool `json:"early,omitempty"`
 }
 
 type copies struct {
@@ -122,7 +125,7 @@ func (c *copies) hideAll(entries []string) []string {
 // Without a question, what it took out still counts for a while.
 func (c *copies) keep(ev *nostr.Event, change *listChange, asked bool, now time.Time) error {
 	old := c.Lists[ev.Kind]
-	next := &listCopy{Entries: map[string]int64{}, Lightning: change.lightning}
+	next := &listCopy{Entries: map[string]int64{}, Lightning: change.lightning, Early: change.early && !asked}
 	if old != nil {
 		next.IDs = old.IDs
 		if !asked {

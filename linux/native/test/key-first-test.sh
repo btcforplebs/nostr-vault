@@ -27,6 +27,9 @@ back() {
   fi
   [ -z "$way4" ] || ip route add $way4
   [ -z "$way6" ] || ip -6 route add $way6
+  [ "$WHAT" = flatpak ] || for i in $(seq 1 60); do # up again for whatever comes next
+    curl -fsS -m 3 "http://127.0.0.1:$(sed -n 's/^NV_PORT=//p' "$ENV")/" 2>/dev/null | grep -qi '<html' && break; sleep 1
+  done
 }
 trap back EXIT; trap 'exit 130' INT TERM HUP
 if [ "$WHAT" = deb ]; then
