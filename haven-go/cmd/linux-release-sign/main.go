@@ -178,9 +178,10 @@ func show(l linuxrelease.List) {
 		fmt.Printf("%s  %10d  %s\n", l.Files[n].SHA256, l.Files[n].Size, n)
 	}
 	if l.Image == "" {
-		l.Image = "none"
+		fmt.Print("Docker image: none\n\n")
+		return
 	}
-	fmt.Printf("Docker image: %s\n\n", l.Image)
+	fmt.Printf("Docker image: %s\nOnly GitHub vouches for this image: it was not compared with a build of our own.\n\n", l.Image)
 }
 
 func publicKey(s string) (string, error) {

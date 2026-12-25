@@ -8,7 +8,7 @@ You need Go, and `gh` signed in for the last step.
 
 ## Steps
 
-1. Publish the release, and wait until the Docker image build has written its line into the release notes.
+1. Publish the release.
 2. Have two files ready:
    - `SHA256SUMS` **from the build**. Don't download it from the release: it is there to catch a file that was swapped
      on the release page.
@@ -17,10 +17,11 @@ You need Go, and `gh` signed in for the last step.
 4. From `haven-go`:
 
    ```sh
-   go run ./cmd/linux-release-sign sign -tag v3.5.4-linux -key npub1... -sums SHA256SUMS -notes notes.txt -out ~/Desktop
+   go run ./cmd/linux-release-sign sign -tag v3.5.4-linux -key npub1... -sums SHA256SUMS -notes notes.txt -without image -out ~/Desktop
    ```
 
-   It downloads every package (about 400 MB, nothing is kept), compares each one with `SHA256SUMS`, and shows the list.
+   Keep `-without image` for the first signed release (see "The Docker image" below). The tool downloads every package
+   (about 400 MB, nothing is kept), compares each one with `SHA256SUMS`, and shows the list.
 5. Read the list. If it is right, paste the bunker link. It isn't shown.
 6. Your signer asks to connect, then to sign one event of kind 30078. Check that its id is the one on the screen, if
    your signer shows ids, and approve.
@@ -42,7 +43,16 @@ link. On a line with **STOP**, don't sign: a published file is not the one that 
 - The tool stores no link and no key. Its own key for talking to the signer is new each time.
 - A release without some packages: `-without flatpak,alpine`. The names are `deb`, `rpm`, `arch`, `alpine`, `flatpak`
   and `image`.
-- It never replaces a signed file. To sign a release again, delete the old file from the release by hand.
+- **Changed packages always need a new version number.** A signed file stays valid for its tag for good, so whoever
+  controls the release page could put an older one back, with its packages.
+- It never replaces a signed file. To correct only the notes, delete the old file from the release by hand and sign
+  again.
 - Only `vX.Y.Z-linux` releases: vaults ignore betas.
-- It can't tell whether the build itself was good. It proves the published packages are the ones in `SHA256SUMS`. The
-  Docker image is built on GitHub, so for it there is only GitHub's word.
+- It can't tell whether the build itself was good. It proves the published packages are the ones in `SHA256SUMS`.
+
+## The Docker image
+
+The first signed release leaves the image out, with `-without image`. The image is built on GitHub, so only GitHub
+vouches for its digest, and vaults in Docker don't look for updates yet. Before an image is ever signed, compare it with
+a build of our own. Only then leave `-without image` away, and first wait until the image build has written its line
+into the release notes.

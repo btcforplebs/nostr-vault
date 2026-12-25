@@ -159,3 +159,21 @@ func TestSecretsOnTheCommandLine(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// The screen says whose word the image's digest is, and only when there is one.
+func TestShowSaysWhoVouchesForTheImage(t *testing.T) {
+	for image, want := range map[string]bool{"": false, "ghcr.io/btcforplebs/nostr-vault-linux@sha256:ab": true} {
+		f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdout
+		os.Stdout = f
+		show(linuxrelease.List{Image: image})
+		os.Stdout = old
+		f.Close()
+		if b, _ := os.ReadFile(f.Name()); strings.Contains(string(b), "Only GitHub vouches") != want {
+			t.Errorf("image %q: %s", image, b)
+		}
+	}
+}

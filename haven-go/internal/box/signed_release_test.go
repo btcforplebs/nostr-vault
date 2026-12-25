@@ -43,7 +43,7 @@ func TestVaultTakesTheSigningToolsFile(t *testing.T) {
 		t.Fatalf("before the upload: %+v", res)
 	}
 	r.Set(SignedListName, raw)
-	for _, kind := range []string{"deb", "rpm", "arch", "alpine", "flatpak", "docker"} {
+	for _, kind := range []string{"deb", "rpm", "arch", "alpine", "flatpak"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			if res := look(kind, arch); res.State != UpdateAvailable || res.Command == "" || res.Notes != "Two fixes" || res.Version != releasetest.Version {
 				t.Errorf("%s %s: %+v", kind, arch, res)
