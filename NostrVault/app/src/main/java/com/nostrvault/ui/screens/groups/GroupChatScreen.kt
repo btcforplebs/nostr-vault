@@ -66,6 +66,7 @@ import com.nostrvault.ui.components.ChatAttachMenu
 import com.nostrvault.ui.screens.dm.DMMultiAttach
 import com.nostrvault.ui.screens.dm.DMPastedImage
 import com.nostrvault.ui.components.MessageMentionText
+import com.nostrvault.ui.components.MessageNoteCards
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.WrittenAs
 import com.nostrvault.ui.components.MessageMentionQuery
@@ -516,6 +517,8 @@ private fun GroupBubble(
                     .then(bg)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
+            // Notes it links to that are already here, as cards (never fetched).
+            MessageNoteCards(parts.text, profiles, Modifier.padding(top = 4.dp))
             MessageReactMenu(
                 expanded = menuOpen,
                 onDismiss = { menuOpen = false },

@@ -52,6 +52,7 @@ import com.nostrvault.ui.components.FullScreenMediaRouter
 import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
+import com.nostrvault.ui.components.MessageNoteCards
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.MessageReactionChipsWithReactors
 import com.nostrvault.ui.components.MessageReactMenu
@@ -219,6 +220,8 @@ internal fun MessageBubble(
                                 bottom = if (message.isNIP04) 4.dp else 10.dp,
                             ),
                         )
+                        // Notes it links to that are already here, as cards (never fetched).
+                        MessageNoteCards(parts.text, profiles, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
                     }
                     if (message.isNIP04) {
                         Row(
