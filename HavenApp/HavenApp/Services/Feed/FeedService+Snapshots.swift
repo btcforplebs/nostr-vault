@@ -32,6 +32,11 @@ extension FeedService {
         AccountFeedSnapshot.liveTimestamp(of: feedMode, lastEvent: lastEventTimestamp)
     }
 
+    /// The feed on screen, or about to be, as snapshots name it.
+    private var feedForSnapshot: String {
+        AccountFeedSnapshot.feedId(feedMode, media: mediaFeedMode, articles: articlesFeedMode, polls: pollsFeedMode)
+    }
+
     /// Capture the current published feed state into `accountSnapshots[key]`.
     /// Bounded (`AccountFeedSnapshot.maxNotes`) so re-switching is cheap; full
     /// backfill comes from the top-up subscription that runs immediately after.
@@ -54,7 +59,8 @@ extension FeedService {
             lastFetchedContactCount: lastFetchedContactCount,
             hasAttemptedContactLoad: hasAttemptedContactLoad,
             capturedAt: Date(),
-            liveEventTimestamp: liveTimestampForSnapshot
+            liveEventTimestamp: liveTimestampForSnapshot,
+            feed: feedForSnapshot
         )
         accountSnapshots[key] = snap
         saveDiskSnapshot(forKey: key)
@@ -93,7 +99,8 @@ extension FeedService {
         contactListPTags = snap.contactListPTags
         lastFetchedContactCount = snap.lastFetchedContactCount
         hasAttemptedContactLoad = snap.hasAttemptedContactLoad
-        lastEventTimestamp = snap.lastEventTimestamp
+        lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(
+            snap.notes, live: snap.liveEventTimestamp, savedFrom: snap.feed, opening: feedForSnapshot)
         pendingNotes.removeAll()
         noteBuffer.removeAll()
         recomputeFilteredNotes()
@@ -175,7 +182,8 @@ extension FeedService {
             lastFetchedContactCount: lastFetchedContactCount,
             capturedAt: Date(),
             lastEventTimestamp: AccountFeedSnapshot.resumeTimestamp(saved, live: liveTimestampForSnapshot),
-            ownContactListCreatedAt: ownContactListCreatedAt
+            ownContactListCreatedAt: ownContactListCreatedAt,
+            feed: feedForSnapshot
         )
         DispatchQueue.global(qos: .utility).async {
             if let data = try? JSONEncoder().encode(disk) {
@@ -246,7 +254,8 @@ extension FeedService {
         ownContactListCreatedAt = diskSnap.ownContactListCreatedAt ?? 0
         ownContactListAccountKey = key
         seenIds = Set(diskSnap.notes.map { $0.id })
-        lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(diskSnap.notes, live: diskSnap.lastEventTimestamp)
+        lastEventTimestamp = AccountFeedSnapshot.resumeTimestamp(
+            diskSnap.notes, live: diskSnap.lastEventTimestamp, savedFrom: diskSnap.feed, opening: feedForSnapshot)
         pendingNotes.removeAll()
         noteBuffer.removeAll()
         loadInteractionState(forKey: key)
