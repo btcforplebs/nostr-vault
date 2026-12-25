@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.live
 
+import com.nostrvault.ui.screens.groups.GroupMediaSender
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -47,6 +48,8 @@ internal fun LiveChatMediaButton(
     upload: (Uri) -> Unit,
     /** A GIF the app downloaded: its type, and the file to delete after. */
     uploadFile: (java.io.File, String) -> Unit,
+    /** A file in this phone's Vault and its type: uploaded, and kept. */
+    uploadCopy: (java.io.File, String) -> Unit,
     saveGifsToBlossom: Boolean,
     onSaveGifsToBlossomChange: (Boolean) -> Unit,
     onError: (String) -> Unit,
@@ -134,7 +137,13 @@ internal fun LiveChatMediaButton(
             onDismiss = { vault = false },
             onSelect = { item ->
                 vault = false
-                onLink(blossomShareLink(item))
+                // Others can't open a link to this phone or your home network: put the file on your servers first.
+                val copy = item.localFile?.takeIf { it.exists() }
+                when {
+                    !GroupMediaSender.onlyYouCanOpen(item.displayUrl) -> onLink(blossomShareLink(item))
+                    copy != null -> uploadCopy(copy, GroupMediaSender.hostedMime(item))
+                    else -> onError(GroupMediaSender.DEVICE_ONLY)
+                }
             },
             loadItems = loadVaultItems,
         )

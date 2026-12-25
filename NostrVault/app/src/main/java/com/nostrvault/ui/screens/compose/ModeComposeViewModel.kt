@@ -167,8 +167,10 @@ class ModeComposeViewModel @Inject constructor(
             _error.value = null
             _status.value = "Getting the video ready…"
             try {
-                _clip.value?.file?.delete()
+                val before = _clip.value
+                // The one on screen goes only once the new one is ready, so an unreadable pick leaves it usable.
                 _clip.value = withContext(Dispatchers.IO) { readClip(uri) }
+                before?.file?.delete()
             } catch (e: Exception) {
                 Log.e(TAG, "loadClip failed", e)
                 _error.value = "Couldn't read that video."
