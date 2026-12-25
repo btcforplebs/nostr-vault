@@ -51,7 +51,7 @@ struct GroupChatView: View {
     private var items: [GroupChatItem] { groups.chatItems(ref) }
     private var state: GroupService.GroupState? { groups.states[ref] }
     private var canSend: Bool {
-        groups.canSign && !sending && (!tray.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        groups.canSign && !sending && !tray.isReading && (!tray.isEmpty || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     var body: some View {
@@ -116,7 +116,7 @@ struct GroupChatView: View {
         .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
             let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: false)
             guard !sending, !fits.isEmpty else { return false }
-            Task { await attachDropped(fits) }
+            Task { await tray.reading { await attachDropped(fits) } }
             return true
         }
         .dropTargetHighlight(isDropTargeted, cornerRadius: 0)
@@ -394,14 +394,14 @@ struct GroupChatView: View {
                         Spacer()
                     }
                 }
-                if !tray.isEmpty {
-                    DMAttachmentRow(items: tray.items, isSending: sending) { tray.remove($0) }
+                if !tray.isEmpty || tray.isReading {
+                    DMAttachmentRow(items: tray.items, isSending: sending, isReading: tray.isReading) { tray.remove($0) }
                         .padding(.horizontal, -14)
                 }
                 HStack(alignment: .bottom, spacing: 10) {
                     // One + for several photos and videos, your vault, and Paste Photo (plan §4).
                     ChatAttachMenu(room: tray.room(nip04: false), disabled: sending,
-                                   onPicked: { items in attachTask = Task { await attach(items) } },
+                                   onPicked: { items in attachTask = Task { await tray.reading { await attach(items) } } },
                                    onVault: attachFromVault, onPaste: pasteClipboardImage)
                     messageField
                         .padding(.horizontal, 16)
@@ -478,19 +478,24 @@ struct GroupChatView: View {
         guard !sending else { return }
         let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: false)
         guard !fits.isEmpty else { sendError = Self.full; return }
-        Task { await attachDropped(fits) }
+        Task { await tray.reading { await attachDropped(fits) } }
     }
     #endif
 
     private func pasteClipboardImage() {
         guard !sending else { return }
-        guard let data = PlatformClipboard.getImageData() else {
-            sendError = "There's no photo on the clipboard."
-            return
-        }
-        switch DMAttachmentTray.photo(data) {
-        case .success(let media): if !tray.add(media, nip04: false) { sendError = Self.full }
-        case .failure(let error): sendError = error.message
+        let account = groups.account
+        Task {
+            await tray.reading {
+                switch await DMAttachmentTray.pasted() {
+                case .success(let media)?:
+                    // Left the chat, or changed account, while it was read: its copy goes.
+                    if offScreen || groups.account != account { return media.discard() }
+                    if !tray.add(media, nip04: false) { sendError = Self.full }
+                case .failure(let error)?: sendError = error.message
+                case nil: sendError = DMAttachmentTray.nothingToPaste
+                }
+            }
         }
     }
 
