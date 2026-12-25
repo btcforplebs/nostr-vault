@@ -32,18 +32,20 @@ internal fun outsideLabel(count: Int): String = "$count from outside your web"
 /**
  * People and notes from outside your web, folded under one line until asked
  * for (Logen 2026-11-13 option B; search plan D4). Follows the Users / Notes
- * tab picked: [people] and [notes] are already narrowed to it. iOS twin:
+ * tab picked: [people], [notes] and [bioPeople] (matched on their bio, below
+ * the notes) are already narrowed to it. iOS twin:
  * `SearchView+Outside.swift`; web: `components/OutsideFold.jsx`.
  */
 internal fun LazyListScope.searchOutsideFold(
     people: List<FeedProfile>,
     notes: List<FeedNote>,
+    bioPeople: List<FeedProfile>,
     open: Boolean,
     onToggle: () -> Unit,
     personRow: @Composable (FeedProfile, Modifier) -> Unit,
     noteCard: @Composable (FeedNote) -> Unit,
 ) {
-    val count = people.size + notes.size
+    val count = people.size + notes.size + bioPeople.size
     if (count == 0) return
     item(key = "outside-fold") { OutsideFoldLine(count, open, onToggle) }
     if (!open) return
@@ -51,6 +53,9 @@ internal fun LazyListScope.searchOutsideFold(
         personRow(profile, Modifier.searchSectionRow(last = i == people.lastIndex && notes.isEmpty()))
     }
     items(notes, key = { "outside-n-${it.id}" }) { note -> noteCard(note) }
+    itemsIndexed(bioPeople, key = { _, it -> "outside-b-${it.pubkey}" }) { i, profile ->
+        personRow(profile, Modifier.searchSectionRow(last = i == bioPeople.lastIndex))
+    }
 }
 
 @Composable

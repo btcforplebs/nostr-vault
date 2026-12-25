@@ -36,6 +36,8 @@ internal class SearchResultActions(
     val onProfileClick: (String) -> Unit,
     val onReply: (String) -> Unit,
     val onQuote: (String) -> Unit,
+    /** Searches the Vault for the same words; null where there is no way there. */
+    val onVaultSearch: ((String) -> Unit)? = null,
 )
 
 /**
@@ -107,6 +109,7 @@ internal fun GlobalSearchResultsList(
     val searchFilter by viewModel.filter.collectAsState()
     val foundAnything by viewModel.foundAnything.collectAsState()
     val sources by viewModel.sources.collectAsState()
+    val inYourVault by viewModel.inYourVault.collectAsState()
     val pendingNoteId by viewModel.pendingNoteId.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
     val quotedNotesCache by viewModel.quotedNotesCache.collectAsState()
@@ -121,11 +124,12 @@ internal fun GlobalSearchResultsList(
     // People and notes from outside your web fold under one line; their hashtags and links stay out with them.
     val outsidePeople = if (SearchResultSections.shows(resultFilter, SearchResultFilter.USERS)) outside.profiles else emptyList()
     val outsideNotes = if (SearchResultSections.shows(resultFilter, SearchResultFilter.NOTES)) outside.notes else emptyList()
-    val showOutside = outsidePeople.isNotEmpty() || outsideNotes.isNotEmpty()
-    val anyResults = results.profiles.isNotEmpty() || results.notes.isNotEmpty() ||
-        outside.profiles.isNotEmpty() || outside.notes.isNotEmpty()
+    val outsideBio = if (SearchResultSections.shows(resultFilter, SearchResultFilter.USERS)) outside.bioProfiles else emptyList()
+    val showOutside = outsidePeople.isNotEmpty() || outsideNotes.isNotEmpty() || outsideBio.isNotEmpty()
+    val anyResults = !results.isEmpty || !outside.isEmpty
     val showUsers = SearchResultSections.shows(resultFilter, SearchResultFilter.USERS) && results.profiles.isNotEmpty()
     val showNotes = SearchResultSections.shows(resultFilter, SearchResultFilter.NOTES) && results.notes.isNotEmpty()
+    val showBio = SearchResultSections.shows(resultFilter, SearchResultFilter.USERS) && results.bioProfiles.isNotEmpty()
     val showHashtags = SearchResultSections.shows(resultFilter, SearchResultFilter.HASHTAGS) && hashtagResults.isNotEmpty()
     val showLinks = SearchResultSections.shows(resultFilter, SearchResultFilter.LINKS) && linkResults.isNotEmpty()
 
@@ -156,20 +160,23 @@ internal fun GlobalSearchResultsList(
         }
         val stateModifier = Modifier.weight(1f).padding(bottom = bottomPadding)
         if (!anyResults) {
-            if (isSearching) {
-                SearchLoadingState(lookingUpNote = pendingNoteId != null, accent = colors.primary, modifier = stateModifier)
-            } else {
-                SearchNoResultsState(
-                    showClearFilter = searchFilter.isActive && foundAnything,
-                    onClearFilter = { viewModel.setFilter(SearchFilter.ALL) },
-                    accent = colors.primary,
-                    modifier = stateModifier,
-                )
-            }
+            SearchNothingYet(
+                query = query,
+                isSearching = isSearching,
+                lookingUpNote = pendingNoteId != null,
+                showClearFilter = searchFilter.isActive && foundAnything,
+                onClearFilter = { viewModel.setFilter(SearchFilter.ALL) },
+                inYourVault = if (actions.onVaultSearch != null) inYourVault else 0,
+                onVaultSearch = { actions.onVaultSearch?.invoke(query.trim()) },
+                accent = colors.primary,
+                modifier = stateModifier,
+            )
         } else {
             val firstSection = when {
                 showUsers -> SearchResultFilter.USERS
                 showNotes -> SearchResultFilter.NOTES
+                // Only bios matched: their header sits first, like Users'.
+                showBio -> null
                 showOutside -> SearchResultFilter.ALL
                 showHashtags -> SearchResultFilter.HASHTAGS
                 else -> SearchResultFilter.LINKS
@@ -196,10 +203,23 @@ internal fun GlobalSearchResultsList(
                     item(key = "notes-header") { SearchSectionHeader("Notes", firstSection == SearchResultFilter.NOTES) }
                     items(results.notes, key = { it.id }) { note -> noteCard(note) }
                 }
+                // Found by their bio, not their name: people, but not who was typed.
+                if (showBio) {
+                    item(key = "bio-header") { SearchSectionHeader(if (firstSection == null) "Users" else "More users", firstSection == null) }
+                    itemsIndexed(results.bioProfiles, key = { _, it -> it.pubkey }) { i, profile ->
+                        SearchProfileRow(
+                            profile = profile,
+                            profiles = profiles,
+                            onClick = { actions.onPerson(profile.pubkey) },
+                            modifier = Modifier.searchSectionRow(last = i == results.bioProfiles.lastIndex),
+                        )
+                    }
+                }
                 // Outside your web, after Notes as on iOS.
                 searchOutsideFold(
                     people = outsidePeople,
                     notes = outsideNotes,
+                    bioPeople = outsideBio,
                     open = showsOutside,
                     onToggle = viewModel::toggleOutside,
                     personRow = { profile, modifier ->
@@ -235,7 +255,7 @@ internal fun GlobalSearchResultsList(
                         )
                     }
                 }
-                if (!showUsers && !showNotes && !showHashtags && !showLinks && !showOutside) {
+                if (!showUsers && !showNotes && !showBio && !showHashtags && !showLinks && !showOutside) {
                     item(key = "empty-filter") { SearchEmptyTabState(resultFilter, query) }
                 }
             }

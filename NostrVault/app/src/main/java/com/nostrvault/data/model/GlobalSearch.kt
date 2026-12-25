@@ -27,15 +27,14 @@ import kotlinx.serialization.json.longOrNull
  * answer notes and profiles; vertexlab and nostrver.se answer profiles only
  * (and CLOSE a notes REQ, which is why every relay gets separate REQs per kind).
  * relay.nostr.band (handshake timeout) and relay.noswhere.com (0 results for
- * everything) were dropped.
+ * everything) were dropped. index.hzrd149.com went on 2026-12-25: it still
+ * serves profiles by key, but every search ends in its own i/o timeout.
  */
 val DEFAULT_SEARCH_RELAYS: List<String> = listOf(
     "wss://nostr.wine",
     "wss://search.nos.today",
     "wss://relay.vertexlab.io",
     "wss://profiles.nostrver.se",
-    // Vertex WoT index run by hzrd149 (NIP-50 people search, no notes; 2026-11-16).
-    "wss://index.hzrd149.com",
 )
 
 object SearchRelayUrls {
