@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { actionContext } from "../../net/actions.js"
 import { EMPTY_SHOW, asMeBlocked, findOwnShow, publishShow, rebasedForm, showFormFrom, showProblem } from "./podcast-publish.js"
 import { PictureField, useOwnShow } from "./PodcastFields.jsx"
+import { isNewer } from "../../readers/podcasts/podcast-host-claims.js"
 import { forgetForm, keep, keptOf } from "./kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
 
@@ -21,21 +22,28 @@ export function PodcastShowScreen({ ctx = actionContext(), find = findOwnShow, p
   const found = own.found
   const editing = !!found?.show
   // The show's own words fill the form. Changes kept from before (kept-form.js) go on top, also when the show was edited
-  // elsewhere since; `of` is the show they were made to.
+  // elsewhere since; `of` is the show they were made to. A relay can still give the copy from before it: `of` stays then.
   useEffect(() => {
     const of = keptOf(key, "of")
+    if (found && of && isNewer(of, found.show)) { out.current = of; return }
     if (!found?.show || of?.id === found.show.id) return
+    out.current = null
     setForm(of ? rebasedForm(form, of, found.show) : showFormFrom(found.show))
     if (of) { keep(key, "form", rebasedForm(form, of, found.show)); keep(key, "of", found.show) }
-  }, [found?.show?.id])
+  }, [found])
   if (!ctx) return null
   const readOnly = !ctx.signer || ctx.signer.readOnly
-  const set = (k, v) => setForm(f => { const next = { ...f, [k]: v }; keep(key, "form", next); keep(key, "of", found?.show); return next })
+  const set = (k, v) => setForm(f => { const next = { ...f, [k]: v }; keep(key, "form", next); keep(key, "of", out.current ?? found?.show); return next })
   const problem = showProblem(form, art)
   const blocked = found && asMeBlocked(found.slot)
+  // Only the list is left to send. The form now stands on the show that went out, with what was typed meanwhile.
+  const wentOut = show => {
+    out.current = show
+    setForm(f => { const next = showFormFrom(show); for (const k in next) if (f[k] !== form[k]) next[k] = f[k]; keep(key, "form", next); keep(key, "of", show); return next })
+  }
   const publish = async () => {
     setBusy(true); setErr("")
-    try { await send(ctx, form, out.current ? { ...found, show: out.current } : found); setDone(true); forgetForm(key) } catch (e) { if (e?.show) out.current = e.show; setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    try { await send(ctx, form, out.current ? { ...found, show: out.current } : found); setDone(true); forgetForm(key) } catch (e) { if (e?.show) wentOut(e.show); setErr(String(e?.message ?? e)) } finally { setBusy(false) }
   }
 
   return (

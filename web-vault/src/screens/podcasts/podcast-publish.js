@@ -38,21 +38,22 @@ export function showFormFrom(ev) {
 
 /**
  * The account's own show and its list of shows, from its relays: { show: newest 10154 or null, list: newest
- * 10064/10164 or null, lists: the newest of each of the two, slot, listKnown, silent }. `answered` counts relays that
- * sent their EOSE (askRelay), so a relay that timed out is never read as "no show". `ask` is for tests.
+ * 10064/10164 or null, lists: the newest of each of the two, slot, listKnown, silent, down }. `answered` counts relays
+ * that sent their EOSE (askRelay), so a relay that timed out is never read as "no show". `down`: your own relays whose
+ * socket failed. With one down, "no show" isn't known either: it may have the only copy. `ask` is for tests.
  *
  * `listKnown`: whether `list` is safe to build on. Saving a show signs the whole list again, so one built on an old copy,
  * or on none, drops every other show in it (web bug hunt 2026-12-22, #3). Your own write relays decide it, where the
  * list lives: none of them may be silent (`silent`: asked, no answer in time, so it may hold a newer copy). One that's
  * down (its socket failed) only passes when a list was found and more than half of the others answered, as for follows.
- * This browser's vault copy counts as a copy, not as an answer.
+ * This browser's vault copy, of the show or a list, counts as a copy, not as an answer.
  */
 export async function findOwnShow(ctx, { ask = askRelay } = {}) {
   const owner = String(ctx?.session?.pubkey ?? "").toLowerCase()
   const relays = uniq([...(ctx?.account?.relays?.write ?? []), ...(ctx?.account?.relays?.read ?? [])])
   const filter = { kinds: [KIND.nativeShow, ...OWNER_LIST_KINDS], authors: [owner] }
   const [kept, ...replies] = await Promise.all([
-    Promise.resolve(ctx?.vault?.outbox?.query({ ...filter, kinds: OWNER_LIST_KINDS })).catch(() => []),
+    Promise.resolve(ctx?.vault?.outbox?.query(filter)).catch(() => []),
     ...relays.map(url => ask(url, filter).catch(() => ({ events: [], answered: false }))),
   ])
   let show = null, list = null
@@ -66,8 +67,9 @@ export async function findOwnShow(ctx, { ask = askRelay } = {}) {
   const own = relays.map((url, i) => ({ url, ...replies[i] })).filter(r => (listed.length ? listed : ctx?.account?.relays?.write ?? []).includes(r.url))
   const answered = own.filter(r => r.answered).length
   const silent = own.filter(r => !r.answered && r.connected !== false).map(r => r.url)
+  const down = own.filter(r => r.connected === false && !r.answered).map(r => r.url)
   const listKnown = own.length > 0 && !silent.length && (answered === own.length || (!!list && answered * 2 > own.length))
-  return { show, list, lists: [...kinds.values()], slot: asMeSlot(!!show, replies.filter(r => r.answered).length), listKnown, silent }
+  return { show, list, lists: [...kinds.values()], slot: asMeSlot(!!show, down.length ? 0 : replies.filter(r => r.answered).length), listKnown, silent, down }
 }
 
 /** Why the show's Publish is off, or null. */
@@ -123,31 +125,33 @@ function editedTags(form, me, { latest, base, guid }) {
 /** Newer than what it replaces, also when that was signed by a clock a little ahead. */
 const after = old => Math.max(Math.floor(Date.now() / 1000), (old?.created_at ?? 0) + 1)
 
-/** The owner's 10064 and 10164 with the account in them: the shows as the newest list has them (`p` tags whole, with
- *  their relay hints), and each kind's own content and other tags. */
-function listTemplates(me, list, lists) {
-  const isShow = t => t[0] === "p", shows = (list?.tags ?? []).filter(isShow)
-  return ownerListEvents([me]).map(fresh => {
-    const own = [...lists, list].reduce((had, l) => (l?.kind === fresh.kind && isNewer(l, had) ? l : had), null) ?? list
-    const tags = own?.id === list?.id ? list?.tags ?? [] : [...own.tags.filter(t => !isShow(t)), ...shows]
-    return { ...fresh, created_at: after(own), content: own?.content ?? "", tags: [...tags.map(t => [...t]), ...(listedShows(list).has(me) ? [] : [["p", me]])] }
-  })
+/** The owner's 10064 and 10164 with the account in them, the newest first. Each keeps its own shows, content and other
+ *  tags; one that isn't there starts as a copy of the other, or is left out when a relay is down (`down`), as that one
+ *  may have it. Readers use the newest of the two, so the one that was newest is dated last. */
+function listTemplates(me, list, lists, down) {
+  const held = kind => [...lists, list].reduce((had, l) => (l?.kind === kind && isNewer(l, had) ? l : had), null)
+  const out = ownerListEvents([me]).filter(t => !down.length || !list || held(t.kind)).map(fresh => {
+    const own = held(fresh.kind) ?? list
+    return { ...fresh, created_at: after(own), content: own?.content ?? "", tags: [...(own?.tags ?? []).map(t => [...t]), ...(listedShows(own).has(me) ? [] : [["p", me]])] }
+  }).sort((a, b) => (b.kind === list?.kind) - (a.kind === list?.kind))
+  if (list && out[1]) out[0].created_at = Math.max(out[0].created_at, out[1].created_at + 1)
+  return out
 }
 
 /**
  * What publishing the show signs, in order: its 10154 (the account is the host, `p … host`), then the owner's 10064 and
- * 10164 with the account added to the shows already listed, so the host claim verifies (R0). Never the owner's kind 0,
+ * 10164 (listTemplates) with the account added to the shows already listed, so the host claim verifies (R0). Never the owner's kind 0,
  * 10002 or 10063 (ShowPublishFlow.showTemplates, as me). `previous`: the newest copy of the show being edited, `base`
  * the one the form was filled from; `guid`: for a show without one. `list`: the newest list, `lists` the newest of
- * each kind.
+ * each kind, `down` your relays that couldn't be asked.
  */
-export function showTemplates(form, owner, { guid = newGuid(), list = null, lists = [], previous = null, base = previous } = {}) {
+export function showTemplates(form, owner, { guid = newGuid(), list = null, lists = [], down = [], previous = null, base = previous } = {}) {
   const me = String(owner).toLowerCase()
   const show = previous
     ? { kind: KIND.nativeShow, created_at: after(previous), content: previous.content ?? "", tags: editedTags(form, me, { latest: previous, base, guid }) }
     : showEvent({ title: form.title.trim(), description: form.description.trim() || undefined, image: form.image || undefined, websites: [form.website.trim()],
       owner: me, guid, categories: [form.category.trim()], language: form.language.trim() || undefined })
-  return [show, ...listTemplates(me, list, lists)]
+  return [show, ...listTemplates(me, list, lists, down)]
 }
 
 /** Why the episode's Publish is off, or null. `upload`: { state: "none" | "sending" | "done" | "failed" }. */
@@ -183,12 +187,16 @@ export async function publishShow(ctx, form, found, { publish = publishAction, f
   if (!now.listKnown) throw new Error(listUnknown(now.silent))
   if (now.list && isNewer(now.list, list)) list = now.list
   const latest = show && now.show && isNewer(now.show, show) ? now.show : show
-  const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list, lists: now.lists ?? [], previous: latest, base: show })
+  const [showTemplate, ...lists] = showTemplates(form, ctx.session.pubkey, { guid: showGuidOf(show) || newGuid(), list, lists: [...(found?.lists ?? []), ...(now.lists ?? [])], down: now.down ?? [], previous: latest, base: show })
   const sent = await publish(ctx, showTemplate)
   // The owner's lists after the show: a reader finds the host claim once both are out. A list that no relay took
   // leaves the show "claimed" until the next save, so it is said, not hidden.
+  // The newest goes first. When it doesn't go out, the other would become the one readers use: only if it has every show.
   const failed = []
-  for (const t of lists) { try { await publish(ctx, t) } catch { failed.push(t.kind) } }
+  for (const t of lists) {
+    if (failed.some(f => [...listedShows(f)].some(pk => !listedShows(t).has(pk)))) { failed.push(t); continue }
+    try { await publish(ctx, t) } catch { failed.push(t) }
+  }
   if (failed.length === lists.length) throw Object.assign(new Error("Your show went out, but your list of shows didn't. Save again to fix it."), { show: sent.event })
   return sent.event
 }
