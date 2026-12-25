@@ -6,24 +6,27 @@ import { actionContext, publishAction } from "../../net/actions.js"
 import { titleFromFile } from "../song/song-publish.js"
 import { EMPTY_EPISODE, asMeBlocked, episodeProblem, episodeTemplate, findOwnShow, showFormFrom } from "./podcast-publish.js"
 import { PictureField, useAudioUpload, useOwnShow } from "./PodcastFields.jsx"
+import { forgetForm, useKept } from "./kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
 
 export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow, publish = publishAction }) {
   const [own, again] = useOwnShow(ctx, find)
-  const [form, setForm] = useState(EMPTY_EPISODE)
+  const key = `${ctx?.session?.pubkey}:episode`
+  const [form, setForm] = useKept(key, "form", EMPTY_EPISODE)
+  const [art, setArt] = useState("none")
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
   const [done, setDone] = useState(false)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
-  const [audioField, upload, resetUpload] = useAudioUpload(ctx, file => setForm(f => (f.title.trim() ? f : { ...f, title: titleFromFile(file.name) })))
+  const [audioField, upload, resetUpload] = useAudioUpload(ctx, file => setForm(f => (f.title.trim() ? f : { ...f, title: titleFromFile(file.name) })), key)
   if (!ctx) return null
   const readOnly = !ctx.signer || ctx.signer.readOnly
   const found = own.found
   const showTitle = showFormFrom(found?.show).title
-  const problem = episodeProblem(form, upload)
+  const problem = episodeProblem(form, upload, art)
   const doPublish = async () => {
     setBusy(true); setErr("")
-    try { await publish(ctx, episodeTemplate(form, upload.audio)); setDone(true) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    try { await publish(ctx, episodeTemplate(form, upload.audio)); setDone(true); forgetForm(key) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
   }
   const another = () => { setForm(EMPTY_EPISODE); resetUpload(); setDone(false) }
 
@@ -52,7 +55,7 @@ export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow
             {audioField}
             <label class="song-field"><span>Description (optional)</span><textarea name="description" rows={2} value={form.description} onInput={e => set("description", e.currentTarget.value)} /></label>
             <label class="song-field"><span>Show notes (optional)</span><textarea name="notes" rows={4} value={form.notes} onInput={e => set("notes", e.currentTarget.value)} /></label>
-            <PictureField ctx={ctx} label="Episode art (optional)" value={form.image} onChange={v => set("image", v)} />
+            <PictureField ctx={ctx} label="Episode art (optional)" value={form.image} onChange={v => set("image", v)} onState={setArt} />
             <button type="submit" class="primary song-publish-btn" disabled={!!problem || busy} aria-busy={busy || undefined}>{busy ? "Publishing…" : "Publish episode"}</button>
             {problem && (upload.state !== "none" || form.title) && <p class="muted small">{problem}</p>}
             {err && <p class="small song-err" role="alert">{err}</p>}

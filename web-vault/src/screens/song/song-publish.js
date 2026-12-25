@@ -3,6 +3,7 @@
 // (net/audio-publish.js songEvent). Kept free of the page so the tests can build the event.
 import { newGuid, songEvent } from "../../net/audio-publish.js"
 import { splitsFromDraft } from "../../readers/zap-splits.js"
+import { pictureProblem } from "../podcasts/podcast-publish.js"
 
 export const EMPTY_SONG = { title: "", artist: "", album: "", track: "", genre: "", notes: "", art: "", splits: [] }
 
@@ -17,11 +18,11 @@ export function trackNumber(raw) {
 }
 
 /** Why Publish is off, or null. `upload`: { state: "none" | "sending" | "done" | "failed" }. */
-export function songProblem(form, upload) {
+export function songProblem(form, upload, art) {
   if (upload?.state !== "done") return upload?.state === "sending" ? "Wait for the upload to finish." : "Choose an audio file."
   if (!form.title.trim()) return "Give the song a title."
   if (Number.isNaN(trackNumber(form.track))) return "The track number is a whole number from 1."
-  return null
+  return pictureProblem(art)
 }
 
 /** The split editor's Add: the person `entry` names (npub, nostr:npub or hex), at weight 1. Adding the first person
