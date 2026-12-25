@@ -468,7 +468,7 @@ class NostrService @Inject constructor(
     fun publishBlockedRelayList() { publishBlockedRelayListImpl() }
 
     /** [dropMesh]: the home vault this phone listed before, when it changed. */
-    fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) { publishServerListImpl(dropMesh, onRefused) }
+    fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}) { publishServerListImpl(dropMesh, onRefused, onPosted) }
 
     /** Adopts media servers from the owner's published kind 10063. See [syncOwnerServerList]. */
     fun syncServerList() {

@@ -108,6 +108,15 @@ enum EngagementTracker {
         return InteractionState(likedEventIds: [], zappedEventIds: [:], account: key)
     }
 
+    /// `state` with a zap of `sats` on `noteId` added.
+    static func adding(zap sats: Int, on noteId: String, to state: InteractionState) -> InteractionState {
+        InteractionState(
+            likedEventIds: state.likedEventIds,
+            zappedEventIds: state.zappedEventIds.merging([noteId: sats]) { _, new in new },
+            myReactions: state.myReactions, retractedReactionIds: state.retractedReactionIds,
+            repostedEventIds: state.repostedEventIds, account: state.account)
+    }
+
     /// Whether a saved state belongs to the account `key`.
     static func accepts(_ state: InteractionState, forKey key: String) -> Bool {
         state.account == key

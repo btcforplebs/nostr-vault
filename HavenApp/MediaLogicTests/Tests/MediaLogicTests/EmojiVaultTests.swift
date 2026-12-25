@@ -175,4 +175,32 @@ final class EmojiVaultTests: XCTestCase {
         let naddr = try XCTUnwrap(Bech32.encode(hrp: "naddr", data: tlv))
         XCTAssertEqual(EmojiVaultLogic.setAddress(fromPaste: "nostr:" + naddr), cats)
     }
+
+    // MARK: Offline, Stop and unanswered relays
+
+    func testStoppingOrBeingOfflineNeverMarksALinkDead() {
+        for code in [URLError.Code.cancelled, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed] {
+            XCTAssertFalse(EmojiVaultLogic.saysLinkIsDead(URLError(code)), "\(code)")
+        }
+        XCTAssertFalse(EmojiVaultLogic.saysLinkIsDead(CancellationError()))
+        XCTAssertTrue(EmojiVaultLogic.saysLinkIsDead(URLError(.cannotFindHost)))
+        XCTAssertTrue(EmojiVaultLogic.saysLinkIsDead(URLError(.badServerResponse)))
+        XCTAssertEqual(EmojiVaultLogic.Tally(saved: 2, notTried: 7).summary, "Saved 2 · 7 not checked, no connection")
+    }
+
+    func testASetWhoseRelayDidNotAnswerStaysInThePicker() {
+        func set(_ address: String, _ title: String) -> EmojiLibrary.EmojiSet { .init(address: address, title: title, emojis: []) }
+        let shown = [set(cats, "Cats"), set(birds, "Birds")]
+        XCTAssertEqual(EmojiListParse.sets(addresses: [cats, birds], found: [birds: set(birds, "New birds")], shown: shown),
+                       [set(cats, "Cats"), set(birds, "New birds")])
+        // Taken off the list: gone, whatever was shown.
+        XCTAssertEqual(EmojiListParse.sets(addresses: [birds], found: [:], shown: shown), [set(birds, "Birds")])
+    }
+
+    func testEditingTheQuickBarNeverSendsAReaction() {
+        let heart = ReactionPick("❤️")
+        XCTAssertEqual(EmojiPalette.tap(editingBar: false, slot: nil), .react)
+        XCTAssertEqual(EmojiPalette.tap(editingBar: true, slot: heart), .replace(heart))
+        XCTAssertEqual(EmojiPalette.tap(editingBar: true, slot: nil), .chooseSlotFirst)
+    }
 }

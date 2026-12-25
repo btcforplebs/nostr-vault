@@ -29,6 +29,8 @@ struct DivineComposeView: View {
     @State private var isPosting = false
     @State private var status: String?
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
 
@@ -95,6 +97,7 @@ struct DivineComposeView: View {
             .ignoresSafeArea()
         }
         #endif
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
         .onDisappear { player?.pause() }
         .interactiveDismissDisabled(isPosting)
     }
@@ -243,10 +246,13 @@ struct DivineComposeView: View {
         player?.pause()
         player = nil
         looper = nil
+        // It's being replaced: if the new one can't be used, Post must not
+        // send a clip the preview no longer shows.
+        clip?.cleanUp()
+        clip = nil
         do {
             let prepared = try await PreparedClip.make(from: source)
             try? FileManager.default.removeItem(at: source)
-            clip?.cleanUp()
             clip = prepared
             let item = AVPlayerItem(url: prepared.videoURL)
             let queue = AVQueuePlayer()
@@ -266,9 +272,10 @@ struct DivineComposeView: View {
         isPosting = true
         error = nil
         player?.pause()
-        let lock = ModePostPublisher.lockAccount(configService: configService)
+        let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
         Task {
             do {
+                try ModePostPublisher.checkStill(lock)
                 status = "Uploading video…"
                 let video = try await ModePostPublisher.upload(
                     fileURL: clip.videoURL, mimeType: "video/mp4",
@@ -276,6 +283,7 @@ struct DivineComposeView: View {
                     progress: { fraction in
                         Task { @MainActor in status = "Uploading video… \(Int(fraction * 100))%" }
                     })
+                try ModePostPublisher.checkStill(lock)
                 status = "Uploading cover…"
                 let poster = try await ModePostPublisher.upload(
                     data: clip.posterJPEG, mimeType: "image/jpeg",
@@ -288,15 +296,8 @@ struct DivineComposeView: View {
                                      title: trimmedTitle, caption: trimmedCaption,
                                      publishedAt: Int(Date().timeIntervalSince1970))
 
-                // The relay's own timeout only starts once its socket connects,
-                // so a socket stuck connecting would never report; stop waiting
-                // after a deadline of our own.
                 let once = ResumeOnce()
                 let divineResult = await withCheckedContinuation { (continuation: CheckedContinuation<(Bool, String)?, Never>) in
-                    Task {
-                        try? await Task.sleep(for: .seconds(Self.divineRelayDeadline))
-                        if once.claim() { continuation.resume(returning: (false, "it didn't answer")) }
-                    }
                     Task {
                         do {
                             let event = try await ModePostPublisher.publish(
@@ -308,17 +309,21 @@ struct DivineComposeView: View {
                                 guard relay == ReelsFeedService.divineRelay, once.claim() else { return }
                                 continuation.resume(returning: (ok, message))
                             }
+                            // The relay's own timeout only starts once its socket
+                            // connects, so a socket stuck connecting would never
+                            // report; stop waiting after a deadline of our own.
+                            // It starts here, once the post is signed and sent: a
+                            // slow signer used to close the sheet as "Posted".
+                            Task {
+                                try? await Task.sleep(for: .seconds(Self.divineRelayDeadline))
+                                if once.claim() { continuation.resume(returning: (false, "it didn't answer")) }
+                            }
                             // Without the profile, diVine shows the post with no
                             // name and can't find the account in search.
                             await ModePostPublisher.sendProfile(of: event.pubkey, to: ReelsFeedService.divineRelay,
                                                                 nostrService: nostrService)
                         } catch {
-                            guard once.claim() else {
-                                // The sheet already closed on the relay deadline;
-                                // a refused or failed post must still be seen.
-                                ErrorNotificationManager.shared.show(error.localizedDescription)
-                                return
-                            }
+                            guard once.claim() else { return }
                             self.error = error.localizedDescription
                             continuation.resume(returning: nil)
                         }

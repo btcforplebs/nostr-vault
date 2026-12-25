@@ -51,6 +51,17 @@ class VideoPlayerCache: ObservableObject {
         return cache[url] === player
     }
 
+    /// `player` starts with sound: any other clip playing with sound stops
+    /// (VideoCacheRules.silenced). Nil: something outside the cache does.
+    func pauseOthers(than player: AVPlayer?) {
+        lock.lock()
+        let kept = Array(cache.values)
+        lock.unlock()
+        let states = kept.map { (key: ObjectIdentifier($0), playing: $0.timeControlStatus != .paused, muted: $0.isMuted) }
+        let quiet = VideoCacheRules.silenced(states, starting: player.map { ObjectIdentifier($0) })
+        for other in kept where quiet.contains(ObjectIdentifier(other)) { other.pause() }
+    }
+
     /// Stores a newly built player, evicting the LRU entry when over the limit —
     /// but never the full-screen/PiP video, which must keep playing while feed
     /// cells create players underneath it.

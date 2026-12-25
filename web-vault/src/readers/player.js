@@ -14,6 +14,8 @@ const listeners = new Map() // listener → wants the playing position (time) as
 let audio = null
 let stopHls = null // the hls.js feeding a minimized stream, when the browser can't play HLS itself
 let hlsGaveUp = false // that hls.js stopped for good: Play builds a new one rather than playing an empty element
+let loadFailed = false // the item's file didn't load: Play asks for it again, where a paused element would stay silent
+let placed = true // false while an episode that resumes hasn't reached its saved place, so 0:00 isn't kept over it
 let hlsLoad // how hls.js is loaded: attachHls's own import unless a test sets one (setHlsLoader)
 // A live window's own <video>, minimized (live-video.js): the bar plays and pauses it instead of the audio element,
 // so the stream carries on with no reload. { video, unwire }.
@@ -58,17 +60,20 @@ export function element(make = () => new Audio()) {
   audio.addEventListener("timeupdate", () => { set({ time: audio.currentTime || 0 }); notePlace(false) })
   audio.addEventListener("durationchange", () => set({ duration: Number.isFinite(audio.duration) ? audio.duration : 0 }))
   audio.addEventListener("ended", ended)
-  audio.addEventListener("error", () => { if (adopted) return; if (!current()?.live || !stopHls) set({ playing: false, error: loadErrorText(current()) }) })
+  audio.addEventListener("error", () => { if (adopted) return; if (!current()?.live || !stopHls) { loadFailed = true; set({ playing: false, error: loadErrorText(current()) }) } })
   return audio
 }
 
-function load(index) {
+/** Loads the queue's item at `index`; `from`: where a second try carries on. */
+function load(index, from = 0) {
   const t = state.queue[index]
   if (!t) return
   dropAdopted()
   const a = element()
   // An episode picks up where it was left (Audio plan B2), as a minimized video does at its time.
-  const start = t.video ? t.at ?? 0 : (!t.live && places().start(t)) || 0
+  const start = from || (t.video ? t.at ?? 0 : (!t.live && places().start(t)) || 0)
+  loadFailed = false
+  placed = !(start > 0)
   const rate = allowsSpeed(t) ? clampedSpeed(t.rate ?? 1) : 1
   set({ index, time: start, duration: t.duration ?? 0, error: "", rate })
   a.defaultPlaybackRate = rate
@@ -79,7 +84,7 @@ function load(index) {
   if (!t.live && !t.video && !skipsBySeconds(t)) rememberRecent(trackArtist(t))
   if (start > 0) {
     // A position before the file's length is known is lost: seek once there is one.
-    a.addEventListener?.("loadedmetadata", () => { if (current() === t) { a.currentTime = start; a.playbackRate = rate } }, { once: true })
+    a.addEventListener?.("loadedmetadata", () => { if (current() === t) { a.currentTime = start; a.playbackRate = rate; placed = true } }, { once: true })
   }
   if (t.live && playMode(a) === "hlsjs") {
     // hls.js loads itself and the stream first: playing before that plays nothing, so play once there is something.
@@ -132,6 +137,7 @@ function playbackState(value, ms = globalThis.navigator?.mediaSession) {
 function notePlace(flush) {
   const t = current()
   if (!t || t.live || t.video || !audio) return
+  if (!placed && !(audio.currentTime > 0)) return // never opened: its saved place stands
   places().note(t, audio.currentTime || 0, Number.isFinite(audio.duration) ? audio.duration : t.duration ?? 0, flush)
 }
 
@@ -335,8 +341,9 @@ function ended() {
   next()
 }
 
-/** A minimized stream whose hls.js gave up: Play (the bar's, the lock screen's) starts it over with a new one. */
-const restartDeadStream = () => (current()?.live && hlsGaveUp ? (load(state.index), true) : false)
+/** A minimized stream whose hls.js gave up, or a song, episode or video that didn't load: Play (the bar's, the lock
+ *  screen's, the song's own) loads it again. */
+const restartDeadStream = () => (current()?.live && hlsGaveUp ? (load(state.index), true) : loadFailed && current() ? (load(state.index, state.time), true) : false)
 
 /** In a live voice room Play says why it waits instead of playing (player-guard.js). -> held */
 const heldByRoom = () => { if (!roomHoldsPlayer() || !current()) return false; set({ playing: false, error: ROOM_HOLD_TEXT }); return true }
@@ -382,7 +389,7 @@ export function previous() {
 export function seek(seconds) { const a = element(); if (current() && !current().live) a.currentTime = Math.max(0, seconds) }
 
 /** For tests: forget the element and the queue. */
-export function resetPlayer() { letGo(); stopHls?.(); stopHls = null; hlsGaveUp = false; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
+export function resetPlayer() { letGo(); stopHls?.(); stopHls = null; hlsGaveUp = false; loadFailed = false; placed = true; audio = null; resume = null; const gone = state.queue; state = { ...EMPTY }; release(gone); for (const f of listeners.keys()) f(state) }
 
 /** For tests: how hls.js is loaded (undefined: the real import). */
 export function setHlsLoader(load) { hlsLoad = load }

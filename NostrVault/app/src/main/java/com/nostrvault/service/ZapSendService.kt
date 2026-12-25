@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.util.Bolt11
 import com.nostrvault.util.RelayGiven
 import com.nostrvault.ui.notification.NotificationManager
@@ -67,6 +68,8 @@ class ZapSendService @Inject constructor(
         class PaymentFailed(val detail: String, val notPaid: Boolean = false) : ZapError("Payment failed: $detail")
         /** Sent, but the wallet never confirmed: not a failure. Its receipt may still light the bolt (ZapConfirm). */
         class MayStillArrive : ZapError("Sent. Your wallet hasn't confirmed yet, so it may still arrive.")
+        /** The account was switched after the tap: the zap is not sent as the other one. */
+        class AccountChanged : ZapError("The account changed before the zap was sent, so nothing was paid. Switch back and zap again.")
         /** A zap on this note is still pending; a second tap sends another (PendingZaps). */
         class StillPending : ZapError("Your last zap here may still be on its way. Tap zap again to send another.")
     }
@@ -113,13 +116,34 @@ class ZapSendService @Inject constructor(
         if (amountSats > MAX_ZAP_SATS) {
             return Result.failure(ZapError.PaymentFailed("Zap amount exceeds safety limit", notPaid = true))
         }
+        // The account at the tap signs the zap: the lookups below take seconds, enough for a switch.
+        val lock = nostrService.lockPostingAccount()
         // The NWC wallet pays; with none linked the zap is refused.
         val config = configStore.config.value
         if (!hasZapWallet(walletStatus?.current(), config.nwcURI)) return Result.failure(ZapError.NoWallet())
         val pendingKey = com.nostrvault.data.audio.ZapRequestTags.pendingKey(noteId, item?.pendingItem, notePubkey)
-        if (!pendingZaps.mayZap(pendingKey)) {
-            return Result.failure(ZapError.StillPending())
+        val claim = pendingZaps.claim(pendingKey) ?: return Result.failure(ZapError.StillPending())
+        return try {
+            sendClaimed(claim, lock, config, noteId, notePubkey, amountSats, message, addressTag, extraReceiptRelays, item)
+        } finally {
+            // Failed or cancelled before the wallet was asked: the note can be zapped again at once.
+            claim.release()
         }
+    }
+
+    /** [zapNote] once its key is claimed. */
+    private suspend fun sendClaimed(
+        claim: PendingZaps.Claim,
+        lock: PostingAccount.Lock,
+        config: com.nostrvault.relay.HavenConfig,
+        noteId: String,
+        notePubkey: String,
+        amountSats: Int,
+        message: String,
+        addressTag: String?,
+        extraReceiptRelays: List<String>,
+        item: com.nostrvault.data.audio.AudioZapItem?,
+    ): Result<Unit> {
         val amountMsat = amountSats.toLong() * 1000
 
         // 1. Resolve the recipient's lightning address (LUD-16 or LUD-06),
@@ -174,7 +198,9 @@ class ZapSendService @Inject constructor(
                 itemTags = item?.tags.orEmpty(), lnurl = lnurlTag,
             )
             val signed = try {
-                nostrService.signEventAsync(kind = 9734, content = com.nostrvault.util.ZapComment.content(message), tags = tags)
+                nostrService.signEventAsync(kind = 9734, content = com.nostrvault.util.ZapComment.content(message), tags = tags, lockedTo = lock)
+            } catch (e: PostingAccount.AccountChangedException) {
+                return Result.failure(ZapError.AccountChanged())
             } catch (e: Exception) {
                 Log.w(TAG, "Zap request signing failed: ${e.message}")
                 null
@@ -206,18 +232,24 @@ class ZapSendService @Inject constructor(
         // 4. Pay through the NWC wallet, and watch for the zap's own receipt meanwhile: either
         // one proves it went (ZapConfirm). Only a receipt-carrying zap can be
         // watched; a plain invoice has only the wallet's word.
-        pendingZaps.begin(pendingKey)
         val receipt = receiptRelays.takeIf { zapRequestJson != null && it.isNotEmpty() }
             ?.let { relays -> ReceiptWatch(invoice, ZapConfirm.receiptFilter(notePubkey, noteId, requestedAt), relays) }
+        // Last check before money moves: the account that tapped is the one that signs the zap, and
+        // a switch would send it as someone else. A plain invoice had no signing step to check this.
+        try {
+            nostrService.requireStillPostingAs(lock, eventPubkey = null)
+        } catch (e: PostingAccount.AccountChangedException) {
+            return Result.failure(ZapError.AccountChanged())
+        }
         val payment = try {
             pay(invoice, receipt, zapRequestJson)
         } finally {
-            pendingZaps.answered(pendingKey)
+            claim.answered()
         }
         return when (payment) {
             Payment.Paid -> {
                 Log.i(TAG, "Zap paid ($amountSats sats)")
-                pendingZaps.end(pendingKey)
+                claim.end()
                 // Optimistic local bump; the real kind-9735 receipt overwrites this
                 // when the engagement subscriptions next ingest it.
                 feedService.zapNote(noteId, amountSats.toLong())
@@ -227,14 +259,14 @@ class ZapSendService @Inject constructor(
                 Log.i(TAG, "Zap sent, wallet unconfirmed; watching for its receipt")
                 if (receipt != null) {
                     watchLate(
-                        receipt, pendingKey, noteId, notePubkey, amountSats, payment.walletSilent,
+                        receipt, claim, noteId, notePubkey, amountSats, payment.walletSilent,
                         WalletApp.of(config.nwcURI, config.nwcWalletApp),
                     )
                 }
                 Result.failure(ZapError.MayStillArrive())
             }
             is Payment.Failed -> {
-                pendingZaps.end(pendingKey)
+                claim.end()
                 val e = payment.error
                 Log.w(TAG, "Zap payment failed: ${e.message}")
                 val notPaid = e is NWCNotSentException || (e is NWCWalletException && e.refusedBeforePaying)
@@ -311,7 +343,7 @@ class ZapSendService @Inject constructor(
      */
     private fun watchLate(
         watch: ReceiptWatch,
-        pendingKey: String,
+        claim: PendingZaps.Claim,
         noteId: String,
         notePubkey: String,
         amountSats: Int,
@@ -323,7 +355,7 @@ class ZapSendService @Inject constructor(
                 while (!receiptSeen(watch)) delay(ZapConfirm.RECEIPT_POLL_MS)
                 true
             } == true
-            pendingZaps.end(pendingKey)
+            claim.end()
             val name = nostrService.profiles.value[notePubkey]?.bestName ?: notePubkey.take(8)
             if (!seen) {
                 if (walletSilent) {

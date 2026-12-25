@@ -79,6 +79,16 @@ export const keptMedia = pubkey => shown.get(pubkey)
 /** Remember a full list for `pubkey` (the picker's own ask), so Media opens on it too. */
 export const keepMedia = (pubkey, kept) => shown.set(pubkey, kept)
 
+/** `blobs` with the ones just uploaded first, each once. */
+const withAdded = (blobs, added) => [...added, ...blobs.filter(b => !added.some(a => a.sha256 === b.sha256))]
+const galleries = new Set() // open galleries' (pubkey, added) listeners
+/** Files just uploaded: into the kept list and every open gallery, also when the page that sent them was left. */
+export function addUploaded(pubkey, added) {
+  const kept = shown.get(pubkey)
+  if (kept?.found) shown.set(pubkey, { ...kept, found: { ...kept.found, blobs: withAdded(kept.found.blobs, added) } })
+  for (const f of galleries) f(pubkey, added)
+}
+
 export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
   const me = ctx.session.pubkey
   const [servers, setServers] = useState(() => shown.get(me)?.servers ?? null)
@@ -108,6 +118,11 @@ export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
     shown.set(me, { servers: s, found: { ...r, done: true }, at: Date.now() })
     setServers(s); setFound({ ...r, done: true })
   }
+  useEffect(() => {
+    const add = (pubkey, added) => { if (pubkey === me) setFound(x => x && ({ ...x, blobs: withAdded(x.blobs, added) })) }
+    galleries.add(add)
+    return () => galleries.delete(add)
+  }, [me])
   const drawn = useRef(null) // the account this card last opened for
   useEffect(() => {
     const entering = drawn.current !== me
@@ -157,7 +172,7 @@ export function BlossomGallery({ ctx, filter = "all", refreshes = 0 }) {
   return (
     <div class="blossom" ref={setBox}>
       <BlossomStats blobs={found.blobs} servers={servers} status={found.status} pending={!found.done} />
-      <BlossomUpload ctx={ctx} servers={servers} onAdded={added => setFound(x => ({ ...x, blobs: [...added, ...x.blobs.filter(b => !added.some(a => a.sha256 === b.sha256))] }))} />
+      <BlossomUpload ctx={ctx} servers={servers} onAdded={added => addUploaded(me, added)} />
       {note && <div class="status-line">{note}</div>}
       {listed.length > 1 && (
         <MediaSortBar sorts={SORTS} sort={sort} onSort={x => { setSort(x); saveSort(x) }} layouts={LAYOUTS} layout={layout} onLayout={l => { setLayout(l); saveLayout(l) }} />

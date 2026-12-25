@@ -70,7 +70,12 @@ export async function findOwnShow(ctx, { ask = askRelay } = {}) {
 }
 
 /** Why the show's Publish is off, or null. */
-export const showProblem = form => (form.title.trim() ? null : "Give the show a title.")
+export const showProblem = (form, art) => (form.title.trim() ? pictureProblem(art) : "Give the show a title.")
+
+/** Why a picture stops Publish, or null. A song or an episode can't be edited on the web afterwards, so it never goes
+ *  out without the cover that was picked for it. `art`: "sending" | "failed" | anything else. */
+export const pictureProblem = art =>
+  art === "sending" ? "Wait for the picture to finish uploading." : art === "failed" ? "The picture didn't upload. Choose it again or remove it." : null
 
 /**
  * What publishing the show signs, in order: its 10154 (the account is the host, `p … host`), then the owner's 10064 and
@@ -86,29 +91,34 @@ export function showTemplates(form, owner, { guid = newGuid(), list = null, prev
     websites: first(form.website, kept.websites), owner: me, guid, cohosts: kept.cohosts,
     categories: first(form.category.toLowerCase(), kept.categories.map(c => c.toLowerCase())), language: form.language.trim() || undefined,
   })
+  const host = show.tags.findIndex(t => t[0] === "i")
+  show.tags.splice(host, 0, ...kept.people.filter(t => !(t[1].toLowerCase() === me && t[2] === "host")).map(t => [...t]))
   show.tags.splice(show.tags.length - 1, 0, ...kept.other.map(t => [...t]))
+  show.content = kept.content
   return [show, ...ownerListEvents(addingShow(me, [...listedShows(list)]))]
 }
 
 // The tags showEvent writes; any other tag an edit carries over as it was.
 const SHOW_TAGS = new Set(["title", "image", "description", "website", "p", "i", "k", "t", "language", "alt"])
 /** What the form doesn't edit but an edit must keep (showFormFrom reads only the first website and category):
- *  cohosts, the websites and categories after the first, and tags from other apps. */
+ *  cohosts, everyone else it names with their role (a guest, another host), the websites and categories after the
+ *  first, tags from other apps, and the event's own text. */
 function keptFromShow(ev) {
   const tags = (ev?.tags ?? []).filter(t => Array.isArray(t) && typeof t[0] === "string")
   const values = name => tags.filter(t => t[0] === name && t[1]).map(t => String(t[1]))
   return {
     cohosts: tags.filter(t => t[0] === "p" && t[2] === "cohost" && t[1]).map(t => String(t[1])),
+    people: tags.filter(t => t[0] === "p" && t[2] !== "cohost" && typeof t[1] === "string" && t[1]), content: typeof ev?.content === "string" ? ev.content : "",
     websites: values("website").slice(1), categories: values("t").slice(1),
     other: tags.filter(t => !SHOW_TAGS.has(t[0])),
   }
 }
 
 /** Why the episode's Publish is off, or null. `upload`: { state: "none" | "sending" | "done" | "failed" }. */
-export function episodeProblem(form, upload) {
+export function episodeProblem(form, upload, art) {
   if (upload?.state !== "done") return upload?.state === "sending" ? "Wait for the upload to finish." : "Choose an audio file."
   if (!form.title.trim()) return "Give the episode a title."
-  return null
+  return pictureProblem(art)
 }
 
 /** The unsigned episode (54), signed by the account as its own show. `audio`: publishAudio's result. */
@@ -126,7 +136,8 @@ export const listUnknown = (silent = []) => `Your list of shows couldn't be chec
 /**
  * Signs and sends the show. The relays are read once more first: a new show (`found.show` null) is refused unless the
  * slot is still free, as Apple's publishShow does, and any save is refused, with nothing signed, while your list of
- * shows isn't known (findOwnShow `listKnown`). An edit keeps its guid. -> the 10154 sent. `publish` / `find` are
+ * shows isn't known (findOwnShow `listKnown`). An edit keeps its guid. A show that went out without its list throws with
+ * the 10154 as `show`: saving again with that as `found.show` finishes it. -> the 10154 sent. `publish` / `find` are
  * for tests.
  */
 export async function publishShow(ctx, form, found, { publish = publishAction, find = findOwnShow } = {}) {
@@ -141,6 +152,6 @@ export async function publishShow(ctx, form, found, { publish = publishAction, f
   // leaves the show "claimed" until the next save, so it is said, not hidden.
   const failed = []
   for (const t of lists) { try { await publish(ctx, t) } catch { failed.push(t.kind) } }
-  if (failed.length === lists.length) throw new Error("Your show went out, but your list of shows didn't. Save again to fix it.")
+  if (failed.length === lists.length) throw Object.assign(new Error("Your show went out, but your list of shows didn't. Save again to fix it."), { show: sent.event })
   return sent.event
 }

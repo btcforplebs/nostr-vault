@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.PeopleSearchRank
 import com.nostrvault.service.NostrService
+import com.nostrvault.ui.components.ChatMentionTokens
 import com.nostrvault.ui.components.NostrMentions
 import com.nostrvault.ui.theme.*
 import com.nostrvault.service.ownSearchPubkeys
@@ -139,11 +140,9 @@ private const val MENTION_LIMIT = 8
         _mentionResults.value = emptyList()
     }
 
-    /** Display token shown in the editor for a mention (e.g. "@Alice"). */
-    internal fun ComposeNoteViewModel.mentionToken(name: String, pubkey: String): String {
-        val clean = name.replace('\n', ' ').trim()
-        return "@" + clean.ifEmpty { pubkey.take(8) }
-    }
+    /** Display token shown in the editor for a mention (e.g. "@Alice"); a second Alice gets "@Alice·<8 hex>". */
+    internal fun ComposeNoteViewModel.mentionToken(name: String, pubkey: String): String =
+        ChatMentionTokens.token(name, pubkey, mentionMap)
 
     /**
      * Converts `nostr:npub1…`/`nostr:nprofile1…` references to readable `@name`
@@ -161,17 +160,7 @@ private const val MENTION_LIMIT = 8
 
     /**
      * Converts `@name` display tokens back to canonical `nostr:npub…` references for
-     * publishing and draft persistence. Longest tokens first so a shorter name that is
-     * a prefix of another doesn't clobber it; a trailing word-boundary guards against
-     * partial matches inside other words.
+     * publishing and draft persistence ([ComposeMentionTokens]).
      */
-    internal fun ComposeNoteViewModel.convertMentionsToNostr(text: String): String {
-        if (mentionMap.isEmpty()) return text
-        var result = text
-        for ((token, pubkey) in mentionMap.entries.sortedByDescending { it.key.length }) {
-            val npub = nostrService.hexToNpub(pubkey) ?: continue
-            val pattern = Regex(Regex.escape(token) + """(?![\p{L}\p{N}_])""")
-            result = pattern.replace(result) { "nostr:$npub" }
-        }
-        return result
-    }
+    internal fun ComposeNoteViewModel.convertMentionsToNostr(text: String): String =
+        ComposeMentionTokens.toNostr(text, mentionMap, nostrService::hexToNpub)

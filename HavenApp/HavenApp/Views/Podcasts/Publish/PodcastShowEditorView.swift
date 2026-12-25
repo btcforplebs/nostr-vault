@@ -20,6 +20,7 @@ struct PodcastShowEditorView: View {
     @State private var title = ""
     @State private var about = ""
     @State private var cover = ""
+    @State private var coverUploading = false
     @State private var website = ""
     @State private var category = ""
     @State private var showKey: String?
@@ -69,7 +70,7 @@ struct PodcastShowEditorView: View {
             TextField("What it's about", text: $about, axis: .vertical)
                 .lineLimit(3...6)
                 .textFieldStyle(.roundedBorder)
-            PublishCoverPicker(url: $cover)
+            PublishCoverPicker(url: $cover, uploading: $coverUploading)
             TextField("Website (optional)", text: $website)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -89,7 +90,7 @@ struct PodcastShowEditorView: View {
             }
             Button(editing == nil ? "Create show" : "Save changes", action: save)
                 .buttonStyle(.borderedProminent)
-                .disabled(ShowPublishFlow.showProblem(title: title, image: cover, website: website) != nil
+                .disabled(coverUploading || ShowPublishFlow.showProblem(title: title, image: cover, website: website) != nil
                           || (editing == nil && asMeSlot == nil))
             if let why = ShowPublishFlow.showProblem(title: title, image: cover, website: website), !title.isEmpty {
                 Text(why).font(.appSystem(size: 12)).foregroundColor(.secondary)

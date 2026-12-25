@@ -68,7 +68,9 @@ struct EmojiVaultView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20, pinnedViews: []) {
                 GenmojiAddCard()
-                if pages.isEmpty {
+                if pages.isEmpty, library.answeredFor != nostr.activeHexPubkey {
+                    notLoadedState
+                } else if pages.isEmpty {
                     emptyState
                 } else {
                     summaryCard(pages)
@@ -131,6 +133,25 @@ struct EmojiVaultView: View {
     }
 
     // MARK: Sections
+
+    /// No relay has answered for the list yet, so "No emoji sets yet" can't be said.
+    private var notLoadedState: some View {
+        VStack(spacing: 12) {
+            if library.isReading {
+                ProgressView()
+                Text("Loading your emoji sets…").foregroundColor(.secondary)
+            } else {
+                Text("Your emoji sets didn't load. No relay answered.")
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Try again") { library.refreshNow() }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .font(.appSystem(size: 14))
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+    }
 
     private var emptyState: some View {
         VStack(spacing: 12) {
@@ -555,7 +576,7 @@ private struct AddEmojiSetSheet: View {
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
-                        .onChange(of: text) { _, _ in found = nil; problem = nil }
+                        .onChange(of: text) { _, _ in found = nil; problem = nil; looking = false }
                 } footer: {
                     Text("Paste a link to an emoji set (kind 30030) from any Nostr app.")
                 }
@@ -592,6 +613,8 @@ private struct AddEmojiSetSheet: View {
         looking = true
         Task {
             let result = await EmojiVaultStore.shared.lookUpSet(address)
+            // The link was changed meanwhile: this answer is for the old one.
+            guard address == self.address else { return }
             looking = false
             if let result { found = result.set } else { problem = "That set wasn't found on your relays or its author's." }
         }

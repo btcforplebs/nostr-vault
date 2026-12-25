@@ -636,30 +636,77 @@ struct SetupWizardView: View {
                 nostr.postEvent(relayList)
             }
 
-            await NewAccountProfile(
-                upload: { photo in
-                    // The upload signs with this key and stores the blob in the
-                    // device's relay before mirroring it, so wait for the relay.
-                    // A photo that can't be hosted outside is left off rather
-                    // than published as a URL only this phone can serve.
-                    _ = await RelayProcessManager.shared.ensureRelayReady(timeout: 30)
-                    return try await ModePostPublisher.upload(
-                        data: photo, mimeType: "image/jpeg", configService: configService, nostrService: nostr).url
-                },
-                latest: { await nostr.fetchNewestReplaceable(kind: 0, for: ownerHex, alsoAsk: [])?.content },
-                send: { profile in
-                    guard let content = ProfileMetadataMerge.encode(profile),
-                          let metadata = await nostr.signEventAsync(kind: 0, content: content, tags: [], signAsNpub: ownerNpub),
-                          ProfileSaveGuard.mayPublish(kind: metadata.kind, signedPubkey: metadata.pubkey,
-                                                      profilePubkey: ownerHex, formLoadedFor: ownerHex) else { return nil }
-                    nostr.postEvent(metadata)
-                    return metadata.created_at
-                },
-                photoFailed: {
-                    ErrorNotificationManager.shared.show("Your profile photo didn't upload. You can add it in Edit Profile.")
+            var profile: [String: String] = [:]
+            if !name.isEmpty {
+                profile[ProfileMetadataMerge.name] = name
+                profile[ProfileMetadataMerge.displayName] = name
+            }
+            // The name goes out before the photo: the upload can take half a
+            // minute and more, and an app closed meanwhile would leave the
+            // account with neither.
+            let named = await publishFirstProfile(profile, tags: [], as: ownerNpub, hex: ownerHex, after: nil)
+            // The name is out: only the photo is still to add.
+            if named != nil { profile = [:] }
+            if let photo {
+                // The upload signs with this key and stores the blob in the
+                // device's relay before mirroring it, so wait for the relay.
+                // A photo that can't be hosted outside is left off rather
+                // than published as a URL only this phone can serve.
+                _ = await RelayProcessManager.shared.ensureRelayReady(timeout: 30)
+                if let blob = try? await ModePostPublisher.upload(
+                    data: photo, mimeType: "image/jpeg", configService: configService, nostrService: nostr
+                ) {
+                    profile[ProfileMetadataMerge.picture] = blob.url.absoluteString
+                } else {
+                    ErrorNotificationManager.shared.show("Your profile photo didn't upload. You can add it in Edit Profile.", style: .warning)
                 }
-            ).publish(name: name, photo: photo)
+            }
+            await fillFirstProfile(profile, as: ownerNpub, hex: ownerHex, named: named)
         }
+    }
+
+    /// Adds `missing` (the photo, and the name if it couldn't be signed
+    /// before) to the new account's profile. A kind 0 replaces the whole
+    /// profile, and a bio or lightning address may have been saved during the
+    /// upload, so it starts from the newest one and keeps its fields and tags.
+    /// If that can't be read, nothing is published (as in Edit Profile).
+    @MainActor
+    private func fillFirstProfile(_ missing: [String: String], as ownerNpub: String, hex: String, named: NostrEvent?) async {
+        guard !missing.isEmpty else { return }
+        let nostr = NostrService.shared
+        let lookup = await nostr.lookupNewestReplaceable(kind: 0, for: hex, alsoAsk: RelayConfiguration.profileLookupRelays(
+            ownerRelays: (nostr.outboxRelays[hex] ?? []) + (nostr.relayLists[hex] ?? [])))
+        let base: NostrEvent?
+        switch ProfileMetadataMerge.fillBase(found: lookup.event?.created_at, confirmedNone: lookup.confirmedNone,
+                                             sent: named?.created_at, shown: nostr.profiles[hex]?.metadataCreatedAt) {
+        case .found: base = lookup.event
+        case .sent: base = named
+        case .none: base = nil
+        case .unknown:
+            RelayProcessManager.shared.addLog("Setup: the newest profile couldn't be read; not finished", level: "WARN")
+            ErrorNotificationManager.shared.show("Couldn't finish your profile. You can finish it in Edit Profile.", style: .warning)
+            return
+        }
+        guard let filled = ProfileMetadataMerge.filling(missing, into: ProfileMetadataMerge.parseContent(base?.content)) else { return }
+        if await publishFirstProfile(filled, tags: base?.tags ?? [], as: ownerNpub, hex: hex, after: base) == nil {
+            ErrorNotificationManager.shared.show("Couldn't finish your profile. You can finish it in Edit Profile.", style: .warning)
+        }
+    }
+
+    /// Publishes `profile` as the new key's kind 0, dated after `earlier` so
+    /// it replaces it. nil when there was nothing to publish or no signature.
+    @MainActor
+    private func publishFirstProfile(_ profile: [String: Any], tags: [[String]], as ownerNpub: String, hex: String,
+                                     after earlier: NostrEvent?) async -> NostrEvent? {
+        let nostr = NostrService.shared
+        guard !profile.isEmpty,
+              let content = ProfileMetadataMerge.encode(profile),
+              let metadata = await nostr.signEventAsync(kind: 0, content: content, tags: tags, signAsNpub: ownerNpub,
+                notBefore: ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: earlier?.created_at)),
+              ProfileSaveGuard.mayPublish(kind: metadata.kind, signedPubkey: metadata.pubkey,
+                                          profilePubkey: hex, formLoadedFor: hex) else { return nil }
+        nostr.postEvent(metadata)
+        return metadata
     }
 
     private var processKillOverlay: some View {

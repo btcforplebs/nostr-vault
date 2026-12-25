@@ -38,6 +38,33 @@ enum ProfileMetadataMerge {
         return out
     }
 
+    /// `base` with each field of `missing` it has no value for, or nil when it
+    /// has them all and there is nothing to publish. A value already there wins:
+    /// a new account's photo must not replace one chosen during its upload.
+    static func filling(_ missing: [String: String], into base: [String: Any]) -> [String: Any]? {
+        var out = base
+        var added = false
+        for (key, value) in missing where !value.isEmpty {
+            if let held = base[key] as? String, !held.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            out[key] = value
+            added = true
+        }
+        return added ? out : nil
+    }
+
+    /// Which copy a new account's second publish builds on, all by created_at:
+    /// `found` on the relays, `sent` first by setup, `shown` in the app now.
+    enum FillBase: Equatable { case found, sent, none, unknown }
+
+    /// `.unknown` means don't publish: the relays couldn't be read, or the app
+    /// shows a newer profile than any copy in hand, which would be wiped.
+    static func fillBase(found: Int64?, confirmedNone: Bool, sent: Int64?, shown: Int64?) -> FillBase {
+        guard found != nil || confirmedNone else { return .unknown }
+        if let shown, shown > max(found ?? 0, sent ?? 0) { return .unknown }
+        if let found, found >= (sent ?? 0) { return .found }
+        return sent == nil ? .none : .sent
+    }
+
     /// `merged` as kind-0 content, or nil if it cannot be encoded.
     static func encode(_ merged: [String: Any]) -> String? {
         guard JSONSerialization.isValidJSONObject(merged),

@@ -38,6 +38,8 @@ struct ProfileEditView: View {
     @State private var website: String = ""
 
     @State private var isSaving = false
+    /// The save under way, so Cancel stops it too.
+    @State private var saveTask: Task<Void, Never>?
     @State private var errorMessage: String?
     /// What the form showed when opened, by kind-0 key: a save applies only fields changed from it.
     @State private var initialFields: [String: String] = [:]
@@ -53,6 +55,16 @@ struct ProfileEditView: View {
         platformContainer {
             VStack(spacing: 0) {
                 saveHeader
+
+                // Above the scroll view: at the form's end it was out of sight.
+                if let err = errorMessage {
+                    Text(err)
+                        .font(.appSystem(size: 12))
+                        .foregroundColor(.red)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 ScrollView {
                     VStack(spacing: 0) {
@@ -94,15 +106,6 @@ struct ProfileEditView: View {
                         // screen (WalletLightningAddressCard), Logen 2026-12-14.
                         // Leaving it out of the form keeps the relays' value.
 
-                        if let err = errorMessage {
-                            Text(err)
-                                .font(.appSystem(size: 12))
-                                .foregroundColor(.red)
-                                .padding(.horizontal, 16)
-                                .padding(.top, 16)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
                         Spacer(minLength: 32)
                     }
                 }
@@ -141,7 +144,7 @@ struct ProfileEditView: View {
 
     private var saveHeader: some View {
         HStack {
-            Button("Cancel") { performDismiss() }
+            Button("Cancel") { saveTask?.cancel(); performDismiss() }
                 .foregroundColor(.secondary)
                 .keyboardShortcut(.cancelAction)
 
@@ -362,7 +365,7 @@ struct ProfileEditView: View {
         let onRefused = onRefused
         let loadedFor = loadedForPubkey
 
-        Task {
+        saveTask = Task {
             switch await ProfileEditView.publish(nostrService: nostrService, existing: existing,
                                                  formLoadedFor: loadedFor,
                                                  initial: initial, edited: edited,
@@ -443,9 +446,13 @@ struct ProfileEditView: View {
         }
         // The tags go too: NIP-39 `i` identities and NIP-30 emoji set in
         // other clients would be dropped by an empty list.
+        // Cancel was tapped during the relay wait or the signature.
+        let cancelled = SaveFailure(message: "Cancelled. Nothing was published.")
+        guard !Task.isCancelled else { return .failure(cancelled) }
         guard let signed = await nostrService.signEventAsync(kind: 0, content: jsonStr, tags: baseTags) else {
             return .failure(SaveFailure(message: "Could not sign event. Check that your key is available."))
         }
+        guard !Task.isCancelled else { return .failure(cancelled) }
         // Whatever signed it, a kind 0 from any key but this profile's own
         // would replace that other account's profile.
         guard ProfileSaveGuard.mayPublish(kind: signed.kind, signedPubkey: signed.pubkey,

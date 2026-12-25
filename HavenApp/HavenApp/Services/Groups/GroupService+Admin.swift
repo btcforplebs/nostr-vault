@@ -150,6 +150,22 @@ extension GroupService {
         states[ref]?.timeline.remove(ids)
     }
 
+    /// The relay's member list; one that drops this account means it was taken out.
+    func receiveMembers(_ list: [GroupMember], at createdAt: Int, ref: GroupRef) {
+        guard let state = states[ref], createdAt >= state.membersAt else { return }
+        states[ref]?.members = list
+        states[ref]?.membersAt = createdAt
+        if GroupRouting.dropsMember(account, before: state.members, after: list) { removedFrom.send(ref) }
+    }
+
+    /// A 9001 or 9008. Only a new one counts (`GroupRemovals`).
+    func receiveRemoval(_ event: GroupWireEvent, ref: GroupRef) {
+        guard let state = states[ref] else { return }
+        let ends = GroupRouting.endsMembership(event, ref: ref, member: account, admins: state.admins,
+                                               relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
+        if states[ref]?.removals.counts(event.id, loaded: state.loaded, endsMembership: ends) == true { removedFrom.send(ref) }
+    }
+
     private static func outcome(_ state: GroupSend.State) -> String? {
         state == .sent ? nil : why(state)
     }

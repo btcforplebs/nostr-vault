@@ -115,6 +115,12 @@ enum FullScreenTurn {
 }
 
 enum VideoCacheRules {
+    /// One clip with sound at a time: the others to pause when one starts.
+    /// A muted clip is silent, so it plays on.
+    static func silenced<Key: Hashable>(_ players: [(key: Key, playing: Bool, muted: Bool)], starting: Key?) -> [Key] {
+        players.filter { $0.key != starting && $0.playing && !$0.muted }.map(\.key)
+    }
+
     /// The player to drop when more than `limit` are kept, oldest first;
     /// never one that is being watched.
     static func evicted(order: [URL], limit: Int, watched: (URL) -> Bool) -> URL? {
