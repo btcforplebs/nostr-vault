@@ -78,6 +78,19 @@ if [ -n "$six" ]; then
   echo "$six" >/proc/sys/net/ipv6/bindv6only
 else echo "NOTE: no IPv6 here"; fi
 
+# Setup cut off halfway leaves no copy of its settings, and clears away what a killed one left.
+mkdir -p "$T/cut"; printf '#!/bin/sh\nls -A /etc/nostr-vault | grep "^.vault.env" >%s/during && sleep 2\nexec /usr/bin/systemctl "$@"\n' "$T" >"$T/cut/systemctl"; chmod 755 "$T/cut/systemctl"
+was=$(kept)
+for sig in INT TERM HUP KILL; do
+  rm -f "$T/during"
+  PATH="$T/cut:$PATH" python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv("/bin/sh", ["sh", *sys.argv[1:]])' "$(command -v nostr-vault-setup)" --owner "$owner" --sd-ok --port 8080 >/dev/null 2>&1 & P=$!
+  for i in $(seq 1 50); do [ -s "$T/during" ] && break; sleep 0.1; done; kill -$sig $P; wait $P; rc=$?
+  left=0; [ $sig = KILL ] && left=2 # nothing can tidy up after that one
+  is "setup stopped by $sig: two copies then, $left after, same settings" "$(grep -c '^.vault.env' "$T/during") $([ $rc -gt 128 ] && echo stopped) $(ls -A /etc/nostr-vault | grep -c '^.vault.env') $(kept)" "2 stopped $left $was"
+done
+setup --port 8080 >"$T/log" 2>&1 && up 8080 && is "and the next setup clears them" "$(ls -A /etc/nostr-vault | grep -c '^.vault.env')" 0 || { no "setup after being cut off"; tail -3 "$T/log"; }
+
 # hold-port cut off halfway puts the limit back; and where the limit can't be set, the vault starts all the same.
 H=/usr/lib/nostr-vault/hold-port
 mkdir -p "$T/bin"; printf '#!/bin/sh\n[ "$1 $2" = "start nostr-vault-port.socket" ] && { cat %s >%s/during; sleep 3; }\nexec /usr/bin/systemctl "$@"\n' "$LOW" "$T" >"$T/bin/systemctl"; chmod 755 "$T/bin/systemctl"

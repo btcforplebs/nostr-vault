@@ -37,6 +37,7 @@ import nv_alerts  # noqa: E402  (the tray's "something new" while the window is 
 import nv_bridge  # noqa: E402  (what the vault's page may ask of that key, and which page may)
 import nv_port  # noqa: E402  (who holds the vault's port)
 import nv_drives  # noqa: E402  (where the vault could live, for the setup page)
+import nv_first  # noqa: E402  (whose vault it is: make a key, bring one in, or an npub)
 
 nv_paint.choose()
 
@@ -253,6 +254,7 @@ class App(Gtk.Application):
         self.alerts = nv_alerts.Alerts(self, log, bool(fp))
         self.bridge = nv_bridge.Bridge(self, log, bool(fp), lambda: vault_port(self.env), lambda: box_npub(self.env),
                                        DATA, fp.SIGNER if fp else nv_keys.SIGNER)
+        self.first = nv_first.FirstStart(self)
         self.paint = nv_paint.Checker(self, log, SUPERVISOR if fp else None)  # does the window draw (nv_paint.py)
 
     # ---- start-up
@@ -668,10 +670,8 @@ class App(Gtk.Application):
     def load_setup(self):
         self.page = "setup"
         self.crashed = False
-        if fp:
-            self.load_local("setup.html", {"page": "setup", "drives": fp.drives(), "setup": True})
-            return
-        self.load_local("setup.html", {"page": "setup", "drives": nv_drives.drive_choices(), "setup": os.access(SETUP, os.X_OK)})
+        self.load_local("setup.html", {"page": "setup", "drives": fp.drives() if fp else nv_drives.drive_choices(),
+                                       "setup": bool(fp) or os.access(SETUP, os.X_OK), **self.first.state()})
 
     def load_waiting(self, route, crashed=False):
         self.page = "waiting"
@@ -868,6 +868,8 @@ class App(Gtk.Application):
         if what == "reload" and self.page == "waiting":
             self.reopen()
             return
+        if self.page == "setup":
+            self.first.message(what)
         if fp:
             self.on_flatpak_message(what, msg)
             return

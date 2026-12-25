@@ -103,6 +103,11 @@ for p in "$port" "$door" 3355; do
 done
 
 install -d -m 755 "$ETC"
+# The copies made on the way to a new vault.env go however this ends, and so do an earlier run's that was killed.
+tmp="" before=""
+tidy() { rm -f ${tmp:+"$tmp"} ${before:+"$before"}; }
+trap tidy EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+rm -f "$ETC"/.vault.env.??????
 tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
 {
   echo "# Nostr Vault: written by nostr-vault-setup (run it again to change these)."
@@ -115,7 +120,7 @@ tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
   if [ -r "$ENV" ]; then grep -vE '^(#|NV_OWNER=|NV_DATA_DIR=|NV_PORT=|NV_MESH_DOOR_PORT=|HAVEN_MESH_PLAIN_PORT=)' "$ENV" | grep . || true; fi
 } >"$tmp"
 chmod 644 "$tmp"
-before=""; if [ -r "$ENV" ]; then before=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$ENV" "$before"; fi
+if [ -r "$ENV" ]; then before=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$ENV" "$before"; fi
 ran=0; if systemctl -q is-active nostr-vault.service 2>/dev/null; then ran=1; fi
 mv -f "$tmp" "$ENV"
 if ! /usr/lib/nostr-vault/hold-port; then
@@ -126,7 +131,7 @@ if ! /usr/lib/nostr-vault/hold-port; then
   fi
   die "couldn't take port $port for the vault"
 fi
-[ -z "$before" ] || rm -f "$before"
+tidy; before=""
 
 # The services may write only their own folders; a data dir elsewhere is added to each one's list.
 for unit in nostr-vault nostr-vault-mesh; do

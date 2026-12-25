@@ -34,6 +34,9 @@ type listCopy struct {
 	Entries   map[string]int64  `json:"entries"`
 	Lightning map[string]string `json:"lightning,omitempty"`
 	IDs       []string          `json:"ids,omitempty"`
+	// Early: only signed dated before the key was made. It replaced nothing,
+	// so the first one that can is still asked about.
+	Early bool `json:"early,omitempty"`
 }
 
 type copies struct {
@@ -82,6 +85,27 @@ func (c *copies) isNew(now time.Time) bool {
 	return c.MadeAt != 0 && age >= 0 && age < int64(newFor/time.Second)
 }
 
+// inMade: a key made here that hasn't signed a profile, a follow list or a
+// relay list yet. The window reads the same from the file (nv_keys.py, made)
+// and tells the page, which then offers a new person's first steps.
+func (c *copies) inMade() bool {
+	return c.MadeAt != 0 && c.Lists[0] == nil && c.Lists[3] == nil && c.Lists[10002] == nil
+}
+
+// broughtIn takes "made here" off a key someone brings in, also when it is
+// here already: it may have lists elsewhere by now.
+func (s *signer) broughtIn(pubkey string, key []byte) error {
+	if s.account != nil && s.account.pubkey == pubkey {
+		s.account.copies.MadeAt = 0 // or its next save would put it back
+	}
+	c := loadCopies(s.dir, pubkey, key)
+	if c.MadeAt == 0 {
+		return nil
+	}
+	c.MadeAt = 0
+	return c.save()
+}
+
 func (c *copies) hide(entry string) string {
 	h := hmac.New(sha256.New, c.mac)
 	h.Write([]byte(entry))
@@ -101,7 +125,7 @@ func (c *copies) hideAll(entries []string) []string {
 // Without a question, what it took out still counts for a while.
 func (c *copies) keep(ev *nostr.Event, change *listChange, asked bool, now time.Time) error {
 	old := c.Lists[ev.Kind]
-	next := &listCopy{Entries: map[string]int64{}, Lightning: change.lightning}
+	next := &listCopy{Entries: map[string]int64{}, Lightning: change.lightning, Early: change.early && !asked}
 	if old != nil {
 		next.IDs = old.IDs
 		if !asked {
@@ -124,6 +148,19 @@ func (c *copies) keep(ev *nostr.Event, change *listChange, asked bool, now time.
 	}
 	c.Lists[ev.Kind] = next
 	return c.save()
+}
+
+// keepFirst is keep for a key still in made: the record is on the disk, or
+// nothing was signed and the next try starts from what was there.
+func (c *copies) keepFirst(ev *nostr.Event, change *listChange, asked bool, now time.Time) error {
+	old, had := c.Lists[ev.Kind]
+	err := c.keep(ev, change, asked, now)
+	if err != nil {
+		if delete(c.Lists, ev.Kind); had {
+			c.Lists[ev.Kind] = old
+		}
+	}
+	return err
 }
 
 func (c *copies) knowsSite(site string) bool { return slices.Contains(c.Sites, c.hide(site)) }
@@ -175,7 +212,14 @@ func (c *copies) save() error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), c.path)
+	if err := os.Rename(f.Name(), c.path); err != nil {
+		return err
+	}
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync() // some disks can't; the file itself is written
+		_ = d.Close()
+	}
+	return nil
 }
 
 func removeCopies(dir, pubkey string) error {

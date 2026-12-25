@@ -16,7 +16,7 @@ sudo nostr-vault-setup --owner npub1…              # or open Nostr Vault from 
 
 | Mac | Linux |
 |---|---|
-| Setup (whose vault, where) | the window's first page, or `nostr-vault-setup` (pkexec from the window) |
+| Setup (whose vault, where) | the window's first page: make my key, I have a key, or use a signer app (`nv_first.py`). Or `nostr-vault-setup` with an npub (pkexec from the window) |
 | The relay in the app (libhaven) | `nostr-vault.service`: havend, which runs haven-engine on 127.0.0.1:3355 |
 | The mesh engine (`macEngineOptions`) | `nostr-vault-mesh.service`: nv-mesh, the same options (linux/mesh/README.md) |
 | The window | `nostr-vault-desktop`: the vault's web app in a WebKitGTK window: feed, vault, Vault Mesh (`#/devices`), settings |

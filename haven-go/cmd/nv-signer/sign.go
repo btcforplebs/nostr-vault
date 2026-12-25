@@ -41,6 +41,16 @@ func (s *signer) finish(ev *nostr.Event, list *listChange, asked bool) response 
 	if err := ev.Sign(a.key); err != nil || ev.PubKey != a.pubkey {
 		return response{Error: fail("internal", "The event couldn't be signed.")}
 	}
+	notSaved := false
+	if list != nil && a.copies.inMade() {
+		// The page is told this key is new until its first lists are signed,
+		// so that is written down before the signature is given out.
+		if a.copies.keepFirst(ev, list, asked, s.now()) != nil {
+			return response{Error: fail("not_saved", "The app's record of your lists couldn't be saved, so nothing was signed. Is the disk full?")}
+		}
+	} else if list != nil {
+		notSaved = a.copies.keep(ev, list, asked, s.now()) != nil
+	}
 	s.noteDeletions(ev, asked)
 	if site := a.otherSite(ev); asked && site != "" {
 		_ = a.copies.keepSite(site) // not written: it is asked again after a restart
@@ -50,13 +60,9 @@ func (s *signer) finish(ev *nostr.Event, list *listChange, asked bool) response 
 			_ = a.copies.keepWallet(link) // the same
 		}
 	}
-	res := response{Event: &signedEvent{
+	return response{CopyNotSaved: notSaved, Event: &signedEvent{
 		ID: ev.ID, Pubkey: ev.PubKey, CreatedAt: int64(ev.CreatedAt), Kind: ev.Kind, Tags: ev.Tags, Content: ev.Content, Sig: ev.Sig,
 	}}
-	if list != nil {
-		res.CopyNotSaved = a.copies.keep(ev, list, asked, s.now()) != nil
-	}
-	return res
 }
 
 // peer is who a message is with. The box's mesh key isn't a person: the

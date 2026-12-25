@@ -33,7 +33,7 @@ f 644 "$here/desktop/nv_fonts.py" usr/share/nostr-vault/desktop/nv_fonts.py
 f 644 "$here/desktop/nv_shell.py" usr/share/nostr-vault/desktop/nv_shell.py
 f 644 "$here/desktop/nv_alerts.py" usr/share/nostr-vault/desktop/nv_alerts.py
 f 644 "$here/desktop/nv_drives.py" usr/share/nostr-vault/desktop/nv_drives.py
-for m in nv_port nv_bridge nv_keys nv_key_ui; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
+for m in nv_port nv_bridge nv_keys nv_key_ui nv_first; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
 f 644 "$here/desktop/app.nostrvault.Desktop.desktop" usr/share/applications/app.nostrvault.Desktop.desktop
 f 644 "$here/desktop/nostr-vault-tray.desktop" etc/xdg/autostart/nostr-vault-tray.desktop
 f 644 "$here/desktop/app.nostrvault.setup.policy" usr/share/polkit-1/actions/app.nostrvault.setup.policy

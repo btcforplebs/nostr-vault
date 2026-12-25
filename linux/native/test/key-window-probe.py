@@ -211,7 +211,7 @@ check("sign-ins and the rest of the page's storage stay", js("localStorage.getIt
 # ---- 2. Who can ask
 
 a = answer(ask("hello"))
-check("the vault's page gets an answer, with no keys yet", a == {"v": 1, "id": a and a["id"], "ok": True, "keys": []}, a)
+check("the vault's page gets an answer, with no keys yet", a == {"v": 1, "id": a and a["id"], "ok": True, "keys": [], "made": []}, a)
 check("the page can't see the app's handler", js("String(window.webkit?.messageHandlers?.nvSigner)") == "undefined")
 
 FRAME_ID, MINI_ID, MINI_UP = (secrets.token_hex(16) for _ in range(3))

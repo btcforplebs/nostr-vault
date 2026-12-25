@@ -375,6 +375,8 @@ jobs:
           r=0
           for t in probe stopped crash; do docker exec nv sh /w/linux/native/test/key-window-test.sh $t /tmp/nvwt-out/key-window || r=1; done
           exit $r
+      - name: X11 - from the first start to the first feed (a key made here, closed halfway, a key brought in)
+        run: docker exec nv sh /w/linux/native/test/key-first-test.sh deb /tmp/nvwt-out/key-first
       - name: Client tag, end to end - a note signed with the window's user agent says "on Linux" on the relay
         run: |
           # The user agent the window's web view gave its pages (window-test.sh's setup stage), the throwaway owner's
