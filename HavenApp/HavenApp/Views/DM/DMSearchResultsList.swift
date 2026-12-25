@@ -20,8 +20,9 @@ enum DMSearchHits {
         guard !DMSearch.normalizedQuery(query).isEmpty else { return [] }
         func hits(_ list: [DMConversation], isRequest: Bool) -> [DMSearchHit] {
             list.compactMap { conversation in
-                let p = profiles[conversation.id]
-                if DMSearch.nameMatches(query, names: [p?.displayName, p?.name, p?.nip05]) {
+                // A group chat is found by any member's name.
+                let people = DMRoom.members(conversation.id).compactMap { profiles[$0] }
+                if DMSearch.nameMatches(query, names: people.flatMap { [$0.displayName, $0.name, $0.nip05] }) {
                     return DMSearchHit(conversation: conversation, isRequest: isRequest, excerpt: nil)
                 }
                 let texts = conversation.messages.map { DMFile.displayText($0.content) } // never search or show a locked photo's key

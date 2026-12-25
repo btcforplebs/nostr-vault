@@ -105,11 +105,16 @@ enum PodcastPublisher {
     static func publishEpisode(_ episode: PodcastEventBuilder.Episode, showKey: String, owner: String,
                                nostr: NostrService = .shared) async throws -> NostrEvent {
         let t = PodcastEventBuilder.episode(episode)
+        // Out only once a relay took it. A retry keeps the guid, so it's still one episode.
+        let ok = ShowKeyRelayOK(relays: ConfigService.shared.config.writeRelays)
+        let e: NostrEvent
         if ShowPublishFlow.isAsMe(show: showKey, owner: owner) {
-            return try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr)
+            e = try await signAsOwner(t, owner: owner.lowercased(), nostr: nostr, onRelayResult: ok.record)
+        } else {
+            e = try signAsShow(t, show: showKey, owner: owner)
+            send(e, nostr: nostr, onRelayResult: ok.record)
         }
-        let e = try signAsShow(t, show: showKey, owner: owner)
-        send(e, nostr: nostr)
+        guard await ok.outcome() == .accepted else { throw PublishError.notTaken }
         return e
     }
 

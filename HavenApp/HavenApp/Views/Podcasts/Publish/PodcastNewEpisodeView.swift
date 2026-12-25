@@ -24,6 +24,11 @@ struct PodcastNewEpisodeView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var done = false
+    /// One per form: a second try is the same episode.
+    @State private var guid = PodcastEventBuilder.newGUID()
+
+    /// Typed or uploaded, and not out yet.
+    private var hasWork: Bool { !done && (file != nil || !(title + about + notes + cover).isEmpty) }
 
     private var owner: String { config.activeAccountHexPubkey.lowercased() }
 
@@ -62,6 +67,7 @@ struct PodcastNewEpisodeView: View {
                     .font(.appSystem(size: 13)).foregroundColor(.secondary)
             }
         }
+        .preference(key: UnsentAudioWork.self, value: hasWork)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { send(url) }
         }
@@ -111,10 +117,11 @@ struct PodcastNewEpisodeView: View {
 
     private func publish() {
         guard let audio else { return }
+        error = nil
         let episode = PodcastEventBuilder.Episode(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), description: about, notes: notes,
             image: cover.isEmpty ? nil : cover, audio: audio,
-            publishedAt: Int64(Date().timeIntervalSince1970), guid: PodcastEventBuilder.newGUID())
+            publishedAt: Int64(Date().timeIntervalSince1970), guid: guid)
         busy = true
         Task {
             defer { busy = false }
@@ -123,6 +130,8 @@ struct PodcastNewEpisodeView: View {
                 if let file { try? FileManager.default.removeItem(at: file) }
                 done = true
                 await PodcastNostrShowLoader.shared.load(show, force: true)
+            } catch PodcastPublisher.PublishError.notTaken {
+                self.error = "No relay took the episode, so it isn't out yet. It is all still here. Try again."
             } catch {
                 self.error = PodcastShowEditorView.message(error)
             }
