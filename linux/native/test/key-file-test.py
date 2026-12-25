@@ -415,7 +415,26 @@ class TheKeyring(Base):
         self.files_of("keyrings/login.keyring", "kwalletd/kdewallet.kwl")
         self.assertIs(ring.forget(self.pubkey), None, "it may be in KWallet")
         self.assertTrue(ring.set(self.pubkey, NEW))
-        self.assertIs(ring.forget(self.pubkey), True, "it was in the one that runs")
+        self.assertIs(ring.forget(self.pubkey), None, "it was in the one that runs, and may be in KWallet too")
+
+    @unittest.skipUnless(os.environ.get("NV_KEYRING") == "yes", "needs a keyring that takes a password")
+    def test_kwallet_off_and_gnome_never_used(self):
+        """Asking starts GNOME Keyring, which has no files of its own yet: only KWallet's are here."""
+        ring = k.Keyring()
+        self.files_of("kwalletd/kdewallet.kwl")
+        self.assertIs(ring.forget(self.pubkey), None, "said gone, and KWallet may have it")
+
+    @unittest.skipUnless(os.environ.get("NV_KEYRING") == "yes", "needs a keyring that takes a password")
+    def test_the_password_in_both(self):
+        """As after moving from KDE to GNOME: it goes from the one that runs, and the app doesn't say it is gone."""
+        ring = k.Keyring()
+        self.files_of("keyrings/login.keyring", "kwalletd/kdewallet.kwl")
+        self.assertTrue(ring.set(self.pubkey, NEW))
+        self.assertIs(ring.forget(self.pubkey), None, "said gone, and KWallet may have it")
+        self.assertIsNone(ring.get(self.pubkey), "still in the one that runs")
+        self.files_of("keyrings/login.keyring")
+        self.assertTrue(ring.set(self.pubkey, NEW))
+        self.assertIs(ring.forget(self.pubkey), True, "a warning, and no other keyring was ever here")
 
     def wait_for(self, done, why):
         end = time.monotonic() + 10

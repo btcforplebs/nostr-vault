@@ -368,6 +368,17 @@ class Keyring:
         folders = [(os.path.join(self._data(), folder), end) for folder, end in kinds]
         return [f for f, end in folders if os.path.isdir(f) and any(n.endswith(end) for n in os.listdir(f))]
 
+    def _elsewhere(self):
+        """Which of those isn't the one that answers now: our entry may be in it, even when this one had it too."""
+        from gi.repository import Gio, GLib
+        pid = Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+            "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+            GLib.Variant("(s)", ("org.freedesktop.secrets",)), None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        with open(f"/proc/{pid}/comm", encoding="utf-8") as f:
+            name = f.read()
+        own = "keyrings" if name.startswith("gnome-keyring") else "kwalletd" if name.startswith(("kwalletd", "ksecretd")) else ""
+        return [f for f in self._kept_here() if os.path.basename(f) != own]
+
     def _would_prompt(self):
         s = self.secret
         if not self._running():
@@ -401,7 +412,7 @@ class Keyring:
             if self.FLATPAK and not os.path.exists(self._flatpak_file()):
                 return True  # nothing was ever kept, and asking can bring up a prompt
             try:
-                found = s.password_clear_sync(self.schema, entry, None)
+                s.password_clear_sync(self.schema, entry, None)
                 if s.password_search_sync(self.schema, entry, s.SearchFlags.ALL, None):
                     return False
             except Exception:  # noqa: BLE001  (GLib.Error)
@@ -413,8 +424,7 @@ class Keyring:
                 except FileNotFoundError:
                     pass
                 return True
-            # Nothing here, and both kinds have files: it may be in the one that isn't running.
-            return True if found or len(self._kept_here()) < 2 else None
+            return None if self._elsewhere() else True  # it may be in one that isn't running
         return self._ask(clear)
 
 
