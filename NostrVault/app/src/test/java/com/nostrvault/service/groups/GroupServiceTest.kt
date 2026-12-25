@@ -48,10 +48,14 @@ class GroupServiceTest {
         "1".repeat(64), me, 100, 10009, groups.toList(), "",
     )
 
-    @Before fun setUp() {
+    private val prefs = FakePrefs()
+
+    @Before fun setUp() { g = service() }
+
+    private fun service(): GroupService {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns account
-        g = GroupService(FakePrefs(), config, null, dispatcher, dispatcher) { false }
+        val g = GroupService(prefs, config, null, dispatcher, dispatcher) { false }
         g.connect = { url -> FakeGroupRelay(url).also { relays.getOrPut(url) { mutableListOf() } += it } }
         g.verify = { true }
         g.readList = { list }
@@ -63,6 +67,7 @@ class GroupServiceTest {
                 GroupSending.Signed(GroupWireEvent.of(id, account.value, 1000, kind, tags, content), "[\"EVENT\",{\"id\":\"$id\"}]")
             }
         }
+        return g
     }
 
     private fun relay() = relays.getValue(relayUrl).last()
@@ -146,6 +151,48 @@ class GroupServiceTest {
         runCurrent()
         assertTrue(g.outgoing.value.isEmpty())
         assertEquals(listOf("hello"), g.states.value.getValue(ref).messages.map { it.content })
+    }
+
+    @Test fun aMessageNotSentIsStillThereAfterARestart() = runTest(scheduler) {
+        startWithGroup()
+        val tags = com.nostrvault.data.model.groups.GroupReply.tags("f".repeat(64), "c".repeat(64), relayUrl, me)
+        async { g.sending.send("refused", ref, extraTags = tags) }
+        runCurrent()
+        relay().relay("""["OK","${id(1)}",false,"blocked: slow down"]""")
+        async { g.sending.send("still going", ref) }
+        async { g.sending.send("sent", ref) }
+        runCurrent()
+        relay().relay("""["OK","${id(3)}",true,""]""")
+        runCurrent()
+
+        g = service()
+        g.start(); runCurrent()
+        assertEquals(setOf("refused", "still going"), g.outgoing.value.values.map { it.text }.toSet())
+        assertEquals(GroupSend.State.Failed("Slow down"), g.outgoing.value.getValue(id(1)).state)
+        assertEquals(tags, g.outgoing.value.getValue(id(1)).extraTags)
+        assertEquals(GroupSend.State.Failed(GroupUnsentStore.INTERRUPTED), g.outgoing.value.getValue(id(2)).state)
+
+        // Try again sends the very same event; Remove is for good.
+        g.sending.retry(id(2)); runCurrent()
+        assertTrue(relay().sent.any { it.contains(id(2)) })
+        relay().relay("""["OK","${id(2)}",true,"duplicate: have it"]""")
+        runCurrent()
+        g.sending.discard(id(1))
+        g = service()
+        g.start(); runCurrent()
+        assertTrue(g.outgoing.value.isEmpty())
+    }
+
+    @Test fun aMessageNotSentWaitsForItsOwnAccount() = runTest(scheduler) {
+        startWithGroup()
+        async { g.sending.send("hello", ref) }
+        runCurrent()
+        account.value = "c".repeat(64)
+        runCurrent()
+        assertTrue("not another account's", g.outgoing.value.isEmpty())
+        account.value = me
+        runCurrent()
+        assertEquals(listOf("hello"), g.outgoing.value.values.map { it.text })
     }
 
     @Test fun sentReplyKeepsItsParentInTheChat() = runTest(scheduler) {

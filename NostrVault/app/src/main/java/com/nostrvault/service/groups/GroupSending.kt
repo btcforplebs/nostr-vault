@@ -80,8 +80,8 @@ class GroupSending internal constructor(private val g: GroupService) {
         val signed = sign(GroupKinds.CHAT, body, GroupFrames.chatTags(ref, mentions) + extraTags) ?: return@withContext NOT_SIGNED
         if (gen != g.generation) return@withContext GroupService.ACCOUNT_CHANGED
         val id = signed.event.id
-        g._outgoing.value = g._outgoing.value +
-            (id to GroupService.Outgoing(id, ref, body, signed.event.createdAt, signed.frame, GroupSend.State.Sending, extraTags))
+        g.setOutgoing(g._outgoing.value +
+            (id to GroupService.Outgoing(id, ref, body, signed.event.createdAt, signed.frame, GroupSend.State.Sending, extraTags)))
         transmit(id)
         null
     }
@@ -90,14 +90,14 @@ class GroupSending internal constructor(private val g: GroupService) {
     fun retry(id: String) {
         val item = g._outgoing.value[id] ?: return
         if (item.state !is GroupSend.State.Failed) return
-        g._outgoing.value = g._outgoing.value + (id to item.copy(state = GroupSend.State.Sending))
+        g.setOutgoing(g._outgoing.value + (id to item.copy(state = GroupSend.State.Sending)))
         transmit(id)
     }
 
     /** Drops a failed message from the chat. */
     fun discard(id: String) {
         val item = g._outgoing.value[id] ?: return
-        if (item.state is GroupSend.State.Failed) g._outgoing.value = g._outgoing.value - id
+        if (item.state is GroupSend.State.Failed) g.setOutgoing(g._outgoing.value - id)
     }
 
     private fun transmit(id: String) {
@@ -126,7 +126,7 @@ class GroupSending internal constructor(private val g: GroupService) {
                 val event = GroupWireEvent.of(id, g.account, item.createdAt, GroupKinds.CHAT, GroupFrames.chatTags(item.ref) + item.extraTags, item.text)
                 // In the chat now, whether or not the relay echoes it back.
                 GroupMessage.from(event, item.ref, g.account)?.let { g.insert(item.ref, it) }
-                g._outgoing.value = g._outgoing.value - id
+                g.setOutgoing(g._outgoing.value - id)
                 g.machines.remove(id)
                 g.sendAttempts.remove(id)
             }
@@ -134,7 +134,7 @@ class GroupSending internal constructor(private val g: GroupService) {
                 // Failed is final for this attempt: it must not go out later
                 // (outbox, or a sign-in resend). Try again sends it anew.
                 g.sockets[item.ref.relayUrl]?.withdraw(item.frame, id)
-                g._outgoing.value = g._outgoing.value + (id to item.copy(state = state))
+                g.setOutgoing(g._outgoing.value + (id to item.copy(state = state)))
                 g.machines.remove(id)
             }
             else -> Unit
@@ -290,7 +290,7 @@ class GroupSending internal constructor(private val g: GroupService) {
     fun forget(ref: GroupRef) {
         val store = g.store().left(ref, g.allowLoopback)
         g.save(store)
-        g._outgoing.value = g._outgoing.value.filterValues { it.ref != ref }
+        g.setOutgoing(g._outgoing.value.filterValues { it.ref != ref })
         g.apply(store.shown(g.allowLoopback))
         g.listChanged()
     }

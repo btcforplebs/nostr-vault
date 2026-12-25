@@ -155,6 +155,7 @@ class DMThreadViewModel @Inject constructor(
         if (hex.isEmpty() || hex == openedFor) return
         if (openedFor.isEmpty()) {
             openedFor = hex // the first account loading, not a switch
+            takeHeld()
             return
         }
         openedFor = hex
@@ -182,6 +183,9 @@ class DMThreadViewModel @Inject constructor(
     /** Selected send protocol. false = NIP-17 (default, encrypted), true = NIP-04 (legacy). */
     private val _useNIP04 = MutableStateFlow(false)
     val useNIP04 = _useNIP04.asStateFlow()
+
+    /** "@Name" picked into the box -> whose it is (ChatMentionTokens). Main thread only. */
+    private val mentionTokens = mutableMapOf<String, String>()
 
     /** The message box. A send clears it and a failed one hands the text back. */
     val messageField = TextFieldState()
@@ -217,7 +221,19 @@ class DMThreadViewModel @Inject constructor(
         }
     }
 
+    /** The right-hand pane closes for things that aren't leaving the chat, so what's in the box is kept (DMHeldDrafts). */
+    private val inPane: Boolean = savedStateHandle[IN_PANE] ?: false
+
+    private fun takeHeld() {
+        val held = DMHeldDrafts.take(openedFor, counterpartyPubkey) ?: return
+        messageField.setTextAndPlaceCursorAtEnd(held.text)
+        mentionTokens.putAll(held.mentions)
+        tray.add(held.media, nip04 = false)
+        replyingTo.value = held.replyTo
+    }
+
     init {
+        takeHeld()
         viewModelScope.launch { configStore.activeAccountHexPubkey.collect { onActiveAccount(it) } }
         viewModelScope.launch {
             nostrService.fetchMissingProfiles(com.nostrvault.data.model.DMRoom.members(counterpartyPubkey))
@@ -232,9 +248,6 @@ class DMThreadViewModel @Inject constructor(
     }
 
     fun setMessageText(text: String) { messageField.setTextAndPlaceCursorAtEnd(text) }
-
-    /** "@Name" picked into the box -> whose it is (ChatMentionTokens). Main thread only. */
-    private val mentionTokens = mutableMapOf<String, String>()
 
     /**
      * A member picked from the @ strip: a readable "@Name" replaces the @query, and becomes their
@@ -287,7 +300,14 @@ class DMThreadViewModel @Inject constructor(
 
     override fun onCleared() {
         left = true
-        if (!_isSending.value) tray.discardAll()
+        // While a send runs, the photos on the tray are its own.
+        val sending = _isSending.value
+        if (inPane) {
+            val media = if (sending) emptyList() else tray.takeAll()
+            DMHeldDrafts.keep(openedFor, counterpartyPubkey, DMHeldDrafts.Held(messageField.text.toString(), mentionTokens.toMap(), media, replyingTo.value))
+        } else if (!sending) {
+            tray.discardAll()
+        }
     }
 
     fun toggleProtocol() { _useNIP04.value = !_useNIP04.value }
@@ -349,7 +369,8 @@ class DMThreadViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 if (left) {
-                    // The chat was left: nowhere to hand it back, so say it didn't go.
+                    // The chat was left: say it didn't go, and the words wait for it to be opened again.
+                    if (!wordsSent) DMHeldDrafts.keep(account, counterpartyPubkey, DMHeldDrafts.Held(text, tokens, replyTo = parent))
                     tray.discardAll()
                     val name = chatName()
                     notificationManager.showError(DMSendFailure.leftChatFailure(name, items.isNotEmpty(), e))
@@ -384,6 +405,11 @@ class DMThreadViewModel @Inject constructor(
         if (!stillSameAccount(account)) return
         if (content.isNotEmpty()) dmService.sendMessage(counterpartyPubkey, content, true, writtenAs = account)
         item?.let { tray.sent(it.id); GroupMediaSender.discard(it.media) }
+    }
+
+    companion object {
+        /** Saved-state key: opened in the inbox's right-hand pane (DMTwoPane). */
+        const val IN_PANE = "inPane"
     }
 }
 
