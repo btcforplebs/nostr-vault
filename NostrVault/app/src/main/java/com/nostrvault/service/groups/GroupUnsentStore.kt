@@ -42,6 +42,9 @@ internal data class GroupUnsentStore(
             prefs.edit().apply { if (rows.isEmpty()) remove(key(account)) else putString(key(account), json.encodeToString(list, rows)) }.apply()
         }
 
+        /** The account was removed from this device: its messages go with it. */
+        fun forget(prefs: SharedPreferences, account: String) = prefs.edit().remove(key(account)).apply()
+
         fun load(prefs: SharedPreferences, account: String, allowLoopback: Boolean): Map<String, GroupService.Outgoing> {
             if (account.isEmpty()) return emptyMap()
             val text = prefs.getString(key(account), null) ?: return emptyMap()

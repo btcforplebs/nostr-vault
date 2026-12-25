@@ -278,6 +278,16 @@ class GroupService internal constructor(
         scope.launch { refreshList() }
     }
 
+    /**
+     * [hex] was removed from this device: its unsent messages go too. If the switch away from it hasn't reached here
+     * yet, this drops the account first, so a send still running can't save its message again.
+     */
+    suspend fun forgetAccount(hex: String) = withContext(main) {
+        if (hex.isEmpty()) return@withContext
+        if (account == hex) load("")
+        GroupUnsentStore.forget(prefs, hex)
+    }
+
     internal fun store(): GroupListStore = GroupListStore.load(prefs, account)
     internal fun save(store: GroupListStore) = GroupListStore.save(prefs, account, store)
 
