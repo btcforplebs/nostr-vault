@@ -37,6 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -55,6 +58,8 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupVoiceSpeakerPick
 import com.nostrvault.service.groups.GroupVoiceService
 import com.nostrvault.ui.components.AvatarImage
+import com.nostrvault.ui.components.PermissionRefusedDialog
+import com.nostrvault.ui.components.RefusedPermission
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -92,9 +97,11 @@ fun GroupVoiceRoomScreen(
     val inRoom = (voiceState as? GroupVoiceService.State.InRoom)?.takeIf { here }
     val name = groupStates[ref]?.info?.name ?: ref.groupId
     val accent = LocalNostrVaultColors.current.primary
+    var micRefused by remember { mutableStateOf(false) }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.setMuted(false)
+        if (granted) viewModel.setMuted(false) else micRefused = true
     }
+    if (micRefused) PermissionRefusedDialog(RefusedPermission.MICROPHONE) { micRefused = false }
     val people = inRoom?.people.orEmpty()
     // Someone outside your web (or blocked) gets the group picture, so their picture host never learns you're here.
     val trusted by webFold.trusted.collectAsState()

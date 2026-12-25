@@ -52,11 +52,20 @@ import com.nostrvault.ui.components.ProseKeyboardOptions
 
 /**
  * Whether closing the composer with [content] asks to keep it as a draft: more
- * than a stray word, the same bar iOS ComposeView.handleCancelTapped uses.
+ * than a stray word, the same bar iOS ComposeView.handleCancelTapped uses, or
+ * any photo or video attached.
  */
-internal fun composeNeedsDraftPrompt(content: String): Boolean {
+internal fun composeNeedsDraftPrompt(content: String, attachments: Int = 0): Boolean {
     val trimmed = content.trim()
-    return trimmed.isNotEmpty() && (trimmed.contains(' ') || trimmed.length > 10)
+    return attachments > 0 || trimmed.isNotEmpty() && (trimmed.contains(' ') || trimmed.length > 10)
+}
+
+/** The draft question's second line when [without] photos or videos have no link yet; null for none. */
+internal fun composeLeftOutOfDraft(without: Int, savesAnything: Boolean = true): String? = when {
+    without == 0 -> null
+    !savesAnything -> "Nothing has finished uploading, so there's nothing to save in a draft yet. Keep editing to wait for it."
+    without == 1 -> "One photo or video hasn't finished uploading, so the draft won't have it. Keep editing to wait for it."
+    else -> "$without photos or videos haven't finished uploading, so the draft won't have them. Keep editing to wait for them."
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -138,9 +147,10 @@ fun ComposeNoteScreen(
     if (showDraftPrompt) {
         AlertDialog(
             onDismissRequest = { showDraftPrompt = false },
-            title = { Text("Save this note as a draft?") },
+            title = { Text(if (viewModel.draftHasSomething()) "Save this note as a draft?" else "Leave without posting?") },
+            text = viewModel.leftOutOfDraft()?.let { { Text(it) } },
             confirmButton = {
-                TextButton(onClick = {
+                if (viewModel.draftHasSomething()) TextButton(onClick = {
                     showDraftPrompt = false
                     viewModel.saveDraftNow()
                     onBack()
