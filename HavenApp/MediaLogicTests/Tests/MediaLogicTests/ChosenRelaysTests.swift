@@ -62,8 +62,15 @@ final class ChosenRelaysTests: XCTestCase {
     }
 
     func testEveryDraftSaveAndLoadInTheComposerCarriesThem() throws {
+        // Every save in the composer goes through keepDraft, which hands them on.
+        let save = "DraftService.shared.saveDraftLocally("
+        let keep = try AppSource.read("Views/Compose/ComposeView+DraftPhotos.swift")
+        XCTAssertEqual(keep.components(separatedBy: save).count, 2)
+        XCTAssertEqual(keep.components(separatedBy: "targetRelays: effectiveTargetRelays").count, 2)
+        for file in ["ComposeView", "ComposeView+Drafts", "ComposeView+Posting"] {
+            XCTAssertFalse(try AppSource.read("Views/Compose/\(file).swift").contains(save), "\(file) saves past keepDraft")
+        }
         let drafts = try AppSource.read("Views/Compose/ComposeView+Drafts.swift")
-        XCTAssertEqual(drafts.components(separatedBy: "targetRelays: effectiveTargetRelays").count, 3)
         XCTAssertTrue(drafts.contains("draftTargetRelays = draft.targetRelays"))
         let post = try AppSource.read("Views/Compose/ComposeView+Posting.swift")
         XCTAssertFalse(post.contains("self.targetRelays"), "a loaded draft's relays count too")
