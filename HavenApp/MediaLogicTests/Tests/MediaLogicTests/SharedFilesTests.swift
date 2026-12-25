@@ -1,0 +1,119 @@
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+@testable import MediaLogic
+
+/// Photos and videos shared into the app: their names, their location, the
+/// uploads that get cut off, and Discard on a share card.
+@MainActor
+final class SharedFilesTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("shared-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    // MARK: Names
+
+    func testANameWithADotGetsItsRealExtension() {
+        func name(_ n: String, video: Bool = false, _ ext: String) -> String {
+            NVShareInbox.fileName(n, isVideo: video, realExtension: ext)
+        }
+        XCTAssertEqual(name("2026-12-22 10.15.32", "jpeg"), "2026-12-22 10.15.32.jpeg")
+        XCTAssertEqual(name("Trip to St. Louis", "heic"), "Trip to St. Louis.heic")
+        XCTAssertEqual(name("photo", "jpeg"), "photo.jpeg")
+        XCTAssertEqual(name("IMG_1.HEIC", "heic"), "IMG_1.HEIC")
+        XCTAssertEqual(name("clip.mov", video: true, "mov"), "clip.mov")
+        XCTAssertEqual(name("clip.jpg", video: true, "mov"), "clip.jpg.mov")
+    }
+
+    // MARK: Location
+
+    private func photoWithLocation(_ file: URL) throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, image, [kCGImagePropertyGPSDictionary: [
+            kCGImagePropertyGPSLatitude: 1.5, kCGImagePropertyGPSLatitudeRef: "N",
+            kCGImagePropertyGPSLongitude: 2.5, kCGImagePropertyGPSLongitudeRef: "E"]] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+    }
+
+    func testAPhotoLosesItsLocationWhateverItIsCalled() async throws {
+        for name in ["photo.jpg", "2026-12-22 10.15.32", "photo"] {
+            let file = folder.appendingPathComponent(name)
+            try photoWithLocation(file)
+            XCTAssertTrue(MediaPrivacy.imageHasLocation(try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))))
+            let cleaned = await MediaPrivacy.removingLocation(fromFileAt: file)
+            let clean = try XCTUnwrap(cleaned, name)
+            XCTAssertFalse(MediaPrivacy.imageHasLocation(try XCTUnwrap(CGImageSourceCreateWithURL(clean as CFURL, nil))), name)
+            if clean != file { try? FileManager.default.removeItem(at: clean) }
+        }
+    }
+
+    func testAnUnnamedFileThatIsNotMediaGoesAsItIs() async throws {
+        let file = folder.appendingPathComponent("notes.32")
+        try Data("just text".utf8).write(to: file)
+        let same = await MediaPrivacy.removingLocation(fromFileAt: file)
+        XCTAssertEqual(same, file)
+    }
+
+    // MARK: Uploads cut off
+
+    private func share(_ name: String, into place: URL) -> [URL] {
+        let file = place.appendingPathComponent(name)
+        try? Data("video".utf8).write(to: file)
+        return [file]
+    }
+
+    func testAnUploadCutOffIsTriedAgainOnTheNextRun() {
+        let place = folder.appendingPathComponent("claims", isDirectory: true)
+        let first = SharedUploads(folder: place)
+        XCTAssertEqual(first.next { self.share("big.mov", into: $0) }.map(\.lastPathComponent), ["big.mov"])
+        XCTAssertEqual(first.next { _ in [] }, [], "already going up")
+        // iOS closed the app before it was stored.
+        let second = SharedUploads(folder: place)
+        let again = second.next { _ in [] }
+        XCTAssertEqual(again.map(\.lastPathComponent), ["big.mov"])
+        again.forEach(second.stored)
+        XCTAssertEqual(SharedUploads(folder: place).next { _ in [] }, [])
+    }
+
+    func testAFileThatNeverGoesUpIsLetGoAfterAWeek() {
+        let place = folder.appendingPathComponent("claims", isDirectory: true)
+        _ = SharedUploads(folder: place).next { self.share("odd.mov", into: $0) }
+        let later = Date().addingTimeInterval(SharedUploads.keepFor + 60)
+        XCTAssertEqual(SharedUploads(folder: place).next(now: later) { _ in [] }, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: place.appendingPathComponent("odd.mov").path))
+    }
+
+    func testOnlyItsOwnFilesAreRemoved() throws {
+        let mine = folder.appendingPathComponent("holiday.mov")
+        try Data("x".utf8).write(to: mine)
+        SharedUploads(folder: folder.appendingPathComponent("claims")).stored(mine)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mine.path))
+    }
+
+    // MARK: Discard
+
+    func testDiscardStopsAPostThatIsStillBeingSigned() async throws {
+        let work = ShareCardWork()
+        var sent: [String] = []
+        for id in ["kept", "discarded"] {
+            work.start(id) {
+                try? await Task.sleep(nanoseconds: 30_000_000) // signing
+                guard !Task.isCancelled else { return }
+                sent.append(id)
+            }
+        }
+        await Task.yield()
+        work.stop("discarded")
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(sent, ["kept"])
+    }
+}

@@ -53,6 +53,7 @@ extension MediaPostShareHandler {
                 if let fraction { step(.compressing(progress: fraction)) } else { step(.uploading(done: index, of: files.count)) }
             })
         }
+        try Task.checkCancellation()
         step(.signing)
         let tags = MediaPostShareTags.tags(shape, media: media, title: title, caption: caption,
                                            publishedAt: Int(Date().timeIntervalSince1970))

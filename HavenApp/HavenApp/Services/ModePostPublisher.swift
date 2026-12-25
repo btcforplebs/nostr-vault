@@ -102,6 +102,8 @@ enum ModePostPublisher {
         guard let event = await nostrService.signEventAsync(kind: kind, content: content, tags: tags) else {
             throw PublishError.signing
         }
+        // Discarded while it was being signed (ShareCardWork).
+        try Task.checkCancellation()
         if let lock, !PostingAccount.signedAsLocked(lockedNpub: lock.npub, lockedHex: lock.hex,
                                                     activeNow: config().activeAccountNpub, owner: config().ownerNpub,
                                                     eventPubkey: event.pubkey) {
