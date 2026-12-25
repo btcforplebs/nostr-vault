@@ -40,6 +40,7 @@ struct DMSendStatusLine: View {
                         }
                         if let onRemove {
                             Button("Remove", role: .destructive, action: onRemove)
+                                .disabled(retrying)
                         }
                     }
                     .buttonStyle(.borderless)

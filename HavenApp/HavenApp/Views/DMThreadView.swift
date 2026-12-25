@@ -57,6 +57,8 @@ struct DMThreadView: View {
 
     /// Several other people in this chat (DMRoom): its id lists them.
     private var isRoom: Bool { DMRoom.isRoom(counterpartyPubkey) }
+    /// A group chat never uses NIP-04, whatever the switch says.
+    private var legacy: Bool { useNIP04 && !isRoom }
 
     /// This chat's conversation, resolved as the chat opens and again each
     /// time the list publishes, not on every read: `messages` alone is read
@@ -85,7 +87,7 @@ struct DMThreadView: View {
 
     /// Reply needs the parent's rumor id (not NIP-04, not a send still on its way).
     private func mayReply(to message: DMMessage) -> Bool {
-        !useNIP04 && !message.isNIP04 && message.rumorId != nil && message.sendState == nil
+        !legacy && !message.isNIP04 && message.rumorId != nil && message.sendState == nil
     }
 
     /// Who wrote a received message, for a reply's quote and bar.
@@ -232,22 +234,25 @@ struct DMThreadView: View {
 
                     // Protocol selector (compact inline)
                     HStack(spacing: 6) {
-                        Image(systemName: useNIP04 ? "lock.open" : "lock.fill")
+                        Image(systemName: legacy ? "lock.open" : "lock.fill")
                             .font(.appSystem(size: 10, weight: .medium))
-                            .foregroundColor(useNIP04 ? .orange.opacity(0.8) : .accentText.opacity(0.7))
+                            .foregroundColor(legacy ? .orange.opacity(0.8) : .accentText.opacity(0.7))
 
-                        Text(useNIP04 ? "NIP-04 (legacy)" : "NIP-17 (encrypted)")
+                        Text(legacy ? "NIP-04 (legacy)" : "NIP-17 (encrypted)")
                             .font(.appSystem(size: 11, weight: .medium))
                             .foregroundColor(.secondary.opacity(0.8))
 
                         Spacer()
 
-                        Button(action: { withAnimation(Motion.toggle) { useNIP04.toggle() } }) {
-                            Text("Switch")
-                                .font(.appSystem(size: 11, weight: .medium))
-                                .foregroundColor(.accentText)
+                        // A chat with several people only works over NIP-17.
+                        if !isRoom {
+                            Button(action: { withAnimation(Motion.toggle) { useNIP04.toggle() } }) {
+                                Text("Switch")
+                                    .font(.appSystem(size: 11, weight: .medium))
+                                    .foregroundColor(.accentText)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
@@ -264,7 +269,7 @@ struct DMThreadView: View {
                         .accessibilityElement(children: .combine)
                     }
 
-                    if let replyingTo, !useNIP04 {
+                    if let replyingTo, !legacy {
                         GroupReplyBar(name: replyingTo.isFromMe ? "yourself" : senderName(replyingTo),
                                       line: DMReply.preview(replyingTo.content)) { self.replyingTo = nil }
                             .padding(.horizontal, 20)
@@ -281,7 +286,7 @@ struct DMThreadView: View {
                                   mayEverSend: !isBlocked && !isSending && !tray.isReading,
                                   isSending: isSending,
                                   trayItems: tray.items.count, failedItems: tray.failedCount,
-                                  attachRoom: tray.room(nip04: useNIP04),
+                                  attachRoom: tray.room(nip04: legacy),
                                   members: DMRoom.members(counterpartyPubkey),
                                   me: dmService.loadedAccountPubkey,
                                   onPicked: { pickedPhotoItems = $0 },
@@ -308,7 +313,7 @@ struct DMThreadView: View {
             // with the next message, the same as one picked with the button.
             .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
                 // Every file dropped, up to the 10 a message holds.
-                let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: useNIP04)
+                let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: legacy)
                 guard !isSending, !fits.isEmpty else { return false }
                 Task { await tray.reading { await attachDropped(fits) } }
                 return true
@@ -443,9 +448,9 @@ struct DMThreadView: View {
 
     @MainActor
     private func attachPhotos(_ items: [PhotosPickerItem]) async {
-        for item in DMMultiAttach.accepted(items, current: useNIP04 ? 0 : tray.items.count, nip04: useNIP04) {
+        for item in DMMultiAttach.accepted(items, current: legacy ? 0 : tray.items.count, nip04: legacy) {
             switch await DMAttachmentTray.media(from: item) {
-            case .success(let media): tray.add(media, nip04: useNIP04)
+            case .success(let media): tray.add(media, nip04: legacy)
             case .failure(let error): sendError = error.message
             }
         }
@@ -455,7 +460,7 @@ struct DMThreadView: View {
     private func attachDropped(_ providers: [NSItemProvider]) async {
         for provider in providers {
             switch await DMAttachmentTray.media(from: provider) {
-            case .success(let media): tray.add(media, nip04: useNIP04)
+            case .success(let media): tray.add(media, nip04: legacy)
             case .failure(let error): sendError = error.message
             }
         }
@@ -464,7 +469,7 @@ struct DMThreadView: View {
     /// Vault items go on the tray as links: already hosted, nothing to upload.
     private func attachFromVault(_ items: [MediaItem]) {
         for item in items where !tray.add(DMPickedMedia(source: .hosted(ChatHostedMedia(item: item)), preview: nil),
-                                          nip04: useNIP04) {
+                                          nip04: legacy) {
             sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos."
             break
         }
@@ -472,7 +477,7 @@ struct DMThreadView: View {
 
     #if os(macOS)
     private func attachPastedFiles(_ providers: [NSItemProvider]) {
-        let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: useNIP04)
+        let fits = DMMultiAttach.accepted(providers, current: tray.items.count, nip04: legacy)
         guard !isSending, !fits.isEmpty else { return }
         Task { await tray.reading { await attachDropped(fits) } }
     }
@@ -486,7 +491,7 @@ struct DMThreadView: View {
                 case .success(let media)?:
                     // Left the chat while it was read: its copy goes.
                     if !presence.isOnScreen { return media.discard() }
-                    if !tray.add(media, nip04: useNIP04) { sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
+                    if !tray.add(media, nip04: legacy) { sendError = "A message holds at most \(DMMultiAttach.maxItems) photos or videos." }
                 case .failure(let error)?: sendError = error.message
                 case nil: sendError = DMAttachmentTray.nothingToPaste
                 }
@@ -529,7 +534,7 @@ struct DMThreadView: View {
         // Each @Name picked from the strip goes out as nostr:nprofile1… (a DM adds no p tag).
         let messageToSend = mentions.resolve(trimmed, relay: nil).content
         // NIP-04 has no replies: the bar is hidden there and nothing is tagged.
-        let parent = useNIP04 ? nil : replyingTo
+        let parent = legacy ? nil : replyingTo
         messageInput = ""
         replyingTo = nil
         tray.clearFailures()
@@ -539,7 +544,7 @@ struct DMThreadView: View {
         let sender = DMMediaSender(dmService: dmService, configService: configService,
                                    nostrService: nostrService, to: counterpartyPubkey)
         Task { @MainActor in
-            if useNIP04 {
+            if legacy {
                 await sendLegacy(messageToSend, item: items.first, sender: sender)
             } else {
                 await sendLocked(messageToSend, items: items, sender: sender, replyTo: parent)
