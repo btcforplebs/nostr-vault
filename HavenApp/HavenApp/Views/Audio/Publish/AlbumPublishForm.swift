@@ -29,6 +29,11 @@ struct AlbumPublishForm: View {
     @State private var openedAs: PostingAccount.Lock?
     @State private var done = false
     @State private var loaded = false
+    @State private var openedDetails = AlbumPlan.Details()
+    @State private var openedTracks: [AlbumTrackDraft] = []
+
+    /// Typed, changed or uploaded, and not out yet.
+    private var hasWork: Bool { !done && (details != openedDetails || tracks != openedTracks) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -66,6 +71,7 @@ struct AlbumPublishForm: View {
                     .font(.appSystem(size: 13)).foregroundColor(.secondary)
             }
         }
+        .preference(key: UnsentAudioWork.self, value: hasWork)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { add(urls) }
         }
@@ -113,6 +119,8 @@ struct AlbumPublishForm: View {
                 error = "Some songs on this album couldn't be read. Close and open the sheet again before saving."
             }
         }
+        openedDetails = details
+        openedTracks = tracks
         if !initialFiles.isEmpty { add(initialFiles) }
     }
 
