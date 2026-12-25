@@ -176,6 +176,8 @@ struct DMInboxView: View {
             .navigationDestination(item: $openedGroup) { ref in
                 GroupChatView(ref: ref)
                     .environmentObject(nostrService)
+                    // Another chat opened over this one starts afresh, as in the two-pane view.
+                    .id(ref)
             }
             .sheet(isPresented: $showingJoinGroup) {
                 GroupJoinSheet { ref in
@@ -203,6 +205,7 @@ struct DMInboxView: View {
                 DMThreadView(counterpartyPubkey: pubkey)
                     .environmentObject(nostrService)
                     .environmentObject(configService)
+                    .id(pubkey)
             }
             // Switching account closes the open chat, Requests and the new
             // message sheet, so nothing of the old account's stays open (A5).

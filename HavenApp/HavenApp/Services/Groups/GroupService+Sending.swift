@@ -14,11 +14,12 @@ extension GroupService {
     // MARK: - Chat
 
     /// Signs and sends a chat message (`extraTags`: a photo's `imeta`). nil when it went out (its bubble is
-    /// in `outgoing`); otherwise why nothing was sent.
+    /// in `outgoing`); otherwise why nothing was sent. Refused when `sender` is no longer the active account.
     @discardableResult
-    func send(_ text: String, to ref: GroupRef, extraTags: [[String]] = []) async -> String? {
+    func send(_ text: String, to ref: GroupRef, as sender: String, extraTags: [[String]] = []) async -> String? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return nil }
+        guard sender == account else { return Self.accountChanged }
         guard canSign else { return Self.readOnly }
         guard entries.contains(where: { $0.ref == ref }) else { return "You're not in this group." }
         guard let (event, frame) = await sign(kind: GroupKinds.chat, content: body,

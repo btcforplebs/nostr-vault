@@ -7,12 +7,15 @@ import WidgetKit
 /// What a factory reset must clear outside Application Support, so the app
 /// afterwards looks like a fresh install: saved key passwords in the
 /// keychain, pending and delivered notifications, and on iOS the widget
-/// snapshot and thumbnails (shared keychain items the widgets read), and the
+/// snapshot and thumbnails (shared keychain items the widgets read), every
+/// account's unsent group messages, and the
 /// FIPS mesh key and switches, so the next mesh start has a new npub.
 @MainActor
 enum ResetLeftovers {
     static func clear() {
         CredentialStore.deleteAll()
+        // The sweep of settings that follows only knows the main account.
+        GroupUnsentStore.forgetAll()
 
         let notifications = UNUserNotificationCenter.current()
         notifications.removeAllPendingNotificationRequests()

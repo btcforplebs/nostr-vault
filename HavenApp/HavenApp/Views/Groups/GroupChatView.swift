@@ -15,6 +15,8 @@ struct GroupChatView: View {
     /// The `@Name`s in the draft, sent as nprofile (ChatMentionTokens).
     @State private var mentions = ChatMentionTokens()
     @State private var sending = false
+    /// The account this chat was opened as. A switch closes the chat, and Send refuses (DMChatAccountGuard).
+    @State private var openedAs: String?
     /// Off screen: a send still running discards the tray when it ends,
     /// and a pick still being read discards what it reads.
     @State private var offScreen = false
@@ -111,7 +113,12 @@ struct GroupChatView: View {
                 .environmentObject(ConfigService.shared)
         }
         .mediaViewer(item: $showingMedia, namespace: mediaZoom)
-        .modifier(KeepsGroupDraft(ref: ref, account: groups.account, draft: $draft, mentions: $mentions))
+        .modifier(KeepsGroupDraft(ref: ref, account: groups.account, openedAs: $openedAs, draft: $draft, mentions: $mentions) {
+            replyingTo = nil
+            attachTask?.cancel()
+            if !sending { tray.discardAll() }
+            dismiss()
+        })
         // A photo or video dragged in from Photos, Finder or Safari goes on
         // the tray, the same as one picked with the + button (as in a DM).
         .onDrop(of: DroppedMedia.acceptedTypes, isTargeted: $isDropTargeted) { providers in
@@ -504,6 +511,11 @@ struct GroupChatView: View {
 
     private func send() {
         guard canSend else { return }
+        let account = groups.account
+        guard DMChatAccountGuard.maySend(openedAs: openedAs, active: account) else {
+            sendError = "You switched account. Open the chat again to send from this one."
+            return
+        }
         let typed = draft, picked = mentions, parent = replyingTo
         // Each @Name picked from the strip goes out as nostr:nprofile1… (its p tag follows from that).
         let text = picked.resolve(typed, relay: ref.relayURL).content
@@ -519,8 +531,8 @@ struct GroupChatView: View {
         tray.clearFailures()
         // Whatever didn't go comes back: the words, their @Names and the reply.
         func giveBack(_ why: String) {
-            // Left the chat: groups keep no draft, so say so where it shows.
-            if offScreen {
+            // Left the chat, or another account's now: say so where it shows.
+            if offScreen || groups.account != account {
                 ErrorNotificationManager.shared.show("Your group message didn't send: \(why) Type it again in the chat.")
                 return
             }
@@ -532,9 +544,9 @@ struct GroupChatView: View {
             if media.isEmpty {
                 // A failure before anything went out (not signed, read-only) gives
                 // the words back; after that the bubble carries the outcome.
-                if let why = await groups.send(text, to: ref, extraTags: replyTags) { giveBack(why) }
+                if let why = await groups.send(text, to: ref, as: account, extraTags: replyTags) { giveBack(why) }
             } else {
-                let outcome = await GroupMediaSender(ref: ref).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
+                let outcome = await GroupMediaSender(ref: ref, account: account).send(media, text: text, extraTags: replyTags) { sendStage = $0 }
                 if !outcome.failed.isEmpty {
                     for (id, why) in outcome.failed { tray.markFailed(id, reason: why) }
                     giveBack("Not sent: \(outcome.failed.count == 1 ? "one item" : "\(outcome.failed.count) items") couldn't be uploaded.")
@@ -550,30 +562,6 @@ struct GroupChatView: View {
             sending = false
             if offScreen { tray.discardAll() }
         }
-    }
-}
-
-/// Half-typed words wait for the chat to open again, as a private chat's do
-/// (DMDrafts: in memory, gone on an account switch).
-private struct KeepsGroupDraft: ViewModifier {
-    let ref: GroupRef
-    let account: String
-    @Binding var draft: String
-    @Binding var mentions: ChatMentionTokens
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                guard draft.isEmpty,
-                      let kept = DMDrafts.shared.draft(account: account, counterparty: ref.canonicalId) else { return }
-                (draft, mentions) = kept
-            }
-            .onChange(of: draft) { _, _ in keep() }
-            .onChange(of: mentions) { _, _ in keep() }
-    }
-
-    private func keep() {
-        DMDrafts.shared.set(draft, mentions: mentions, account: account, counterparty: ref.canonicalId)
     }
 }
 

@@ -27,7 +27,13 @@ struct GroupUnsentStore: Codable, Equatable {
         self.items = Array(items.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }.suffix(Self.cap))
     }
 
-    private static func key(_ account: String) -> String { "groups.unsent.v1.\(account)" }
+    private static let prefix = "groups.unsent.v1."
+    private static func key(_ account: String) -> String { prefix + account }
+
+    /// Every account's, for a Factory Reset.
+    static func forgetAll(in defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) { defaults.removeObject(forKey: key) }
+    }
 
     static func load(account: String, from defaults: UserDefaults = .standard) -> GroupUnsentStore {
         guard !account.isEmpty, let data = defaults.data(forKey: key(account)),
