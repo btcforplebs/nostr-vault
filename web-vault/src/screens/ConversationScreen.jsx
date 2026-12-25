@@ -22,9 +22,6 @@ import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
 import { useChatScroll } from "../components/chat-scroll.js"
 import { canGoBack } from "../components/nav-depth.js"
-import { useChatDraft } from "../components/useChatDraft.js"
-import { chatDraftKey } from "../net/chat-drafts.js"
-import "../net/chat-unsent.js" // asks before a page with an unsent message is left
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
@@ -39,6 +36,9 @@ import { withoutReplyCode } from "../net/message-refs.js"
 import { ChatFace } from "../components/ChatFace.jsx"
 import { useDmTrust } from "../components/useDmTrust.js"
 import { convInbox } from "../net/dm-trust.js"
+import { useChatDraft } from "../components/useChatDraft.js"
+import { chatDraftKey } from "../net/chat-drafts.js"
+import "../net/chat-unsent.js" // asks before a page with an unsent message is left
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
