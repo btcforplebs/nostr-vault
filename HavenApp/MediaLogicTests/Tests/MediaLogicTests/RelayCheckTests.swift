@@ -99,4 +99,50 @@ final class RelayCheckTests: XCTestCase {
         XCTAssertEqual(picks.own, ["wss://nostr.wine"])
         XCTAssertEqual(picks.fixed, ["wss://relay.snort.social", "wss://relay.primal.net", "wss://nostr-pub.wellorder.net"])
     }
+
+    /// The vault's own seed list holds the starter relays, so one switched
+    /// off came back through it.
+    func testARelaySwitchedOffIsNotRead() {
+        let tags = [["r", "wss://nostr.wine"], ["r", "wss://slow.example"]]
+        var rows = RelayCheck.rows(relayListTags: tags, defaults: defaults)
+        let off: Set = [defaults[0], "wss://slow.example"]
+        for i in rows.indices { rows[i].isOn = !off.contains(rows[i].url) }
+        let picks = RelayCheck.splitPicks(rows, defaults: defaults)
+        let read = RelayCheck.importSeeds(fixed: defaults.map { $0 + "/" } + picks.fixed + ["wss://slow.example"],
+                                          own: picks.own, skipping: RelayCheck.switchedOff(rows))
+        XCTAssertEqual(Set(read.compactMap(RelayCheck.normalize)), Set(RelayCheck.importList(rows)))
+    }
+
+    // MARK: Back, another choice, and in again
+
+    func testAFinishedImportCountsOnlyForTheSameAccountAndRelays() {
+        let first = RelayCheck.SetupRead(owner: "npub1a", relays: defaults)
+        XCTAssertFalse(RelayCheck.setupNeedsImport(finished: true, last: first, now: first))
+        XCTAssertTrue(RelayCheck.setupNeedsImport(finished: false, last: first, now: first))
+        XCTAssertTrue(RelayCheck.setupNeedsImport(finished: true, last: first, now: .init(owner: "npub1b", relays: defaults)))
+        XCTAssertTrue(RelayCheck.setupNeedsImport(finished: true, last: first,
+                                                  now: .init(owner: "npub1a", relays: defaults + ["wss://nostr.wine"])))
+        XCTAssertTrue(RelayCheck.setupNeedsImport(finished: true, last: nil, now: first))
+    }
+
+    /// The setup pages can't be built here, so this reads their source.
+    func testSetupPassesOnWhatWasSwitchedOff() throws {
+        XCTAssertTrue(try source("Views/SetupWizard/RelayCheckStep.swift").contains("onStart(picks.own, RelayCheck.switchedOff(rows))"))
+        XCTAssertTrue(try source("Views/SetupWizard/SetupWizardView.swift").contains("skipping: importSkippedRelays"))
+        let tour = try source("Views/SetupWizard/ImportTourStep.swift")
+        XCTAssertFalse(tour.contains("if done { loadCounts(); return }"))
+        XCTAssertEqual(tour.components(separatedBy: "alsoFrom: alsoFrom, skipping: skipping").count - 1, 3)
+        XCTAssertTrue(try source("Services/Relay/RelayProcessManager+Start.swift").contains("skipping: firstRunSkipping"))
+    }
+
+    /// A slow first photo must not replace the one picked after it.
+    func testSetupKeepsTheLastPhotoPicked() throws {
+        XCTAssertTrue(try source("Views/SetupWizard/EditProfileStep.swift").contains("guard item == photoItem else { return }"))
+    }
+
+    private func source(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
 }
