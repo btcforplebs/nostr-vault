@@ -636,29 +636,29 @@ struct SetupWizardView: View {
                 nostr.postEvent(relayList)
             }
 
-            var profile: [String: Any] = [:]
-            if !name.isEmpty {
-                profile[ProfileMetadataMerge.name] = name
-                profile[ProfileMetadataMerge.displayName] = name
-            }
-            if let photo {
-                // The upload signs with this key and stores the blob in the
-                // device's relay before mirroring it, so wait for the relay.
-                // A photo that can't be hosted outside is left off rather
-                // than published as a URL only this phone can serve.
-                _ = await RelayProcessManager.shared.ensureRelayReady(timeout: 30)
-                if let blob = try? await ModePostPublisher.upload(
-                    data: photo, mimeType: "image/jpeg", configService: configService, nostrService: nostr
-                ) {
-                    profile[ProfileMetadataMerge.picture] = blob.url.absoluteString
+            await NewAccountProfile(
+                upload: { photo in
+                    // The upload signs with this key and stores the blob in the
+                    // device's relay before mirroring it, so wait for the relay.
+                    // A photo that can't be hosted outside is left off rather
+                    // than published as a URL only this phone can serve.
+                    _ = await RelayProcessManager.shared.ensureRelayReady(timeout: 30)
+                    return try await ModePostPublisher.upload(
+                        data: photo, mimeType: "image/jpeg", configService: configService, nostrService: nostr).url
+                },
+                latest: { await nostr.fetchNewestReplaceable(kind: 0, for: ownerHex, alsoAsk: [])?.content },
+                send: { profile in
+                    guard let content = ProfileMetadataMerge.encode(profile),
+                          let metadata = await nostr.signEventAsync(kind: 0, content: content, tags: [], signAsNpub: ownerNpub),
+                          ProfileSaveGuard.mayPublish(kind: metadata.kind, signedPubkey: metadata.pubkey,
+                                                      profilePubkey: ownerHex, formLoadedFor: ownerHex) else { return nil }
+                    nostr.postEvent(metadata)
+                    return metadata.created_at
+                },
+                photoFailed: {
+                    ErrorNotificationManager.shared.show("Your profile photo didn't upload. You can add it in Edit Profile.")
                 }
-            }
-            guard !profile.isEmpty,
-                  let content = ProfileMetadataMerge.encode(profile),
-                  let metadata = await nostr.signEventAsync(kind: 0, content: content, tags: [], signAsNpub: ownerNpub),
-                  ProfileSaveGuard.mayPublish(kind: metadata.kind, signedPubkey: metadata.pubkey,
-                                              profilePubkey: ownerHex, formLoadedFor: ownerHex) else { return }
-            nostr.postEvent(metadata)
+            ).publish(name: name, photo: photo)
         }
     }
 
