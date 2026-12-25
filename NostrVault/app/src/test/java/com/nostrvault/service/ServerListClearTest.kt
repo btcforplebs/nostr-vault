@@ -53,6 +53,8 @@ class ServerListClearTest {
             signed = arg(2)
             NostrEvent("1".repeat(64), owner, 200, 10063, arg(2), "", "")
         }
+        // The list also goes to an index relay in the background: nothing leaves the test.
+        coEvery { nostr.publishAwaitingOk(any(), any(), any()) } returns (true to "")
         val done = CompletableDeferred<String?>()
         nostr.publishServerListImpl(onRefused = { done.complete(it) }, onPosted = { done.complete(null) }, removed = removed, clearing = clearing)
         val why = runBlocking { withTimeout(5_000) { done.await() } }
