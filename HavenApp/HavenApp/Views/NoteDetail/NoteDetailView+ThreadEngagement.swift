@@ -137,8 +137,9 @@ extension NoteDetailView {
                 }
             } else if kind == 9735 {
                 // Never left out: one that can't be checked says so (ZapNotCheckedLabel).
-                if !(perNoteZaps[targetNoteId]?.contains(where: { $0.id == id }) ?? false) {
-                    perNoteZaps[targetNoteId, default: []].append(event)
+                if let zaps = ZapReceiptCheck.adding(event, to: perNoteZaps[targetNoteId] ?? [],
+                                                     signatureHolds: ZapReceiptChecks.ownSignatureHolds) {
+                    perNoteZaps[targetNoteId] = zaps
                 }
             }
 

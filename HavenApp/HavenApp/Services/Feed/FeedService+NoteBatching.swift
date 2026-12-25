@@ -141,7 +141,11 @@ extension FeedService {
             if let evData = try? JSONSerialization.data(withJSONObject: ev),
                let event = try? JSONDecoder().decode(NostrEvent.self, from: evData) {
                 // A receipt that can't be checked is not left out: where zaps
-                // are listed it says so (ZapNotCheckedLabel).
+                // are listed it says so (ZapNotCheckedLabel). One whose own
+                // signature fails was made up by the relay: your Vault never
+                // stores those, and here it would keep the real one, with the
+                // same id, out.
+                if kind == 9735, !ZapReceiptChecks.ownSignatureHolds(event) { return }
                 DispatchQueue.main.async { NostrService.shared.injectEvent(event) }
             }
             return

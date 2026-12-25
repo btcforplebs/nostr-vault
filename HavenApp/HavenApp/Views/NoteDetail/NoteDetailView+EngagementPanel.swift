@@ -17,7 +17,9 @@ extension NoteDetailView {
         let comment: String
         let receipt: NostrEvent
 
-        static func == (a: ZapDetail, b: ZapDetail) -> Bool { a.id == b.id && a.comment == b.comment }
+        static func == (a: ZapDetail, b: ZapDetail) -> Bool {
+            ZapReceiptCheck.Key(a.receipt) == ZapReceiptCheck.Key(b.receipt) && a.comment == b.comment
+        }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 

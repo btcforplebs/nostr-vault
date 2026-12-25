@@ -60,7 +60,7 @@ struct VaultActivity: Identifiable, Equatable {
 
     static func == (a: VaultActivity, b: VaultActivity) -> Bool {
         a.id == b.id && a.actors == b.actors && a.createdAt == b.createdAt && a.sats == b.sats && a.emojis == b.emojis
-            && a.customEmojis == b.customEmojis && a.receipts.map(\.id) == b.receipts.map(\.id)
+            && a.customEmojis == b.customEmojis && a.receipts.map(ZapReceiptCheck.Key.init) == b.receipts.map(ZapReceiptCheck.Key.init)
     }
 
     /// One zap from a receipt: who made it (the zap request's signer, never

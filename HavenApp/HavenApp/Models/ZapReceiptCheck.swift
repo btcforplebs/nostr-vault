@@ -35,6 +35,47 @@ enum ZapReceiptCheck {
         return notChecked >= total ? "not checked" : "\(notChecked) not checked"
     }
 
+    /// One exact receipt. A relay can send anything under a real receipt's
+    /// id, so an answer belongs to all of it, never to the id alone.
+    struct Key: Hashable {
+        let id, pubkey, content, sig: String
+        let createdAt: Int64
+        let kind: Int
+        let tags: [[String]]
+
+        init(_ receipt: NostrEvent) {
+            (id, pubkey, content, sig) = (receipt.id, receipt.pubkey, receipt.content, receipt.sig)
+            (createdAt, kind, tags) = (receipt.created_at, receipt.kind, receipt.tags)
+        }
+    }
+
+    /// How many of `receipts` are not checked. One without an answer yet is
+    /// not counted, unless it can be told from the receipt itself.
+    static func notChecked(_ receipts: [NostrEvent], recipients: Set<String>, answers: [Key: Bool]) -> Int {
+        receipts.filter {
+            payee(of: $0.tags, recipients: recipients) == nil || !amountHolds($0.tags) || answers[Key($0)] == false
+        }.count
+    }
+
+    /// Whether the amount shown is the one on the invoice. The zap request's
+    /// amount is only what was asked for: a service that doesn't compare the
+    /// two would sign a 1 sat payment as any zap.
+    static func amountHolds(_ receiptTags: [[String]]) -> Bool {
+        let invoice = receiptTags.first { $0.count >= 2 && $0[0] == "bolt11" }?[1]
+        return LiveChat.zapAmountSats(receiptTags: receiptTags) == invoice.flatMap(LiveChat.satsFromBolt11) ?? 0
+    }
+
+    /// `held` with `receipt` added, nil when that changes nothing. Of two
+    /// copies with one id, the one whose own signature holds stays, whichever
+    /// came first; a repeat costs no check.
+    static func adding(_ receipt: NostrEvent, to held: [NostrEvent], signatureHolds: (NostrEvent) -> Bool) -> [NostrEvent]? {
+        guard let at = held.firstIndex(where: { $0.id == receipt.id }) else { return held + [receipt] }
+        guard Key(held[at]) != Key(receipt), signatureHolds(receipt), !signatureHolds(held[at]) else { return nil }
+        var kept = held
+        kept[at] = receipt
+        return kept
+    }
+
     private static func person(in tags: [[String]]) -> String? {
         tags.first { $0.count >= 2 && $0[0] == "p" }?[1].lowercased()
     }

@@ -24,6 +24,6 @@ extension View {
     /// Checks these receipts once this is on screen. On the row and not on
     /// the label, which draws nothing until there is something to say.
     func checksZapReceipts(_ receipts: [NostrEvent], recipients: Set<String>) -> some View {
-        task(id: receipts.map(\.id)) { ZapReceiptChecks.shared.check(receipts, recipients: recipients) }
+        task(id: receipts.map(ZapReceiptCheck.Key.init)) { ZapReceiptChecks.shared.check(receipts, recipients: recipients) }
     }
 }
