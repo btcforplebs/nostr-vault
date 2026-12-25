@@ -158,14 +158,12 @@ extension GroupService {
         if GroupRouting.dropsMember(account, before: state.members, after: list) { removedFrom.send(ref) }
     }
 
-    /// A 9001 or 9008. Only a new one counts: what the relay had stored when
-    /// the group was opened (before `loaded`) may be from an earlier stay.
+    /// A 9001 or 9008. Only a new one counts (`GroupRemovals`).
     func receiveRemoval(_ event: GroupWireEvent, ref: GroupRef) {
-        guard let state = states[ref],
-              GroupRouting.endsMembership(event, ref: ref, member: account, admins: state.admins,
-                                          relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown),
-              states[ref]?.removalsSeen.insert(event.id).inserted == true, state.loaded else { return }
-        removedFrom.send(ref)
+        guard let state = states[ref] else { return }
+        let ends = GroupRouting.endsMembership(event, ref: ref, member: account, admins: state.admins,
+                                               relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
+        if states[ref]?.removals.counts(event.id, loaded: state.loaded, endsMembership: ends) == true { removedFrom.send(ref) }
     }
 
     private static func outcome(_ state: GroupSend.State) -> String? {

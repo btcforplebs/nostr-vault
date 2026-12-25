@@ -49,8 +49,7 @@ final class GroupService: ObservableObject {
         var metadataAt = 0
         /// The same for `members`: an old list must not take you out, or put you back.
         var membersAt = 0
-        /// The 9001s and 9008s seen, so one sent again after a reconnect counts once.
-        var removalsSeen = Set<String>()
+        var removals = GroupRemovals()
     }
 
     /// A message of ours that hasn't come back from the relay yet.

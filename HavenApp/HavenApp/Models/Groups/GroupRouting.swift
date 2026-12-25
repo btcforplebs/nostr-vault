@@ -16,6 +16,20 @@ enum GroupSubRole: Equatable {
     static func recovers(refused: GroupSubRole?, answered: GroupSubRole) -> Bool { refused == answered }
 }
 
+/// Which 9001s and 9008s are new. What the relay had stored when the group was
+/// opened may be from an earlier stay, and it comes again after every
+/// reconnect. It is remembered before anyone asks who signed it: that early,
+/// the relay's key and the admin list usually aren't in yet.
+struct GroupRemovals: Equatable {
+    private var seen = Set<String>()
+
+    /// Whether this one takes you out now. `loaded`: the stored events are all in.
+    mutating func counts(_ id: String, loaded: Bool, endsMembership: Bool) -> Bool {
+        guard loaded else { seen.insert(id); return false }
+        return endsMembership && seen.insert(id).inserted
+    }
+}
+
 enum GroupRouting {
     /// The group and role of sub `id`, if `relayURL` (the socket the frame
     /// came in on) is the relay that sub was sent to; nil otherwise.

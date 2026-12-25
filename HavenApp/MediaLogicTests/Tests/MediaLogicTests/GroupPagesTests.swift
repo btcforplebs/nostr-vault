@@ -101,6 +101,22 @@ final class GroupPagesTests: XCTestCase {
         XCTAssertFalse(ends(event(9000, by: admin, out), admins), "being added")
     }
 
+    /// Taken out once, let back in: the relay sends that old removal at
+    /// opening, before its key and admins are known, and again on a reconnect.
+    func testAnOldRemovalNeverEndsALaterCall() {
+        var removals = GroupRemovals()
+        XCTAssertFalse(removals.counts("old", loaded: false, endsMembership: false), "stored; signer not known yet")
+        XCTAssertFalse(removals.counts("old", loaded: true, endsMembership: true), "the same one after a reconnect")
+        XCTAssertTrue(removals.counts("new", loaded: true, endsMembership: true), "a real one still counts")
+        XCTAssertFalse(removals.counts("new", loaded: true, endsMembership: true), "once")
+    }
+
+    func testALiveRemovalCountsOnceItsSignerIsKnown() {
+        var removals = GroupRemovals()
+        XCTAssertFalse(removals.counts("live", loaded: true, endsMembership: false))
+        XCTAssertTrue(removals.counts("live", loaded: true, endsMembership: true))
+    }
+
     func testAMemberListThatDropsYou() {
         let mine = GroupMember(pubkey: me, roles: []), other = GroupMember(pubkey: stranger, roles: [])
         XCTAssertTrue(GroupRouting.dropsMember(me, before: [mine, other], after: [other]))
@@ -121,6 +137,7 @@ final class GroupPagesTests: XCTestCase {
         let admin = try source("Services/Groups/GroupService+Admin.swift")
         XCTAssertEqual(admin.components(separatedBy: "removedFrom.send(ref)").count - 1, 2)
         XCTAssertTrue(admin.contains("createdAt >= state.membersAt"))
+        XCTAssertTrue(admin.contains("removals.counts(event.id, loaded: state.loaded, endsMembership: ends)"))
         let voice = try source("Services/Groups/GroupVoiceService.swift")
         let watch = try XCTUnwrap(voice.range(of: "GroupService.shared.removedFrom"))
         XCTAssertTrue(voice[watch.upperBound...].prefix(700).contains("await self.leave()"))
