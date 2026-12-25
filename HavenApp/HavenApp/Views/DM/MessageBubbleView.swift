@@ -36,6 +36,8 @@ struct MessageBubbleView: View {
     /// The message it answers, at its top; a tap scrolls there when it is loaded.
     var quote: DMReplyQuoteText? = nil
     var onQuote: (() -> Void)? = nil
+    /// A tapped "Note" link or note card: the note, fetched only now.
+    @State private var openedNote: IdentifiableString?
 
     /// The text with its links marked; on a sent (purple) bubble they are
     /// underlined white rather than tinted, so they still read as links.
@@ -151,6 +153,10 @@ struct MessageBubbleView: View {
                                     onProfile?(pubkey)
                                     return .handled
                                 }
+                                if let id = MessageMentions.noteID(from: url) {
+                                    openedNote = IdentifiableString(id: id)
+                                    return .handled
+                                }
                                 return InAppBrowser.route(url)
                             })
                     }
@@ -202,6 +208,10 @@ struct MessageBubbleView: View {
                 }
                 .messageReactionChips(reactions, me: me, fromMe: message.isFromMe)
 
+                MessageNoteCards(text: parts.text, width: min(280, containerWidth * 0.7)) {
+                    openedNote = IdentifiableString(id: $0)
+                }
+
                 DMSendStatusLine(message: message, canRetry: canRetry, onRetry: onRetry, onRemove: onRemove)
             }
             .frame(maxWidth: containerWidth * 0.75, alignment: message.isFromMe ? .trailing : .leading)
@@ -213,5 +223,6 @@ struct MessageBubbleView: View {
         .frame(maxWidth: .infinity, alignment: message.isFromMe ? .trailing : .leading)
         // Swipe left for the same Reply the long press offers.
         .swipeToReply(message.sendState == nil ? onReply : nil)
+        .messageNoteSheet($openedNote)
     }
 }
