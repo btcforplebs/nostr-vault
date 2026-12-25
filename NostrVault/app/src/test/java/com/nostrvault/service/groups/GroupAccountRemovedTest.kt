@@ -83,7 +83,7 @@ class GroupAccountRemovedTest {
             mockk<ConfigStore>(relaxed = true) {
                 every { config } returns MutableStateFlow(com.nostrvault.relay.HavenConfig(ownerNpub = "npub1owner"))
             },
-            mockk(relaxed = true), mockk(relaxed = true), g,
+            mockk(relaxed = true), mockk(relaxed = true), g, { mockk(relaxed = true) },
         ).removeAccount("npub1me")
     }
 
