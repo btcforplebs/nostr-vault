@@ -92,7 +92,7 @@ fun StreamPill(track: PlayerTrack, shown: Boolean = true, model: StreamPillViewM
     LaunchedEffect(track.id) {
         val keys = buildList {
             (track.podcast?.show as? PodcastShowRef.Nostr)?.let { addAll(model.shows.show(it.pubkey)?.hosts.orEmpty()) }
-            ValueStreamService.songAuthor(track)?.let { add(it) }
+            addAll(ValueStreamService.songPeople(track))
         }
         if (keys.isNotEmpty()) model.nostr.fetchMissingProfiles(keys)
     }
