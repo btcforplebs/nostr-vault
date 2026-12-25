@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -580,9 +582,8 @@ private fun WaitingPostsSection(
             letterSpacing = 1.sp,
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
         )
-        // A handful at most in practice; a plain Column keeps the screen's
-        // single LazyColumn (the mirror list) as the only scrolling child.
-        posts.forEach { post ->
+        // Usually a handful. Many scroll in their own box, so the server list below stays in reach.
+        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) { posts.forEach { post ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -622,7 +623,7 @@ private fun WaitingPostsSection(
                     )
                 }
             }
-        }
+        } }
         TextButton(
             onClick = onRetry,
             modifier = Modifier.padding(horizontal = 8.dp),
