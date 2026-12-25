@@ -106,13 +106,22 @@ struct RelaySaveTrail: Equatable {
     func checks(opened: RelayDraft.Published, fresh: RelayDraft.Published, plan: RelayDraft.Plan)
         -> (relayList: RelayDraft.SaveCheck?, dmInbox: RelayDraft.SaveCheck?) {
         let found = RelaysPageLogic.checks(opened: published(opened), fresh: fresh, plan: plan)
-        func own(_ check: RelayDraft.SaveCheck?, _ step: Step, _ freshAt: Int64?) -> RelayDraft.SaveCheck? {
+        func own(_ check: RelayDraft.SaveCheck?, _ step: Step, _ freshAt: Int64?, _ signedHere: Bool) -> RelayDraft.SaveCheck? {
             guard let check else { return nil }
             if step.waiting { return .signing }
             if check == .changed, let mine = step.signedAt, (freshAt ?? 0) < mine { return .lagging }
-            return check
+            return check == .changed && signedHere ? .changedHere : check
         }
-        return (own(found.relayList, relayList, fresh.relayListAt), own(found.dmInbox, dmInbox, fresh.dmListAt))
+        return (own(found.relayList, relayList, fresh.relayListAt, fresh.relayListSignedHere),
+                own(found.dmInbox, dmInbox, fresh.dmListAt, fresh.dmListSignedHere))
+    }
+
+    /// What `plan` publishes that an earlier Save still has at the signer
+    /// (`.signing`), known without asking a relay; nil when nothing waits.
+    func atSigner(_ plan: RelayDraft.Plan) -> (relayList: RelayDraft.SaveCheck?, dmInbox: RelayDraft.SaveCheck?)? {
+        let relays: RelayDraft.SaveCheck? = plan.relayListTags == nil ? nil : relayList.waiting ? .signing : .ok
+        let dms: RelayDraft.SaveCheck? = plan.dmRelays == nil ? nil : dmInbox.waiting ? .signing : .ok
+        return relays == .signing || dms == .signing ? (relays, dms) : nil
     }
 
     /// Lag is all that stops the Save, so the relays may have caught up on another look.

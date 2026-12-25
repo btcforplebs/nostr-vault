@@ -32,7 +32,7 @@ extension ConfigService {
     private func publishMutedWords(add: [String] = [], remove: [String] = [], publicly: Bool,
                                    done: (@MainActor (Bool) -> Void)?) {
         let npub = mutedWordsAccountNpub
-        let blocks = config.blockedNpubsPerAccount[npub] ?? (npub == config.ownerNpub ? config.blacklistedNpubs : [])
+        let blocks = config.publishableBlocks(of: npub)
         NostrService.shared.publishMutedWordsChange(for: npub, add: add, remove: remove, publicly: publicly,
                                                     localBlocks: blocks, done: done)
     }

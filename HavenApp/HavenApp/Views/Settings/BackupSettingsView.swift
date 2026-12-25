@@ -269,10 +269,7 @@ struct BackupSettingsView: View {
         if panel.runModal() == .OK, let destURL = panel.url {
             let srcURL = URL(fileURLWithPath: tempPath)
             do {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
-                }
-                try FileManager.default.moveItem(at: srcURL, to: destURL)
+                try BackupFileReplace.move(srcURL, to: destURL)
                 onSaved()
                 statusMessage = "Saved to \(destURL.lastPathComponent)"
             } catch {

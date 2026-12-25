@@ -13,9 +13,10 @@ extension ConfigService {
         let targetNpub = active.isEmpty ? config.ownerNpub : active
         guard let hex = Bech32.decode(npub.trimmingCharacters(in: .whitespacesAndNewlines))?.hexString,
               !MuteListStore.shared.privatePubkeys(forAccount: targetNpub).contains(hex.lowercased()) else { return }
-        let current = config.blockedNpubsPerAccount[targetNpub]
-            ?? (targetNpub == config.ownerNpub ? config.blacklistedNpubs : [])
+        // Never sent as a public block from here on, even when this fails.
+        config.willBlockPrivately([hex.lowercased()], for: targetNpub)
+        save()
         NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub],
-                                                  localBlocks: current.filter { $0 != npub }, privately: true)
+                                                  localBlocks: config.publishableBlocks(of: targetNpub).filter { $0 != npub }, privately: true)
     }
 }

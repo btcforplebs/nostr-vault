@@ -23,6 +23,9 @@ struct MuteList: Equatable, Codable {
     var hashtags: Set<String> = []
     /// Event ids: the note itself, and every reply under it.
     var threads: Set<String> = []
+    /// The hashtags and threads in the encrypted part.
+    var privateHashtags: Set<String> = []
+    var privateThreads: Set<String> = []
     /// Why the private part was not read, or "" when it was (or there is none).
     var privateNote: String = ""
 
@@ -34,7 +37,7 @@ struct MuteList: Equatable, Codable {
     /// the private tags only.
     init(publicTags: [[String]] = [], privateTags: [[String]] = [], privateNote: String = "") {
         let all = publicTags + privateTags
-        func values(_ name: String) -> [String] {
+        func values(_ name: String, in all: [[String]]) -> [String] {
             var seen = Set<String>(), out: [String] = []
             for tag in all where tag.count >= 2 && tag[0] == name {
                 let value = tag[1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -42,7 +45,7 @@ struct MuteList: Equatable, Codable {
             }
             return out
         }
-        words = values("word")
+        words = values("word", in: all)
         func wordSet(_ tags: [[String]]) -> Set<String> {
             Set(tags.compactMap { tag in
                 guard tag.count >= 2, tag[0] == "word" else { return nil }
@@ -52,8 +55,14 @@ struct MuteList: Equatable, Codable {
         }
         publicWords = wordSet(publicTags)
         privateWords = wordSet(privateTags)
-        hashtags = Set(values("t").map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
-        threads = Set(values("e").filter(Self.isHex64))
+        func hashtagSet(_ tags: [[String]]) -> Set<String> {
+            Set(values("t", in: tags).map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 })
+        }
+        func threadSet(_ tags: [[String]]) -> Set<String> { Set(values("e", in: tags).filter(Self.isHex64)) }
+        hashtags = hashtagSet(all)
+        threads = threadSet(all)
+        privateHashtags = hashtagSet(privateTags)
+        privateThreads = threadSet(privateTags)
         privatePubkeys = Set(privateTags.compactMap { tag -> String? in
             guard tag.count >= 2, tag[0] == "p" else { return nil }
             let key = tag[1].lowercased()
@@ -102,8 +111,26 @@ struct MuteList: Equatable, Codable {
         list.privateWords = previous.privateWords.subtracting(list.publicWords)
         list.hashtags.formUnion(previous.hashtags)
         list.threads.formUnion(previous.threads)
+        list.privateHashtags = previous.privateHashtags
+        list.privateThreads = previous.privateThreads
         list.privatePubkeys = previous.privatePubkeys
         list.privateNote = previous.privateNote
+        return list
+    }
+
+    /// This list as read, after `previous`. When the private part couldn't be
+    /// opened, the people, words, hashtags and threads known to be private
+    /// stay: a signer that is off doesn't unblock or show anything.
+    func keepingPrivate(of previous: MuteList) -> MuteList {
+        guard !privateNote.isEmpty else { return self }
+        var list = self
+        list.privatePubkeys = previous.privatePubkeys
+        list.hashtags.formUnion(previous.privateHashtags)
+        list.threads.formUnion(previous.privateThreads)
+        list.privateHashtags = previous.privateHashtags
+        list.privateThreads = previous.privateThreads
+        for word in previous.privateWords.sorted() where !list.words.contains(word) { list.words.append(word) }
+        list.privateWords = previous.privateWords.subtracting(list.publicWords)
         return list
     }
 

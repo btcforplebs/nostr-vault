@@ -4,11 +4,10 @@ import WidgetKit
 #endif
 
 extension ConfigService {
-    /// Removes one account from this device (Delete Account on its page, or
-    /// a swipe in the list): its key, its signer, every per-account setting
-    /// and the cache files named after it, then pushes the smaller blocked list to the relay.
-    /// Both remove paths in Settings › Accounts call this, so neither can
-    /// leave the account's blocks behind (see `removeAccountEntries`).
+    /// Removes one account from this device: its key, its signer, every
+    /// per-account setting and the cache files named after it, then pushes the
+    /// smaller blocked list to the relay (see `removeAccountEntries`).
+    /// Only `DeleteAccountView` calls this, once DELETE is typed: it asks nothing.
     func removeAccount(npub raw: String) {
         let npub = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !npub.isEmpty, npub != config.ownerNpub else { return }
