@@ -4,7 +4,7 @@
 /* The bar floats over the banner; once the name is under it, it is a bar that says the name. */
 .gp-bar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px;
   padding: max(8px, env(safe-area-inset-top)) var(--gutter) 8px; box-sizing: content-box; height: 44px; margin-bottom: calc(-52px - max(8px, env(safe-area-inset-top)));
-  border-bottom: 1px solid transparent; pointer-events: none; transition: background var(--fade); }
+  border-bottom: 1px solid transparent; pointer-events: none; }
 .gp-bar > button { pointer-events: auto; }
 .gp-bar.solid { background: rgb(var(--bar-rgb) / .82); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-color: var(--hair); }
 .gp-bar-name { flex: 1; min-width: 0; font: var(--t-headline); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
