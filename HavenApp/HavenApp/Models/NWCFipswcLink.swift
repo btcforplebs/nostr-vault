@@ -10,7 +10,7 @@ import Foundation
 /// `lud16` refuses the whole link, and a `relay=` part is ignored. Nostr Vault
 /// never opens a relay for this link, under any failure (§2.7).
 /// Pure, so MediaLogicTests runs it as it is.
-struct FipswcLink: Equatable {
+struct FipswcLink: Hashable {
     static let scheme = "nostr+fipswc"
     /// Zeus listens here first (none is reserved on the node).
     static let defaultPort: UInt16 = 4847

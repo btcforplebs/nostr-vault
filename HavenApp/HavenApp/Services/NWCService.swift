@@ -3,6 +3,9 @@ import Combine
 
 @MainActor
 struct NWCService {
+    /// Changes when the saved wallet link goes away (`walletLinkSaved`).
+    static var linkTurn = NWCLinkTurn()
+
     enum NWCError: Error, LocalizedError {
         case invalidURI
         case notConnected
@@ -15,6 +18,8 @@ struct NWCService {
         case noPreimage
         /// `pay_invoice` reached the wallet's relay but no reply came in `ZapWait.reply`.
         case sentNoReply
+        /// The wallet was disconnected or replaced before `pay_invoice` went out: nothing was sent.
+        case walletDisconnected
         /// Refused after the request had gone out a second time (`ZeusWakeRules.refusalIsFinal`):
         /// the first copy may still be paid, whatever the refusal says.
         case refusedAfterResend
@@ -42,6 +47,7 @@ struct NWCService {
             case .responseDecodeError: return "Wallet returned an unexpected response format"
             case .noPreimage: return "The wallet didn't confirm the payment"
             case .sentNoReply: return "Sent to your wallet. It hasn't answered yet, so it may still pay."
+            case .walletDisconnected: return "This wallet was disconnected, so nothing was sent."
             case .refusedAfterResend: return "Your wallet didn't confirm the payment. It may still pay, so check History before sending again."
             case .walletError(let code, let message):
                 return NWCReply.paymentRefused(code: code)

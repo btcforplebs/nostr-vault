@@ -3,7 +3,7 @@ import Foundation
 /// The socket a FIPSWC link is spoken on: a loopback `ws://127.0.0.1:<port>/<token>`
 /// whose every connection `FipsNodeStreamProxy` splices to a fresh FIPS Node
 /// `stream` to Zeus's door (spec §2.0; this phone's own node npub hairpins).
-/// One proxy per wallet key, kept while its port works, so a re-send after
+/// One proxy per link, kept while its port works, so a re-send after
 /// waking Zeus dials the same URL and gets a new stream.
 ///
 /// iOS can close the port while the app is suspended, so it is tested before
@@ -26,12 +26,14 @@ final class FipswcRoute: @unchecked Sendable {
     private let log: (String) -> Void
     /// One port test or opening at a time. Never taken on the main thread.
     private let turn = NSLock()
-    /// Guards the two below, only for a moment.
+    /// Guards the three below, only for a moment.
     private let lock = NSLock()
-    private var proxies: [String: (proxy: FipsNodeStreamProxy, url: URL)] = [:]
+    private var proxies: [FipswcLink: (proxy: FipsNodeStreamProxy, url: URL)] = [:]
     /// Given up, but a payment may still wait for its answer on an open
     /// connection: kept until those have closed.
-    private var retired: [(wallet: String, proxy: FipsNodeStreamProxy)] = []
+    private var retired: [FipsNodeStreamProxy] = []
+    /// The requests now in `socketURL`. `release` takes out its link's.
+    private var asking: [UUID: FipswcLink] = [:]
 
     init(patience: TimeInterval = 10, log: @escaping (String) -> Void = { _ in }, reach: @escaping Reach) {
         self.patience = patience
@@ -43,6 +45,9 @@ final class FipswcRoute: @unchecked Sendable {
     /// is there now. The first connection uses that grant (good for 8 s);
     /// every later connection asks for a new stream. `onState` hears each reach.
     func socketURL(for link: FipswcLink, onState: @escaping (FipswcState) -> Void = { _ in }) throws -> URL {
+        let id = UUID()
+        lock.withLock { asking[id] = link }
+        defer { lock.withLock { asking[id] = nil } }
         let (state, first) = reach(link)
         onState(state)
         guard state == .ready, let first else { throw FipswcFailure(state: state) }
@@ -51,7 +56,10 @@ final class FipswcRoute: @unchecked Sendable {
         turn.lock()
         defer { turn.unlock() }
         // The fresh grant goes unused then, and times out on the node (10 s).
-        if let url = try workingURL(link.walletPubkey) { return url }
+        let url = workingURL(link)
+        // Disconnected meanwhile: nothing may be opened for it.
+        guard isAsking(id) else { throw FipswcFailure(state: .unreachable(lastReached: nil)) }
+        if let url { return url }
 
         let reach = self.reach
         let proxy = FipsNodeStreamProxy(patience: patience) {
@@ -64,16 +72,21 @@ final class FipswcRoute: @unchecked Sendable {
             proxy.stop()
             throw FipswcFailure(state: .unreachable(lastReached: nil))
         }
-        lock.lock()
-        proxies[link.walletPubkey] = (proxy, url)
-        lock.unlock()
+        let still = lock.withLock {
+            guard asking[id] != nil else { return false }
+            proxies[link] = (proxy, url)
+            return true
+        }
+        guard still else { proxy.stop(); throw FipswcFailure(state: .unreachable(lastReached: nil)) }
         return url
     }
 
-    /// The wallet's URL if its port still works; nil when a new one is needed.
+    private func isAsking(_ id: UUID) -> Bool { lock.withLock { asking[id] != nil } }
+
+    /// The link's URL if its port still works; nil when a new one is needed.
     /// `turn` is held.
-    private func workingURL(_ wallet: String) throws -> URL? {
-        guard let held = peek(wallet) else { return nil }
+    private func workingURL(_ link: FipswcLink) -> URL? {
+        guard let held = peek(link) else { return nil }
         // No port, token or wallet in these lines.
         let why: String
         switch held.proxy.test() {
@@ -82,48 +95,45 @@ final class FipswcRoute: @unchecked Sendable {
         default: return held.url
         }
         lock.lock()
-        let still = proxies[wallet]?.proxy === held.proxy
+        let still = proxies[link]?.proxy === held.proxy
         if still {
-            proxies[wallet] = nil
-            retired.removeAll { !$0.proxy.hasConnections }
-            retired.append((wallet, held.proxy))
+            proxies[link] = nil
+            retire(held.proxy)
         }
         lock.unlock()
-        // Disconnected during the test: nothing may be opened for it.
-        guard still else { throw FipswcFailure(state: .unreachable(lastReached: nil)) }
+        // Disconnected during the test.
+        guard still else { return nil }
         held.proxy.closeListener()
         log("NWC: wallet port \(why); opening a new one")
         return nil
     }
 
-    private func peek(_ wallet: String) -> (proxy: FipsNodeStreamProxy, url: URL)? {
+    private func peek(_ link: FipswcLink) -> (proxy: FipsNodeStreamProxy, url: URL)? {
         lock.lock(); defer { lock.unlock() }
-        return proxies[wallet]
+        return proxies[link]
     }
 
-    func peekForTests(_ wallet: String) -> FipsNodeStreamProxy? { peek(wallet)?.proxy }
+    func peekForTests(_ link: FipswcLink) -> FipsNodeStreamProxy? { peek(link)?.proxy }
 
-    /// The wallet was disconnected or replaced: close its proxy.
-    func release(wallet: String) {
+    /// This link was disconnected or replaced: closes its port, and a request
+    /// still on its way to `socketURL`'s answer gets none. The same link
+    /// connected again gets a new port. A connection already open is left to
+    /// end by itself: a payment sent on it may still get its answer.
+    /// Never blocks: called on the main thread.
+    func release(_ link: FipswcLink) {
         lock.lock()
-        let p = proxies.removeValue(forKey: wallet.lowercased())
-        let old = retired.filter { $0.wallet == wallet.lowercased() }
-        retired.removeAll { $0.wallet == wallet.lowercased() }
+        asking = asking.filter { $0.value != link }
+        let gone = proxies.removeValue(forKey: link)?.proxy
+        if let gone { retire(gone) }
         lock.unlock()
-        p?.proxy.stop()
-        old.forEach { $0.proxy.stop() }
+        // Waits up to a second for the port to be free.
+        if let gone { DispatchQueue.global(qos: .userInitiated).async { gone.closeListener() } }
     }
 
-    /// Every proxy but `keep`'s (the saved link changed).
-    func releaseAll(except keep: String? = nil) {
-        lock.lock()
-        let gone = proxies.filter { $0.key != keep?.lowercased() }
-        for k in gone.keys { proxies.removeValue(forKey: k) }
-        let old = retired.filter { $0.wallet != keep?.lowercased() }
-        retired.removeAll { $0.wallet != keep?.lowercased() }
-        lock.unlock()
-        gone.values.forEach { $0.proxy.stop() }
-        old.forEach { $0.proxy.stop() }
+    /// `lock` is held.
+    private func retire(_ proxy: FipsNodeStreamProxy) {
+        retired.removeAll { !$0.hasConnections }
+        retired.append(proxy)
     }
 
     /// The grant from the check, used once within 8 s.

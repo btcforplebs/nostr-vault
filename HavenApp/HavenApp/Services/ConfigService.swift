@@ -190,10 +190,12 @@ class ConfigService: ObservableObject {
         if let data = try? Data(contentsOf: configURL) {
             do {
                 let loaded = try JSONDecoder().decode(HavenConfig.self, from: data)
+                let oldWallet = config.nwcURI
                 self.config = loaded
                 // Without this a reload drops the client keys from memory and
                 // the next save deletes them from the keychain.
                 attachKeychainSecrets()
+                NWCService.walletLinkSaved(old: oldWallet, new: config.nwcURI)
                 savedHasKey = loaded.hasKeyMaterial
                 #if DEBUG
                 print("ConfigService: Successfully reloaded configuration from disk")
@@ -523,7 +525,9 @@ class ConfigService: ObservableObject {
         AppDataWipe.sweepCaches(appSupport: relayDataDir.deletingLastPathComponent(), forgetting: mainAccountHex)
 
         // 4. Reset in-memory config
+        let oldWallet = config.nwcURI
         config = HavenConfig.default
+        NWCService.walletLinkSaved(old: oldWallet, new: "")
         // The account went with it; services listening for a switch drop its state.
         refreshActiveAccountHex()
         // The relay's certificate went with its data folder; a new one is coming.
