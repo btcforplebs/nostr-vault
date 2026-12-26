@@ -25,7 +25,7 @@ enum DMSearchHits {
                 if DMSearch.nameMatches(query, names: people.flatMap { [$0.displayName, $0.name, $0.nip05] }) {
                     return DMSearchHit(conversation: conversation, isRequest: isRequest, excerpt: nil)
                 }
-                let texts = conversation.messages.map { DMFile.displayText($0.content) } // never search or show a locked photo's key
+                let texts = conversation.messages.map { MessageLinks.readable(DMFile.displayText($0.content), names: MessageMentions.known(in: $0.content, profiles: profiles)) } // never search or show a locked photo's key
                 guard let i = DMSearch.newestTextMatch(query, texts: texts) else { return nil }
                 return DMSearchHit(conversation: conversation, isRequest: isRequest,
                                    excerpt: DMSearch.excerpt(texts[i], query: query))
@@ -72,6 +72,11 @@ struct DMSearchResultsList: View {
         .background(Color.platformWindowBackground.ignoresSafeArea())
     }
 
+    private func latest(_ hit: DMSearchHit) -> String {
+        let last = hit.conversation.lastMessage
+        return MessagePreview.text(last?.content ?? "", replyTo: last?.replyTo, profiles: nostrService.profiles)
+    }
+
     private func link(_ hit: DMSearchHit) -> some View {
         NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id)
             .environmentObject(nostrService)
@@ -83,7 +88,7 @@ struct DMSearchResultsList: View {
 
     private func row(_ hit: DMSearchHit) -> some View {
         // A Requests hit says so, ahead of the matched words or the latest message.
-        let text = hit.excerpt ?? (hit.isRequest ? String(DMFile.displayText(hit.conversation.lastMessage?.content ?? "").prefix(60)) : nil)
+        let text = hit.excerpt ?? (hit.isRequest ? String(latest(hit).prefix(60)) : nil)
         let preview = hit.isRequest ? "Request · " + (text ?? "") : text
         return ConversationRow(conversation: hit.conversation, nostrService: nostrService, preview: preview,
                                loadPicture: !hit.isRequest)

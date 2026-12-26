@@ -36,6 +36,17 @@ struct MessageReaction: Codable, Equatable {
     }
 }
 
+extension ReactionGrouping.Group {
+    /// Whether a message reaction's custom emoji may load its picture: only
+    /// when you or someone you follow sent it.
+    func pictureMayLoad(me: String, follows: Set<String>) -> Bool {
+        custom != nil && reactorPubkeys.contains { $0 == me.lowercased() || follows.contains($0) }
+    }
+
+    /// Its `:name:`, cut to fit a chip.
+    var shortName: String { emoji.count > 14 ? emoji.prefix(12) + "…:" : emoji }
+}
+
 /// The reactions in one conversation or group, by the message they are on.
 /// Each reaction once (by id), and one per person per emoji on a message: a
 /// client that sends the same reaction twice shows it once.

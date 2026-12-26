@@ -239,7 +239,7 @@ apple 1 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+MyWeb.swift
 apple 3 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+Refresh.swift
 apple 1 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+Search.swift
 apple 3 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+TrustCard.swift
-apple 1 HavenApp/HavenApp/Views/TrustWeb/WotLiveLens.swift
+apple 1 HavenApp/HavenApp/Views/TrustWeb/WotLiveButton.swift
 apple 4 HavenApp/HavenApp/Views/Tutorials/FillYourFeedOverlay.swift
 apple 2 HavenApp/HavenApp/Views/Tutorials/TutorialStage.swift
 apple 1 HavenApp/HavenApp/Views/Vault/EmojiVaultView.swift

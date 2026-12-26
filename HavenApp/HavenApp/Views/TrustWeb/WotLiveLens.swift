@@ -1,82 +1,29 @@
 import SwiftUI
 
 /// The WOT tab's live rings (Logen, 2026-12-19, always on): people on your
-/// web who are live, at any hop, pulse with a ring, red in a stream and
-/// purple in a HiveTalk room. The globe keeps its normal look and nodes stay
-/// where WOT puts them; a ring goes when they stop being live.
-/// Data: `WotLiveLensService`.
-enum WotLiveLens {    /// A true purple: `havenPurple` follows the app's accent (orange).
+/// web who are live, at any hop, have a ring, red in a stream and purple in
+/// a HiveTalk room. Their face is the size of everyone else's and the ring is
+/// still (Logen, 2026-12-23): the globe draws it with the face (`GlobeScene`,
+/// `GlobeHopSphere`), so it needs no clock of its own. Data: `WotLiveLensService`.
+enum WotLiveLens {
+    /// A true purple: `havenPurple` follows the app's accent (orange).
     static let roomPurple = Color(red: 0.66, green: 0.40, blue: 1.0)
 
     static func color(_ kind: WotLiveSession.Kind) -> Color {
         kind == .room ? roomPurple : .red
     }
-}
 
-/// The rings over the globe. Tapping a live person (`focus`) keeps their
-/// room or stream's rings bright and fades the other live rings.
-struct WotLiveLensLayer: View {
-    let point: (String?, CGSize) -> CGPoint?
-    let avatar: (String, CGFloat) -> AnyView
-    let me: String
-    var focus: String? = nil
-    /// False while the globe's own clock is stopped (covered, off screen).
-    var running = true
-
-    @ObservedObject private var live = WotLiveLensService.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let face: CGFloat = 34
-
-    var body: some View {
-        // Nobody live: no clock at all, so the WOT tab costs nothing extra.
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !running || live.sessions.isEmpty)) { timeline in
-            Canvas { context, size in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let lit = focus.flatMap { live.session(for: $0) }?.id
-                var drawn = Set<String>()
-                for s in live.sessions {
-                    let dim = lit != nil && lit != s.id
-                    for (i, key) in s.members.enumerated() where drawn.insert(key).inserted {
-                        guard let p = point(key, size) else { continue }
-                        drawFace(&context, key: key, at: p, color: WotLiveLens.color(s.kind),
-                                 t: t + Double(i) * 0.4, dim: dim)
-                    }
-                }
-            } symbols: {
-                ForEach(liveKeys, id: \.self) { key in avatar(key, Self.face).tag(key) }
-            }
+    /// Everyone live and their ring's colour. In both: the stream's, as on their card.
+    static func rings(_ sessions: [WotLiveSession]) -> [String: Color] {
+        var out: [String: Color] = [:]
+        for session in sessions {
+            for key in session.members where out[key] == nil || session.kind == .stream { out[key] = color(session.kind) }
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        return out
     }
 
-    private var liveKeys: [String] {
-        var seen = Set<String>()
-        return live.sessions.flatMap(\.members).filter { seen.insert($0).inserted }
-    }
-
-    private func drawFace(_ context: inout GraphicsContext, key: String, at p: CGPoint, color: Color?, t: Double,
-                          dim: Bool) {
-        let r = Self.face / 2
-        context.opacity = dim ? 0.3 : 1
-        if let color, !dim, !reduceMotion {
-            // One pulse every 1.6 s, swelling out and fading.
-            let phase = t.truncatingRemainder(dividingBy: 1.6) / 1.6
-            let pr = r + 4 + 16 * phase
-            context.stroke(Path(ellipseIn: CGRect(x: p.x - pr, y: p.y - pr, width: pr * 2, height: pr * 2)),
-                           with: .color(color.opacity(0.9 * (1 - phase))), lineWidth: 3)
-        }
-        if let symbol = context.resolveSymbol(id: key) {
-            context.draw(symbol, at: p)
-        }
-        if let color {
-            let rr = r + 2
-            context.stroke(Path(ellipseIn: CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2)),
-                           with: .color(color), lineWidth: 3)
-        }
-        context.opacity = 1
-    }
+    /// The ring's line on a face of radius `face`: a little heavier than a face's own edge.
+    static func ringWidth(face: Double) -> Double { max(2, face * 0.2) }
 }
 
 /// The trust card's live line: where they are, and Join. A room opens its
