@@ -188,7 +188,8 @@ class BlossomService @Inject constructor(
      */
     internal suspend fun hostedViaHomeVault(sha256: String, contentType: String, mirrors: List<String>): PostUploadOutcome? {
         homeVault.homeVaultNpub ?: return null
-        val server = com.nostrvault.fips.HomeVaultRules.publicServerFor(mirrors) {
+        // Never under a server that just lost a file: that link would stay dead.
+        val server = com.nostrvault.fips.HomeVaultRules.publicServerFor(mirrors.filterNot(UploadLoadsCheck::lostLast)) {
             com.nostrvault.relay.isPrivateNetworkURL(it)
         } ?: return null
         if (!homeVault.ensureOnVault(sha256)) return null
