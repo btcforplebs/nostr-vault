@@ -91,7 +91,7 @@ struct CustomEmojiText: View {
 
     /// `Text(Image)` draws at the image's own size, so it is drawn to fit a
     /// square `side` points across first.
-    private static func scaled(_ image: PlatformImage, side: CGFloat) -> PlatformImage {
+    static func scaled(_ image: PlatformImage, side: CGFloat) -> PlatformImage {
         let size = image.size
         guard size.width > 0, size.height > 0 else { return image }
         let scale = min(side / size.width, side / size.height)

@@ -11,11 +11,11 @@ enum GroupSearch {
         case message(GroupMessage, text: String)
     }
 
-    /// The words of a message: @names instead of codes, and no photo or video
-    /// link, whose random letters would match ordinary words.
+    /// The words of a message: @names and "Post" instead of codes, and no photo
+    /// or video link, whose random letters would match ordinary words.
     static func words(_ m: GroupMessage, name: (String) -> String?) -> String {
         let text = DMAttachment.split(m.content, withVideos: true, types: m.mediaTypes).text
-        return MessageMentions.plain(text, names: MessageMentions.names(in: text, lookup: name))
+        return MessageLinks.readable(text, names: MessageMentions.names(in: text, lookup: name))
     }
 
     /// How the group matches `query`, or nil. `messages` are oldest first.

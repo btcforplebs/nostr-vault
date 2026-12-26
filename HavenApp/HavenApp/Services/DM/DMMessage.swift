@@ -29,9 +29,12 @@ struct DMMessage: Identifiable, Codable {
     var rumorId: String? = nil
     /// The rumor id of the message this one replies to (NIP-17 `e` tag, DMReply).
     var replyTo: String? = nil
+    /// The custom emoji its words use (`MessageEmoji.of`). Nil for one with
+    /// none, and for messages stored before they were kept.
+    var emoji: [CustomEmoji]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, senderPubkey, content, timestamp, isFromMe, isNIP04, sendState, sendFailure, rumorId, replyTo
+        case id, senderPubkey, content, timestamp, isFromMe, isNIP04, sendState, sendFailure, rumorId, replyTo, emoji
     }
 
     /// Said under a message that was still sending when the app last closed:
@@ -39,7 +42,8 @@ struct DMMessage: Identifiable, Codable {
     static let interruptedSend = "Not sent: the app closed before a relay took it."
 
     init(id: String, senderPubkey: String, content: String, timestamp: Date, isFromMe: Bool, isNIP04: Bool = false,
-         sendState: DMSendState? = nil, sendFailure: String? = nil, rumorId: String? = nil, replyTo: String? = nil) {
+         sendState: DMSendState? = nil, sendFailure: String? = nil, rumorId: String? = nil, replyTo: String? = nil,
+         emoji: [CustomEmoji]? = nil) {
         self.id = id
         self.senderPubkey = senderPubkey
         self.content = content
@@ -50,6 +54,7 @@ struct DMMessage: Identifiable, Codable {
         self.sendFailure = sendFailure
         self.rumorId = rumorId
         self.replyTo = replyTo
+        self.emoji = emoji
     }
 
     var isSending: Bool { sendState == .sending }
@@ -67,6 +72,7 @@ struct DMMessage: Identifiable, Codable {
         sendFailure = try container.decodeIfPresent(String.self, forKey: .sendFailure)
         rumorId = try container.decodeIfPresent(String.self, forKey: .rumorId)
         replyTo = try container.decodeIfPresent(String.self, forKey: .replyTo)
+        emoji = try container.decodeIfPresent([CustomEmoji].self, forKey: .emoji)
         // Read back from disk, a send still under way belongs to a run that
         // ended: no relay answer will come for it any more.
         if sendState == .sending {
