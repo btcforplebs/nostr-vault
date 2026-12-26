@@ -36,7 +36,7 @@ final class ChosenRelaysTests: XCTestCase {
         let everywhere = try XCTUnwrap(attempt.range(of: "nostr.postEvent(event)"))
         XCTAssertLessThan(route.lowerBound, everywhere.lowerBound)
         XCTAssertEqual(attempt.components(separatedBy: "postEvent(event)").count, 2, "one normal send, inside the route")
-        let queued = try AppSource.part(of: "Views/Compose/ComposeView+Posting.swift", from: "let queued = QueuedMediaPost(", to: "enqueue(queued)")
+        let queued = try AppSource.part(of: "Views/Compose/ComposeView+Posting.swift", from: "var waiting = QueuedMediaPost(", to: "enqueue(queued)")
         XCTAssertTrue(queued.contains("targetRelays: effectiveTargetRelays"))
     }
 
