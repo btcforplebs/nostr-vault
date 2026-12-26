@@ -310,6 +310,7 @@ private fun ThreadCardLine(
             note = shown,
             profile = profileFor(shown.pubkey),
             profiles = profiles,
+            reposterProfile = shown.repostedBy?.let(profileFor),
             depth = entry.depth,
             isFocused = note.id == focusedNoteId,
             replyCount = replyCount,
