@@ -48,6 +48,9 @@ data class HavenConfig(
     // account npub), published as a NIP-51 kind-10000 mute list.
     // Default-empty for backward compatibility with old configs.
     val blockedNpubsPerAccount: Map<String, List<String>> = emptyMap(),
+    // Per-account public blocks made here that no relay has taken yet. They stay when an older mute list is read
+    // back, and go out with the next block; cleared once a relay has them (UnpublishedBlocks).
+    val unpublishedBlocksPerAccount: Map<String, List<String>> = emptyMap(),
     // Per-account people muted in the private (encrypted) part of the
     // account's kind 10000, set in another client. They hide notes like any
     // block but are never written into the public "p" tags.

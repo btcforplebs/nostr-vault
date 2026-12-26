@@ -72,7 +72,8 @@ class BlockedSettingsViewModel @Inject constructor(
         // cancel it: the block would silently never land.
         viewModelScope.launch {
             withContext(NonCancellable) {
-                nostrService.blockPrivately(configStore, npub)?.let { notificationManager.showError(it) }
+                nostrService.blockPrivately(configStore, npub, onRefused = { notificationManager.showError(it) })
+                    ?.let { notificationManager.showError(it) }
             }
         }
     }
@@ -91,9 +92,14 @@ class BlockedSettingsViewModel @Inject constructor(
         val cfg = configStore.config.value
         // The list being published is the ACTIVE account's, so it is signed as
         // that account — labelling it the owner's overwrote the owner's kind 10000.
+        // Leaving the screen mid-publish must not cancel it: the block would never go out.
         viewModelScope.launch {
-            nostrService.publishMuteListChange(cfg.activeOrOwnerNpub(), add, remove, cfg.blockedForActiveAccount(), privateBefore)
-                ?.let { notificationManager.showError(it) }
+            withContext(NonCancellable) {
+                nostrService.publishMuteListChange(
+                    cfg.activeOrOwnerNpub(), add, remove, cfg.blockedForActiveAccount(), privateBefore,
+                    onRefused = { notificationManager.showError(it) },
+                )?.let { notificationManager.showError(it) }
+            }
         }
     }
 }

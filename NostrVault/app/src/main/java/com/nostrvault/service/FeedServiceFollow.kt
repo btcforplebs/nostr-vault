@@ -20,12 +20,14 @@ import com.nostrvault.ui.notification.FollowKind
      * before it. If the relays don't answer, signing fails, or every relay
      * refuses the event, and nothing has changed the list since, [rollback]
      * is put back so the screen never shows a follow that was not published;
-     * then [onFailed] runs, on the main thread.
+     * then [onFailed] runs, on the main thread. [onAccountChanged] runs instead
+     * when the account was switched before it was signed, so nothing went out.
      */
     internal fun FeedService.publishContactList(
         shown: List<String>,
         edit: ContactManager.FollowEdit,
         rollback: List<String>? = null,
+        onAccountChanged: (() -> Unit)? = null,
         onFailed: ((why: FollowPublishFailure?) -> Unit)? = null,
     ) {
         // Discovery's follows-of-follows tally is an hour-long cache of the
@@ -40,8 +42,17 @@ import com.nostrvault.ui.notification.FollowKind
         // prompt is open must not put A's follows under B's key.
         val lock = nostrService.lockPostingAccount()
         var refusal: FollowPublishFailure? = null
+        // Both on the main thread: whether every relay refused it, and the tags and content it took the place of.
+        var refusedEverywhere = false
+        var replaced: Pair<List<List<String>>, String>? = null
         val fail: (refusedAt: Long?) -> Unit = { refusedAt ->
             scope.launch(Dispatchers.Main.immediate) {
+                refusedEverywhere = refusedAt != null
+                replaced?.let { (tags, content) ->
+                    contactListTags = tags
+                    contactListContent = content
+                    replaced = null
+                }
                 val restore = followRollback(_followedPubkeys.value, shown, rollback)
                 if (restore != null) {
                     if (refusedAt != null) refusedContactListCreatedAt = refusedAt
@@ -83,7 +94,9 @@ import com.nostrvault.ui.notification.FollowKind
                     val lookup = runCatching { nostrService.lookupNewestReplaceable(3, owner, (FollowListKnown.askAlso(own) + alsoAsk).distinct()) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
-                    val fetched = lookup?.event?.let { ContactManager.ListCopy(owner, it.tags, it.content, it.createdAt) }
+                    val found = lookup?.event?.let { ContactManager.ListCopy(owner, it.tags, it.content, it.createdAt) }
+                    // The vault's own relay can still hold a list every other relay refused.
+                    val fetched = refusedLists.settled(found)
                     // Own relays that never connected drop out of the count (FollowListKnown, Logen 2026-11-27).
                     val why = if (lookup == null) ListMerge.NOT_ANSWERED
                         else FollowListKnown.unknownWhy(own, lookup, fetched != null || knownContactList?.owner == owner)
@@ -121,11 +134,15 @@ import com.nostrvault.ui.notification.FollowKind
                         content = base.content,
                         tags = tags,
                         lockedTo = lock,
-                        notBefore = base.createdAt + 1,
+                        // After a refused copy found just now too, or a relay holding it would keep it.
+                        notBefore = maxOf(base.createdAt, found?.takeIf { it != fetched }?.createdAt ?: 0L) + 1,
                     ) }.onFailure { Log.e(TAG, "contact list not signed: ${it.message}") }
                         .getOrElse { e ->
                             // The list is the previous account's: nothing to roll back here.
-                            if (e is PostingAccount.AccountChangedException) return@launch
+                            if (e is PostingAccount.AccountChangedException) {
+                                onAccountChanged?.invoke()
+                                return@launch
+                            }
                             saidNo = NIP46SignError.personSaidNo(e)
                             null
                         } ?: run {
@@ -154,6 +171,9 @@ import com.nostrvault.ui.notification.FollowKind
                                 KeptFollow.published(keptFollowsPending, pubkeys, owner)
                             } else {
                                 refusal = FollowPublishFailure.AllRefused
+                                // The next edit builds on the list before it, not on one nobody has.
+                                refusedLists.refused(it, base)
+                                knownContactList = refusedLists.settled(knownContactList)
                                 fail(event.createdAt)
                             }
                         }
@@ -169,6 +189,9 @@ import com.nostrvault.ui.notification.FollowKind
             // The list as saved: the newest copy with this edit. Shown once no other edit is still on its way.
             val pubkeys = contactManager.parseContactList(saved.tags).pubkeys
             withContext(Dispatchers.Main.immediate) {
+                // Refused already: what it replaced is back on the screen.
+                if (refusedEverywhere) return@withContext
+                replaced = contactListTags to contactListContent
                 contactListTags = saved.tags
                 contactListContent = saved.content
                 if (last && _followedPubkeys.value != pubkeys && nostrService.activeHexPubkey == owner) {
@@ -310,14 +333,31 @@ import com.nostrvault.ui.notification.FollowKind
         )
     }
 
+    internal const val RESTORE_ACCOUNT_CHANGED =
+        "Follow list not restored: the account changed before it was published. Switch back and restore it again."
+
     internal fun FeedService.restoreContactListImpl(pTags: List<List<String>>, content: String) {
-        val contactResult = contactManager.parseContactList(pTags)
-        _followedPubkeys.value = contactResult.pubkeys
-        contactListContent = content
+        val restored = contactManager.parseContactList(pTags).pubkeys
+        val previous = _followedPubkeys.value
+        val (previousTags, previousContent) = contactListTags to contactListContent
         // The backup's own tags, plus the current list's non-follow tags it
         // lacks (a relay-history backup holds only its p tags).
-        contactListTags = pTags + contactListTags.filter { it.isNotEmpty() && it[0] != "p" && it !in pTags }
-        publishContactList(contactResult.pubkeys, ContactManager.FollowEdit(replaceWith = contactResult.pubkeys))
+        val restoredTags = pTags + contactListTags.filter { it.isNotEmpty() && it[0] != "p" && it !in pTags }
+        _followedPubkeys.value = restored
+        contactListContent = content
+        contactListTags = restoredTags
+        // Not published: the list before it comes back, and the person is told. Kept on screen it looked restored
+        // until the relays' old copy replaced it.
+        publishContactList(
+            restored, ContactManager.FollowEdit(replaceWith = restored), rollback = previous,
+            onAccountChanged = { notificationManager.showError(RESTORE_ACCOUNT_CHANGED) },
+        ) { why ->
+            if (contactListTags === restoredTags) {
+                contactListTags = previousTags
+                contactListContent = previousContent
+            }
+            notificationManager.showError(restoreFailedMessage(why))
+        }
     }
 
     /**

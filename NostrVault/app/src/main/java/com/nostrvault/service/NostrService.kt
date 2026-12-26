@@ -406,8 +406,9 @@ class NostrService @Inject constructor(
         localBlocks: List<String>,
         privateBefore: Collection<String> = emptyList(),
         privately: Boolean = false,
+        onRefused: (String) -> Unit = {},
     ): String? = muteListPublishMutex.withLock {
-        publishMuteListChangeImpl(accountNpub, add, remove, localBlocks, privateBefore, privately)
+        publishMuteListChangeImpl(accountNpub, add, remove, localBlocks, privateBefore, privately, onRefused)
     }
 
     /** One kind 10000 lookup, sign and post at a time (blocks and muted words); two built on one base lose the first. */
