@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -275,19 +276,21 @@ private fun lastLine(m: GroupMessage, fold: GroupWebFold.Fold, profiles: Map<Str
 
 /** A group's picture (39000 `picture`, https only), or a neutral people mark. */
 @Composable
-internal fun GroupPicture(url: String?, size: Dp) {
+internal fun GroupPicture(url: String?, size: Dp, mark: ImageVector = NostrVaultIcons.Groups) {
     val accent = LocalNostrVaultColors.current.primary
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(size).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
     ) {
-        Icon(NostrVaultIcons.Groups, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.45f))
-        // Drawn over the mark once it loads; a failed load leaves the mark.
+        // The mark goes once the picture is in, so it never shows through a see-through one; a failed load leaves it.
+        var loaded by remember(url) { mutableStateOf(false) }
+        if (!loaded) Icon(mark, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.45f))
         if (url != null) {
             coil.compose.AsyncImage(
                 model = url,
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                onSuccess = { loaded = true },
                 modifier = Modifier.size(size).clip(CircleShape),
             )
         }

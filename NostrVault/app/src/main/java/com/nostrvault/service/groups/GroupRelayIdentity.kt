@@ -20,8 +20,9 @@ internal object GroupRelayIdentity {
     /**
      * Blocking: call off the main thread. The key; "" when the relay answered
      * but gives none (that is final); null when it couldn't be asked (ask again).
+     * [onDocument] gets the whole document, for the relay's name and picture (RelayPageStore).
      */
-    fun fetch(relayUrl: String): String? = runCatching {
+    fun fetch(relayUrl: String, onDocument: (String) -> Unit = {}): String? = runCatching {
         val http = when {
             relayUrl.startsWith("wss://", ignoreCase = true) -> "https://" + relayUrl.substring(6)
             relayUrl.startsWith("ws://", ignoreCase = true) -> "http://" + relayUrl.substring(5)
@@ -38,6 +39,7 @@ internal object GroupRelayIdentity {
             if (code != 200) return ""
             // Never more than 64 KB in memory: an endless body must not run the app out of memory (Tron, #2946 A).
             val body = conn.inputStream.use { readCapped(it) } ?: return ""
+            onDocument(body)
             keyOf(body).orEmpty()
         } finally {
             conn.disconnect()

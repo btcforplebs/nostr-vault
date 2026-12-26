@@ -40,12 +40,12 @@ internal object GroupShare {
     fun text(ref: GroupRef, name: String, viewModel: GroupsViewModel): String =
         GroupLink.shareText(name, ref, viewModel.groups.relayKey(ref.relayUrl))
 
-    fun share(context: Context, text: String) {
+    fun share(context: Context, text: String, title: String = "Share group") {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(send, "Share group"))
+        context.startActivity(Intent.createChooser(send, title))
     }
 
     fun copy(context: Context, text: String) {

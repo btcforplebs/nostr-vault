@@ -81,6 +81,8 @@ fun GroupInfoScreen(
     onEdit: () -> Unit,
     onVoiceRoom: () -> Unit,
     onProfileClick: (String) -> Unit,
+    /** Its relay's page. */
+    onRelay: () -> Unit,
     viewModel: GroupsViewModel = hiltViewModel(),
     webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
@@ -149,7 +151,7 @@ fun GroupInfoScreen(
                         GroupPageLinksSection(content?.links.orEmpty(), nameOf, viewModel::fetchProfiles)
                         GroupPagePeopleSection(people, state, profiles, web, viewModel, onProfileClick) { sub = GroupSubPage.PEOPLE }
                     }
-                    GroupPageRelayCard(ref)
+                    GroupPageRelayCard(ref, viewModel, onRelay)
                 }
             }
             val solid = nameBottom < barBottom

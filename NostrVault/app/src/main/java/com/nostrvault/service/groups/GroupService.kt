@@ -20,6 +20,7 @@ import com.nostrvault.data.model.groups.GroupTimeline
 import com.nostrvault.data.model.groups.GroupVoice
 import com.nostrvault.data.model.groups.GroupVoiceSupport
 import com.nostrvault.data.model.groups.GroupWireEvent
+import com.nostrvault.data.model.groups.RelayPageInfo
 import com.nostrvault.data.remote.LookupSocketPool
 import com.nostrvault.data.remote.RelayConnection
 import com.nostrvault.data.remote.WebSocketClient
@@ -185,6 +186,8 @@ class GroupService internal constructor(
     internal val list = GroupList(this)
     /** Closed-group requests waiting for an admin (GroupRequests.kt). */
     val requests = GroupRequests(this)
+    /** Each group relay's name, picture and what its page found (GroupRelayScreen). */
+    val relayPages = RelayPageStore(prefs)
     /** Groups previewed now (a link's preview screen is open), with how many screens hold each. */
     internal val previews = HashMap<GroupRef, Int>()
 
@@ -194,7 +197,9 @@ class GroupService internal constructor(
     }
     internal var verify: (String) -> Boolean = { HavenBridge.verifyEvent(it) }
     internal var readList: suspend (String) -> List<GroupWireEvent>? = { me -> fetchLists(me) }
-    internal var fetchRelayKey: suspend (String) -> String? = { url -> withContext(io) { GroupRelayIdentity.fetch(url) } }
+    internal var fetchRelayKey: suspend (String) -> String? = { url ->
+        withContext(io) { GroupRelayIdentity.fetch(url) { doc -> RelayPageInfo.of(doc)?.let { relayPages.remember(it, url) } } }
+    }
 
     /** Each group relay's own key (NIP-11); "" once it answered without one. Missing = not known yet. */
     internal val relayKeys = HashMap<String, String>()

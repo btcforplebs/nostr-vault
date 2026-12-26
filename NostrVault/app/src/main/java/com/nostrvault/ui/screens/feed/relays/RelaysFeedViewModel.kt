@@ -7,6 +7,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.RelaysFeedPrefs
 import com.nostrvault.data.local.RelaysFeedRelays
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.groups.RelayVisitedFeed
 import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.desktopVaultWssURLs
@@ -16,6 +17,7 @@ import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.PendingPostManager
 import com.nostrvault.service.ZapSendService
+import com.nostrvault.service.groups.RelayFeedVisit
 import com.nostrvault.ui.components.ZapFlight
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.screens.NoteRowActions
@@ -66,6 +68,7 @@ class RelaysFeedViewModel @Inject constructor(
     private val notificationManager: NotificationManager,
     private val pendingPostManager: PendingPostManager,
     private val prefs: RelaysFeedPrefs,
+    private val visits: RelayFeedVisit,
 ) : ViewModel(), NoteRowActions {
 
     companion object {
@@ -96,6 +99,10 @@ class RelaysFeedViewModel @Inject constructor(
 
     val selected: StateFlow<List<String>> = entry.map { it.selected }
         .stateIn(viewModelScope, SharingStarted.Eagerly, entry.value.selected)
+
+    /** A relay's special feed opened from its page, while this feed still shows it. */
+    val visit: StateFlow<RelayVisitedFeed?> = visits.current.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun endVisit() = visits.end()
 
     /** "Your relays" for the picker: the account's 10002, own relays left out. */
     val listed: StateFlow<List<RelaysFeedRelays.Listed>> = configStore.config.map { c ->

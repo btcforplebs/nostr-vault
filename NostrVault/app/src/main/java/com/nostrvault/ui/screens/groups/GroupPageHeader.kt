@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -67,19 +68,8 @@ internal fun GroupPageHeader(
     Column {
         GroupPageBanner(info?.bannerUrl, info?.pictureUrl)
         Column(Modifier.padding(horizontal = 16.dp)) {
-            // Half over the banner, taking only the room below it.
-            Box(
-                Modifier.layout { measurable, constraints ->
-                    val placed = measurable.measure(constraints)
-                    val up = 46.dp.roundToPx()
-                    layout(placed.width, placed.height - up) { placed.place(0, -up) }
-                }.background(WindowBackground, CircleShape).padding(3.dp).background(WindowBackground, CircleShape),
-            ) { GroupPicture(info?.pictureUrl, 86.dp) }
-            Text(
-                CleanMode.shown(name), color = PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 8.dp).semantics { heading() }
-                    .onGloballyPositioned { onNameBottom(it.positionInWindow().y + it.size.height) },
-            )
+            GroupPagePicture(info?.pictureUrl)
+            GroupPageName(CleanMode.shown(name), onNameBottom)
             Facts(state, failed)
             info?.about?.takeIf { it.isNotEmpty() }?.let {
                 SelectionContainer(Modifier.padding(top = 10.dp)) { Text(CleanMode.shown(it), color = PrimaryText, fontSize = 15.sp) }
@@ -91,6 +81,27 @@ internal fun GroupPageHeader(
             }
         }
     }
+}
+
+/** The page's picture, half over the banner, taking only the room below it. */
+@Composable
+internal fun GroupPagePicture(url: String?, mark: ImageVector = NostrVaultIcons.Groups) {
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val placed = measurable.measure(constraints)
+            val up = 46.dp.roundToPx()
+            layout(placed.width, placed.height - up) { placed.place(0, -up) }
+        }.background(WindowBackground, CircleShape).padding(3.dp).background(WindowBackground, CircleShape),
+    ) { GroupPicture(url, 86.dp, mark) }
+}
+
+@Composable
+internal fun GroupPageName(name: String, onNameBottom: (Float) -> Unit) {
+    Text(
+        name, color = PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 8.dp).semantics { heading() }
+            .onGloballyPositioned { onNameBottom(it.positionInWindow().y + it.size.height) },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
