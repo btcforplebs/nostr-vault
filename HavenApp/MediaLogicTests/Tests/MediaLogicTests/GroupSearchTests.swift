@@ -49,4 +49,12 @@ final class GroupSearchTests: XCTestCase {
         XCTAssertNil(match("face", [m]))
         XCTAssertEqual(match("look", [m]), .message(m, text: "look at this"))
     }
+
+    func testACashuTokenIsNeitherFoundNorShown() {
+        let token = "cashuA" + String(repeating: "eyJ0b2tlbiI6", count: 12)
+        let m = message(1, "for the seeds " + token)
+        XCTAssertNil(match("eyj0b2", [m]))
+        guard case .message(_, let text)? = match("seeds", [m]) else { return XCTFail("not found") }
+        XCTAssertFalse(text.contains("eyJ0"))
+    }
 }

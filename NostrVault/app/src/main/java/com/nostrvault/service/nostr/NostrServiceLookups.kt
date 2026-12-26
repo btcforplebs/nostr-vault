@@ -316,7 +316,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         }
         val newest = best.get()
         val from = newestBy.filterValues { newest != null && it.id == newest.id }.keys
-        return ReplaceableLookup(newest, targets.size, answered.get(), answeredBy.toSet(), from.toSet(), ahead.get(), reachedBy.toSet() + answeredBy)
+        return ReplaceableLookup(newest, targets.size, answered.get(), answeredBy.toSet(), from.toSet(), ahead.get(), reachedBy.toSet() + answeredBy, newestBy.toMap())
     }
 
     /**

@@ -15,6 +15,48 @@ final class ShellMotionTests: XCTestCase {
         XCTAssertEqual(ShellMotion.travel(reduced: false), ShellMotion.open(reduced: false))
     }
 
+    /// What opens under a finger keeps 3.5.2's speeds; on the engine's spring
+    /// a swipe-up menu took 1.7 times as long (Logen 2026-12-23).
+    func testMenusUnderAFingerAreQuick() {
+        XCTAssertEqual(MenuMotion.menu(open: true, reduced: false), .spring(response: 0.22, dampingFraction: 0.84))
+        XCTAssertEqual(MenuMotion.menu(open: false, reduced: false), .easeOut(duration: 0.14))
+        XCTAssertEqual(MenuMotion.row(reduced: false), .spring(response: 0.16, dampingFraction: 0.7))
+        XCTAssertEqual(MenuMotion.press(reduced: false), .spring(response: 0.2, dampingFraction: 0.7))
+        XCTAssertEqual(MenuMotion.fan(open: true, reduced: false), .spring(response: 0.3, dampingFraction: 0.78))
+        XCTAssertEqual(MenuMotion.fan(open: false, reduced: false), .easeIn(duration: 0.16))
+        XCTAssertEqual(MenuMotion.kind(reduced: false), .spring(response: 0.18, dampingFraction: 0.75))
+        XCTAssertEqual(MenuMotion.glyph(reduced: false), .spring(response: 0.26, dampingFraction: 0.82))
+        XCTAssertEqual(MenuMotion.panel(reduced: false), .easeInOut(duration: 0.2))
+    }
+
+    func testMenusOnlyFadeUnderReduceMotion() {
+        for open in [true, false] {
+            XCTAssertEqual(MenuMotion.menu(open: open, reduced: true), Motion.fade)
+            XCTAssertEqual(MenuMotion.fan(open: open, reduced: true), Motion.fade)
+        }
+        XCTAssertEqual(MenuMotion.glyph(reduced: true), Motion.fade)
+        XCTAssertEqual(MenuMotion.press(reduced: true), Motion.control)
+        XCTAssertEqual(MenuMotion.row(reduced: true), Motion.control)
+        XCTAssertEqual(MenuMotion.kind(reduced: true), Motion.control)
+        XCTAssertNil(MenuMotion.panel(reduced: true))
+    }
+
+    /// The menus ask for those speeds, not the engine's.
+    func testTheMenusUseThem() throws {
+        let uses = ["HavenApp-iOS/Shell/DockHoldMenu.swift": ["withAnimation(MenuMotion.menu(open: open))", "MenuMotion.press()"],
+                    "HavenApp-iOS/Shell/DockHoldMenuRow.swift": ["MenuMotion.row()"],
+                    "HavenApp-iOS/Shell/PostFanOverlay.swift": ["MenuMotion.fan(open: open, reduced: reduceMotion)", "MenuMotion.kind()"],
+                    "HavenApp-iOS/Shell/PostFanButton.swift": ["MenuMotion.glyph(reduced: reduceMotion)"],
+                    "HavenApp-iOS/Shell/Space/SpaceColumn.swift": ["MenuMotion.panel()"]]
+        for (path, speeds) in uses {
+            let source = try MotionBarsSource.read(path)
+            for speed in speeds { XCTAssertTrue(source.contains(speed), "\(path): \(speed)") }
+        }
+        for path in uses.keys where !path.contains("SpaceColumn") {
+            XCTAssertFalse(try MotionBarsSource.read(path).contains("ShellMotion.open"), path)
+        }
+    }
+
     func testReduceMotionFadesAndNeverTravels() {
         XCTAssertEqual(ShellMotion.open(reduced: true), Motion.fade)
         XCTAssertNil(ShellMotion.travel(reduced: true))

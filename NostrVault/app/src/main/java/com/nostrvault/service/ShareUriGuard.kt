@@ -1,6 +1,7 @@
 package com.nostrvault.service
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 
 /**
@@ -50,3 +51,11 @@ internal fun sharedStreamUris(stream: Any?): List<Uri> = when (stream) {
     is Iterable<*> -> stream.filterIsInstance<Uri>()
     else -> emptyList()
 }
+
+/**
+ * Whether the intent MainActivity was created with is a share to upload now. Android keeps that intent and hands it
+ * over again when it rebuilds the app after closing it ([restored]) or opens it from Recents; the photo was
+ * uploaded the first time, and may have been deleted since.
+ */
+internal fun isFirstDelivery(restored: Boolean, intentFlags: Int): Boolean =
+    !restored && intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0

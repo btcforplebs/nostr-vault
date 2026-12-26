@@ -22,6 +22,7 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.QueuedMediaPost
 import com.nostrvault.data.model.WaitingPostStopReason
+import com.nostrvault.data.model.needsUser
 import com.nostrvault.service.MediaPostQueue
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.theme.*
@@ -613,7 +614,7 @@ private fun WaitingPostsSection(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Waiting for a media server since ${dateFormat.format(java.util.Date(post.createdAt))}",
+                        text = (if (post.needsUser) "Not sent. Saved " else "Waiting for a media server since ") + dateFormat.format(java.util.Date(post.createdAt)),
                         color = SecondaryText,
                         fontSize = 12.sp,
                     )
@@ -638,7 +639,7 @@ private fun WaitingPostsSection(
             Text("Try sending now", color = LocalNostrVaultColors.current.primaryText)
         }
         Text(
-            text = "The photos are saved on this device. These posts send themselves as soon as a media server below answers.",
+            text = WaitingPostStopReason.footer(posts),
             color = SecondaryText,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),

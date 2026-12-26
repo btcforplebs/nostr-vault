@@ -191,7 +191,9 @@ struct WalletMoveSatsOutView: View {
         Task {
             do {
                 let wallet = try CashuWalletService.wallet(accountHex: accountHex)
-                _ = try await wallet.payInvoice(bolt11: invoice)
+                _ = try await InvoicePayments.shared.run(invoice, unclear: ZapPayer.mayStillSettle) {
+                    try await wallet.payInvoice(bolt11: invoice)
+                }
                 sent = maxPerSend < balanceSats
                     ? "Sent. Go back to see what's left and send again for the rest."
                     : "Sent. The sats are on their way to your wallet."

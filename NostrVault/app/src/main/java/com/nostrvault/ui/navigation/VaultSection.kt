@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Which part of the Vault tab is showing: the "Vault" list (everything new,
+ * Which part of the Vault tab is showing: the "Recent" list (everything new,
  * in one list), the relay's lists (Notes, Articles, Highlights, Likes, Zaps,
  * Followers) or the Blossom media gallery. Outside the tab so a deep link, a
  * notification or a tutorial can pick before the tab exists. A fresh launch
@@ -34,7 +34,7 @@ object VaultSection {
     }
 
     private val _showsActivity = MutableStateFlow(true)
-    /** The "Vault" list is showing (when Media is not). */
+    /** The "Recent" list is showing (when Media is not). */
     val showsActivity: StateFlow<Boolean> = _showsActivity
 
     private val _opensNewActivity = MutableStateFlow(false)
@@ -94,7 +94,7 @@ object VaultSection {
         _showsEmoji.value = false
     }
 
-    /** The "Vault" list. */
+    /** The "Recent" list. */
     fun showActivity() {
         chosen = true
         _dashboardTrip.value = null

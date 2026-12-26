@@ -106,6 +106,7 @@ test("uploadPhoto sends the bytes without the location, hashed as sent", async (
   const original = fixture("gps.jpg")
   let sent
   const fetch = async (url, init) => {
+    if (init.method !== "PUT") return new Response(null, { status: 200 })
     sent = init.body
     const sha256 = createHash("sha256").update(init.body).digest("hex")
     return new Response(JSON.stringify({ sha256, url: `https://media.example.com/${sha256}.jpg` }), { status: 200 })

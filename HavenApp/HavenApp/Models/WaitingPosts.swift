@@ -14,6 +14,15 @@ enum WaitingPosts {
             : "\(posts.count) posts are waiting for their photos or videos to upload"
     }
 
+    /// Under the waiting posts: the stopped ones don't send themselves.
+    static func footer(_ posts: [QueuedMediaPost]) -> String {
+        let stopped = "Stopped posts are only sent when you tap Try sending now."
+        let trying = "try again by themselves, less often each time, and stop after a while so they don't use up your data."
+        let saved = "The photos and videos are saved on this device. "
+        if posts.allSatisfy(\.needsUser) { return saved + stopped }
+        return saved + (posts.contains(where: \.needsUser) ? "\(stopped) The others \(trying)" : "These posts \(trying)")
+    }
+
     static func title(_ post: QueuedMediaPost) -> String {
         let text = post.body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.isEmpty else { return text }

@@ -182,7 +182,7 @@ extension ComposeView {
             // by QueuedMediaPost.assembled(), exactly as below.
             if queuedMedia.contains(where: { $0.url == nil }) {
                 let powSnap = PowPreferences.snapshot()
-                let queued = QueuedMediaPost(
+                var waiting = QueuedMediaPost(
                     accountNpub: lockedRawNpub,
                     body: queueBody,
                     media: queuedMedia,
@@ -192,6 +192,17 @@ extension ComposeView {
                     targetRelays: effectiveTargetRelays,
                     powDifficulty: powSnap.noteEnabled ? powSnap.noteDifficulty : 0
                 )
+                // Every public server just refused or lost a file: that was the
+                // first try, and the message says so.
+                let servers = PublicMediaLink.publicServers(configService.config.activeBlossomMirrors)
+                for sha256 in waiting.pendingMedia.compactMap(\.sha256)
+                where waiting.record(BlossomRefusals.shared.justNow(sha256: sha256), from: servers) {
+                    waiting.attempts = 1
+                    waiting.lastAttempt = Date()
+                    break
+                }
+                let queued = waiting
+                let notKept = queued.refusals.map { MediaUploadOutcomeMessage.notKept($0, triesAgain: !queued.needsUser) }
                 let macHost = URL(string: configService.config.macRelayHttpsURL)?.host
                 let hosts = unreachableServers.compactMap { URL(string: $0)?.host }
                 await MainActor.run {
@@ -207,11 +218,15 @@ extension ComposeView {
                     if let id = self.draftId {
                         Task { await DraftService.shared.deleteDraft(id: id) }
                     }
-                    ErrorNotificationManager.shared.show(
-                        MediaUploadOutcomeMessage.queued(hosts: hosts, macHost: macHost),
-                        icon: "clock.arrow.circlepath",
-                        style: .warning
-                    )
+                    if let notKept {
+                        ErrorNotificationManager.shared.show(notKept, whole: true)
+                    } else {
+                        ErrorNotificationManager.shared.show(
+                            MediaUploadOutcomeMessage.queued(hosts: hosts, macHost: macHost),
+                            icon: "clock.arrow.circlepath",
+                            style: .warning
+                        )
+                    }
                     self.lastSavedContent = self.content.trimmingCharacters(in: .whitespacesAndNewlines)
                     isPosting = false
                     performDismiss()

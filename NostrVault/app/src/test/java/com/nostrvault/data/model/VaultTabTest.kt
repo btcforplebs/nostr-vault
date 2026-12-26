@@ -58,9 +58,9 @@ class VaultTabTest {
 
     // ── Modes ─────────────────────────────────────────────────────
 
-    @Test fun `the menu lists the modes in order, Vault first, and zaps only hides likes`() {
+    @Test fun `the menu lists the modes in order, Recent first, and zaps only hides likes`() {
         assertEquals(
-            listOf("Vault", "Notes", "Articles", "Highlights", "Media", "Emoji", "Likes", "Zaps", "Bookmarks", "Followers"),
+            listOf("Recent", "Notes", "Articles", "Highlights", "Media", "Emoji", "Likes", "Zaps", "Bookmarks", "Followers"),
             VaultMode.menu(zapsOnly = false).map { it.displayName },
         )
         assertFalse(VaultMode.LIKES in VaultMode.menu(zapsOnly = true))
@@ -223,5 +223,21 @@ class VaultTabTest {
             VaultDots.lit(newest, seen, watched = VaultViewMode.NOTES, zapsOnly = false),
         )
         assertEquals(setOf(VaultViewMode.NOTES), VaultDots.lit(newest, seen, watched = VaultViewMode.ZAPS, zapsOnly = true))
+    }
+
+    @Test fun `opening or leaving any list moves only that list's own mark`() {
+        val newest = VaultDots.newest(listOf(1 to 300L, 7 to 200L, 9735 to 250L), all, now)
+        // Bookmarks and Followers have no dot: looking theirs up closed the app on Vault > Bookmarks.
+        for (list in VaultViewMode.entries) {
+            val marks = seen.toMutableMap()
+            VaultDots.markSeen(marks, list, newest)
+            assertEquals(if (list in VaultDots.eventLists) seen + (list to newest.getValue(list)) else seen, marks)
+        }
+    }
+
+    @Test fun `opening a list before the first load settles marks nothing`() {
+        val marks = mutableMapOf<VaultViewMode, Long>()
+        for (list in VaultViewMode.entries) VaultDots.markSeen(marks, list, VaultDots.newest(emptyList(), all, now))
+        assertTrue(marks.isEmpty())
     }
 }

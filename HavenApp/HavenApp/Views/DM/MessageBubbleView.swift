@@ -36,11 +36,13 @@ struct MessageBubbleView: View {
     /// The message it answers, at its top; a tap scrolls there when it is loaded.
     var quote: DMReplyQuoteText? = nil
     var onQuote: (() -> Void)? = nil
+    /// Its photos and videos wait for a tap: the conversation is still a request (RequestMediaGate).
+    var mediaWaits = false
 
     /// The text with its links marked; on a sent (purple) bubble they are
     /// underlined white rather than tinted, so they still read as links.
     static func linked(_ text: String, fromMe: Bool, names: [String: String] = [:]) -> AttributedString {
-        var out = MessageMentions.attributed(text, names: names)
+        var out = MessageLinks.attributed(text, names: names)
         guard fromMe else { return out }
         for run in out.runs where run.link != nil {
             out[run.range].underlineStyle = .single
@@ -49,7 +51,9 @@ struct MessageBubbleView: View {
     }
 
     /// The message's photos and videos, and its text without their links.
-    private var parts: (text: String, images: [URL], videos: [URL]) { DMAttachment.split(message.content, withVideos: true) }
+    private var parts: DMAttachment.Parts {
+        DMAttachment.split(MessageLinks.withoutParentCode(message.content, replyTo: message.replyTo), withVideos: true)
+    }
 
     private var sentCorners: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
@@ -94,6 +98,8 @@ struct MessageBubbleView: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     let split = parts
+                    let linked = MessageLinks.split(split.text)
+                    let side = min(240, containerWidth * 0.6)
                     if let quote {
                         GroupReplyQuote(name: quote.name, line: quote.line, fromMe: message.isFromMe, onTap: onQuote)
                             .padding(.horizontal, 6)
@@ -101,17 +107,21 @@ struct MessageBubbleView: View {
                     }
                     // Locked photos and videos (DMFile) open from their decrypted copy; the swipe list holds only plain links.
                     let openable = (split.images + split.videos).filter { DMFile.parseLink($0.absoluteString) == nil }
+                    // In a request, only what was tapped open: the viewer loads its neighbours.
+                    let viewable = { openable.filter { !mediaWaits || RequestMediaTaps.has($0, in: message.id) } }
                     ForEach(split.images, id: \.absoluteString) { url in
+                        RequestMediaGate(url: url, messageID: message.id, waits: mediaWaits, size: side,
+                                         what: DMFile.parseLink(url.absoluteString)?.isImage == false ? "file" : "photo") {
                         if let sealed = DMFile.parseLink(url.absoluteString) {
-                            LockedDMPhotoTile(sealed: sealed, size: min(240, containerWidth * 0.6), mediaZoom: mediaZoom) { local in
+                            LockedDMPhotoTile(sealed: sealed, size: side, mediaZoom: mediaZoom) { local in
                                 onOpenImage?(local, [local])
                             }
                         } else {
                         Button {
-                            onOpenImage?(url, openable)
+                            onOpenImage?(url, viewable())
                         } label: {
                             RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 600, height: 600))
-                                .frame(width: min(240, containerWidth * 0.6), height: min(240, containerWidth * 0.6))
+                                .frame(width: side, height: side)
                                 .clipped()
                                 .contentShape(Rectangle())
                         }
@@ -119,27 +129,30 @@ struct MessageBubbleView: View {
                         .mediaZoomSource(url, namespace: mediaZoom)
                         .accessibilityLabel("Photo")
                         }
+                        }
                     }
                     ForEach(split.videos, id: \.absoluteString) { url in
+                        RequestMediaGate(url: url, messageID: message.id, waits: mediaWaits, size: side, what: "video") {
                         if let sealed = DMFile.parseLink(url.absoluteString) {
-                            LockedDMVideoTile(sealed: sealed, size: min(240, containerWidth * 0.6), mediaZoom: mediaZoom) { local in
+                            LockedDMVideoTile(sealed: sealed, size: side, mediaZoom: mediaZoom) { local in
                                 onOpenImage?(local, [local])
                             }
                         } else {
                         Button {
-                            onOpenImage?(url, openable)
+                            onOpenImage?(url, viewable())
                         } label: {
-                            DMVideoTile(url: url, size: min(240, containerWidth * 0.6))
+                            DMVideoTile(url: url, size: side)
                         }
                         .buttonStyle(.plain)
                         .mediaZoomSource(url, namespace: mediaZoom)
                         }
+                        }
                     }
 
-                    if !split.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty) {
+                    if !linked.text.isEmpty || (split.images.isEmpty && split.videos.isEmpty && split.audio.isEmpty && linked.items.isEmpty) {
                         // Links found as in a bio (no markdown read), and a tap
                         // opens the in-app browser by the post-link rules.
-                        Text(CleanMode.shown(Self.linked(split.text, fromMe: message.isFromMe, names: mentionNames)))
+                        MessageWords(text: CleanMode.shown(Self.linked(linked.text, fromMe: message.isFromMe, names: mentionNames)), emoji: message.emoji)
                             .font(.appSystem(size: 15))
                             .foregroundColor(message.isFromMe ? .onAccent : .primary)
                             .tint(message.isFromMe ? Color.onAccent : .havenPurple)
@@ -154,6 +167,13 @@ struct MessageBubbleView: View {
                                 return InAppBrowser.route(url)
                             })
                     }
+                    if !linked.items.isEmpty || !split.audio.isEmpty {
+                        VStack(spacing: 6) {
+                            LockedAudioRows(links: split.audio)
+                            ForEach(linked.items) { MessageLinkItem(item: $0, names: mentionNames, canPay: !mediaWaits) }
+                        }
+                        .padding(6)
+                    }
 
                     if message.isNIP04 {
                         HStack(spacing: 3) {
@@ -164,7 +184,7 @@ struct MessageBubbleView: View {
                         }
                         .foregroundColor(message.isFromMe ? .onAccent.opacity(0.6) : .orange.opacity(0.8))
                         .padding(.horizontal, 14)
-                        .padding(.top, split.text.isEmpty ? 8 : 0)
+                        .padding(.top, linked.text.isEmpty ? 8 : 0)
                         .padding(.bottom, 8)
                     }
                 }
@@ -193,7 +213,7 @@ struct MessageBubbleView: View {
                     }
                 )
                 .messageReactionMenu(enabled: onReact != nil && message.rumorId != nil && message.sendState == nil,
-                                     copyText: parts.text, mine: myReactions,
+                                     copyText: DMAttachment.copyText(parts), mine: myReactions,
                                      onPick: { onReact?($0) }, onRemove: { onUnreact?($0) }, onReply: onReply)
                 // VoiceOver's way to swipe-reply: a named action on the
                 // bubble itself (on the row it would merge the bubble).

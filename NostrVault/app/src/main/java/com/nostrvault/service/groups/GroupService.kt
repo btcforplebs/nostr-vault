@@ -595,6 +595,7 @@ class GroupService internal constructor(
             GroupKinds.METADATA -> {
                 GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }
                 GroupVoice.support(event, ref, relayKeys[ref.relayUrl])?.let { v -> update(ref) { it.copy(voice = v) } }
+                if (_listLoaded.value) outsideBatch { list.detailsSeen(ref) }
             }
             GroupVoice.PARTICIPANTS_KIND ->
                 GroupVoice.participants(event, ref, relayKeys[ref.relayUrl])?.let { p -> update(ref) { it.copy(live = p) } }

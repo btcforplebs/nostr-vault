@@ -28,30 +28,20 @@ internal suspend fun NostrService.publishSharedBookmarkImpl(
         onUnchanged = { done.complete(why ?: Outcome.Failed(null)) },
         onNotSigned = { done.complete(Outcome.Failed("your signer didn't sign")) },
     ) { published ->
-        val tags = published?.tags.orEmpty()
-        val content = published?.content.orEmpty()
-        val privateTags = if (content.isEmpty()) emptyList() else {
-            val plain = runCatching { decryptOwnList(author, content, content.contains("?iv=")) }.getOrNull()
-            plain?.let(BookmarkShareTags::privateTags) ?: run {
-                why = Outcome.Failed("your private bookmarks couldn't be opened here, so nothing was changed")
-                return@publishMergedList null
-            }
+        val saved = BookmarkShareTags.saving(
+            url, published?.tags.orEmpty(), published?.content.orEmpty(), privately,
+            decrypt = { text, nip04 -> decryptOwnList(author, text, nip04) },
+            encrypt = { text, nip04 -> encryptOwnList(author, text, nip04) },
+        )
+        if (saved is BookmarkShareTags.Saved.ToPublish) return@publishMergedList saved.tags to saved.content
+        why = when (saved) {
+            BookmarkShareTags.Saved.AlreadyPublic -> Outcome.AlreadyPublic
+            BookmarkShareTags.Saved.AlreadyPrivate -> Outcome.AlreadyPrivate
+            BookmarkShareTags.Saved.CannotOpen ->
+                Outcome.Failed("your private bookmarks couldn't be opened here, so nothing was changed")
+            else -> Outcome.Failed("your signer couldn't encrypt the private bookmark, so nothing was changed")
         }
-        when (val change = BookmarkShareTags.adding(url, tags, privateTags, privately)) {
-            BookmarkShareTags.Change.AlreadyPublic -> { why = Outcome.AlreadyPublic; null }
-            BookmarkShareTags.Change.AlreadyPrivate -> { why = Outcome.AlreadyPrivate; null }
-            is BookmarkShareTags.Change.PublicTags -> change.tags to content
-            is BookmarkShareTags.Change.PrivateTags -> {
-                // To self, in the scheme the part already uses (NIP-44 for a new one), as the mute list path.
-                val nip04 = BookmarkShareTags.sealsAsNip04(content)
-                val sealed = runCatching { encryptOwnList(author, BookmarkShareTags.json(change.tags), nip04 = nip04) }.getOrNull()
-                    ?: run {
-                        why = Outcome.Failed("your signer couldn't encrypt the private bookmark, so nothing was changed")
-                        return@publishMergedList null
-                    }
-                tags to sealed
-            }
-        }
+        null
     }
     // An outside signer (Amber, a bunker) can still sign after this, so a timeout is not "not saved" (Tron, #1617).
     return withTimeoutOrNull(60_000) { done.await() } ?: Outcome.MayStillGoOut

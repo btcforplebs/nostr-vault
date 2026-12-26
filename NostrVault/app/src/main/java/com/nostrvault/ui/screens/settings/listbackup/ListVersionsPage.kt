@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,6 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.service.FollowListCopies
+import com.nostrvault.service.FollowListScan
+import com.nostrvault.service.ListBackupService
 import com.nostrvault.service.ListHistory
 import com.nostrvault.service.ListShrinkRule
 import com.nostrvault.service.ListVersion
@@ -35,14 +39,21 @@ import com.nostrvault.ui.theme.SecondaryText
  * how many entries and what it changed against the one before, the wipes
  * flagged. Tap an older one to restore it, or the explained Merge entry on
  * top to bring back entries from several ([ListMergeScreen], mergeable lists
- * only). Twin of iOS `ListVersionsView`.
+ * only). The follows also have the copies saved on this phone and Scan
+ * Relays ([followCopiesSections]). Twin of iOS `ListVersionsView`.
  */
 @Composable
 internal fun ListVersionsPage(key: ListHistory.Key, viewModel: ListBackupViewModel, onBack: () -> Unit) {
     val groups by viewModel.groups.collectAsState()
     val versions = groups[key].orEmpty()
-    var restoring by remember { mutableStateOf<ListVersion?>(null) }
-    var merging by remember { mutableStateOf(false) }
+    val state by viewModel.state.collectAsState()
+    val account by viewModel.account.collectAsState()
+    val isFollows = key == FollowListCopies.key
+    val copies by viewModel.copies.collectAsState()
+    val scan by viewModel.scan.collectAsState()
+    // A version and, when it isn't one of the vault's, where it came from. An account switch closes both.
+    var restoring by remember(account) { mutableStateOf<Pair<ListVersion, String?>?>(null) }
+    var merging by remember(account) { mutableStateOf(false) }
     if (merging) {
         BackHandler { merging = false }
         ListMergeScreen(key = key, viewModel = viewModel, onBack = { merging = false })
@@ -64,10 +75,11 @@ internal fun ListVersionsPage(key: ListHistory.Key, viewModel: ListBackupViewMod
                 val mergeable = ListVersionMerge.mergeKind(key.kind) != null && key.d.isEmpty() && versions.isNotEmpty()
                 ListVersionsChoice(kind = key.kind, onMerge = if (mergeable) ({ merging = true }) else null)
             }
+            if (versions.isEmpty()) item { NoVersions(state, onRetry = viewModel::load) }
             itemsIndexed(versions, key = { _, v -> v.id }) { index, version ->
                 val older = versions.getOrNull(index + 1)
                 val wiped = older != null && ListShrinkRule.shrank(older, version)
-                ListRow(onClick = if (index > 0) ({ restoring = version }) else null) {
+                ListRow(onClick = if (index > 0) ({ restoring = version to null }) else null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -88,7 +100,29 @@ internal fun ListVersionsPage(key: ListHistory.Key, viewModel: ListBackupViewMod
                     fontSize = 12.sp,
                 )
             }
+            if (isFollows) {
+                followCopiesSections(
+                    copies = copies.filter { it.pubkey == account },
+                    scan = if (scan.pubkey == account) scan else FollowListScan(),
+                    held = versions.mapTo(HashSet()) { it.id },
+                    onScan = viewModel::scanRelays,
+                    onDelete = viewModel::deleteCopy,
+                    onRestore = { version, from -> restoring = version to from },
+                )
+            }
         }
     }
-    restoring?.let { old -> ListRestoreDialog(old = old, viewModel = viewModel, onClose = { restoring = null }) }
+    restoring?.let { (old, from) -> ListRestoreDialog(old = old, viewModel = viewModel, from = from, onClose = { restoring = null }) }
+}
+
+/** In place of the versions when there are none to show. */
+@Composable
+private fun NoVersions(state: ListBackupService.State, onRetry: () -> Unit) = when (state) {
+    ListBackupService.State.UNAVAILABLE -> Column {
+        Text("Your vault didn't answer. Make sure it is running, then try again.", color = SecondaryText)
+        TextButton(onClick = onRetry) { Text("Try again") }
+    }
+    ListBackupService.State.EXTERNAL -> Text(ListVersionText.EXTERNAL_RELAY, color = SecondaryText)
+    ListBackupService.State.LOADED -> Text("Your vault has no versions of this list yet.", color = SecondaryText)
+    else -> ReadingVault()
 }

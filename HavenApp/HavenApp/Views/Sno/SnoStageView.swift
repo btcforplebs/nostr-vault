@@ -18,7 +18,7 @@ struct SnoStageView: View {
     private static let restPitch = 0.42
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var lowPower = PowerSaveMode.shared.isOn
     @State private var appIsActive = true
     @State private var onScreen = false
     /// The angle the clock counts from, and when it started counting.
@@ -57,12 +57,11 @@ struct SnoStageView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppActivity.willResignActive)) { _ in
             freeze(); appIsActive = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-            DispatchQueue.main.async {
-                freeze()
-                lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-                restartClock()
-            }
+        .onReceive(PowerSaveMode.shared.$isOn) { saving in
+            guard saving != lowPower else { return }
+            freeze()
+            lowPower = saving
+            restartClock()
         }
         .accessibilityElement()
         .accessibilityLabel(accessibilityText)

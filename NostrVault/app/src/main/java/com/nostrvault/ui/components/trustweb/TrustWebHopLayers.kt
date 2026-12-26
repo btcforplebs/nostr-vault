@@ -4,14 +4,15 @@ import com.nostrvault.data.model.TrustMap
 import com.nostrvault.data.model.TrustMapOuter
 
 /**
- * The layer picker's Hop 3, 4 and 5 ([TrustMap.Layer.hop]): always in the
- * list, greyed out until a desktop Vault's ranking with that ring is on this
- * device ([TrustMapOuter.unlocks]), as the reason to run one. A greyed hop
- * says so in one line; an unlocked one zooms the globe out to its ring
- * ([com.nostrvault.data.model.GlobeRingZoom]). iOS `TrustWebView+HopLayers.swift`.
+ * The layer picker's Hop 3, 4 and 5 ([TrustMap.Layer.hop]). With no desktop
+ * Vault's ranking here, Hop 3 and 4 are greyed out, as the reason to run one,
+ * and say so in one line; Hop 5 isn't listed. With a ranking, only the hops it
+ * has people in are listed ([TrustMap.layers]), and picking one zooms the globe
+ * out to its ring ([com.nostrvault.data.model.GlobeRingZoom]). iOS
+ * `TrustWebView+HopLayers.swift`.
  */
 internal object TrustWebHopLayers {
-    /** The hop layers greyed out: no ranked ring for them here yet. */
+    /** The hop layers that can't be picked: no ranked ring for them here yet. Which of them are listed: [TrustMap.layers]. */
     fun locked(outer: TrustMapOuter): Set<TrustMap.Layer> =
         TrustMap.Layer.entries.filterTo(HashSet()) { item -> item.hop?.let { !outer.unlocks(it) } ?: false }
 

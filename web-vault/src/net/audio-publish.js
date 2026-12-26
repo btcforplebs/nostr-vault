@@ -6,7 +6,8 @@
 // owner's 10063 that takes it, then ask every other server to `PUT /mirror` it (BUD-04) from that link, falling back to
 // `PUT /upload` from the file where a server doesn't mirror. One 24242 authorisation, signed by the owner (servers bill
 // and whitelist by owner; Blossom links are content-addressed, so a show's events can point at them). The event may go
-// out once one public server has the file. upload.js stops at the first server; this goes to all of them.
+// out once one public server has the file: each link is asked for after the 200, as a photo's is (upload-loads.js), and a
+// server that hasn't got it is a failed row. upload.js stops at the first server; this goes to all of them.
 //
 // Signing on the web: the web can sign "Publish as me" shows only (owner-signed 10154/54, Apple #3132). A show with its
 // own key keeps that key on the phone, backed up to the owner's Vault /private, and the web has no route to another
@@ -16,6 +17,7 @@
 import { uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { withLimit } from "./time-limit.js"
+import { fileMissing } from "./upload-loads.js"
 import { authHeader, precheck, refusal, serverUrl, sha256Hex, uploadAuthTemplate } from "./upload.js"
 import { KIND } from "../readers/podcasts/podcast-discovery-index.js"
 import { OWNER_LIST_KINDS } from "../readers/podcasts/podcast-host-claims.js"
@@ -122,9 +124,9 @@ export function audioDuration(file, { timeoutMs = 10_000 } = {}) {
  * Sends one audio file to every public server in `servers` (the owner's 10063, upload.js mediaServers).
  * `onRows({ order, rows })` follows each server's row. -> { urls, mime, sha256, size, duration, order, rows, vaultNote };
  * throws when the file isn't audio, no server is public, or none took it (with every server's reason).
- * `fetch` / `duration` are for the tests.
+ * `fetch` / `duration` / `wait` are for the tests.
  */
-export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globalThis.fetch(u, o), duration = audioDuration, onRows, signal, limits = { precheck: PRECHECK_MS, upload: uploadLimit, mirror: mirrorLimit } } = {}) {
+export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globalThis.fetch(u, o), duration = audioDuration, wait = ms => new Promise(r => setTimeout(r, ms)), onRows, signal, limits = { precheck: PRECHECK_MS, upload: uploadLimit, mirror: mirrorLimit } } = {}) {
   const mime = (file?.type?.startsWith("audio/") ? file.type : null) ?? audioMime(file?.name)
   if (!mime) throw new Error("That isn't an audio file we can publish (mp3, m4a, ogg, opus, wav or flac).")
   const order = publicServers(servers)
@@ -147,7 +149,8 @@ export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globa
   const tryOne = async (server, step) => {
     set(server, { state: "sending" })
     try {
-      const r = await step(server)
+      let r = await step(server)
+      if (r.url && await fileMissing(r.url, { fetch, signal, wait })) r = { reason: "said it took the file, but the link doesn't load" }
       set(server, r.url ? { state: "done", url: r.url } : { state: "failed", reason: r.reason })
       return r.url ?? null
     } catch (e) {

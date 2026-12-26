@@ -56,6 +56,23 @@ final class TrustMapOuterTests: XCTestCase {
         XCTAssertFalse(partial.unlocks(hop: 4))
     }
 
+    /// Logen 2026-12-23: a hop nobody is in is left out, not locked, once
+    /// the desktop Vault's ranking is here; Hop 5 is never locked.
+    func testThePickerLeavesOutEmptyHopsAndNeverLocksHop5() throws {
+        let inner: [TrustMap.Layer] = [.everyone, .following, .close]
+        let full = TrustMapOuter.make(copy: try makeCopy(), desktopPaired: true)
+        XCTAssertEqual(TrustMap.layers(hasVouches: true, outer: full), inner + [.hop3, .hop4, .hop5])
+        let toHop4 = TrustMapOuter(source: .ranked, rings: [.init(hop: 3, top: [pk("e")]), .init(hop: 4, top: [pk("0")])])
+        XCTAssertEqual(TrustMap.layers(hasVouches: true, outer: toHop4), inner + [.hop3, .hop4])
+        XCTAssertEqual(TrustMap.layers(hasVouches: true, outer: TrustMapOuter(source: .ranked, rings: [])), inner)
+        for paired in [true, false] {
+            let none = TrustMapOuter.make(copy: nil, desktopPaired: paired)
+            let listed = TrustMap.layers(hasVouches: false, outer: none)
+            XCTAssertEqual(listed, [.everyone, .following, .hop3, .hop4])
+            XCTAssertFalse(listed.filter { $0.hop.map { !none.unlocks(hop: $0) } ?? false }.contains(.hop5))
+        }
+    }
+
     func testOnlyARingsFirst300RowsAreItsTopLaterRowsAreLinks() throws {
         let hex = (0..<301).map { String(format: "%064x", $0 + 1) }
         let link = String(repeating: "c", count: 64)

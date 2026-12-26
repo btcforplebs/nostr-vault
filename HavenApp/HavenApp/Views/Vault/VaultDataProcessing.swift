@@ -711,7 +711,7 @@ extension VaultView {
 
     var viewModeTitle: String {
         switch viewMode {
-        case .activity: return "Vault"
+        case .activity: return "Recent"
         case .notes: return "Notes"
         case .media: return "Media"
         case .likes: return "Likes"

@@ -4,6 +4,7 @@
 // PUT /mirror) or deleted from all of them (BUD-02 DELETE /<sha256>), each with a kind 24242 authorisation.
 import { checkSigned } from "./sync.js"
 import { authHeader, serverUrl } from "./upload.js"
+import { fileMissing } from "./upload-loads.js"
 import { sameToken, serverTags } from "./blossom-servers.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -215,9 +216,21 @@ export async function deleteBlob(blob, { ctx, fetch = globalThis.fetch, servers 
   }))
 }
 
+const originOf = url => { try { return new URL(url).origin } catch { return null } }
+
+/** Where to ask a server for its copy: the link it gave, else its address for the hash (BUD-01). A link back to where
+ *  the copy came from loads whether or not this server kept anything, so that one isn't used. */
+function copyLink(server, d, from) {
+  const link = typeof d.url === "string" && serverUrl(d.url) ? d.url : null
+  const isSource = link && originOf(link) === originOf(from) && originOf(link) !== originOf(server)
+  return link && !isSource ? link : `${server}/${d.sha256}`
+}
+
 /** Copy a file to the servers that don't hold it (BUD-04: they fetch it from its URL, or from `from`, another link to
- *  the same file). -> [{ server, ok, message }] */
-export async function mirrorBlob(blob, servers, { ctx, fetch = globalThis.fetch, from = blob.url }) {
+ *  the same file). All at once, and each is then asked for its copy: nostr.media says it stored a file and keeps
+ *  nothing. One that keeps saying 404 (fileMissing, ~5 s) has failed; if there's no telling, its word stands.
+ *  -> [{ server, ok, message }] */
+export async function mirrorBlob(blob, servers, { ctx, fetch = globalThis.fetch, from = blob.url, wait = ms => new Promise(r => setTimeout(r, ms)) }) {
   const missing = servers.filter(s => !blob.servers.includes(s))
   if (!missing.length) return []
   return Promise.all(missing.map(async server => {
@@ -228,7 +241,9 @@ export async function mirrorBlob(blob, servers, { ctx, fetch = globalThis.fetch,
       if (!res.ok) return { server, ok: false, message: res.headers?.get?.("X-Reason") || `HTTP ${res.status}` }
       const d = await res.json().catch(() => null)
       // The copy is only proven when the server names the same hash.
-      return d?.sha256 === blob.sha256 ? { server, ok: true, message: "" } : { server, ok: false, message: "didn't confirm the file's hash" }
+      if (d?.sha256 !== blob.sha256) return { server, ok: false, message: "didn't confirm the file's hash" }
+      if (await fileMissing(copyLink(server, d, from), { fetch, wait })) return { server, ok: false, message: "said it copied the file, but the file isn't there" }
+      return { server, ok: true, message: "" }
     } catch (e) { return { server, ok: false, message: String(e?.message ?? e) } }
   }))
 }

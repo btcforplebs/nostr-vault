@@ -112,6 +112,8 @@ internal fun FeedNoteList(
     }
     // Rows regrouped during a tap's move go in when it has settled.
     val threadsHold = remember { MotionHold<List<FeedThread>>() }
+    // The open post's pictures keep their boxes when its card is made again.
+    val openBoxes = com.nostrvault.ui.components.rememberOpenPostBoxes { expandedNote.value }
     // A condensed line's quote opens the quoted note, as the expanded row's does.
     val quoteActions = remember(viewModel, onNoteClick, onArticleClick) {
         CondensedQuoteActions(
@@ -170,7 +172,7 @@ internal fun FeedNoteList(
                     quoteActions = quoteActions,
                     // iOS: 12pt sides in threaded mode, 12pt between rows.
                     modifier = Modifier.postRow(horizontal = 12.dp, vertical = FeedRowGap),
-                    expandedRow = { note, _ ->
+                    expandedRow = { note, _ -> openBoxes.Hold(note.id, expandedNoteId) {
                         FeedFullNoteRow(
                             note = note,
                             viewModel = viewModel,
@@ -195,7 +197,7 @@ internal fun FeedNoteList(
                             suppressCardStyling = true,
                             insideCard = true,
                         )
-                    },
+                    } },
                 )
             }
         } else {

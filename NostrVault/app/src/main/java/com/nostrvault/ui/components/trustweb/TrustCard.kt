@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.TrustPath
+import com.nostrvault.data.model.WotLiveSession
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.OnAccent
 import com.nostrvault.ui.theme.PrimaryText
@@ -85,6 +86,8 @@ internal fun TrustCard(
      * card has this one button, which shows them in the WOT tab (Logen, 10/15).
      */
     onOpenInWot: (() -> Unit)? = null,
+    /** Where they are live now, for its Watch or Join line. */
+    live: WotLiveSession? = null,
 ) {
     val shape = RoundedCornerShape(16.dp)
     var moreOpen by remember { mutableStateOf(false) }
@@ -138,6 +141,7 @@ internal fun TrustCard(
             // Score and who vouches, when your Haven has ranked them (discovery phase 4).
             TrustWhyButton(pubkey, accent)
         }
+        if (live != null) WotLiveCardRow(live, pubkey)
         // Brainstorm, so their trust can be checked off the device.
         val context = LocalContext.current
         val webLink = remember(pubkey) { NostrWebLinks.forProfile(pubkey) }

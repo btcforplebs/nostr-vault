@@ -40,7 +40,7 @@ class InAppBrowserActivity : ComponentActivity() {
         if (reopened == null) WebAudioSession.close()
         open?.get()?.takeIf { it !== this }?.retire()
         open = WeakReference(this)
-        val model = (reopened?.also { it.attach(this) } ?: InAppBrowserModel(this, door::ingress)).also { this.model = it }
+        val model = (reopened?.also { it.attach(this) } ?: InAppBrowserModel(this, door::ingress, door::ownDevices)).also { this.model = it }
         model.onExternal = { link ->
             finish()
             // nostr: comes back into the app through its own intent filter; mailto:, lightning: go to their apps.

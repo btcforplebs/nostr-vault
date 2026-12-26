@@ -72,7 +72,7 @@ fun ZapPill(notification: ZapNotification, onTap: () -> Unit = {}) {
 fun FollowPill(notification: FollowNotification, onUndo: () -> Unit = {}, onDismiss: () -> Unit = {}) {
     val kind = notification.kind
     if (kind is FollowKind.FAILED) {
-        FailedFollowPill(kind.reason, onDismiss)
+        WholeErrorPill(kind.reason, onDismiss)
         return
     }
     if (kind is FollowKind.PENDING) {
@@ -115,12 +115,12 @@ fun FollowPill(notification: FollowNotification, onUndo: () -> Unit = {}, onDism
 }
 
 /**
- * A follow that failed: the whole reason, wrapped over as many lines as it
+ * A failed follow, or an error that must be read whole: all of it, wrapped over as many lines as it
  * needs, on a rounded rectangle; a tap takes it down and TalkBack reads it
  * all at once. iOS `FollowPill` `.failed` (#3448).
  */
 @Composable
-private fun FailedFollowPill(reason: String, onDismiss: () -> Unit) {
+private fun WholeErrorPill(reason: String, onDismiss: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PillStyle.innerGap),
@@ -161,6 +161,7 @@ private fun PendingPill(label: String) {
 /** An error stays until tapped; a warning times out. Either goes on a tap. */
 @Composable
 fun ErrorPill(notification: ErrorNotification, onTap: () -> Unit = {}) {
+    if (notification.whole) return WholeErrorPill(notification.message, onDismiss = onTap)
     val tone = when (notification.style) {
         ErrorStyle.ERROR -> PillTone.ERROR
         ErrorStyle.WARNING -> PillTone.WARNING

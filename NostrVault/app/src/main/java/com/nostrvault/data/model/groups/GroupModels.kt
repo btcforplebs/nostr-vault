@@ -85,6 +85,8 @@ data class GroupMessage(
     val media: List<GroupImeta> = emptyList(),
     /** The id of the message this one replies to (GroupReply: a `q`, or an `e` marked reply); null for none. */
     val replyTo: String? = null,
+    /** Its custom emoji (MessageEmoji). */
+    val emoji: List<com.nostrvault.service.CustomEmoji> = emptyList(),
 ) {
     companion object {
         /**
@@ -93,15 +95,17 @@ data class GroupMessage(
          */
         fun from(event: GroupWireEvent, ref: GroupRef, me: String): GroupMessage? {
             if (event.kind != GroupKinds.CHAT || event.firstTagValue("h") != ref.groupId) return null
+            val replyTo = GroupReply.parentId(event.tags)
             return GroupMessage(
                 id = event.id,
                 senderPubkey = event.pubkey,
-                content = event.content,
+                content = com.nostrvault.data.model.MessageLinks.withoutReplyCode(event.content, replyTo),
                 createdAt = event.createdAt,
                 kind = event.kind,
                 isFromMe = me.isNotEmpty() && event.pubkey == me.lowercase(),
                 media = GroupImeta.list(event.tags),
-                replyTo = GroupReply.parentId(event.tags),
+                replyTo = replyTo,
+                emoji = com.nostrvault.data.model.MessageEmoji.of(event.content, event.tags),
             )
         }
     }

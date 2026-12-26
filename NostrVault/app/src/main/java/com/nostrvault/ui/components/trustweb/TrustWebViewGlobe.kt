@@ -144,6 +144,7 @@ internal fun TrustWebViewGlobe(
             // doesn't redraw at 30 fps (iOS #2186, Logen 11/18).
             onNeedProfiles = { feedService.nostrService.fetchMissingProfiles(it) },
             showsOuterRings = isWOTTab && centerKey == me,
+            showsLiveRings = isWOTTab,
         )
         // The WoT tutorial's first card points at the middle of the
         // globe, you and the faces nearest you. The whole globe is nearly
@@ -208,6 +209,7 @@ internal fun TrustWebViewGlobe(
                     blocked = !blocked
                 },
                 onOpenInWot = onOpenInWot?.let { open -> { open(shown) } },
+                live = if (isWOTTab) rememberWotLiveSession(shown) else null,
                 modifier = if (cardAsSidePanel) Modifier.align(Alignment.TopEnd).width(SIDE_PANEL_WIDTH)
                 else Modifier.align(Alignment.BottomCenter),
             )

@@ -71,6 +71,8 @@ enum GlobeHopSphere {
         let haze: [String]
         let pole: SIMD3<Double>
         let points: [SIMD3<Double>]
+        /// Each person's place in `points`.
+        let index: [String: Int]
     }
 
     /// Which cache slot a sphere uses: its hop and its people, so the Mac's
@@ -89,7 +91,8 @@ enum GlobeHopSphere {
         let slot = Slot(hop: ring.hop, first: ring.top.first ?? "", count: ring.top.count + ring.haze.count)
         if let b = built[slot], b.pole == pole, b.top == ring.top, b.haze == ring.haze { return b }
         let b = Built(top: ring.top, haze: ring.haze, pole: pole,
-                      points: GlobeSphereField.points(ring.top + ring.haze, top: ring.top.count, pole: pole))
+                      points: GlobeSphereField.points(ring.top + ring.haze, top: ring.top.count, pole: pole),
+                      index: Dictionary((ring.top + ring.haze).enumerated().map { ($1, $0) }, uniquingKeysWith: min))
         if built.count >= maxSlots { built.removeAll(keepingCapacity: true) }
         built[slot] = b
         return b
@@ -180,10 +183,11 @@ enum GlobeHopSphere {
     /// is the picked hop: only then do faces show and taps land. `focus` is
     /// the trust card's person: the globe turns them to the front, and their
     /// face always takes a seat there. `hole` is the nested inner globe's
-    /// disc: no face is seated and no star tapped inside it.
+    /// disc: no face is seated and no star tapped inside it. `live` is who
+    /// is live and their ring's colour: they always take a seat, haze or not.
     static func draw(_ ring: TrustMapOuter.Ring, centre: CGPoint, r: Double, shown: Double, picked: Double,
                      turn: simd_double3x3, pole: SIMD3<Double>, pictures: Set<String>,
-                     focus: String? = nil, hole: (centre: CGPoint, r: Double)? = nil,
+                     focus: String? = nil, live: [String: Color] = [:], hole: (centre: CGPoint, r: Double)? = nil,
                      in context: inout GraphicsContext, ink: GlobeInk) {
         guard shown > 0.01, r > 4, !(ring.top.isEmpty && ring.haze.isEmpty) else { return }
         let b = points(for: ring, pole: pole)
@@ -240,6 +244,14 @@ enum GlobeHopSphere {
             buckets[kind.rawValue][min(levels, level)]
                 .addEllipse(in: CGRect(x: at.x - size, y: at.y - size, width: 2 * size, height: 2 * size))
         }
+        for key in live.keys {
+            guard let i = b.index[key], i >= topCount || !pictures.contains(key) else { continue }
+            let turned = turn * b.points[i], facing = GlobeSphereField.facing(turned)
+            guard facing >= faceFrom else { continue }
+            let q = GlobeSphereField.project(turned)
+            faces.append((key, CGPoint(x: centre.x + q.x * r, y: centre.y + q.y * r),
+                          faceSize * q.scale * min(1.8, max(0.7, r / fittedSize)), facing, i))
+        }
         func fill(_ kind: Kind, _ color: Color) {
             for level in 1...levels where !buckets[kind.rawValue][level].isEmpty {
                 context.fill(buckets[kind.rawValue][level], with: .color(color.opacity(Double(level) / Double(levels))))
@@ -261,7 +273,9 @@ enum GlobeHopSphere {
         faces.sort { $0.front > $1.front }
         let spots = faces.map { TrustMap.FaceSpot(key: $0.key, x: $0.at.x, y: $0.at.y, r: $0.r) }
         // The best-ranked of those that fit keep a face, up to `maxFaces`.
-        let always: Set<String> = focus.map { [$0] } ?? []
+        // So does whoever is live, but never over the inner globe.
+        let ringed = faces.filter { live[$0.key] != nil && clear($0.at, $0.r) }.map(\.key)
+        let always = Set(ringed).union(focus.map { [$0] } ?? [])
         let blocked = hole.map { [TrustMap.FaceSpot(key: "", x: $0.centre.x, y: $0.centre.y, r: $0.r)] } ?? []
         let seats = Set(Array(TrustMap.seatFaces(spots, always: always, kept: seated, blocked: blocked)).sorted {
             always.contains($0) != always.contains($1) ? always.contains($0) : (rank[$0] ?? .max) < (rank[$1] ?? .max)
@@ -277,7 +291,8 @@ enum GlobeHopSphere {
             let rect = CGRect(x: face.at.x - fr, y: face.at.y - fr, width: 2 * fr, height: 2 * fr)
             guard let picture = c.resolveSymbol(id: face.key) else { continue }
             c.draw(picture, in: rect)
-            c.stroke(Path(ellipseIn: rect), with: .color(ink.ring), lineWidth: max(1, fr * 0.12))
+            c.stroke(Path(ellipseIn: rect), with: .color(live[face.key] ?? ink.ring),
+                     lineWidth: live[face.key] == nil ? max(1, fr * 0.12) : WotLiveLens.ringWidth(face: fr))
             if o > 0.5 { tapTargets.append(Target(key: face.key, at: face.at, reach: max(24, face.r + 8))) }
         }
         if picked > 0.5 { targets = tapTargets }

@@ -192,7 +192,8 @@ struct MediaGalleryView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 if inVaultTab {
-                    VaultModePill(mode: .media, zapsOnly: configService.config.zapsOnlyMode)
+                    VaultModePill(mode: .media, zapsOnly: configService.config.zapsOnlyMode,
+                                  listsDashboard: !showsDashboardButton)
                         .tutorialAnchor(TutorialContent.vaultModes, isActive: vaultShowsMedia)
                         .tutorialAnchor(TutorialContent.vaultRelay, isActive: vaultShowsMedia && !showsDashboardButton)
                 } else {

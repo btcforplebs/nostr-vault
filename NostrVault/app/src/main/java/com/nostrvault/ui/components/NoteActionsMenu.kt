@@ -24,7 +24,7 @@ data class NoteAction(
     val icon: ImageVector,
     val label: String,
     val destructive: Boolean = false,
-    /** Shown but not tappable, e.g. "Bookmarked privately". */
+    /** Shown but not tappable, e.g. a bookmark item while its change is being saved. */
     val enabled: Boolean = true,
     val onClick: () -> Unit,
 )

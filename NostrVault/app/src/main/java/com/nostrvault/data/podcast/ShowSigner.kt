@@ -66,8 +66,10 @@ class ShowSigner @Inject constructor(
         class Failed : SignError("couldn't sign")
     }
 
-    /** The signed event, or throws [SignError]. */
-    fun sign(kind: Int, content: String, tags: List<List<String>>, show: String, owner: String): NostrEvent {
+    /** The signed event, dated no earlier than [notBefore], or throws [SignError]. */
+    fun sign(
+        kind: Int, content: String, tags: List<List<String>>, show: String, owner: String, notBefore: Long = 0,
+    ): NostrEvent {
         val s = show.lowercase()
         val o = owner.lowercase()
         // The caller's owner is not trusted: only the active account's shows sign.
@@ -79,7 +81,7 @@ class ShowSigner @Inject constructor(
         // Never a working nsec in a show event either.
         if (SecretKeyLeak.eventLeaksKey(kind, content, tags)) throw SignError.Refused("carries a private key")
         val sk = secretHex(s, o) ?: throw SignError.NoKey()
-        val unsigned = EventPublisher.buildUnsignedEvent(pubkey = s, kind = kind, content = content, tags = tags)
+        val unsigned = EventPublisher.buildUnsignedEvent(pubkey = s, kind = kind, content = content, tags = tags, notBefore = notBefore)
         val signed = EventPublisher.signWithGoBackend(unsigned, sk) ?: throw SignError.Failed()
         val event = runCatching { VaultSocket.eventOf(json.parseToJsonElement(signed).jsonObject) }.getOrNull()
             ?.takeIf { it.pubkey.lowercase() == s } ?: throw SignError.Failed()

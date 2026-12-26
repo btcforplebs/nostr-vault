@@ -1,10 +1,13 @@
 package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.MuteList
 import com.nostrvault.relay.HavenBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,19 +16,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The active account's bookmarks (kind 10003): whether a note is one, the tap that adds or removes it, and what
- * the Bookmarks page lists. Reads the newest list from this device's vault and the account's relays; every change
- * goes through [publishBookmarkImpl], the merged-list path the other lists use. Twin of iOS `BookmarkService.swift`.
+ * The active account's bookmarks (kind 10003): whether a note is one, the tap that adds, removes or moves it between
+ * public and private, and what the Bookmarks page lists. Reads the newest list from this device's vault and the
+ * account's relays; every change goes through [publishBookmarkImpl], the merged-list path the other lists use. Twin of
+ * iOS `BookmarkService.swift`.
  */
 @Singleton
 class BookmarkService @Inject constructor(
@@ -42,12 +46,20 @@ class BookmarkService @Inject constructor(
     private val _saving = MutableStateFlow<Set<BookmarkList.Entry>>(emptySet())
     val saving: StateFlow<Set<BookmarkList.Entry>> = _saving.asStateFlow()
 
-    /** The private bookmarks of [list], decrypted once per list version. */
+    /** The private bookmarks of [list], newest first, decrypted once per list version. */
     private val _privateSet = MutableStateFlow<Pair<String, Set<BookmarkList.Entry>>?>(null)
     val privateSet: StateFlow<Pair<String, Set<BookmarkList.Entry>>?> = _privateSet.asStateFlow()
 
+    /** The list version whose private part was opened whole. */
+    @Volatile private var openedOf: String? = null
+    /** Every entry seen in a private part: a lookup still under way when one is removed must not send it to a read relay. */
+    private val seenPrivate = ConcurrentHashMap.newKeySet<BookmarkList.Entry>()
+    /** The last list this device signed, per account: a relay may not have it yet when the next tap asks for the newest one. */
+    private val signed = ConcurrentHashMap<String, NostrEvent>()
+    /** One change at a time, each on the list the last one published. */
+    private val editLock = Mutex()
     /** Each account's private bookmarks opened since the app started, and the list they came from. */
-    private val opened = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Set<BookmarkList.Entry>>>()
+    private val opened = ConcurrentHashMap<String, Pair<String, Set<BookmarkList.Entry>>>()
 
     /** [hex]'s private bookmarks if that account already opened them; never asks a signer. */
     fun openedPrivate(hex: String): Set<BookmarkList.Entry> = opened[hex]?.second.orEmpty()
@@ -75,7 +87,7 @@ class BookmarkService @Inject constructor(
     internal suspend fun savedEntries(hex: String, urls: List<String>): Saved {
         val filter = "{\"kinds\":[${BookmarkList.KIND}],\"authors\":[\"$hex\"],\"limit\":5}"
         val asked = runCatching { query(listOf(filter), urls) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(emptyList())
+            .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
         val newest = (asked.mapNotNull(::eventOf) + listOfNotNull(_list.value))
             .filter { it.pubkey == hex && it.kind == BookmarkList.KIND }
             .maxWithOrNull(compareBy<NostrEvent> { it.createdAt }.thenByDescending { it.id }) ?: return Saved()
@@ -105,9 +117,9 @@ class BookmarkService @Inject constructor(
     /** Reads the newest list again when it is older than five minutes or the account changed ([force] always). */
     suspend fun refresh(force: Boolean = false) = readLock.withLock {
         val hex = configStore.activeAccountHexPubkey.value
-        if (hex.isEmpty()) { _list.value = null; author = ""; return@withLock }
+        if (hex.isEmpty()) { forget(); author = ""; return@withLock }
         if (!force && hex == author && System.currentTimeMillis() - loadedAt < 300_000) return@withLock
-        if (hex != author) _list.value = null
+        if (hex != author) forget()
         author = hex
         val found = runCatching {
             nostrService.queryRawEvents(listOf("{\"kinds\":[${BookmarkList.KIND}],\"authors\":[\"$hex\"],\"limit\":5}"), sources(hex))
@@ -115,19 +127,47 @@ class BookmarkService @Inject constructor(
         if (configStore.activeAccountHexPubkey.value != hex) return@withLock
         val newest = found.filter { it.pubkey == hex && it.kind == BookmarkList.KIND }
             .maxWithOrNull(compareBy<NostrEvent> { it.createdAt }.thenByDescending { it.id })
-        if (newest != null && newest.createdAt >= (_list.value?.createdAt ?: 0)) _list.value = newest
         loadedAt = System.currentTimeMillis()
-        openPrivate()
+        (newest?.takeIf { it.createdAt >= (_list.value?.createdAt ?: 0) } ?: _list.value)?.let { show(it, retry = force) }
     }
 
-    /** Decrypts the private part of [list] when it changed, so the menu can say "Bookmarked privately". */
-    private suspend fun openPrivate() {
-        val list = _list.value ?: run { _privateSet.value = null; return }
-        if (_privateSet.value?.first == list.id) return
-        // A failed unlock is not "no private bookmarks": nothing is saved, and the next refresh tries again.
-        val entries = unlock(list)?.toSet() ?: return
-        opened[list.pubkey] = list.id to entries
-        if (_list.value?.id == list.id) _privateSet.value = list.id to entries
+    private fun forget() { _list.value = null; _privateSet.value = null; openedOf = null }
+
+    /**
+     * Makes [event] the list shown, its private part with it: [held] when a change just opened it, else decrypted
+     * when it differs from the one shown, or ([retry]) when that one couldn't be opened. Under [readLock].
+     */
+    private suspend fun show(event: NostrEvent, held: List<List<String>>? = null, retry: Boolean = false) {
+        val shown = _list.value
+        val wasOpened = shown != null && openedOf == shown.id
+        val (entries, whole) = when {
+            held != null -> BookmarkList.entries(held).toSet() to true
+            event.content.isBlank() -> emptySet<BookmarkList.Entry>() to true
+            shown != null && shown.content == event.content && (wasOpened || !retry) ->
+                _privateSet.value?.takeIf { it.first == shown.id }?.second.orEmpty() to wasOpened
+            else -> openPrivate(event)
+        }
+        // The account can change while the signer answers.
+        if (event.pubkey != configStore.activeAccountHexPubkey.value) return
+        seenPrivate += entries
+        // A list that couldn't be opened is not "no private bookmarks": what was opened before stays.
+        if (whole) opened[event.pubkey] = event.id to entries
+        _privateSet.value = (event.id to entries).takeIf { whole || entries.isNotEmpty() }
+        openedOf = event.id.takeIf { whole }
+        _list.value = event
+    }
+
+    /** The private bookmarks in [event], and whether that is all of them; none when it can't be opened here. */
+    private suspend fun openPrivate(event: NostrEvent): Pair<Set<BookmarkList.Entry>, Boolean> {
+        if (event.pubkey != configStore.activeAccountHexPubkey.value) return emptySet<BookmarkList.Entry>() to false
+        val plain = try {
+            nostrService.decryptOwnList(event.pubkey, event.content.trim(), MuteList.isNip04(event.content))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return emptySet<BookmarkList.Entry>() to false
+        return BookmarkList.privateEntries(plain).toSet() to (PrivateListPart.tags(plain) != null)
     }
 
     /** What the item for [entry] offers, given the [list] and [privateSet] the caller collected. */
@@ -145,58 +185,63 @@ class BookmarkService @Inject constructor(
         nostrService.forceOwnerFor(configStore.config.value.activeOrOwnerNpub()) != null
 
     /**
-     * Adds or removes [entry] on the newest list fetched now; [onDone] gets what to tell the person, on the main thread.
+     * Makes [change] to [entry] on the newest list fetched now; [onDone] gets how it went, on the main thread.
      * Never runs for a read-only sign-in.
      */
-    fun toggle(entry: BookmarkList.Entry, onDone: (String) -> Unit) {
+    fun change(entry: BookmarkList.Entry, change: BookmarkEdit.Change, onDone: (BookmarkEdit.Outcome) -> Unit) {
         if (!canSign) return
         val hex = configStore.activeAccountHexPubkey.value
-        val npub = configStore.config.value.activeOrOwnerNpub()
-        val forceOwner = nostrService.forceOwnerFor(npub) ?: return
+        val forceOwner = nostrService.forceOwnerFor(configStore.config.value.activeOrOwnerNpub()) ?: return
         if (hex.isEmpty() || entry in _saving.value) return
-        val state = menuState(_list.value, _privateSet.value, entry)
-        if (state == BookmarkList.MenuState.PRIVATELY) return
-        val on = state == BookmarkList.MenuState.ADD
         _saving.update { it + entry }
         scope.launch {
-            val tell: suspend (String) -> Unit = { msg -> withContext(Dispatchers.Main) { onDone(msg) } }
-            val result = nostrService.publishBookmarkImpl(entry, on, hex, forceOwner)
-            _saving.update { it - entry }
-            when (result) {
-                is BookmarkList.Publish.Saved -> {
-                    if (configStore.activeAccountHexPubkey.value == hex && result.event.pubkey == hex) {
-                        _list.value = result.event
-                        loadedAt = System.currentTimeMillis()
-                        openPrivate()
-                    }
-                    tell(if (on) "Bookmarked" else "Bookmark removed")
-                }
-                is BookmarkList.Publish.Unchanged -> {
-                    if (result.base != null && configStore.activeAccountHexPubkey.value == hex && result.base.pubkey == hex) {
-                        _list.value = result.base
-                    }
-                    tell(if (on) "Bookmarked" else "Bookmark removed")
-                }
-                is BookmarkList.Publish.Failed -> tell("Bookmark not saved: ${result.why ?: "your relays didn't answer"}")
+            val outcome = try {
+                editLock.withLock { publish(entry, change, hex, forceOwner) }
+            } finally {
+                _saving.update { it - entry }
             }
+            withContext(Dispatchers.Main) { onDone(outcome) }
         }
     }
 
-    /** The private bookmarks, decrypted with the active account's key; empty when none or they can't be opened here. */
-    suspend fun privateEntries(): List<BookmarkList.Entry> {
-        val list = _list.value ?: return emptyList()
-        return unlock(list).orEmpty()
+    private suspend fun publish(entry: BookmarkList.Entry, change: BookmarkEdit.Change, hex: String, forceOwner: Boolean): BookmarkEdit.Outcome {
+        var newest: Pair<NostrEvent, List<List<String>>?>? = null
+        suspend fun once() = nostrService.publishBookmarkImpl(
+            entry, change, hex, forceOwner,
+            lastSigned = { signed[hex] },
+            checkedNotPrivate = { it.id == openedOf && _privateSet.value?.let { (id, held) -> id == it.id && entry !in held } == true },
+            onList = { list, held, isNew ->
+                // Kept even when the signer answered after the wait: the next change must not undo it.
+                if (isNew) signed.merge(hex, list) { old, new -> if (new.createdAt >= old.createdAt) new else old }
+                newest = list to held
+            },
+        )
+        var outcome = once()
+        // The last tap is still on its way to the relays: ask again.
+        repeat(3) {
+            if (outcome != BookmarkEdit.Outcome.RelaysBehind) return@repeat
+            delay(behindWaitMs)
+            outcome = once()
+        }
+        // Send it again and keep it: taps are refused until the relays have it or something newer, or the next one
+        // would undo it for good.
+        if (outcome == BookmarkEdit.Outcome.RelaysBehind) signed[hex]?.let { nostrService.postEvent(it) }
+        newest?.let { (list, held) ->
+            readLock.withLock {
+                if (configStore.activeAccountHexPubkey.value != hex || list.pubkey != hex) return@withLock
+                if (author != hex) { forget(); author = hex }
+                if (list.createdAt < (_list.value?.createdAt ?: 0)) return@withLock
+                loadedAt = System.currentTimeMillis()
+                show(list, held)
+            }
+        }
+        return outcome
     }
 
-    /** The private part of [list]: empty when it has none, null when it can't be opened here. */
-    private suspend fun unlock(list: NostrEvent): List<BookmarkList.Entry>? {
-        if (list.content.isBlank()) return emptyList()
-        if (list.pubkey != configStore.activeAccountHexPubkey.value) return null
-        val plain = runCatching { nostrService.decryptOwnList(list.pubkey, list.content, list.content.contains("?iv=")) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: return null
-        if (runCatching { Json.parseToJsonElement(plain).jsonArray }.isFailure) return null
-        return BookmarkList.privateEntries(plain)
-    }
+    /** The private bookmarks of the list shown; empty when there are none or they can't be opened here. */
+    suspend fun privateEntries(): List<BookmarkList.Entry> = _list.value?.let { openPrivate(it).first }.orEmpty().toList()
+
+    internal var behindWaitMs = 1_500L
 
     // Seams for tests.
     internal var query: suspend (List<String>, List<String>) -> List<JsonObject> = { filters, urls ->
@@ -234,8 +279,10 @@ class BookmarkService @Inject constructor(
         val out = fetch(entries, r.vault).toMutableMap()
         val left = entries.filter { it !in out }
         if (left.isEmpty()) return out
-        val secret = private ?: runCatching { privateNow(left) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-            .getOrDefault(left.toSet())
+        // Also one that was private until just now, unless it is public.
+        val public = BookmarkList.entries(_list.value?.tags.orEmpty()).toSet()
+        val secret = (private ?: runCatching { privateNow(left) }.onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(left.toSet())) + (seenPrivate - public)
         out += fetch(left.filter { it !in secret }, (r.own + r.read).distinct() - r.vault.toSet())
         out += fetch(left.filter { it in secret }, r.own.distinct() - r.vault.toSet())
         return out
