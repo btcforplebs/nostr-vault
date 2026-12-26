@@ -287,6 +287,7 @@ class FeedService @Inject constructor(
             // You too: your own vault on another device serves your photos.
             // (Not feedAuthorSet: followSet below is still null here.)
             _followedPubkeys.collect { list ->
+                nostrService.profileKeepers.keep(list)
                 val me = nostrService.activeHexPubkey
                 com.nostrvault.fips.FipsMediaRouter.follows = if (me.isEmpty()) list.toSet() else list.toSet() + me
             }

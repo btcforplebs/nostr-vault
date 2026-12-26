@@ -303,6 +303,12 @@ class DMService @Inject constructor(
         // "Sign in now" on a DM read relay: the read never signs in by itself
         // for a bunker or Amber account (DMReadAuth.signsByItself).
         RelayAuthResponder.dmReadSignInNow = { url -> signInNowForDmRead(url) }
+        // The people you talk to keep their names in the profile cache.
+        scope.launch(Dispatchers.Default) {
+            _conversations.map { list -> list.map { it.id } }.distinctUntilChanged().collect { ids ->
+                nostrService.profileKeepers.keep(ids.flatMap { com.nostrvault.data.model.DMRoom.members(it) })
+            }
+        }
         // Follow account switches, as iOS DMService does. Skips setup's first
         // account ("" → X) and anything before the inbox has started.
         scope.launch {

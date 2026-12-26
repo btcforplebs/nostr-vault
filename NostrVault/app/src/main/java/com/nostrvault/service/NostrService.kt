@@ -93,6 +93,7 @@ class NostrService @Inject constructor(
         // in-flight fetches) so they don't re-trigger a 3-relay fetch on every note.
         internal const val PROFILE_RETRY_TTL_MS = 30L * 60 * 1000 // 30 min
         // Soft cap on in-memory profiles; trimmed to TRIM_CACHED_PROFILES when exceeded.
+        // Follows, chat partners and your accounts are kept on top of it (ProfileKeepers).
         internal const val MAX_CACHED_PROFILES = 5_000
         internal const val TRIM_CACHED_PROFILES = 4_000
         // Prune the fetch-attempt map once it grows past this.
@@ -304,6 +305,9 @@ class NostrService @Inject constructor(
     /** Newest accepted event per "kind:pubkey" for [REPLACEABLE_STATE_KINDS],
      *  seeded lazily from disk. Declared above init. */
     internal val replaceableNewest = ReplaceableLedger { profileRepository.loadListStampsIfReady() }
+
+    /** Whose profiles a trim never drops. Declared above init: the disk load it starts trims. */
+    internal val profileKeepers = ProfileKeepers()
 
     /** When each relay list was last asked for. Declared above init: the disk load it starts reads it. */
     internal val relayListChecks = RelayListChecks()
