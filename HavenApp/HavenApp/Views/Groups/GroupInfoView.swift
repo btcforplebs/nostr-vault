@@ -28,6 +28,8 @@ struct GroupInfoView: View {
     @State private var showingMedia: IdentifiableURL?
     /// The name has scrolled under the bar, so the bar says it.
     @State private var nameIsUnderBar = false
+    /// Moves the sections when Reveal makes one taller.
+    @State private var stage = MotionStage()
     @Namespace private var mediaZoom
 
     private var ref: GroupRef { link.ref }
@@ -131,7 +133,7 @@ struct GroupInfoView: View {
     private func openMedia(_ url: URL, _ all: [URL]) { showingMedia = IdentifiableURL(url: url, allURLs: all) }
 
     private func reveal(_ messages: [GroupMessage]) {
-        withAnimation(.easeInOut(duration: 0.2)) { revealed.formUnion(messages.map(\.id)) }
+        stage.move { revealed.formUnion(messages.map(\.id)) }
         probeTypes()
     }
 
