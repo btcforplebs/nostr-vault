@@ -1,6 +1,7 @@
 package com.nostrvault.data.model.groups
 
 import com.nostrvault.data.model.LiveStream
+import com.nostrvault.util.findAllOnce
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -117,7 +118,7 @@ object RelayServiceRules {
         val start = page.indexOf("<nav", ignoreCase = true)
         val end = if (start < 0) -1 else page.indexOf("</nav>", start, ignoreCase = true)
         if (end < 0) return emptyList()
-        return LINK.findAll(page.substring(start, end)).map { m ->
+        return LINK.findAllOnce(page.substring(start, end)).map { m ->
             MenuLink(m.groupValues[1], m.groupValues[3].replace(TAG, "").replace("&nbsp;", " ").replace(SPACE, " ").trim())
         }.toList()
     }
