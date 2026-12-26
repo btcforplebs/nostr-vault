@@ -48,13 +48,13 @@ final class RelayRequestBudgetTests: XCTestCase {
         XCTAssertTrue(RelayRequestBudget.asksStreamRelay(lastAsked: now.addingTimeInterval(3600), now: now))
     }
 
-    /// LAUNCH-2: index.hzrd149.com timed out on the launch look-ups; only
-    /// Global search, which the user starts, still asks it.
-    func testWotIndexOnlyInSearch() {
+    /// LAUNCH-2: index.hzrd149.com timed out on the launch look-ups, and
+    /// since 2026-12-25 it closes every search too.
+    func testWotIndexIsAskedNowhere() {
         let wot = "wss://index.hzrd149.com"
         XCTAssertFalse(RelayRequestBudget.profileIndexRelays.contains(wot))
         XCTAssertFalse(RelayIndexers.all.contains(wot))
-        XCTAssertTrue(SearchRelayDefaults.relays.contains(wot))
+        XCTAssertFalse(SearchRelayDefaults.relays.contains(wot))
     }
 
     func testLookupsStillHaveSomewhereToAsk() {

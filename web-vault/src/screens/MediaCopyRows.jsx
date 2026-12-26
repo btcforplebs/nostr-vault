@@ -59,7 +59,7 @@ export function MediaCopyRows({ ctx, api: given, pollMs }) {
     setCopyErr("")
     try {
       setPhase("signing")
-      const auths = await signCopyAuths(ctx, missing.map(f => f.sha256))
+      const auths = await signCopyAuths(ctx, missing.map(f => f.sha256), job.servers)
       setPhase("copying")
       const { id } = await api.copy(auths)
       setJob(await untilDone(api, id, { pollMs, onState: setJob }))

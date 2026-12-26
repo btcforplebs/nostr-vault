@@ -19,7 +19,11 @@ import kotlinx.serialization.json.*
      * and keeps the feed window (iOS #295).
      */
     internal fun FeedService.keepLikedNoteLocally(noteId: String) {
-        val raw = rawEventCache[noteId] ?: return
+        keepNoteLocally(rawEventCache[noteId] ?: return)
+    }
+
+    /** The same for a note fetched whole ([raw], already checked): an old like the Vault's search brought back. */
+    internal fun FeedService.keepNoteLocally(raw: String) {
         val feedUrl = configStore.config.value.localRelayURL("feed") ?: return
         feedClients[feedUrl]?.send("[\"EVENT\",$raw]")
     }

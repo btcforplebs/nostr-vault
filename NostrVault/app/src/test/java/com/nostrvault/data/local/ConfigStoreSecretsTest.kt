@@ -1,6 +1,8 @@
 package com.nostrvault.data.local
 
 import android.content.Context
+import com.nostrvault.service.groups.FakePrefs
+import com.nostrvault.service.audio.ValueStreamSwitches
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
@@ -23,7 +25,10 @@ import java.nio.file.Files
 class ConfigStoreSecretsTest {
 
     private val filesDir: File = Files.createTempDirectory("config-secrets").toFile()
-    private val context = mockk<Context> { every { filesDir } returns this@ConfigStoreSecretsTest.filesDir }
+    private val context = mockk<Context> {
+        every { filesDir } returns this@ConfigStoreSecretsTest.filesDir
+        every { getSharedPreferences(ValueStreamSwitches.PREFS, any()) } returns FakePrefs()
+    }
     private val configFile = File(filesDir, "nostrvault_config.json")
 
     private val owner = "npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m"

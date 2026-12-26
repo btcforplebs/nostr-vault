@@ -62,9 +62,9 @@ class PendingPostManager: ObservableObject {
     /// (green) or none confirmed it after the retries (grey, not red: it was
     /// sent, and a slow relay is not a failed post).
     struct Confirmation: Identifiable, Equatable {
-        /// `notSent`: the account changed during the countdown, so it was
-        /// not sent as the new one. `draftKept`: a post's draft is still saved.
-        enum State: Equatable { case sending, confirmed, unconfirmed, notSent(draftKept: Bool) }
+        /// `notSent`: undone, or the account changed during the countdown, so
+        /// it was not sent as the new one. `draftKept`: a post's draft is still saved.
+        enum State: Equatable { case sending, confirmed, unconfirmed, notSent(PendingActionFlush.NotSentReason, draftKept: Bool) }
         let id = UUID()
         let actionType: ActionType
         var state: State
@@ -244,7 +244,20 @@ class PendingPostManager: ObservableObject {
         guard countdown != nil, let type = actionType else { return cancel() }
         let draftKept = pendingDraftId != nil
         cancel()
-        let notice = Confirmation(actionType: type, state: .notSent(draftKept: draftKept))
+        showNotSent(type, .switchedAccounts, draftKept: draftKept)
+    }
+
+    /// Undo on the pill. A post goes back to Drafts, and the pill says so; an
+    /// undone repost or delete leaves nothing behind to tell about.
+    func undo() {
+        let type = actionType
+        let draftKept = pendingDraftId != nil
+        cancel()
+        if let type, draftKept { showNotSent(type, .undone, draftKept: true) }
+    }
+
+    private func showNotSent(_ type: ActionType, _ reason: PendingActionFlush.NotSentReason, draftKept: Bool) {
+        let notice = Confirmation(actionType: type, state: .notSent(reason, draftKept: draftKept))
         withAnimation(Motion.bannerIn) { confirmation = notice }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             guard self?.confirmation?.id == notice.id else { return }
@@ -373,6 +386,12 @@ class PendingPostManager: ObservableObject {
             Task { @MainActor in await flush() }
         } else if let event = pendingEvent {
             Self.withdraw(event.id)
+        }
+        if decision == .drop {
+            // Beside the new action's pill, which takes the place of this one's.
+            ErrorNotificationManager.shared.show(
+                PendingActionFlush.notSentLabel(.switchedAccounts, draftKept: pendingDraftId != nil),
+                icon: "clock", style: .warning)
         }
         pendingEvent = nil
         pendingDraftId = nil

@@ -61,6 +61,7 @@ import com.nostrvault.tutorials.tutorialAnchor
 import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.chromeFold
 import com.nostrvault.ui.navigation.Screen
+import com.nostrvault.ui.navigation.VaultSearchRequest
 import com.nostrvault.ui.navigation.VaultSection
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
@@ -208,6 +209,9 @@ fun VaultTabScreen(
     // The Vault's search (iOS VaultSearchBar): over the Vault list and the
     // relay's lists, not Media. Kept across a note or profile it opens.
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // "3 in your Vault" on the WoT page's search: open here on the same words.
+    val askedSearch by VaultSearchRequest.pending.collectAsState()
+    LaunchedEffect(askedSearch) { if (askedSearch != null) searchOpen = true }
     val openSearch: (() -> Unit)? = if (showsMedia || showsEmoji) null else ({ searchOpen = true })
     CompositionLocalProvider(LocalOpenVaultSearch provides openSearch) {
     if (showsEmoji) {

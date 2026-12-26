@@ -4,8 +4,11 @@ import { loadSession, saveSession, forgetAccount, checkedPubkey } from "../sessi
 import { storeNames, forgetAccountKeys } from "../haven/vault.js"
 import { mediaShapes } from "../net/media-shapes.js"
 import { clearGridShapes } from "../net/media-mosaic.js"
+import { askBeforeSwitch } from "../net/unsent.js"
 import { findExtension } from "./nip07.js"
 import { bunkerSigner } from "./nip46.js"
+import { checkAppAccount } from "./app.js"
+import { agreeToRemove, removeAgreed } from "./app-key-removal.js"
 
 /**
  * Before switching to an extension account: the extension must be signed in as that account now, or every post would
@@ -22,7 +25,9 @@ export async function checkExtensionAccount(account, find = findExtension) {
  * is also what makes this page's other tabs stop and reload (vault.js onSignedOutElsewhere).
  */
 export async function switchAccount({ account, vault, signer, storage = localStorage, reload = () => location.replace(location.pathname) }) {
+  askBeforeSwitch() // a message that hasn't gone out would be lost
   if (account.method === "nip07") await checkExtensionAccount(account)
+  if (account.method === "app") await checkAppAccount(account)
   await vault?.haven.stop().catch(() => {})
   signer?.close?.()
   saveSession(account, storage)
@@ -43,12 +48,17 @@ export async function updateSignIn({ session, vault, signer, storage = localStor
 }
 
 /**
- * Remove an account that isn't the active one: ask its bunker to drop this browser's grant, delete its relay stores
- * here, and forget it. -> { failed: store names not deleted, revoked: true | false | null (no bunker) }
+ * Remove an account that isn't the active one. A key the Linux app keeps for it goes too, once the app has asked (or
+ * `agreed` says it has: Reset Everything asks for all at once); a no changes nothing. Then its bunker is asked to drop
+ * this browser's grant, its relay stores here are deleted, and it is forgotten.
+ * -> { failed: store names not deleted, revoked: true | false | null (no bunker), cancelled: true after a no }
  * Its stores aren't open (only the active account's Haven runs), unless another tab is mid-switch.
  */
-export async function removeAccount({ account, pool, storage = localStorage, idb = indexedDB, waitMs = 5000, signerFor = bunkerSigner, session = globalThis.sessionStorage }) {
+export async function removeAccount({ account, pool, storage = localStorage, idb = indexedDB, waitMs = 5000, signerFor = bunkerSigner, session = globalThis.sessionStorage, agreed }) {
   if (loadSession(storage)?.pubkey === account.pubkey) throw new Error("That's the account you're using. Sign out instead.")
+  agreed ??= await agreeToRemove([account])
+  if (!agreed) return { failed: [], revoked: null, cancelled: true }
+  await removeAgreed(agreed, [account.pubkey])
   const revoked = account.method === "nip46" ? await signerFor(account, pool, storage).revoke() : null
   forgetAccount(account.pubkey, storage)
   forgetAccountKeys(account.pubkey, { storage, session })

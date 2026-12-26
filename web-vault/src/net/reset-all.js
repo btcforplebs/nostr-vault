@@ -21,8 +21,10 @@ const KEYRING_DB = "nv-keyring" // signer/keyring.js
 const unfinished = new Map()
 const keysOf = store => { const out = []; try { for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k) out.push(k) } } catch {} return out }
 
-/** -> { failed: store names not deleted, revokeFailed: how many bunkers didn't confirm } */
-export async function resetEverything({ vault, pubkey, pool, storage = localStorage, idb = indexedDB, session = globalThis.sessionStorage, sw, waitMs = 5000, signerFor }) {
+/** `agreed`: what the app was told to delete (signer/app-key-removal.js), asked for every account before the first goes.
+ *  -> { failed: store names not deleted, revokeFailed: how many bunkers didn't confirm } */
+export async function resetEverything({ vault, pubkey, pool, storage = localStorage, idb = indexedDB, session = globalThis.sessionStorage, sw, waitMs = 5000, signerFor, agreed }) {
+  if (!agreed && loadAccounts(storage).some(a => a.method === "app")) throw new Error("The app wasn't asked about its keys, so nothing was deleted")
   const failed = []
   let revokeFailed = 0
   const others = new Map(unfinished)
@@ -30,7 +32,7 @@ export async function resetEverything({ vault, pubkey, pool, storage = localStor
   for (const account of others.values()) {
     unfinished.set(account.pubkey, account)
     try {
-      const r = await removeAccount({ account, pool, storage, idb, session, waitMs, ...(signerFor ? { signerFor } : {}) })
+      const r = await removeAccount({ account, pool, storage, idb, session, waitMs, agreed: agreed ?? { pubkeys: [] }, ...(signerFor ? { signerFor } : {}) })
       failed.push(...r.failed)
       if (r.revoked === false) revokeFailed++
       if (!r.failed.length && r.revoked !== false) unfinished.delete(account.pubkey)

@@ -357,7 +357,12 @@ const MAX_INBOUND_FPR: f64 = 0.30;
 ///
 /// iOS and the Mac use 1357, as FIPS Node does: at 1280 the engine warns
 /// "Transport MTU too small" and fragments 1204-1280 byte packets (Logen
-/// "yes all 4", 2026-12-18, Tron's LogePhone run bug 4). Android keeps 1280.
+/// "yes all 4", 2026-12-18, Tron's LogePhone run bug 4). This is every
+/// Apple engine, not only one waiting for FIPS Node: an iPhone without
+/// FIPS Node runs at 1357 all the time. fips does not probe the underlay,
+/// so a path narrower than 1385 (IPv4) or 1405 (IPv6) bytes drops
+/// full-size frames; seeds and droplets already send 1357 to phones.
+/// Android keeps 1280.
 #[cfg(target_vendor = "apple")]
 const UDP_MTU: u16 = 1357;
 #[cfg(not(target_vendor = "apple"))]

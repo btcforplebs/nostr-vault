@@ -65,7 +65,7 @@ final class FipsNodeLinkLogicTests: XCTestCase {
 
     /// Connected only when a utun holds the address the node's npub derives.
     func testStateNeedsTheNodesOwnTunnel() throws {
-        let own = try XCTUnwrap(MeshPortRoute.fipsAddress(npub: node))
+        let own = try XCTUnwrap(FipsNodeRouteLogic.fipsAddress(npub: node))
         let held = FipsNodeLinkLogic.state(.node(node), interfaces: [("en0", "fe80::1"), ("utun4", own)])
         XCTAssertEqual(held, .connected(npub: node, address: own))
         XCTAssertEqual(FipsNodeLinkLogic.label(held), "Connected to FIPS Node")

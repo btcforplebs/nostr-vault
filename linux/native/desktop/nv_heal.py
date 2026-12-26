@@ -61,6 +61,8 @@ window ends each one that is ours and that no running window owns, with its whol
 SIGTERM, then SIGKILL after STRAY_TERM_S. (A web process of this process's own WebKit is never killed here: one that
 hadn't finished its handshake made WebKit abort the window, see nv_paint.reap_leftovers. Strays have no window.)
 """
+import ctypes
+import gc
 import os
 import re
 import shutil
@@ -484,3 +486,14 @@ def _alive(pid):
             return f.read().rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError):
         return False
+
+
+def release_memory():
+    """After a window closes: free its Python objects now, and give the freed heap back to the system (glibc keeps it
+    otherwise, and the tray would go on showing the closed window's size)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass  # not glibc (musl has no malloc_trim)
+    return False

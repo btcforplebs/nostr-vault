@@ -26,7 +26,7 @@ func TestRemoveDeviceLeavesTheSetTheFileAndTheEngine(t *testing.T) {
 	src := perKeyLists{owner.pk: serverList(t, owner, nostr.Now(), nBox, nPhone, nMac)}
 	d := &Devices{OwnerHex: owner.pk, Mesh: mesh, Source: src, DevicesFile: file, Paired: paired}
 	engine := &EngineDevices{Mesh: mesh, From: file, To: filepath.Join(dir, "box", "engine-mesh-devices.json")}
-	d.Removed = func() { engine.Sync() }
+	d.Changed = func() { engine.Sync() }
 	ctx := context.Background()
 
 	// Seeded from the 10063: both devices, in the file and the engine's.
@@ -42,7 +42,7 @@ func TestRemoveDeviceLeavesTheSetTheFileAndTheEngine(t *testing.T) {
 		t.Fatalf("remove: %v %v", ok, err)
 	}
 	r = d.Refresh(ctx)
-	d.Removed()
+	d.Changed()
 	if got := readDevicesFile(t, file); !slices.Equal(got, []string{nMac}) {
 		t.Fatalf("mesh-devices.json = %v", got)
 	}
@@ -142,7 +142,7 @@ func TestRemoveRoute(t *testing.T) {
 		t.Fatalf("report before remove: %v", out)
 	}
 	calls := 0
-	api.Devices.Removed = func() { calls++ }
+	api.Devices.Changed = func() { calls++ }
 	st, out := call(t, srv, &owner, "POST", "/api/box/devices/remove", jsonBody(map[string]string{"npub": nPhone}))
 	if st != 200 || out["removed"] != nPhone || calls != 1 {
 		t.Fatalf("remove: %d %v (engine told %d times)", st, out, calls)

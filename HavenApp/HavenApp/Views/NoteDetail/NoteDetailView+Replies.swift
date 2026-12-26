@@ -255,18 +255,14 @@ extension NoteDetailView {
                     }
                 }
             } else if kind == 9735 {
-                if !self.detailedZaps.contains(where: { $0.id == id }) {
-                    if let evData = try? JSONSerialization.data(withJSONObject: ev),
-                       let event = try? JSONDecoder().decode(NostrEvent.self, from: evData) {
-                        self.detailedZaps.append(event)
-                        if let descJson = event.tags.first(where: { $0.count >= 2 && $0[0] == "description" })?[1],
-                           let descData = descJson.data(using: .utf8),
-                           let zapReq = try? JSONSerialization.jsonObject(with: descData) as? [String: Any],
-                           let senderPubkey = zapReq["pubkey"] as? String {
-                            if nostrService.profiles[senderPubkey] == nil {
-                                nostrService.fetchMissingProfiles(for: [senderPubkey])
-                            }
-                        }
+                if let evData = try? JSONSerialization.data(withJSONObject: ev),
+                   let event = try? JSONDecoder().decode(NostrEvent.self, from: evData),
+                   let zaps = ZapReceiptCheck.adding(event, to: self.detailedZaps,
+                                                     signatureHolds: ZapReceiptChecks.ownSignatureHolds) {
+                    self.detailedZaps = zaps
+                    if let senderPubkey = LiveChat.zapRequest(from: event.tags)?.pubkey,
+                       nostrService.profiles[senderPubkey] == nil {
+                        nostrService.fetchMissingProfiles(for: [senderPubkey])
                     }
                 }
             }

@@ -18,12 +18,19 @@ struct MarketplaceSellView: View {
     @State private var location = ""
 
     @State private var photoItems: [PhotosPickerItem] = []
+    /// Picks still being read; the listing waits for them.
+    @State private var readingPhotos = 0
     /// Picked photos, re-encoded as JPEG, in the order they were picked.
     @State private var photos: [PickedPhoto] = []
 
     @State private var isPosting = false
     @State private var status: String?
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
+
+    @State private var leaving: DiscardQuestion?
+    private var changed: Bool { draftForValidation.hasInput || readingPhotos > 0 }
 
     private static let maxPhotos = 8
 
@@ -58,7 +65,7 @@ struct MarketplaceSellView: View {
                         .lineLimit(1...2)
                 }
 
-                Section("Price") {
+                Section {
                     HStack {
                         TextField(currency == "SATS" ? "21000" : "45.00", text: $price)
                             #if os(iOS)
@@ -72,6 +79,10 @@ struct MarketplaceSellView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
+                } header: {
+                    Text("Price")
+                } footer: {
+                    if let note = draftForValidation.priceNote { Text(note) }
                 }
 
                 Section {
@@ -113,13 +124,13 @@ struct MarketplaceSellView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onDismiss() }
+                    Button("Cancel") { $leaving.leave(changed: changed, onDismiss) }
                         .disabled(isPosting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("List it") { publish() }
                         .fontWeight(.bold)
-                        .disabled(!draftForValidation.isComplete || isPosting)
+                        .disabled(!draftForValidation.isComplete || isPosting || readingPhotos > 0)
                 }
             }
         }
@@ -128,7 +139,8 @@ struct MarketplaceSellView: View {
             photoItems = []
             Task { await addPhotos(items) }
         }
-        .interactiveDismissDisabled(isPosting)
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
+        .asksBeforeClosing($leaving, title: "Discard this listing?", changed: changed, busy: isPosting, close: onDismiss)
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 620, idealHeight: 760)
         #endif
@@ -147,8 +159,12 @@ struct MarketplaceSellView: View {
                                  maxSelectionCount: Self.maxPhotos - photos.count,
                                  matching: .images) {
                         VStack(spacing: 6) {
-                            Image(systemName: "photo.badge.plus")
-                                .font(.appSystem(size: 22))
+                            if readingPhotos > 0 {
+                                ProgressView().accessibilityLabel("Loading photos")
+                            } else {
+                                Image(systemName: "photo.badge.plus")
+                                    .font(.appSystem(size: 22))
+                            }
                             Text(photos.isEmpty ? "Add photos" : "Add")
                                 .font(.appSystem(size: 11, weight: .semibold))
                         }
@@ -202,6 +218,8 @@ struct MarketplaceSellView: View {
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
+        readingPhotos += 1
+        defer { readingPhotos -= 1 }
         for item in items {
             // HEIC from iPhones doesn't show in browsers; the cover encoder
             // also strips location data and caps the size.
@@ -227,12 +245,13 @@ struct MarketplaceSellView: View {
     private func publish() {
         isPosting = true
         error = nil
-        let lock = ModePostPublisher.lockAccount(configService: configService)
+        let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
         let toUpload = photos
         Task {
             do {
                 var urls: [URL] = []
                 for (index, photo) in toUpload.enumerated() {
+                    try ModePostPublisher.checkStill(lock)
                     status = toUpload.count == 1 ? "Uploading photo…" : "Uploading photo \(index + 1) of \(toUpload.count)…"
                     let blob = try await ModePostPublisher.upload(
                         data: photo.jpeg, mimeType: "image/jpeg",

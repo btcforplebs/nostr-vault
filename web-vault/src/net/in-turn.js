@@ -22,11 +22,12 @@ export const ANSWER_MS = 60_000
 /**
  * `signer` for a change in the queue: an extension's prompt nobody answers would hold every later change to that list
  * until a reload (Tron, PR 4131), so each request to it gets `ANSWER_MS`. After that the change fails, and an answer
- * that still comes is dropped, never published. A bunker has its own limit, with its own words; only Cancel is added.
+ * that still comes is dropped, never published. A bunker has its own limit, with its own words, and the Linux app's question in its
+ * window ends by itself; only Cancel is added.
  */
 export function timedSigner(signer) {
   if (!signer) return signer
-  if (signer.method === "nip46") return untilCancelled(signer)
+  if (signer.method === "nip46" || signer.method === "app") return untilCancelled(signer)
   const inTime = (ask, late) => (...args) => {
     let timer
     const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(late)), ANSWER_MS) })
@@ -36,7 +37,7 @@ export function timedSigner(signer) {
   const c = signer.crypto, crypto = c && { ...c }
   for (const f of ["encrypt", "encrypt04"]) if (c?.[f]) crypto[f] = inTime((peer, text) => c[f](peer, text), unchanged)
   for (const f of ["decrypt", "decrypt04"]) if (c?.[f]) crypto[f] = inTime((peer, text) => c[f](peer, text), "your signer didn't answer within a minute")
-  return { ...signer, crypto, signEvent: inTime(template => signer.signEvent(template), unchanged) }
+  return { ...signer, crypto, signEvent: inTime((template, opts) => signer.signEvent(template, opts), unchanged) }
 }
 /** `ctx` with timedSigner; everything else is read from `ctx` as it is at the time. */
 export const timedCtx = ctx => Object.create(ctx, { signer: { value: timedSigner(ctx.signer), enumerable: true } })

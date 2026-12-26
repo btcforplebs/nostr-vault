@@ -199,7 +199,7 @@ struct ArticleReaderView: View {
         }
         .sheet(item: $highlightDraft) { draft in
             HighlightSheet(draft: draft) { passage, comment in
-                publishHighlight(passage: passage, context: draft.context, comment: comment)
+                await publishHighlight(passage: passage, context: draft.context, comment: comment)
             }
         }
         .alert(String(localized: "No Lightning address"), isPresented: $noLightningAddressAlert) {
@@ -494,19 +494,24 @@ struct ArticleReaderView: View {
         }
     }
 
-    private func publishHighlight(passage: String, context: String, comment: String) {
+    /// nil once it is signed and sent, else the reason, for the sheet to show.
+    private func publishHighlight(passage: String, context: String, comment: String) async -> String? {
         // Never this phone's own 127.0.0.1: no other client could find the article.
         let relay = ConfigService.shared.config.replyRelayHint
         let tags = ArticleEngagement.highlightTags(id: note.id, kind: note.kind, pubkey: note.pubkey, tags: note.tags,
                                                    relayHint: relay, passage: passage, context: context, comment: comment)
         let content = passage.trimmingCharacters(in: .whitespacesAndNewlines)
-        highlighting = false
-        Task {
-            _ = try? await ModePostPublisher.publish(kind: ArticleEngagement.highlightKind, content: content,
-                                                     tags: tags, nostrService: nostrService)
-            // Show it among everyone else's once a relay has it.
-            await loadHighlights()
+        do {
+            try await ModePostPublisher.publish(kind: ArticleEngagement.highlightKind, content: content, tags: tags,
+                                                nostrService: nostrService,
+                                                lockedTo: ModePostPublisher.lockAccount(configService: .shared))
+        } catch {
+            return error.localizedDescription
         }
+        highlighting = false
+        // Show it among everyone else's once a relay has it.
+        Task { await loadHighlights() }
+        return nil
     }
 }
 

@@ -154,6 +154,11 @@ extension NostrService {
                 return
             }
 
+            // A made-up copy must not take a real zap receipt's id. Your Vault
+            // checked its own when it stored them.
+            if event.kind == 9735, !(URL(string: urlString).map(isLocalRelay) ?? false),
+               !ZapReceiptChecks.ownSignatureHolds(event) { return }
+
             if !markSeen(event.id) { return }
 
             var items: [MediaItem] = []

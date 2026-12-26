@@ -74,9 +74,11 @@ class NIP46Service: ObservableObject {
     func connect(adoptSignerAccount: Bool = false) async throws -> String {
         // A link still holding its single-use secret is sent once. A connect
         // already out (an earlier tap, a resume) gets its answer first; if
-        // it spent the secret, this one goes without it.
+        // it spent the secret, this one goes without it. If that one was
+        // cancelled meanwhile (Cancel, an account switch), so is this one.
         if !ConfigService.shared.config.nip46Secret.isEmpty, let running = connectTask {
             _ = try? await running.value
+            if running.isCancelled { throw CancellationError() }
         }
         let task = Task { try await self.performConnect(adoptSignerAccount: adoptSignerAccount) }
         connectTask = task
@@ -88,6 +90,8 @@ class NIP46Service: ObservableObject {
     var connectedSignerPubkey: String?
 
     private func performConnect(adoptSignerAccount: Bool) async throws -> String {
+        // Cancelled before it began: whoever did that has set the state.
+        try Task.checkCancellation()
         let config = ConfigService.shared.config
         #if DEBUG
         print("[NIP46] connect() called — activeSigningMode=\(config.activeSigningMode()) bunkerURI=\(!config.nip46BunkerURI.isEmpty) signerPK=\(!config.nip46SignerPubkey.isEmpty)")
@@ -185,6 +189,7 @@ class NIP46Service: ObservableObject {
         let waking = startWakingHint(link: bunkerURL)
         defer { endWakingHint(waking) }
         let fips = try await resolveFipsLink(&bunkerURL)
+        try Task.checkCancellation()
 
         let clientSK = ConfigService.shared.config.nip46ClientSecretKey
 
@@ -238,6 +243,23 @@ class NIP46Service: ObservableObject {
             #endif
             return str
         }.value
+
+        // Cancelled while the signer was asked (Cancel, a newer connect, an
+        // account switch): this answer is no one's, and the state on screen
+        // belongs to what came after. The session is kept only for an account
+        // still paired with this key.
+        if Task.isCancelled {
+            if SignerLinkSwitch.closesSession(lateAnswer: signerPubkey, clientSecretKey: clientSK, config: ConfigService.shared.config) {
+                withCStrings([signerKey], { p in NIP46DropC(p[0]) })
+                // Sessions are kept per signer: this one took the place of a
+                // newer link's to the same signer, so that one connects again.
+                if connectionState == .connected, Self.activeSignerKey() == signerKey {
+                    connectionState = .disconnected
+                    connectFromConfig()
+                }
+            }
+            throw CancellationError()
+        }
 
         guard let pubkey = signerPubkey, !pubkey.isEmpty else {
             connectionState = .error
@@ -419,7 +441,7 @@ class NIP46Service: ObservableObject {
 
         let signer = Self.activeSignerKey()
         NIP46DisconnectC()
-        // A FIPS signer's engine started for it alone stops with it (Tron's audit N7).
+        // A FIPS signer's engine started for it alone stops with it.
         FipsSignerLink.release(signer: signer)
 
         connectionState = .disconnected

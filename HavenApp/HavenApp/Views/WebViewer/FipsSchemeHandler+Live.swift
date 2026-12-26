@@ -24,7 +24,7 @@ extension FipsSchemeHandler {
                                   node: { await FipsNodeLink.shared.presence() },
                                   appOpen: { UIApplication.shared.applicationState != .background })
             #else
-            return .onMac(linked: FipsURL.hasMeshRoute(interfaces: FipsURL.interfaceAddresses()), port: port)
+            return .onMac(linked: FipsNodeLink.shared.node != nil, port: port)
             #endif
         }
     }

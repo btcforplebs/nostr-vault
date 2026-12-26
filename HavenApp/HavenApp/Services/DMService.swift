@@ -300,6 +300,9 @@ class DMService: ObservableObject {
     /// text, file tags and kind, signed afresh (DMService+SendStatus).
     var resends: [String: () async throws -> Void] = [:]
 
+    /// Messages a Try again is sending right now: no second try and no Remove until it ends.
+    var resending: Set<String> = []
+
     /// One-time catch-up, per account, of your own sent copies stranded on
     /// your general (kind 10002) relays. Before the DM inbox list, a sent
     /// copy could go to those relays when your 10002 was found before your

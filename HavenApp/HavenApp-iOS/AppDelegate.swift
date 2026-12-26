@@ -150,6 +150,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             FillYourVaultCoordinator.shared.start()
             // Auto-Mirror runs when the app opens, not only from the Media tab.
             AutoMirrorOnOpen.start()
+            // FIPS Node bindings are gone: drop any an older build kept. The
+            // switch stays dark on this release (FipsNodeSwitch).
+            FipsNodeSwitch.forgetOldBindings()
+            FipsNodeSwitch.shared.start()
+            // While this phone serves, FIPS Node's listen lets any mesh node
+            // reach the fd port; haven-go admits paired devices only.
+            FipsNodeListen.shared.start()
             // The built-in wallet's Vault copy: restore at launch, publish
             // after payments. (The Mac starts it from App/HavenApp.swift.)
             CashuVaultSyncer.start()

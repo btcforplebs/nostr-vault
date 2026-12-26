@@ -23,6 +23,8 @@ struct ListMergeView: View {
     @State private var shrinkOK = false
     @State private var problem: String?
     @State private var done: String?
+    /// Saved in the vault, but no relay took it yet; `whenSent`: said once one does.
+    @State private var unsent: (list: UnsentList, whenSent: String)?
 
     private var kind: Int { key.kind }
     private var name: String { ListShrinkRule.name(kind) }
@@ -46,11 +48,13 @@ struct ListMergeView: View {
                     }
                     if let done {
                         Label(done, systemImage: "checkmark.circle.fill").foregroundColor(.havenOnline)
+                    } else if let unsent {
+                        UnsentListRow(list: unsent.list) { done = unsent.whenSent }
                     } else if let problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
                     }
                 }
-                if !loading && done == nil {
+                if !loading && done == nil && unsent == nil {
                     Section {
                         ForEach(others) { o in versionRow(o) }
                     } footer: {
@@ -188,12 +192,14 @@ struct ListMergeView: View {
         let (tags, privateTags) = ListVersionMerge.tags(rows, current: current)
         let vault = current.map { service.vaultEvents(for: $0.version) } ?? []
         let authors = Set(([current].compactMap { $0 } + chosen).map(\.version.pubkey))
-        if let error = await NostrService.shared.saveMergedList(kind: kind, base: current, authors: authors, tags: tags, privateTags: privateTags, vaultVersions: vault) {
-            problem = error.message
-            if error.message.contains("changed while") { self.rows = nil; await service.load(); await load() }
+        let error = await NostrService.shared.saveMergedList(kind: kind, base: current, authors: authors, tags: tags, privateTags: privateTags, vaultVersions: vault)
+        if case .refused(let message) = error {
+            problem = message
+            if message.contains("changed while") { self.rows = nil; await service.load(); await load() }
         } else {
             let total = ListVersionMerge.summary(kind: kind, rows: rows).total
-            done = "Saved: your \(name) now has \(entries(total)). The list you had stays in your vault's history."
+            let saved = "Saved: your \(name) now has \(entries(total)). The list you had stays in your vault's history."
+            if case .notSent(let list) = error { unsent = (list, saved) } else { done = saved }
             self.rows = nil
             await service.load()
         }

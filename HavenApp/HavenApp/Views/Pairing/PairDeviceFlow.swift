@@ -428,7 +428,9 @@ final class PairDeviceFlow: ObservableObject {
     }
 
     private func stopRelays() {
-        hello?.stop()
+        // A linked and closing: the other device may not have the ack yet, and
+        // without it only this side is linked.
+        if session != nil, case .linked = step { hello?.stopAfterResends() } else { hello?.stop() }
         hello = nil
     }
 
@@ -483,6 +485,8 @@ final class PairDeviceFlow: ObservableObject {
 
 /// The pairing sheet: one screen per step of `PairDeviceFlow`.
 struct PairDeviceView: View {
+    /// A device was added here, or turned out to be linked already.
+    var onLinked: () -> Void = {}
     @EnvironmentObject var configService: ConfigService
     @Environment(\.dismiss) private var dismiss
     @StateObject private var holder = PairDeviceFlowHolder()
@@ -517,6 +521,7 @@ struct PairDeviceView: View {
     @ViewBuilder
     private func content(_ flow: PairDeviceFlow) -> some View {
         PairDeviceSteps(flow: flow, done: close)
+            .onReceive(flow.$step) { if case .linked = $0 { onLinked() } }
     }
 }
 

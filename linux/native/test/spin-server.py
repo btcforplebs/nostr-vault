@@ -12,6 +12,8 @@ With <spins>: the first <spins> /app.js loads spin, never cached (a page that sp
 draw.
 """
 import http.server
+import os
+import socket
 import sys
 import urllib.parse
 
@@ -64,4 +66,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send(INDEX, "text/html; charset=utf-8", "no-store")
 
 
-http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+# The port, handed down open (window-test.sh): the window takes a page only from a port root holds.
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H, bind_and_activate=False)
+srv.socket.close()
+srv.socket = socket.socket(fileno=int(os.environ["NV_WT_PORT_FD"]))
+srv.serve_forever()

@@ -32,7 +32,7 @@ test("lists merge by hash with the servers that hold each, newest first; bad ent
   assert.equal(calls.filter(c => c[0] === `${A}/list/${ME}`).length, 1)
   assert.deepEqual(calls.filter(c => c[0].startsWith(B)).map(c => c[1]), ["none", "auth"])
   assert.equal(signs.length, 1, "one list auth, only because a server asked")
-  assert.deepEqual(signs[0].tags.filter(t => t[0] !== "expiration"), [["t", "list"]])
+  assert.deepEqual(signs[0].tags.filter(t => t[0] !== "expiration"), [["t", "list"], ...[A, B, C, D].map(s => ["server", new URL(s).hostname])], "and it names every server it may go to")
   // Opening Media again within the auth's life doesn't ask the signer again.
   await listBlobs([B], ME, { ctx, fetch })
   assert.equal(signs.length, 1)
@@ -119,7 +119,7 @@ test("kinds from the type or the extension; filters; day groups keep order", () 
   assert.deepEqual(g.map(x => [x.day, x.blobs.length]), [["Today", 2], ["This Week", 2], ["This Month", 1], ["September", 1], ["December 2025", 1], ["Undated", 1]])
   // A week that starts on Monday leaves Sunday the 18th in This Month.
   assert.deepEqual(byDay([{ uploaded: at(9, 19) }, { uploaded: at(9, 18) }], "en-GB", now).map(x => x.day), ["This Week", "This Month"])
-  assert.deepEqual(blossomAuthTemplate("delete", H("d"), 1000, "vault.example").tags, [["t", "delete"], ["x", H("d")], ["server", "vault.example"], ["expiration", "1300"]])
+  assert.deepEqual(blossomAuthTemplate("delete", H("d"), 1000, ["https://vault.example"]).tags, [["t", "delete"], ["x", H("d")], ["server", "vault.example"], ["expiration", "1300"]])
   assert.deepEqual(blossomAuthTemplate("upload", H("d"), 1000).tags, [["t", "upload"], ["x", H("d")], ["expiration", "1600"]])
 })
 

@@ -138,7 +138,7 @@ extension FeedService {
             // screen and looks again, a little later each time
             // (FollowSendRetry, Logen 2026-12-03 ee12548d).
             let required = FeedGuideRequiredStore(store: UserDefaultsTutorialStore()).isRequired(account: owner)
-            var base: (tags: [[String]], content: String, createdAt: Int64)?
+            var base: (tags: [[String]], content: String, createdAt: Int64, event: NostrEvent?)?
             var attempt = 0
             while base == nil {
                 if attempt > 0 {
@@ -159,7 +159,8 @@ extension FeedService {
                 let lookup = await NostrService.shared.lookupNewestReplaceable(
                     kind: 3, for: owner, alsoAsk: ListMerge.editLookupAsk(readRelays: config.readRelays), skipAhead: true)
                 guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
-                let held = Self.lastSignedContactList[owner]
+                if Self.awaitsTapAnswer(owner, seen: lookup.event) { continue }
+                let held = Self.heldContactList(owner, seen: lookup.event)
                 let found = ListMerge.followEditBase(lookup, held: held, own: NostrService.ownListRelays(for: owner), createdAt: { $0.created_at })
                 let known = ListMerge.freshKeyBase(found, fresh: fresh, lookup: lookup, held: held, createdAt: { $0.created_at })
                 let guided = FollowSendRetry.guideBase(known, required: required, lookup: lookup, held: held, createdAt: { $0.created_at })
@@ -179,8 +180,9 @@ extension FeedService {
                     print("FeedService: follow list waits — relays didn't answer (\(lookup.answered)/\(lookup.asked)), try \(attempt)")
                     #endif
                     continue
-                case .sign(.list(let newest)): base = (newest.tags, newest.content, newest.created_at)
-                case .sign: base = ([], "", 0)
+                case .sign(.list(let newest)): 
+                    base = (Self.withUnsentTaps(newest, owner: owner), newest.content, Self.newestDate(newest, owner: owner), newest)
+                case .sign: base = ([], "", 0, nil)
                 }
             }
             guard let base else { return }
@@ -201,7 +203,7 @@ extension FeedService {
             }
             guard event.pubkey.lowercased() == owner.lowercased() else { fail(.wrongSigner, nil); return }
             guard owner == ConfigService.shared.activeAccountHexPubkey else { fail(.accountSwitched, nil); return }
-            Self.lastSignedContactList[owner] = event
+            Self.rememberContactList(event, owner: owner, on: base.event, tap: true)
             // What went out is now the list, unless another tap is already on screen.
             if self.contactListPTags == attempted {
                 let parsed = ContactManager.parseContactList(pTags: tags.filter { $0.count >= 2 && $0[0] == "p" })
@@ -215,29 +217,6 @@ extension FeedService {
             Self.sendContactList(event, owner: owner, attempt: 0)
         }
         Self.contactListPublishTail = publish
-    }
-
-    /// Sends a signed follow list until a relay takes it. Nobody confirming
-    /// (slow relays, our own sockets timing out) never rolls it back: the
-    /// local relay's blaster may well have delivered it. It is sent again
-    /// quietly while it is still the newest list signed here
-    /// (FollowSendRetry, Logen 2026-12-03 ee12548d).
-    @MainActor
-    static func sendContactList(_ event: NostrEvent, owner: String, attempt: Int) {
-        if attempt > 0 {
-            guard FollowSendRetry.resends(eventId: event.id, newestSigned: lastSignedContactList[owner]?.id) else { return }
-        }
-        NostrService.shared.postEvent(event, onBroadcastOutcome: { outcome in
-            // Once a relay took it the key has a follow list, and its load
-            // must find it. Refused everywhere, it still has none: the pass
-            // stays (FreshAccountKeys.settle). Other kinds keep their own.
-            FreshAccountKeys.settle(owner, kind: 3, accepted: outcome == .accepted)
-            guard outcome == .refused else { return }
-            let next = attempt + 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + FollowSendRetry.delay(attempt: next)) {
-                MainActor.assumeIsolated { sendContactList(event, owner: owner, attempt: next) }
-            }
-        })
     }
 
     /// The last follow list signed here per account: the newest copy until

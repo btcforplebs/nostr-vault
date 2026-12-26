@@ -122,8 +122,8 @@ fun LinkPreviewCard(
             },
     ) {
         CardSpace(CardShape.LINK, Modifier.padding(10.dp)) { Row(verticalAlignment = Alignment.Top) {
-            // Image thumbnail
-            if (!meta.imageUrl.isNullOrBlank()) {
+            // Image thumbnail; none in Low data (MediaPolicy.loadsDecor).
+            if (!meta.imageUrl.isNullOrBlank() && com.nostrvault.data.model.MediaPolicy.loadsDecor(com.nostrvault.service.rememberLowData())) {
                 AsyncImage(
                     model = meta.imageUrl,
                     // og:image is another URL the linked page chose: the guarded
@@ -210,7 +210,7 @@ private fun YouTubePreviewCard(videoId: String, url: String, modifier: Modifier)
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Surface2),
             ) {
-                AsyncImage(
+                if (com.nostrvault.data.model.MediaPolicy.loadsDecor(com.nostrvault.service.rememberLowData())) AsyncImage(
                     model = YouTubeLink.thumbnailUrl(videoId),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,

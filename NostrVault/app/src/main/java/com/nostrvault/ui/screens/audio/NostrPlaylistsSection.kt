@@ -44,6 +44,7 @@ fun NostrPlaylistsSection(actions: MusicActions, songs: List<NostrTrack>, profil
     val model: NostrPlaylistsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val playlists by model.playlists.collectAsState()
     val extra by model.extra.collectAsState()
+    val notFound by model.notFound.collectAsState()
     val blocked by actions.blockedPubkeys.collectAsState()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var showsAll by rememberSaveable { mutableStateOf(false) }
@@ -84,13 +85,26 @@ fun NostrPlaylistsSection(actions: MusicActions, songs: List<NostrTrack>, profil
             if (isOpen) {
                 val tracks = NostrPlaylist.songs(list, songs + extra.values)
                 Column(Modifier.padding(start = 16.dp)) {
-                    if (tracks.isEmpty()) Text("Looking for its songs…", color = SecondaryText, fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 6.dp))
+                    if (tracks.isEmpty()) {
+                        val missing = list.address in notFound
+                        Text(
+                            playlistEmptyLine(list.refs.isEmpty(), missing), color = SecondaryText, fontSize = 13.sp,
+                            modifier = (if (missing) Modifier.clickable(role = Role.Button) { model.open(list, songs, blocked) } else Modifier)
+                                .padding(vertical = 6.dp),
+                        )
+                    }
                     tracks.forEachIndexed { index, track -> NostrTrackRow(track, tracks, index, profiles, actions.onShare) }
                 }
             }
         }
     }
+}
+
+/** What an opened playlist with no songs to show says. */
+internal fun playlistEmptyLine(hasNoSongs: Boolean, notFound: Boolean): String = when {
+    hasNoSongs -> "No songs in this playlist"
+    notFound -> "Couldn't find its songs. Check your connection, then tap to try again."
+    else -> "Looking for its songs…"
 }
 
 private const val SHORT_COUNT = 5

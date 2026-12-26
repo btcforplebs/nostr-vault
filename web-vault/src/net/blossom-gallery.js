@@ -4,25 +4,26 @@
 // PUT /mirror) or deleted from all of them (BUD-02 DELETE /<sha256>), each with a kind 24242 authorisation.
 import { checkSigned } from "./sync.js"
 import { authHeader, serverUrl } from "./upload.js"
+import { sameToken, serverTags } from "./blossom-servers.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const hostOf = url => { try { return new URL(url).host } catch { return url } }
 const now = () => Math.floor(Date.now() / 1000)
 
 /** Kind 24242 for one action ("list", "delete", "upload" for a mirror), good for ten minutes; `x` scopes it to a file.
- *  A delete names the one server it is sent to (BUD-11 `server`) and lasts five minutes: the same token used to go to
+ *  Every one names its `servers` (blossom-servers.js). A delete names the one it is sent to and lasts five minutes: the same token used to go to
  *  every server, so any of them could replay it against the others, the home vault included. */
-export const blossomAuthTemplate = (action, sha256, at = now(), server = null) => ({
+export const blossomAuthTemplate = (action, sha256, at = now(), servers = []) => ({
   kind: 24242, created_at: at,
   content: sha256 ? `${action[0].toUpperCase()}${action.slice(1)} blob ${sha256.slice(0, 8)}...` : `${action[0].toUpperCase()}${action.slice(1)} blobs`,
-  tags: [["t", action], ...(sha256 ? [["x", sha256]] : []), ...(server ? [["server", server]] : []),
+  tags: [["t", action], ...(sha256 ? [["x", sha256]] : []), ...serverTags(servers),
     ["expiration", String(at + (action === "delete" ? 300 : 600))]],
 })
 
 const hostnameOf = url => { try { return new URL(url).hostname.toLowerCase() } catch { return null } }
 
-async function signAuth(ctx, action, sha256, server = null) {
-  const t = blossomAuthTemplate(action, sha256, now(), server)
+async function signAuth(ctx, action, sha256, servers) {
+  const t = blossomAuthTemplate(action, sha256, now(), servers)
   return authHeader(checkSigned(await ctx.signer.signEvent(t), t, ctx.session.pubkey))
 }
 
@@ -58,13 +59,16 @@ export const withoutEmoji = (blobs, hidden) => (hidden?.size ? blobs.filter(b =>
 export const TYPE_FILTERS = { all: () => true, photos: b => b.kind === "photo", videos: b => b.kind === "video", gifs: b => b.kind === "gif", audio: b => b.kind === "audio" }
 
 // A signed "list" auth, kept until a minute before it runs out, so opening Media again doesn't ask the signer again.
-const listAuths = new Map()
-async function listAuth(ctx) {
-  const have = listAuths.get(ctx.session.pubkey)
-  if (have && have.until > now() + 60) return have.header
-  const header = signAuth(ctx, "list")
-  listAuths.set(ctx.session.pubkey, { header, until: now() + 600 })
-  try { return await header } catch (e) { listAuths.delete(ctx.session.pubkey); throw e }
+// One for the public servers together, one for each at home (sameToken).
+let listAuths = [] // [{ me, servers it names, header, until }]
+async function listAuth(ctx, server, servers) {
+  const me = ctx.session.pubkey
+  listAuths = listAuths.filter(a => a.until > now() + 60)
+  const have = listAuths.find(a => a.me === me && a.servers.includes(server))
+  if (have) return have.header
+  const named = sameToken(server, servers), mine = { me, servers: named, header: signAuth(ctx, "list", undefined, named), until: now() + 600 }
+  listAuths.push(mine)
+  try { return await mine.header } catch (e) { listAuths = listAuths.filter(a => a !== mine); throw e }
 }
 
 // Servers that want a signed "list" (both defaults do): remembered in this browser, so the next visit asks them
@@ -79,7 +83,7 @@ const noteNeedsAuth = server => {
   try { globalThis.localStorage?.setItem(AUTH_KEY, JSON.stringify([...needsAuth])) } catch {}
 }
 /** For tests: forget what was learned. */
-export const resetListAuth = () => { needsAuth = new Set(); listAuths.clear() }
+export const resetListAuth = () => { needsAuth = new Set(); listAuths = [] }
 
 /** A descriptor's NIP-94 `dim` (BUD-08: `nip94` is a list of tags; some servers send an object), or undefined. */
 export function nip94Dim(nip94) {
@@ -104,10 +108,11 @@ function merge(lists) {
  * "list" auth: it may say so (400, 401, 403: Primal answers 400 "missing auth event"), or its refusal may carry no
  * CORS header, which the page only sees as a failed fetch. One that wanted it before is asked signed straight away.
  * `on(partial)` gets the merged result each time a server answers, so the grid needn't wait for the slowest; servers
- * still being asked have no status yet. -> { blobs: [{ sha256, url, type, size, uploaded, kind, servers: [server] }],
+ * still being asked have no status yet. `all`: the account's servers, when only some are asked: the sign-in names
+ * them, so asking the others later needs no new one. -> { blobs: [{ sha256, url, type, size, uploaded, kind, servers: [server] }],
  * status: { server: "ok" | reason } }
  */
-export async function listBlobs(servers, pubkey, { ctx, fetch = globalThis.fetch, timeoutMs = 10_000, on } = {}) {
+export async function listBlobs(servers, pubkey, { ctx, fetch = globalThis.fetch, timeoutMs = 10_000, on, all = servers } = {}) {
   const get = (server, headers) => fetch(`${server}/list/${pubkey}`, { headers, signal: AbortSignal.timeout?.(timeoutMs) })
   const canSign = ctx?.signer && !ctx.signer.readOnly
   needsAuth ??= readNeedsAuth()
@@ -121,7 +126,7 @@ export async function listBlobs(servers, pubkey, { ctx, fetch = globalThis.fetch
         try { res = await get(server, {}) } catch (e) { if (!canSign || e?.name === "TimeoutError") throw e }
       }
       if (canSign && (!res || [400, 401, 403].includes(res.status))) {
-        res = await get(server, { Authorization: await listAuth(ctx) })
+        res = await get(server, { Authorization: await listAuth(ctx, server, all.includes(server) ? all : servers) })
         if (res.ok) noteNeedsAuth(server)
       }
       if (!res.ok) { status[server] = res.headers?.get?.("X-Reason") || `HTTP ${res.status}`; return answered(i, []) }
@@ -203,7 +208,7 @@ export async function deleteBlob(blob, { ctx, fetch = globalThis.fetch, servers 
     if (verdict === "ownVault") return { server, ok: false, kept: true, message: "your vault, kept" }
     if (verdict === "unknown") return { server, ok: false, message: "couldn't check it isn't your vault, so nothing was sent" }
     try {
-      const auth = await signAuth(ctx, "delete", blob.sha256, hostnameOf(server))
+      const auth = await signAuth(ctx, "delete", blob.sha256, [server])
       const res = await fetch(`${server}/${blob.sha256}`, { method: "DELETE", headers: { Authorization: auth } })
       return { server, ok: res.ok || res.status === 404, message: res.ok ? "" : res.headers?.get?.("X-Reason") || `HTTP ${res.status}` }
     } catch (e) { return { server, ok: false, message: String(e?.message ?? e) } }
@@ -218,7 +223,7 @@ export async function mirrorBlob(blob, servers, { ctx, fetch = globalThis.fetch,
   return Promise.all(missing.map(async server => {
     try {
       // One auth per server, scoped to its host (as delete does), so no server can replay it at another.
-      const auth = await signAuth(ctx, "upload", blob.sha256, hostnameOf(server))
+      const auth = await signAuth(ctx, "upload", blob.sha256, [server])
       const res = await fetch(`${server}/mirror`, { method: "PUT", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: from }) })
       if (!res.ok) return { server, ok: false, message: res.headers?.get?.("X-Reason") || `HTTP ${res.status}` }
       const d = await res.json().catch(() => null)

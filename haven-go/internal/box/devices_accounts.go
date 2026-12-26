@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -129,6 +130,7 @@ func (d *Devices) read(ctx context.Context, get func(context.Context, string) (*
 	if d.DevicesFile != "" && perr == nil && (paired || len(d.lists) > 0 || dropped) {
 		devices := MeshDevices(r)
 		changed, err := writeMeshDevices(d.DevicesFile, devices)
+		d.unsaved = err != nil
 		if err != nil {
 			log.Printf("box: %v", err)
 		} else if changed && paired {
@@ -137,6 +139,12 @@ func (d *Devices) read(ctx context.Context, get func(context.Context, string) (*
 			log.Printf("box: mesh devices now %d (from %d account lists)", len(devices), len(d.lists))
 		}
 	}
+	r.Unsaved = d.unsaved
+	d.mu.Lock()
+	if d.cached != nil && d.cached.Unsaved != r.Unsaved {
+		d.cached, d.at = &r, time.Now()
+	}
+	d.mu.Unlock()
 	return r
 }
 

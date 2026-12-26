@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun GroupDetailsForm(
     details: GroupAdminFrames.Details,
-    onChange: (GroupAdminFrames.Details) -> Unit,
+    /** One edit, made on the details as they are at that moment: a photo can finish long after it was picked. */
+    onEdit: ((GroupAdminFrames.Details) -> GroupAdminFrames.Details) -> Unit,
     enabled: Boolean,
     blossom: BlossomService,
     uploading: Boolean,
@@ -62,7 +63,7 @@ internal fun GroupDetailsForm(
             val photo = GroupPhotoUpload.upload(context, uri, blossom)
             onUploading(false)
             if (photo == null) onError("The photo didn't upload. Check your media servers and try again.")
-            else onChange(details.copy(picture = photo.url))
+            else onEdit { it.copy(picture = photo.url) }
         }
     }
 
@@ -80,12 +81,12 @@ internal fun GroupDetailsForm(
             )
             if (details.picture.isNotEmpty()) Text(
                 "Remove photo", color = if (enabled) ErrorRed else SecondaryText, fontSize = 14.sp,
-                modifier = Modifier.clickable(enabled = enabled) { onChange(details.copy(picture = "")) }.padding(vertical = 4.dp),
+                modifier = Modifier.clickable(enabled = enabled) { onEdit { it.copy(picture = "") } }.padding(vertical = 4.dp),
             )
         }
     }
-    FormField(details.name, { onChange(details.copy(name = it)) }, "Name", enabled, single = true)
-    FormField(details.about, { onChange(details.copy(about = it)) }, "About (optional)", enabled, single = false)
+    FormField(details.name, { typed -> onEdit { it.copy(name = typed) } }, "Name", enabled, single = true)
+    FormField(details.about, { typed -> onEdit { it.copy(about = typed) } }, "About (optional)", enabled, single = false)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
@@ -99,7 +100,7 @@ internal fun GroupDetailsForm(
                 color = SecondaryText, fontSize = 13.sp,
             )
         }
-        Switch(checked = details.closed, onCheckedChange = { onChange(details.copy(closed = it)) }, enabled = enabled)
+        Switch(checked = details.closed, onCheckedChange = { closed -> onEdit { it.copy(closed = closed) } }, enabled = enabled)
     }
 }
 

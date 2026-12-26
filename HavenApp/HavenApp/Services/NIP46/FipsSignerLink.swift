@@ -42,7 +42,7 @@ enum FipsSignerLink {
     /// The link Go logs in with: unchanged for a relay link; for a FIPS link,
     /// the same link with its relay set to the mesh path. Blocks for up to
     /// ~10 s per address: call it off the main thread.
-    nonisolated static func goLink(for link: String) throws -> (link: String, pathChanged: Bool) {
+    nonisolated static func goLink(for link: String, installed: Bool = true) throws -> (link: String, pathChanged: Bool) {
         guard let info = BunkerURI.parse(link), info.isFips else {
             // A FIPS link that does not parse is refused, never handed to Go
             // as it is: it may also carry a relay= (Tron's audit N6).
@@ -51,7 +51,7 @@ enum FipsSignerLink {
         }
         // FIPS Node running: through its bridge (spec L5). Otherwise this
         // app's own engine, below.
-        if let viaNode = try FipsNodeSignerRoute.goLink(for: link, info: info) { return viaNode }
+        if let viaNode = try FipsNodeSignerRoute.goLink(for: link, info: info, installed: installed) { return viaNode }
         let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs, port: info.fipsPort)
         guard let ws = websocketURL(base: url),
               let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }

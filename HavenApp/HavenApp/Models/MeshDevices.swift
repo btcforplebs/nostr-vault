@@ -50,6 +50,9 @@ struct MeshDevice: Codable, Hashable, Identifiable {
     /// rules §3.3). nil for phones and for entries saved before it.
     var domain: String? = nil
 
+    /// Every saved field. A new saved field must be added here too (MeshDevicesTests checks `domain`).
+    private enum CodingKeys: String, CodingKey { case npub, name, role, domain }
+
     var id: String { npub }
 
     /// The name, or the role when none was given.

@@ -77,8 +77,8 @@ extension MeshPageRoute {
         }
     }
 
-    /// The Mac, as before: its own engine for port 80, FIPS Node's
-    /// tunnel for any other port.
+    /// The Mac, as before: its own engine for port 80, the checked link to
+    /// FIPS Node for any other port.
     static func onMac(linked: Bool, port: Int) -> MeshPageRoute {
         if port == FipsURL.meshPort { return .builtIn }
         return linked ? .fipsNode : .blocked(.portNeedsFipsNode)

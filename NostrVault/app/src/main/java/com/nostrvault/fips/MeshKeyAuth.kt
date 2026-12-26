@@ -95,7 +95,12 @@ object MeshKeyAuth {
         val list = devices.mapNotNull { d ->
             val npub = d.npub.trim()
             if (npub.isEmpty() || npub == own || !seen.add(npub)) null
-            else JsonObject(mapOf("npub" to JsonPrimitive(npub), "role" to JsonPrimitive(roleWire(d.role))))
+            else JsonObject(
+                buildMap {
+                    put("npub", JsonPrimitive(npub))
+                    put("role", JsonPrimitive(roleWire(d.role)))
+                },
+            )
         }
         return JsonObject(mapOf("devices" to JsonArray(list), "self" to JsonPrimitive(own))).toString()
     }

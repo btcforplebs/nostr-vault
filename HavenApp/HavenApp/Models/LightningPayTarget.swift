@@ -82,11 +82,17 @@ struct LNURLAmountRange: Equatable {
     let maxMsat: Int
 
     /// Smallest whole sat the service accepts (rounded up).
-    var minSats: Int { (minMsat + 999) / 1000 }
+    var minSats: Int { Self.satsRoundedUp(msat: minMsat) }
     /// Largest whole sat the service accepts (rounded down).
     var maxSats: Int { maxMsat / 1000 }
     /// Services that take exactly one amount (a fixed-price LNURL).
     var isFixed: Bool { minSats == maxSats }
+
+    /// Msats as whole sats, rounded up. A server names these numbers, so the
+    /// sum must hold for any of them: `msat + 999` traps near the largest Int.
+    static func satsRoundedUp(msat: Int) -> Int {
+        msat / 1000 + (msat % 1000 > 0 ? 1 : 0)
+    }
 
     enum Check: Equatable {
         case ok(msat: Int)
@@ -180,13 +186,36 @@ struct WalletTransaction: Identifiable, Equatable {
         self.settledAt = settledAt
     }
 
-    private static func number(_ v: Any?) -> Int? {
+    /// Also reads the wallet's balance (`NWCService.getBalance`). Nil for a
+    /// number no Int holds, which `Int(_: Double)` would trap on.
+    static func number(_ v: Any?) -> Int? {
         switch v {
         case let i as Int: return i
         case let d as Double: return Int(exactly: d.rounded(.towardZero))
         case let s as String: return Int(s) ?? Double(s).flatMap { Int(exactly: $0.rounded(.towardZero)) }
         default: return nil
         }
+    }
+
+    /// NIP-47 `list_transactions` for payments sent, unpaid ones included.
+    static func unfinishedParams(limit: Int) -> [String: Any] {
+        ["limit": limit, "offset": 0, "unpaid": true, "type": "outgoing"]
+    }
+
+    /// Only sent payments that haven't settled; a wallet may ignore `type`.
+    static func unfinished(_ list: [WalletTransaction]) -> [WalletTransaction] {
+        list.filter { $0.direction == .outgoing && $0.state != .settled }
+    }
+
+    /// The first page of History. The settled list goes first, so a payment
+    /// both lists know shows its final state.
+    static func firstPage(settled: [WalletTransaction], unfinished: [WalletTransaction]) -> [WalletTransaction] {
+        merge(settled, unfinished)
+    }
+
+    /// The line above a list that couldn't be brought up to date.
+    static func staleNote(_ error: String, hasList: Bool) -> String {
+        hasList ? "\(error) This list may be missing recent payments." : error
     }
 
     /// Wallets return history newest first in theory, not always in

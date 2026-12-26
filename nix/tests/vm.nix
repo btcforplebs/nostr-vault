@@ -110,6 +110,23 @@ pkgs.testers.runNixOSTest {
         print(f"owner status: {st[:400]}")
         assert mnpub in st, "box API should answer the owner with the box npub"
 
+    with subtest("the box's own terminal: root only, no setting touched, nothing restarted"):
+        same = "sha256sum /run/nv-test/owner.env; readlink /run/current-system; pgrep -x havend; pgrep -x haven-engine; pgrep -x nv-mesh"
+        was = box.succeed(same)
+        # Both sockets are in /run, as on the .deb: the box's terminal and nv-mesh's, which opens a phone's hello.
+        box.succeed("test -S /run/nv-vault/local.sock && test -S /run/nv-mesh/dial.sock")
+        assert "No devices" in box.succeed("nostr-vault-setup --devices")
+        for u in ["nvvault", "nvmesh", "nobody"]:
+            box.fail(f"runuser -u {u} -- ${package}/bin/havend devices")
+        box.fail("nostr-vault-setup --unpair")
+        out = box.succeed(f"nostr-vault-setup --unpair {mnpub} 2>&1 || true")
+        assert "on your phone" in out, out
+        out = box.succeed("yes | setsid -w nostr-vault-setup --pair 2>&1 || true")
+        assert "needs a terminal" in out, out
+        box.fail("nostr-vault-setup --owner npub1nope")
+        assert "No devices" in box.succeed("nostr-vault-setup --devices")
+        assert box.succeed(same) == was, "a setting or a service changed"
+
     with subtest("a killed mesh comes back with the same key"):
         box.succeed("kill -9 $(pgrep -x nv-mesh)")
         box.wait_until_succeeds("pgrep -x nv-mesh", timeout=60)

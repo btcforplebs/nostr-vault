@@ -22,7 +22,7 @@ final class MeshBrowserTests: XCTestCase {
             return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
         }, route: { _, _ in route }, lookUp: { npub in
             lookups()
-            return [MeshPortRoute.fipsAddress(npub: npub)!]
+            return [FipsNodeRouteLogic.fipsAddress(npub: npub)!]
         })
         h.tunnelRequest = { viewer, _, _ in URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)\(viewer.path)")!) }
         return h
@@ -117,7 +117,7 @@ final class MeshBrowserTests: XCTestCase {
                 return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
             }, route: { npub, port in
                 await .onPhone(paired: paired.contains(npub), port: port, node: { node }, appOpen: { true })
-            }, lookUp: { [MeshPortRoute.fipsAddress(npub: $0)!] })
+            }, lookUp: { [FipsNodeRouteLogic.fipsAddress(npub: $0)!] })
             h.tunnelRequest = { viewer, _, _ in URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)\(viewer.path)")!) }
             let mine = FakeSchemeTask(url("nvfips://\(siteA)/"))
             await ask(h, mine)
@@ -134,7 +134,7 @@ final class MeshBrowserTests: XCTestCase {
     func testASlowConnectionNeverSendsTwice() async throws {
         let server = LateServer()
         let h = FipsSchemeHandler(ingress: { _ in .failed }, route: { _, _ in .fipsNode },
-                                  lookUp: { [MeshPortRoute.fipsAddress(npub: $0)!] })
+                                  lookUp: { [FipsNodeRouteLogic.fipsAddress(npub: $0)!] })
         h.tunnelRequest = { viewer, _, _ in
             var r = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)\(viewer.path)")!)
             r.timeoutInterval = 2.5 // the app waits longer

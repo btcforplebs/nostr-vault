@@ -34,6 +34,8 @@ final class GroupService: ObservableObject {
         var metadataLoaded = false
         /// Why the relay won't show this group (its CLOSED reason), shown on the row.
         var problem: String?
+        /// The request that CLOSED was for; the relay answering it ends `problem`.
+        var problemRole: SubRole?
         /// The group's voice room from its 39000, and who is in it (39004)
         /// (`GroupService+Voice.swift`).
         var voice: GroupVoiceSupport?
@@ -45,6 +47,9 @@ final class GroupService: ObservableObject {
         /// created_at of the 39000 shown: an older copy (a re-sent REQ
         /// returns the stored one) never replaces a newer one.
         var metadataAt = 0
+        /// The same for `members`: an old list must not take you out, or put you back.
+        var membersAt = 0
+        var removals = GroupRemovals()
     }
 
     /// A message of ours that hasn't come back from the relay yet.
@@ -59,6 +64,9 @@ final class GroupService: ObservableObject {
         let frame: String
         var state: GroupSend.State
     }
+
+    /// The account was taken out of a group, or the group was deleted (`receiveRemoval`).
+    let removedFrom = PassthroughSubject<GroupRef, Never>()
 
     @Published private(set) var entries: [GroupList10009.Entry] = []
     // Set only by GroupService and its extensions (GroupService+Sending.swift).
@@ -205,12 +213,12 @@ final class GroupService: ObservableObject {
         subscriptions.removeAll()
         parked.removeAll()
         states.removeAll()
-        outgoing.removeAll()
         relayStates.removeAll()
         publishedList = nil
         listLoaded = false
         listReadFrom.removeAll()
         account = next
+        outgoing = Self.unsent(account: next)
         entries = []
         updateRelayKeys()
         guard !next.isEmpty else { return }
@@ -312,7 +320,8 @@ final class GroupService: ObservableObject {
         if content, !subscriptions.values.contains(where: { $0.ref == ref && $0.role == .content }) {
             let id = subId("gc")
             subscriptions[id] = (ref, .content)
-            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref)])
+            socket.subscribe(id, filters: [GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref),
+                                           GroupFrames.removalFilter(ref)])
         }
         socket.open()
     }
@@ -397,12 +406,17 @@ final class GroupService: ObservableObject {
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions) else { return }
             if role == .content { states[ref]?.loaded = true }
             if role == .metadata { states[ref]?.metadataLoaded = true }
+            if let state = states[ref], state.problem != nil,
+               SubRole.recovers(refused: state.problemRole, answered: role) {
+                states[ref]?.problem = nil
+            }
         case let .answer(.closed(sub, message)):
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions),
                   role != .joinWatch else { return }
             if GroupFrames.isAuthRequired(message), socket.awaitsAuthRetry(sub) { return }
             states[ref]?.problem = GroupFrames.isAuthRequired(message)
                 ? Self.asksToSignIn(ref) : GroupFrames.reason(message)
+            states[ref]?.problemRole = role
         case let .answer(answer):
             answered(answer, on: socket)
         }
@@ -438,7 +452,7 @@ final class GroupService: ObservableObject {
                 // After the history's EOSE it is new: the DM-style notice (LocalNotificationService+Groups).
                 LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: state.loaded)
             }
-            outgoing[event.id] = nil
+            if outgoing[event.id] != nil { outgoing[event.id] = nil; keepUnsent() }
         case GroupKinds.reaction:
             // Its `h` must be this group, like a message's.
             guard role == .content, event.firstTagValue("h") == ref.groupId,
@@ -466,12 +480,14 @@ final class GroupService: ObservableObject {
                 recheckHeldPutUsers(for: ref)
             }
         case GroupKinds.members:
-            if let list = GroupMember.list(from: event, ref: ref) { states[ref]?.members = list }
+            if let list = GroupMember.list(from: event, ref: ref) { receiveMembers(list, at: event.createdAt, ref: ref) }
             confirmJoins(event, ref: ref)
             confirmRequest(event, ref: ref)
         case GroupKinds.putUser:
             confirmJoins(event, ref: ref)
             confirmRequest(event, ref: ref)
+        case GroupKinds.removeUser, GroupAdmin.deleteGroupKind:
+            if role == .content { receiveRemoval(event, ref: ref) }
         case GroupAdmin.deleteEventKind:
             if role == .content { receiveModeration(event, ref: ref) }
         default:

@@ -61,7 +61,7 @@ struct FeedMediaViewer: View {
 
     enum MirrorStatus {
         case loading
-        case success
+        case success(String)
         case failed(String)
     }
 
@@ -126,7 +126,14 @@ struct FeedMediaViewer: View {
                 } else if isLoadingType {
                     ProgressView().tint(.white)
                 } else if isVideo {
-                    FullScreenVideoPlayer(url: url, onPiPStart: { performDismiss() })
+                    // Only the page on screen gets a player. The pager builds
+                    // the next page early, and its player took the turn from
+                    // the clip being watched.
+                    if isOnScreen {
+                        FullScreenVideoPlayer(url: url, onPiPStart: { performDismiss() })
+                    } else {
+                        Color.black
+                    }
                 } else if isGIF {
                     AnimatedImage(url: url, contentMode: .fit, shouldAnimate: true)
                 } else {
@@ -156,6 +163,8 @@ struct FeedMediaViewer: View {
                                 scale = 1.0
                                 offset = .zero
                             }
+                            // The next pan starts from here, not from the last one.
+                            lastOffset = .zero
                         }
                     }
             )
@@ -228,6 +237,11 @@ struct FeedMediaViewer: View {
             }
             .onAppear {
                 detectType()
+            }
+            .onChange(of: isOnScreen) { _, showing in
+                // Slid away: the clip stops there, not muted and out of sight.
+                guard !showing, isVideo, !PiPManager.shared.isShowing(url) else { return }
+                VideoPlayerCache.shared.storedPlayer(for: url)?.pause()
             }
             
             VStack {

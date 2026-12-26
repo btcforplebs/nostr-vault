@@ -11,10 +11,6 @@ import UIKit
 extension ComposeView {
     func loadBlossomMedia() {
         guard !isLoadingBlossomMedia else { return }
-        guard relayManager.isRunning && !relayManager.isBooting else {
-            blossomMedia = []
-            return
-        }
         isLoadingBlossomMedia = true
         Task {
             let result = await ComposeView.relayBlossomMedia(
@@ -25,9 +21,15 @@ extension ComposeView {
     }
 
     /// Everything in the relay's Blossom store, newest first, as the picker
-    /// lists it. Shared by the composer and the live stream chat.
+    /// lists it. Shared by the composer, private chats and the live stream
+    /// chat. Waits for a relay that is still starting: an empty list read as
+    /// "no media" and stayed that way. Saved emoji are left out, as in the
+    /// Media tab.
     static func relayBlossomMedia(relayManager: RelayProcessManager, configService: ConfigService,
                                   nostrService: NostrService) async -> [MediaItem] {
+        guard await relayManager.ensureRelayReady() else { return [] }
+        EmojiVaultStore.shared.useActiveAccount()
+        let emoji = EmojiVaultStore.shared.hiddenFromMedia
         let relayDataDir = configService.relayDataDir
         let blossomPath = configService.config.blossomPath
         let ownerHex = nostrService.activeHexPubkey
@@ -53,6 +55,7 @@ extension ComposeView {
             return fileURLs.compactMap { fileURL -> MediaItem? in
                 let filename = fileURL.lastPathComponent
                 if filename.starts(with: ".") || filename == "LOCK" { return nil }
+                if let hash = ComposeView.blossomHash(in: fileURL), emoji.contains(hash) { return nil }
                 guard let serveURL = URL(string: "\(webURL)/\(filename)") else { return nil }
                 let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
                 let fileDate = (attributes?[.modificationDate] as? Date) ?? (attributes?[.creationDate] as? Date) ?? Date()

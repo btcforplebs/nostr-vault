@@ -2,9 +2,11 @@
 // DMAttachmentTray, #3171): Photos & videos (several at once, kept in pick order), From your Vault (Vault › Media's grid,
 // compose/VaultMediaPicker.jsx; already up, so sent by link), Paste Photo. Up to MAX_GROUP_MEDIA ride in one message.
 import { useEffect, useRef, useState } from "preact/hooks"
+import { freePreviews } from "../net/chat-drafts.js"
 import { preparePhoto } from "../net/dm-photo.js"
 import { MAX_GROUP_MEDIA } from "../net/group-photo.js"
 import { attachmentOf } from "../screens/compose/vault-attachment.js"
+import { withType } from "../screens/compose/media-kind.js"
 import { ComposeVaultPicker } from "../screens/lazy-screens.js"
 import { useGroupAttachStyles } from "./group-attach-styles.js"
 
@@ -16,22 +18,21 @@ const isImageFile = f => /^image\//.test(f?.type ?? "")
 /** The files of a pick or paste the tray takes: photos and videos, in order, no more than `room`.
  *  -> { take: [File], dropped: how many over the room } */
 export function takeFiles(files, room) {
-  const media = [...(files ?? [])].filter(f => isImageFile(f) || isVideoFile(f))
+  const media = [...(files ?? [])].map(withType).filter(f => isImageFile(f) || isVideoFile(f))
   const take = media.slice(0, Math.max(0, room))
   return { take, dropped: media.length - take.length }
 }
 
 let nextId = 0
-/** The tray: items { id, file?, hosted?, preview, video } for sendGroupMedia, emptied when `key` (the chat) changes.
- *  `onError(text)` says why something didn't go in. */
-export function useGroupTray(key, onError) {
-  const [items, setItems] = useState([])
+/** The tray: items { id, file?, hosted?, preview, video } for sendGroupMedia, kept with the chat's half-written message
+ *  (`draft`, useChatDraft.js). `onError(text)` says why something didn't go in. */
+export function useGroupTray(draft, onError) {
+  const { items, put } = draft
   const [reading, setReading] = useState(false)
-  const revoke = list => list.forEach(i => i.preview?.startsWith("blob:") && URL.revokeObjectURL(i.preview))
+  const setItems = f => put(d => ({ items: f(d.items) }))
   const live = useRef(items)
   live.current = items
-  const clear = () => setItems(list => { revoke(list); return [] })
-  useEffect(() => clear, [key])
+  const clear = () => setItems(list => { freePreviews(list); return [] })
   const room = MAX_GROUP_MEDIA - items.length
   const full = () => onError(`A message holds at most ${MAX_GROUP_MEDIA} photos or videos.`)
   // Photos are redrawn without their metadata (dm-photo.js), one after another so the tray keeps the pick order.
@@ -43,6 +44,7 @@ export function useGroupTray(key, onError) {
     try {
       for (const f of take) {
         if (isVideoFile(f)) {
+          if (!f.size) { onError("Couldn't read that video."); continue }
           if (f.size > MAX_GROUP_VIDEO) { onError("That video is too big to send (at most 100 MB)."); continue }
           setItems(l => [...l, { id: ++nextId, file: f, preview: URL.createObjectURL(f), video: true }])
           continue
@@ -62,7 +64,7 @@ export function useGroupTray(key, onError) {
       return { id: a.id, hosted, preview: a.url, video: b.kind === "video" || /^video\//.test(a.mime ?? "") }
     })])
   }
-  const remove = id => setItems(l => { revoke(l.filter(i => i.id === id)); return l.filter(i => i.id !== id) })
+  const remove = id => setItems(l => { freePreviews(l.filter(i => i.id === id)); return l.filter(i => i.id !== id) })
   return { items, room, reading, addFiles, addHosted, remove, clear }
 }
 
@@ -127,6 +129,6 @@ export function GroupAttachTray({ items, busy, onRemove }) {
 }
 
 /** The Vault's grid as a sheet (compose/VaultMediaPicker.jsx), loaded when opened. */
-export function GroupVaultPicker({ ctx, room, onPick, onDevice, onClose }) {
-  return <ComposeVaultPicker ctx={ctx} room={room} onPick={onPick} onDevice={onDevice} onClose={onClose} />
+export function GroupVaultPicker({ ctx, room, onPick, onDevice, onClose, onFailed }) {
+  return <ComposeVaultPicker ctx={ctx} room={room} onPick={onPick} onDevice={onDevice} onClose={onClose} onFailed={why => { onClose(); onFailed?.(why) }} />
 }

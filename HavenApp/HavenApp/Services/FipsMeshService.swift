@@ -69,7 +69,7 @@ final class FipsMeshService: ObservableObject {
     /// (KioskCapPause, KioskDailyBudget).
     @Published private(set) var pausedUntil: Date?
     /// What strangers pulled today, across sessions and launches.
-    private var budget = FipsMeshService.loadBudget()
+    var budget = FipsMeshService.loadBudget()
     /// The day the running kiosk session started, and took its limit from.
     private var sessionDay = ""
     private static let budgetKey = "fipsMesh.kioskDailyBudget"
@@ -181,6 +181,11 @@ final class FipsMeshService: ObservableObject {
         guard !kioskActive, !starting else { return }
         guard FipsMeshSettings.enabled else {
             lastError = Self.offMessage
+            return
+        }
+        // FIPS way only: no second node beside FIPS Node.
+        if holdKioskForFipsNode() {
+            lastError = Self.fipsNodeHoldsMessage
             return
         }
         // Own devices get the relay in full, as on the Mac, but on its plain
@@ -324,7 +329,7 @@ final class FipsMeshService: ObservableObject {
         return (try? JSONDecoder().decode(Status.self, from: Data(String(cString: raw).utf8)))?.running == true
     }
 
-    private func stopEngine() {
+    func stopEngine() {
         let previous = engineOp
         engineOp = Task.detached {
             await previous?.value
@@ -414,6 +419,7 @@ final class FipsMeshService: ObservableObject {
         FipsMeshSettings.enabled = on
         lastError = nil
         if !on { stopAll() }
+        FipsNodeSwitch.shared.meshSwitchChanged()
         // The relay dials the mesh desktop Vaults once per start:
         // restart it so it drops that link, or makes it again.
         if RelayConfiguration.macMeshRelay != nil || !ConfigService.shared.config.desktopVaultMeshNpubs.isEmpty {
@@ -438,6 +444,8 @@ final class FipsMeshService: ObservableObject {
         // A vault on Archy: FIPS Node's way or none, whatever this switch says.
         if let archy = await ArchyVaultRoute.ingress(peer: meshNpub) { return archy }
         guard FipsMeshSettings.enabled else { return .meshOff }
+        // FIPS Node runs: its tunnel reaches the vault, no engine needed.
+        if let base = FipsNodeSwitch.ingressBase(meshNpub: meshNpub) { return .ready(base) }
         let sharing = kioskActive || starting
         let clientOptions = clientOptionsJSON()
         let previous = engineOp
@@ -539,6 +547,8 @@ final class FipsMeshService: ObservableObject {
             lastError = Self.offMessage
             return nil
         }
+        // FIPS Node runs: the page reaches this phone through it.
+        if FipsNodePath.isActive { return ownMeshNpub ?? Self.meshNpubFromKey() }
         let sharing = kioskActive || starting
         let clientOptions = clientOptionsJSON()
         let previous = engineOp
@@ -564,6 +574,9 @@ final class FipsMeshService: ObservableObject {
     /// `timeoutMs` while the page opens its session to this phone.
     func relayPush(relayNpub: String, eventsJSON: String, timeoutMs: UInt32 = 90_000) async -> Result<String, MeshError> {
         guard FipsMeshSettings.enabled else { return .failure(MeshError(message: Self.offMessage)) }
+        if FipsNodePath.isActive {
+            return await FipsNodeRelayPusher.push(pageNpub: relayNpub, eventsJSON: eventsJSON, timeoutMs: timeoutMs)
+        }
         let sharing = kioskActive || starting
         let clientOptions = clientOptionsJSON()
         let previous = engineOp
@@ -733,7 +746,7 @@ final class FipsMeshService: ObservableObject {
     /// Strangers may be served again: a new session, which takes its limit
     /// from the budget at start, so this is a fresh start rather than the
     /// engine's share-again (that would keep the old session's limit).
-    private func shareAgain() {
+    func shareAgain() {
         print("FipsMesh: kiosk starting a new session for strangers")
         let forCopy = copyShareUntil != nil
         let whileOpen = sharingWhileOpen
@@ -752,7 +765,7 @@ final class FipsMeshService: ObservableObject {
         return KioskDailyBudget(day: KioskDailyBudget.dayKey(Date()))
     }
 
-    private func saveBudget() {
+    func saveBudget() {
         guard let data = try? JSONEncoder().encode(budget) else { return }
         UserDefaults.standard.set(data, forKey: Self.budgetKey)
     }

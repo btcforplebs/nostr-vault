@@ -80,7 +80,7 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
         if (g.strictLeave && !members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "unknown member"])
         members.delete(ev.pubkey); return this.reply(["OK", ev.id, true, ""])
       }
-      if (ev.kind === 9) {
+      if (ev.kind === 9 || ev.kind === 7 || ev.kind === 5) {
         if (!members.has(ev.pubkey)) return this.reply(["OK", ev.id, false, "restricted: you are not a member of this group"])
         if (this.st.events.some(e => e.id === ev.id)) return this.reply(["OK", ev.id, false, "duplicate: have it"])
         this.st.events.push(ev); this.reply(["OK", ev.id, true, ""]); this.broadcast(ev)

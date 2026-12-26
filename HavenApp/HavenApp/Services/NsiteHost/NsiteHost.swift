@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Combine
 import Foundation
 
 /// Hosts nsites from this Mac, each at `http://<FIPS Node npub>.fips:<port>/`.
@@ -68,6 +69,7 @@ final class NsiteHost: ObservableObject {
     private var preview: NsiteServer?
     private var pickRun = 0
     private var timer: Timer?
+    private var link: AnyCancellable?
     private var looking = false
     private var lookAgain = false
 
@@ -206,8 +208,8 @@ final class NsiteHost: ObservableObject {
 
     // MARK: - Serving
 
-    /// Brings what is up in line with what is on. Runs on every switch and
-    /// every `lookEvery` while a site is on.
+    /// Brings what is up in line with what is on. Runs on every switch, every
+    /// `lookEvery` while a site is on, and when the link to FIPS Node changes.
     private func look() {
         guard !looking else { lookAgain = true; return }
         looking = true
@@ -215,12 +217,15 @@ final class NsiteHost: ObservableObject {
             repeat {
                 lookAgain = false
                 // Always, also with nothing on: the runner stops what is left.
-                let node = wanted.isEmpty ? nil : await Self.node()
+                // The node and its address come only from the checked link: a
+                // signed hello by the pinned node, the address from its npub.
+                let state = wanted.isEmpty ? .unknown : await FipsNodeLink.shared.refresh()
                 let sites = book.sites.filter { wanted.contains($0.key) }
-                if let node {
-                    runner.serve(sites, node: (node.npub, node.address))
+                if case let .connected(npub, address) = state {
+                    runner.serve(sites, node: (npub, address))
                 } else {
-                    runner.stopAll(sites.map(\.key), why: "FIPS Node isn't running. The site comes back when it is.", nodeGone: true)
+                    // Not the checked node any more: down rather than serve a link it can't answer.
+                    runner.stopAll(sites.map(\.key), why: Self.notLinkedLine(state), nodeGone: true)
                 }
             } while lookAgain
             looking = false
@@ -229,17 +234,22 @@ final class NsiteHost: ObservableObject {
     }
 
     private func keepLooking(_ on: Bool) {
-        guard on else { timer?.invalidate(); timer = nil; return }
+        guard on else { timer?.invalidate(); timer = nil; link = nil; return }
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: NsiteRunner.lookEvery, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.look() }
         }
+        link = FipsNodeLink.shared.$state.dropFirst().removeDuplicates().sink { [weak self] _ in
+            Task { @MainActor in self?.look() }
+        }
     }
 
-    /// The node's answer now. One lost datagram doesn't take the sites down.
-    private static func node() async -> (npub: String, address: String, run: String?)? {
-        if let node = await NsiteNodeBridge.status() { return node }
-        return await NsiteNodeBridge.status()
+    private static func notLinkedLine(_ s: FipsNodeLinkLogic.State) -> String {
+        switch s {
+        case .notYours: return "This isn't your FIPS Node. Check the FIPS Node section above."
+        case .tooOld: return "Update FIPS Node, and the site comes back."
+        default: return "FIPS Node isn't running. The site comes back when it is."
+        }
     }
 
     // MARK: - Pick and preview
@@ -509,8 +519,11 @@ final class NsiteHost: ObservableObject {
     /// and `checkName`.
     private func checkNew(_ d: String, account: String) async throws -> NsiteVersion? {
         draft = .working("Checking FIPS Node…")
-        guard await Self.node() != nil else {
-            throw PublishError.message("FIPS Node isn't running or needs an update. Check it, then host again.")
+        let state = await FipsNodeLink.shared.refresh()
+        switch state {
+        case .connected: break
+        case .notYours: throw PublishError.message(Self.notLinkedLine(state))
+        default: throw PublishError.message("FIPS Node isn't running or needs an update. Check it, then host again.")
         }
         return try await checkName(d, account: account)
     }

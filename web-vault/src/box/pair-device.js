@@ -5,6 +5,9 @@
 import { refusalText, shortAddress } from "../net/mesh-pairing.js"
 import { WORDS } from "../net/mesh-pairing-words.js"
 
+/** Shown while the box can't save its device list (`unsaved` in GET devices). The terminal's `unsavedLine` too. */
+export const UNSAVED = "Nostr Vault couldn't save the last change to this list, and keeps trying. Until it's saved, a device you removed can still reach your vault, and one you added can't. Check that the disk isn't full or read-only."
+
 const ROLE = { mac: "computer", phone: "phone or tablet", homeVault: "spare phone", browser: "browser" }
 
 /** The 4 check words for the box's word indexes, or null when they are not 4 indexes into the list. */
@@ -23,11 +26,25 @@ export function refusalLine(refusal, { otherRole = "" } = {}) {
   return refusalText(refusal, { role: otherRole }) ?? null
 }
 
+/** Whether `now` is another pairing, or another device, than the `shown` status. An older box names no run. */
+export function pairingChanged(shown, now) {
+  if (!["waiting", "hello"].includes(shown?.state) || !now || now.state === "idle") return false
+  if (now.state === "busy") return true
+  if (shown.run && now.run) { if (shown.run !== now.run) return true }
+  else if (shown.state === "hello" && now.state === "waiting") return true
+  return Boolean(shown.device?.npub && now.device?.npub && shown.device.npub !== now.device.npub)
+}
+
+/** What to say when the pairing on screen was swapped for another; `step`: the new one's (pairView). */
+export const changedLine = step => step === "hello"
+  ? "A newer request took the place of the one you were looking at. Check the four words again."
+  : "A newer code took the place of the one you were looking at."
+
 /**
  * The screen for a pairing status: `{ step, title, text, code?, words?, device?, confirmText?, role?, secondsLeft?,
- * canCancel, canStart, canConfirm?, error? }`. `step`: idle | waiting | hello | linked | failed | busy.
+ * canCancel, canStart, canConfirm?, error? }`. `unsaved`: the box can't save its device list now. `step`: idle | waiting | hello | linked | failed | busy.
  */
-export function pairView(status, nowMs = Date.now()) {
+export function pairView(status, nowMs = Date.now(), { unsaved = false } = {}) {
   const s = status ?? { state: "idle" }
   const refusal = refusalLine(s.refusal)
   const base = { canCancel: false, canStart: false, error: s.error || null }
@@ -50,14 +67,14 @@ export function pairView(status, nowMs = Date.now()) {
       if (s.error || !(s.acked > 0)) return { ...base, step: "failed", title: "The phone did not get the answer",
         text: s.error || "No relay took the answer, so the phone will not link. Remove the device above and add it again.", device: d, canStart: true }
       return { ...base, step: "linked", title: `Linked ${d.name?.trim() || "the device"}`,
-        text: "Tap They match on the phone too, then Add. The box keeps a copy of your vault from it.", device: d, canStart: true }
+        text: `Tap They match on the phone too, then Add. ${unsaved ? "It can't reach the box until the box has saved its list." : "The box keeps a copy of your vault from it."}`, device: d, canStart: true }
     }
     case "expired":
       return { ...base, step: "failed", title: "This code has expired. Show a new one.", text: s.error || "Nothing was added.", canStart: true }
     case "aborted":
       return { ...base, step: "failed", title: "Another device tried to use this code.", text: "Start again, and only show your code to your own device.", canStart: true }
     case "busy":
-      return { ...base, step: "busy", title: "Another account is pairing a device", text: "Try again when it is done." }
+      return { ...base, step: "busy", title: "A device is already being added", text: "That was started from another account, or in the box's own terminal. Try again when it's done." }
     default:
       return { ...base, step: "idle", title: "A phone, computer or browser", text: "The box shows a code, and the other device scans it. The box then keeps a copy of your posts from it.", canStart: true }
   }

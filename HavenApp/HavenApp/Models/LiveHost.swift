@@ -19,11 +19,22 @@ enum LiveHost {
         "849317bd734111b02d36091af6611ffb55b85a12364a9849bc14d41c6012f95d": "streamroad.money", // _@streamroad.money
         "d3495bbc01ac822936ee78943d0db59768278cf834f63d6a356f85823f7121ff": "letsfo.com", // s1@letsfo.com
     ]
+    /// Guests' proofs checked per event: anyone can write a long list.
+    static let maxGuestProofs = 10
 
     /// The live host of an event whose own signature is good.
     static func host(signer: String, tags: [[String]]) -> String {
         guard let tag = LiveChat.hostTag(tags), tag[1] != signer, isKey(tag[1]) else { return signer }
         return services[signer] != nil || isProven(tag, signer: signer, tags: tags) ? tag[1] : signer
+    }
+
+    /// Of `people` the event names (a speaker, a second host), the ones who
+    /// gave their proof.
+    static func provenGuests(_ people: [String], signer: String, tags: [[String]]) -> Set<String> {
+        let claims = people.compactMap { person in
+            tags.first { $0.count >= 5 && $0[0] == "p" && $0[1] == person && !$0[4].isEmpty }
+        }
+        return Set(claims.prefix(maxGuestProofs).filter { isProven($0, signer: signer, tags: tags) }.map { $0[1] })
     }
 
     /// A NIP-53 proof: the 5th term of the person's `p` tag, their signature

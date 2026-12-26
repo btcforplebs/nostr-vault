@@ -5,14 +5,18 @@ import { render } from "preact"
 import { serviceWorkerUrl } from "./src/security/trusted-types.js"
 import "./src/net/clean-words.js"
 import { useEffect, useRef, useState } from "preact/hooks"
-import { loadSession, saveSession } from "./src/session.js"
+import { loadAccounts, loadSession, saveSession } from "./src/session.js"
 import { signerFor } from "./src/signer/index.js"
 import { isLocalKey } from "./src/signer/local.js"
+import { showToast } from "./src/components/Toast.jsx"
+import { retrySignOut, signOut as signOutOf } from "./src/signer/sign-out.js"
 import { clearAuthUrl } from "./src/signer/nip46.js"
 import { startVault, forgetThisBrowser, onSignedOutElsewhere, preloadHaven, routeClient, deviceKey } from "./src/haven/vault.js"
 import { BOX, boxDashboardRedirect } from "./src/box/mode.js"
+import { openLinkRedirect } from "./src/box/open-link.js"
 import { devicesRedirect } from "./src/screens/devices/device-words.js"
 import { startBoxVault } from "./src/box/box-vault.js"
+import { startBoxRank } from "./src/box/box-rank.js"
 import { readAccount, refreshAccount, fetchAccount } from "./src/net/sync.js"
 import { pool, DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./src/net/pool.js"
 import { readKept, keep as keepNeverConnect } from "./src/net/never-connect.js"
@@ -24,6 +28,7 @@ import { stopBlocks } from "./src/net/blocks.js"
 import { setRelayAuth } from "./src/net/relay-auth.js"
 import { startGroups } from "./src/net/groups.js"
 import { setQuoteSource } from "./src/net/quotes.js"
+import { useNewPerson } from "./src/components/useNewPerson.js"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
 import { markTourDone, tourDone } from "./src/net/first-run.js"
@@ -34,13 +39,15 @@ import { networkBootError, bootRetryWait } from "./src/net/boot-retry.js"
 import { everyoneLocked } from "./src/net/global-trust.js"
 import { runAndWait, resumeImportJobs } from "./src/net/import-jobs.js"
 import { FeedScreen } from "./src/screens/FeedScreen.jsx"
+import "./src/net/leave-guard.js" // its hashchange listener goes in before the router's, or a form is gone before it can ask
 import { startNavDepth } from "./src/components/nav-depth.js"
+import { startDropGuard } from "./src/components/drop-guard.js"
 import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
 import { startPostStyle } from "./src/net/post-style.js"
 import { startSolidButtons } from "./src/net/solid-buttons.js"
-import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, LocalKeyExit } from "./src/screens/lazy-screens.js"
+import { ComposeScreen, ProfileScreen, PersonScreen, NotificationsScreen, ThreadScreen, MessagesScreen, ConversationScreen, GroupChatScreen, VaultScreen, AccountsScreen, WalletScreen, WotScreen, BookmarksScreen, EmojiScreen, BoxDevicesPage, DesktopShell, VaultDashboard, SongPublishScreen, PodcastShowScreen, PodcastEpisodeScreen, SettingsScreen, GuestApp, LocalKeyExit, NewPersonScreen } from "./src/screens/lazy-screens.js"
 import { setDeskLayout, forgetOldSwitch, DESK_NAPPLETS } from "./src/napplet/flag.js"
 import { warmScreens } from "./src/screens/warm-screens.js"
 import { TabBar, PostButton } from "./src/components/TabBar.jsx"
@@ -86,7 +93,7 @@ if (globalThis.location) {
 }
 // One Vault W1: on a box, #/box is the Vault Dashboard (src/box/mode.js boxDashboardRedirect).
 if (BOX && globalThis.location) {
-  const boxRedirect = () => { const to = boxDashboardRedirect(location.hash); if (to) location.replace(to) }
+  const boxRedirect = () => { const to = boxDashboardRedirect(location.hash) ?? openLinkRedirect(location.hash); if (to) location.replace(to) }
   boxRedirect()
   addEventListener("hashchange", boxRedirect)
 }
@@ -104,6 +111,7 @@ const routeOf = () => {
 const bootHash = location.hash
 // Compose closes back to the page it came from, or shows Done when it was the first page (src/components/nav-depth.js).
 startNavDepth()
+startDropGuard()
 startAppearance()
 startAccent()
 startAccentIcon()
@@ -135,7 +143,7 @@ const logLines = JSON.parse(localStorage.getItem("nv-log") || "[]")
 // Only while someone is signed in: off once sign-out has deleted the log, so nothing still running writes it back,
 // and off on the sign-in screen that sign-out reloads into, so nothing written at boot brings it back either.
 let logging = !!loadSession()
-// A new account's first events (net/new-account.js), signed in Create an account: written into Haven's outbox as it
+// A new account's first events (net/new-account.js), signed in screens/new-person: written into Haven's outbox as it
 // starts, so the first feed has its follows before any relay answers.
 let firstEvents = null
 function log(type, data = {}) {
@@ -153,6 +161,8 @@ function App() {
   // NIP-42 on the user's own relays signs with whichever account and signer are current (relay-auth.js, W-O9).
   useEffect(() => { setRelayAuth({ session, signer }) }, [session, signer])
   const [vault, setVault] = useState(null)
+  // Someone the Linux app just made a key for gets their first steps before the vault starts (net/new-person.js).
+  const [person, leaveFirstSteps] = useNewPerson(session)
   // The account asked of the relays while haven.wasm downloads: a profile link draws from it until Haven is up.
   const [earlyAsk, setEarlyAsk] = useState(null)
   const [account, setAccount] = useState(null)
@@ -197,6 +207,7 @@ function App() {
   useEffect(() => {
     // A key kept in this browser gets only its copy-and-sign-out screen (LocalKeyExit): no relay, no account, no signer.
     if (!session || isLocalKey(session)) return
+    if (person !== null) return // their first steps come first, or the app is still being asked
     let live = true
     // Never Connect holds from the first socket: the list this browser kept last time, until the account's own arrives.
     pool.setNeverConnect(readKept(session.pubkey))
@@ -226,11 +237,14 @@ function App() {
     openNow.current = () => { if (opened) return; opened = true; setPrep(null); if (shown) setAccount(current()) }
     // Setup has read the account (its first step) while the rest runs on: an app already opened shows it now.
     const accountRead = acc => { if (!live) return; read = acc; putProfile(acc.profileEvent); if (opened) setAccount(current()) }
+    let stopRank = null
     ;(async () => {
-      const v = BOX ? startBoxVault({ signer: { signEvent: e => signerNow.current.signEvent(e) }, routeClient, deviceKey }) : await startVault({ pubkey: session.pubkey, log })
+      const boxSigner = { signEvent: e => signerNow.current.signEvent(e) }
+      const v = BOX ? startBoxVault({ signer: boxSigner, routeClient, deviceKey }) : await startVault({ pubkey: session.pubkey, log })
       if (!live) return
       log("boot", { loadMs: v.loadMs, startMs: v.startMs, method: session.method })
       setVault(v)
+      if (BOX) stopRank = startBoxRank({ signer: boxSigner, account: v.account, pubkey: session.pubkey }) // Hops 3 to 5
       const madeHere = !!firstEvents
       if (madeHere && !tourDone(session.pubkey)) setTour(true)
       if (firstEvents) {
@@ -265,8 +279,8 @@ function App() {
       if (live) setAccount(settled(fresh))
       log("account", { follows: fresh.follows.length, cachedFollows: local.follows.length })
     })().catch(e => { log("boot-error", { err: String(e) }); setError(String(e?.message ?? e)) })
-    return () => { live = false }
-  }, [session?.pubkey, bootTry])
+    return () => { live = false; stopRank?.() }
+  }, [session?.pubkey, bootTry, person === null])
   // Search's kept answers belong to the account that asked (search.js forgetAnswers): a new account starts with none.
   useEffect(() => forgetAnswers(), [session?.pubkey])
 
@@ -286,39 +300,28 @@ function App() {
   // Anything that throws lands on the sign-out screen with its buttons, never on a splash with none.
   // `all` (Settings › Reset Everything): every account on this browser and this app's settings, not just this one.
   // A click handler may pass its event here: only an explicit { all: true } resets everything.
-  const wipe = all => all ? resetEverything({ vault, pubkey: session.pubkey, pool }) : forgetThisBrowser({ vault, pubkey: session.pubkey })
+  const leavingPage = {
+    stop: () => {
+      logging = false
+      stopBlocks() // coming back to the tab mustn't read into the vault being wiped or ask the revoked bunker to decrypt
+    },
+    wipe: (all, agreed) => all ? resetEverything({ vault, pubkey: session.pubkey, pool, agreed }) : forgetThisBrowser({ vault, pubkey: session.pubkey }),
+    show: setLeaving, restart,
+    refuse: message => showToast({ key: "sign-out", icon: "warn", tone: "error", message, seconds: 8 }),
+  }
   const signOut = async opts => {
     const all = opts?.all === true
-    setLeaving({ busy: true, all })
-    logging = false
-    stopBlocks() // coming back to the tab mustn't read into the vault being wiped or ask the revoked bunker to decrypt
-    let revoked = null
-    try {
-      // A bunker is asked to drop this browser's grant; null means there was no grant to drop (extension).
-      revoked = signer?.revoke ? await signer.revoke() : (signer?.close?.(), null)
-      const { failed, revokeFailed = 0 } = await wipe(all)
-      if (revokeFailed) revoked = false
-      if (failed.length || revoked === false) setLeaving({ failed, revoked, all })
-      else restart()
-    } catch (e) {
-      setLeaving({ failed: [], revoked, all, error: String(e?.message ?? e) })
-    }
+    await signOutOf({ all, session, signer, accounts: loadAccounts() }, leavingPage)
   }
-  const retryWipe = async () => {
-    setLeaving(l => ({ ...l, busy: true, error: "" }))
-    try {
-      const { failed } = await wipe(leaving?.all)
-      setLeaving(l => ({ ...l, busy: false, failed }))
-    } catch (e) {
-      setLeaving(l => ({ ...l, busy: false, error: String(e?.message ?? e) }))
-    }
-  }
+  const retryWipe = () => retrySignOut(leaving, leavingPage)
 
   if (leaving) return <SignOutScreen {...leaving} onRetry={retryWipe} onDone={restart} />
   // A key kept in this browser (signer/local.js): copy its locked key, then sign out. The app never starts for it.
   if (isLocalKey(session)) return <LocalKeyExit session={session} onSignOut={signOut} />
   // Not signed in: the welcome screen, and the posts and people a guest can look at (src/guest), until they sign in.
   if (!session) return <GuestApp bootHash={bootHash} onSignedIn={onSignedIn} />
+  if (person === undefined) return <Splash>Opening Nostr Vault…</Splash>
+  if (person) return <NewPersonScreen session={session} signer={signer} person={person} onDone={events => { firstEvents = events; if (events) location.hash = "#/feed"; leaveFirstSteps() }} />
   if (error) return <main class="screen">{networkBootError(error)
     && !vault ? <p class="muted">Waiting for the network to start your vault. It starts by itself once you're back online.</p>
     : <p class="error">Your relay didn't start: {error}</p>}<button onClick={() => location.reload()}>Try again</button></main>
@@ -392,7 +395,7 @@ function PhoneScreens({ ctx, route, arg, other }) {
 }
 
 // Sign-out says plainly what it couldn't do: a store still open (another tab) or a bunker grant still live.
-function SignOutScreen({ busy, failed = [], revoked, error, onRetry, onDone }) {
+function SignOutScreen({ busy, failed = [], revoked, error, kept, onRetry, onDone }) {
   if (busy && !failed.length) return <Splash>Signing out…</Splash>
   return (
     <main class="screen">
@@ -403,12 +406,12 @@ function SignOutScreen({ busy, failed = [], revoked, error, onRetry, onDone }) {
         <button class="primary" disabled={busy} onClick={onRetry}>{busy ? "Deleting…" : "Try again"}</button>
       </>}
       {error && <>
-        <p class="error">Sign-out stopped partway: {error}. Some of this browser's data may still be here.</p>
+        <p class="error">{kept ? `Sign-out stopped, and nothing was deleted. ${error}` : `Sign-out stopped partway: ${error}${/[.!?]$/.test(error) ? "" : "."} Some of this browser's data may still be here.`}</p>
         <button class="primary" disabled={busy} onClick={onRetry}>{busy ? "Deleting…" : "Try again"}</button>
       </>}
       {revoked === false && <p class="muted">Your bunker didn't confirm it dropped this browser's connection. To be sure, revoke it in your bunker app.</p>}
       {!failed.length && !error && <p class="muted">Everything this browser kept for your account is deleted.</p>}
-      <button disabled={busy} onClick={onDone}>{failed.length || error ? "Leave it and go to sign-in" : "Done"}</button>
+      <button disabled={busy} onClick={onDone}>{kept ? "Back to Nostr Vault" : failed.length || error ? "Leave it and go to sign-in" : "Done"}</button>
     </main>
   )
 }

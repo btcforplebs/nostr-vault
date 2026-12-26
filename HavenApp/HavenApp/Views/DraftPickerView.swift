@@ -100,10 +100,13 @@ struct DraftPickerView: View {
                                             .foregroundColor(.secondary)
                                     }
 
-                                    Text(draft.preview)
-                                        .font(.appSystem(size: 14))
-                                        .foregroundColor(.primary)
-                                        .lineLimit(2)
+                                    if !draft.preview.isEmpty {
+                                        Text(draft.preview)
+                                            .font(.appSystem(size: 14))
+                                            .foregroundColor(.primary)
+                                            .lineLimit(2)
+                                    }
+                                    DraftPhotosLine(draftId: draft.id)
 
                                     Text(draft.updatedAt, style: .relative)
                                         .font(.appCaption2)

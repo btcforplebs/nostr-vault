@@ -17,6 +17,7 @@ import { inTurn, timedCtx } from "./in-turn.js"
 import { partTags, sealPart } from "./private-list-part.js"
 import { hasMutedWord, isBlockedSubject, isMutedNote as gateMuted, gateWeb, noteSubject } from "./web-gate.js"
 import { findExtension } from "../signer/nip07.js"
+import { canDecrypt } from "../session.js"
 import { groupNotifications, classify } from "./notifications.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -65,12 +66,13 @@ export const isNip04 = s => /\?iv=/.test(s)
  * extension if it offers the matching scheme. `ext` is for tests.
  */
 export async function decrypterFor(session, { ext, signer } = {}) {
-  if (session?.method !== "nip07" && session?.method !== "nip46" && session?.method !== "local") return { reason: "this sign-in can't decrypt" }
+  if (!canDecrypt(session)) return { reason: "this sign-in can't decrypt" }
   if (!ext && signer?.crypto) {
     const c = signer.crypto
     return { decrypt: ct => (isNip04(ct) ? c.decrypt04(session.pubkey, ct) : c.decrypt(session.pubkey, ct)) }
   }
   if (session.method === "nip46") return { reason: "your bunker isn't connected" }
+  if (session.method === "app") return { reason: "the app isn't answering" }
   if (session.method === "local") return { reason: "your key isn't unlocked" }
   const nostr = ext ?? (await findExtension())
   if (!nostr) return { reason: "your Nostr extension isn't there" }

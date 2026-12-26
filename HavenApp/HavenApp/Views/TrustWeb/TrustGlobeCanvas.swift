@@ -150,6 +150,11 @@ struct TrustGlobeCanvas: View {
                     }
                 }
             }
+            .overlay {
+                if liveArcs {
+                    WotLiveLensLayer(point: lensPoint, avatar: avatar, me: me, focus: focus, running: clockAllowed)
+                }
+            }
             #if DEBUG
             .overlay(alignment: .topLeading) {
                 if liveArcs && liveArcsOn {
@@ -208,6 +213,11 @@ struct TrustGlobeCanvas: View {
         // dropped rather than piling up behind a sheet or another app.
         .onReceive(arrivals.arrived) { arrival in
             if clockAllowed { scene.arrive(arrival) }
+        }
+        // The Live lens asks only while it is on and the globe is uncovered.
+        .task(id: liveArcs && clockAllowed) {
+            guard liveArcs && clockAllowed else { return }
+            await WotLiveLensService.shared.run(wot: lensWeb)
         }
         .onChange(of: filterLit) { _, lit in scene.filter(lit) }
         .onChange(of: outer.outer) { _, _ in if showsOuterRings { scene.wake() } }
@@ -306,6 +316,22 @@ struct TrustGlobeCanvas: View {
         return sphereFaces.filter { !taken.contains($0) }
     }
 
+    /// Where the live rings draw `key` (the core when nil): the inner globe,
+    /// else the picked hop's sphere.
+    private func lensPoint(_ key: String?, _ size: CGSize) -> CGPoint? {
+        if let p = scene.screenPoint(of: key, in: size)?.point { return p }
+        guard showsOuterRings, let key else { return nil }
+        return GlobeHopSphere.screenPoint(of: key, hop: nil)?.point
+    }
+
+    /// Everyone on your web, at every hop, for the live rings to match.
+    private var lensWeb: Set<String> {
+        var web = Set([me]).union(myFollows).union(haze).union(ringFaces).union(layerFaces)
+        if let frame { web.formUnion(frame.ring); web.formUnion(frame.bridges) }
+        if let people = DiscoveryReachStore.shared.copy?.people.keys { web.formUnion(people) }
+        return web
+    }
+
     /// False while a sheet or another app covers the globe: the clock stops.
     private var clockAllowed: Bool { onScreen && running && appIsActive }
 
@@ -359,7 +385,14 @@ struct TrustGlobeCanvas: View {
                 // A hop's sphere is in front, except over the inner globe
                 // nested in its middle: there the globe's own faces come first.
                 let key: String?
-                if showsOuterRings, GlobeHopSphere.inHole(tap.location) {
+                // A live ring is drawn over the globe: it answers first.
+                let live = liveArcs ? WotLiveLensService.shared.sessions.flatMap(\.members).first { member in
+                    guard let p = lensPoint(member, size) else { return false }
+                    return hypot(p.x - tap.location.x, p.y - tap.location.y) < 24
+                } : nil
+                if let live {
+                    key = live
+                } else if showsOuterRings, GlobeHopSphere.inHole(tap.location) {
                     key = scene.hit(tap.location, in: size) ?? GlobeHopSphere.hit(tap.location)
                 } else {
                     key = (showsOuterRings ? GlobeHopSphere.hit(tap.location) : nil) ?? scene.hit(tap.location, in: size)

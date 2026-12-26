@@ -51,7 +51,6 @@ fun MediaViewerScreen(
     initialIndex: Int,
     onBack: () -> Unit,
     onNoteClick: (String) -> Unit = {},
-    autoplayVideos: Boolean = true,
     viewModel: MediaViewerViewModel = hiltViewModel(),
 ) {
     val items = remember { MediaGalleryBridge.currentItems }
@@ -183,13 +182,14 @@ fun MediaViewerScreen(
                                 uri = mediaUri,
                                 fileName = audioFileName(item.displayUrl, item.sha256),
                                 modifier = Modifier.fillMaxSize(),
-                                autoplay = autoplayVideos,
+                                autoplay = true,
                             )
                         } else {
                             VideoPlayer(
                                 uri = mediaUri,
                                 modifier = Modifier.fillMaxSize(),
-                                autoplay = autoplayVideos,
+                                // Opened by a tap, so it plays (MediaPolicy: never by itself, always on a tap).
+                                autoplay = true,
                                 controls = videoControls.shown,
                                 minimize = remember(mediaUri) { VideoMinimize(authorPubkey = null, onMinimized = onBack) },
                                 seekMode = VideoSwipeSeekRules.mode(canPage = items.size > 1),

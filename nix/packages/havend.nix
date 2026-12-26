@@ -14,7 +14,7 @@ buildGoModule {
   modRoot = "haven-go";
 
   # haven-go/go.mod has `replace` lines into ./third_party, which go mod vendor copies in.
-  vendorHash = "sha256-b9ju+KDUueVOhDBayyIAxESieoqDYceRPSeSwoI0m/s=";
+  vendorHash = "sha256-k6zAvDynW7bO3uAxzoxfr7BFTTxjqQ10MEJXUEvLLbY=";
 
   env.CGO_ENABLED = 0;
   # havend has no nolmdb build tag of its own; the tag only drops LMDB from the engine (init_lmdb.go).

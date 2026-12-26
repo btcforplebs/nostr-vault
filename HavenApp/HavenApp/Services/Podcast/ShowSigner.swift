@@ -50,8 +50,10 @@ enum ShowSigner {
         case failed
     }
 
+    /// `newerThan`: when the copy this replaces was signed. It is dated after
+    /// that one, so relays keep it when this clock is behind.
     static func sign(kind: Int, content: String, tags: [[String]], show: String,
-                     owner: String) throws -> NostrEvent {
+                     owner: String, newerThan base: Int64? = nil) throws -> NostrEvent {
         let show = show.lowercased(), owner = owner.lowercased()
         // The caller's owner is not trusted: only the active account's shows sign.
         guard !owner.isEmpty, ZapPayer.activeAccountHex() == owner else { throw SignError.accountChanged }
@@ -66,7 +68,8 @@ enum ShowSigner {
             throw SignError.refused("carries a private key")
         }
         guard let sk = secretHex(show: show, owner: owner) else { throw SignError.noKey }
-        let dict = EventPublisher.buildUnsignedEvent(pubkey: show, kind: kind, content: content, tags: tags)
+        let dict = EventPublisher.buildUnsignedEvent(pubkey: show, kind: kind, content: content, tags: tags,
+                                                     notBefore: base.map { $0 + 1 })
         guard let data = try? JSONSerialization.data(withJSONObject: dict),
               let json = String(data: data, encoding: .utf8),
               let event = EventPublisher.signWithGoBackend(eventJSON: json, secretKey: sk),

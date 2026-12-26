@@ -14,21 +14,21 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.GlobalSearchResults
 import com.nostrvault.data.model.PeopleSearchRank
 import com.nostrvault.data.model.QuoteRef
-import com.nostrvault.data.model.SearchResultsOrder
 import com.nostrvault.data.model.SearchFilter
 import com.nostrvault.data.model.SearchSourceState
+import com.nostrvault.data.model.SearchTermMatcher
 import com.nostrvault.service.GlobalSearchSession
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.OpenedNoteAuthors
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ownSearchPubkeys
-import com.nostrvault.service.SearchOwnNotesFilter
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.data.model.NoteStats
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +37,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
-import com.nostrvault.service.SearchBlockFilter
+import com.nostrvault.service.SearchInstantLocal
+import com.nostrvault.service.plannedSearchSources
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -75,6 +77,7 @@ class SearchViewModel @Inject constructor(
         private const val NOTE_FETCH_TIMEOUT_MS = 8_000L
         /** Same wait as iOS SearchView before a typed query searches. */
         private const val SEARCH_DEBOUNCE_MS = 300L
+        private const val CIRCLE_TTL_MS = 10_000L
     }
 
     sealed class DirectLookupResult {
@@ -87,16 +90,16 @@ class SearchViewModel @Inject constructor(
     private val _query = MutableStateFlow("")
     val query = _query.asStateFlow()
 
-    private val _results = MutableStateFlow(GlobalSearchResults())
-    val results = _results.asStateFlow()
+    /** What the list shows. The last query's page stays up until the new one's is ready, so typing never blanks it. */
+    private val _page = MutableStateFlow(SearchPage())
+    internal val page = _page.asStateFlow()
 
-    /** People and notes from outside your web, folded under one line (D4; iOS outsideUsers / outsideNotes). */
-    private val _outside = MutableStateFlow(GlobalSearchResults())
-    val outside = _outside.asStateFlow()
+    /** The "N from outside your web" fold. [tapped]: you opened or closed it, rather than an exact name in it. */
+    data class Fold(val open: Boolean = false, val tapped: Boolean = false)
 
-    /** Whether the "N from outside your web" fold is open. Closed again for each new query. */
-    private val _showsOutside = MutableStateFlow(false)
-    val showsOutside = _showsOutside.asStateFlow()
+    /** Closed again for each new query. */
+    private val _fold = MutableStateFlow(Fold())
+    val fold = _fold.asStateFlow()
     /** The query the fold last opened itself for, so a fold you closed stays closed while it streams. */
     private var outsideAutoOpenedFor = ""
 
@@ -110,22 +113,22 @@ class SearchViewModel @Inject constructor(
     private val _filter = MutableStateFlow(SearchFilter.ALL)
     val filter = _filter.asStateFlow()
 
-    /** The search found something, before blocks and the filter: "No results" then offers Clear filter. */
-    private val _foundAnything = MutableStateFlow(false)
-    val foundAnything = _foundAnything.asStateFlow()
-
     /** Per-source status for the running (or last) search: phone, Mac relay, each search relay. */
     private val _sources = MutableStateFlow<List<SearchSourceState>>(emptyList())
     val sources = _sources.asStateFlow()
 
     private var session: GlobalSearchSession? = null
-    /** What the running search returned before blocks were applied. */
-    private var rawResults = GlobalSearchResults()
+    /** What the sources returned so far, before blocks and filters, and whether they are all done. */
+    private var streamed = GlobalSearchResults()
+    private var streamDone = false
+    /** What this device had in memory for the query ([SearchInstantLocal]). */
+    private var instant = GlobalSearchResults()
     private var sessionJob: Job? = null
-    /** Who is how close, for ranking this search's people and notes; set when it starts. */
-    private var circle: PeopleSearchRank.Circle? = null
-    /** The query the running session is for. */
-    private var sessionQuery = ""
+    /** Who is how close, for ranking; made off the main thread and reused between keys ([circleNow]). */
+    @Volatile private var circle: Pair<Any, PeopleSearchRank.Circle>? = null
+    /** Asks for the page to be built again; one waiting request is enough. */
+    private var renders = Channel<Unit>(Channel.CONFLATED)
+    private var renderJob: Job? = null
     /** Authors whose profile has already been requested for this search. */
     private val requestedAuthors = HashSet<String>()
     /** The WoT page's search leaves out notes by the device's own accounts ([SearchOwnNotesFilter]). */
@@ -135,7 +138,7 @@ class SearchViewModel @Inject constructor(
     fun hideOwnNotes() {
         if (hidesOwnNotes) return
         hidesOwnNotes = true
-        if (session != null) _results.value = visible(rawResults)
+        render()
     }
 
     val profiles = nostrService.profiles
@@ -224,7 +227,7 @@ class SearchViewModel @Inject constructor(
                 .map { it.blockedForActiveAccount() }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { if (session != null) _results.value = visible(rawResults) }
+                .collect { render() }
         }
 
         // Refresh discovery when feed notes change (throttled)
@@ -259,7 +262,7 @@ class SearchViewModel @Inject constructor(
 
     fun setQuery(text: String) {
         _query.value = text
-        _showsOutside.value = false
+        _fold.value = Fold()
         searchJob?.cancel()
         stopSession()
 
@@ -275,7 +278,7 @@ class SearchViewModel @Inject constructor(
                 } else {
                     _pendingNoteId.value = eventId
                     _isSearching.value = true
-                    _results.value = GlobalSearchResults()
+                    _page.value = SearchPage(query = text.trim())
                     // A pasted nevent's author: the lookup asks their relays on a miss.
                     OpenedNoteAuthors.rememberNevent(text)
                     feedService.fetchMissingNote(eventId)
@@ -299,7 +302,7 @@ class SearchViewModel @Inject constructor(
             is BareNostrRefs.Target.Profile -> {
                 _pendingNoteId.value = null
                 val profile = profiles.value[target.pubkey] ?: FeedProfile(pubkey = target.pubkey)
-                _results.value = GlobalSearchResults(profiles = listOf(profile))
+                _page.value = SearchPage(query = text.trim(), inside = GlobalSearchResults(profiles = listOf(profile)), foundAnything = true)
                 _isSearching.value = false
                 _directLookup.tryEmit(DirectLookupResult.NavigateToProfile(target.pubkey))
                 return
@@ -313,13 +316,18 @@ class SearchViewModel @Inject constructor(
 
         // Standard search path
         if (text.length >= 2) {
+            startRendering(text.trim())
+            _isSearching.value = true
+            // The row of sources is there from the first key, so it can't push the list down later.
+            _sources.value = nostrService.plannedSearchSources()
             searchJob = viewModelScope.launch {
+                launch { searchInMemory(text) }
                 delay(SEARCH_DEBOUNCE_MS)
                 performSearch(text)
                 saveRecentSearch(text)
             }
         } else {
-            _results.value = GlobalSearchResults()
+            _page.value = SearchPage()
             _isSearching.value = false
             refreshDiscovery(force = true)
         }
@@ -333,7 +341,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun toggleOutside() {
-        _showsOutside.value = !_showsOutside.value
+        _fold.value = Fold(open = !_fold.value.open, tapped = true)
     }
 
     fun setResultFilter(filter: SearchResultFilter) {
@@ -344,63 +352,100 @@ class SearchViewModel @Inject constructor(
     fun setFilter(filter: SearchFilter) {
         if (_filter.value == filter) return
         _filter.value = filter
-        if (session != null) _results.value = visible(rawResults)
+        render()
+    }
+
+    /** The saved people and notes that match, on screen before the pause is over. */
+    private suspend fun searchInMemory(query: String) {
+        val matcher = SearchTermMatcher.create(query) ?: return
+        val saved = nostrService.profiles.value
+        val notes = feedService.notes.value
+        val hidesOwn = hidesOwnNotes
+        instant = withContext(Dispatchers.Default) {
+            val circle = circleNow()
+            SearchInstantLocal.match(
+                query.trim(), matcher, saved.values, notes, circle,
+                blocked = feedService.blockedHexForActiveAccount(),
+                skipAuthors = if (hidesOwn) circle.own else emptySet(),
+                isCancelled = { !isActive },
+            )
+        }
+        render()
     }
 
     /** Starts a session for [query] (phone + Mac relay + search relays) and streams its state into the screen. */
-    private fun performSearch(query: String) {
-        stopSession()
-        val started = nostrService.startSearch(
-            query = query,
-            includeGlobal = true,
-            follows = feedService.followedPubkeys.value.toSet(),
-            wot = feedService.webOfTrustForRanking(),
-        )
+    private suspend fun performSearch(query: String) {
+        val circle = withContext(Dispatchers.Default) { circleNow() }
+        val started = nostrService.startSearch(query = query, includeGlobal = true, follows = circle.follows, wot = circle.web)
         if (started == null) {
-            _results.value = GlobalSearchResults()
-            _isSearching.value = false
+            streamDone = true
+            render()
             return
         }
         session = started
-        sessionQuery = query.trim()
-        circle = PeopleSearchRank.Circle(
-            own = nostrService.ownSearchPubkeys(),
-            follows = feedService.followedPubkeys.value.toSet(),
-            web = feedService.webOfTrustForRanking(),
-            copy = feedService.discoveryReach.copy.value,
-        )
         requestedAuthors.clear()
-        _results.value = GlobalSearchResults()
-        _isSearching.value = true
         sessionJob = viewModelScope.launch {
             started.state.collect { state ->
-                rawResults = state.results
-                _results.value = visible(state.results)
+                streamed = state.results
+                streamDone = !state.isRunning
                 _sources.value = state.sources
-                _isSearching.value = state.isRunning
+                render()
                 requestMissingAuthors(state.results.notes)
             }
         }
     }
 
-    private fun visible(results: GlobalSearchResults): GlobalSearchResults {
-        _foundAnything.value = results.profiles.isNotEmpty() || results.notes.isNotEmpty()
-        val unblocked = SearchBlockFilter.apply(results, feedService.blockedHexForActiveAccount()) {
-            feedService.findNote(it)?.pubkey
+    /** Your accounts, follows and web. Built again when they change, or after [CIRCLE_TTL_MS]: the web is a large union. */
+    private fun circleNow(): PeopleSearchRank.Circle {
+        val follows = feedService.followedPubkeys.value
+        val copy = feedService.discoveryReach.copy.value
+        val made = listOf(System.identityHashCode(follows), System.identityHashCode(copy), nostrService.activeHexPubkey,
+            System.currentTimeMillis() / CIRCLE_TTL_MS)
+        circle?.takeIf { it.first == made }?.let { return it.second }
+        return PeopleSearchRank.Circle(
+            own = nostrService.ownSearchPubkeys(),
+            follows = follows.toSet(),
+            web = feedService.webOfTrustForRanking(),
+            copy = copy,
+        ).also { circle = made to it }
+    }
+
+    private fun render() { renders.trySend(Unit) }
+
+    /**
+     * Builds [query]'s pages off the main thread, one at a time and only the
+     * newest state. Each query has its own loop: a page being built for the
+     * last one can't hold the next one up.
+     */
+    private fun startRendering(query: String) {
+        renderJob?.cancel()
+        val asked = Channel<Unit>(Channel.CONFLATED)
+        renders = asked
+        renderJob = viewModelScope.launch {
+            for (ask in asked) {
+                val done = streamDone
+                val found = streamed
+                val saved = instant
+                val from = session
+                val hidesOwn = hidesOwnNotes
+                val built = withContext(Dispatchers.Default) {
+                    SearchPageBuilder.build(
+                        SearchPageInputs(
+                            query = query, streamed = found, instant = saved, circle = circleNow(), filter = _filter.value,
+                            activeHex = nostrService.activeHexPubkey, blocked = feedService.blockedHexForActiveAccount(),
+                            mutes = configStore.config.value.muteRulesForActiveAccount(), hidesOwnNotes = hidesOwn,
+                            authorOf = { feedService.findNote(it)?.pubkey }, onPhone = { from?.onPhone(it).orEmpty() },
+                        ),
+                    )
+                }
+                if (built.opensOutside && !_fold.value.open && outsideAutoOpenedFor != query) {
+                    outsideAutoOpenedFor = query
+                    _fold.value = Fold(open = true)
+                }
+                _page.value = built
+                if (done) _isSearching.value = false
+            }
         }
-        val unmuted = SearchBlockFilter.applyMutes(
-            unblocked, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey.lowercase()),
-        )
-        val mine = if (hidesOwnNotes) SearchOwnNotesFilter.apply(unmuted, nostrService.ownSearchPubkeys()) else unmuted
-        val shown = _filter.value.apply(mine, nostrService.activeHexPubkey, feedService.followedPubkeys.value.toSet())
-        val circle = circle ?: return shown.also { _outside.value = GlobalSearchResults() }
-        val split = SearchResultsOrder.apply(shown, sessionQuery, circle)
-        _outside.value = split.outside
-        if (!_showsOutside.value && outsideAutoOpenedFor != sessionQuery && SearchResultsOrder.opensItself(split, sessionQuery)) {
-            outsideAutoOpenedFor = sessionQuery
-            _showsOutside.value = true
-        }
-        return split.inside
     }
 
     /** Note authors from outside the follow graph have no cached profile yet. */
@@ -414,9 +459,10 @@ class SearchViewModel @Inject constructor(
         sessionJob = null
         session?.cancel()
         session = null
-        rawResults = GlobalSearchResults()
-        _outside.value = GlobalSearchResults()
-        _foundAnything.value = false
+        renderJob?.cancel()
+        streamed = GlobalSearchResults()
+        streamDone = false
+        instant = GlobalSearchResults()
         _sources.value = emptyList()
     }
 

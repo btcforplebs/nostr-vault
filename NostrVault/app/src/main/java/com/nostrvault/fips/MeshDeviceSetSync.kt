@@ -15,12 +15,14 @@ object MeshDeviceSetSync {
     private const val TAG = "MeshDeviceSet"
 
     /** The set for [config]: the owner's devices with their roles (the home vault's if unlabelled, else a phone). */
-    fun devices(config: HavenConfig, ownNpub: String?): List<MeshKeyAuth.Device> =
-        MeshEnginePlan.ownDevices(config, ownNpub).map { npub ->
+    fun devices(config: HavenConfig, ownNpub: String?): List<MeshKeyAuth.Device> {
+        val paired = MeshEnginePlan.pairedDevices(config, ownNpub)
+        return paired.map { npub ->
             val role = config.fipsMesh.devices.firstOrNull { it.npub == npub }?.role
                 ?: if (npub == config.homeVaultNpub?.trim()) DeviceRole.HOME_VAULT else DeviceRole.PHONE
             MeshKeyAuth.Device(npub, role)
         }
+    }
 
     /** The JSON for [config], or null when this device has no mesh npub yet. */
     fun json(config: HavenConfig, ownNpub: String?): String? = MeshKeyAuth.deviceSet(ownNpub, devices(config, ownNpub))

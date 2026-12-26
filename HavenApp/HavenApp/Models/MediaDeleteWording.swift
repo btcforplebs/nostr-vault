@@ -37,3 +37,24 @@ enum MediaDeleteWording {
         return places.dropLast().joined(separator: ", ") + " and " + places[places.count - 1]
     }
 }
+
+/// What "copy to your media servers" came to, said as it is: the vault on this
+/// device keeping the file is not the same as a server having it.
+struct MediaCopyOutcome: Equatable {
+    let onServers: Bool
+    let message: String
+
+    /// `saved`: how many servers were asked and how many took it; nil when
+    /// even the vault didn't keep it.
+    init(saved: (asked: Int, took: Int)?) {
+        onServers = (saved?.took ?? 0) > 0
+        switch saved {
+        case nil: message = "Couldn't save to your vault"
+        case let (asked, took)? where took > 0:
+            message = took == asked ? "Copied to your media servers" : "Copied to \(took) of \(asked) media servers"
+        case let (asked, _)?:
+            message = asked == 0 ? "Saved in this vault only. No media server was asked."
+                : "Saved in this vault only. No media server took it."
+        }
+    }
+}

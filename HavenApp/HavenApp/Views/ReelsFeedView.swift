@@ -65,10 +65,12 @@ struct ReelsFeedView: View {
         // Pages only mute themselves; the session goes back to mixing, so
         // other apps' music can resume, once the whole feed is gone.
         .onDisappear {
+            service.pageHidden()
             if VideoPlayerCache.shared.activeFullScreenURL == nil {
                 AudioSessionManager.shared.enableMixingWithOthers()
             }
         }
+        .onReceive(TrustPathService.webChanged) { service.loadIfNeeded() }
         .onChange(of: service.reels) { old, reels in
             // Until the viewer swipes, newer videos land above the first one
             // and the pager stays at the top, so the top one is on screen.

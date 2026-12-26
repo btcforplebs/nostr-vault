@@ -183,7 +183,9 @@ What stays where:
   follows the 10063s; from the seed on, the paired set alone decides who the mesh lets in, and the 10063s are shown
   only as who vouches. **Remove** in the box UI (`POST /api/box/devices/remove`) takes a device out of the set, writes
   `mesh-devices.json` and the engine's file without it at once, and the engine revokes its copy tokens
-  (`MESH_COPY_V2_CONTRACT.md` §2: refused on its next copy, after a restart too).
+  (`MESH_COPY_V2_CONTRACT.md` §2: refused on its next copy, after a restart too). If `mesh-devices.json` can't be
+  written, the report says `unsaved`: the mesh and the engine both follow that file, so a removed device still gets in,
+  and an added one doesn't, until a retry works. The web app and the terminal say so.
 - **Relays:** the hello comes in and the ack goes out on the finder relays (`NV_MESH_RELAYS`, the same three nv-mesh
   and the apps use).
 - **Nothing is published** but the ack, and no account key is used anywhere in this flow.

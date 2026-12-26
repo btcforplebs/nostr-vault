@@ -21,11 +21,25 @@ struct ListingDraft {
 
     private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// Digits and at most one decimal point, with grouping commas dropped.
+    /// How this phone's region writes decimals ("." or ",").
+    var decimalMark: String = Locale.current.decimalSeparator ?? "."
+
+    /// The price as the listing carries it: digits and at most one decimal
+    /// point. Sats are whole. Nil when it can't be read for sure.
     var normalizedPrice: String? {
-        let cleaned = trimmed(price).replacingOccurrences(of: ",", with: "")
-        guard !cleaned.isEmpty, Double(cleaned) != nil, !cleaned.hasPrefix("-") else { return nil }
-        return cleaned
+        if currency == "SATS" {
+            return TypedAmount.normalized(price) == "0" ? "0" : TypedAmount.sats(price, max: 2_100_000_000_000_000).map(String.init)
+        }
+        return TypedAmount.price(price, decimalMark: decimalMark)
+    }
+
+    /// The line under the price: what buyers will see, or why Publish is off.
+    var priceNote: String? {
+        guard !trimmed(price).isEmpty else { return nil }
+        guard let normalizedPrice else {
+            return currency == "SATS" ? "Type a whole number of sats, like 21000." : "Can't tell what price this is. Type it like 1250 or 45.50."
+        }
+        return normalizedPrice == trimmed(price) ? nil : "Listed as \(normalizedPrice) \(currency == "SATS" ? "sats" : currency)."
     }
 
     /// What the composer needs before Publish is enabled. `MarketListing`
@@ -33,6 +47,12 @@ struct ListingDraft {
     /// too; a listing the grid would hide is not worth publishing.
     var isComplete: Bool {
         !trimmed(title).isEmpty && normalizedPrice != nil && !imageURLs.isEmpty
+    }
+
+    /// Anything filled in or changed, so closing the form asks first.
+    var hasInput: Bool {
+        ![title, summary, description, price, location].allSatisfy { trimmed($0).isEmpty }
+            || !imageURLs.isEmpty || category != .other || currency != Self.currencies[0]
     }
 
     func content() -> String { trimmed(description) }

@@ -5,7 +5,8 @@
 import { accountKey } from "./account-key.js"
 import { decode } from "nostr-tools/nip19"
 import { pool } from "./pool.js"
-import { byNameMatch, fromRankCopy, isInside, rankPeople, rankTags, tierOf } from "./people-rank.js"
+import { byNameMatch, fromRankCopy, isInside, namedBy, rankPeople, rankTags, tierOf } from "./people-rank.js"
+import { matchesNote, terms } from "./vault-search.js"
 
 // The iPhone's Global search services (SearchRelayDefaults.relays), probed again 2026-10-25: nostr.wine answers people
 // and notes in 0.4-1.3 s, search.nos.today in 0.6-1.6 s (its people now and then 13 s), relay.vertexlab.io and
@@ -67,13 +68,18 @@ function byTier(list, pubkeyOf, c) {
   return list.map((x, i) => [x, i, tierOf(pubkeyOf(x), c)]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(([x]) => x)
 }
 
+const split = (list, test) => { const yes = [], no = []; for (const x of list) (test(x) ? yes : no).push(x); return [yes, no] }
+
 /** What the search relays answered, through the who/when filter and ranked own -> follows -> web of trust -> everyone, with the
  *  Hashtags and Links found in the notes that survived (so they follow the filter too).
  *  `fold` (the default): people and notes from outside your web (you, your follows and `wot`) leave `people` / `notes`
  *  for `outsidePeople` / `outsideNotes`, shown folded under "Outside your web" (Logen 2026-11-13 "go all", option B).
  *  Their hashtags and links stay out, as their notes do. Fails closed: with no `wot` yet only you and your follows are
  *  inside. `fold: false` (a pasted npub, which names one person on purpose) keeps everyone in `people`.
- *  -> { people: [pubkey], notes: [event], outsidePeople: [pubkey], outsideNotes: [event], hashtags: [tag], links: [{ url, title, noteId }] } */
+ *  People whose names don't match, only their bio, leave `people` / `outsidePeople` for `bioPeople` / `outsideBioPeople`,
+ *  shown below the notes (Logen 2026-12-25): a common word listed 30 or more of them first. Someone whose profile isn't
+ *  here yet stays in `people`.
+ *  -> { people: [pubkey], bioPeople: [pubkey], notes: [event], outsidePeople: [pubkey], outsideBioPeople: [pubkey], outsideNotes: [event], hashtags: [tag], links: [{ url, title, noteId }] } */
 export function shapeResults({ people, notes }, query, { me, follows = [], wot, filter = NO_FILTER, now = Date.now() / 1000, fold = true, profileOf, rankCopy, own }) {
   const fset = new Set(follows)
   const allows = pk => filter.who === "you" ? pk === me : filter.who === "follows" ? fset.has(pk) : true
@@ -86,10 +92,14 @@ export function shapeResults({ people, notes }, query, { me, follows = [], wot, 
   // Inside your web: you, follows, your web and people 3+ steps away (Logen 5d1ce4cb). An exact name from outside
   // stays in the fold.
   const inside = pk => !fold || isInside(pk, c)
+  const names = namedBy(query)
+  const named = pk => { const p = fold ? profileOf?.(pk) : null; return !p || names(p) }
   const shownPeople = rankedPeople.filter(inside), shownNotes = rankedNotes.filter(n => inside(n.pubkey))
+  const outsidePeople = rankedPeople.filter(pk => !inside(pk))
+  const [people1, bioPeople] = split(shownPeople, named), [outside1, outsideBioPeople] = split(outsidePeople, named)
   return {
-    people: shownPeople, notes: shownNotes,
-    outsidePeople: rankedPeople.filter(pk => !inside(pk)), outsideNotes: rankedNotes.filter(n => !inside(n.pubkey)),
+    people: people1, bioPeople, notes: shownNotes,
+    outsidePeople: outside1, outsideBioPeople, outsideNotes: rankedNotes.filter(n => !inside(n.pubkey)),
     hashtags: hashtagsIn(shownNotes, query), links: linksIn(shownNotes),
   }
 }
@@ -183,6 +193,9 @@ export const PEOPLE_LIMIT = 30 // serviceProfileLimit
 export const HAVEN_NOTE_LIMIT = 300 // own store (macNoteLimit)
 export const HAVEN_PEOPLE_LIMIT = 100
 export const MAX_NOTES = 200 // most notes one update carries
+export const HAVEN_PAGES = 4 // most pages of HAVEN_NOTE_LIMIT read when your own posts fill them
+const OWN_NOTE_LIMIT = 100 // your own matches, counted for "N in your Vault"
+export const QUIET_MS = 2000 // with nothing found by then, the screen says so while slower servers finish
 const PUBLISH_MS = 100 // coalesces bursts of events into one screen update
 export const HAVEN_SOURCE = "haven"
 const hostLabel = url => { try { return new URL(url).hostname } catch { return url } }
@@ -197,23 +210,33 @@ export const forgetAnswers = () => { answered.clear(); answeredFor = null }
 
 /**
  * Starts one Global search. `onUpdate({ people: [kind 0], notes: [kind 1], sources: [{ id, label, state, count, reason }],
- * finished })` runs as results land; state is "searching" | "found" | "failed". -> cancel(): nothing is published after it.
+ * finished, slow, mine: { count, more } })` runs as results land; state is "searching" | "found" | "failed". -> cancel():
+ * nothing is published after it. `own`: the accounts whose notes are left out, before MAX_NOTES is cut and before a
+ * source's hits are counted; those kept here that match are `mine`, the Vault search's
+ * (`alsoMine(text)`: the other accounts' own, vault-other-accounts.js). `slow`: QUIET_MS have passed.
  * `subscribe`, `online` and the timers are for tests.
  */
-export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate, online = globalThis.navigator?.onLine !== false,
+export function startSearch(text, { vault, me, own = [], alsoMine = null, relays = SEARCH_RELAYS, onUpdate, online = globalThis.navigator?.onLine !== false,
   subscribe = (urls, filter, params) => pool.subscribeEose(urls, filter, params), hardCap = HARD_CAP_MS,
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   const key = text.trim().toLowerCase()
   if (answeredFor !== (me ?? null)) { answered.clear(); answeredFor = me ?? null }
   const people = new Map(), notes = new Map(), sources = new Map()
+  const mineToo = new Set(own), myNotes = new Set(), words = terms(text)
+  let slow = false, quiet = null, moreMine = false
   let done = false, cancelled = false, scheduled = null, started = false, cap = null
   const closers = []
   const add = (id, label) => sources.set(id, { id, label, state: "searching", count: 0, hits: new Set(), open: 0, reasons: [] })
+  const countMine = ev => { if (words && matchesNote(words, ev) && !myNotes.has(ev.id)) { myNotes.add(ev.id); publishSoon() } }
   const take = (src, ev) => {
     if (done || !ev?.id) return
     if (ev.kind === 0) { const have = people.get(ev.pubkey); if (!have || ev.created_at > have.created_at) people.set(ev.pubkey, ev) }
-    else if (ev.kind === 1) notes.set(ev.id, ev)
-    else return
+    else if (ev.kind !== 1) return
+    else if (!mineToo.has(ev.pubkey)) notes.set(ev.id, ev)
+    else { // yours: counted for the Vault, never a hit here. Only this browser's copies, which its search reads.
+      if (src.id === HAVEN_SOURCE && ev.pubkey === me) countMine(ev)
+      return
+    }
     src.hits.add(ev.kind === 0 ? `p:${ev.pubkey}` : ev.id)
     src.count = src.hits.size
     publishSoon()
@@ -223,6 +246,7 @@ export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate,
     notes: sortNotes([...notes.values()]).slice(0, MAX_NOTES),
     sources: [...sources.values()].map(({ id, label, state, count, reason }) => ({ id, label, state, count, reason })),
     finished: [...sources.values()].every(s => s.state !== "searching"),
+    slow, mine: { count: myNotes.size, more: moreMine },
   })
   const publish = () => {
     scheduled = null
@@ -235,7 +259,7 @@ export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate,
   const finish = snap => {
     if (done) return
     done = true
-    clearTimer(cap)
+    clearTimer(cap); clearTimer(quiet)
     if (scheduled) { clearTimer(scheduled); scheduled = null }
     if (snap.people.length || snap.notes.length) {
       answered.delete(key); answered.set(key, { people: snap.people, notes: snap.notes })
@@ -254,11 +278,25 @@ export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate,
   // This browser's Haven: offline too. The notes Haven keeps and your own, and the profiles it holds.
   add(HAVEN_SOURCE, "This browser")
   const haven = sources.get(HAVEN_SOURCE)
+  // The feed store keeps your own posts too: a page they fill is read on from, so others' older notes still show.
+  const readFeed = async () => {
+    const first = await vault.feed.query([{ kinds: [1], search: text, limit: HAVEN_NOTE_LIMIT }, { kinds: [0], search: text, limit: HAVEN_PEOPLE_LIMIT }]).catch(() => [])
+    let page = first.filter(ev => ev?.kind === 1), others = 0
+    for (const ev of first) take(haven, ev)
+    for (let n = 1; mineToo.size && n < HAVEN_PAGES && page.length >= HAVEN_NOTE_LIMIT && !done; n++) {
+      others += page.filter(ev => !mineToo.has(ev.pubkey)).length
+      if (others >= MAX_NOTES) return
+      const until = Math.min(...page.map(ev => ev.created_at)) // that second again: hits are kept once
+      page = await vault.feed.query({ kinds: [1], search: text, until, limit: HAVEN_NOTE_LIMIT }).catch(() => [])
+      for (const ev of page) take(haven, ev)
+    }
+  }
   if (vault) {
     Promise.all([
-      vault.feed.query([{ kinds: [1], search: text, limit: HAVEN_NOTE_LIMIT }, { kinds: [0], search: text, limit: HAVEN_PEOPLE_LIMIT }]).catch(() => []),
-      me ? vault.outbox.query({ kinds: [1], authors: [me], search: text, limit: 100 }).catch(() => []) : [],
-    ]).then(([feed, own]) => { for (const ev of [...own, ...feed]) take(haven, ev); settle(haven, false) })
+      readFeed(),
+      alsoMine?.(text).then(evs => { if (!done) evs.forEach(countMine) }).catch(() => {}),
+      me ? vault.outbox.query({ kinds: [1], authors: [me], search: text, limit: OWN_NOTE_LIMIT }).catch(() => []).then(evs => { if (evs.length >= OWN_NOTE_LIMIT) moreMine = true; for (const ev of evs) take(haven, ev) }) : null,
+    ]).then(() => settle(haven, false))
   } else settle(haven, true, "Vault not open")
 
   for (const url of relays) {
@@ -274,7 +312,8 @@ export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate,
           maxWait: hardCap + 1000, // the cap below ends it first and calls it "timed out"
           onevent: ev => take(src, ev),
           onclose: reasons => {
-            const why = [reasons].flat().find(r => r && !/closed automatically on eose|closed by caller/i.test(r))
+            // Each reason is { url, reason } (nostr-tools 2.25), a plain string in earlier versions.
+            const why = [reasons].flat().map(r => (typeof r === "object" ? r?.reason : r)).find(r => r && !/closed automatically on eose|closed by caller/i.test(r))
             if (why) src.reasons.push(String(why))
             if (--src.open === 0) settle(src, src.reasons.length >= 2, shortReason(src.reasons[0])) // failed: neither REQ was answered
           },
@@ -289,6 +328,8 @@ export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate,
     closers.forEach(c => { try { c.close() } catch {} })
   }, hardCap + 200)
 
+  quiet = setTimer(() => { slow = true; if (!people.size && !notes.size) publish() }, QUIET_MS)
+
   const before = answered.get(key)
   if (before) { for (const ev of before.people) people.set(ev.pubkey, ev); for (const ev of before.notes) notes.set(ev.id, ev) }
   // The first screen at once: what this query found last time, and every source "searching".
@@ -298,7 +339,7 @@ export function startSearch(text, { vault, me, relays = SEARCH_RELAYS, onUpdate,
     cancelled = true
     if (done) return
     done = true
-    clearTimer(cap)
+    clearTimer(cap); clearTimer(quiet)
     if (scheduled) clearTimer(scheduled)
     closers.forEach(c => { try { c.close() } catch {} })
   }

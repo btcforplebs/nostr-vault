@@ -1,18 +1,12 @@
 package com.nostrvault.ui.components
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
+import com.nostrvault.service.LowData
+import com.nostrvault.service.rememberLowData
 import com.nostrvault.vaultguide.FillYourFeedPhase
 import com.nostrvault.vaultguide.FillYourVaultCoordinator
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Light media while a new account fills its feed and on a slow link (Logen's
@@ -26,22 +20,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * - A photo loads its `imeta` `thumb` when the author gave one; otherwise
  *   the photo itself, decoded small.
  * - Tapping still opens the full media viewer, which loads everything.
+ *
+ * Slow means a slow link ([LowData.slowLink]) or Low data on ([LowData]).
  */
 object LiteMedia {
     /** Decode size for a photo with no thumbnail, in px (the feed asks 800). */
     const val PHOTO_DECODE_PX = 400
-
-    /** Below this the link counts as slow (about 3G). */
-    const val SLOW_KBPS = 2_000
-
-    private val _slowLink = MutableStateFlow(false)
-    val slowLink: StateFlow<Boolean> = _slowLink.asStateFlow()
-
-    @Volatile private var started = false
-
-    /** Slow: a known downstream estimate under [SLOW_KBPS], or Data Saver on for this app. */
-    fun isSlow(downKbps: Int, dataSaverOn: Boolean): Boolean =
-        dataSaverOn || (downKbps in 1 until SLOW_KBPS)
 
     /**
      * On while the guide is up (a card, or browsing with the meter), while a
@@ -64,34 +48,14 @@ object LiteMedia {
 
     private fun isWebUrl(s: String): Boolean =
         s.startsWith("https://", ignoreCase = true) || s.startsWith("http://", ignoreCase = true)
-
-    /** Watches the default network once per process. */
-    fun ensureStarted(context: Context) {
-        if (started) return
-        synchronized(this) {
-            if (started) return
-            started = true
-        }
-        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        fun update(caps: NetworkCapabilities?) {
-            val saver = cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-            _slowLink.value = isSlow(caps?.linkDownstreamBandwidthKbps ?: 0, saver)
-        }
-        runCatching {
-            update(cm.getNetworkCapabilities(cm.activeNetwork))
-            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update(caps)
-            })
-        }
-    }
 }
 
 /** True while feed media should load light ([LiteMedia]). */
 @Composable
 fun rememberLiteMedia(): Boolean {
-    LiteMedia.ensureStarted(LocalContext.current)
+    val lowData = rememberLowData()
     val phase by FillYourVaultCoordinator.phase.collectAsState()
     val locked by FillYourVaultCoordinator.locked.collectAsState()
-    val slow by LiteMedia.slowLink.collectAsState()
-    return LiteMedia.isOn(phase, locked, slow)
+    val slow by LowData.slowLink.collectAsState()
+    return LiteMedia.isOn(phase, locked, slow || lowData)
 }

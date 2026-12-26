@@ -12,6 +12,13 @@
 //! - `ingress` dials own devices only, since a dial sends this node's address.
 //! - own devices' sharing has no byte or connection caps: those are for
 //!   strangers, in their own stack.
+//!
+//! A paired device that moved to FIPS Node reaches this engine with FIPS
+//! Node's key, not its NV mesh key. The apps check the device's binding
+//! (haven-go `mesh_node_binding.go`) and list the bound node npub here too,
+//! beside the mesh npub, so a mixed pair (one side on FIPS Node, one still on
+//! this engine) keeps working. The list stays the only input: this module
+//! never sees a binding, only npubs the app already checked.
 
 use std::collections::HashSet;
 use std::net::Ipv6Addr;
@@ -219,6 +226,34 @@ mod tests {
         let hostile = format!("{npub}\"]\n      policy: open #");
         let closed = OwnDevices::parse(&[hostile]).unwrap().expect("still own-devices mode");
         assert!(closed.npubs.is_empty() && closed.addresses.is_empty());
+    }
+
+    #[test]
+    fn a_bound_fips_node_npub_is_an_own_device() {
+        // Mixed pair: the phone's mesh key and the FIPS Node key it bound
+        // are both listed; packets from either reach the owners' stack, a
+        // stranger's go to the strangers' stack.
+        let (phone_mesh, phone_node, stranger) = (Identity::generate(), Identity::generate(), Identity::generate());
+        let own = OwnDevices::parse(&[phone_mesh.npub(), phone_node.npub()]).unwrap().unwrap();
+        assert!(own.contains(&phone_node.npub()) && own.contains(&phone_mesh.npub()));
+        let me: Ipv6Addr = "fd00::3".parse().unwrap();
+        let (node_src, stranger_src) = (phone_node.address().to_ipv6(), stranger.address().to_ipv6());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (stack_tx, stack_rx) = std::sync::mpsc::channel();
+        let (strangers_tx, strangers_rx) = std::sync::mpsc::channel();
+        for p in [v6(node_src), v6(stranger_src)] {
+            tx.send(p).unwrap();
+        }
+        drop(tx);
+        filter(rx, me, own.addresses.clone(), stack_tx, Some(strangers_tx));
+        assert_eq!(stack_rx.try_iter().collect::<Vec<_>>(), vec![v6(node_src)]);
+        assert_eq!(strangers_rx.try_iter().collect::<Vec<_>>(), vec![v6(stranger_src)]);
+        // Re-bound (FIPS Node reset): the app lists the new node only, so the
+        // old node's packets are a stranger's.
+        let new_node = Identity::generate();
+        let rebound = OwnDevices::parse(&[phone_mesh.npub(), new_node.npub()]).unwrap().unwrap();
+        assert!(!rebound.addresses.contains(&node_src));
+        assert!(rebound.addresses.contains(&new_node.address().to_ipv6()));
     }
 
     #[test]

@@ -120,5 +120,10 @@ final class RelayListsLiveChangeTests: XCTestCase {
         XCTAssertEqual(try read(config.blastrRelaysFile), inputs.blastrRelays)
         XCTAssertEqual(try read(RelayConfiguration.dmRelaysFile), ["wss://dm.example"])
         XCTAssertEqual(try read(config.importSeedRelaysFile), RelayCheck.importSeeds(fixed: inputs.importSeedRelays, own: []))
+
+        // Setup's first import leaves out what was switched off in the relay check.
+        let off = try XCTUnwrap(inputs.importSeedRelays.first)
+        try RelayConfiguration.writeReloadableListFiles(config: config, inputs: inputs, under: root, skipping: [off])
+        XCTAssertEqual(try read(config.importSeedRelaysFile), Array(inputs.importSeedRelays.dropFirst()))
     }
 }

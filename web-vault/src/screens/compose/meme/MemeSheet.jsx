@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { filterTemplates, imgflipTop100, templateOfGif } from "./templates.js"
 import { GifGrid } from "./GifGrid.jsx"
+import { backCloses } from "../../../components/back-closes.js"
 import { MemeEditor } from "./MemeEditor.jsx"
 // Vite only: node tests load this file without a CSS loader.
 if (import.meta.env) import("./meme.css")
@@ -13,14 +14,22 @@ export function MemeSheet({ onAttach, onClose }) {
   const ref = useRef(null)
   const [side, setSide] = useState("templates")
   const [template, setTemplate] = useState(null)
+  const written = useRef(false) // captions in the editor (MemeEditor `onWritten`)
+  const leaveEditor = () => { if (!written.current || globalThis.confirm("Go back without this meme? Your captions will be lost.")) { written.current = false; setTemplate(null) } }
+  // The browser's Back, or a swipe, steps back inside the sheet, as its own button does: from the captions (asked first)
+  // to the pictures, then to the note. Each one uses up the history entry, so another is added while the sheet stays.
+  const back = useRef(null)
+  back.current = () => (template ? leaveEditor() : onClose())
+  const [entry, setEntry] = useState(0)
+  useEffect(() => backCloses(() => { back.current(); setEntry(n => n + 1) }), [entry])
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal?.(); return () => d?.open && d.close() }, [])
   return (
     <dialog ref={ref} class="mod-dialog meme-sheet" aria-label={template ? `Meme: ${template.name}` : "Make a meme"}
-      onClose={onClose} onCancel={e => { e.preventDefault(); template ? setTemplate(null) : onClose() }}
+      onClose={onClose} onCancel={e => { e.preventDefault(); template ? leaveEditor() : onClose() }}
       onClick={e => { e.stopPropagation(); if (e.target === ref.current && !template) onClose() }}>
       <div class="mod-body">
         {template
-          ? <MemeEditor template={template} onBack={() => setTemplate(null)} onAttach={onAttach} />
+          ? <MemeEditor template={template} onBack={leaveEditor} onAttach={onAttach} onWritten={yes => { written.current = yes }} />
           : <>
             <header class="compose-vault-head">
               <button type="button" class="small" onClick={onClose}>Cancel</button>

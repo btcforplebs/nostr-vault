@@ -243,14 +243,13 @@ class GlobalSearchTest {
     // ── Relay list ───────────────────────────────────────────────────
 
     @Test
-    fun `defaults drop nostr band and noswhere`() {
+    fun `defaults drop the servers that do not answer a search`() {
         assertEquals(
             listOf(
                 "wss://nostr.wine",
                 "wss://search.nos.today",
                 "wss://relay.vertexlab.io",
                 "wss://profiles.nostrver.se",
-                "wss://index.hzrd149.com",
             ),
             DEFAULT_SEARCH_RELAYS,
         )

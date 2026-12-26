@@ -6,9 +6,6 @@ import os.log
 
 private let logger = Logger(subsystem: "com.havenapp", category: "fips-node-link")
 
-/// On master only the iPhone and iPad side is used (`presence`). `start`, the
-/// Mac's side, comes with #4009's own port; until then nothing calls it.
-///
 /// Nostr Vault's one checked link to FIPS Node on this device. On the Mac: a signed v2
 /// `hello` on launch, on coming to the front, and every 30 s while the app
 /// runs, under the name "Nostr Vault" (FIPS Node's Apps list shows it

@@ -27,6 +27,12 @@ data class MediaServersDraft(
 
     val hasChanges: Boolean get() = changeCount > 0
 
+    /** The typed servers taken off since the last Save. */
+    val removed: List<String> get() = savedMirrors - mirrors.toSet()
+
+    /** The owner removed the last server: only then may Save publish an empty list. A list that was already empty isn't that. */
+    val removesLast: Boolean get() = savedMirrors.isNotEmpty() && mirrors.isEmpty()
+
     /** Adds a typed or suggested server to the list on screen; unchanged when blank or already there. */
     fun addMirror(typed: String): MediaServersDraft {
         val url = normalized(typed) ?: return this

@@ -348,6 +348,8 @@ struct HavenConfig: Codable, Equatable {
         combined.formUnion(blacklistedNpubs)
         return Array(combined)
     }
+    /// Block changes the published list doesn't show yet (npub: changes).
+    var unpublishedBlocksPerAccount: [String: UnpublishedBlocks] = [:]
     // Last processed/published Kind 10000 event timestamp per account (npub: created_at)
     var blockedNpubsLastSyncTimestamp: [String: Int64] = [:]
 
@@ -393,7 +395,7 @@ struct HavenConfig: Codable, Equatable {
         case relayListsPerAccount
         case whitelistedNpubs, whitelistedNpubsFile
         case blacklistedNpubs, blacklistedNpubsFile
-        case blockedNpubsPerAccount
+        case blockedNpubsPerAccount, unpublishedBlocksPerAccount
         case reachPerAccount
         case blockedNpubsLastSyncTimestamp
         case activeAccountNpub
@@ -610,6 +612,7 @@ struct HavenConfig: Codable, Equatable {
         blacklistedNpubsFile = try container.decodeIfPresent(String.self, forKey: .blacklistedNpubsFile) ?? defaults.blacklistedNpubsFile
         
         blockedNpubsPerAccount = try container.decodeIfPresent([String: [String]].self, forKey: .blockedNpubsPerAccount) ?? defaults.blockedNpubsPerAccount
+        unpublishedBlocksPerAccount = (try? container.decodeIfPresent([String: UnpublishedBlocks].self, forKey: .unpublishedBlocksPerAccount)) ?? [:]
         blockedNpubsLastSyncTimestamp = try container.decodeIfPresent([String: Int64].self, forKey: .blockedNpubsLastSyncTimestamp) ?? defaults.blockedNpubsLastSyncTimestamp
 
         activeAccountNpub = try container.decodeIfPresent(String.self, forKey: .activeAccountNpub) ?? defaults.activeAccountNpub
@@ -621,7 +624,8 @@ struct HavenConfig: Codable, Equatable {
             ?? defaults.relayListsPerAccount
 
         // Migration: move global NIP-46 config into per-account dict
-        if accountBunkerConfigs.isEmpty {
+        // (not a signer that hasn't answered setup yet: whose it is isn't known)
+        if accountBunkerConfigs.isEmpty, hasCompletedSetup || setupMode != SetupResume.signerPending {
             adoptGlobalBunkerConfigForOwner()
         }
 

@@ -514,6 +514,7 @@ extension VaultView {
                         }
                         self.pageNoteAccount = accounts
                         self.zapMap = finalGivenMap
+                        self.zapReceiptMap = [:]
                         if !newDisplay.isEmpty { self.zapsHasLoadedOnce = true }
                         self.displayPass &+= 1
                     }
@@ -528,11 +529,13 @@ extension VaultView {
                     }
 
                     let excludeSelf = (currentZapsFilter == .onMyNotes)
-                    let (zMap, lastZapAt) = VaultActivity.zapsOnPosts(
+                    let receiptById = Dictionary(zapReceipts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                    let (zMap, lastZapAt, receipts) = VaultActivity.zapsOnPosts(
                         // Zaps between the accounts shown aren't "on your posts".
                         parsedReceipts.filter { !(excludeSelf && isOwn($0.parsed.senderPubkey)) }.map {
                             VaultActivity.Zap(sender: $0.parsed.senderPubkey, target: $0.parsed.targetNoteId,
-                                              sats: $0.parsed.amountSats, at: receiptTimes[$0.receiptId] ?? 0)
+                                              sats: $0.parsed.amountSats, at: receiptTimes[$0.receiptId] ?? 0,
+                                              receipt: receiptById[$0.receiptId])
                         },
                         targets: targetNoteIds, owner: owner, excludeOwner: excludeSelf,
                         isBlocked: { blacklist.contains($0) })
@@ -556,6 +559,7 @@ extension VaultView {
                         }
                         self.pageNoteAccount = accounts
                         self.zapMap = finalZMap
+                        self.zapReceiptMap = receipts
                         if !newDisplay.isEmpty { self.zapsHasLoadedOnce = true }
                         self.displayPass &+= 1
                     }
@@ -645,14 +649,14 @@ extension VaultView {
                         let amountSats = Int64(LiveChat.zapAmountSats(receiptTags: receipt.tags,
                                                                          requestTags: zapReq["tags"] as? [[String]] ?? []))
                         noteZaps.append(VaultActivity.Zap(sender: senderPubkey, target: targetId,
-                                                          sats: amountSats, at: receipt.created_at))
+                                                          sats: amountSats, at: receipt.created_at, receipt: receipt))
                     }
                 }
                 // A zap receipt is signed by the wallet server, so the relay's
                 // block list never catches it: the zapper is checked here.
-                let zMap = VaultActivity.zapsOnPosts(noteZaps, targets: displayedIds, owner: owner,
+                let (zMap, _, zapReceiptsByNote) = VaultActivity.zapsOnPosts(noteZaps, targets: displayedIds, owner: owner,
                                                      excludeOwner: false,
-                                                     isBlocked: { blacklist.contains($0) }).zappers
+                                                     isBlocked: { blacklist.contains($0) })
 
                 // Repost map: noteId -> [reposter pubkeys]
                 var rpMap: [String: [String]] = [:]
@@ -693,6 +697,7 @@ extension VaultView {
                     self.reactionEmojiMap = finalRxEmojis
                     self.latestReactionDates = finalReactionDates
                     self.zapMap = finalZMap
+                    self.zapReceiptMap = zapReceiptsByNote
                     self.repostMap = finalRpMap
                     self.quoteMap = finalQtMap
                     self.notesHasLoadedOnce = true

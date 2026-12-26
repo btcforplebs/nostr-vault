@@ -56,7 +56,11 @@ final class FipsURLTests: XCTestCase {
         XCTAssertEqual(FipsURL.hostHeader(forViewer: viewer), "\(real).fips:4881")
         XCTAssertEqual(FipsURL.navigation(to: site, isMainFrame: true, fromMesh: true), .load(viewer))
         XCTAssertEqual(FipsURL.typedURL("\(real).fips:4881/fips/"), site)
-        // The engine's loopback door dials port 80 only.
+        // FIPS Node's tunnel carries the port; the engine's loopback door can't.
+        let node = FipsNodeRouteLogic.ingressBase(meshNpub: real, boundNodes: [:], useDNS: false)!
+        XCTAssertTrue(FipsURL.reachesPort(base: node, forViewer: viewer))
+        XCTAssertEqual(FipsURL.ingressURL(base: node, forViewer: viewer)?.port, 4881)
+        XCTAssertEqual(FipsURL.ingressURL(base: node, forViewer: viewer)?.path, "/fips")
         XCTAssertFalse(FipsURL.reachesPort(base: base, forViewer: viewer))
         XCTAssertNil(FipsURL.ingressURL(base: base, forViewer: viewer))
         // Still mesh-only: never the internet, never a non-npub .fips host.
@@ -68,12 +72,7 @@ final class FipsURLTests: XCTestCase {
         XCTAssertNil(FipsURL.ingressURL(base: url("http://example.com:4881/"), forViewer: viewer))
     }
 
-    func testAMeshRouteIsAFipsAddressOnATunnel() {
-        XCTAssertTrue(FipsURL.hasMeshRoute(interfaces: [("lo0", "::1"), ("utun7", "fd9b:1c2d:3e4f::1")]))
-        XCTAssertFalse(FipsURL.hasMeshRoute(interfaces: [("en0", "fd2d:b864:a993::43a")]), "a router's LAN prefix is not the mesh")
-        XCTAssertFalse(FipsURL.hasMeshRoute(interfaces: [("utun3", "fe80::1"), ("utun4", "2001:db8::1")]))
-        XCTAssertFalse(FipsURL.hasMeshRoute(interfaces: [("utun5", "fd7a:115c:a1e0::1")]), "Tailscale is not the mesh")
-        XCTAssertFalse(FipsURL.hasMeshRoute(interfaces: []))
+    func testTheDevicesOwnInterfacesAreRead() {
         XCTAssertTrue(FipsURL.interfaceAddresses().contains { $0.name == "lo0" && $0.address == "::1" },
                       "reads the device's own interfaces")
     }

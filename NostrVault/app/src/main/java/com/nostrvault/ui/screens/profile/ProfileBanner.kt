@@ -134,7 +134,8 @@ internal fun ProfileBanner(
                     } else Modifier,
                 ),
         ) {
-            if (bannerUrl != null) {
+            // No banner in Low data (MediaPolicy.loadsDecor): the plain header shows.
+            if (bannerUrl != null && com.nostrvault.data.model.MediaPolicy.loadsDecor(com.nostrvault.service.rememberLowData())) {
                 AsyncImage(
                     model = bannerUrl,
                     contentDescription = null,

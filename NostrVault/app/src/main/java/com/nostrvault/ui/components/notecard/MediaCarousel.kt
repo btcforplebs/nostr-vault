@@ -23,6 +23,7 @@ import com.nostrvault.fips.MeshMediaStatus
 import com.nostrvault.fips.meshAuthor
 import androidx.compose.ui.semantics.contentDescription
 import com.nostrvault.ui.theme.*
+import com.nostrvault.service.rememberLowData
 
 @Composable
 internal fun MediaCarousel(
@@ -30,7 +31,8 @@ internal fun MediaCarousel(
     tags: List<List<String>>,
     origin: Long,
     onMediaClick: (Int) -> Unit,
-    autoplay: Boolean = false,
+    /** Videos play in place after a tap (see MediaPreviewRow `inlineVideos`). */
+    inline: Boolean = false,
     /** Thumbnails only ([LiteMedia]). */
     lite: Boolean = false,
     author: String? = null,
@@ -84,7 +86,14 @@ internal fun MediaCarousel(
             val url = urls[page]
             var loaded by remember(url) { mutableStateOf(false) }
             var failed by remember(url) { mutableStateOf(false) }
+            var overCap by remember(url) { mutableStateOf<Throwable?>(null) }
+            // A failed photo tries again after 2, 8 and 30 s, then offers "Try again" (MediaRetry).
+            val retry = rememberMediaRetry(url, failed)
             val meshPhases by MeshMediaStatus.phases.collectAsState()
+            // Low data: a photo's small copy, the original up to 5 MB, or a tap box (MediaPolicy).
+            val lowDataPhoto = rememberLowData() && !isVideoUrl(url)
+            val photo = rememberPhotoLoad(url, tags, com.nostrvault.data.model.MediaPolicy.PhotoPurpose.FEED)
+            val tapBox = lowDataPhoto && (photo.isTap || overCap != null)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -101,16 +110,24 @@ internal fun MediaCarousel(
                 )
                 AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .data(remember(url, tags, lite) { if (lite) LiteMedia.imageModel(tags, url) else feedImageModel(tags, url) })
+                        .data(remember(url, tags, lite, lowDataPhoto, photo) {
+                            when {
+                                lowDataPhoto -> photo.model
+                                lite -> LiteMedia.imageModel(tags, url)
+                                else -> feedImageModel(tags, url)
+                            }
+                        })
                         .meshAuthor(author)
                         .size(if (lite) LiteMedia.PHOTO_DECODE_PX else 800)
+                        .withReadCap(if (lowDataPhoto) photo.readCap else 0)
+                        .setParameter("retry", retry.key, memoryCacheKey = null)
                         .crossfade(100)
                         .build(),
                     contentDescription = null,
                     // Photos fill the frame edge to edge (iOS #286). A video is shown whole: its
                     // player fits, and a cropped poster would show a different picture.
                     contentScale = if (isVideoUrl(url)) ContentScale.Fit else ContentScale.Crop,
-                    onError = { if (!(lite && isVideoUrl(url)) && (!isVideoUrl(url) || com.nostrvault.data.model.BlossomUri.isUri(url))) failed = true },
+                    onError = { if (lowDataPhoto && it.result.throwable.isOverReadCap()) overCap = it.result.throwable else if (!(lite && isVideoUrl(url)) && (!isVideoUrl(url) || com.nostrvault.data.model.BlossomUri.isUri(url))) failed = true },
                     onSuccess = { result ->
                         loaded = true
                         failed = false
@@ -128,13 +145,18 @@ internal fun MediaCarousel(
                 }
                 // A broken photo the mesh isn't answering for (its overlay says so itself).
                 if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
-                    MediaFailedPlaceholder(url = url)
+                    MediaFailedPlaceholder(url = url, onTryAgain = if (retry.gaveUp) retry::tryAgain else null)
                 }
-                if (isVideoUrl(url) && autoplay && page == pagerState.currentPage) {
+                if (tapBox) {
+                    TapToLoadPhoto(url, photo.sizeLabel ?: com.nostrvault.data.model.MediaPolicy.sizeLabel(overCap.overCapBytes()), Modifier.matchParentSize())
+                }
+                if (isVideoUrl(url) && inline && page == pagerState.currentPage) {
                     // Only the page in view is a candidate; the others keep a poster.
                     InlineFeedVideo(
                         key = MediaSourceKey(origin, page),
                         url = url,
+                        preload = rememberVideoPreload(tags, url, lite),
+                        onOpen = { onMediaClick(page) },
                         modifier = Modifier.matchParentSize(),
                         onPiP = { onMediaClick(page) },
                     )

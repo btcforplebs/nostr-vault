@@ -46,19 +46,26 @@ async function show(ctx, me, event, held = null, checked = true) {
   changed()
 }
 
-/** Reads the newest list (Haven at once, then the relays) and opens its private part. `retry`: tries again to open one
+/** Reads the newest list (Haven at once, then the relays) and opens its private part. A list the relays couldn't be
+ *  asked for is read again each time, so one opened offline fills in later. `retry`: tries again to open one
  *  that couldn't be (the signer was away). -> state */
 export async function loadBookmarks(ctx, { latest = latestList, retry = false } = {}) {
   const me = ctx.session.pubkey
   if (state.pubkey !== me) { state = blank(me); loading = null }
-  if (state.event === undefined) {
-    const run = loading ??= latest(ctx, BOOKMARKS_KIND).then(r => show(ctx, me, r.event, null, r.checked)).finally(() => { if (loading === run) loading = null })
+  // The signer first, and at once: it may be back while the relays still can't be reached.
+  const reopened = retry && state.privateNote ? reopen(ctx, me) : null
+  if (state.event === undefined || !state.checked) {
+    const run = loading ??= latest(ctx, BOOKMARKS_KIND).then(r => show(ctx, me, r.event ?? state.event, null, !!r.checked || !!r.noneFound)).finally(() => { if (loading === run) loading = null })
     await run
-  } else if (retry && state.privateNote) {
-    const { event } = state, priv = await opened(ctx, event)
-    if (!priv.privateNote && state.pubkey === me && state.event?.id === event?.id) { state = { ...state, ...priv }; changed() }
   }
+  await reopened
   return state
+}
+
+/** Tries again to open the private part of the list shown. */
+async function reopen(ctx, me) {
+  const { event } = state, priv = await opened(ctx, event)
+  if (!priv.privateNote && state.pubkey === me && state.event?.id === event?.id) { state = { ...state, ...priv }; changed() }
 }
 
 /**

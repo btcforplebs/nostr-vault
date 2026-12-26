@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.nostrvault.ui.components.PermissionRefusedDialog
+import com.nostrvault.ui.components.RefusedPermission
 import com.nostrvault.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -58,9 +60,11 @@ internal fun DivineVideoArea(clip: PickedClip?, busy: Boolean, onPicked: (Uri) -
     }
     // The manifest declares CAMERA (QR scanning), so the system camera intent
     // is refused until the permission is granted.
+    var refused by remember { mutableStateOf(false) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchCamera()
+        if (granted) launchCamera() else refused = true
     }
+    if (refused) PermissionRefusedDialog(RefusedPermission.CAMERA) { refused = false }
 
     val limit = ModeComposeViewModel.RECORD_LIMIT_SECONDS
     // The one rule a diVine has, said before anything is picked.

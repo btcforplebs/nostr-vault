@@ -13,7 +13,8 @@ struct HomeVault: Codable, Equatable {
 
 struct HomeVaultItem: Codable, Equatable, Identifiable {
     /// event and blob go to the home vault over the mesh; mirror is the
-    /// public upload of a blob the note already links to (kiosk-only blob);
+    /// public upload of a blob a note already links to (queued by older
+    /// versions only: a post now waits for that upload, MediaPostQueue);
     /// fileNote is a kind 1063 or 5 for the vault's /files, signed with the
     /// mesh key when sent (HomeVaultFileNoteLane.swift).
     enum Kind: String, Codable { case event, blob, mirror, fileNote }
@@ -432,11 +433,14 @@ extension HomeVaultLogic {
     /// vault to pass a photo on, and uploads it only if it is still missing.
     static let forwardFallbackDelay: TimeInterval = 15 * 60
 
+    static func phoneUploadsItself(waitingSince: Date?, now: Date) -> Bool {
+        waitingSince.map { now.timeIntervalSince($0) >= forwardFallbackDelay } ?? false
+    }
+
     /// Signer prompts one Send now tap may cause with a bunker signer.
     static let maxPromptsPerTap = 10
 
-    /// The link a note carries when only this phone and the kiosk hold the
-    /// blob: where it will be once the public upload goes through (BUD-01
+    /// The link of a blob the home vault passed on to a public server (BUD-01
     /// `/<sha256>.<ext>`). Never a fipsmesh or loopback address (Tao).
     static func publicBlobURL(server: String, sha256: String, contentType: String) -> URL? {
         guard isPublicServer(server) else { return nil }
@@ -484,11 +488,6 @@ extension HomeVaultLogic {
     static func forwardServer(phoneMirrors: [String], ownerServerList: [String]) -> String? {
         guard phoneMirrors.isEmpty else { return nil }
         return ownerServerList.first(where: isPublicServer)
-    }
-
-    /// The first configured server a public note may name, if any.
-    static func linkServer(mirrors: [String], sha256: String, contentType: String) -> String? {
-        mirrors.first { publicBlobURL(server: $0, sha256: sha256, contentType: contentType) != nil }
     }
 }
 

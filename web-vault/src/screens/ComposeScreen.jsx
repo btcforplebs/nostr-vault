@@ -13,7 +13,8 @@ import { publishOnly, republishOnly } from "../net/publish-only.js"
 import { composeRelays } from "../net/relays-feed.js"
 import { RelaysOnlyLine } from "./compose/RelaysOnlyLine.jsx"
 import { NOTE_SENT_EVENT, composeTarget, findNote, quoteOf, replyTags } from "../net/actions.js"
-import { MAX_PHOTOS, imetaTag, mediaServers, uploadPhoto } from "../net/upload.js"
+import { MAX_PHOTOS, imetaTag, knownMediaServers, uploadPhoto } from "../net/upload.js"
+import { MAX_UPLOAD_BYTES, VIDEO_TOO_BIG } from "../net/upload-limit.js"
 import { compressImage } from "../net/image-compress.js"
 import { previewOf } from "../net/upload-preview.js" // a photo's thumb / a video's poster for Media grids
 import { uploadQuality } from "../net/upload-quality.js"
@@ -27,7 +28,8 @@ import { Avatar } from "../components/Avatar.jsx"
 import { fetchProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { PostResult } from "./compose/PostResult.jsx"
-import { canGoBack } from "../components/nav-depth.js"
+import { canGoBack, goBack } from "../components/nav-depth.js"
+import { showToast } from "../components/Toast.jsx"
 import { takeKeyboard } from "./compose/keyboard.js"
 import { draftKey, forgetIfSent, idbDrafts, reachedRelay } from "./compose/drafts.js"
 import { stoppable } from "./compose/stoppable-signer.js"
@@ -50,7 +52,8 @@ import { ComposeAttachments } from "./compose/ComposeAttachments.jsx"
 import { ComposeToolbar } from "./compose/ComposeToolbar.jsx"
 import { attachmentOf } from "./compose/vault-attachment.js"
 import { ComposePreview } from "./compose/ComposePreview.jsx"
-import { isMedia } from "./compose/media-kind.js"
+import { isMedia, isVideo, withType } from "./compose/media-kind.js"
+import { pastedFiles } from "./compose/pasted-files.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, eventHasSecretKey } from "../net/secret-key-leak.js"
 
@@ -195,7 +198,11 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const unsent = useRef(null) // the signed note no relay took, sent again as it is when Post is tapped on it again
   const [leaving, setLeaving] = useState(false) // the iPhone's "Save this note as a draft?" on Cancel
   // Leaving the composer mid-countdown is an Undo: the note stays as a draft, nothing is signed.
-  useEffect(() => () => countdown.current?.cancel(), [])
+  const leftWaiting = useRef(false)
+  leftWaiting.current = !!waitPost
+  useEffect(() => () => {
+    if (countdown.current?.cancel() || leftWaiting.current) showToast({ key: "compose-left", icon: "warn", message: "Not posted. Your note is saved as a draft." })
+  }, [])
   // Read on every render: going from a reply to the Post button keeps this screen mounted and only changes the hash.
   const target = fixed ?? composeTarget()
   // What the composer shows, as of the last render: the countdown posts this when it ends, not what was there at the tap.
@@ -265,7 +272,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     queue.current = queue.current.then(async () => {
       if (stop.signal.aborted) return
       try {
-        servers.current ??= await mediaServers(ctx)
+        servers.current ??= await knownMediaServers(ctx)
         const onProgress = progress => update(id, { progress })
         const ready = await compressImage(file, { quality: uploadQuality() }) // Standard: 2048 px JPEG, no metadata; a video as it is
         const [size, up] = await Promise.all([pixelSize(ready), uploadPhoto(ready, { ctx, servers: servers.current, signal: stop.signal, onProgress, preview: previewOf })])
@@ -312,9 +319,12 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // Added once the note is with the signer it couldn't be in it, and would be cleared with it: said, not taken.
   const goingOut = () => { if (sending.current) setErr("Not added: your note is already going out."); return sending.current }
   const addFiles = files => {
-    const media = [...files].filter(isMedia)
-    if (!media.length || goingOut()) return
-    setErr("")
+    const picked = [...files].map(withType).filter(isMedia)
+    if (!picked.length || goingOut()) return
+    // A video over the limit is refused before it is read; what was picked with it still goes in.
+    const media = picked.filter(f => !(isVideo(f) && f.size > MAX_UPLOAD_BYTES))
+    setErr(media.length < picked.length ? VIDEO_TOO_BIG : "")
+    if (!media.length) return
     const el = box.current
     setDraft(d => {
       const room = MAX_PHOTOS - d.photos.length
@@ -431,8 +441,8 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   // waiting for the signer: approved later, it isn't sent (compose/stoppable-signer.js).
   const cancel = () => {
     undo(); setWaitPost(false)
-    if (text.trim() || ready.length) setLeaving(true)
-    else history.back()
+    if (text.trim() || photos.length) setLeaving(true)
+    else goBack()
   }
   const discard = async () => {
     run.current?.stop()
@@ -440,7 +450,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     await drafts.current.delete(key).catch(() => {})
     setLoaded(null) // so the cleared box isn't saved back over it
     clearDraft(); setLeaving(false)
-    history.back()
+    goBack()
   }
   const undo = () => { if (countdown.current?.cancel()) { countdown.current = null; setPending(null); setUndone(true); box.current?.focus() } }
   // Once a relay has the note, its text and attachments are cleared and its draft deleted (compose/drafts.js
@@ -502,28 +512,28 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       <div class={dragging ? "compose-area dragging" : "compose-area"}
         onDragOver={e => { if ([...(e.dataTransfer?.types ?? [])].includes("Files")) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
-        onDrop={e => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files) }}>
+        onDrop={e => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files) }}>
         {!inline && <span class="compose-avatar" aria-hidden="true"><Avatar pubkey={ctx.session.pubkey} size={40} /></span>}
         <textarea ref={box} class="compose" rows={inline ? 2 : 6} value={text} aria-label={title} readOnly={!!pending || busy}
           placeholder={target?.mode === "reply" ? "Write your reply" : target ? "Add your comment" : "What's happening?"}
           aria-autocomplete="list" aria-expanded={!!mention} aria-controls={mention ? "mention-picker" : undefined}
           onInput={e => { setText(e.currentTarget.value); track(e.currentTarget) }}
           onKeyUp={e => { if (e.key.startsWith("Arrow") && !mention) track(e.currentTarget) }} onClick={e => track(e.currentTarget)}
-          onPaste={e => { const files = [...(e.clipboardData?.files ?? [])]; if (files.some(isMedia)) { e.preventDefault(); addFiles(files) } }} />
+          onPaste={e => { const files = pastedFiles(e.clipboardData); if (files.length) { e.preventDefault(); addFiles(files) } }} />
         {mention && <MentionPicker ctx={ctx} query={mention.query} onPick={pick} onClose={closePicker} input={box} thread={threadPeople(parent)} />}
         <ComposeAttachments photos={slotOrder(text, photos)} locked={busy} onMove={movePhotoTo} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file && !sending.current) upload(id, p.file) }} onRemove={removePhoto} />
         {photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small compose-photo-error">{p.error}</p>)}
         <div class="compose-tools">
           <ComposeToolbar full={photos.length >= MAX_PHOTOS} off={!!pending || busy} onPhoto={() => setVaultOpen(true)} addFiles={addFiles} addReady={addReady}
             onError={setErr} onDone={() => box.current?.focus()} />
-          {vaultOpen && <ComposeVaultPicker ctx={ctx} room={MAX_PHOTOS - photos.length} onPick={addFromVault}
+          {vaultOpen && <ComposeVaultPicker ctx={ctx} room={MAX_PHOTOS - photos.length} onPick={addFromVault} onFailed={why => { setVaultOpen(false); setErr(why) }}
             onDevice={() => { setVaultOpen(false); picker.current.click() }} onClose={() => { setVaultOpen(false); box.current?.focus() }} />}
           <input ref={picker} type="file" accept="image/*,video/*,audio/*" multiple hidden onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
           <button type="button" class="small compose-add-emoji" disabled={!!pending || busy} onClick={() => setEmojiOpen(true)} aria-label="Emoji" title="Emoji">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><path d="M9 9.5h.01M15 9.5h.01" /></svg>
           </button>
           {emojiOpen && (nappletsOn()
-            ? <ComposeEmoji ctx={ctx} onPick={addEmoji} onClose={() => { setEmojiOpen(false); box.current?.focus() }} />
+            ? <ComposeEmoji ctx={ctx} onFailed={why => { setEmojiOpen(false); setErr(why) }} onPick={addEmoji} onClose={() => { setEmojiOpen(false); box.current?.focus() }} />
             : <EmojiPicker ctx={ctx} title="Add Emoji" action="Add" onPick={(e, c) => addEmoji(c ? { text: e, tag: ["emoji", c.code, c.url] } : { text: e })} onClose={() => { setEmojiOpen(false); box.current?.focus() }} />)}
           {photos.length > 0 && <span class="muted small">{photos.length} of {MAX_PHOTOS}</span>}
           {loaded === key && (text.trim() || ready.length > 0) && !result && <span class="muted small compose-draft">Draft saved</span>}
@@ -535,8 +545,9 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       {leaving && (
         <Dialog label="Save this note as a draft?" onClose={() => setLeaving(false)}>
           <h3>Save this note as a draft?</h3>
+          {notReady.length > 0 && <p class="muted small">{notReady.length === 1 ? "One attachment hasn't uploaded, so the draft won't have it." : `${notReady.length} attachments haven't uploaded, so the draft won't have them.`}</p>}
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); history.back() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); goBack() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
           </div>
         </Dialog>

@@ -53,6 +53,16 @@ needs its sha256 in `payload`; each proof works once. Anyone else gets 401
 
 Shapes match `web-vault/src/box/api.js`. NIP-42: without `NV_RELAY_URL` the engine accepts AUTH for whatever address the client used (LAN IP, hostname, mesh).
 
+## The box's own terminal
+
+`havend pair`, `havend devices` and `havend unpair <npub>`, as root (the packages' `nostr-vault-setup --pair`,
+`--devices`, `--unpair`), ask the running vault over `local.sock` in `NV_BOX_RUN_DIR` (`/run/nv-vault`, 0700). The
+kernel names the caller (`SO_PEERCRED`) and any uid but 0, havend's own included, is hung up on. They act for the
+owner's account through the same pairing, add and remove as the box API (`internal/box/local_socket.go`). `pair` asks
+on `/dev/tty`, never stdin, and closing it ends the pairing. No account key is involved.
+When `mesh-devices.json` can't be written (a full or read-only disk), all three say so and `unpair` exits 1: the removed
+device still gets in until a later try, every 30 seconds, works (`unsaved` in `GET /api/box/devices`).
+
 ## Approval (My Devices)
 
 The owner adds the box's npub on the phone in My Devices as **Home vault**.
@@ -66,5 +76,6 @@ in over the mesh, and a device or box dropped from the list is shut out.
 
 ```sh
 go test ./internal/box/
+go test ./cmd/havend/
 go test -tags havend_e2e -count=1 -v ./cmd/havend/   # builds both, runs with a throwaway key, no outside relays
 ```

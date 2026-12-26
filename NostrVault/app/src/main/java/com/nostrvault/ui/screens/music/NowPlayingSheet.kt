@@ -142,10 +142,10 @@ fun NowPlayingSheet(actions: MusicActions, onDismiss: () -> Unit) {
                 )
             }
             // Streaming sats and Boost (F4 S2): episodes and Nostr songs only.
-            if (!t.isLive && !t.isVideo && !t.isWeb) {
-                Spacer(Modifier.height(12.dp))
-                com.nostrvault.ui.screens.audio.StreamPill(t)
-            }
+            // Always called: an open Boost sheet stays with its own song when a live stream or a clip comes next.
+            val streams = !t.isLive && !t.isVideo && !t.isWeb
+            if (streams) Spacer(Modifier.height(12.dp))
+            com.nostrvault.ui.screens.audio.StreamPill(t, shown = streams)
             Spacer(Modifier.height(16.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),

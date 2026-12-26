@@ -34,11 +34,21 @@ extension WalletLightningTab {
                     .font(.appCaption)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let historyError, transactions.isEmpty {
-                Text(historyError)
+            } else if let historyError {
+                // Above an old list too: it can be missing the payment you came to check.
+                Text(WalletTransaction.staleNote(historyError, hasList: !transactions.isEmpty))
                     .font(.appCaption)
                     .foregroundColor(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if historyUnfinishedUnknown {
+                Text("Your wallet didn't say whether any payment is still on its way. Check in the wallet itself before sending one again.")
+                    .font(.appCaption)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if historyUnsupported || (historyError != nil && transactions.isEmpty) {
+                EmptyView()
             } else if transactions.isEmpty && !isLoadingHistory {
                 Text("No payments yet.")
                     .font(.appCaption)
@@ -190,11 +200,20 @@ extension WalletLightningTab {
         }
         isLoadingHistory = true
         historyError = nil
-        let offset = reset ? 0 : transactions.count
+        let offset = reset ? 0 : historyLoaded
         Task {
             do {
                 let page = try await NWCService.listTransactions(limit: Self.historyPageSize, offset: offset)
-                transactions = reset ? page : WalletTransaction.merge(transactions, page)
+                historyLoaded = offset + page.count
+                if reset {
+                    // One after the other, as for the balance: the first call wakes a sleeping wallet.
+                    let unfinished = try? await NWCService.listUnfinishedPayments()
+                    historyUnfinishedUnknown = unfinished == nil
+                    transactions = WalletTransaction.firstPage(settled: page, unfinished: unfinished ?? [])
+                } else {
+                    // The new page first: a payment that has settled since shows as settled.
+                    transactions = WalletTransaction.merge(page, transactions)
+                }
                 resolveZaps(page)
                 canLoadMoreHistory = page.count >= Self.historyPageSize
                 historyUnsupported = false

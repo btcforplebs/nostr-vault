@@ -18,6 +18,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.nostrvault.data.model.MediaPolicy
+import com.nostrvault.ui.components.TapToLoadPhoto
+import com.nostrvault.ui.components.isOverReadCap
+import com.nostrvault.ui.components.overCapBytes
+import com.nostrvault.ui.components.rememberPhotoLoad
+import com.nostrvault.ui.components.withReadCap
 import com.nostrvault.fips.meshAuthor
 import com.nostrvault.ui.theme.*
 
@@ -25,10 +31,11 @@ import com.nostrvault.ui.theme.*
  * A profile Media tile's picture, tagged with [author] so a mesh-only blob is
  * read from their vault, as the feed does (#1011).
  */
-internal fun profileTileImageModel(context: android.content.Context, url: String, author: String): coil.request.ImageRequest =
+internal fun profileTileImageModel(context: android.content.Context, url: String, author: String, model: String = url, readCap: Long = 0): coil.request.ImageRequest =
     coil.request.ImageRequest.Builder(context)
-        .data(url)
+        .data(model)
         .meshAuthor(author)
+        .withReadCap(readCap)
         .apply {
             // iOS grid tiles hold a GIF still (`shouldAnimate: false`); a grid of
             // looping GIFs is noise. The first frame comes from the plain decoder.
@@ -52,6 +59,8 @@ internal fun profileTileImageModel(context: android.content.Context, url: String
 internal fun ProfileMediaTile(
     url: String,
     author: String,
+    /** The note's tags: imeta size and small copy (MediaPolicy grid rules). */
+    tags: List<List<String>>,
     viewModel: ProfileViewModel,
     onOpen: () -> Unit,
     /** The decoded frame's size, so a portrait video's row can stand taller. */
@@ -92,9 +101,23 @@ internal fun ProfileMediaTile(
             Icon(NostrVaultIcons.Waveform, contentDescription = null, tint = colors.primary, modifier = Modifier.size(36.dp))
         }
     } else {
-        val model = remember(url, author) { profileTileImageModel(context, url, author) }
+        // A photo tile takes the host's small copy when there is one; in Low data a big one waits for a tap (MediaPolicy).
+        val photo = rememberPhotoLoad(url, tags, MediaPolicy.PhotoPurpose.GRID)
+        var overCap by remember(url) { mutableStateOf<Throwable?>(null) }
+        val model = remember(url, author, photo) {
+            if (isVideo) profileTileImageModel(context, url, author)
+            else profileTileImageModel(context, url, author, photo.model ?: url, photo.readCap)
+        }
+        val tapBox = !isVideo && (photo.isTap || overCap != null)
         Box(contentAlignment = Alignment.Center, modifier = tileModifier) {
-            AsyncImage(model = model, contentDescription = null, contentScale = com.nostrvault.ui.components.mediaTileContentScale(isVideo), onSuccess = { if (isVideo) onFrameSize(it.painter.intrinsicSize) }, modifier = Modifier.matchParentSize())
+            if (tapBox) {
+                TapToLoadPhoto(url, photo.sizeLabel ?: MediaPolicy.sizeLabel(overCap.overCapBytes()), Modifier.matchParentSize(), compact = true)
+            } else AsyncImage(
+                model = model, contentDescription = null, contentScale = com.nostrvault.ui.components.mediaTileContentScale(isVideo),
+                onSuccess = { if (isVideo) onFrameSize(it.painter.intrinsicSize) },
+                onError = { if (it.result.throwable.isOverReadCap()) overCap = it.result.throwable },
+                modifier = Modifier.matchParentSize(),
+            )
             MeshMediaStatusOverlay(url = url, compact = true, modifier = Modifier.matchParentSize())
             if (isVideo) {
                 // iOS VideoThumbnailView: a 40pt play.circle.fill over the frame.

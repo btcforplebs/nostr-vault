@@ -47,6 +47,7 @@ import com.nostrvault.ui.theme.SecondaryGroupedBg
 import com.nostrvault.ui.theme.SecondaryText
 import com.nostrvault.ui.theme.TertiaryText
 import com.nostrvault.ui.theme.WarningYellow
+import com.nostrvault.util.CleanMode
 import com.nostrvault.util.RelativeTime
 
 /**
@@ -72,6 +73,8 @@ internal fun LazyListScope.groupInboxSection(
     onSetMute: (GroupRef, GroupMuteSetting) -> Unit = { _, _ -> },
     /** How each last message folds (GroupWebFold, nothing revealed): a folded one shows its label, never its words. */
     foldOf: (GroupMessage) -> GroupWebFold.Fold = { GroupWebFold.Fold.OUTSIDE },
+    /** What a search found in each group (GroupSearch), shown in place of its last message. */
+    hits: Map<GroupRef, GroupSearch.Hit> = emptyMap(),
 ) {
     items(items = entries, key = { "group:" + it.ref.canonicalId + "|" + it.ref.relayUrl }) { entry ->
         GroupRow(
@@ -86,6 +89,7 @@ internal fun LazyListScope.groupInboxSection(
             muteSetting = muteSettings[entry.ref],
             onSetMute = { onSetMute(entry.ref, it) },
             foldOf = foldOf,
+            hit = hits[entry.ref],
             onClick = { onGroupClick(entry.ref) },
         )
     }
@@ -159,12 +163,14 @@ private fun GroupRow(
     muteSetting: GroupMuteSetting?,
     onSetMute: (GroupMuteSetting) -> Unit,
     foldOf: (GroupMessage) -> GroupWebFold.Fold,
+    hit: GroupSearch.Hit?,
     onClick: () -> Unit,
 ) {
     // A muted group's dot is grey: something new, but it won't call for you.
     val accent = if (isMuted) TertiaryText else LocalNostrVaultColors.current.primary
-    val last = state?.messages?.lastOrNull()
-    if (last != null) LaunchedEffect(last.senderPubkey) { onFetchProfiles(listOf(last.senderPubkey)) }
+    val last = hit?.message ?: state?.messages?.lastOrNull()
+    // A search asks no relay for anything, not even a name.
+    if (last != null && hit == null) LaunchedEffect(last.senderPubkey) { onFetchProfiles(listOf(last.senderPubkey)) }
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -221,6 +227,10 @@ private fun GroupRow(
                 }
                 Spacer(Modifier.height(5.dp))
                 when {
+                    last != null && hit?.excerpt != null -> Text(
+                        "${memberName(last.senderPubkey, profiles)}: ${CleanMode.shown(hit.excerpt)}",
+                        color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                     problem != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(NostrVaultIcons.Alert, null, tint = WarningYellow, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))

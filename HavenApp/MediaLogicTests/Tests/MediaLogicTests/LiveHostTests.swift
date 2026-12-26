@@ -128,4 +128,40 @@ final class LiveHostTests: XCTestCase {
         XCTAssertEqual(LiveNow.pick(events, follows: [a.pubkey], blocked: [], now: now).map(\.host), [a.pubkey])
         XCTAssertEqual(LiveNow.pick(events, follows: [c.pubkey], blocked: [a.pubkey], now: now), [])
     }
+
+    // MARK: Your web
+
+    private func sessions(_ raw: [String: Any], blocked: Set<String> = []) throws -> [WotLiveSession] {
+        WotLiveSessions.streams([try XCTUnwrap(heard(raw).checked())], wot: [a.pubkey, b.pubkey], blocked: blocked, now: now)
+    }
+
+    func testYourWebShowsAHostSomeoneElseNamesOnlyWithTheirProof() throws {
+        XCTAssertEqual(try sessions(c.stream(at: now, [named(a)])), [])
+        XCTAssertEqual(try sessions(b.stream(at: now, [named(a)])).map(\.members), [[b.pubkey]])
+        let agreed = c.stream(at: now, [named(a, "Host", a.proof(for: c))])
+        XCTAssertEqual(try sessions(agreed).map(\.members), [[a.pubkey]])
+        XCTAssertEqual(try sessions(agreed).first?.stream?.hostPubkey, a.pubkey)
+        XCTAssertEqual(try sessions(b.stream(at: now, [named(a)]), blocked: [a.pubkey]), [], "it names someone you blocked")
+        XCTAssertEqual(try sessions(agreed, blocked: [c.pubkey]), [], "someone you blocked signed it")
+    }
+
+    func testAGuestIsAMemberOnlyWithTheirOwnProof() throws {
+        func members(_ proof: String..., blocked: Set<String> = []) throws -> [String]? {
+            let session = try sessions(a.stream(at: now, [["p", b.pubkey, "", "Speaker"] + proof]), blocked: blocked).first
+            XCTAssertEqual(session?.headcount, 2)
+            return session?.members
+        }
+        XCTAssertEqual(try members(), [a.pubkey])
+        XCTAssertEqual(try members(c.proof(for: a)), [a.pubkey], "someone else's")
+        XCTAssertEqual(try members(b.proof(for: a, d: "other")), [a.pubkey], "for another stream")
+        XCTAssertEqual(try members(b.proof(for: a)), [a.pubkey, b.pubkey])
+        XCTAssertEqual(try members(b.proof(for: a), blocked: [b.pubkey]), [a.pubkey])
+    }
+
+    func testTenGuestProofsAreCheckedPerEvent() {
+        let guests = (1...11).map { LiveTestPerson($0) }
+        let tags = [["d", "show"]] + guests.map { named($0, "Speaker", $0.proof(for: c)) }
+        let proven = LiveHost.provenGuests(guests.map(\.pubkey), signer: c.pubkey, tags: tags)
+        XCTAssertEqual(proven, Set(guests.prefix(10).map(\.pubkey)))
+    }
 }

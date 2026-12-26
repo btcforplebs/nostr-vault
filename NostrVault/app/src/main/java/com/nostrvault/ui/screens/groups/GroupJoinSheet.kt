@@ -72,6 +72,8 @@ fun GroupJoinSheet(
     var code by rememberSaveable { mutableStateOf(initialCode ?: opened?.code.orEmpty()) }
     var joining by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    /** The group just asked: it is among the requests in Messages until an admin answers. */
+    var requested by remember { mutableStateOf<GroupRef?>(null) }
     val scope = rememberCoroutineScope()
     val a = address.trim()
     // A relay address was typed (not an naddr or host'id): the id goes in its own field.
@@ -82,16 +84,19 @@ fun GroupJoinSheet(
         else -> GroupRef.parse(a, viewModel.allowLoopback)
     }
     val ref = parsed?.refOrNull()
-    val canJoin = ref != null && viewModel.canSign && !joining
+    val canJoin = ref != null && viewModel.canSign && !joining && requested != ref
 
     fun join() {
         val target = ref ?: return
         joining = true
         failure = null
+        requested = null
         scope.launch {
             when (val result = viewModel.groups.sending.join(target, code)) {
                 GroupJoin.State.Joined -> onJoined(target)
                 is GroupJoin.State.Failed -> failure = result.reason
+                // Asked, and an admin decides: say so, or the person asks again.
+                GroupJoin.State.Requested -> requested = target
                 else -> Unit
             }
             joining = false
@@ -132,6 +137,14 @@ fun GroupJoinSheet(
                 null -> "Groups (NIP-29) live on their own relay. Ask the group for its link or address." to SecondaryText
             }
             Text(hint.first, color = hint.second, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 4.dp))
+            if (requested != null && requested == ref) {
+                Spacer(Modifier.size(16.dp))
+                Text("Requested · waiting for an admin", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "The group shows up in your list once an admin lets you in. No need to ask again.",
+                    color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             failure?.let {
                 Spacer(Modifier.size(16.dp))
                 Text("Not joined", color = SecondaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

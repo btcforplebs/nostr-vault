@@ -35,15 +35,16 @@ extension BlossomService {
     }
 
     /// Whether one server holds `sha256`: the per-server check behind
-    /// `checkMirrorPresence`, for testing a single server.
-    func checkPresence(mirror: String, sha256: String) async -> BlobPresence {
-        await checkBlobExists(mirror: mirror, sha256: sha256)
+    /// `checkMirrorPresence`, for testing a single server. `session`: another
+    /// one than the uploads', whose wait for a connection outlasts the 10 s here.
+    func checkPresence(mirror: String, sha256: String, session: URLSession? = nil) async -> BlobPresence {
+        await checkBlobExists(mirror: mirror, sha256: sha256, session: session)
     }
 
     /// Check if a specific blob exists on a mirror server.
     /// A 2xx alone is not enough: some servers answer 200 with an HTML page
     /// for any path, which used to read as "Available" for every file.
-    private func checkBlobExists(mirror: String, sha256: String) async -> BlobPresence {
+    private func checkBlobExists(mirror: String, sha256: String, session: URLSession? = nil) async -> BlobPresence {
         guard var mirrorURL = URL(string: mirror) else { return .unreachable }
 
         // Ensure HTTPS for remote servers
@@ -66,7 +67,7 @@ extension BlossomService {
         request.timeoutInterval = 10
 
         do {
-            let session = isLocalhost(mirrorURL) ? localhostSession : remoteSession
+            let session = isLocalhost(mirrorURL) ? localhostSession : session ?? remoteSession
             let (bytes, response) = try await session.bytes(for: request)
             bytes.task.cancel()
             guard let http = response as? HTTPURLResponse else { return .unreachable }
@@ -100,12 +101,4 @@ extension BlossomService {
             return .unreachable
         }
     }
-}
-
-/// Whether one Blossom server holds a blob.
-enum BlobPresence: Sendable, Equatable {
-    case present
-    case absent
-    /// The server did not answer (offline, timeout, 5xx), so we do not know.
-    case unreachable
 }

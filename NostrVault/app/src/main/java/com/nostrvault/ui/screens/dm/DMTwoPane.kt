@@ -73,7 +73,7 @@ internal fun DMTwoPane(
  */
 @Composable
 private fun DMThreadPane(pubkey: String, onProfileClick: (String) -> Unit) {
-    PaneViewModelScope(pubkey, bundleOf("pubkey" to pubkey)) {
+    PaneViewModelScope(pubkey, bundleOf("pubkey" to pubkey, DMThreadViewModel.IN_PANE to true)) {
         DMThreadScreen(
             counterpartyPubkey = pubkey,
             onProfileClick = onProfileClick,

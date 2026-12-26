@@ -25,6 +25,9 @@ struct PodcastManageShowPage: View {
     var body: some View {
         let s = loader.show(show)
         let draft = ShowDraftStore.draft(show: show, owner: owner)
+        let detailed = loader.hasDetails(show)
+        // Setup never finished: a draft of a show not seen out anywhere.
+        let unfinished = s == nil || (!detailed && draft != nil && draft?.original == nil)
         VStack(alignment: .leading, spacing: 12) {
             MusicBackButton(action: onBack)
             HStack(alignment: .top, spacing: 12) {
@@ -34,7 +37,9 @@ struct PodcastManageShowPage: View {
                     Text(s?.title ?? draft?.title ?? "Your show")
                         .font(.appSystem(size: 22, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(s == nil ? "Not published yet" : PodcastCountText.episodes(s?.episodes.count ?? 0))
+                    Text(unfinished ? "Not published yet"
+                         : detailed ? PodcastCountText.episodes(s?.episodes.count ?? 0)
+                         : "Couldn't load this show's details")
                         .font(.appSystem(size: 13))
                         .foregroundColor(.secondary)
                 }
@@ -51,7 +56,7 @@ struct PodcastManageShowPage: View {
                       systemImage: "exclamationmark.shield")
                     .font(.appSystem(size: 13))
             }
-            actions(published: s != nil)
+            actions(published: !unfinished)
             if let s, !s.episodes.isEmpty {
                 Text("Episodes").font(.appSystem(size: 16, weight: .semibold)).padding(.top, 6)
                 // Playable like any show's episodes: the play button plays,
@@ -102,11 +107,14 @@ struct PodcastManageShowPage: View {
     private func remove() {
         working = true
         message = nil
+        // The account whose list this is, taken now: the page follows a switch.
+        let owner = owner, asMe = asMe
         Task {
             defer { working = false }
             do {
                 let current = try await PodcastPublisher.currentOwnerList(owner)
-                _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current))
+                _ = try await PodcastPublisher.publishOwnerLists(shows: ShowPublishFlow.removing(show, from: current.shows),
+                                                                 replacing: current, owner: owner)
                 message = asMe ? "Removed from your list." : "Removed from your list. The key is still on this device."
             } catch {
                 message = PodcastShowEditorView.message(error)

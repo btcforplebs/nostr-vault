@@ -353,7 +353,7 @@ fun NostrVaultNavHost(
                 walletRoutes(navController)
                 settingsRoutes(navController, nostrService)
                 vaultRoutes(navController, logStore, feedService)
-                mediaRoutes(navController, configState)
+                mediaRoutes(navController)
                 sharePortalRoutes(navController)
             }
         }

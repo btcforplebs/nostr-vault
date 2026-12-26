@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -124,9 +126,14 @@ class BlossomSettingsViewModel @Inject constructor(
         configStore.update { draft.saveInto(it, System.currentTimeMillis() / 1000) }
         _draft.value = draft.saved()
         try {
-            _publishStatus.value = "Server list published"
+            _publishStatus.value = "Publishing your server list…"
             // Nothing goes out over a list that isn't known (no relay list, or the relays didn't answer): say why.
-            nostrService.publishServerList(onRefused = { why -> _publishStatus.value = "Not published. $why" })
+            nostrService.publishServerList(
+                onRefused = { why -> _publishStatus.value = "Not published. $why" },
+                onPosted = { _publishStatus.value = "Server list published" },
+                removed = draft.removed,
+                clearing = draft.removesLast,
+            )
         } catch (e: Exception) {
             _publishStatus.value = "Failed to publish: ${e.message}"
         }
@@ -243,8 +250,10 @@ fun BlossomSettingsScreen(
 
             // Publish status
             if (publishStatus.isNotBlank()) {
+                val failed = publishStatus.startsWith("Not published") || publishStatus.startsWith("Failed")
+                val tint = if (failed) ErrorRed else SuccessGreen
                 Surface(
-                    color = SuccessGreen.copy(alpha = 0.1f),
+                    color = tint.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -255,15 +264,15 @@ fun BlossomSettingsScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Icon(
-                            NostrVaultIcons.Check,
+                            if (failed) NostrVaultIcons.Alert else NostrVaultIcons.Check,
                             contentDescription = null,
-                            tint = SuccessGreen,
+                            tint = tint,
                             modifier = Modifier.size(14.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = publishStatus,
-                            color = SuccessGreen,
+                            color = tint,
                             fontSize = 12.sp,
                             modifier = Modifier.weight(1f),
                         )
@@ -580,9 +589,8 @@ private fun WaitingPostsSection(
             letterSpacing = 1.sp,
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
         )
-        // A handful at most in practice; a plain Column keeps the screen's
-        // single LazyColumn (the mirror list) as the only scrolling child.
-        posts.forEach { post ->
+        // Usually a handful. Many scroll in their own box, so the server list below stays in reach.
+        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) { posts.forEach { post ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -622,7 +630,7 @@ private fun WaitingPostsSection(
                     )
                 }
             }
-        }
+        } }
         TextButton(
             onClick = onRetry,
             modifier = Modifier.padding(horizontal = 8.dp),

@@ -17,6 +17,8 @@ struct ListRestoreView: View {
     @State private var problem: String?
     @State private var working = false
     @State private var done = false
+    /// Restored in the vault, but no relay took it yet.
+    @State private var unsent: UnsentList?
     /// People followed again one by one here; true once followed (taken
     /// back if it couldn't be saved), false while the follow list loads.
     @State private var refollowed: [String: Bool] = [:]
@@ -34,9 +36,17 @@ struct ListRestoreView: View {
                     if done {
                         Label(FollowListCopies.restoredLine(replacedAList: preview?.current != nil), systemImage: "checkmark.circle.fill")
                             .foregroundColor(.havenOnline)
+                    } else if let unsent {
+                        UnsentListRow(list: unsent) { done = true }
                     } else if let problem {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
+                        Button("Try Again") {
+                            self.problem = nil
+                            preview = nil
+                            Task { await load() }
+                        }
+                            .disabled(working)
                     } else if preview == nil {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
@@ -44,7 +54,7 @@ struct ListRestoreView: View {
                         }
                     }
                 }
-                if let preview, !done {
+                if let preview, !done, unsent == nil {
                     if let newerHere {
                         Section {
                             Label(FollowListCopies.newerLine(newerHere, date: ListBackupFormat.date), systemImage: "exclamationmark.triangle.fill")
@@ -81,9 +91,9 @@ struct ListRestoreView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(done ? "Done" : "Cancel") { dismiss() }
+                    Button(done || unsent != nil ? "Done" : "Cancel") { dismiss() }
                 }
-                if !done {
+                if !done && unsent == nil {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Restore") { Task { await restore() } }
                             .disabled(preview == nil || working || problem != nil || !refollowed.isEmpty || (from != nil && !changesSomething))
@@ -199,10 +209,10 @@ struct ListRestoreView: View {
         guard let preview else { return }
         working = true
         defer { working = false }
-        if let message = await service.restore(old, preview: preview) {
-            problem = message
-        } else {
-            done = true
+        switch await service.restore(old, preview: preview) {
+        case .notSent(let list): unsent = list
+        case .refused(let message): problem = message
+        case nil: done = true
         }
     }
 }

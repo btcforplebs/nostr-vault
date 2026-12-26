@@ -4,6 +4,7 @@
 import { useState } from "preact/hooks"
 import { Part } from "../../../box/sections/Parts.jsx"
 import { PairDeviceSection } from "./PairDeviceSection.jsx"
+import { UNSAVED } from "../../../box/pair-device.js"
 import { ago } from "../../../box/format.js"
 import { boxDeviceWords } from "../device-words.js"
 
@@ -43,8 +44,9 @@ function Devices({ devices, api, onChanged }) {
           </div>
         )
       })}
+      {devices.unsaved && <p class="error small box-pad" role="alert">{UNSAVED}</p>}
       {error && <p class="error small box-pad" role="alert">{error}</p>}
-      {api && <PairDeviceSection api={api} onPaired={onChanged} />}
+      {api && <PairDeviceSection api={api} onPaired={onChanged} unsaved={devices.unsaved === true} />}
     </div>
   )
 }

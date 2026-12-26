@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // MARK: - Share Inbox
 //
@@ -41,6 +42,16 @@ enum NVShareInbox {
     }
 
     static var hasPending: Bool { !pending().isEmpty }
+
+    /// The name a shared file is kept under. A name like "2026-12-22 10.15.32"
+    /// ends in something that only looks like an extension; everything after
+    /// this goes by the extension (which files are checked for a location,
+    /// what type they upload as), so the real one is added.
+    static func fileName(_ name: String, isVideo: Bool, realExtension: String) -> String {
+        let has = UTType(filenameExtension: (name as NSString).pathExtension)
+        let fits = isVideo ? has?.conforms(to: .movie) : has?.conforms(to: .image)
+        return fits == true ? name : "\(name).\(realExtension)"
+    }
 
     /// Moves a file the extension has finished copying into the inbox. The
     /// copy is written under a partial name first and renamed, so the app

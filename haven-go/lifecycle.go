@@ -51,8 +51,11 @@ type relayCycle struct {
 	// owner's own devices on the FIPS mesh. Only iOS sets it: there the relay
 	// port is TLS (App Transport Security), and the mesh splices plain HTTP.
 	ownServer *http.Server
-	pool      *nostr.SimplePool
-	wg        sync.WaitGroup
+	// fdServer is the relay on this device's own fd address while FIPS Node
+	// runs, admitting paired devices only (mesh_fd_listener.go).
+	fdServer *http.Server
+	pool     *nostr.SimplePool
+	wg       sync.WaitGroup
 
 	// running counts live spawned goroutines by name, for the log line
 	// when a stop has to leave some behind.
@@ -234,6 +237,8 @@ func relistenRelay() error {
 			return errMeshNotReopened
 		}
 	}
+	c.stopFdServer()
+	c.startFdServer()
 	log.Printf("🔗 relay port reopened at %s", c.addr)
 	return nil
 }

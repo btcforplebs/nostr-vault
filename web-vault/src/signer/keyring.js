@@ -59,6 +59,8 @@ export const LOST_KEY = "This browser no longer has the key for your bunker conn
 export const insecure = (doing = "Signing in with a bunker") => `${doing} needs a secure page: open Nostr Vault over https (or on localhost), not plain http.`
 export const INSECURE = insecure()
 const subtle = (doing) => { if (!globalThis.crypto?.subtle) throw new Error(insecure(doing)); return globalThis.crypto.subtle }
+/** Whether this page can seal a bunker's connection key: false on a plain http address, home network ones too. */
+export const canSeal = () => !!globalThis.crypto?.subtle
 /** Throws insecure(doing) where nothing can be sealed: checked before a sign-in starts, not after the user approves. */
 export const assertCanSeal = (doing) => { subtle(doing) }
 

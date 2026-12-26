@@ -349,6 +349,7 @@ enum RelaysPageLogic {
         func why(_ check: RelayDraft.SaveCheck?) -> String? {
             switch check {
             case .changed?: return "it changed in another app since this page opened"
+            case .changedHere?: return "it was changed on this device since this page opened"
             case .unknown?: return "your relays didn't answer, so the newest copy isn't known"
             case .signing?: return "your last save is still waiting for your signer"
             case .lagging?: return "your last save hasn't reached your relays yet"
@@ -360,12 +361,18 @@ enum RelaysPageLogic {
         guard !parts.isEmpty else { return nil }
         let other = relayList == .ok ? " Your relay list was held back too, so nothing was changed."
             : dmInbox == .ok ? " Your DM inbox was held back too, so nothing was changed." : " Nothing was changed."
+        // The page starts from the old list, so trying again would not help.
+        if stopped(.changedHere, relayList, dmInbox) {
+            return parts.joined(separator: " ") + other + " Your edits are still on this page. To save them, open Relays again and redo them."
+        }
         // Only waiting for the signer: opening the page again wouldn't help.
         let stops: [RelayDraft.SaveCheck] = [relayList, dmInbox].compactMap { $0 }
         let signing: Bool = !stops.contains(.changed) && !stops.contains(.unknown) && !stops.contains(.lagging)
         return parts.joined(separator: " ") + other
             + (signing ? " Try again in a moment." : " Close Relays and open it again, or try again in a moment.")
     }
+
+    private static func stopped(_ by: RelayDraft.SaveCheck, _ lists: RelayDraft.SaveCheck?...) -> Bool { lists.contains(by) }
 
     // MARK: - Per account (#3939)
 

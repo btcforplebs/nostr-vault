@@ -114,7 +114,7 @@ object NIP46Service {
     suspend fun connect(clientSecretKey: String, bunkerUrl: String): String? =
         withContext(Dispatchers.IO) {
             try {
-                val pubkey = bridge.connect(clientSecretKey, bunkerUrl) ?: return@withContext null
+                val pubkey = bridge.connect(clientSecretKey, bunkerUrl)
                 connectedPubkey = pubkey
                 activeSignerKey = if (pubkey != null) bunkerHost(bunkerUrl) else null
                 _isConnected.value = pubkey != null

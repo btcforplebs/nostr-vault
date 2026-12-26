@@ -23,7 +23,7 @@
   input[type=text] { width: 100%; background: var(--s1); color: var(--text); border: 1px solid var(--hair); border-radius: 12px;
     padding: 13px 14px; font: 400 15px/1.3 ui-monospace, monospace; outline: none; }
   input[type=text]:focus { border-color: var(--accent); }
-  .hint { color: var(--text-3); font-size: 13px; margin-top: 8px; }
+  .hint { color: var(--text-2); font-size: 13px; margin-top: 8px; }
   .drives { display: grid; gap: 8px; }
   .drive { display: flex; align-items: center; gap: 12px; background: var(--s1); border: 1px solid var(--hair); border-radius: 12px;
     padding: 12px 14px; cursor: pointer; }
@@ -37,6 +37,18 @@
     background: var(--accent); color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
   button.ghost { background: var(--s2); margin-top: 10px; }
+  button:focus-visible, .drive:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+  .ways { display: grid; gap: 10px; }
+  button.way { display: block; text-align: left; background: var(--s1); border: 1px solid var(--hair); padding: 16px; line-height: 1.35; }
+  button.way:hover { background: var(--s2); }
+  button.way.main { border: 2px solid var(--accent); padding: 15px; }
+  button.way.main b { color: var(--accent-light); }
+  button.way b { display: block; font: 600 16px/1.35 var(--font); }
+  button.way span { display: block; font: 400 14px/1.4 var(--font); color: var(--text-2); margin-top: 2px; }
+  .mono { font: 400 14px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+  .who { background: var(--s1); border: 1px solid var(--hair); border-radius: 12px; padding: 12px 14px; }
+  .note { color: var(--text-2); font-size: 13px; margin: 20px 0 0; }
+  h1:focus { outline: none; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--booting); margin-right: 8px; }
   .dot.failed, .dot.inactive { background: var(--danger); }
   details { color: var(--text-2); font-size: 13px; margin-top: 24px; }
@@ -45,13 +57,31 @@
 </style>
 </head>
 <body>
+<main id="who" hidden>
+  <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3.2"/><path d="M12 8.8V7M12 17v-1.8M15.2 12H17M7 12h1.8"/></svg></div>
+  <h1 id="whotitle" tabindex="-1">Welcome to Nostr Vault</h1>
+  <p class="lead">Your vault runs on this computer, on its own, even with this window closed. First, whose is it?</p>
+  <div class="ways" id="here"></div>
+  <div class="ways">
+    <button class="way main" id="make"><b>Make my key</b><span>I'm new to Nostr. The app makes my account and keeps its key on this computer.</span></button>
+    <button class="way" id="bring"><b>I have a key</b><span>I bring in my secret key (nsec) or my locked key (ncryptsec).</span></button>
+    <button class="way" id="signer"><b>Use a signer app</b><span>My key stays where it is, like in my phone's signer app. I only paste my npub.</span></button>
+  </div>
+  <p class="note">Only type a secret key in the app's own window, never on a web page.</p>
+</main>
+
 <main id="setup" hidden>
   <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3.2"/><path d="M12 8.8V7M12 17v-1.8M15.2 12H17M7 12h1.8"/></svg></div>
-  <h1>Welcome to Nostr Vault</h1>
-  <p class="lead">Your vault runs on this computer, on its own, even with this window closed. Two questions to start it.</p>
-  <div class="field">
+  <h1 id="title" tabindex="-1">Welcome to Nostr Vault</h1>
+  <p class="lead" id="lead">Your vault runs on this computer, on its own, even with this window closed. Two questions to start it.</p>
+  <div class="field" id="keyfield" hidden>
+    <label id="keylabel">Your public name (npub)</label>
+    <div class="who mono" id="keynpub" role="group" aria-labelledby="keylabel"></div>
+    <div class="hint">Your key is on this computer. Only this account can manage the vault.</div>
+  </div>
+  <div class="field" id="ownerfield">
     <label for="owner">Your npub</label>
-    <input id="owner" type="text" placeholder="npub1…" autocomplete="off" spellcheck="false" autofocus>
+    <input id="owner" type="text" placeholder="npub1…" autocomplete="off" spellcheck="false">
     <div class="hint">Only this account can manage the vault. Copy it from your Nostr app's profile. Your secret key is never asked for here.</div>
   </div>
   <div class="field">
@@ -61,6 +91,7 @@
   </div>
   <p class="err" id="err" role="alert"></p>
   <button id="go">Start my vault</button>
+  <button id="back" class="ghost" hidden>Back</button>
   <details><summary>What happens</summary>
     <p>Your computer asks for your password once, to set the vault up as a service: it starts when the computer does.
     Phones and computers on your network can open it too, and your own devices reach it over the mesh after you add them in My Devices.
@@ -91,6 +122,11 @@
       $("wtext").textContent = "The page crashed. Your vault is still running."
       $("wdot").className = "dot failed"
       $("reload").hidden = false
+    } else if (state.state === "taken") {
+      $("wtitle").textContent = "Your vault can't open its page"
+      $("wtext").textContent = "Another program on this computer is using port " + state.port + ". Close it, and the window opens your vault."
+      $("wdot").className = "dot failed"
+      $("logs").hidden = false
     } else if (failed) {
       $("wtitle").textContent = "Your vault isn't running"
       $("wtext").textContent = state.state === "failed" ? "It stopped with an error." : "It's stopped."
@@ -101,7 +137,41 @@
     $("start").onclick = () => post({ do: "start" })
     $("logs").onclick = () => post({ do: "logs" })
   } else {
-    $("setup").hidden = false
+    // Whose vault: three choices, then where it lives. Where the app can't keep a key, both questions on one page.
+    let mine = "" // the npub of a key kept here; empty: the one typed below
+    const show = (id, focus) => { $("who").hidden = id !== "who"; $("setup").hidden = id !== "setup"; scrollTo(0, 0); if (focus) focus.focus() }
+    const ask = npub => {
+      mine = npub
+      $("err").textContent = ""
+      $("keyfield").hidden = !npub; $("ownerfield").hidden = !!npub; $("back").hidden = false
+      $("keynpub").textContent = npub
+      $("title").textContent = npub ? "Where should your vault live?" : "Your vault"
+      $("lead").textContent = npub ? "One question left, then it starts." : "Two questions to start it."
+      show("setup", npub ? $("title") : $("owner"))
+    }
+    const offer = npub => {
+      const b = document.createElement("button")
+      b.className = "way main"; b.dataset.npub = npub
+      b.innerHTML = "<b></b><span>Its key is on this computer.</span>"
+      b.querySelector("b").textContent = "Continue as " + npub.slice(0, 12) + "…" + npub.slice(-6)
+      b.onclick = () => ask(npub)
+      $("here").appendChild(b)
+      $("here").style.marginBottom = "10px"
+      $("make").classList.remove("main")
+    }
+    const ways = on => { for (const b of document.querySelectorAll("button.way")) b.disabled = !on }
+    if (state.canKeep) { state.keys.forEach(offer); show("who") } else show("setup", $("owner"))
+    $("make").onclick = () => { ways(false); post({ do: "makeKey" }) }
+    $("bring").onclick = () => { ways(false); post({ do: "bringKey" }) }
+    $("signer").onclick = () => ask("")
+    $("back").onclick = () => show("who", $("whotitle"))
+    // The app's own window is closed: with a key, or without one (nothing changed).
+    window.nvSetupKey = npub => {
+      ways(true)
+      if (!npub) return
+      if (!document.querySelector('[data-npub="' + npub + '"]')) offer(npub)
+      ask(npub)
+    }
     const drives = state.drives.length ? state.drives : [{ path: "/var/lib/nostr-vault", free: 0, sd: false }]
     // The suggestion: the drive with the most free space that isn't an SD card (the list comes sorted by space).
     const pick = drives.find(d => !d.sd) || drives[0]
@@ -118,18 +188,18 @@
     $("sdwarn").hidden = !pick.sd
     const go = $("go")
     go.onclick = () => {
-      const owner = $("owner").value.trim()
+      const owner = mine || $("owner").value.trim()
       if (!npubOk(owner)) { $("err").textContent = "That isn't an npub: npub1 and 58 more letters and digits."; $("owner").focus(); return }
       if (!state.setup) { $("err").textContent = "nostr-vault-setup is missing: reinstall the nostr-vault package."; return }
       const r = document.querySelector('input[name=drive]:checked')
       $("err").textContent = ""
-      go.disabled = true; go.textContent = "Setting up…"
+      go.disabled = $("back").disabled = true; go.textContent = "Setting up…"
       post({ do: "setup", owner, data: r.value, sdOk: !!r.dataset.sd })
     }
     $("owner").addEventListener("keydown", e => { if (e.key === "Enter") go.click() })
     window.nvSetupResult = res => {
       if (res.ok) { go.textContent = "Starting…"; return }
-      go.disabled = false; go.textContent = "Start my vault"
+      go.disabled = $("back").disabled = false; go.textContent = "Start my vault"
       $("err").textContent = res.text || "Setup didn't finish."
     }
   }

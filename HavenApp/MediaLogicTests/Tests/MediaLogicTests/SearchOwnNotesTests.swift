@@ -23,6 +23,27 @@ final class SearchOwnNotesTests: XCTestCase {
         XCTAssertEqual(SearchOwnNotes.drop(notes, accounts: ["ABCD"], pubkey: \.pubkey).map(\.id), ["2"])
     }
 
+    private struct Dated { let id: String; let pubkey: String; let at: Date }
+
+    /// Search audit 1: 250 matching posts of your own filled the 200 places,
+    /// were dropped after the cut, and the page said "No results found".
+    func testYourOwnPostsNeverTakePlacesFromOthers() {
+        let mine = (0..<250).map { Dated(id: "m\($0)", pubkey: $0 % 2 == 0 ? "aa" : "BB", at: Date(timeIntervalSince1970: 9_000 + Double($0))) }
+        let theirs = (0..<96).map { Dated(id: "t\($0)", pubkey: "p\($0)", at: Date(timeIntervalSince1970: Double($0))) }
+        let out = SearchOwnNotes.ranked(mine + theirs, accounts: ["aa", "bb"], follows: ["p3"], wot: [],
+                                        limit: 200, pubkey: \.pubkey, createdAt: \.at, id: \.id)
+        XCTAssertEqual(out.count, 96)
+        XCTAssertEqual(out.prefix(3).map(\.id), ["t3", "t95", "t94"])
+        XCTAssertEqual(SearchOwnNotes.ranked(theirs, accounts: [], follows: [], wot: [], limit: 10,
+                                             pubkey: \.pubkey, createdAt: \.at, id: \.id).count, 10)
+    }
+
+    func testCountsTheAccountInUseForTheVaultHint() {
+        let notes = [Note(id: "1", pubkey: "AA"), Note(id: "2", pubkey: "bb"), Note(id: "3", pubkey: "aa")]
+        XCTAssertEqual(SearchOwnNotes.ids(notes, by: ["AA"], pubkey: \.pubkey, id: \.id), ["1", "3"])
+        XCTAssertEqual(SearchOwnNotes.ids(notes, by: [], pubkey: \.pubkey, id: \.id), [])
+    }
+
     func testNoAccountsKeepsEverything() {
         let notes = [Note(id: "1", pubkey: "aa"), Note(id: "2", pubkey: "bb")]
         XCTAssertEqual(SearchOwnNotes.drop(notes, accounts: [], pubkey: \.pubkey).map(\.id), ["1", "2"])

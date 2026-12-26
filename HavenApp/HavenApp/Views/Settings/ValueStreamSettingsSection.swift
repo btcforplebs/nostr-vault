@@ -24,7 +24,7 @@ struct ValueStreamSettingsSection: View {
         } header: {
             Text("Streaming sats")
         } footer: {
-            Text("Pays the podcaster or artist per minute you listen, from your built-in wallet, in batches of 50 sats or more. Fees count toward the limits. The daily limit counts this device only. Recipients that only take keysend are skipped.")
+            Text("Pays the podcaster or artist per minute you listen, from your built-in wallet, in batches of 50 sats or more. Fees count toward the limits. Each account has its own switch. The rate and limits are for this device, all accounts together. Recipients that only take keysend are skipped.")
         }
     }
 

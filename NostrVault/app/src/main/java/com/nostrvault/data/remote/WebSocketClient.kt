@@ -182,6 +182,16 @@ class WebSocketClient(
          */
         internal const val NEVER_COMPRESS = Long.MAX_VALUE
 
+        /**
+         * A dial its caller drops after this long counts as a timeout ([RateLimitBackoff.unreachable]). On a slow
+         * link (Moto, 12-11) callers gave up on dials before OkHttp's own 10 s timeout and the next caller dialled
+         * the same host at once; only OkHttp's timeout held the host. Time waiting in [RelayDialGate] doesn't count.
+         */
+        internal const val ABANDONED_DIAL_HOLD_MS = 6_000L
+
+        internal fun abandonedDialIsTimeout(dialStartedMs: Long, nowMs: Long): Boolean =
+            dialStartedMs > 0 && nowMs - dialStartedMs >= ABANDONED_DIAL_HOLD_MS
+
         /** Shared OkHttpClient for all normal (non-localhost) connections. */
         val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -410,11 +420,16 @@ class WebSocketClient(
             webSocket = null
             open?.close(1000, "Client disconnect")
         }
+        // The caller gave up on a dial that was still going: as slow as a timeout, so the host waits out the same hold.
+        if (statusDialing.get() && abandonedDialIsTimeout(dialStartedMs, System.currentTimeMillis())) {
+            RateLimitBackoff.unreachable(url, down = false)
+        }
         reportGone(null)
         _connectionState.value = ConnectionState.DISCONNECTED
     }
 
     override fun send(message: String): Boolean {
+        RelayTrafficLog.sent(url, message)
         val sent = synchronized(socketLock) { webSocket?.send(message) ?: false }
         if (sent) auth?.sent(message)
         return sent
@@ -477,10 +492,23 @@ class WebSocketClient(
         // Outside [socketLock]: the first lookup waits for the TLS warm-up,
         // and send() from main must not wait behind it.
         val http = client
-
+        // Shows as dialling while it waits its turn: callers read DISCONNECTED right after connect() as a failed dial.
         synchronized(socketLock) {
-            if (webSocket != null) return
-            if (!shouldReconnect) return
+            if (webSocket == null && shouldReconnect) {
+                _connectionState.value =
+                    if (reconnectAttempts > 0) ConnectionState.RECONNECTING else ConnectionState.CONNECTING
+            }
+        }
+        RelayDialGate.enter(url) { ticket -> openSocket(http, request, ticket) }
+    }
+
+    /** Opens the socket once [RelayDialGate] lets it; [ticket] is released when it opens, fails or isn't needed. */
+    private fun openSocket(http: OkHttpClient, request: Request, ticket: RelayDialGate.Ticket) {
+        synchronized(socketLock) {
+            if (webSocket != null || !shouldReconnect) {
+                ticket.release()
+                return
+            }
             downAtConnect = false
             _connectionState.value = if (reconnectAttempts > 0) {
                 ConnectionState.RECONNECTING
@@ -488,6 +516,7 @@ class WebSocketClient(
                 ConnectionState.CONNECTING
             }
             dialStartedMs = System.currentTimeMillis()
+            RelayTrafficLog.dialled(url, redial = reconnectAttempts > 0)
             if (!statusDialing.getAndSet(true)) RelayStatusRecorder.dialing(url)
             // A fresh NIP-42 state per socket, from the dial: OkHttp queues
             // frames sent before the handshake, and they ride this socket.
@@ -499,6 +528,7 @@ class WebSocketClient(
             @Volatile private var opened = false
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                ticket.release()
                 if (!isCurrent(webSocket)) {
                     webSocket.cancel()
                     return
@@ -542,6 +572,7 @@ class WebSocketClient(
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (BuildConfig.DEBUG) Log.d(TAG, "WebSocket closed: $code $reason")
+                ticket.release()
                 if (!release(webSocket)) return
                 reportGone(if (reason.isBlank()) "closed by the relay ($code)" else "closed by the relay: $reason")
                 _connectionState.value = ConnectionState.DISCONNECTED
@@ -550,6 +581,7 @@ class WebSocketClient(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.w(TAG, "WebSocket failure ($url): ${t.message}")
+                ticket.release()
                 if (!release(webSocket)) return
                 lastError = t.message
                 val code = response?.code

@@ -42,10 +42,7 @@ struct PodcastEpisodePage: View {
                     .buttonStyle(.bordered)
                 }
             }
-            if let podcaster = PodcasterZapRow.podcaster(for: episode.show, linkedNpub: linkedNpub) {
-                PodcasterZapRow(podcaster: podcaster,
-                                item: AudioZapItem(target: episode.podcastID.map { .podcast($0, hint: episode.link) }))
-            }
+            PodcasterZapRow(podcast: PlayerPodcast(episode))
             if let summary = episode.summary, !summary.isEmpty {
                 Text(summary)
                     .font(.appSystem(size: 14))
@@ -57,15 +54,15 @@ struct PodcastEpisodePage: View {
             }
         }
         .task {
-            // The feed names the podcaster; the page may open before it's loaded.
-            if case .feed(let url) = episode.show, feeds.feed(url) == nil { await feeds.load(url, force: false) }
+            // The feed, or a Nostr show's own events, name who a zap pays;
+            // the page may open before they're loaded.
+            switch episode.show {
+            case .feed(let url): if feeds.feed(url) == nil { await feeds.load(url, force: false) }
+            case .nostr(let key):
+                let shows = PodcastNostrShowLoader.shared
+                if shows.show(key) == nil { await shows.load(key) }
+            }
         }
-    }
-
-    /// The npub the episode's feed names, once the feed is loaded.
-    private var linkedNpub: String? {
-        if case .feed(let url) = episode.show { return feeds.feed(url)?.linkedNpub }
-        return nil
     }
 
     private var playButton: some View {

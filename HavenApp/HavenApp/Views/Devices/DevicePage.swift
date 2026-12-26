@@ -88,7 +88,8 @@ struct DevicePage: View {
             }
             if let vault = entry.vault, vault.archy == nil {
                 DeviceWebAddressSection(vault: vault, lists: lists, loading: loading)
-                DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading)
+                DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading,
+                                          onRetry: { Task { await loadLists() } })
             }
             #endif
             DeviceRemoveSection(entry: entry, onRemoved: { dismiss() },

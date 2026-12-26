@@ -13,7 +13,7 @@ import { setUploadQuality, uploadQuality } from "../net/upload-quality.js"
 import { notifyOn, onNotifyPref, permission, setNotifyOn, turnOn } from "../net/notify-watch.js"
 import { readTypes, setType, onTypes } from "../net/notify-prefs.js"
 import { APP_VERSION, APP_COMMIT, commitUrl, SUPPORT_NPUB, PRIVACY_URL } from "../net/settings.js"
-import { learn } from "../shell.js"
+import { learn, sitePage } from "../shell.js"
 import { BOX } from "../box/mode.js"
 import { FEED_RELAYS_NOTE, FEED_NOTE } from "../screens/settings/FeedSettingsPage.jsx"
 import { CACHE_NOTE } from "../screens/settings/MediaCachePage.jsx"
@@ -50,7 +50,7 @@ export function SettingsPane({ ctx, page = "" }) {
   pipe.ctl = {
     go: hash => { location.hash = hash },
     learn: () => learn(),
-    open: what => open(what === "docs" ? "/docs/" : what === "privacy-policy" ? PRIVACY_URL : commitUrl(APP_COMMIT), "_blank", "noopener"),
+    open: what => open(what === "docs" ? sitePage("/docs/") : what === "privacy-policy" ? PRIVACY_URL : commitUrl(APP_COMMIT), "_blank", "noopener"),
     copy: () => { navigator.clipboard?.writeText(SUPPORT_NPUB).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) },
     set: async (key, value) => {
       if (key === "sendDelay") setSendDelaySeconds(value)

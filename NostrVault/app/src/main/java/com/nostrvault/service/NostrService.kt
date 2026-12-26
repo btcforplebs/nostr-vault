@@ -93,6 +93,7 @@ class NostrService @Inject constructor(
         // in-flight fetches) so they don't re-trigger a 3-relay fetch on every note.
         internal const val PROFILE_RETRY_TTL_MS = 30L * 60 * 1000 // 30 min
         // Soft cap on in-memory profiles; trimmed to TRIM_CACHED_PROFILES when exceeded.
+        // Follows, chat partners and your accounts are kept on top of it (ProfileKeepers).
         internal const val MAX_CACHED_PROFILES = 5_000
         internal const val TRIM_CACHED_PROFILES = 4_000
         // Prune the fetch-attempt map once it grows past this.
@@ -305,6 +306,9 @@ class NostrService @Inject constructor(
      *  seeded lazily from disk. Declared above init. */
     internal val replaceableNewest = ReplaceableLedger { profileRepository.loadListStampsIfReady() }
 
+    /** Whose profiles a trim never drops. Declared above init: the disk load it starts trims. */
+    internal val profileKeepers = ProfileKeepers()
+
     /** When each relay list was last asked for. Declared above init: the disk load it starts reads it. */
     internal val relayListChecks = RelayListChecks()
 
@@ -467,8 +471,8 @@ class NostrService @Inject constructor(
 
     fun publishBlockedRelayList() { publishBlockedRelayListImpl() }
 
-    /** [dropMesh]: the home vault this phone listed before, when it changed. */
-    fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) { publishServerListImpl(dropMesh, onRefused) }
+    /** Media Servers' Save. [removed]: the servers it took off; [clearing]: it removed the last one, the only way an empty list goes out. */
+    fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}, removed: Collection<String> = emptyList(), clearing: Boolean = false) { publishServerListImpl(dropMesh, onRefused, onPosted, removed, clearing) }
 
     /** Adopts media servers from the owner's published kind 10063. See [syncOwnerServerList]. */
     fun syncServerList() {

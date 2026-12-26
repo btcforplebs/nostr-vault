@@ -1,26 +1,29 @@
 // A long-form post's cover photo (New Article, New Recipe): one photo, uploaded to the account's media servers as soon
-// as it's picked. A newer pick wins over one still uploading.
-import { useRef } from "preact/hooks"
+// as it's picked. A newer pick, removing it or leaving the page stops one still going up, the signer's answer or not.
+import { useEffect, useRef } from "preact/hooks"
 import { mediaServers, uploadPhoto } from "../../net/upload.js"
 import { COVER, jpegOrAsIs } from "../../net/image-compress.js"
 
 /** cover: { preview, status: "uploading" | "done" | "failed", url?, error?, file? } or null; `setCover` sets it. */
 export function useCover(ctx, setCover, onPick = () => {}) {
-  const pickNo = useRef(0)
+  const going = useRef(null) // the upload under way, stopped when the page is left
+  const stop = () => { going.current?.abort(); going.current = null }
+  useEffect(() => stop, [])
   const pick = async file => {
     if (!file || !/^image\//.test(file.type)) return
-    const no = ++pickNo.current
+    stop()
+    const { signal } = going.current = new AbortController()
     const preview = URL.createObjectURL(file)
     setCover({ preview, status: "uploading", file }); onPick()
     try {
-      const up = await uploadPhoto(await jpegOrAsIs(file, COVER), { ctx, servers: await mediaServers(ctx) })
-      if (no === pickNo.current) setCover({ ...up, preview, status: "done" })
+      const up = await uploadPhoto(await jpegOrAsIs(file, COVER), { ctx, servers: await mediaServers(ctx), signal })
+      if (!signal.aborted) setCover({ ...up, preview, status: "done" })
     } catch (e) {
-      if (no === pickNo.current) setCover({ preview, status: "failed", file, error: String(e?.message ?? e) })
+      if (!signal.aborted) setCover({ preview, status: "failed", file, error: String(e?.message ?? e) })
     }
   }
   const remove = cover => {
-    pickNo.current++
+    stop()
     if (cover?.preview?.startsWith("blob:")) URL.revokeObjectURL(cover.preview)
     setCover(null)
   }

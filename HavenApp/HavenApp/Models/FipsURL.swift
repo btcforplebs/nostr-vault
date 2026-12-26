@@ -87,16 +87,24 @@ enum FipsURL {
         return parts.url
     }
 
-    /// The loopback door request for a viewer URL: `<base><path>?<query>`,
-    /// where `base` is the engine's `http://127.0.0.1:<port>/<token>`. The
-    /// fragment stays in the page. Nil for a port the door can't reach
-    /// (`reachesPort`), or when the base or the URL is not one.
+    /// The door request for a viewer URL: `<base><path>?<query>`, where
+    /// `base` is the engine's `http://127.0.0.1:<port>/<token>` or FIPS
+    /// Node's `http://[fd…]`. The fragment stays in the page. A port other
+    /// than 80 goes only through FIPS Node, on that port: the engine's door
+    /// has no other (`reachesPort`). Nil when the base or the URL is not one.
     static func ingressURL(base: URL, forViewer url: URL) -> URL? {
         guard npub(inViewer: url) != nil, reachesPort(base: base, forViewer: url),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              base.scheme == "http", let baseHost = base.host, baseHost == "127.0.0.1" || baseHost == "::1"
+              base.scheme == "http", let baseHost = base.host,
+              baseHost == "127.0.0.1" || baseHost == "::1" || FipsNodeRouteLogic.isFipsNodeBase(base)
         else { return nil }
         var root = base.absoluteString
+        let sitePort = port(inViewer: url)
+        if sitePort != meshPort, var withPort = URLComponents(url: base, resolvingAgainstBaseURL: false) {
+            withPort.port = sitePort
+            guard let rooted = withPort.url else { return nil }
+            root = rooted.absoluteString
+        }
         while root.hasSuffix("/") { root.removeLast() }
         var path = parts.percentEncodedPath
         if !path.hasPrefix("/") { path = "/" + path }
@@ -104,33 +112,11 @@ enum FipsURL {
         return URL(string: root + path + query)
     }
 
-    /// Whether `base` can carry the viewer URL's port: the engine's loopback
-    /// door dials port 80 and nothing else (other ports: `MeshPortRoute`).
+    /// Whether `base` can carry the viewer URL's port: port 80 through any
+    /// door, another port only through FIPS Node's tunnel (the engine's
+    /// loopback door dials port 80 and nothing else).
     static func reachesPort(base: URL, forViewer url: URL) -> Bool {
-        port(inViewer: url) == meshPort
-    }
-
-    // MARK: - The system's mesh route
-
-    /// Whether the system has a mesh route: a tunnel (`utun…`) holds a FIPS
-    /// address (fd00::/8, not Tailscale's). Read from the OS, never from the
-    /// node. A home router's fd… LAN prefix on Wi-Fi is not one. Without a
-    /// route a system load would only send the npub to a DNS resolver.
-    static func hasMeshRoute(interfaces: [(name: String, address: String)]) -> Bool {
-        interfaces.contains { $0.name.hasPrefix("utun") && isFipsAddress($0.address) }
-    }
-
-    /// A FIPS mesh address: IPv6 in fd00::/8, but not Tailscale's
-    /// fd7a:115c:a1e0::/48, which also sits on a utun with a /128
-    /// (release/v3.5: FipsNodeRouteLogic.isFipsAddress).
-    static func isFipsAddress(_ text: String) -> Bool {
-        let bare = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
-        var a = in6_addr()
-        guard inet_pton(AF_INET6, bare, &a) == 1 else { return false }
-        let b = withUnsafeBytes(of: a) { Array($0) }
-        guard b[0] == 0xfd else { return false }
-        let tailscale: [UInt8] = [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0]
-        return Array(b[0..<6]) != tailscale
+        port(inViewer: url) == meshPort || FipsNodeRouteLogic.isFipsNodeBase(base)
     }
 
     /// This device's IPv6 interface addresses, with their interface names.

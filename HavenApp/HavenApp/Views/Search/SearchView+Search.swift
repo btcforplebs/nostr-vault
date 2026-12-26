@@ -116,7 +116,8 @@ extension SearchView {
                     searchResults = .empty
                     // A pasted nevent's author and hint: the lookup asks their relays on a miss.
                     feedService.rememberNevent(trimmed)
-                    feedService.fetchMissingNote(id: id)
+                    feedService.fetchMissingNote(id: id, force: true)
+                    endLookupIfMissing(feedService.unavailableNoteIds)
                 }
             case .profile(let pubkey):
                 var results = SearchResults()
@@ -149,6 +150,7 @@ extension SearchView {
         // a query nothing in memory matched.
         isSearching = searchResults.isEmpty || instantAnswer?.query != trimmed
         globalFinished = false
+        globalSources = nostrService.plannedSearchSources(deviceRelay: feedService.localRelayURL)
         let requestedQuery = trimmed
         liveQuery = trimmed
         globalSearchLifetime.session = nostrService.startGlobalSearch(query: trimmed,
@@ -231,12 +233,18 @@ extension SearchView {
                                                      distant: { circle.copy?[$0] != nil },
                                                      pubkey: \.pubkey)
 
+        // Found by name on top; found only by bio below the notes.
+        let inside = PeopleSearchRank.byName(people.inside, query: trimmedQuery, person: PeopleSearchRank.person)
+        let outside = PeopleSearchRank.byName(people.outside, query: trimmedQuery, person: PeopleSearchRank.person)
+
         var results = SearchResults()
-        for profile in people.inside {
+        for profile in inside.named {
             results.users[profile.pubkey] = profile
         }
-        results.userOrder = people.inside.map(\.pubkey)
-        results.outsideUsers = people.outside
+        results.userOrder = inside.named.map(\.pubkey)
+        results.bioUsers = inside.others
+        results.outsideUsers = outside.named
+        results.outsideBioUsers = outside.others
         // Already ranked own → follows → everyone, newest first in each.
         results.notes = Array(found.inside.prefix(100))
         results.outsideNotes = Array(found.outside.prefix(100))
@@ -284,5 +292,13 @@ extension SearchView {
         }
 
         return links
+    }
+
+    /// The pasted note isn't on any relay asked: say "No results" instead of
+    /// looking for ever.
+    func endLookupIfMissing(_ unavailable: Set<String>) {
+        guard let id = pendingDirectNoteId, unavailable.contains(id) else { return }
+        pendingDirectNoteId = nil
+        isSearching = false
     }
 }

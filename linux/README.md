@@ -28,8 +28,10 @@ desktops and has no mesh.
 On a desktop you can also skip the terminal: install the package and open **Nostr Vault** from your apps; it
 asks the same two questions.
 
-Open that address on a phone or computer on the same network, sign in with your Nostr account, and approve the box
-in **My Devices** (as with the Mac app). The box makes its own device key on first start; it never sees your nsec.
+On a computer on the same network, open that address, sign in with a Nostr browser extension, and approve the box in
+**My Devices** (as with the Mac app). On a phone, use the Nostr Vault app: run `sudo nostr-vault-setup --pair` on the
+box and scan its code. A phone's browser can only look around there: signer apps and bunker links need `https`, and the
+page is plain `http`. The box makes its own device key on first start; it never sees your nsec.
 
 To update, install the newer package the same way: your vault's data, owner and port stay. A different `--data`
 folder starts an empty vault there; to move a vault, use **Storage › Move vault** in the app.
@@ -41,6 +43,8 @@ folder starts an empty vault there; to move a vault, use **Storage › Move vaul
 | Logs | `journalctl -fu nostr-vault -u nostr-vault-mesh` |
 | Stop / start | `sudo systemctl stop nostr-vault` / `start` (the mesh goes with it) |
 | Settings | `sudo nostr-vault-setup --show`; change them with `sudo nostr-vault-setup --owner … --data … --port …` |
+| Add a phone | `sudo nostr-vault-setup --pair`: scan the code with the phone (Vault Mesh › Add a device), check the four words on both |
+| Devices | `sudo nostr-vault-setup --devices`; remove one with `sudo nostr-vault-setup --unpair npub1…` |
 | Update | install the newer package (data, owner and port stay) |
 
 ## The Docker box (not for users)

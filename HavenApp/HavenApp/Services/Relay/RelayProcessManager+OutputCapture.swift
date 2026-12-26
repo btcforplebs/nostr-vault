@@ -159,6 +159,9 @@ extension RelayProcessManager {
         if !batch.importJobLines.isEmpty {
             ImportJobsService.shared.handle(batch.importJobLines)
         }
+        if !batch.droppedPosts.isEmpty {
+            DroppedPostsStore.shared.heard(batch.droppedPosts)
+        }
         if !batch.copyLines.isEmpty {
             MeshCopyV2Service.shared.handle(batch.copyLines)
         }
@@ -197,6 +200,7 @@ extension RelayProcessManager {
                 startupMark("vault ready seen")
                 // The Vault's rows from the store, before any socket is up.
                 NostrService.shared.readVaultFromStore()
+                DroppedPostsStore.shared.readUnread()
                 state = .running  // Transition from .booting to .running
                 bootStatusMessage = ""
                 // Relay is up; WoT may still be building, unless the inbox

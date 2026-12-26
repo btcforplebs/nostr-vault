@@ -1,21 +1,16 @@
 package com.nostrvault.ui.navigation
 
-import androidx.compose.runtime.*
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.nostrvault.relay.HavenConfig
 import com.nostrvault.ui.screens.*
 
 /** The full-screen media viewer, lifted from [NostrVaultNavHost]. */
 internal fun NavGraphBuilder.mediaRoutes(
     navController: NavHostController,
-    configState: State<HavenConfig>,
 ) {
-    val config by configState
-
     // ── Media viewer ──────────────────────────────────────
     composable(
         route = Screen.MediaViewer.route,
@@ -30,7 +25,6 @@ internal fun NavGraphBuilder.mediaRoutes(
                 navController.popBackStack()
                 navController.navigate(Screen.NoteDetail.createRoute(id))
             },
-            autoplayVideos = config.autoplayVideos,
         )
     }
 }

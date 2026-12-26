@@ -33,3 +33,7 @@ test("every suggestion is an https server uploads use, listed once, with a note"
   }
   assert.deepEqual(hosts(SUGGESTED_MEDIA_SERVERS), ["blossom.primal.net", "blossom.nostr.build", "nostr.media", "blossom.azzamo.media", "blossom.jumble.social", "nostrmedia.com"])
 })
+
+test("a server that takes no free upload says it is paid only", () => {
+  for (const host of ["blossom.azzamo.media", "nostrmedia.com"]) assert.match(SUGGESTED_MEDIA_SERVERS.find(s => suggestionHost(s.url) === host).note, /^Paid only · from \$/, host)
+})

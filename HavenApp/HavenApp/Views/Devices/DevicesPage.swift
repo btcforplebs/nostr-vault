@@ -9,6 +9,7 @@ import SwiftUI
 struct DevicesPage: View {
     @EnvironmentObject var configService: ConfigService
     @State private var showPair = false
+    @State private var pairing = MeshForPairing()
     @State private var showMore = false
     @State private var showArchy = false
     /// The own devices the owner's newest 10063 lists by their domain.
@@ -40,8 +41,10 @@ struct DevicesPage: View {
 
     var body: some View {
         content
-            .sheet(isPresented: $showPair) {
-                PairDeviceView().environmentObject(configService)
+            .sheet(isPresented: $showPair, onDismiss: {
+                if pairing.closes(meshOn: meshOn) { mesh.setEnabled(false) }
+            }) {
+                PairDeviceView(onLinked: { pairing.didLink() }).environmentObject(configService)
             }
             .sheet(isPresented: $showArchy) {
                 AddArchyVaultSheet().environmentObject(configService)
@@ -55,14 +58,19 @@ struct DevicesPage: View {
     }
 
     /// The link turns itself on with the first device (Q2): adding one turns
-    /// it on, as pairing always has. It goes off only in More options.
+    /// it on, as pairing always has. It goes off in More options, or here
+    /// when nothing was added and it was off before.
     private func add() {
-        #if os(iOS)
-        if !FipsMeshSettings.enabled { mesh.setEnabled(true) }
-        #else
-        if !mesh.enabled { mesh.setEnabled(true) }
-        #endif
+        if pairing.opens(meshOn: meshOn) { mesh.setEnabled(true) }
         showPair = true
+    }
+
+    private var meshOn: Bool {
+        #if os(iOS)
+        FipsMeshSettings.enabled
+        #else
+        mesh.enabled
+        #endif
     }
 
     private func row(_ entry: DevicesPageLogic.Entry) -> some View {
@@ -197,6 +205,7 @@ struct DevicesPage: View {
             }
             addSection
             ThisDeviceSection()
+            FipsNodeLinkSection()
             NsiteHostSection()
             Section {
                 Button { showMore = true } label: {

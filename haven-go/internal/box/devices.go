@@ -59,6 +59,10 @@ type DevicesReport struct {
 	// Paired: Devices is the box's own paired set (devices_paired.go), and
 	// Remove works; false while the 10063s still decide.
 	Paired bool `json:"paired,omitempty"`
+	// Unsaved: mesh-devices.json could not be written, so the mesh and the
+	// engine still let in who it named before: a device removed since still
+	// gets in, and one added since does not. Every read tries again.
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 // MeshEntries reads the fipsmesh entries of a kind-10063 event. Only the
@@ -281,9 +285,10 @@ type Devices struct {
 	// Paired is the box's own paired set, seeded once from a settled read
 	// (devices_seed.go). Nil: no seed.
 	Paired *PairedSet
-	// Removed runs after Remove wrote the set and the file, so main can hand
-	// the engine its file at once rather than at the next 5 s tick.
-	Removed func()
+	// Changed runs after an add or a Remove wrote the set and the file, so
+	// main can hand the engine its file at once rather than at the next 5 s
+	// tick.
+	Changed func()
 
 	mu     sync.Mutex
 	cached *DevicesReport
@@ -295,6 +300,8 @@ type Devices struct {
 	// keeps its last one. File writes happen under it too.
 	wmu   sync.Mutex
 	lists map[string]foundList
+	// unsaved: the last write of DevicesFile failed (DevicesReport.Unsaved).
+	unsaved bool
 }
 
 func (d *Devices) Report(ctx context.Context) DevicesReport {
@@ -320,7 +327,8 @@ func (d *Devices) Report(ctx context.Context) DevicesReport {
 // mesh-devices.json from them. With no list known at all (relays and vault
 // both silent since start) the file is left as it was: an outage must not
 // drop every device. It does not fill Report's cache, so the screen never
-// shows an answer older than its TTL.
+// shows an answer older than its TTL, except to show at once that the file
+// could be written again, or no longer (Unsaved).
 func (d *Devices) Refresh(ctx context.Context) DevicesReport {
 	return d.read(ctx, d.Source.Newest)
 }

@@ -32,12 +32,16 @@ struct LongFormComposeView: View {
     @State private var openedAs: PostingAccount.Lock?
     @State private var status: String?
     @State private var error: String?
+    /// Signed, but no relay took it.
+    @State private var untaken: UntakenPost<Tapped, NostrEvent>?
+    /// The post's `d` once Publish was tapped, saved with the draft.
+    @State private var identifier: String?
     @StateObject private var drafts: ComposerDraftKeeper
     @State private var showingDrafts = false
     @State private var confirmingCancel = false
     /// Bumped when another draft is opened, so a photo still loading for the
     /// previous one is dropped instead of landing on the new one.
-    @State private var coverLoad = 0
+    @State private var coverLoad = LatestAsk()
     @State private var previewing = false
 
     /// A saved draft to open on arrival (the Share Portal's Open in editor).
@@ -49,6 +53,12 @@ struct LongFormComposeView: View {
         _drafts = StateObject(wrappedValue: ComposerDraftKeeper(kind: flavor == .recipe ? .recipe : .article))
     }
 
+    /// What was in the form when Publish was tapped.
+    private struct Tapped: Equatable {
+        let draft: ComposerDraft
+        let cover: Data?
+    }
+
     private var isRecipe: Bool { flavor == .recipe }
 
     /// Everything typed so far, in the shape drafts are saved in.
@@ -57,6 +67,7 @@ struct LongFormComposeView: View {
         d.title = title
         d.summary = summary
         d.body = body_
+        d.identifier = identifier
         if isRecipe {
             d.prepTime = prepTime
             d.cookTime = cookTime
@@ -70,12 +81,13 @@ struct LongFormComposeView: View {
 
     private func open(_ draft: ComposerDraft) {
         drafts.saveNow(currentDraft, cover: coverData)
-        coverLoad += 1
+        coverLoad.drop()
         coverData = drafts.open(draft)
         coverItem = nil
         title = draft.title
         summary = draft.summary
         body_ = draft.body
+        identifier = draft.identifier
         prepTime = draft.prepTime
         cookTime = draft.cookTime
         servings = draft.servings
@@ -83,6 +95,7 @@ struct LongFormComposeView: View {
         directions = draft.directions
         categories = draft.categories
         error = nil
+        untaken = nil
     }
 
     private func cancelTapped() {
@@ -231,18 +244,18 @@ struct LongFormComposeView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Publish") { publish() }
                         .fontWeight(.bold)
-                        .disabled(!canPost || isPosting)
+                        .disabled(!canPost || isPosting || coverLoad.isWaiting)
                 }
             }
         }
         .onChange(of: coverItem) { _, item in
             guard let item else { return }
-            let load = coverLoad
+            let load = coverLoad.begin()
             Task {
                 // iPhone photos come as HEIC, which browsers and Android
                 // readers of the post can't show; send a JPEG instead.
                 let data = try? await item.loadTransferable(type: Data.self)
-                guard load == coverLoad else { return }
+                guard coverLoad.answered(load) else { return }
                 if let data, let jpeg = Self.coverJPEG(from: data) {
                     coverData = jpeg
                 } else {
@@ -300,7 +313,9 @@ struct LongFormComposeView: View {
                 .fill(Color.secondary.opacity(0.12))
                 .frame(height: 160)
                 .overlay {
-                    if let coverData, let image = Self.image(from: coverData) {
+                    if coverLoad.isWaiting {
+                        ProgressView().accessibilityLabel("Loading photo")
+                    } else if let coverData, let image = Self.image(from: coverData) {
                         image
                             .resizable()
                             .scaledToFill()
@@ -318,7 +333,7 @@ struct LongFormComposeView: View {
         .overlay(alignment: .topTrailing) {
             if coverData != nil {
                 Button {
-                    coverLoad += 1
+                    coverLoad.drop()
                     coverData = nil
                     coverItem = nil
                 } label: {
@@ -356,10 +371,23 @@ struct LongFormComposeView: View {
         isPosting = true
         error = nil
         let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
+        let postId = identifier ?? LongFormDraft.newIdentifier(title: title)
+        identifier = postId
+        var saved = currentDraft
+        saved.identifier = postId
+        drafts.saveNow(saved, cover: coverData)
+        let form = Tapped(draft: saved, cover: coverData)
         Task {
             do {
+                if let again = untaken?.event(for: form) {
+                    status = "Publishing…"
+                    try await ModePostPublisher.publishLanded(again, nostrService: nostrService, lockedTo: lock)
+                    finishPosted()
+                    return
+                }
                 var imageURL: URL?
                 if let coverData {
+                    try ModePostPublisher.checkStill(lock)
                     status = "Uploading cover…"
                     imageURL = try await ModePostPublisher.upload(
                         data: coverData, mimeType: "image/jpeg",
@@ -370,17 +398,16 @@ struct LongFormComposeView: View {
                     title: title, summary: summary, body: body_, imageURL: imageURL,
                     recipe: isRecipe ? .init(prepTime: prepTime, cookTime: cookTime, servings: servings,
                                              ingredients: ingredients, directions: directions,
-                                             categories: categories) : nil)
-                try await ModePostPublisher.publish(
+                                             categories: categories) : nil,
+                    keptIdentifier: postId)
+                let event = try await ModePostPublisher.signed(
                     kind: 30023, content: draft.content(),
                     tags: draft.tags(publishedAt: Int(Date().timeIntervalSince1970)),
                     nostrService: nostrService,
                     lockedTo: lock)
-                if isRecipe { RecipeFeedService.shared.refresh() }
-                drafts.finish()
-                status = nil
-                isPosting = false
-                onDismiss()
+                untaken = UntakenPost(form: form, event: event, at: Date())
+                try await ModePostPublisher.publishLanded(event, nostrService: nostrService, lockedTo: lock)
+                finishPosted()
             } catch {
                 status = nil
                 isPosting = false
@@ -391,21 +418,17 @@ struct LongFormComposeView: View {
         }
     }
 
+    /// A relay took it: the draft goes and the composer closes.
+    private func finishPosted() {
+        if isRecipe { RecipeFeedService.shared.refresh() }
+        drafts.finish()
+        status = nil
+        isPosting = false
+        onDismiss()
+    }
+
     static func lines(_ text: String) -> [String] {
-        text.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .map { line in
-                // Pasted lists keep their bullets or numbers; drop them so we
-                // don't print "- - 2 eggs" or "1. 1. Preheat".
-                var l = Substring(line)
-                if let first = l.first, "-*•".contains(first) { l = l.dropFirst() }
-                if let dot = l.firstIndex(where: { $0 == "." || $0 == ")" }),
-                   l[..<dot].allSatisfy(\.isNumber), !l[..<dot].isEmpty {
-                    l = l[l.index(after: dot)...]
-                }
-                return l.trimmingCharacters(in: .whitespaces)
-            }
-            .filter { !$0.isEmpty }
+        RecipeLines.parse(text)
     }
 }
 
@@ -426,11 +449,15 @@ struct LongFormDraft {
     var body: String
     var imageURL: URL?
     var recipe: Recipe?
+    /// The `d` saved with the draft, kept over every try.
+    var keptIdentifier: String?
 
     /// The `d` tag: a slug of the title, like zap.cooking's, plus a short
     /// random suffix so two posts with the same title don't replace each other.
-    var identifier: String {
-        "\(Self.slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
+    var identifier: String { keptIdentifier ?? Self.newIdentifier(title: title) }
+
+    static func newIdentifier(title: String) -> String {
+        "\(slug(title))-\(UUID().uuidString.prefix(6).lowercased())"
     }
 
     static func slug(_ text: String) -> String {

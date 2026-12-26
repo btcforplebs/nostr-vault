@@ -315,6 +315,12 @@ test("dispatch: a deletion's e ids are looked up: only the user's own, found, un
   assert.deepEqual(await run([["e", MINE]]), [true, 1, ["publish"]])
 })
 
+test("dispatch: a deletion is signed with the events it found, so the signer sees what goes", async () => {
+  const handed = [], m = make(defaultGrant(), { ...withEvents(own), sign: async (t, opts) => { handed.push(opts.deleted); return { ...t, id: "s", pubkey: ME, sig: "s" } } })
+  assert.equal((await m.handlers.outbox(del([["e", MINE]]), napplet())).ok, true)
+  assert.deepEqual(handed, [[own[0]]])
+})
+
 test("dispatch: relay.publish won't replay a signed list, vanish request or deletion", async () => {
   const { handlers, calls } = make(defaultGrant({ firstParty: true }))
   for (const kind of [0, 3, 10002, 62, 5, 22242]) {

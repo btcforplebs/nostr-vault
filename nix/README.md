@@ -42,6 +42,9 @@ backup `NV_S3_*`, or `NV_OWNER`; the vault reads it, the mesh never does; a stor
 `NV_*` for havend, no secrets), `mesh.enable`, `mesh.udpPort`, `mesh.settings` (`NV_MESH_RELAYS`, `NV_MESH_DEVICES`
 for nv-mesh, no secrets).
 
+On the box, as root: `nostr-vault-setup --pair` adds a phone (a code to scan, then four words to check), `--devices`
+lists the devices it lets in, `--unpair npub1…` removes one. The settings stay in your configuration.
+
 ## Two users, one key
 
 As `linux/mesh/README.md` and the `.deb`:

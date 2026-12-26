@@ -27,6 +27,8 @@ struct NuclearUnfollowListView: View {
     }
     @State private var backup: NostrEvent?
     @State private var cut: Set<String> = []
+    /// The new list (or Undo's) is in the vault, but no relay took it yet.
+    @State private var unsent: UnsentList?
     /// Some people come only from the saved web, so they start unchecked.
     private let hasSavedWebOnly: Bool
 
@@ -134,11 +136,16 @@ struct NuclearUnfollowListView: View {
             Label("Publishing your new follow list…", systemImage: "clock")
         case .done(let n):
             Label("Backup saved ✓", systemImage: "checkmark.circle.fill").foregroundColor(.green)
-            Label(n == 1 ? "Unfollowed 1 person." : "Unfollowed \(n) people.", systemImage: "checkmark.circle.fill")
+            if let unsent { row(unsent) } else { Label(n == 1 ? "Unfollowed 1 person." : "Unfollowed \(n) people.", systemImage: "checkmark.circle.fill") }
         case .undoing: Label("Putting your follow list back…", systemImage: "clock")
-        case .undone: Label("Your follow list is back as it was.", systemImage: "arrow.uturn.backward.circle.fill")
+        case .undone:
+            if let unsent { row(unsent) } else { Label("Your follow list is back as it was.", systemImage: "arrow.uturn.backward.circle.fill") }
         case .failed(let why): Label(why, systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
         }
+    }
+
+    private func row(_ list: UnsentList) -> some View {
+        UnsentListRow(list: list) { unsent = nil }.id(list.event.id)
     }
 
     @ViewBuilder
@@ -178,7 +185,8 @@ struct NuclearUnfollowListView: View {
         Task {
             let outcome = await NuclearUnfollowService.unfollow(removingNow) { stage = .publishing }
             switch outcome {
-            case .done(let n, let kept, let removed):
+            case .done(let n, let kept, let removed, let refused):
+                unsent = refused
                 backup = kept
                 self.cut = removed
                 stage = .done(n)
@@ -193,7 +201,10 @@ struct NuclearUnfollowListView: View {
         stage = .undoing
         Task {
             switch await NuclearUnfollowService.undo(to: backup, cut: cut) {
-            case .done, .unchanged: stage = .undone
+            case .done(_, _, _, let refused):
+                unsent = refused
+                stage = .undone
+            case .unchanged: stage = .undone
             case .refused(let why): stage = .failed("Undo didn't go through: \(why)")
             }
         }

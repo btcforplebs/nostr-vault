@@ -5,15 +5,15 @@ The vault itself is a system service (nostr-vault.service, havend + the mesh) th
 app. This app shows it: a window with the web app the vault serves (feed, vault, My Devices, settings; the
 same pages a phone gets on the vault's :8080 page) and a tray icon with the vault's status and shortcuts.
 First run (no owner yet): a setup page asks whose vault it is and where it lives, then runs nostr-vault-setup through
-pkexec. The app never holds the vault's or the mesh's keys; signing in is the web app's (as in any browser).
+pkexec. The app never holds the vault's or the mesh's keys. Signing in is the web app's, as in any browser; it can also
+use a key kept on this computer, which stays outside the page (nv_bridge.py).
 
   nostr-vault-desktop            open the window
   nostr-vault-desktop --tray     tray icon only (what login starts)
-  nostr-vault-desktop --open R   open the window on route R (feed, vault, devices, settings, compose)
+  nostr-vault-desktop --open R   open the window on route R (nv_shell.py ROUTES: feed, messages, vault, devices, …)
+  nostr-vault-desktop nostr:…    open that link's page (also nostrvault:); it only ever shows a page
 """
-import ctypes
 import faulthandler
-import gc
 import json
 import os
 import shutil
@@ -22,15 +22,22 @@ import sys
 import threading
 import time
 import traceback
-import urllib.error
-import urllib.request
 
 # How WebKit draws (DMA-BUF on, off, or no GPU compositing), picked before WebKit loads; the window then checks that it
 # draws and starts over in the next way if it doesn't (nv_paint.py).
 sys.path.insert(0, os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop"))
+import nv_keys  # noqa: E402  (an account key kept on this computer)
+
+nv_keys.no_crash_files()  # first: the window sees a typed password for a moment
 import nv_paint  # noqa: E402
 import nv_heal  # noqa: E402  (stray WebKit trees; what the window starts gets none of its variables)
 import nv_fonts  # noqa: E402  (a page that spins listing a huge font set: its own small one)
+import nv_shell  # noqa: E402  (alerts, saved files, links from other apps, the unread count)
+import nv_alerts  # noqa: E402  (the tray's "something new" while the window is closed)
+import nv_bridge  # noqa: E402  (what the vault's page may ask of that key, and which page may)
+import nv_port  # noqa: E402  (who holds the vault's port)
+import nv_drives  # noqa: E402  (where the vault could live, for the setup page)
+import nv_first  # noqa: E402  (whose vault it is: make a key, bring one in, or an npub)
 
 nv_paint.choose()
 
@@ -54,6 +61,8 @@ for _name, _ver in (("AyatanaAppIndicator3", "0.1"), ("AppIndicator3", "0.1")):
         pass
 
 APP_ID = "app.nostrvault.Desktop"
+GLib.set_prgname(APP_ID)  # the Wayland app_id: KDE finds the window's icon and name by it
+GLib.set_application_name("Nostr Vault")  # else KDE's alerts say the program's name
 ENV_FILE = "/etc/nostr-vault/vault.env"
 SHARE = os.environ.get("NV_DESKTOP_SHARE", "/usr/share/nostr-vault/desktop")
 SETUP = "/usr/bin/nostr-vault-setup"
@@ -67,15 +76,9 @@ if FLATPAK:
 
     ENV_FILE = fp.env_file()
     SUPERVISOR = fp.Supervisor()
+DATA = os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop")  # WebKit's storage, and keys/ (nv_keys.py)
 ICON = fp.APP_ID if fp else "nostr-vault"
 TRAY_ICON = fp.APP_ID + "-tray" if fp else "nostr-vault-tray"  # a Flatpak exports only icons named after its ID
-ROUTES = {  # the Mac app's tabs, as the web app's routes
-    "feed": "#/feed",
-    "vault": "#/vault",
-    "devices": "#/box",
-    "settings": "#/settings",
-    "compose": "#/compose",
-}
 BG = "#000000"
 # Added to WebKit's user agent, so the web app in this window posts as "Nostr Vault on Linux" (web-vault's
 # client-tag.js looks for this word; a plain browser has none and stays "on Web").
@@ -222,40 +225,7 @@ def service_state():
 
 
 def answers(port):
-    try:
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2).close()
-        return True
-    except urllib.error.HTTPError:
-        return True  # anything answering HTTP is havend
-    except Exception:  # noqa: BLE001 - connection refused, timeout: not up
-        return False
-
-
-def drive_choices():
-    """Places the vault could live: real drives, most free space first."""
-    seen, out = set(), []
-    try:
-        with open("/proc/mounts", encoding="utf-8") as f:
-            mounts = [line.split() for line in f]
-    except OSError:
-        mounts = []
-    skip = ("/boot", "/snap", "/run", "/dev", "/sys", "/proc", "/tmp", "/etc", "/var/lib/docker")
-    for m in mounts:
-        dev, mnt = m[0], m[1].replace("\\040", " ")
-        fstype, opts = (m[2], m[3].split(",")) if len(m) > 3 else ("", [])
-        if "ro" in opts or fstype in ("iso9660", "squashfs", "udf"):
-            continue  # a CD, a snap or anything read-only can't hold a vault
-        if not dev.startswith("/dev/") or any(mnt == s or mnt.startswith(s + "/") for s in skip) or dev in seen:
-            continue
-        seen.add(dev)
-        try:
-            du = shutil.disk_usage(mnt)
-        except OSError:
-            continue
-        path = "/var/lib/nostr-vault" if mnt in ("/", "/var") else mnt.rstrip("/") + "/nostr-vault"
-        out.append({"path": path, "free": du.free, "sd": dev.startswith("/dev/mmcblk")})
-    out.sort(key=lambda d: -d["free"])
-    return out
+    return nv_port.answers(port, bool(fp), service_state)
 
 
 class App(Gtk.Application):
@@ -282,6 +252,11 @@ class App(Gtk.Application):
         self.beat = time.monotonic()  # the main loop's heartbeat (the stall watchdog)
         self.watching = False  # the stall watchdog runs (from the first window)
         self.paste_watched = False  # the paste guard's clipboard handlers are connected (once, not per window)
+        self.downloads = nv_shell.Downloads(self, log, bool(fp))
+        self.alerts = nv_alerts.Alerts(self, log, bool(fp))
+        self.bridge = nv_bridge.Bridge(self, log, bool(fp), lambda: vault_port(self.env), lambda: box_npub(self.env),
+                                       DATA, fp.SIGNER if fp else nv_keys.SIGNER)
+        self.first = nv_first.FirstStart(self)
         self.paint = nv_paint.Checker(self, log, SUPERVISOR if fp else None)  # does the window draw (nv_paint.py)
 
     # ---- start-up
@@ -299,6 +274,9 @@ class App(Gtk.Application):
             ("feed", ["<Primary>1"], lambda *_: self.show("feed")),
             ("vault", ["<Primary>2"], lambda *_: self.show("vault")),
             ("devices", ["<Primary>3"], lambda *_: self.show("devices")),
+            ("messages", ["<Primary>4"], lambda *_: self.show("messages")),
+            ("profile", ["<Primary>5"], lambda *_: self.show("profile")),
+            ("wot", ["<Primary>6"], lambda *_: self.show("wot")),
             ("settings", ["<Primary>comma"], lambda *_: self.show("settings")),
             ("reload", ["<Primary>r", "F5"], lambda *_: self.reload()),
             ("zoom-in", ["<Primary>equal", "<Primary>plus", "<Primary>KP_Add"], lambda *_: self.zoom(1)),
@@ -315,6 +293,7 @@ class App(Gtk.Application):
             self.start_flatpak_vault()
         self.hold()  # the tray keeps the app alive with the window closed, as the Mac's menu bar item does
         self.make_tray()
+        self.alerts.start()
         GLib.timeout_add_seconds(5, self.tick)
 
     def do_command_line(self, cmd):
@@ -323,8 +302,8 @@ class App(Gtk.Application):
             if self.indicator is None and not fp:  # no tray: show the window (a Flatpak runs on in the background)
                 self.show(None)
             return 0
-        route = None
-        if "--open" in args:
+        route = nv_shell.link_route(args)
+        if route is None and "--open" in args:
             i = args.index("--open")
             route = args[i + 1] if i + 1 < len(args) else None
         self.show(route)
@@ -345,8 +324,11 @@ class App(Gtk.Application):
             ("New Note", lambda *_: self.show("compose")),
             (None, None),
             ("Feed", lambda *_: self.show("feed")),
+            ("Messages", lambda *_: self.show("messages")),
+            ("Profile", lambda *_: self.show("profile")),
+            ("Web of Trust", lambda *_: self.show("wot")),
             ("Vault", lambda *_: self.show("vault")),
-            ("My Devices", lambda *_: self.show("devices")),
+            ("Vault Mesh", lambda *_: self.show("devices")),
             ("Settings", lambda *_: self.show("settings")),
             (None, None),
             ("Copy box npub", lambda *_: self.copy_npub()),
@@ -367,25 +349,7 @@ class App(Gtk.Application):
 
     def status_line(self, env):
         """The tray's status line. Runs on tick's thread: reads files and runs systemctl, touches no widget."""
-        if not env.get("NV_OWNER"):
-            return "Not set up yet"
-        state = service_state()
-        if state != "active":
-            return {"activating": "Vault starting…", "failed": "Vault stopped (failed)",
-                    "missing": "Vault not installed"}.get(state, "Vault stopped")
-        mesh = mesh_status(env)
-        n = mesh.get("devices")
-        updated = mesh.get("updated")
-        # nv-mesh writes its status every 5 s; an older one is from a mesh that stopped (as havend reads it).
-        if not isinstance(updated, (int, float)) or abs(time.time() - updated) > 30:
-            return "Vault running · mesh not running"
-        if fp and not mesh:
-            return "Vault running"  # the Flatpak has no mesh yet
-        if mesh.get("error"):
-            return "Vault running · mesh: " + str(mesh["error"])[:60]
-        if isinstance(n, int):
-            return f"Vault running · {n} device{'s' if n != 1 else ''} on the mesh"
-        return "Vault running"
+        return nv_shell.status_line(env, service_state, mesh_status(env), bool(fp))
 
     def tick(self):
         """Every 5 s: the tray's status line, and leave the waiting page once the vault answers. The checks (a file
@@ -475,7 +439,7 @@ class App(Gtk.Application):
             self.notify("No box npub yet", "The mesh makes it on its first start.")
             return
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(npub, -1)
-        self.notify("Box npub copied", "Add it on your phone: Profile › Mesh › My Devices › Add a device.")
+        self.notify("Box npub copied", "On your phone, open Vault Mesh, tap Add a device and paste it.")
 
     def notify(self, title, body):
         n = Gio.Notification.new(title)
@@ -487,16 +451,20 @@ class App(Gtk.Application):
     def make_window(self):
         self.stop_restart_timer()
         ctx = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(
-            base_data_directory=os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop"),
+            base_data_directory=DATA,
             base_cache_directory=os.path.join(GLib.get_user_cache_dir(), "nostr-vault-desktop")))
+        nv_shell.allow_alerts(ctx, self.origin)
+        self.downloads.watch(ctx)
         nv_fonts.expose(ctx)  # the font step's own small font set, readable in WebKit's sandbox (nv_fonts.py)
         ucm = WebKit2.UserContentManager()
         ucm.register_script_message_handler("nv")
         ucm.connect("script-message-received::nv", self.on_message)
+        self.alerts.watch(ucm)
+        self.bridge.watch(ucm)
         view = WebKit2.WebView(web_context=ctx, user_content_manager=ucm)
         # Sign-ins survive a restart: cookies on disk, next to the web app's own storage.
         ctx.get_cookie_manager().set_persistent_storage(
-            os.path.join(GLib.get_user_data_dir(), "nostr-vault-desktop", "cookies.sqlite"),
+            os.path.join(DATA, "cookies.sqlite"),
             WebKit2.CookiePersistentStorage.SQLITE)
         s = view.get_settings()
         s.set_enable_developer_extras(os.environ.get("NV_DESKTOP_DEBUG") == "1")
@@ -515,6 +483,7 @@ class App(Gtk.Application):
         view.connect("decide-policy", self.on_policy)
         view.connect("permission-request", self.on_permission)
         view.connect("create", self.on_create)
+        view.connect("notify::title", lambda v, _p: v is self.view and nv_shell.show_unread(self, v.get_title()))
         view.connect("load-failed", self.on_load_failed)
         view.connect("web-process-terminated", self.on_web_process_terminated)
         if PASTE_GUARD:
@@ -530,7 +499,7 @@ class App(Gtk.Application):
                 self.check_paste(name, cb)
             self.paste_watched = True
 
-        win = Gtk.ApplicationWindow(application=self, title="Nostr Vault")
+        win = Gtk.ApplicationWindow(application=self, title=nv_shell.TITLE)
         win.set_default_size(1240, 860)  # the Mac window's first size
         # Small enough for a half-width tile (Hyprland, sway: ~628 px on a 1280 px screen); below 760 px the web app
         # draws its phone layout. 800x640 made a tiling WM squeeze the window instead (beta 9).
@@ -542,6 +511,7 @@ class App(Gtk.Application):
         if fp:
             fp.wayland_app_id(win, log)  # the app ID its .desktop file has, not the bus name (nv_flatpak.py)
         self.window, self.view = win, view
+        self.bridge.follow(win, view)
         self.start_watchdog()
         self.paint.watch(view)
 
@@ -562,11 +532,13 @@ class App(Gtk.Application):
         self.crashed = False
         self.crash_page_at = None
         win.destroy()
-        GLib.idle_add(release_memory)
+        self.alerts.open_now()  # until now
+        GLib.idle_add(nv_heal.release_memory)
         if not fp:
             self.stop_restart_timer()  # close, open, close within 3 s: one timer, one count
             self.restart_tries = 0
             self.restart_timer = GLib.timeout_add_seconds(RESTART_AFTER_CLOSE_S, self.restart_as_tray)
+        nv_shell.show_unread(self, "")  # last: whatever the tray does, the window has closed
 
     def stop_restart_timer(self):
         if self.restart_timer:
@@ -624,7 +596,7 @@ class App(Gtk.Application):
         if not self.env.get("NV_OWNER"):
             self.load_setup()
         elif self.page == "vault" and route:
-            self.view.run_javascript(f"location.hash = {json.dumps(ROUTES.get(route, '#/feed'))}", None, None, None)
+            self.view.run_javascript(f"location.hash = {json.dumps(nv_shell.route_hash(route, '#/feed'))}", None, None, None)
         elif self.page != "vault":
             self.open_vault_or_wait(route)
         self.window.present()
@@ -681,10 +653,13 @@ class App(Gtk.Application):
         return f"http://127.0.0.1:{vault_port(self.env)}"
 
     def load_vault(self, route):
+        if not self.bridge.port_held():
+            self.load_waiting(route)
+            return
         self.use_view()
         self.page = "vault"
         self.crashed = False
-        self.view.load_uri(self.origin() + "/" + ROUTES.get(route or "", ""))
+        self.bridge.load(self.view, self.origin() + "/" + nv_shell.route_hash(route))
 
     def load_local(self, name, state):
         """One of this app's own pages (setup, waiting), with its state handed in before its script runs."""
@@ -697,10 +672,8 @@ class App(Gtk.Application):
     def load_setup(self):
         self.page = "setup"
         self.crashed = False
-        if fp:
-            self.load_local("setup.html", {"page": "setup", "drives": fp.drives(), "setup": True})
-            return
-        self.load_local("setup.html", {"page": "setup", "drives": drive_choices(), "setup": os.access(SETUP, os.X_OK)})
+        self.load_local("setup.html", {"page": "setup", "drives": fp.drives() if fp else nv_drives.drive_choices(),
+                                       "setup": bool(fp) or os.access(SETUP, os.X_OK), **self.first.state()})
 
     def load_waiting(self, route, crashed=False):
         self.page = "waiting"
@@ -708,8 +681,9 @@ class App(Gtk.Application):
         self.crashed = crashed
         if crashed:
             self.crash_page_at = time.monotonic()
-        state = "crashed" if crashed else service_state()
-        self.load_local("setup.html", {"page": "waiting", "state": state, "port": vault_port(self.env)})
+        port = vault_port(self.env)
+        state = "crashed" if crashed else "taken" if nv_port.taken(port, bool(fp)) else service_state()
+        self.load_local("setup.html", {"page": "waiting", "state": state, "port": port})
 
     # ---- web view policies
 
@@ -718,6 +692,9 @@ class App(Gtk.Application):
             return False
         uri = decision.get_navigation_action().get_request().get_uri() or ""
         if uri.startswith(self.origin() + "/") or uri == self.origin() or uri.startswith(("about:", "nv-desktop:", "blob:")):
+            if not self.bridge.may_load(uri):
+                decision.ignore()
+                return True
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
                 decision.ignore()
                 view.load_uri(uri)
@@ -893,6 +870,8 @@ class App(Gtk.Application):
         if what == "reload" and self.page == "waiting":
             self.reopen()
             return
+        if self.page == "setup":
+            self.first.message(what)
         if fp:
             self.on_flatpak_message(what, msg)
             return
@@ -931,6 +910,7 @@ class App(Gtk.Application):
                 pass
 
     def do_shutdown(self):
+        self.bridge.close()
         if fp:
             SUPERVISOR.stop()
         Gtk.Application.do_shutdown(self)
@@ -1000,17 +980,6 @@ def children():
         if fields[1] == me:
             (dead if fields[0] == "Z" else live).append(int(pid))
     return live, dead
-
-
-def release_memory():
-    """After a window closes: free its Python objects now, and give the freed heap back to the system (glibc keeps it
-    otherwise, and the tray would go on showing the closed window's size)."""
-    gc.collect()
-    try:
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
-    except (OSError, AttributeError):
-        pass  # not glibc (musl has no malloc_trim)
-    return False
 
 
 def main():

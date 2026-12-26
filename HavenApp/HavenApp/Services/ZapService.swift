@@ -7,8 +7,8 @@ class ZapService: ObservableObject {
     
     private init() {}
 
-    /// Zaps sent but not yet confirmed by the wallet or a receipt (ZapPendingGuard).
-    private var pending = ZapPendingGuard()
+    /// Zaps from their tap until the wallet or a receipt confirms them.
+    private let pending = PendingPayments.shared
     
     enum ZapError: Error, LocalizedError {
         case lnurlResolutionFailed
@@ -23,6 +23,8 @@ class ZapService: ObservableObject {
         case pending
         /// A second zap to the same thing was declined at "Zap again?".
         case notRepeated
+        /// The account active at the tap isn't the active one any more (PayingAccount).
+        case accountChanged
 
         /// Neither a payment nor a failure to report: `pending` and `notRepeated`.
         var isQuiet: Bool {
@@ -42,6 +44,7 @@ class ZapService: ObservableObject {
             case .signFailed: return "Failed to sign Zap Request"
             case .pending: return "Sent to your wallet. Waiting for it to confirm."
             case .notRepeated: return "Not zapped again."
+            case .accountChanged: return PayingAccount.changed
             }
         }
     }
@@ -105,7 +108,9 @@ class ZapService: ObservableObject {
     ///   invisible on the stream it paid for.
     /// - Parameter extraReceiptRelays: see `receiptRelays(me:recipient:extra:)`.
     /// - Parameter item: the song or podcast item an Audio zap names (`AudioZapItem`).
-    func zapNote(noteId: String, notePubkey: String, lud16: String, amountSats: Int? = nil, message: String = "", addressTag: String? = nil, extraReceiptRelays: [String] = [], item: AudioZapItem? = nil) async throws {
+    /// - Parameter account: who pays, as hex: the account active at the tap. Nil means the one active now.
+    func zapNote(noteId: String, notePubkey: String, lud16: String, amountSats: Int? = nil, message: String = "", addressTag: String? = nil, extraReceiptRelays: [String] = [], item: AudioZapItem? = nil, account: String? = nil) async throws {
+        let account = account ?? ZapPayer.activeAccountHex()
         let amountSats = amountSats ?? (ConfigService.shared.config.quickZapSats)
         guard amountSats > 0 else {
             throw ZapError.paymentFailed("Zap amount must be greater than 0")
@@ -116,11 +121,14 @@ class ZapService: ObservableObject {
         let amountMsat = amountSats * 1000
         
         let recipientName = NostrService.shared.profiles[notePubkey]?.bestName ?? String(notePubkey.prefix(8))
-        let pendingKey = ZapPendingGuard.key(noteId: noteId, address: addressTag ?? item?.pendingItem, pubkey: notePubkey)
-        if pending.isPending(pendingKey) {
+        let pendingKey = ZapPendingGuard.key(noteId: noteId, address: addressTag ?? item?.pendingItem(paying: notePubkey), pubkey: notePubkey)
+        // Counted from here, before the first wait: a second tap while the address, signature or
+        // invoice is still on its way asks too.
+        let claimed = await pending.claim(pendingKey) {
             RelayProcessManager.shared.addLog("Zap: last zap to \(lud16) not confirmed yet; asking before zapping again", level: "INFO")
-            guard await ZapRepeatPrompt.confirm(recipientName: recipientName) else { throw ZapError.notRepeated }
+            return await ZapRepeatPrompt.confirm(recipientName: recipientName)
         }
+        guard let zapId = claimed else { throw ZapError.notRepeated }
         let notifId = ZapNotificationManager.shared.addZap(recipientName: recipientName, amountSats: amountSats)
         
         RelayProcessManager.shared.addLog("Zap: Starting zap for \(lud16) (\(amountSats) sats)", level: "INFO")
@@ -150,7 +158,7 @@ class ZapService: ObservableObject {
             // The provider publishes the receipt to these relays, so they must
             // be ones it can reach and that get read: the relays Given and the
             // feed query, your published inbox, and the recipient's inbox.
-            let relayList = Self.receiptRelays(me: NostrService.shared.activeHexPubkey, recipient: notePubkey,
+            let relayList = Self.receiptRelays(me: account, recipient: notePubkey,
                                                 extra: extraReceiptRelays)
 
             let tags = ZapRequestTags.build(recipient: notePubkey, relays: relayList, amountMsat: amountMsat,
@@ -158,10 +166,12 @@ class ZapService: ObservableObject {
                                             addressRelay: extraReceiptRelays.first ?? LiveChat.streamRelay,
                                             itemTags: item?.tags ?? [], lnurl: lud16)
 
+            try Self.requireActive(account)
             guard let signedZapReq = await NostrService.shared.signEventAsync(kind: 9734, content: ZapComment.content(message), tags: tags) else {
                 RelayProcessManager.shared.addLog("Zap: Failed to sign Zap Request", level: "ERROR")
                 throw ZapError.signFailed
             }
+            try Self.requireActive(account, signer: signedZapReq.pubkey)
             
             // 3. Fetch Invoice
             let invoice: String
@@ -190,17 +200,18 @@ class ZapService: ObservableObject {
 
             // 5. Pay (NWC or the built-in wallet, ZapPayer), and look for our receipt at the same time: whichever says paid first
             // wins. A wallet that hasn't answered may still pay (Minibits review, 2026-11-19).
-            pending.begin(pendingKey)
+            try Self.requireActive(account)
+            pending.paying(pendingKey, zapId)
             let receipt = ZapReceiptWatcher.Zap(zapRequest: signedZapReq, invoice: invoice, recipient: notePubkey,
                                                 noteId: noteId, publisher: lnurlResponse.nostrPubkey, relays: relayList)
-            switch await payAndWatch(invoice: invoice, account: signedZapReq.pubkey, receipt: receipt) {
+            switch await payAndWatch(invoice: invoice, account: account, receipt: receipt) {
             case .paid(let preimage):
                 RelayProcessManager.shared.addLog("Zap: Successfully paid! Preimage: \(preimage)", level: "INFO")
-                pending.end(pendingKey)
+                pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markSuccess(id: notifId)
             case .receipt:
                 RelayProcessManager.shared.addLog("Zap: paid (receipt seen before the wallet answered)", level: "INFO")
-                pending.end(pendingKey)
+                pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markSuccess(id: notifId)
             case .mayStillSettle(let error, let watch):
                 RelayProcessManager.shared.addLog("Zap: \(error.localizedDescription) Waiting for the receipt.", level: "WARN")
@@ -211,12 +222,11 @@ class ZapService: ObservableObject {
                 let app = WalletAppTag.app()
                 Task { @MainActor [weak self] in
                     let found = await watch.value
-                    self?.settlePending(found: found, key: pendingKey, notifId: notifId, noteId: noteId, amountSats: amountSats,
+                    self?.settlePending(found: found, key: pendingKey, zapId: zapId, notifId: notifId, noteId: noteId, amountSats: amountSats,
                                         end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, app: app))
                 }
                 throw ZapError.pending
             case .failed(let error):
-                pending.end(pendingKey)
                 RelayProcessManager.shared.addLog("Zap: NWC Payment failed: \(error.localizedDescription)", level: "ERROR")
                 // An expired or deleted Zeus connection says so (Z1), not just "restricted".
                 var code: String?
@@ -225,10 +235,20 @@ class ZapService: ObservableObject {
                                              ?? error.localizedDescription)
             }
         } catch {
+            // Every error but `pending` means nothing was or will be paid: it can be tried again.
             if (error as? ZapError)?.isQuiet != true {
+                pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markFailed(id: notifId, message: error.localizedDescription)
             }
             throw error
+        }
+    }
+
+    /// Throws once the active account isn't the one the zap was tapped as.
+    private static func requireActive(_ account: String, signer: String? = nil) throws {
+        guard PayingAccount.holds(account, activeNow: ZapPayer.activeAccountHex(), signer: signer) else {
+            RelayProcessManager.shared.addLog("Zap: the account changed; not sent", level: "WARN")
+            throw ZapError.accountChanged
         }
     }
 
@@ -246,7 +266,7 @@ class ZapService: ObservableObject {
         var walletAnswered = false
     }
 
-    /// `account` is the zap request's signer: its "Pay zaps with" wallet pays.
+    /// `account` is the zap request's signer, active at the tap: its "Pay zaps with" wallet pays.
     private func payAndWatch(invoice: String, account: String, receipt: ZapReceiptWatcher.Zap) async -> PayResult {
         let once = Once()
         let watch = Task { @MainActor in
@@ -279,15 +299,15 @@ class ZapService: ObservableObject {
 
     /// A zap that was still on its way: the receipt makes it Zapped, bolt lit; no receipt in
     /// `ZapWait.receipt` leaves it "not confirmed", and a second zap keeps asking first until
-    /// `ZapPendingGuard.window` passes.
+    /// `ZapPendingGuard.unclearWindow` passes.
     /// A Zeus or Minibits zap with no reply and no receipt was never received (its request is lost
     /// once the wake push misses): say so, and let the next zap go without asking.
-    private func settlePending(found: Bool, key: String, notifId: UUID, noteId: String, amountSats: Int,
+    private func settlePending(found: Bool, key: String, zapId: UUID, notifId: UUID, noteId: String, amountSats: Int,
                                end: WalletAppRules.UnansweredZapEnd) {
         guard found else {
             if case .neverReceived(let app) = end {
                 RelayProcessManager.shared.addLog("Zap: no reply and no receipt in \(Int(ZapWait.receipt))s; \(app.rawValue) never got it", level: "WARN")
-                pending.end(key)
+                pending.end(key, zapId)
                 ZapNotificationManager.shared.markNeverReceived(id: notifId, app: app)
                 return
             }
@@ -295,7 +315,7 @@ class ZapService: ObservableObject {
             ZapNotificationManager.shared.markUnconfirmed(id: notifId)
             return
         }
-        pending.end(key)
+        pending.end(key, zapId)
         ZapNotificationManager.shared.markSuccess(id: notifId)
         guard !noteId.isEmpty else { return }
         FeedService.shared.zappedEventIds[noteId] = amountSats

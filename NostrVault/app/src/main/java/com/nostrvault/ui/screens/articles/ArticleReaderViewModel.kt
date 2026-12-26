@@ -158,7 +158,8 @@ class ArticleReaderViewModel @Inject constructor(
         }
     }
 
-    fun publishHighlight(note: FeedNote, passage: String, context: String, comment: String) {
+    /** [onResult] says whether it was signed, so the dialog keeps the words when it wasn't. */
+    fun publishHighlight(note: FeedNote, passage: String, context: String, comment: String, onResult: (Boolean) -> Unit) {
         val tags = ArticleEngagement.highlightTags(
             note.id, note.kind, note.pubkey, note.tags, relayHint, passage, context, comment,
         )
@@ -166,6 +167,7 @@ class ArticleReaderViewModel @Inject constructor(
             val event = runCatching {
                 nostrService.signEventAsync(kind = ArticleEngagement.HIGHLIGHT_KIND, content = passage.trim(), tags = tags)
             }.getOrNull()
+            onResult(event != null)
             if (event != null) {
                 nostrService.postEvent(event)
                 notificationManager.showToast("Highlight published")

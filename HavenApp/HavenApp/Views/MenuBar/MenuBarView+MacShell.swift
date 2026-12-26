@@ -91,6 +91,7 @@ extension MenuBarView {
         }
         // What came in while the app was away, beside the Vault row.
         .overlay { ReturnPillLayer() }
+        .onReceive(NotificationCenter.default.publisher(for: .havenOpenVaultSearch)) { _ in selectedTab = .notes }
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenVault)) { _ in
             selectedTab = .notes
             // Then its Vault list, as iOS does (V-A3).

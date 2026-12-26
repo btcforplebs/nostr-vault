@@ -2,10 +2,12 @@
 // `PUT /upload` with a kind 24242 authorisation signed by the user's signer, to the account's media servers
 // (kind 10063) or, with none listed, the iPhone's new-account servers. The first server that takes the photo gives the
 // URL that goes in the note, with a NIP-92 imeta tag (NoteTagging.imetaTag).
+import { serverTags, tokensFor } from "./blossom-servers.js"
 import { pool, uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
 import { withoutLocation } from "./media-privacy.js"
 import { abortError, xhrPut } from "./upload-progress.js"
+import { withLimit } from "./time-limit.js"
 
 /** HavenConfig.newAccountBlossomMirrors: nostr.build first (Logen's call), Primal second. */
 export const DEFAULT_MEDIA_SERVERS = ["https://blossom.nostr.build", "https://blossom.primal.net"]
@@ -47,17 +49,24 @@ export async function mediaServers(ctx, { query = (r, f, o) => pool.querySync(r,
   return serverList(ev)
 }
 
+/** The account's media servers when it has any, else null: for a composer that keeps the answer. One look that found no
+ *  list (a slow relay) isn't kept, so the next photo looks again and the defaults stand in only until then. */
+export async function knownMediaServers(ctx, opts) {
+  const list = await mediaServers(ctx, opts)
+  return list === DEFAULT_MEDIA_SERVERS ? null : list
+}
+
 export async function sha256Hex(bytes) {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
   return [...d].map(b => b.toString(16).padStart(2, "0")).join("")
 }
 
-/** BUD-02 upload authorisation for one blob: scoped to the hash, good for an hour, reused for every server. */
+/** BUD-02 upload authorisation for one blob: scoped to the hash and to `servers` (blossom-servers.js), good for an hour. */
 /** `also`: more hashes the same authorisation covers (BUD-02 lets one name several x), a photo's thumb, so it costs no
  *  second signer prompt. The file's own hash stays first, for a server that only reads the first x. */
-export const uploadAuthTemplate = (sha256, now = Math.floor(Date.now() / 1000), also = []) => ({
+export const uploadAuthTemplate = (sha256, now = Math.floor(Date.now() / 1000), also = [], servers = []) => ({
   kind: 24242, created_at: now, content: `Upload blob ${sha256.slice(0, 8)}...`,
-  tags: [["t", "upload"], ["x", sha256], ...also.filter(x => x && x !== sha256).map(x => ["x", x]), ["expiration", String(now + 3600)]],
+  tags: [["t", "upload"], ["x", sha256], ...also.filter(x => x && x !== sha256).map(x => ["x", x]), ...serverTags(servers), ["expiration", String(now + 3600)]],
 })
 
 const base64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)))
@@ -80,17 +89,18 @@ export const precheckAllows = status => typeof status !== "number" || (status >=
   status === 404 || status === 405 || status === 408 || status === 429 || status >= 500
 
 /** Asks `server` whether it takes this file before sending it. -> "" to go ahead, else its refusal in words (refusal()).
- *  A pre-check that fails to run (network, CORS) goes ahead: the upload itself will say. */
+ *  A pre-check that fails to run (network, CORS) goes ahead: the upload itself will say. One that is never
+ *  answered doesn't: neither would the upload be. */
 export async function precheck(server, { sha256, size, mime, auth, fetch, signal }) {
   try {
-    const res = await fetch(`${server}/upload`, {
-      method: "HEAD", signal,
+    const res = await withLimit(uploadLimits.precheck, s => fetch(`${server}/upload`, {
+      method: "HEAD", signal: s,
       headers: { Authorization: auth, "X-SHA-256": sha256, "X-Content-Length": String(size), "X-Content-Type": mime },
-    })
+    }), { signal, why: NO_ANSWER })
     return precheckAllows(res?.status) ? "" : refusal(res, size)
   } catch (e) {
     if (e?.name === "AbortError") throw e
-    return ""
+    return e?.message === NO_ANSWER ? NO_ANSWER : ""
   }
 }
 
@@ -114,6 +124,40 @@ export const UPLOAD_MAX_TRIES = 6
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const retryable = res => res.status >= 500 || res.status === 429
 
+// How long an upload waits: photos go up one after another, so a server that takes the connection and then says nothing,
+// or a signer prompt nobody answers, would hold up every one behind it. `stall`: no byte gone up (where progress is
+// known) or no answer once they all have (longer for a big file, which a server may still be working on); without progress the whole PUT gets `put`, plus a millisecond per 50 bytes.
+export const uploadLimits = { signer: 60_000, precheck: 15_000, stall: 90_000, put: 120_000 }
+const NO_ANSWER = "didn't answer in time"
+
+/** The signer's answer, or a throw once `signal` stops the upload or an extension's prompt has waited `signer` ms. A
+ *  bunker and the Linux app end theirs by themselves (in-turn.js timedSigner). An answer after that is dropped. */
+function signedInTime(signer, template, signal) {
+  const ends = signer.method === "nip46" || signer.method === "app"
+  return new Promise((ok, no) => {
+    const stop = () => no(abortError())
+    const timer = ends ? 0 : setTimeout(() => no(Object.assign(new Error("Your signer didn't answer within a minute. Check your signer, then try again."), { late: true })), uploadLimits.signer)
+    if (signal?.aborted) stop()
+    signal?.addEventListener("abort", stop, { once: true })
+    Promise.resolve().then(() => signer.signEvent(template)).then(ok, no).finally(() => { clearTimeout(timer); signal?.removeEventListener("abort", stop) })
+  })
+}
+
+/** `send(signal, alive)`, stopped when it goes quiet: `alive()` says bytes are still going up. */
+async function putInTime(send, { signal, size, progress }) {
+  const c = new AbortController(), ms = progress ? uploadLimits.stall : uploadLimits.put + size / 50
+  let timer, giveUp
+  const quiet = new Promise((_, no) => { giveUp = () => { no(Object.assign(new Error(NO_ANSWER), { late: true })); c.abort() } })
+  const alive = (part = 0) => { clearTimeout(timer); timer = setTimeout(giveUp, part >= 1 ? ms + size / 1000 : ms) }
+  const stop = () => c.abort()
+  if (signal?.aborted) stop()
+  signal?.addEventListener("abort", stop, { once: true })
+  alive()
+  const work = Promise.resolve().then(() => send(c.signal, alive))
+  work.catch(() => {})
+  try { return await Promise.race([work, quiet]) } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop) }
+}
+
 /** `put()` once, and once more after a network error or 5xx/429 when tries are left. Counts every PUT in `tries`. */
 async function again(put, tries, signal, wait) {
   for (let n = 0; ; n++) {
@@ -123,39 +167,45 @@ async function again(put, tries, signal, wait) {
       if (n === 0 && tries.left > 0 && retryable(res)) { await wait(UPLOAD_RETRY_MS); continue }
       return res
     } catch (e) {
-      if (e?.name === "AbortError" || signal?.aborted || n > 0 || tries.left <= 0) throw e
+      if (e?.name === "AbortError" || signal?.aborted || e?.late || n > 0 || tries.left <= 0) throw e
       await wait(UPLOAD_RETRY_MS)
     }
   }
 }
 
 export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgress, raw = false, linkOk = serverUrl, preview, wait = sleep }) {
+  servers ??= DEFAULT_MEDIA_SERVERS // none found (knownMediaServers)
   const stopped = () => { if (signal?.aborted) throw abortError() }
   const bytes = raw ? new Uint8Array(await file.arrayBuffer()) : withoutLocation(new Uint8Array(await file.arrayBuffer()))
   const sha256 = await sha256Hex(bytes)
   stopped() // removed before its turn came: no signer prompt for it
   const small = preview ? await smallCopy(preview, file) : null
   stopped()
-  const template = uploadAuthTemplate(sha256, undefined, small ? [small.sha256] : [])
-  const auth = authHeader(checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey))
+  const authFor = tokensFor(servers, async named => {
+    const template = uploadAuthTemplate(sha256, undefined, small ? [small.sha256] : [], named)
+    return authHeader(checkSigned(await signedInTime(ctx.signer, template, signal), template, ctx.session.pubkey))
+  })
   const mime = file.type || "application/octet-stream"
   // With a progress callback (the composer's ring) the PUT goes through XMLHttpRequest, which reports progress;
   // otherwise fetch, as before. A fetch passed in (tests) is always used.
-  const put = fetch ?? (onProgress && globalThis.XMLHttpRequest
-    ? (url, o) => xhrPut(url, { ...o, signal, onProgress })
-    : (url, o) => globalThis.fetch(url, { ...o, signal }))
+  const progress = !fetch && !!onProgress && !!globalThis.XMLHttpRequest
+  const put = (url, o) => putInTime((s, alive) => progress
+    ? xhrPut(url, { ...o, signal: s, onProgress: p => { alive(p); onProgress(p) } })
+    : (fetch ?? globalThis.fetch)(url, fetch ? o : { ...o, signal: s }), { signal, size: bytes.length, progress })
   const errors = []
   const tries = { left: UPLOAD_MAX_TRIES }
   for (const server of servers) {
     stopped()
     if (tries.left <= 0) { errors.push(`${hostOf(server)}: not tried (too many tries)`); continue }
+    const auth = await authFor(server)
+    stopped()
     try {
       onProgress?.(0)
       const no = await precheck(server, { sha256, size: bytes.length, mime, auth, signal, fetch: fetch ?? ((u, o) => globalThis.fetch(u, o)) })
       if (no) { errors.push(`${hostOf(server)}: ${no}`); continue }
       const res = await again(() => put(`${server}/upload`, { method: "PUT", headers: { Authorization: auth, "Content-Type": mime }, body: bytes }), tries, signal, wait)
       if (!res.ok) { errors.push(`${hostOf(server)}: ${refusal(res, bytes.length)}`); continue }
-      const d = await res.json()
+      const d = await withLimit(uploadLimits.precheck, () => res.json(), { signal, why: NO_ANSWER })
       // A BUD-02 blob descriptor always names the hash; no hash is as unproven as a wrong one.
       if (d?.sha256 !== sha256) { errors.push(`${hostOf(server)}: ${d?.sha256 ? "sent back a different file" : "didn't confirm the file's hash"}`); continue }
       const url = typeof d?.url === "string" && linkOk(d.url) ? d.url : null
@@ -188,9 +238,9 @@ async function smallCopy(preview, file) {
 /** PUTs the preview to `server`. -> its link, or null for any failure (only a stop is passed on). */
 async function putSmall(server, small, { auth, linkOk, signal, fetch }) {
   try {
-    const res = await fetch(`${server}/upload`, { method: "PUT", signal, headers: { Authorization: auth, "Content-Type": small.mime }, body: small.bytes })
+    const res = await withLimit(uploadLimits.stall, s => fetch(`${server}/upload`, { method: "PUT", signal: s, headers: { Authorization: auth, "Content-Type": small.mime }, body: small.bytes }), { signal })
     if (!res?.ok) return null
-    const d = await res.json()
+    const d = await withLimit(uploadLimits.precheck, () => res.json(), { signal })
     return d?.sha256 === small.sha256 && typeof d?.url === "string" && linkOk(d.url) ? d.url : null
   } catch (e) {
     if (e?.name === "AbortError") throw e

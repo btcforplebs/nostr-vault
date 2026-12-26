@@ -154,4 +154,23 @@ class DMSendSurvivesTest {
             waitFor { cacheA.exists() && !cacheA.readText().contains("for A only") },
         )
     }
+
+    /** AN1 bug 1: whatever screen asks, the service never seals one account's words as another. */
+    @Test
+    fun `a message written on another account is refused before it is sealed`() = runBlocking {
+        val result = withTimeoutOrNull(3_000) { runCatching { service.sendMessage(recipient, "for B only", writtenAs = accountB) } }
+        assertTrue(result?.exceptionOrNull() is DMAccountSwitchedException)
+        assertTrue(bubbles().isEmpty())
+    }
+
+    @Test
+    fun `a switch the inbox hasn't noticed yet still stops the send`() = runBlocking {
+        val screen = async(Dispatchers.Default) { runCatching { service.sendMessage(recipient, "for A only", writtenAs = accountA) } }
+        assertTrue(waitFor { bubbles().size == 1 })
+        nostrActive = accountB
+        signer.complete(wrap)
+        val result = withTimeoutOrNull(3_000) { screen.await() }
+        assertTrue(result?.exceptionOrNull() is DMAccountSwitchedException)
+        assertFalse(wrapId in service.sentSelfWrapIds)
+    }
 }
