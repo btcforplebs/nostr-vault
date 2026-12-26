@@ -15,6 +15,7 @@ type fakeNet struct {
 	lists   map[string]List
 	calls   []string
 	since   map[string]int64
+	sinces  []int64 // Since of each call
 	batch   int     // people per Fetch (0: 1)
 	batches []int   // size of each Fetch
 	floors  []int64 // floor of each Fetch
@@ -32,6 +33,7 @@ func (f *fakeNet) Fetch(_ context.Context, asks []Ask, floor int64) (map[string]
 	for _, a := range asks {
 		f.calls = append(f.calls, a.Pubkey)
 		f.since[a.Pubkey] = a.Since
+		f.sinces = append(f.sinces, a.Since)
 		l, ok := f.lists[a.Pubkey]
 		if !ok || (a.Since > 0 && l.Newest() < a.Since) {
 			continue
