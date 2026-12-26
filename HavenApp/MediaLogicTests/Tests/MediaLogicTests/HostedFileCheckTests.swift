@@ -38,7 +38,10 @@ final class HostedFileCheckTests: XCTestCase {
             let link = await upload(to: server)
             XCTAssertNil(link, "\(code)")
             XCTAssertEqual(server.uploads, 1, "not sent up again in the same try")
-            XCTAssertTrue(BlossomRefusals.shared.take(sha256: sha).isEmpty, "a waiting post keeps trying")
+            let answers = BlossomRefusals.shared.justNow(sha256: sha)
+            XCTAssertEqual(answers.map(\.server), [server.base])
+            XCTAssertTrue(answers.allSatisfy(\.lost), "lost, not refused: a waiting post keeps trying")
+            XCTAssertEqual(BlossomRefusals.shared.worthAsking([server.base, "https://b.com"], sha256: sha), ["https://b.com"])
         }
     }
 

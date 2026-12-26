@@ -83,10 +83,10 @@ extension BlossomService {
                     // An outside server must hand back a BUD-02 blob descriptor;
                     // a bare 200 (a website's home page) is not an upload.
                     if let hostedURL = BlossomUploadReply.hostedURL(body: responseData, server: serverURL, sha256: sha256, onDeviceRelay: isOnDeviceRelay) {
-                        // Not recorded in BlossomRefusals: the server didn't turn
-                        // the file down, so a waiting post keeps trying.
                         if !isOnDeviceRelay, await !check.keeps(hostedURL) {
                             appLog("upload to \(url) — it said it stored \(sha256.prefix(8)), but \(hostedURL.absoluteString) isn't there; counted as failed", level: "WARN")
+                            // `lost`, not refused: a waiting post keeps trying.
+                            BlossomRefusals.shared.record(sha256: sha256, server: url, status: 404, lost: true)
                             return nil
                         }
                         logger.info("Successfully uploaded to \(url): \(hostedURL.absoluteString)")

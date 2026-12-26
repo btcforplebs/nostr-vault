@@ -57,7 +57,8 @@ extension BlossomService {
     /// servers, returning the first link everyone can open. What
     /// `MediaPostQueue` calls when it retries a waiting post. One pass only —
     /// the queue itself is the retry. A home server that has the blob from an
-    /// earlier try isn't sent it again.
+    /// earlier try isn't sent it again, nor is a server that refused or lost it
+    /// moments ago (`BlossomRefusals`; clear those for a fresh start).
     /// `onFileGone`: this device no longer has the blob, so no later try will do.
     /// `waitingSince`: when the post began to wait (`passedOnLink`).
     func hostLocalBlob(sha256: String, contentType: String, use: UUID? = nil, waitingSince: Date? = nil, onFileGone: (() -> Void)? = nil) async -> URL? {
@@ -68,6 +69,11 @@ extension BlossomService {
             #else
             return nil
             #endif
+        }
+        let servers = BlossomRefusals.shared.worthAsking(configured, sha256: sha256)
+        guard servers == configured || !PublicMediaLink.publicServers(servers).isEmpty else {
+            appLog("waiting post: every outside server just refused or lost \(sha256.prefix(8)) — not sent again now", level: "WARN")
+            return nil
         }
         guard await RelayProcessManager.shared.ensureRelayReady() else {
             appLog("waiting post: this device's relay is not ready yet — will retry", level: "WARN")
@@ -103,7 +109,7 @@ extension BlossomService {
 
         let atHome = Set(configured).subtracting(PublicMediaLink.publicServers(configured))
         let auth = await makeUploadAuth(sha256: sha256)
-        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: configured, authBase64: auth, use: use, askFirst: atHome, progress: nil) {
+        if let url = await firstHostingMirror(source: .file(tempURL), sha256: sha256, contentType: contentType, mirrors: servers, authBase64: auth, use: use, askFirst: atHome, progress: nil) {
             appLog("waiting post: \(sha256.prefix(8)) now hosted at \(url.absoluteString)")
             return url
         }

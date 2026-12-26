@@ -38,6 +38,12 @@ enum MediaPostRetry {
         }
     }
 
+    /// Whether a second pass right after the first can still give a link:
+    /// `again` are the servers worth asking, `outside` the public ones set up.
+    static func worthSecondPass(again: [String], outside: [String]) -> Bool {
+        !again.isEmpty && (outside.isEmpty || again.contains(where: outside.contains))
+    }
+
     /// The posts to try this round, oldest first: due now and written by the
     /// active account. Another account's post is skipped, not tried: it used
     /// to count as a failed try, which ends the round, so one post held for
@@ -60,6 +66,13 @@ extension QueuedMediaPost {
     var waitingLine: String {
         if fileGone == true {
             return "A photo or video in this post is no longer on this device, so it can't be sent. Discard it and write the post again."
+        }
+        if let refusals, !refusals.isEmpty {
+            let answers = ServerRefusal.answers(refusals)
+            guard let next = nextAttempt else {
+                return "Stopped: \(answers) Tap Try sending now, or add another server first."
+            }
+            return "\(answers) The app tries again by itself, next at \(next.formatted(date: .omitted, time: .shortened)). You can also add another server."
         }
         if let refusalLine { return refusalLine }
         if needsUser { return "Stopped trying after \(attempts) tries. Tap Try sending now." }
@@ -85,11 +98,30 @@ extension QueuedMediaPost {
         return now >= nextAttempt
     }
 
+    /// What `servers` (the public ones) did with a file on the last try. Kept
+    /// when each of them refused or lost it. If all refused, another try gets
+    /// the same answer, so the post stops; a server that lost it may keep it
+    /// later, so then it goes on trying. True when every one had decided.
+    @discardableResult
+    mutating func record(_ found: [ServerRefusal], from servers: [String]) -> Bool {
+        refusals = nil
+        let decided = servers.compactMap { server in found.last { $0.server == server && $0.isFinal } }
+        guard !servers.isEmpty, decided.count == servers.count else { return false }
+        refusals = decided
+        let refused = Dictionary(decided.filter { !$0.lost }.map { ($0.server, $0.status) }, uniquingKeysWith: { $1 })
+        if MediaPostRetry.allRefused(mirrors: servers, statuses: refused) {
+            refusedStatus = decided.first?.status
+            refusedReason = decided.compactMap(\.reason).first
+        }
+        return true
+    }
+
     /// The user asked to send it again: a fresh start, as if just queued.
     mutating func resetForUserRetry() {
         attempts = 0
         refusedStatus = nil
         refusedReason = nil
+        refusals = nil
         fileGone = nil
     }
 }

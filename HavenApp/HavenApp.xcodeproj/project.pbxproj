@@ -188,6 +188,7 @@
 		0B316D3C2D6932982AE6E6B9 /* FeedRetryRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6DF8995EC7FADE69464FCC /* FeedRetryRule.swift */; };
 		0B40F17ED57CFE932805A545 /* GroupService+Admin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46BFD5B362D4DA3DECBC1FAF /* GroupService+Admin.swift */; };
 		0B52F47C4995554C676125BB /* ArticleEngagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17BD202097026B7B7AE2D6F1 /* ArticleEngagement.swift */; };
+		0B57B741D884586B0120ECA4 /* ServerRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 539EBD57B546940EFE3EFAA9 /* ServerRefusal.swift */; };
 		0B7E06E3CCCCDB733B1A5E5B /* VaultView+Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FDD0CE72E864D3D545A708A /* VaultView+Layout.swift */; };
 		0B8F17C97D3423B5053D0A26 /* EmojiPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = B217E0E9F1229BFCC97EF224 /* EmojiPalette.swift */; };
 		0B9EB5CD63F768A07DBB7F53 /* RelayLogPump.swift in Sources */ = {isa = PBXBuildFile; fileRef = A847A4A1309C29C8E4E27F93 /* RelayLogPump.swift */; };
@@ -872,6 +873,7 @@
 		3662101438D2FDF480D16D36 /* ComposerNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AC19A9CE2169B653C944419 /* ComposerNote.swift */; };
 		3678B78F62195F531E1C209A /* ZappersListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB3FEB452DBB79FE900D89B /* ZappersListView.swift */; };
 		367A6B3359A6966389CED744 /* BackgroundModePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 958E089A3CC8BFBB0DAB5413 /* BackgroundModePolicy.swift */; };
+		36CF11F89C4DEC9A66E2F5F9 /* ServerRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 539EBD57B546940EFE3EFAA9 /* ServerRefusal.swift */; };
 		36E0BECD78E8B92EB96DF10F /* FipsLinkCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8845003012D5A9C5ADD64BC /* FipsLinkCard.swift */; };
 		36F770EF3F92995223B45D5A /* LiveChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A21B9BEF9DAADA51C5B8C4D3 /* LiveChat.swift */; };
 		36FDF5682919144943BC29EE /* DMEchoMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2081C5036501377E9739B97 /* DMEchoMatch.swift */; };
@@ -4823,6 +4825,7 @@
 		5346BF3D2C7C44DA8123EA6B /* SpaceLayoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLayoutStore.swift; sourceTree = "<group>"; };
 		5358E69673C5A89AE249ABFC /* ProfilePictureReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePictureReader.swift; sourceTree = "<group>"; };
 		538FAA70880DB672A5DBA40F /* RelayProcessManager+OutputCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RelayProcessManager+OutputCapture.swift"; sourceTree = "<group>"; };
+		539EBD57B546940EFE3EFAA9 /* ServerRefusal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerRefusal.swift; sourceTree = "<group>"; };
 		53C95FE53DB43E5D1D3B8E2A /* DMNewChatPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMNewChatPicker.swift; sourceTree = "<group>"; };
 		53D503E34B6A19E3152D6BA4 /* MessageLinkPost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageLinkPost.swift; sourceTree = "<group>"; };
 		53E1CF126DC2011887CFA947 /* DMRelayMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMRelayMark.swift; sourceTree = "<group>"; };
@@ -8210,6 +8213,7 @@
 				74AC44C97A09BEF7F4D97F46 /* SerialRun.swift */,
 				556F8A537ED16749390E20E4 /* ServerListAdoption.swift */,
 				56E607DAA12110826242922A /* ServerListPublishOutcome.swift */,
+				539EBD57B546940EFE3EFAA9 /* ServerRefusal.swift */,
 				7507E56424A5CF8EA46857DA /* SettingsHelp.swift */,
 				DD8C8926052E3FD1ED0CD1E3 /* SetupKeyCopies.swift */,
 				25BB08A3C56F6EF306C5894D /* SetupKeySaver.swift */,
@@ -11113,6 +11117,7 @@
 				F91C345C60EB045284DBDC21 /* SerialRun.swift in Sources */,
 				5F986B6E89E2593B0C143049 /* ServerListAdoption.swift in Sources */,
 				48D615B3AD31FEC0A7A982EF /* ServerListPublishOutcome.swift in Sources */,
+				36CF11F89C4DEC9A66E2F5F9 /* ServerRefusal.swift in Sources */,
 				F5CC0BCC0CC2388F7CD8D8CD /* SettingsHelp.swift in Sources */,
 				E7453F3324FA74A7FEB56F45 /* SettingsView.swift in Sources */,
 				322C3971905976E16E2646E5 /* SetupKeyCopies.swift in Sources */,
@@ -13143,6 +13148,7 @@
 				93163802227618F3C7B9201A /* SerialRun.swift in Sources */,
 				FB38626DAD50654DB402C66D /* ServerListAdoption.swift in Sources */,
 				2BA514517B8B78DD053A757B /* ServerListPublishOutcome.swift in Sources */,
+				0B57B741D884586B0120ECA4 /* ServerRefusal.swift in Sources */,
 				F1969630DB545EB78256124E /* SettingsHelp.swift in Sources */,
 				5847D6E37160D84ADF6839D3 /* SettingsView.swift in Sources */,
 				43E1F042FDB978E22A52D189 /* SetupKeyCopies.swift in Sources */,

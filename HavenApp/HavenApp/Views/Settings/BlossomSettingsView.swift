@@ -62,7 +62,7 @@ struct BlossomSettingsView: View {
                 } header: {
                     Text("Waiting to send")
                 } footer: {
-                    Text("The photos are saved on this device. These posts try again by themselves, less often each time, and stop after a while so they don't use up your data.")
+                    Text(WaitingPosts.footer(waitingPosts.posts))
                 }
             }
 

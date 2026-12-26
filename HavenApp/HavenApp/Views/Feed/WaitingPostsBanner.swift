@@ -38,6 +38,16 @@ struct WaitingPostsBanner: View {
     }
 }
 
+extension View {
+    /// The waiting line above a screen that stands in for the feed's list.
+    func waitingPostsOnTop() -> some View {
+        VStack(spacing: 0) {
+            WaitingPostsBanner()
+            frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
 /// The waiting posts: what each one waits for, and a way to send it now or
 /// drop it. Settings → Media Servers lists the same ones.
 struct WaitingPostsSheet: View {
@@ -55,7 +65,7 @@ struct WaitingPostsSheet: View {
                     }
                     Button("Try sending now") { queue.sendNow() }
                 } footer: {
-                    Text("The photos and videos are saved on this device. A post goes out once a public media server has them, so everyone can open them.")
+                    Text(WaitingPosts.footer(queue.posts))
                 }
             }
             .navigationTitle("Waiting to send")
