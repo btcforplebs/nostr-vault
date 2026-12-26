@@ -1,6 +1,7 @@
 package com.nostrvault.ui.screens.browser
 
 import android.graphics.Bitmap
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -48,6 +49,8 @@ internal class FipsWebViewClient(
     var onFinished: (String) -> Unit = {}
     /** The page now on screen and in history, never one still on its way (main thread). */
     var onArrived: (String) -> Unit = {}
+    /** The page's own process ended, and this view with it (main thread). */
+    var onGone: (WebView) -> Unit = {}
 
     /** The site URL of the mesh page on screen, or null on a web page. Read on WebView's intercept threads. */
     @Volatile var meshPage: String? = null
@@ -202,6 +205,12 @@ internal class FipsWebViewClient(
     fun claimProxy() = MeshProxy.set(this, mesh = meshPage != null, wait = false)
 
     override fun onPageFinished(view: WebView, url: String) = onFinished(url)
+
+    /** The page crashed, or Android took its memory back. Anything but true here ends the whole app with it. */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        onGone(view)
+        return true
+    }
 
     private fun showPage(view: WebView, page: MeshPage, url: String) =
         view.loadDataWithBaseURL(null, MeshPage.html(page, url), "text/html", "utf-8", null)
