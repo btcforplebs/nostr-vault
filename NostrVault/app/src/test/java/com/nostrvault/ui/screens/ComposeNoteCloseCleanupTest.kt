@@ -157,6 +157,21 @@ class ComposeNoteCloseCleanupTest {
         coVerify(exactly = 0) { blossom.deleteFromServers(any(), any(), any()) }
     }
 
+    /** Declined in Amber: the text stays, its draft was saved first, and the message says who said no. */
+    @Test fun aPostDeclinedInAmberKeepsTheTextAndSaysSo() {
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } throws com.nostrvault.service.SignerRejectedException()
+        val vm = viewModel()
+        vm.onContentChanged("Blue skies", "Blue skies".length)
+        var published = false
+        vm.publish { published = true }
+        assertTrue(!published)
+        assertEquals("Blue skies", vm.content.value)
+        assertEquals("Not Posted: Your signer declined the request. Your note is still here and saved as a draft.", vm.error.value)
+        io.mockk.verify { drafts.saveDraft(match { it.content == "Blue skies" }, false) }
+        io.mockk.verify(exactly = 0) { drafts.deleteSentDraft(any(), any()) }
+        io.mockk.verify(exactly = 0) { pending.startPost(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
     /** A read-only account can sign nothing: Post says so plainly and signs nothing. */
     @Test fun aReadOnlyAccountIsToldItCannotPost() {
         val vm = viewModel()

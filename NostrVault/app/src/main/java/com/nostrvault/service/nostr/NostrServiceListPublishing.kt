@@ -8,6 +8,7 @@ import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.model.MuteList
 import com.nostrvault.data.model.PostingAccount
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.relay.DMInbox
 import com.nostrvault.relay.HavenConfig
 import kotlinx.coroutines.*
@@ -293,6 +294,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * [privately]: [add] goes in the encrypted part only, and out of the
      * public "p" tags. Nothing is kept on this device first, so when it can't
      * be published the person is told it wasn't saved.
+     * [onRefused] gets what to tell the person when it went out and no relay took it.
      */
     internal suspend fun NostrService.publishMuteListChangeImpl(
         accountNpub: String,
@@ -301,6 +303,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         localBlocks: List<String>,
         privateBefore: Collection<String> = emptyList(),
         privately: Boolean = false,
+        onRefused: (String) -> Unit = {},
     ): String? {
         val forceOwner = forceOwnerFor(accountNpub) ?: run {
             Log.w(TAG, "publishMuteList: ${accountNpub.take(12)} is not the owner or active account; not published")
@@ -319,6 +322,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             return switched
         }
         val cfg = configStore.config.value
+        val account = accountNpub.ifEmpty { cfg.ownerNpub }
+        // Asked for in private: a public block of them still waiting must never go out, whatever happens to this one.
+        val wasWaiting = privately && cfg.unpublishedBlocksPerAccount[account].orEmpty().any { it in add }
+        // That public block was all that held them, so say what a failure means.
+        fun failed(why: String) = if (wasWaiting) "${why.removeSuffix(".")}. ${UnpublishedBlocks.UNBLOCKED_SOON}" else why
+        if (privately) configStore.update {
+            it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, add.toSet()))
+        }
         // The relays the mute list is read from at sign-in, so a block builds
         // on the list another app last wrote, not an older copy, and the
         // write relays editBase needs to hear from.
@@ -331,22 +342,21 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val editBase = ListMerge.editBase(lookup, heldMuteList(author), own)
         val (baseTags, baseContent) = when (val base = editBase) {
             is ListMerge.EditBase.Found -> base.event.tags to base.event.content
-            ListMerge.EditBase.None -> localBlocks.filter { it !in private }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
+            ListMerge.EditBase.None -> localBlocks.filter { it !in private && it !in unblockedSince(cfg, account) }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
             is ListMerge.EditBase.Unknown -> {
                 Log.w(TAG, "kind 10000: list not known (${lookup.answered}/${lookup.asked} relays answered, ${own.size} own); not published")
-                if (base.why == ListMerge.NO_RELAY_LIST) return "$notSaved. ${ListMerge.NO_RELAY_LIST}"
-                return "$notSaved: your relays didn't send your mute list, " +
-                    "and publishing without it would erase blocks set in other apps. Try again later."
+                if (base.why == ListMerge.NO_RELAY_LIST) return failed("$notSaved. ${ListMerge.NO_RELAY_LIST}")
+                return failed("$notSaved: your relays didn't send your mute list, " +
+                    "and publishing without it would erase blocks set in other apps. Try again later.")
             }
         }
         val removeHex = remove.mapNotNull { npubToHex(it) }
-        val addHex = add.mapNotNull { npubToHex(it) }
         // A private block goes in the encrypted part. An unblock takes the
         // person out of it too, or reading the published list back blocks
         // them again.
         val privateEdit = if (privately) {
             ListMerge.addingPrivate(
-                baseContent, addHex,
+                baseContent, add.mapNotNull { npubToHex(it) },
                 decrypt = { text, nip04 -> decryptOwnList(author, text, nip04) },
                 encrypt = { text, nip04 -> encryptOwnList(author, text, nip04) },
             )
@@ -359,9 +369,16 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             )
         }
         val content = when (privateEdit) {
-            ListMerge.PrivateEdit.Failed -> return "$notSaved: your private blocks couldn't be updated"
+            ListMerge.PrivateEdit.Failed -> return failed("$notSaved: your private blocks couldn't be updated")
             is ListMerge.PrivateEdit.Done -> privateEdit.content
         }
+        // Blocks that never went out go with this one (UnpublishedBlocks). Read now, after the lookup and the signer:
+        // anyone unblocked or blocked privately meanwhile is off it.
+        val unpublished = if (privately) emptyList() else configStore.config.value.let { now ->
+            val privateNow = now.privateBlockedNpubsPerAccount[account].orEmpty()
+            now.unpublishedBlocksPerAccount[account].orEmpty().filter { it !in private && it !in privateNow && it !in remove }
+        }
+        val addHex = (add + unpublished).distinct().mapNotNull { npubToHex(it) }
         // A private block also comes out of the public tags.
         val tags = if (privately) ListMerge.edit("p", baseTags, emptyList(), addHex)
         else ListMerge.edit("p", baseTags, addHex, removeHex)
@@ -373,22 +390,32 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         } catch (e: CancellationException) {
             throw e
         } catch (e: com.nostrvault.data.model.PostingAccount.AccountChangedException) {
-            return switched
+            return failed(switched)
         } catch (e: Exception) {
             Log.e(TAG, "kind 10000 not signed: ${e.message}")
             null
-        } ?: return "$notSaved: your signer didn't answer"
+        } ?: return failed("$notSaved: your signer didn't answer")
         // Only the list of the account it was fetched for, whatever the signer did.
         if (!event.pubkey.equals(author, ignoreCase = true)) {
             Log.w(TAG, "kind 10000 signed as ${event.pubkey.take(8)}, list is ${author.take(8)}'s; not published")
-            return switched
+            return failed(switched)
         }
-        postEvent(event)
+        postEvent(event) { outcome ->
+            val out = (add + unpublished).toSet()
+            if (outcome != BroadcastTally.Outcome.ACCEPTED) onRefused(failed("$notSaved: no relay accepted it. Try again later."))
+            else if (out.isNotEmpty()) configStore.update {
+                it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, out))
+            }
+        }
         // This device's blocks become the published list, so people another
         // app blocked show as blocked here too.
         applyMuteList(author, event.id, event.tags, event.content, event.createdAt)
         return null
     }
+
+    /** Who was publicly blocked in [before] and no longer is. */
+    private fun NostrService.unblockedSince(before: com.nostrvault.relay.HavenConfig, account: String): Set<String> =
+        before.publicBlockedFor(account).toSet() - configStore.config.value.publicBlockedFor(account).toSet()
 
     /**
      * Publishes [kind] for [author] built by [build] from the newest

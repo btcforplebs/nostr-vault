@@ -410,8 +410,9 @@ class NostrService @Inject constructor(
         localBlocks: List<String>,
         privateBefore: Collection<String> = emptyList(),
         privately: Boolean = false,
+        onRefused: (String) -> Unit = {},
     ): String? = muteListPublishMutex.withLock {
-        publishMuteListChangeImpl(accountNpub, add, remove, localBlocks, privateBefore, privately)
+        publishMuteListChangeImpl(accountNpub, add, remove, localBlocks, privateBefore, privately, onRefused)
     }
 
     /** One kind 10000 lookup, sign and post at a time (blocks and muted words); two built on one base lose the first. */
@@ -459,6 +460,8 @@ class NostrService @Inject constructor(
          * every relay asked counts then.
          */
         val reachedBy: Set<String>? = null,
+        /** The newest copy each relay sent, so one that doesn't count can be left out ([RefusedLists.real]). */
+        val newestBy: Map<String, NostrEvent> = emptyMap(),
     ) {
         val confirmedNone: Boolean get() = event == null && !ahead && asked > 0 && answered >= asked
     }

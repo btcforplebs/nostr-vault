@@ -40,8 +40,8 @@ sealed class NIP46SignError(message: String) : IllegalStateException(message) {
         fun meansNoAnswer(error: Throwable): Boolean =
             error is Timeout || error is NoAnswer || error is Offline || error is NotConnected
 
-        /** The person said no, here (Cancel) or on the signer: nothing asks again by itself. */
-        fun personSaidNo(error: Throwable): Boolean = error is Cancelled || error is Rejected
+        /** The person said no, here (Cancel) or on the signer, Amber included: nothing asks again by itself. */
+        fun personSaidNo(error: Throwable): Boolean = error is Cancelled || error is Rejected || error is SignerRejectedException
     }
 }
 

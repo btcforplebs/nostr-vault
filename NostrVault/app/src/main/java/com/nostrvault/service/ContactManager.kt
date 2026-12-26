@@ -107,12 +107,10 @@ object ContactManager {
     data class FollowEdit(
         val add: List<String> = emptyList(),
         val remove: List<String> = emptyList(),
-        /** Restore from Following Backup: these follows replace the list's. */
-        val replaceWith: List<String>? = null,
     ) {
         fun applyTo(pubkeys: List<String>): List<String> {
             val gone = remove.toSet()
-            val kept = (replaceWith ?: pubkeys).filter { it !in gone }
+            val kept = pubkeys.filter { it !in gone }
             return (kept + add.filter { it !in gone }).distinct()
         }
     }

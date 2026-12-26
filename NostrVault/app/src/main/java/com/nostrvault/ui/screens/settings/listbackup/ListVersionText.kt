@@ -48,6 +48,30 @@ internal object ListVersionText {
     /** A version's second line: "300 follows, −709". */
     fun detail(v: ListVersion, older: ListVersion?): String = listOfNotNull(count(v), change(v, older)).joinToString(", ")
 
+    /**
+     * What a restore of [old] replaces, said before the tap: "This replaces your newer follows, from 4 Nov: 412 follows."
+     * [date] writes a created_at. Null when there is no list [now].
+     */
+    fun replaces(now: ListVersion?, old: ListVersion, date: (Long) -> String): String? {
+        now ?: return null
+        val newer = if (now.createdAt > old.createdAt) "newer " else ""
+        return "This replaces your $newer${ListShrinkRule.name(old.kind)}, from ${date(now.createdAt)}: ${count(now)}."
+    }
+
+    /** A list's row: "3 versions, last changed 4 Nov, 12 saved on this device". Only the follows can have neither. */
+    fun rowDetail(versions: List<ListVersion>, saved: Int, date: (Long) -> String): String = buildList {
+        versions.firstOrNull()?.let {
+            add("${versions.size} ${if (versions.size == 1) "version" else "versions"}")
+            add("last changed ${date(it.createdAt)}")
+        }
+        if (saved > 0) add("$saved saved on this device")
+    }.ifEmpty { listOf("Scan your relays for older ones") }.joinToString(", ")
+
+    /** In place of the vault's versions with an external relay ([ListBackupService.State.EXTERNAL]). */
+    const val EXTERNAL_RELAY =
+        "You use an external relay, so this app's own vault, which keeps old versions of your lists, is off. To use it, " +
+            "turn off Use External Relay in Settings › Database & Reset."
+
     const val WIPED = "This one wiped your list"
 
     /** The section of entries a restore or merge brings back. */

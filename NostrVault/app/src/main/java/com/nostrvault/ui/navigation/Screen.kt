@@ -140,8 +140,9 @@ sealed class Screen(val route: String) {
     data object RelayAccessSettings : Screen("settings/relay_access")
     data object ImportSettings : Screen("settings/import")
     data object BackupSettings : Screen("settings/backup")
-    data object FollowingBackup : Screen("settings/following_backup")
     data object ListBackup : Screen("settings/list_backup")
+    /** List backups, opened at the follow list (the dashboard's "Follow list saved"). */
+    data object FollowListBackup : Screen("settings/list_backup/follows")
     data object NotificationSettings : Screen("settings/notifications")
     /**
      * Your devices (RESEARCH NV_V35_DEVICES_DASHBOARD_FLOW §2): the one page for your devices, the link and this phone,

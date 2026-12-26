@@ -108,6 +108,5 @@ class FollowListWipeGuardTest {
         assertEquals(listOf(b, c, d), ContactManager.FollowEdit(add = listOf(d)).applyTo(listOf(b, c)))
         assertEquals(listOf(c), ContactManager.FollowEdit(remove = listOf(b)).applyTo(listOf(b, c)))
         assertEquals(listOf(b, c), ContactManager.FollowEdit(add = listOf(c)).applyTo(listOf(b, c)))
-        assertEquals(listOf(d), ContactManager.FollowEdit(replaceWith = listOf(d)).applyTo(listOf(b, c)))
     }
 }
