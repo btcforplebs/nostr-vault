@@ -39,12 +39,17 @@ struct GroupShareSection: View {
         copied = true
     }
 
-    static func copy(_ ref: GroupRef) {
+    static func copy(_ ref: GroupRef) { copy(text(ref)) }
+
+    /// `host'id`, the short address.
+    static func copyAddress(_ ref: GroupRef) { copy(ref.canonicalId) }
+
+    private static func copy(_ text: String) {
         #if os(iOS)
-        UIPasteboard.general.string = text(ref)
+        UIPasteboard.general.string = text
         #else
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text(ref), forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
         #endif
     }
 }

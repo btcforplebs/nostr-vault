@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The top of a group's page: its banner, or its picture
+/// The top of a group's or a relay's page: its banner, or its picture
 /// blurred, or a plain tint.
 struct GroupPageBanner: View {
     static let height: CGFloat = 176
@@ -15,7 +15,8 @@ struct GroupPageBanner: View {
                 if let url = banner {
                     image(url)
                 } else if let url = picture {
-                    image(url).blur(radius: 18, opaque: true).scaleEffect(1.25)
+                    // Not `opaque`: a picture with see-through parts fades into the tint.
+                    image(url).blur(radius: 22).scaleEffect(1.5)
                 }
             }
             .overlay {

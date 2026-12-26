@@ -86,7 +86,8 @@ struct GroupJoinSheet: View {
                     Section {
                         NavigationLink {
                             GroupPreviewView(link: GroupLink(ref: link.ref, code: code.isEmpty ? link.code : code,
-                                                         relayCode: relayCodeUsed ? nil : link.relayCode), embedded: true)
+                                                         relayCode: relayCodeUsed ? nil : link.relayCode), embedded: true,
+                                             onLeave: { dismiss() })
                         } label: {
                             Label("See the group first", systemImage: "eye")
                         }

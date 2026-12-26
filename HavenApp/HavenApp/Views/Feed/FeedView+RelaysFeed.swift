@@ -8,7 +8,15 @@ extension FeedView {
         var actions = feedActionsValue
         actions.fetchMissingNote = { RelaysFeedModel.shared.lookUp($0) }
         actions.retryMissingNote = { RelaysFeedModel.shared.lookUp($0) }
-        return RelaysFeedView { note in
+        return VStack(spacing: 0) {
+            RelayFeedVisitBar()
+            relaysFeedRows
+        }
+        .environment(\.feedActions, actions)
+    }
+
+    private var relaysFeedRows: some View {
+        RelaysFeedView { note in
             let row = feedNoteRowContent(
                 note: note,
                 profile: nostrService.profiles[note.pubkey],
@@ -25,6 +33,5 @@ extension FeedView {
             row.cleanTap { showingNoteId = note.id }
             #endif
         }
-        .environment(\.feedActions, actions)
     }
 }

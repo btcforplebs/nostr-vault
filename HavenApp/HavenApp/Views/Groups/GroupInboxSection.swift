@@ -68,6 +68,7 @@ struct GroupInboxSection: View {
                 .listRowSeparator(.hidden)
             }
         }
+        GroupRelaysSection(groups: groups)
     }
 }
 
@@ -208,6 +209,8 @@ struct GroupRow: View {
 struct GroupPicture: View {
     let url: URL?
     let size: CGFloat
+    /// The mark when there is no picture.
+    var mark = "person.3.fill"
 
     var body: some View {
         Group {
@@ -217,7 +220,7 @@ struct GroupPicture: View {
             } else {
                 ZStack {
                     Color.havenPurple.opacity(0.12)
-                    Image(systemName: "person.3.fill")
+                    Image(systemName: mark)
                         .font(.appSystem(size: size * 0.32, weight: .semibold))
                         .foregroundColor(.accentText)
                 }

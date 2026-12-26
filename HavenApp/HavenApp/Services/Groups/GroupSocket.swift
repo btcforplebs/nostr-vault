@@ -209,7 +209,9 @@ final class GroupSocket {
             // No answer at all (or one too big): ask again on the next connection.
             guard let (data, http) = answer else { return }
             switch http.statusCode {
-            case 200..<300: self.relayKey = GroupRouting.relayKey(fromInfo: data)
+            case 200..<300:
+                self.relayKey = GroupRouting.relayKey(fromInfo: data)
+                if let info = RelayPageInfo(document: data) { RelayPageStore.shared.remember(info, for: self.url) }
             case 400..<500: self.relayKey = .none
             default: return
             }
@@ -220,7 +222,7 @@ final class GroupSocket {
     // MARK: - Frames
 
     /// EVENT (signature checked), EOSE, OK and CLOSED; anything else is nil.
-    nonisolated private static func parse(_ text: String) -> Frame? {
+    nonisolated static func parse(_ text: String) -> Frame? {
         guard let frame = RelayFrame.parse(text) else { return nil }
         switch frame.type {
         case "EVENT":

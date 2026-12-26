@@ -11,6 +11,10 @@ struct GroupInfoView: View {
     let link: GroupLink
     /// False when it is pushed into another sheet, which has its own way back.
     var showsDone = true
+    /// Pushed from its relay's page: the Relay row goes back to it.
+    var fromRelay = false
+    /// Closes the sheet this is in, when that isn't just `dismiss`.
+    var onLeave: (() -> Void)?
     /// Open chat, and a join that let you in.
     let onOpenChat: () -> Void
     @ObservedObject private var groups = GroupService.shared
@@ -67,7 +71,7 @@ struct GroupInfoView: View {
                         GroupPageLinksSection(links: shown.links)
                         GroupPagePeopleSection(ref: ref, onProfile: openProfile)
                     }
-                    GroupPageRelayCard(ref: ref)
+                    GroupPageRelayCard(ref: ref, onBack: fromRelay ? { dismiss() } : nil) { onLeave.map { $0() } ?? dismiss() }
                 }
                 .padding(.horizontal, 16)
             }
@@ -170,31 +174,5 @@ private struct GroupPageLockedCard: View {
         .padding(.vertical, 32)
         .frame(maxWidth: .infinity)
         .groupPageCard()
-    }
-}
-
-/// Where the group lives, and its address to copy.
-private struct GroupPageRelayCard: View {
-    let ref: GroupRef
-
-    var body: some View {
-        GroupPageSection(title: "Relay") {
-            HStack(spacing: 12) {
-                GroupPageMark(systemImage: "server.rack")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ref.host)
-                        .font(.appSystem(size: 15, weight: .semibold))
-                        .lineLimit(1)
-                    Text(ref.canonicalId)
-                        .font(.appSystem(size: 12).monospaced())
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                        .textSelection(.enabled)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .groupPageCard()
-        }
     }
 }

@@ -13,6 +13,8 @@ struct GroupPreviewView: View {
     var embedded = false
     /// Opened from the Groups list: Open chat closes this and opens the chat there.
     var fromList = false
+    /// Closes the sheet it is pushed in.
+    var onLeave: (() -> Void)?
     @ObservedObject private var groups = GroupService.shared
     @Environment(\.dismiss) private var dismiss
     @State private var openChat = false
@@ -39,7 +41,7 @@ struct GroupPreviewView: View {
                     }
                 }
         } else {
-            GroupInfoView(link: link, showsDone: !embedded, onOpenChat: showChat)
+            GroupInfoView(link: link, showsDone: !embedded, onLeave: onLeave ?? { dismiss() }, onOpenChat: showChat)
         }
     }
 
