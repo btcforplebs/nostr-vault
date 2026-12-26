@@ -46,8 +46,9 @@ enum SetupResume {
             config.accountBunkerConfigs[config.ownerNpub] = nil
             config.adoptGlobalBunkerConfigForOwner()
         case .key:
-            // A link that never connected may be saved beside the key.
-            config.signingMode = "local"
+            // A link that never connected may be saved beside the key. Left in
+            // the shared fields, a later launch would take it for this account's.
+            config.clearGlobalBunkerFields()
             config.accountSigningModes[config.ownerNpub] = "local"
         }
         config.hasCompletedSetup = true

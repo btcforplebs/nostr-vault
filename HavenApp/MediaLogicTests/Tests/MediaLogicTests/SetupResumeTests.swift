@@ -109,6 +109,25 @@ final class SetupResumeTests: XCTestCase {
         XCTAssertEqual(c.activeSigningMode(), "local")
     }
 
+    /// The other signer's link used to stay in the shared fields, and the next
+    /// launch saved it as this account's own.
+    func testFinishingOnAKeyLeavesNoSignerBehind() throws {
+        var c = connected()
+        c.setupMode = SetupResume.signerPending
+        c.ownerNcryptsec = "ncryptsec1saved"
+        c.nip46Secret = "once"
+        c.nip46ClientSecretKey = String(repeating: "c", count: 64)
+        c.nip46ClientPubkey = String(repeating: "d", count: 64)
+        SetupResume.finish(&c, .key)
+        for left in [c.nip46BunkerURI, c.nip46SignerPubkey, c.nip46RelayURL, c.nip46Secret, c.nip46ClientSecretKey, c.nip46ClientPubkey] {
+            XCTAssertEqual(left, "")
+        }
+        let next = try JSONDecoder().decode(HavenConfig.self, from: JSONEncoder().encode(c))
+        XCTAssertTrue(next.accountBunkerConfigs.isEmpty)
+        XCTAssertEqual(next.activeSigningMode(), "local")
+        XCTAssertEqual(next.ownerNcryptsec, "ncryptsec1saved")
+    }
+
     /// Setup used to put a blank over the saved web address.
     func testASavedAddressSurvivesSetup() {
         var c = config()
