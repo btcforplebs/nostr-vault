@@ -49,13 +49,13 @@ struct GroupInboxSection: View {
             ForEach(groups.entries, id: \.ref) { entry in
                 let unread = seen.isUnread(entry.ref, account: groups.account, groups: groups)
                 let muting = mutes.current(entry.ref, account: groups.account)
+                let row = GroupRow(entry: entry, groups: groups, unread: unread, muting: muting,
+                                   onPicture: { GroupPreviewInbox.shared.open(GroupLink(ref: entry.ref), fromList: true) })
                 Group {
                     if selectable {
-                        GroupRow(entry: entry, groups: groups, unread: unread, muting: muting).tag(Self.tag(entry.ref))
+                        row.tag(Self.tag(entry.ref))
                     } else {
-                        NavigationLink(destination: GroupChatView(ref: entry.ref)) {
-                            GroupRow(entry: entry, groups: groups, unread: unread, muting: muting)
-                        }
+                        NavigationLink(destination: GroupChatView(ref: entry.ref)) { row }
                     }
                 }
                 .contextMenu {
@@ -110,6 +110,8 @@ struct GroupRow: View {
     var muting: GroupMuteRule.Setting = .on
     /// A search hit's matched words, shown instead of the last message.
     var match: String? = nil
+    /// A tap on the picture (the group's page); nil leaves it part of the row.
+    var onPicture: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
 
     private var quiet: Bool { GroupMuteRule.isQuiet(muting, now: GroupMuteStore.now) }
@@ -119,16 +121,14 @@ struct GroupRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            GroupPicture(url: state?.info?.pictureURL, size: 52)
-                .overlay(alignment: .topTrailing) {
-                    if unread {
-                        Circle()
-                            .fill(quiet ? Color.secondary : Color.havenPurple)
-                            .frame(width: 14, height: 14)
-                            .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
-                            .offset(x: 2, y: -1)
-                    }
-                }
+            if let onPicture {
+                // Borderless: the row's own tap still opens the chat.
+                Button(action: onPicture) { picture.contentShape(Circle()) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Group page")
+            } else {
+                picture
+            }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(GroupService.displayName(entry, state: state))
@@ -157,6 +157,19 @@ struct GroupRow: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private var picture: some View {
+        GroupPicture(url: state?.info?.pictureURL, size: 52)
+            .overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle()
+                        .fill(quiet ? Color.secondary : Color.havenPurple)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
+                        .offset(x: 2, y: -1)
+                }
+            }
     }
 
     @ViewBuilder

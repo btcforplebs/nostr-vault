@@ -12,14 +12,16 @@ final class GroupPreviewInbox: ObservableObject {
     struct Shown: Identifiable, Equatable {
         let id = UUID()
         let link: GroupLink
+        var fromList = false
     }
 
     @Published var shown: Shown?
 
-    /// Shows `link`'s group; one already showing is replaced.
-    func open(_ link: GroupLink) {
+    /// Shows `link`'s group; one already showing is replaced. `fromList`:
+    /// its Open chat goes to the chat behind the Groups list.
+    func open(_ link: GroupLink, fromList: Bool = false) {
         guard ConfigService.shared.config.hasCompletedSetup else { return }
-        shown = Shown(link: link)
+        shown = Shown(link: link, fromList: fromList)
     }
 }
 
@@ -33,7 +35,7 @@ private struct GroupPreviewPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $inbox.shown) { shown in
-            GroupPreviewView(link: shown.link)
+            GroupPreviewView(link: shown.link, fromList: shown.fromList)
                 .environmentObject(NostrService.shared)
                 #if os(macOS)
                 .frame(minWidth: 440, minHeight: 520)

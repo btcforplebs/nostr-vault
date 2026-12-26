@@ -11,6 +11,14 @@ extension GroupService {
     /// Who the relay says is in the room (39004), empty when none came in.
     func voiceParticipants(_ ref: GroupRef) -> [String] { states[ref]?.voiceParticipants ?? [] }
 
+    /// Who to show in the room. Once we're in it LiveKit knows first; the
+    /// 39004 can lag a few seconds.
+    func inVoice(_ ref: GroupRef, session: GroupVoiceSession) -> [String] {
+        guard voiceSupport(ref)?.hasRoom == true else { return [] }
+        if session.isIn(ref), session.phase == .live { return [account] + session.others }
+        return voiceParticipants(ref)
+    }
+
     /// The account is one of the group's admins (its 39001).
     func isAdmin(_ ref: GroupRef) -> Bool {
         states[ref]?.admins?.contains { $0.pubkey == account } == true

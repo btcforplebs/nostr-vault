@@ -303,6 +303,7 @@ final class GroupService: ObservableObject {
             states[sub.ref] = nil
         }
         for ref in wanted { watch(ref, content: true) }
+        for ref in previewing.keys { followPageChat(ref) }
         watchRequests()
         closeIdleSockets()
         updateRelayKeys()
@@ -450,7 +451,7 @@ final class GroupService: ObservableObject {
                 state.problem = nil
                 states[ref] = state
                 // After the history's EOSE it is new: the DM-style notice (LocalNotificationService+Groups).
-                LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: state.loaded)
+                LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: state.loaded && isMember(ref))
             }
             if outgoing[event.id] != nil { outgoing[event.id] = nil; keepUnsent() }
         case GroupKinds.reaction:
@@ -469,6 +470,7 @@ final class GroupService: ObservableObject {
             if let info = GroupInfo(event: event, ref: ref) {
                 states[ref]?.info = info
                 states[ref]?.metadataAt = event.createdAt
+                followPageChat(ref)
                 groupDetailsSeen(ref, hidden: info.isPrivate || info.isClosed)
             }
             receiveVoice(event, ref: ref, relayKey: sockets[ref.relayURL]?.relayKey ?? .unknown)
