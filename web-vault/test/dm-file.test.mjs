@@ -169,7 +169,7 @@ test("a locked DM file tries the account's servers, then nostr.download", async 
   const ctx = { session: { pubkey: pk(A) }, signer: { signEvent: async t => finalizeEvent(t, A) } }
   const puts = []
   const fetch = async (url, init) => {
-    if (init.method === "HEAD") return new Response(null, { status: 200 })
+    if (init.method !== "PUT") return new Response(null, { status: 200 })
     puts.push(url)
     if (!url.startsWith("https://nostr.download")) return new Response("no", { status: 415, headers: { "X-Reason": "type not allowed" } })
     const sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", init.body))].map(b => b.toString(16).padStart(2, "0")).join("")

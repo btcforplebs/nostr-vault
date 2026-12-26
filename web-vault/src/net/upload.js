@@ -8,6 +8,7 @@ import { checkSigned } from "./sync.js"
 import { withoutLocation } from "./media-privacy.js"
 import { abortError, xhrPut } from "./upload-progress.js"
 import { withLimit } from "./time-limit.js"
+import { fileMissing } from "./upload-loads.js"
 
 /** HavenConfig.newAccountBlossomMirrors: nostr.build first (Logen's call), Primal second. */
 export const DEFAULT_MEDIA_SERVERS = ["https://blossom.nostr.build", "https://blossom.primal.net"]
@@ -106,7 +107,8 @@ export async function precheck(server, { sha256, size, mime, auth, fetch, signal
 
 /**
  * Hash, sign and upload one photo or video to the first server that takes it. -> { url, sha256, mime, size, server };
- * throws with every server's reason when none did. A server whose answer names another hash, or none, is not used.
+ * throws with every server's reason when none did. A server whose answer names another hash, or none, is not used, nor
+ * is one that says it took the file and then doesn't have it (upload-loads.js).
  * Where it was taken is removed first (media-privacy.js); one whose location can't be removed isn't uploaded.
  * `signal` stops it (an AbortError; before the signer is asked, if it hasn't been yet); `onProgress(0..1)` follows the PUT.
  * `raw`: the bytes go up exactly as they are (a DM's encrypted file, dm-file.js: ciphertext has no location to remove,
@@ -210,6 +212,7 @@ export async function uploadPhoto(file, { ctx, servers, fetch, signal, onProgres
       if (d?.sha256 !== sha256) { errors.push(`${hostOf(server)}: ${d?.sha256 ? "sent back a different file" : "didn't confirm the file's hash"}`); continue }
       const url = typeof d?.url === "string" && linkOk(d.url) ? d.url : null
       if (!url) { errors.push(`${hostOf(server)}: no link in its answer`); continue }
+      if (await fileMissing(url, { fetch: fetch ?? ((u, o) => globalThis.fetch(u, o)), signal, wait })) { errors.push(`${hostOf(server)}: said it took the file, but the link doesn't load`); continue }
       const out = { url, sha256, mime: d.type || mime, size: bytes.length, server }
       if (small) {
         const link = await putSmall(server, small, { auth, linkOk, signal, fetch: fetch ?? ((u, o) => globalThis.fetch(u, o)) })
