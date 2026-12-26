@@ -46,7 +46,7 @@ test("the page: name, about escaped, code, and three plain links; nothing that j
   const html = renderGroup({ target: parseGroupTarget(na, "k7m2"), metadata: meta(relaySk, "Pals", [["closed"]]) })
   assert.match(html, /<h1>Pals<\/h1>/)
   assert.match(html, /We &lt;3 pals/)
-  assert.match(html, /Closed group/)
+  assert.match(html, /Invite only/)
   assert.match(html, /Invite code: <strong>k7m2<\/strong>/)
   assert.ok(html.includes(`href="nostrvault://group?ref=${na}&amp;code=k7m2"`))
   assert.ok(html.includes(`href="/vault/#/group/${encodeURIComponent("wss://gang.nostrvault.app'pals").replace("'", "&#39;")}?code=k7m2"`))

@@ -1,8 +1,8 @@
 // What a group relay's page shows (screens/groups/GroupRelayPage.jsx), picked from what the relay sent. Pure, for tests.
 // Apple twins: Models/Groups/RelayPage.swift, RelayServices.swift (PLANS/NV_GROUP_PAGES_MOCK_2026_12_26/SERVICES.md).
 // One rule: a service is listed only when its check says yes. An error, a timeout or any other answer means no row, and
-// nothing is ever called off. Three of the iPhone's rows aren't here, because a browser can't read their checks (the
-// relay lets other sites read the status, or nothing): Live streaming, Websites and File storage.
+// nothing is ever called off. Two of the iPhone's rows aren't here, because the relay doesn't let a browser read their
+// checks: Live streaming and Websites. File storage goes by its status alone (relay-page-checks.js).
 import { GROUP_KINDS, contentFilter, groupInfo, groupKey, groupMembers, isValidGroupId } from "./group-ref.js"
 import { voiceParticipants } from "./groups-voice.js"
 import { isPublicHost } from "./public-relay.js"
@@ -50,6 +50,7 @@ export function relayInfo(doc) {
 /** In the page's order. `browse`: the page that lists what it holds. `quiet`: under "Behind the scenes". */
 export const SERVICES = [
   { id: "voice", title: "Voice rooms", detail: "Talk out loud inside a group", who: "Members of each group" },
+  { id: "files", title: "File storage", detail: "Keeps photos, videos and files", who: "Members upload, anyone with the link can open" },
   { id: "code", title: "Code hosting", detail: "Keeps code projects (git)", who: "Anyone can look", browse: "/grasp/" },
   { id: "search", title: "Search", detail: "Finds posts kept on this relay", who: "Anyone" },
   { id: "paidPosts", title: "Paid posts", detail: "Members can charge for a post", who: "Paying readers" },
