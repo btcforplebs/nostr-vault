@@ -99,7 +99,7 @@ extension NWCService.NWCConnectionData {
 
 extension NWCService {
     /// One route for the app, on the real UDP bridge.
-    nonisolated static let fipswcRoute = FipswcRoute { link in
+    nonisolated static let fipswcRoute = FipswcRoute(log: { RelayProcessManager.shared.addLog($0, level: "INFO") }) { link in
         let installed = FipswcStatus.installedHint
         let out = FipswcState.reach(ask: FipsNodeBridgeClient.ask, link: link, installed: installed,
                                     lastReached: FipswcStatus.lastReached)
