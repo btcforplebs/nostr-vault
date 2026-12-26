@@ -102,7 +102,15 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress, pri
     var minimized = false
         private set
 
-    val webView: WebView = WebView(host).apply {
+    /** The page's view: a new one when its process ends ([pageGone]). */
+    var webView: WebView by mutableStateOf(newWebView())
+        private set
+
+    /** The page's process ended while it was on screen: say so, and open it again only when the reader asks. */
+    var pageStopped by mutableStateOf(false)
+        private set
+
+    private fun newWebView(): WebView = WebView(host).apply {
         setBackgroundColor(Color.BLACK)
         settings.apply {
             javaScriptEnabled = true
@@ -154,6 +162,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress, pri
         client.onPage = { url -> pageChanged(url) }
         client.onArrived = { url -> addressToSave = SavedSite.addressFor(url) }
         client.onFinished = { isLoading = false; refreshNav() }
+        client.onGone = { pageGone(it) }
     }
 
     private fun refreshNav() {
@@ -176,6 +185,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress, pri
     /** [saved] is the address of the saved site the reader tapped, for this one load ([MeshPageRules.opens]). */
     private fun open(url: String, saved: String?) {
         dropped = null
+        pageStopped = false
         when (val route = FipsUrl.route(url, inApp = true)) {
             is FipsUrl.Route.Mesh -> {
                 kind = Kind.Mesh; address = route.url
@@ -239,7 +249,28 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress, pri
         open(url)
     }
 
-    fun reloadOrStop() = if (isLoading) webView.stopLoading() else webView.reload()
+    fun reloadOrStop() = when {
+        pageStopped -> reopenStopped()
+        isLoading -> webView.stopLoading()
+        else -> webView.reload()
+    }
+
+    /** By [open], so a mesh page is judged anew. */
+    fun reopenStopped() = open(address)
+
+    /** [gone]'s process ended: it can only be destroyed. A new view takes its place, empty. */
+    private fun pageGone(gone: WebView) {
+        if (closed || gone !== webView) return
+        (gone.parent as? ViewGroup)?.removeView(gone)
+        webView = newWebView()
+        gone.destroy()
+        questions.dismiss()
+        isLoading = false
+        progress = 0f
+        refreshNav()
+        // Dropped off screen: it opens again by itself on return ([reopenAfterBackground]).
+        pageStopped = dropped == null && !hasNoPage
+    }
 
     fun goBack() = step(-1)
     fun goForward() = step(1)

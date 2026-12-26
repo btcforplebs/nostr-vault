@@ -3,9 +3,12 @@ package com.nostrvault.ui.screens.browser
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.nostrvault.fips.FipsUrl
 import com.nostrvault.fips.MeshSiteDoor
 import com.nostrvault.ui.components.NostrWebLinks
 import com.nostrvault.ui.theme.NostrVaultTheme
@@ -40,7 +43,10 @@ class InAppBrowserActivity : ComponentActivity() {
         if (reopened == null) WebAudioSession.close()
         open?.get()?.takeIf { it !== this }?.retire()
         open = WeakReference(this)
-        val model = (reopened?.also { it.attach(this) } ?: InAppBrowserModel(this, door::ingress, door::ownDevices)).also { this.model = it }
+        val model = reopened?.also { it.attach(this) }
+            ?: orNoWebView { InAppBrowserModel(this, door::ingress, door::ownDevices) }
+            ?: return openWithoutWebView(url)
+        this.model = model
         model.onExternal = { link ->
             finish()
             // nostr: comes back into the app through its own intent filter; mailto:, lightning: go to their apps.
@@ -58,6 +64,18 @@ class InAppBrowserActivity : ComponentActivity() {
             }
         }
         if (reopened == null) { if (url != null) model.open(url) else model.startBlank() }
+    }
+
+    /** No WebView on this phone: a web page goes to the browser there is. A `.fips` one goes nowhere, as its npub would reach DNS. */
+    private fun openWithoutWebView(url: String?) {
+        val web = url?.let { FipsUrl.route(it, inApp = true) } as? FipsUrl.Route.Web
+        // The browser app by name: a plain VIEW of a nostr web link would come straight back to this app.
+        val opened = web != null && runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(web.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .apply { selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER) })
+        }.isSuccess
+        if (!opened) Toast.makeText(this, "Pages can't open here: Android System WebView is missing or turned off.", Toast.LENGTH_LONG).show()
+        finish()
     }
 
     /** Keeps a page that plays ([WebAudioSession]); one that never played closes as Done does. */
@@ -127,4 +145,16 @@ class InAppBrowserActivity : ComponentActivity() {
             Intent(context, InAppBrowserActivity::class.java).putExtra(EXTRA_REOPEN, true)
                 .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     }
+}
+
+/**
+ * Null when the phone has no working WebView: missing, turned off, or being updated right now. WebView says so by
+ * throwing, an [Error] on the first try in a process (its class fails to load), so nothing narrower catches it.
+ */
+internal fun <T> orNoWebView(make: () -> T): T? = try {
+    make()
+} catch (e: Throwable) {
+    if (e is VirtualMachineError) throw e
+    Log.w("InAppBrowser", "No WebView: $e")
+    null
 }

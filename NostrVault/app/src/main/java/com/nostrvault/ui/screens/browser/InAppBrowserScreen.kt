@@ -30,6 +30,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -104,7 +105,8 @@ fun InAppBrowserScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // A web view with nothing to draw yet paints its background over the whole window, so the bar above would vanish.
-            AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize().clipToBounds())
+            key(model.webView) { AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize().clipToBounds()) }
+            if (model.pageStopped) PageStopped(onReload = model::reopenStopped)
             if (model.hasNoPage) SavedSitesStartPage(savedSites, onOpen = { focus.clearFocus(); model.openSaved(it) })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -177,6 +179,19 @@ fun InAppBrowserScreen(
             },
             confirmButton = { TextButton(onClick = { badgeInfo = false }) { Text("OK") } },
         )
+    }
+}
+
+/** In place of a page whose process ended. Never opened again by itself: a page that crashes would go round and round. */
+@Composable
+private fun PageStopped(onReload: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Surface0).padding(32.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("This page stopped", color = PrimaryText, fontSize = 18.sp)
+        Text("It crashed or needed too much memory.", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+        TextButton(onClick = onReload) { Text("Open it again") }
     }
 }
 
