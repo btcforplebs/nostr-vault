@@ -15,7 +15,10 @@ import java.nio.file.Files
 class ConfigStoreLayoutMigrationTest {
 
     private val filesDir: File = Files.createTempDirectory("config-layout").toFile()
-    private val context = mockk<Context> { every { filesDir } returns this@ConfigStoreLayoutMigrationTest.filesDir }
+    private val context = mockk<Context> {
+        every { filesDir } returns this@ConfigStoreLayoutMigrationTest.filesDir
+        every { getSharedPreferences(any(), any()) } returns com.nostrvault.service.groups.FakePrefs()
+    }
     private val configFile = File(filesDir, "nostrvault_config.json")
 
     private object NoKeys : ConfigStore.KeyVault {
