@@ -5,6 +5,7 @@
 # libnvtranslate.so binds to these names (Translate post)
 -keep class com.nostrvault.service.translate.BergamotNative { *; }
 -keep class com.nostrvault.fips.FipsBridge { *; }
+-keep class com.nostrvault.fips.FipsNodePipe { *; }
 
 # Keep Kotlin serialization
 -keepattributes *Annotation*, InnerClasses

@@ -363,6 +363,7 @@ class RelayForegroundService : Service() {
         fun localNotifier(): com.nostrvault.service.LocalNotificationService
         fun accountUnread(): com.nostrvault.data.local.AccountUnreadStore
         fun fipsMeshManager(): com.nostrvault.fips.FipsMeshManager
+        fun nsiteHost(): com.nostrvault.service.nsitehost.NsiteHost
         fun listWipeWatcher(): com.nostrvault.service.ListWipeWatcher
         fun importJobService(): com.nostrvault.service.ImportJobService
         fun meshCopyStarter(): com.nostrvault.fips.MeshCopyStarter
@@ -417,6 +418,10 @@ class RelayForegroundService : Service() {
             .fipsMeshManager()
             .restoreIfEnabled(serviceScope)
     }
+
+    /** So do the sites hosted from this phone, if their owner asked for that (NsiteHost). */
+    internal fun restoreSites() =
+        EntryPointAccessors.fromApplication(applicationContext, LogStoreEntryPoint::class.java).nsiteHost().appOpened()
 
     /**
      * DM alerts come back with the relay too. Gift-wrap markers only alert once
