@@ -23,9 +23,57 @@ final class MeshCopyV2RecordTests: XCTestCase {
 
     func testUnreachableResumesWithTheHeldToken() throws {
         var r = pending()
+        r.answered(try line("COPY stage=fetching part=media bytes=1/9 items=0/1 source=mesh"), peer: peer)
         r.finished(try line("COPY stage=failed part=media bytes=1/9 items=0/1 source=mesh error=unreachable"), peer: peer, now: 1)
         XCTAssertEqual(r.pending?.freshStart, false)
         XCTAssertTrue(r.copied.isEmpty)
+    }
+
+    /// The first copy that stuck (2026-12-26): the link dropped before the
+    /// other device answered, and the retry had no signed start.
+    func testASignedStartIsKeptUntilTheOtherDeviceAnswers() throws {
+        for error in ["unreachable", "cancelled", "building"] {
+            var r = pending()
+            r.answered(try line("COPY stage=building part=- bytes=0/0 items=1/9 source=mesh"), peer: peer)
+            r.finished(try line("COPY stage=failed part=- bytes=0/0 items=0/0 source=mesh error=\(error)"), peer: peer, now: 1)
+            XCTAssertEqual(r.pending?.freshStart, true, error)
+        }
+        for stage in ["fetching", "restoring", "relays"] {
+            var r = pending()
+            r.answered(try line("COPY stage=\(stage) part=notes bytes=1/9 items=1/9 source=mesh"), peer: "npub1other")
+            XCTAssertEqual(r.pending?.freshStart, true, "another device's line")
+            r.answered(try line("COPY stage=\(stage) part=notes bytes=1/9 items=1/9 source=mesh"), peer: peer)
+            XCTAssertEqual(r.pending?.freshStart, false, stage)
+        }
+    }
+
+    func testAStoppedCopyStartsAgainSpacedOut() {
+        XCTAssertEqual((0...5).map { MeshCopyV2.againAfter("token_refused", tries: $0) }, [15, 60, 240, 900, 900, 900])
+        XCTAssertEqual(MeshCopyV2.againAfter("busy", tries: 0), 15)
+        XCTAssertEqual(MeshCopyV2.againAfter("partial", tries: 0), MeshCopyV2.syncEvery)
+        XCTAssertEqual(MeshCopyV2.againAfter("hash_mismatch", tries: 0), MeshCopyV2.syncEvery)
+        for code in ["", "cancelled", "unreachable", "not_owner", "auth_refused", "needs_space", "no_space"] {
+            XCTAssertNil(MeshCopyV2.againAfter(code, tries: 0), code)
+        }
+    }
+
+    /// Closed or cut in the middle, a catch-up is due again at once; one
+    /// that ended, well or for good, waits its 15 minutes.
+    func testACutCatchUpIsDueAtOnce() throws {
+        var r = MeshCopyV2.Record()
+        r.copied = [peer: 1000]
+        r.catchingUp(peer)
+        r = try JSONDecoder().decode(MeshCopyV2.Record.self, from: JSONEncoder().encode(r))
+        XCTAssertEqual(r.syncDue(now: 1010), [peer], "the app was closed")
+        r.finished(try line("COPY stage=failed part=- bytes=0/0 items=0/0 source=mesh error=unreachable"), peer: peer, now: 1010)
+        XCTAssertEqual(r.syncDue(now: 1011), [peer], "the link was lost")
+        r.finished(try line("COPY stage=done part=- bytes=0/0 items=3/3 source=mesh"), peer: peer, now: 1020)
+        XCTAssertEqual(r.syncDue(now: 1021), [])
+        r.catchingUp(peer)
+        r.forget(peer)
+        XCTAssertEqual(r.syncDue(now: 9999), [])
+        r.catchingUp(peer)
+        XCTAssertNil(r.unfinished, "never copied from")
     }
 
     func testDamagedCopyStartsOverWithAFreshStart() throws {
