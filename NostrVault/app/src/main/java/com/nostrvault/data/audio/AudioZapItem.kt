@@ -23,7 +23,7 @@ data class AudioZapItem(val target: AudioCommentTarget? = null, private val comm
             null -> emptyList()
         }
 
-    /** The key that keeps a second tap from paying twice for the same thing: the comment, else the item. */
+    /** What a second tap repeats, next to who is paid ([ZapRequestTags.pendingKey]): the comment, else the item. */
     val pendingItem: String?
         get() = if (commentId != null) null else target?.let { "${it.tagName}:${it.value}" }
 }
@@ -54,9 +54,13 @@ object ZapRequestTags {
         return tags
     }
 
-    /** The pending-zap key: the note, else the item, else the person. iOS: ZapPendingGuard.key. */
+    /**
+     * The pending-zap key: the note, else the item and who is paid, else the person. The people a song's zap is split
+     * between are zapped at once for the same item, so without the person each would count as a repeat of the first.
+     * iOS: ZapPendingGuard.key.
+     */
     fun pendingKey(noteId: String, item: String?, recipient: String): String =
-        noteId.ifEmpty { item?.let { "i:$it" } ?: "p:$recipient" }
+        noteId.ifEmpty { item?.let { "i:$it|${recipient.lowercase()}" } ?: "p:$recipient" }
 }
 
 /** Who an Audio zap pays. iOS: AudioZapRecipient. */

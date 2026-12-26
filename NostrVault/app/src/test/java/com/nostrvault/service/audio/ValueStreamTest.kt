@@ -62,6 +62,30 @@ class ValueStreamTest {
         assertEquals(10_000.0, (l.owed[a]?.msat ?: 0).toDouble(), 2.0)
     }
 
+    /** An hour of half-second ticks at 10 sats a minute. */
+    private fun hour(vararg to: Recipient): Map<String, Long> {
+        val uncapped = Settings(enabled = true, satsPerMinute = 10, capPerEpisode = 100_000, capPerDay = 100_000)
+        var l = ValueStreamLedger()
+        repeat(7_200) { l = l.accrue(0.5, uncapped, to.toList(), "e", "d", 0).first }
+        return l.owed.mapValues { it.value.msat }
+    }
+
+    /** A 1% helper next to a 99% node got hundreds of sats instead of 6. */
+    @Test
+    fun anUnpayableShareIsNeverGivenToTheOthers() {
+        val owed = hour(node.copy(split = 99), bob.copy(split = 1))
+        assertEquals(setOf(bob.address), owed.keys)
+        assertEquals(6_000.0, owed[bob.address]!!.toDouble(), 2.0)
+    }
+
+    /** Everyone keeps their own remainder, so a small share is neither lost nor topped up. */
+    @Test
+    fun aSmallShareAddsUpOverShortTicks() {
+        val owed = hour(alice.copy(split = 99), bob.copy(split = 1))
+        assertEquals(6_000.0, owed[bob.address]!!.toDouble(), 2.0)
+        assertEquals(594_000.0, owed[a]!!.toDouble(), 2.0)
+    }
+
     @Test
     fun inFlightIsNotPaidTwiceAndAFailureIsOwedAgain() {
         var l = ValueStreamLedger().add(6 * 60.0).first
