@@ -7,6 +7,7 @@ extension NWCService {
     static func payInvoice(bolt11: String, metadata: [String: String]? = nil) async throws -> String {
         let nwcURI = ConfigService.shared.config.nwcURI
         guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
+        let turn = linkTurn
         
         let connData = try parseURI(nwcURI)
         
@@ -60,7 +61,11 @@ extension NWCService {
         let wakeId = signedEvent.id
         // The relay, or for FIPSWC the loopback stream to Zeus. A FIPSWC
         // failure here throws before anything is sent: never a relay.
-        let socketURL = try await connData.socketURL()
+        let socketURL: URL
+        do { socketURL = try await connData.socketURL() } catch {
+            throw turn == linkTurn ? error : NWCError.walletDisconnected
+        }
+        guard turn == linkTurn else { throw NWCError.walletDisconnected }
         return try await withCheckedThrowingContinuation { continuation in
             let wsClient = WebSocketClient()
             wsClient.isTemporary = true
@@ -79,8 +84,11 @@ extension NWCService {
             var replyGen = 0
             var cancellable: AnyCancellable? = nil
             var stateCancellable: AnyCancellable? = nil
+            // The wallet this payment started with was disconnected or replaced. Main queue only.
+            func linkGone() -> Bool { MainActor.assumeIsolated { turn != linkTurn } }
             let noAnswer: () -> Error = {
                 if refusalHeld { return NWCError.refusedAfterResend }
+                if !requestSent && linkGone() { return NWCError.walletDisconnected }
                 return ZapWaitOutcome.noAnswer(requestSent: requestSent) == .pending ? NWCError.sentNoReply : connData.notConnectedError()
             }
             let started = Date()
@@ -146,7 +154,8 @@ extension NWCService {
             if zeus {
                 MainActor.assumeIsolated {
                     ZeusWake.shared.register(wakeId) {
-                        guard !isCompleted,
+                        // Disconnected since: no second copy; the wait goes on as it was.
+                        guard !isCompleted, !linkGone(),
                               ZeusWakeRules.resendsOnReturn(sent: requestSent, answered: isCompleted) else { return }
                         // A fresh socket: the old one may have died while the app was away.
                         RelayProcessManager.shared.addLog("NWC: Back with no reply from Zeus; sending the same request again", level: "INFO")
@@ -234,6 +243,11 @@ extension NWCService {
                     if state == .connected {
                         reconnecting = false
                         RelayProcessManager.shared.addLog("NWC: WebSocket connected to \(connData.logHost)", level: "INFO")
+                        guard NWCLinkTurn.onConnected(linkGone: linkGone(), requestSent: requestSent) == .send else {
+                            RelayProcessManager.shared.addLog("NWC: The wallet was disconnected; not sending (request sent before: \(requestSent))", level: "WARN")
+                            complete(.failure(noAnswer()))
+                            return
+                        }
                         RelayProcessManager.shared.addLog("NWC: Sending request", level: "DEBUG")
                         // The same signed event every time: same id, same invoice.
                         wsClient.send(text: subStr)
@@ -268,7 +282,7 @@ extension NWCService {
             DispatchQueue.main.asyncAfter(deadline: .now() + ZapWait.connect) {
                 if !isCompleted && !requestSent {
                     RelayProcessManager.shared.addLog("NWC: Couldn't reach the wallet's relay in \(Int(ZapWait.connect))s; nothing was sent", level: "ERROR")
-                    complete(.failure(connData.notConnectedError()))
+                    complete(.failure(noAnswer()))
                 }
             }
         }

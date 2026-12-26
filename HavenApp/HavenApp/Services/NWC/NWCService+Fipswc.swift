@@ -107,6 +107,14 @@ extension NWCService {
         return out
     }
 
+    /// Call right after the saved wallet link changed from `old` to `new`
+    /// (connect, disconnect, app reset). The link is the device's, shared by
+    /// all its accounts, so removing one account doesn't come here.
+    static func walletLinkSaved(old: String, new: String) {
+        guard linkTurn.saved(old: old, new: new), let gone = FipswcLink.parse(old) else { return }
+        fipswcRoute.release(gone)
+    }
+
     nonisolated static func fipswcSocketURL(_ link: FipswcLink) async throws -> URL {
         await MainActor.run { FipswcStatus.shared.refreshInstalled() }
         do {

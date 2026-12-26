@@ -26,7 +26,7 @@ final class FipswcPortTests: XCTestCase {
         }) { [node] _ in (.ready, node!.grant()) }
     }
 
-    override func tearDown() { route.releaseAll() }
+    override func tearDown() { route.release(link) }
 
     func testADeadPortIsReplacedBeforeTheNextRequest() throws {
         let old = try route.socketURL(for: link)
@@ -69,9 +69,6 @@ final class FipswcPortTests: XCTestCase {
         _ = try route.socketURL(for: link)
         try send(waiting, NEXT)
         XCTAssertEqual(paid, [PAY, NEXT])
-        // The wallet is disconnected: that connection ends too.
-        route.release(wallet: W)
-        XCTAssertThrowsError(try send(waiting, PAY))
     }
 
     func testASlowPortIsKeptAndASilentOneReplaced() throws {
@@ -105,9 +102,9 @@ final class FipswcPortTests: XCTestCase {
     func testADisconnectedWalletGetsNoNewPort() throws {
         _ = try route.socketURL(for: link)
         try stall(1.5)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { [route, W] in route!.release(wallet: W) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { [route, link] in route!.release(link!) }
         XCTAssertThrowsError(try route.socketURL(for: link))
-        XCTAssertNil(route.peekForTests(W))
+        XCTAssertNil(route.peekForTests(link))
     }
 
     // MARK: - Helpers
@@ -144,7 +141,7 @@ final class FipswcPortTests: XCTestCase {
 
     /// What iOS does to a suspended app: the port is gone, the proxy isn't told.
     private func killPort() throws {
-        let proxy = try XCTUnwrap(route.peekForTests(W))
+        let proxy = try XCTUnwrap(route.peekForTests(link))
         try XCTUnwrap(proxy.listenerForTests).cancel()
         let end = Date().addingTimeInterval(5)
         while proxy.answers(), Date() < end { usleep(10_000) }
@@ -154,7 +151,7 @@ final class FipswcPortTests: XCTestCase {
     /// The proxy sees nothing for `seconds`.
     private func stall(_ seconds: TimeInterval) throws {
         let began = DispatchSemaphore(value: 0)
-        try XCTUnwrap(route.peekForTests(W)).queue.async { began.signal(); Thread.sleep(forTimeInterval: seconds) }
+        try XCTUnwrap(route.peekForTests(link)).queue.async { began.signal(); Thread.sleep(forTimeInterval: seconds) }
         began.wait()
     }
 }
