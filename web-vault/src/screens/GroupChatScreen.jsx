@@ -6,6 +6,7 @@ import { MessageName } from "../components/MessageName.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
 import { GroupPage } from "./groups/GroupPage.jsx"
+import { GroupRelayPage } from "./groups/GroupRelayPage.jsx"
 import { openPageFromChat, takeVoiceJoin } from "./groups/group-page-nav.js"
 import { groupAboutHash, placeOfKey } from "../net/group-page.js"
 import { parseHash } from "../desktop/routes.js"
@@ -69,10 +70,11 @@ export function chatRows(st, outgoing, ref) {
   return [...(st?.messages ?? []), ...mine]
 }
 
-/** What a group's address shows: its chat, or its page. */
+/** What a group's address shows: its chat, its page, or its relay's page. */
 export function GroupChatScreen({ ctx, groupKey: key }) {
   const g = useGroups(), place = placeOfKey(key)
   if (!place) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
+  if (!place.ref.id) return <GroupRelayPage key={place.ref.relay} ctx={ctx} relay={place.ref.relay} g={g} /> // no group in it: the relay's page
   const at = groupKey(place.ref), inGroup = g.entries.some(e => groupKey(e.ref) === at)
   return place.about || !inGroup
     ? <GroupPage key={at} ctx={ctx} groupRef={place.ref} g={g} inGroup={inGroup} code={inviteCodeOf(location.hash)} />

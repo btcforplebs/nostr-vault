@@ -113,3 +113,30 @@ button.gp-row:active:not(:disabled) { transform: none; }
 .desk-pane .gp-banner { height: 200px; }
 .desk-pane .gp-bar-name { text-align: left; }
 .desk-pane .gp-bar:not(:has(.gp-round:not(.group-back))) { justify-content: flex-start; }
+
+/* A relay's page (GroupRelayPage.jsx), and "Your group relays" under the Groups list. */
+.group-face.gp-relay-face { border-radius: 50%; object-fit: cover; flex: none; }
+.gp-address { user-select: text; overflow-wrap: anywhere; }
+.gp-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.gp-chips button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--s1); font: 600 14px/1.2 var(--font); color: var(--text); }
+.gp-chips .gp-icon { color: var(--accent-text); }
+.gp-part { display: grid; gap: 26px; scroll-margin-top: 72px; }
+.gp-part > * { min-width: 0; }
+.gp-groups { display: grid; gap: 10px; }
+.gp-group { display: grid; gap: 11px; min-width: 0; padding: 14px; color: var(--text); text-decoration: none; }
+.gp-group:hover { background: var(--s2); }
+.gp-group-top { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.gp-group-top .group-face { border-radius: 50%; }
+.gp-group-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gp-joined { flex: none; margin-left: auto; padding: 3px 8px; border-radius: 999px; background: rgb(var(--accent-rgb) / .14); color: var(--accent-text); font: 600 12px/1.3 var(--font); }
+.gp-group-facts { margin: 0; padding-top: 11px; border-top: 1px solid var(--hair); font-size: 13px; }
+.gp-note { margin: 0; padding: 0 4px; font: 400 14px/1.4 var(--font); color: var(--text-2); }
+.gp-service { align-items: center; }
+.gp-service .gp-mark { align-self: flex-start; }
+.gp-service-name { font: 600 15px/1.35 var(--font); overflow-wrap: anywhere; }
+.gp-service-line { font: 400 13px/1.35 var(--font); color: var(--text-2); }
+.gp-service-who { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.gp-pill { flex: none; display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: rgb(var(--accent-rgb) / .14); color: var(--accent-text); font: 600 14px/1.2 var(--font); text-decoration: none; }
+.gp-relay, .gp-relay-row { align-items: center; }
+.gp-relay > .gp-icon, .gp-relay-row > .gp-icon { color: var(--text-2); }
+.gp-relays { padding: 18px var(--gutter) 0; }

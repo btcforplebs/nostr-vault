@@ -28,6 +28,8 @@ import { voiceParticipants, voiceSupport } from "./groups-voice.js"
 import { ADMIN_KINDS, deletedIds } from "./group-admin.js"
 import { groupReplyTags } from "./group-reply.js"
 import { cappedJson } from "./capped-body.js"
+import { relayInfo } from "./relay-page.js"
+import { keepInfo } from "./relay-page-store.js"
 import { backgroundFilters, bumpMark, historyFilters, loadSyncMarks, saveSyncMarks } from "./group-sync.js"
 import { fold, schedule, stopLive } from "./group-fold.js"
 import { readsChat } from "./group-page.js"
@@ -517,6 +519,7 @@ function relaySigner(url) {
       // and name a different operator, so `self` comes first and `pubkey` only for relays that name no `self` (as Android).
       const hex = v => { const k = String(v ?? "").toLowerCase(); return /^[0-9a-f]{64}$/.test(k) ? k : "" }
       const pk = hex(info?.self) || hex(info?.pubkey)
+      keepInfo(url, relayInfo(info)) // its name and picture, for "Your group relays"
       if (pk && !entry.pk) entry.pk = pk
       S.infoFailed.delete(url)
     } catch { S.infoFailed.add(url) } finally { clearTimeout(t) }

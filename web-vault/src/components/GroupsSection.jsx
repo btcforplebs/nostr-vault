@@ -17,6 +17,7 @@ import { GroupMuteMenu, useGroupMute, BELL_OFF } from "./GroupMuteMenu.jsx"
 import { Icon } from "./FeedPickerMenu.jsx"
 import { LivePill, useLiveGroups } from "./GroupLive.jsx"
 import { groupAboutHash } from "../net/group-page.js"
+import { GroupRelaysSection } from "../screens/groups/GroupRelaysSection.jsx"
 
 /** What net/groups.js knows now, redrawn on every change. */
 export function useGroups() {
@@ -118,6 +119,7 @@ export function GroupsSection({ ctx }) {
           </a>
         )
       })}
+      <GroupRelaysSection refs={g.entries.map(e => e.ref)} />
       {creating && <GroupCreateSheet ctx={ctx} onClose={() => setCreating(false)} onCreated={ref => { setCreating(false); location.hash = groupHash(ref) }} />}
       {joining && <GroupJoinSheet onClose={() => setJoining(false)} onJoined={ref => { setJoining(false); location.hash = groupHash(ref) }} />}
     </section>
