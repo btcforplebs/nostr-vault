@@ -76,6 +76,17 @@ final class MeshCopyV2RecordTests: XCTestCase {
         XCTAssertNil(r.unfinished, "never copied from")
     }
 
+    func testWhileOpenEachDeviceIsDueEvery15MinutesAlsoOneThatIsAway() {
+        var r = MeshCopyV2.Record()
+        XCTAssertEqual(r.lookDue(now: 9999, tried: [:]), [], "no paired device, nothing to do")
+        let every = MeshCopyV2.syncEvery
+        r.copied = ["npub1here": 1000, "npub1away": 0]
+        let tried = ["npub1here": 990, "npub1away": 1000]
+        XCTAssertEqual(r.lookDue(now: 1000 + every - 1, tried: tried), [])
+        XCTAssertEqual(r.lookDue(now: 1000 + every, tried: tried), ["npub1away", "npub1here"])
+        XCTAssertLessThanOrEqual(MeshCopyV2.lookEvery, 60)
+    }
+
     func testDamagedCopyStartsOverWithAFreshStart() throws {
         var r = pending()
         r.pending?.freshStart = false

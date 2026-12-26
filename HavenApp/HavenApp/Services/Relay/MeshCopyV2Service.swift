@@ -63,8 +63,11 @@ final class MeshCopyV2Service: ObservableObject {
     /// When the pending copy was last tried, and whether the mesh reached its device.
     private var triedAt = 0
     private var reached = false
-    /// The hourly check while the app is open (MeshRankNudge.recheckEvery).
+    /// The look for due devices while the app is open (MeshCopyV2.lookEvery).
     private var recheckTask: Task<Void, Never>?
+    /// When each device's catch-up was last tried, and the last full check.
+    private var syncTriedAt: [String: Int] = [:]
+    private var checkedAt = 0
     /// When each paired desktop this device never copied from last had a
     /// rank pull started, this run (MeshRankPull.due).
     private var rankPulledAt: [String: Int] = [:]
@@ -127,12 +130,12 @@ final class MeshCopyV2Service: ObservableObject {
             .store(in: &watchers)
         CopySettingsSync.shared.startWatching()
         CopyAccountsSync.shared.startWatching()
-        // A Mac's new trust rank arrives on its nudge (rankReady); this
-        // catches a missed one, and any catch-up, within the hour.
+        // Every 15 minutes with each device copied from (`look`). A Mac's new
+        // trust rank arrives on its nudge; a missed one comes within the hour.
         recheckTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(MeshRankNudge.recheckEvery * 1_000_000_000))
-                self?.reconnect()
+                try? await Task.sleep(nanoseconds: UInt64(MeshCopyV2.lookEvery) * 1_000_000_000)
+                self?.look()
             }
         }
     }
@@ -278,9 +281,30 @@ final class MeshCopyV2Service: ObservableObject {
         syncState.failed[peer] = nil
     }
 
+    /// Once a minute while the app is open: starts what is due. A first copy
+    /// B gave up on gets one try per `syncEvery`, and doesn't hold up the
+    /// catch-ups with the other devices.
+    private func look() {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState != .background else { return }
+        #endif
+        guard !starting, current == nil, retryTask == nil, RelayProcessManager.shared.isRunning else { return }
+        let now = Self.now
+        if let p = record.pending, now - triedAt >= MeshCopyV2.syncEvery {
+            peerName = p.name
+            Task { await run(peer: p.peer, fresh: p.freshStart) }
+            return
+        }
+        if record.pending == nil, now - checkedAt >= Int(MeshRankNudge.recheckEvery) { return reconnect() }
+        syncState.queued = MeshSyncStatus.queued(syncState.queued, adding: record.lookDue(now: now, tried: syncTriedAt),
+                                                 running: nil)
+        if !syncState.queued.isEmpty { Task { await syncQueued() } }
+    }
+
     /// The pending copy resumes; copied devices get a catch-up when due.
     private func reconnect() {
         guard !starting, current == nil, RelayProcessManager.shared.isRunning else { return }
+        checkedAt = Self.now
         if let p = record.pending {
             // The relay came up or the app came back: a fresh window of tries.
             record.retryNow()
@@ -402,6 +426,7 @@ final class MeshCopyV2Service: ObservableObject {
                 return
             }
             syncState.queued.removeFirst()
+            syncTriedAt[peer] = Self.now
             if code == .started {
                 current = peer
                 // Stamped by the done line (Record.finished), not here: a

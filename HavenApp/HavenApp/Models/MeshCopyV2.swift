@@ -231,6 +231,11 @@ enum MeshCopyV2 {
     /// A catch-up with one linked device at most this often.
     static let syncEvery = 15 * 60
 
+    /// How often the open app looks for a device that is due. Short, so a
+    /// sync comes `syncEvery` after the last one ended, not a round later;
+    /// a look with nothing due only compares dates.
+    static let lookEvery = 60
+
     /// A copy the other device can't be reached for (`unreachable`, after the
     /// engine's own ~20 s) is tried again this often, for `unreachableRetryFor`
     /// from the first miss; then it has failed and waits for Try again (Logen,
@@ -421,6 +426,12 @@ enum MeshCopyV2 {
         mutating func restartRefused(_ refused: [String], names: [String: String] = [:]) {
             guard pending == nil, let peer = refused.first(where: { copied[$0] == nil }) else { return }
             pending = .init(peer: peer, name: names[peer] ?? "", freshStart: true)
+        }
+
+        /// `syncDue` while the app stays open: one that is away is tried once
+        /// per `syncEvery` (`tried`: when it last was), not at every look.
+        func lookDue(now: Int, tried: [String: Int]) -> [String] {
+            syncDue(now: now).filter { now - (tried[$0] ?? 0) >= MeshCopyV2.syncEvery }
         }
 
         /// The linked devices due a catch-up now: copied before, not the one
