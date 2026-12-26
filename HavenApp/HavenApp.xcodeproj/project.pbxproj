@@ -2348,6 +2348,7 @@
 		90C3C712CB8B0009CB8C3047 /* NotificationNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC0F366EF1C957EF41DE12C /* NotificationNames.swift */; };
 		90DBAC1809766D2332566B30 /* ShowKeyBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416E2548C2A6F41CDF203E5C /* ShowKeyBackup.swift */; };
 		90F6EA86D01434820283305D /* FeedMediaViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B38B2E43D8E128440FC8402E /* FeedMediaViewer.swift */; };
+		91205A1E531A8ED539F671F2 /* BlossomService+CopyStored.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3CB7B2714999775EC007E5A /* BlossomService+CopyStored.swift */; };
 		91477CB4C3DF9C2FF285EA83 /* FeedService+AddSoon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A28ABFDAB09BE677AD0D23E /* FeedService+AddSoon.swift */; };
 		914A79C57CDF69917C27C92D /* ListWipeAlarmRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695189082F11554D2BAC80B1 /* ListWipeAlarmRule.swift */; };
 		914F615BBBCC7EB7BB68D8F7 /* ProfileOutboxBatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 232B35874E1392A20E4ECAD9 /* ProfileOutboxBatch.swift */; };
@@ -4061,6 +4062,7 @@
 		FCDD477F10B13BC420B64F82 /* MediaTapToLoad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3258AE9304E2DBC233FAFFC6 /* MediaTapToLoad.swift */; };
 		FCDFA02E34AA1445E4E6AEDB /* ShowSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F4CB050D87C83E0E1AE116F /* ShowSigner.swift */; };
 		FCE77E1E1B8B489E83B9C7DE /* ListHistoryOptInToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E236ED95FBA8F96006C54 /* ListHistoryOptInToggle.swift */; };
+		FCEB980FF79747DA44747947 /* BlossomService+CopyStored.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3CB7B2714999775EC007E5A /* BlossomService+CopyStored.swift */; };
 		FCEE2188533C94BE840C3CFD /* InAppBrowserNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BC945DC9BF085B8667806D2 /* InAppBrowserNavigation.swift */; };
 		FCF9E2A3BB6921EB9A467368 /* AccountDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFCB81ABC2BDA68F18D4D80 /* AccountDetailView.swift */; };
 		FD00B4D79A762CCA96890A85 /* SearchView+Results.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0256D9CC9FF9955E7D6AE9 /* SearchView+Results.swift */; };
@@ -6127,6 +6129,7 @@
 		F3288F6282FAD679EE8536D2 /* LiveStreamShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveStreamShare.swift; sourceTree = "<group>"; };
 		F370DAA4C8780712FC7AD79E /* BottomTabBar+SwipeMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BottomTabBar+SwipeMenus.swift"; sourceTree = "<group>"; };
 		F384237B25AFC73114898C58 /* RelayProcessManager+Start.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RelayProcessManager+Start.swift"; sourceTree = "<group>"; };
+		F3CB7B2714999775EC007E5A /* BlossomService+CopyStored.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BlossomService+CopyStored.swift"; sourceTree = "<group>"; };
 		F3D2013AEB38F680462597BB /* PillLane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PillLane.swift; sourceTree = "<group>"; };
 		F3E9D622FF803983260AA018 /* AudioEpisodeZapPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEpisodeZapPill.swift; sourceTree = "<group>"; };
 		F3F496906984D6ECD30AED13 /* ComposeTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeTextView.swift; sourceTree = "<group>"; };
@@ -6426,6 +6429,7 @@
 				A6A3DCA0129EE09A811EACCE /* BlossomPromptSession.swift */,
 				A1A3A9D3D2878269C564C1BA /* BlossomRefusals.swift */,
 				9DBB580AAD32E5EC2FDF1161 /* BlossomService+AutoMirrorSave.swift */,
+				F3CB7B2714999775EC007E5A /* BlossomService+CopyStored.swift */,
 				5FBEF0271AE2E33206E9750E /* BlossomService+Delete.swift */,
 				FA46225213EE5395F8834838 /* BlossomService+DeleteHere.swift */,
 				50F86F7EE1F2369C32106CFE /* BlossomService+Download.swift */,
@@ -9541,6 +9545,7 @@
 				8C257C67D1CB7324E4DBF885 /* BlossomPromptSession.swift in Sources */,
 				35108990B103EC071DA3AF0A /* BlossomRefusals.swift in Sources */,
 				661705CFB83FC6C5D01D6686 /* BlossomService+AutoMirrorSave.swift in Sources */,
+				91205A1E531A8ED539F671F2 /* BlossomService+CopyStored.swift in Sources */,
 				34ABB371B2BBB34885D7DF24 /* BlossomService+Delete.swift in Sources */,
 				8D29C4AD2AAC7D379F119704 /* BlossomService+DeleteHere.swift in Sources */,
 				B47625D1EBF2AD53AF3E7BBD /* BlossomService+Download.swift in Sources */,
@@ -11610,6 +11615,7 @@
 				5D59DDB24F538DF1C514ACBA /* BlossomPromptSession.swift in Sources */,
 				D57485896D44F977C83F4A5C /* BlossomRefusals.swift in Sources */,
 				621200F8A9FFCEA649945C2D /* BlossomService+AutoMirrorSave.swift in Sources */,
+				FCEB980FF79747DA44747947 /* BlossomService+CopyStored.swift in Sources */,
 				B1B790EA826AFAA926ADC444 /* BlossomService+Delete.swift in Sources */,
 				0CB51C4651A88ACE972DD429 /* BlossomService+DeleteHere.swift in Sources */,
 				8448DD5389D070385122456E /* BlossomService+Download.swift in Sources */,

@@ -9,6 +9,7 @@ import Foundation
 final class ConfigService {
     struct Config {
         var nostrURL = ""
+        func activeSigningMode() -> String { "local" }
     }
 
     static let shared = ConfigService()
