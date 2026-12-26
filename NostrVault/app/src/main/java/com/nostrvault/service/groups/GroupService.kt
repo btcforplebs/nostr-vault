@@ -102,6 +102,8 @@ class GroupService internal constructor(
         val metadataLoaded: Boolean = false,
         /** Why the relay won't show this group (its CLOSED reason), shown on the row. */
         val problem: String? = null,
+        /** [problem] is about the chat only: its details may still be readable (a relay that keeps the chat for members). */
+        val chatProblem: Boolean = false,
         /** The voice room its relay-signed 39000 announces (group audio G4); null until one arrived. */
         val voice: GroupVoiceSupport? = null,
         /** Who the relay says is live in the voice room (its 39004); null until one arrived. */
@@ -212,7 +214,7 @@ class GroupService internal constructor(
      * stamps the 39000 with the 9002's own created_at, so an edit from a device
      * whose clock is behind is still the newest (Tron, #3018 low 1).
      */
-    private val liveSubs = HashSet<String>()
+    internal val liveSubs = HashSet<String>()
     /** Metadata and membership events that arrived before their relay's key, by relay. */
     private val heldForKey = HashMap<String, MutableList<Pair<GroupWireEvent, Sub>>>()
 
@@ -367,6 +369,7 @@ class GroupService internal constructor(
             _states.value = _states.value - sub.ref
         }
         wanted.forEach { watch(it, content = true) }
+        previews.keys.toList().forEach(::followPageChat)
         closeIdleSockets()
         updateRelayKeys()
     }
@@ -543,7 +546,7 @@ class GroupService internal constructor(
                     if (sub.role == SubRole.JOIN_WATCH || sub.role == SubRole.REQUEST_WATCH) return
                     val auth = GroupFrames.isAuthRequired(a.message)
                     if (auth && socket.awaitsAuthRetry(a.subscription)) return
-                    update(sub.ref) { it.copy(problem = if (auth) asksToSignIn(sub.ref) else GroupFrames.reason(a.message)) }
+                    update(sub.ref) { it.copy(problem = if (auth) asksToSignIn(sub.ref) else GroupFrames.reason(a.message), chatProblem = sub.role == SubRole.CONTENT) }
                 }
                 is GroupFrames.Answer.Ok -> outsideBatch { sending.answered(a, socket) }
             }
@@ -566,7 +569,7 @@ class GroupService internal constructor(
             GroupKinds.CHAT -> {
                 if (sub.role != SubRole.CONTENT) return
                 val message = GroupMessage.from(event, ref, account) ?: return
-                if (insert(ref, message) && live && !message.isFromMe) _arrivals.tryEmit(ref to message)
+                if (insert(ref, message) && live && !message.isFromMe && isMember(ref)) _arrivals.tryEmit(ref to message)
                 if (event.id in _outgoing.value) setOutgoing(_outgoing.value - event.id)
             }
             GroupReacting.DELETE_KIND -> {
@@ -594,6 +597,7 @@ class GroupService internal constructor(
             }
             GroupKinds.METADATA -> {
                 GroupInfo.from(event, ref)?.let { info -> update(ref) { it.copy(info = info) } }
+                if (ref in previews) outsideBatch { followPageChat(ref) }
                 GroupVoice.support(event, ref, relayKeys[ref.relayUrl])?.let { v -> update(ref) { it.copy(voice = v) } }
                 if (_listLoaded.value) outsideBatch { list.detailsSeen(ref) }
             }
@@ -661,17 +665,21 @@ class GroupService internal constructor(
         }
     }
 
+    /** One of the account's groups (its rows). */
+    fun isMember(ref: GroupRef): Boolean = _entries.value.any { it.ref == ref }
+
     /**
-     * Reads [ref]'s name, photo, about, admins and members (the metadata REQ
-     * only, no chat) for a group page open before joining. Nothing is signed
-     * and the relay isn't added to the sign-in list: a preview publishes
-     * nothing. Returns the release, for when the page closes.
+     * Reads [ref]'s name, photo, about, admins and members for its open page,
+     * and the chat of a public one we're not in ([followPageChat]). Nothing is
+     * signed and the relay isn't added to the sign-in list: a preview
+     * publishes nothing. Returns the release, for when the page closes.
      */
     fun preview(ref: GroupRef): () -> Unit {
         if (account.isEmpty()) return {}
         val gen = generation
         previews[ref] = (previews[ref] ?: 0) + 1
         watch(ref, content = false)
+        followPageChat(ref)
         var done = false
         return {
             if (!done && gen == generation) {
@@ -679,6 +687,7 @@ class GroupService internal constructor(
                 val left = (previews[ref] ?: 1) - 1
                 if (left > 0) previews[ref] = left else {
                     previews.remove(ref)
+                    followPageChat(ref)
                     apply(_entries.value) // closes its REQ unless it's a row, a join or a request by now
                 }
             }

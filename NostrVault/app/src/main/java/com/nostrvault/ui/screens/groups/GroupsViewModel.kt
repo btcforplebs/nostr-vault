@@ -80,6 +80,9 @@ class GroupsViewModel @Inject constructor(
      */
     fun ownAccounts(): Set<String> = feedService.ownAccountHexes()
 
+    /** The open account: a group's page closes when it changes. */
+    val account: StateFlow<String> = feedService.configStore.activeAccountHexPubkey
+
     val canSign: Boolean get() = groups.sending.canSign
     /** Group info's who-invited-whom read (GroupMemberTreeSection). */
     val memberTree = GroupMemberTreeLoader(nostrService)

@@ -279,7 +279,7 @@ fun GroupChatScreen(
                 actions = {
                     // Join sits beside ⓘ (it replaced the voice bar).
                     GroupVoiceHeaderButton(ref = ref, onOpenRoom = onVoiceRoom)
-                    IconButton(onClick = onInfo) { Icon(NostrVaultIcons.Info, "Group info", tint = LocalNostrVaultColors.current.primary) }
+                    IconButton(onClick = onInfo) { Icon(NostrVaultIcons.Info, "Group page", tint = LocalNostrVaultColors.current.primary) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WindowBackground, titleContentColor = PrimaryText),
             )

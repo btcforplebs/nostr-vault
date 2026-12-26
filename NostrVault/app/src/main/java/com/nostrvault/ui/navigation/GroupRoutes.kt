@@ -1,5 +1,7 @@
 package com.nostrvault.ui.navigation
 
+import androidx.compose.runtime.Composable
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -11,11 +13,11 @@ import com.nostrvault.ui.screens.groups.GroupCreateScreen
 import com.nostrvault.ui.screens.groups.GroupEditScreen
 import com.nostrvault.ui.screens.groups.GroupInfoScreen
 import com.nostrvault.ui.screens.groups.GroupJoinSheet
-import com.nostrvault.ui.screens.groups.GroupPreviewScreen
 import com.nostrvault.ui.screens.groups.GroupVoiceRoomScreen
+import com.nostrvault.ui.screens.groups.GroupsViewModel
 
 /**
- * The NIP-29 group screens (groups D3): chat, info, "Join a group", and
+ * The NIP-29 group screens (groups D3): chat, the group's page, "Join a group", and
  * "Create a group" / "Edit group" (GroupAdmin). A route
  * carries the relay and id as typed into the app; they are parsed again here
  * with the same refusals as everywhere else (GroupRef), never trusted as is.
@@ -59,13 +61,7 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
 
     composable(route = Screen.GroupInfo.route, arguments = refArgs) { entry ->
         val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
-        GroupInfoScreen(
-            ref = ref,
-            // Left: back past the chat to Messages.
-            onLeft = { navController.popBackStack(Screen.GroupChat.route, inclusive = true) || navController.popBackStack() },
-            onBack = { navController.popBackStack() },
-            onEdit = { navController.navigate(Screen.GroupEdit.createRoute(ref)) { launchSingleTop = true } },
-        )
+        GroupPageRoute(navController, ref, initialCode = null)
     }
 
     composable(route = Screen.GroupEdit.route, arguments = refArgs) { entry ->
@@ -94,7 +90,7 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
     ) { entry ->
         val text = entry.arguments?.getString("ref").orEmpty()
         val code = entry.arguments?.getString("code")
-        val groupsModel: com.nostrvault.ui.screens.groups.GroupsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+        val groupsModel: GroupsViewModel = hiltViewModel()
         // Loopback test relays only parse in a debug build that allows them (as Join a group does).
         val ref = GroupRef.parse(text, groupsModel.allowLoopback).refOrNull()
         if (ref == null) {
@@ -106,18 +102,7 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
             )
             return@composable
         }
-        GroupPreviewScreen(
-            ref = ref,
-            initialCode = code,
-            viewModel = groupsModel,
-            // The chat opens in place of the preview.
-            onOpenChat = { r ->
-                navController.navigate(Screen.GroupChat.createRoute(r)) {
-                    popUpTo(Screen.GroupPreview.route) { inclusive = true }
-                }
-            },
-            onBack = { navController.popBackStack() },
-        )
+        GroupPageRoute(navController, ref, code, groupsModel)
     }
 
     composable(
@@ -139,6 +124,45 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
             onCancel = { navController.popBackStack() },
         )
     }
+}
+
+/**
+ * A group's page, from its chat, the Groups list or a link ([GroupInfoScreen]).
+ * Open chat goes back to the chat it was opened from, or opens it in the page's place.
+ */
+@Composable
+private fun GroupPageRoute(
+    navController: NavHostController,
+    ref: GroupRef,
+    initialCode: String?,
+    viewModel: GroupsViewModel = hiltViewModel(),
+) {
+    fun chatBehind() = navController.previousBackStackEntry?.let {
+        it.destination.route == Screen.GroupChat.route &&
+            groupRef(it.arguments?.getString("relay"), it.arguments?.getString("id")) == ref
+    } == true
+    GroupInfoScreen(
+        ref = ref,
+        initialCode = initialCode,
+        onOpenChat = {
+            if (chatBehind()) navController.popBackStack()
+            else {
+                val page = navController.currentBackStackEntry?.destination?.route
+                navController.navigate(Screen.GroupChat.createRoute(ref)) { if (page != null) popUpTo(page) { inclusive = true } }
+            }
+        },
+        // Left: back past the chat too.
+        onLeft = {
+            val overChat = chatBehind()
+            navController.popBackStack()
+            if (overChat) navController.popBackStack()
+        },
+        onBack = { navController.popBackStack() },
+        onEdit = { navController.navigate(Screen.GroupEdit.createRoute(ref)) { launchSingleTop = true } },
+        onVoiceRoom = { navController.navigate(Screen.GroupVoiceRoom.createRoute(ref)) { launchSingleTop = true } },
+        onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
+        viewModel = viewModel,
+    )
 }
 
 /** Loopback test relays only parse in a debug build that allows them; elsewhere the route opens nothing. */
