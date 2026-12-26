@@ -9,7 +9,8 @@ import { useDmTrust } from "../../components/useDmTrust.js"
 import { clean } from "../../net/clean-mode.js"
 import { isGroupAdmin } from "../../net/group-admin.js"
 import { isLocked, pageActivity, pageLinks, pageMedia, pagePeople } from "../../net/group-page.js"
-import { canonicalId, groupHost, groupKey } from "../../net/group-ref.js"
+import { canonicalId, groupKey } from "../../net/group-ref.js"
+import { relayPageHash } from "../../net/relay-page.js"
 import { FOLDS, groupFold } from "../../net/group-web-fold.js"
 import { previewGroup, readGroupChat } from "../../net/groups.js"
 import { leaveVoiceRoomOf } from "../../net/groups-voice.js"
@@ -28,6 +29,7 @@ import { GroupPageMedia } from "./GroupPageMedia.jsx"
 import { PageIcon, PageMark, PageSection } from "./GroupPageParts.jsx"
 import { GroupPagePeople } from "./GroupPagePeople.jsx"
 import { GroupPageVoiceCard } from "./GroupPageVoiceCard.jsx"
+import { relayName } from "./GroupRelaysSection.jsx"
 
 /** "Only members can see inside": where a private group's sections would be. */
 const Locked = () => (
@@ -95,7 +97,7 @@ export function GroupPage({ ctx, groupRef: ref, g, inGroup, code = "" }) {
           <GroupPagePeople st={st} groupRef={ref} me={me} admin={inGroup && g.canSign && isGroupAdmin(st, me)} trust={trust} />
         </>}
         <PageSection title="Relay">
-          <div class="gp-card gp-row gp-relay"><PageMark name="relay" /><span class="gp-row-text"><span class="gp-link-title">{groupHost(ref)}</span><span class="gp-link-sub gp-mono">{canonicalId(ref)}</span></span></div>
+          <a class="gp-card gp-row gp-relay" href={relayPageHash(ref.relay)}><PageMark name="relay" /><span class="gp-row-text"><span class="gp-link-title">{clean(relayName(ref.relay))}</span><span class="gp-link-sub gp-mono">{canonicalId(ref)}</span></span><PageIcon name="chevron" size={15} /></a>
         </PageSection>
       </div>
       {managing && inGroup && <GroupManage ctx={ctx} groupRef={ref} st={st} g={g} name={name} admin={g.canSign && isGroupAdmin(st, me)} onGone={gone} onClose={() => setManaging(false)} />}
