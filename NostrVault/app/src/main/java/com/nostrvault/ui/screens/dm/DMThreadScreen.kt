@@ -330,6 +330,7 @@ class DMThreadViewModel @Inject constructor(
                     failed = DMMultiSend.run(
                         context, content, items, counterpartyPubkey, blossomService, dmService,
                         stillOk = { stillSameAccount(account) },
+                        writtenAs = account,
                         onWordsSent = { wordsSent = true },
                         onProgress = { _sendStage.value = it },
                         onSent = { tray.sent(it.id); GroupMediaSender.discard(it.media) },
@@ -381,7 +382,7 @@ class DMThreadViewModel @Inject constructor(
         }
         // An account switch during the upload: it was written as the old account.
         if (!stillSameAccount(account)) return
-        if (content.isNotEmpty()) dmService.sendMessage(counterpartyPubkey, content, true)
+        if (content.isNotEmpty()) dmService.sendMessage(counterpartyPubkey, content, true, writtenAs = account)
         item?.let { tray.sent(it.id); GroupMediaSender.discard(it.media) }
     }
 }
