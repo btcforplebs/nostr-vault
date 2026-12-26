@@ -2,9 +2,9 @@ package com.nostrvault.data.podcast
 
 import android.content.Context
 import com.nostrvault.data.local.ConfigStore
-import com.nostrvault.data.model.MuteList
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.PrivateListPart
 import com.nostrvault.service.decryptOwnList
 import com.nostrvault.service.encryptOwnList
 import com.nostrvault.service.isReadOnlyAccount
@@ -114,13 +114,8 @@ class PodcastSubscriptionStore @Inject constructor(
     }
 
     /** The private part as tags: [] when there is none, null when it can't be decrypted or isn't a tag array. */
-    private suspend fun privateTags(event: NostrEvent): List<List<String>>? {
-        if (event.content.isEmpty()) return emptyList()
-        val plain = runCatching {
-            nostrService.decryptOwnList(event.pubkey.lowercase(), event.content, MuteList.isNip04(event.content))
-        }.getOrNull() ?: return null
-        return PodcastSubscriptionList.privateTags(plain)
-    }
+    private suspend fun privateTags(event: NostrEvent): List<List<String>>? =
+        PrivateListPart.open(event.content) { text, nip04 -> nostrService.decryptOwnList(event.pubkey.lowercase(), text, nip04) }
 
     // ---- Writing
 
@@ -175,20 +170,18 @@ class PodcastSubscriptionStore @Inject constructor(
         ) { base ->
             val tags = base?.tags.orEmpty()
             val content = base?.content.orEmpty()
-            val basePrivate = if (base == null) emptyList() else privateTags(base)
-            if (basePrivate == null) { failure = Failure.UNREADABLE; return@publishMergedList null }
-            val edit = PodcastSubscriptionList.edit(tags, basePrivate, change, shareWhenEmpty)
-            // Nothing to change (removing from no list, adding what's there): publish nothing.
-            if (edit.keepContent && edit.list.publicTags == tags) { noChange = true; return@publishMergedList null }
-            if (edit.keepContent) return@publishMergedList edit.list.publicTags to content
-            val plain = edit.list.privatePlaintext ?: return@publishMergedList edit.list.publicTags to ""
-            val sealed = runCatching { nostrService.encryptOwnList(hex, plain, false) }.getOrNull()
-            // Only a ciphertext this device can open again goes out.
-            if (sealed.isNullOrEmpty() || runCatching { nostrService.decryptOwnList(hex, sealed, false) }.getOrNull() != plain) {
-                failure = Failure.ENCRYPT
-                return@publishMergedList null
+            val next = PodcastSubscriptionList.rewritten(
+                tags, content, change, shareWhenEmpty,
+                decrypt = { text, nip04 -> nostrService.decryptOwnList(hex, text, nip04) },
+                encrypt = { text, nip04 -> nostrService.encryptOwnList(hex, text, nip04) },
+            )
+            when (next) {
+                PodcastSubscriptionList.Rewrite.CannotOpen -> { failure = Failure.UNREADABLE; null }
+                PodcastSubscriptionList.Rewrite.CannotSeal -> { failure = Failure.ENCRYPT; null }
+                is PodcastSubscriptionList.Rewrite.ToPublish ->
+                    // Nothing to change (removing from no list, adding what's there): publish nothing.
+                    if (next.tags == tags && next.content == content) { noChange = true; null } else next.tags to next.content
             }
-            edit.list.publicTags to sealed
         }
     }
 

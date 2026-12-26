@@ -239,12 +239,26 @@ class LookupSocketPool(
         verb: String = "REQ",
         endAtEose: Boolean = true,
         onMessage: suspend (String) -> Unit,
+    ): Outcome = ask(url, subId, filters, timeoutMs, verb, endAtEose, pastCooldown = false, onMessage)
+
+    /**
+     * As [query], for a page someone is waiting on: dials a relay that is
+     * cooling down too, once. Everyone else keeps waiting. A relay refused on
+     * the spot (held after a 429 or as unreachable, blocked, a bad address)
+     * is FAILED here: only a page the pool had no room for is SKIPPED.
+     */
+    suspend fun queryPastCooldown(url: String, subId: String, filters: List<String>, timeoutMs: Long, onMessage: suspend (String) -> Unit): Outcome =
+        ask(url, subId, filters, timeoutMs, "REQ", endAtEose = true, pastCooldown = true, onMessage)
+
+    private suspend fun ask(
+        url: String, subId: String, filters: List<String>, timeoutMs: Long, verb: String, endAtEose: Boolean, pastCooldown: Boolean,
+        onMessage: suspend (String) -> Unit,
     ): Outcome {
         if (filters.isEmpty()) return Outcome.SKIPPED
         val sub = Sub(subId, endAtEose, onMessage)
         val body = filters.joinToString(",")
         val entry = synchronized(lock) {
-            register(url, sub) { wire -> "[${quote(verb)},${quote(wire)},$body]" }
+            register(url, sub, pastCooldown = pastCooldown) { wire -> "[${quote(verb)},${quote(wire)},$body]" }
         } ?: return Outcome.SKIPPED
         var outcome = Outcome.TIMEOUT
         try {
@@ -259,20 +273,24 @@ class LookupSocketPool(
      * A live subscription on [url] until the caller is cancelled: the REQ is
      * sent again on a new socket whenever the old one drops or can't be had,
      * after [retryMs]. Ends early only when the relay CLOSEs it. [onDrop]
-     * hears each time the socket was refused, dropped or couldn't be had.
+     * hears each time the socket was refused or dropped (FAILED), or couldn't
+     * be had (SKIPPED). [pastCooldown] is for the first try only.
      */
     suspend fun stream(
         url: String,
         subId: String,
         filters: List<String>,
         retryMs: Long = STREAM_RETRY_MS,
-        onDrop: (() -> Unit)? = null,
+        onDrop: ((Outcome) -> Unit)? = null,
+        pastCooldown: Boolean = false,
         onMessage: suspend (String) -> Unit,
     ) {
+        var first = true
         while (true) {
-            val outcome = query(url, subId, filters, Long.MAX_VALUE, endAtEose = false, onMessage = onMessage)
+            val outcome = ask(url, subId, filters, Long.MAX_VALUE, "REQ", endAtEose = false, pastCooldown = pastCooldown && first, onMessage)
+            first = false
             if (outcome == Outcome.CLOSED) return
-            if (outcome == Outcome.FAILED || outcome == Outcome.SKIPPED) onDrop?.invoke()
+            if (outcome == Outcome.FAILED || outcome == Outcome.SKIPPED) onDrop?.invoke(outcome)
             delay(retryMs)
         }
     }
@@ -345,12 +363,13 @@ class LookupSocketPool(
         sub: Sub,
         wire: String? = null,
         overCap: Boolean = false,
+        pastCooldown: Boolean = false,
         frame: (String) -> String,
     ): Entry? {
         val key = relayKey(url)
         cooldownUntil[key]?.let { until ->
-            if (until > clock()) return null
-            cooldownUntil.remove(key)
+            // Kept for everyone else, even once this dial gets through.
+            if (until > clock()) { if (!pastCooldown) return null } else cooldownUntil.remove(key)
         }
         val entry = entries[key] ?: run {
             val borrowed = lender?.invoke(url)
@@ -358,7 +377,11 @@ class LookupSocketPool(
             open(key, borrowed ?: connectionFactory(url))
         }
         // A URL the socket can't even dial fails inside open().
-        if (entry.closed) return null
+        if (entry.closed) {
+            if (!pastCooldown) return null
+            sub.done.complete(Outcome.FAILED)
+            return entry
+        }
         sub.wireId = wire ?: if (entry.lent) LENT_PREFIX + sub.id else sub.id
         if (entry.subs.containsKey(sub.wireId)) return null
         entry.idleJob?.cancel()
@@ -463,7 +486,9 @@ class LookupSocketPool(
             if (entry.closed) return
             // A lent socket is the owner's to redial; the next lookup borrows
             // its new one or opens ours.
-            if (!entry.lent && entry.network == networkCount) cooldownUntil[entry.key] = clock() + cooldownMs
+            // A dial past the wait that never got through leaves everyone else's as it was.
+            val stillWaiting = !entry.connected && (cooldownUntil[entry.key] ?: 0) > clock()
+            if (!entry.lent && !stillWaiting && entry.network == networkCount) cooldownUntil[entry.key] = clock() + cooldownMs
             shut(entry)
         }
         Log.d(TAG, "Lookup socket to ${entry.key} refused or dropped")

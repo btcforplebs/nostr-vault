@@ -51,7 +51,9 @@ class PodcastSubscriptionTest {
 
     @Test
     fun privateTagsParse() {
-        assertEquals(emptyList<List<String>>(), PodcastSubscriptionList.privateTags(""))
+        assertNull("a signer that didn't answer, not an empty list", PodcastSubscriptionList.privateTags(""))
+        assertNull(PodcastSubscriptionList.privateTags(" \n"))
+        assertEquals(emptyList<List<String>>(), PodcastSubscriptionList.privateTags("[]"))
         assertEquals(listOf(listOf("url", "https://a.com/f")), PodcastSubscriptionList.privateTags("""[["url","https://a.com/f"]]"""))
         // Not a tag array: unreadable, so a write never replaces it.
         assertNull(PodcastSubscriptionList.privateTags("hello"))

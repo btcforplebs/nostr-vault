@@ -103,7 +103,8 @@ import kotlin.math.max
             if (spot.emberAlpha > 0 && spot.emberR > 0) {
                 drawCircle(spot.tint.copy(alpha = spot.emberAlpha.toFloat().coerceIn(0f, 1f)), radius = spot.emberR.toFloat(), center = c)
             }
-            if (spot.ember) continue
+            // A live ring is plain: no glow.
+            if (spot.ember || spot.key in live.rings) continue
             val r = spot.r.toFloat()
             if (r <= 0f) continue
             drawCircle(

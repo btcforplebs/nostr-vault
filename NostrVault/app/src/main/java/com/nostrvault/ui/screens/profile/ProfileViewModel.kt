@@ -9,6 +9,7 @@ import com.nostrvault.service.blockPrivately
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.NoteStats
+import com.nostrvault.data.remote.LookupSocketPool
 import com.nostrvault.service.FeedFilterEngine
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
@@ -17,6 +18,7 @@ import com.nostrvault.service.hidesDeleted
 import com.nostrvault.service.withoutDeletedNotes
 import com.nostrvault.service.ZapSendService
 import com.nostrvault.service.lookupRelayList
+import com.nostrvault.service.profileRelayUrls
 import com.nostrvault.service.relayloading.*
 import com.nostrvault.service.firstDistinctRelays
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -173,11 +175,11 @@ class ProfileViewModel @Inject constructor(
         nostrService.profiles.map { it[pk] }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private val _profileNotes = MutableStateFlow<List<FeedNote>>(emptyList())
-    val profileNotes: StateFlow<List<FeedNote>> = _profileNotes.asStateFlow()
-
-    private val _taggedNotes = MutableStateFlow<List<FeedNote>>(emptyList())
-    val taggedNotes: StateFlow<List<FeedNote>> = _taggedNotes.asStateFlow()
+    /** Their posts, and the ones that tag them, each in date order: a list may stop, never jump (Logen 12-23). */
+    private val ownList = ProfileTimeline()
+    private val taggedList = ProfileTimeline()
+    val profileNotes: StateFlow<List<FeedNote>> = ownList.shown
+    val taggedNotes: StateFlow<List<FeedNote>> = taggedList.shown
 
     val noteStats: StateFlow<Map<String, NoteStats>> = feedService.noteStats
     val likedEventIds: StateFlow<Set<String>> = feedService.likedEventIds
@@ -206,14 +208,8 @@ class ProfileViewModel @Inject constructor(
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _isLoadingOlder = MutableStateFlow(false)
-    val isLoadingOlder: StateFlow<Boolean> = _isLoadingOlder.asStateFlow()
-
-    private val _hasMoreNotes = MutableStateFlow(true)
-    val hasMoreNotes: StateFlow<Boolean> = _hasMoreNotes.asStateFlow()
-
-    private val _hasMoreTagged = MutableStateFlow(true)
-    val hasMoreTagged: StateFlow<Boolean> = _hasMoreTagged.asStateFlow()
+    val hasMoreNotes: StateFlow<Boolean> = ownList.hasMore
+    val hasMoreTagged: StateFlow<Boolean> = taggedList.hasMore
 
     /** Transient user-facing message (zap / block result). */
 
@@ -230,16 +226,22 @@ class ProfileViewModel @Inject constructor(
      * Fails closed on an empty web.
      */
     private val shownTagged: Flow<List<FeedNote>> = combine(
-        _taggedNotes,
+        taggedNotes,
         feedService.webTrustSet,
         blockedHex,
-    ) { tagged, web, blocked ->
+        ::allowedTagged,
+    )
+
+    /** The web the Tagged tab was last filtered with. */
+    @Volatile private var taggedWeb: Set<String> = emptySet()
+    private fun allowedTagged(tagged: List<FeedNote>, web: Set<String>, blocked: Set<String>): List<FeedNote> {
+        taggedWeb = web
         val always = setOf(nostrService.activeHexPubkey).filter { it.isNotEmpty() }.toSet()
-        tagged.filter { !FeedFilterEngine.involvesBlocked(it, blocked) && ProfileWebRules.allowsTagged(it, web, always) }
+        return tagged.filter { !FeedFilterEngine.involvesBlocked(it, blocked) && ProfileWebRules.allowsTagged(it, web, always) }
     }
 
     /** The person's own notes, with reposts of blocked people left out (the Reposts tab). */
-    private val shownNotes: Flow<List<FeedNote>> = combine(_profileNotes, blockedHex) { notes, blocked ->
+    private val shownNotes: Flow<List<FeedNote>> = combine(profileNotes, blockedHex) { notes, blocked ->
         ProfileWebRules.withoutBlockedReposts(notes, blocked, _pubkey.value)
     }
 
@@ -296,26 +298,19 @@ class ProfileViewModel @Inject constructor(
     @Volatile private var countedWeb: Set<String> = emptySet()
     private var inWebJob: kotlinx.coroutines.Job? = null
 
-    // Dedup + stream state
-    private val seenNoteIds = mutableSetOf<String>()
-    private val seenTaggedIds = mutableSetOf<String>()
+    /** Their own posts that may name them too: they take places in a Tagged page without being on that tab. */
+    private val selfTagged: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
     private val followerPubkeys = mutableSetOf<String>()
     private var stream: NostrService.ProfileStream? = null
 
-    /** A stream is open to page on (see [canPageOlder]). */
+    /** A stream is open to page on to page on. */
     private val _streamOpen = MutableStateFlow(false)
     /** This profile marked open, so its header skips the emit debounce (fix 7); first pages on disk (fix 2). */
     private val openMark = nostrService.openProfiles.Mark()
     private val pageCache = com.nostrvault.data.local.ProfilePageCache.shared
-    /**
-     * Each relay's paging cursor, and notes held back below the slowest (see
-     * [ProfileRelayCursors]). Above init: declared below it, its initializer
-     * ran after init's startStream() and replaced the stream's cursors, so
-     * nothing was ever held and the skip stayed.
-     */
-    @Volatile private var cursors = ProfileStreamCursors()
-    // Declared before init: loadProfile() can reach startStream() before its
-    // first suspension, while the constructor is still running.
+    /** Asks for the pages. */
+    private val pager = ProfilePager(viewModelScope, ownList, taggedList, EnginePages(), ::visibleCount, { _selectedSection.value }, ::keepPage)
+    // Declared before init: loadProfile() can reach startStream() while the constructor is still running.
 
     init {
         tabReveal.bind(_selectedSection, articles, reels, allSongs, shop.isLoading, shop.listings)
@@ -330,7 +325,7 @@ class ProfileViewModel @Inject constructor(
                 askNotes = { feedService.fetchMissingQuotedNotes(it) }, askPeople = { nostrService.fetchMissingProfiles(it) })
         }
         ProfileOwnPosts.follow(viewModelScope, feedService.optimisticNote, pendingPostManager.withdrawn, { _pubkey.value }, ::addNote) { id ->
-            synchronized(this@ProfileViewModel) { if (seenNoteIds.remove(id)) _profileNotes.value = _profileNotes.value.filter { it.id != id } }
+            ownList.drop(id)
         }
         // Follow / Unfollow reads the real list, as iOS does: a tap queued
         // until the list loads, or a publish rolled back, shows as it is.
@@ -369,11 +364,9 @@ class ProfileViewModel @Inject constructor(
 
     /** Drops the stream and everything it loaded, for a fresh load. */
     private fun resetLoadedState() {
-        stream?.close(); stream = null; _streamOpen.value = false
-        pageToken++
-        seenNoteIds.clear(); seenTaggedIds.clear(); followerPubkeys.clear()
-        _profileNotes.value = emptyList()
-        _taggedNotes.value = emptyList()
+        closeStream()
+        pager.reset()
+        selfTagged.clear(); followerPubkeys.clear()
         vertexCounts = null
         contactCount = null
         countedFollowers = null
@@ -382,11 +375,13 @@ class ProfileViewModel @Inject constructor(
         linkedFollowers = emptyList()
         _followCounts.value = FollowCounts(network = followSources.vertexOn)
         _followsMe.value = false
-        _hasMoreNotes.value = true
-        _hasMoreTagged.value = true
-        _isLoadingOlder.value = false
         emptyTabPaging.reset()
-        olderPage = null
+    }
+
+    /** What waits for the relays goes on waiting: only their answers let it on. */
+    private fun closeStream() {
+        stream?.close(); stream = null; _streamOpen.value = false
+        pager.close()
     }
 
     /** A refresh is running; a second tap waits for it. */
@@ -403,10 +398,8 @@ class ProfileViewModel @Inject constructor(
         val pk = _pubkey.value
         if (pk.isEmpty() || refreshing) return
         refreshing = true
-        // A page of older notes in flight dies with the old stream.
-        stream?.close(); stream = null; _streamOpen.value = false; releaseHeld(all = true)
-        pageToken++
-        _isLoadingOlder.value = false
+        closeStream()
+        ownList.bringBackAside(); taggedList.bringBackAside()
         nostrService.fetchMissingProfiles(listOf(pk), force = true)
         loadEngagement(force = true)
         loadProfile()
@@ -426,11 +419,9 @@ class ProfileViewModel @Inject constructor(
      * the page came back. iOS ProfileFeedLoader.stop() on disappear.
      */
     fun pauseStream() {
-        val s = stream ?: return
-        s.close(); stream = null; _streamOpen.value = false; releaseHeld(all = true)
-        // A page of older notes in flight dies with the old stream.
-        pageToken++
-        _isLoadingOlder.value = false
+        if (stream == null) return
+        keepPage()
+        closeStream()
     }
 
     /**
@@ -442,7 +433,6 @@ class ProfileViewModel @Inject constructor(
     fun resumeStream() {
         val pk = _pubkey.value
         if (pk.isEmpty() || stream != null) return
-        mergeNotes(feedService.notes.value.filter { ProfileWebRules.belongsTo(it, pk) })
         startStream(pk)
     }
 
@@ -490,17 +480,11 @@ class ProfileViewModel @Inject constructor(
                 nostrService.fetchMissingProfiles(listOf(pk))
             }
 
-            // Seed instantly from cached feed notes (iOS parity).
-            val cached = feedService.notes.value.filter { ProfileWebRules.belongsTo(it, pk) }
-            // Merged, not assigned: a refresh keeps what the relays already
-            // loaded (their notes are in seenNoteIds, so they won't come back).
-            if (cached.isNotEmpty()) mergeNotes(cached)
-            // And their first page from the last visit, kept on disk (fix 2).
-            launch(Dispatchers.IO) { pageCache.load(nostrService.activeHexPubkey, pk).takeIf { it.isNotEmpty() && _pubkey.value == pk }?.let(::mergeNotes) }
-
             retriedEmpty = false
             listMissingFor = null
             startStream(pk)
+            // Their first page from the last visit, kept on disk (fix 2).
+            launch(Dispatchers.IO) { pageCache.load(nostrService.activeHexPubkey, pk).takeIf { it.isNotEmpty() && _pubkey.value == pk }?.let { mergeNotes(it, kept = true) } }
 
             // Fallback: stop the spinner even if no EOSE arrives (relay list
             // wait + EOSE wait, twice with the retry) — unless a later load
@@ -559,9 +543,10 @@ class ProfileViewModel @Inject constructor(
 
     private fun startStream(pk: String) {
         val engine = engineRunning() // lane D-L: the engine fetches their notes; the stream adds /feed
-        val s = if (engine) nostrService.ProfileStream(pk, nostrService.engineProfileRelayUrls(pk)) else nostrService.profileStream(pk)
+        val urls = if (engine) nostrService.engineProfileRelayUrls(pk) else nostrService.profileRelayUrls(pk)
+        val s = if (engine) nostrService.ProfileStream(pk, urls) else nostrService.profileStream(pk)
         s.onNote = { note -> addNote(note) }
-        s.onTagged = { note -> addTagged(note) }
+        s.onTagged = { note -> if (_pubkey.value == pk) addTagged(note) }
         s.onContacts = { following, followsMe ->
             if (!_isOwnProfile.value) synchronized(this@ProfileViewModel) {
                 if (_pubkey.value == pk) { contactCount = following; relabelFollowCounts() }
@@ -577,24 +562,89 @@ class ProfileViewModel @Inject constructor(
             }
         }
         val load = ProfileFirstLoad().also { firstLoad = it }
-        val c = ProfileStreamCursors().also { cursors = it }
-        s.onSeen = { relayUrl, createdAt, tagged -> c.of(tagged).seen(relayUrl, createdAt) }
-        s.onOlderMissed = { subId, relayUrl -> c.onMissed(subId, relayUrl) }
-        s.onEose = { subId, relayUrl ->
-            // The first page is over once their own relays answered, not on
-            // the vault's instant empty EOSE (see ProfileFirstLoad). An
-            // older page's EOSE ends that page (see loadOlder).
-            c.onEose(subId, relayUrl); releaseHeld() // never re-holds shown notes (iOS #3520)
-            if (subId.startsWith("profile-")) settleFirstLoad(pk, load) { it.onEose(relayUrl) }
-            olderPage?.onEose(subId)
+        s.onSeen = { relayUrl, createdAt, isTagged ->
+            // Their own posts that name them fill a Tagged page too.
+            if (stream === s) {
+                if (isTagged || taggedList.isAsking(relayUrl)) taggedList.seen(relayUrl, createdAt)
+                if (!isTagged) ownList.seen(relayUrl, createdAt)
+            }
         }
-        s.onRelayFailed = { relayUrl -> settleFirstLoad(pk, load) { it.onFailed(relayUrl) } }
+        val ended = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>() // their stand-in EOSE is no answer
+        fun over(sent: Boolean) = { subId: String, relayUrl: String -> if (stream === s) { ended.add(subId to relayUrl); pageOf(subId)?.missed(relayUrl, sent); pager.relaySpoke() } }
+        s.onOlderMissed = over(sent = true); s.onOlderUnsent = over(sent = false)
+        s.onEose = { subId, relayUrl ->
+            if (stream === s) {
+                // The first page is over once their own relays answered, not on
+                // the vault's instant empty EOSE (see ProfileFirstLoad).
+                if (subId.startsWith("profile-")) {
+                    ownList.openingAnswered(relayUrl); taggedList.openingAnswered(relayUrl, others = selfTagged.size)
+                    settleFirstLoad(pk, load) { it.onEose(relayUrl) }
+                } else if (!ended.remove(subId to relayUrl)) pageOf(subId)?.answered(relayUrl)
+                pager.relaySpoke()
+            }
+        }
+        s.onRelayFailed = { relayUrl, sent ->
+            if (stream === s) {
+                ownList.openingFailed(relayUrl, sent); taggedList.openingFailed(relayUrl, sent); pager.relaySpoke()
+                settleFirstLoad(pk, load) { it.onFailed(relayUrl) }
+            }
+        }
+        val first = ownList.start()
+        taggedList.start()
+        // In the lists before anyone answers: a few posts from one relay would else count as everything.
+        if (engine && first) ownList.waitsFor(ProfileRelayCursors.ENGINE) else if (!engine) waitForOutbox()
+        opens(urls)
+        // Back on the page: every relay read before, and those only the engine pages, for new posts (iOS joinEngineRelays).
+        val more = if (first) emptyList() else ownList.known().also(::opens) + ownList.engineOnly().onEach { ownList.opensForNew(it); taggedList.opensForNew(it) }
+        // Seed instantly from cached feed notes (iOS parity). Merged: what is here already stays.
+        mergeNotes(feedService.notes.value.filter { ProfileWebRules.belongsTo(it, pk) })
         stream = s
         _streamOpen.value = true
-        s.start()
+        pager.open(pk, { isTagged, untilFor -> if (isTagged) s.loadOlderTagged(untilFor) else s.loadOlder(untilFor) }, asksEngine = engine && first) { res ->
+            if (res == null) { waitForOutbox(); ownList.forget(ProfileRelayCursors.ENGINE); askOutboxWhenKnown(pk, s, load) }
+            else {
+                if (pk in res.unreached) askAlso(s, ProfileFirstLoad.FALLBACK_RELAYS)
+                finishFirstLoad(pk, load)
+            }
+        }
+        s.start(); if (more.isNotEmpty()) s.addRelays(more)
         if (!engine) askOutboxWhenKnown(pk, s, load)
-        else firstProfilePageFromEngine(viewModelScope, pk, s, current = { stream === s },
-            fallback = { askOutboxWhenKnown(pk, s, load) }, done = { finishFirstLoad(pk, load) })
+        // Back on the page: the engine's scroll goes on from where it was.
+        else if (!first) settleFirstLoad(pk, load) { it.outboxKnown(urls.filterNot(::isOwnRelay)) }
+    }
+
+    /** Which list an older page's subscription is for. */
+    private fun pageOf(subId: String): ProfileTimeline? = when {
+        subId.startsWith("older-tagged-") -> taggedList
+        subId.startsWith("older-") -> ownList
+        else -> null
+    }
+
+    /** This phone's own relay or its /feed. */
+    private fun isOwnRelay(url: String): Boolean {
+        val config = configStore.config.value
+        return LookupSocketPool.relayKey(url) in listOfNotNull(config.nostrURL, config.localRelayURL("feed")).map(LookupSocketPool::relayKey)
+    }
+
+    private fun opens(urls: List<String>) = urls.forEach { val own = isOwnRelay(it); ownList.opens(it, own); taggedList.opens(it, own) }
+
+    /** Relays found later join the open stream. */
+    private fun askAlso(s: NostrService.ProfileStream, urls: List<String>) { opens(urls); s.addRelays(urls) }
+
+    /** Until their relay list is found or given up on, relays that hold everything may still be missing. */
+    private fun waitForOutbox() { ownList.waitsFor(ProfileRelayCursors.OUTBOX); taggedList.waitsFor(ProfileRelayCursors.OUTBOX) }
+    private fun outboxSettled() { ownList.forget(ProfileRelayCursors.OUTBOX); taggedList.forget(ProfileRelayCursors.OUTBOX); pager.relaySpoke() }
+
+    private inner class EnginePages : ProfilePager.Engine {
+        override val isRunning get() = engineRunning()
+        override suspend fun load(pubkey: String, until: Long) = loadProfileFromEngine(pubkey, until)
+        override fun show(res: LoadResult) = res.events.mapNotNull { it.toFeedNote() }.forEach(::addNote)
+    }
+
+    /** Only posts known to have no gap between them are kept: the next visit trusts that. */
+    private fun keepPage() {
+        val pk = _pubkey.value
+        if (pk.isNotEmpty()) pageCache.saveLater(nostrService.activeHexPubkey, pk, feedService.withoutDeletedNotes(ownList.wholeNotes()))
     }
 
     /** The first load in progress; null once it is over. */
@@ -620,14 +670,12 @@ class ProfileViewModel @Inject constructor(
             if (firstLoad !== load || _pubkey.value != pk) return
             firstLoad = null
         }
-        if (_profileNotes.value.isEmpty() && !retriedEmpty) {
+        if (ownList.isEmpty && !retriedEmpty) {
             retriedEmpty = true
-            stream?.close(); stream = null
-            pageToken++
+            closeStream()
             startStream(pk)
             return
         }
-        pageCache.saveLater(nostrService.activeHexPubkey, pk, feedService.withoutDeletedNotes(_profileNotes.value))
         _isLoading.value = false
     }
 
@@ -644,7 +692,7 @@ class ProfileViewModel @Inject constructor(
             val cached = nostrService.outboxRelays.value[pk].orEmpty().firstDistinctRelays()
             val outbox = cached.ifEmpty {
                 // The fallback relays beside the lookup, not 6 s after it; a retry skips a list known missing.
-                s.addRelays(ProfileFirstLoad.FALLBACK_RELAYS)
+                askAlso(s, ProfileFirstLoad.FALLBACK_RELAYS)
                 if (listMissingFor == pk) emptyList()
                 else awaitProfileOutbox(listed(), { nostrService.lookupRelayList(pk) }, { nostrService.outboxRelays.value[pk].orEmpty().firstDistinctRelays() })
             }
@@ -652,14 +700,16 @@ class ProfileViewModel @Inject constructor(
             if (stream !== s) return@launch
             if (outbox.isNotEmpty()) {
                 // profileRelayUrls caps the list, so a cached third outbox may not be open yet.
-                s.addRelays(outbox)
+                askAlso(s, outbox)
+                outboxSettled()
                 settleFirstLoad(pk, load) { it.outboxKnown(outbox) }
             } else {
-                s.addRelays(ProfileFirstLoad.FALLBACK_RELAYS)
+                askAlso(s, ProfileFirstLoad.FALLBACK_RELAYS)
+                outboxSettled()
                 settleFirstLoad(pk, load) { it.noOutbox() }
                 launch {
                     val late = withTimeoutOrNull(OUTBOX_WAIT_MS) { listed().first() } ?: return@launch
-                    if (stream === s) s.addRelays(late)
+                    if (stream === s) askAlso(s, late)
                 }
             }
             delay(ProfileFirstLoad.EOSE_WAIT_MS)
@@ -667,121 +717,72 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    @Synchronized
     private fun addNote(note: FeedNote) {
         // Authored by this user OR reposted by this user (a kind-6 repost resolves
         // to pubkey = original author, repostedBy = this profile).
         val isOwnRepost = note.repostedBy == _pubkey.value
         if (!ProfileWebRules.belongsTo(note, _pubkey.value)) return
-        if (!seenNoteIds.add(note.id)) return
+        if (note.kind == 6 || note.tags.any { it.size >= 2 && it[0] == "p" && it[1] == _pubkey.value }) selfTagged.add(note.id)
+        if (!ownList.add(listOf(note))) return
         // Reposts show the ORIGINAL author — fetch their metadata if missing.
         if (isOwnRepost && nostrService.profiles.value[note.pubkey] == null) {
             nostrService.fetchMissingProfiles(listOf(note.pubkey))
         }
-        if (cursors.notes.admit(note)) _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, note)
         feedService.cacheNote(note)
-        releaseHeld()
-        olderPage?.onArrival()
     }
 
-    @Synchronized
-    private fun mergeNotes(notes: List<FeedNote>) {
-        val fresh = notes.filter { !feedService.hidesDeleted(it) && seenNoteIds.add(it.id) }  // a deleted post (disk page too) stays gone
-        if (fresh.isEmpty()) return
-        _profileNotes.value = (_profileNotes.value + fresh).sortedByDescending { it.createdAt }
+    /** [kept]: from the last visit, whose posts had no gap between them. A deleted post stays gone. */
+    private fun mergeNotes(notes: List<FeedNote>, kept: Boolean = false) {
+        ownList.add(notes.filter { !feedService.hidesDeleted(it) }, kept)
     }
 
-    @Synchronized
     private fun addTagged(note: FeedNote) {
-        if (!seenTaggedIds.add(note.id)) return
+        if (!taggedList.add(listOf(note))) return
         if (nostrService.profiles.value[note.pubkey] == null) {
             nostrService.fetchMissingProfiles(listOf(note.pubkey))
         }
-        if (cursors.tagged.admit(note)) _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, note)
         feedService.cacheNote(note)
-        releaseHeld()
-        olderPage?.onArrival()
     }
-
-    /** Shows held notes no relay can leave a gap above; [all] for a stream that is closing. Shown notes are never held again. */
-    @Synchronized
-    private fun releaseHeld(all: Boolean = false) {
-        val c = cursors
-        for (n in if (all) c.notes.flush() else c.notes.release()) _profileNotes.value = ProfileNoteOrder.inserted(_profileNotes.value, n)
-        for (n in if (all) c.tagged.flush() else c.tagged.release()) _taggedNotes.value = ProfileNoteOrder.inserted(_taggedNotes.value, n)
-    }
-
-    /** Bumped when a stream is replaced so an older page's check can't end paging. */
-    private var pageToken = 0
 
     /** Automatic pages already spent on each empty tab (see [autoPageEmptyTab]). */
     private val emptyTabPaging = ProfileEmptyTabPaging()
 
+    /** More may be older in the tab on screen. */
+    val canPageOlder: StateFlow<Boolean> = combine(_streamOpen, hasMoreNotes, hasMoreTagged, _selectedSection) { open, notes, tagged, section ->
+        open && section.isNoteList && if (section == ProfileSection.TAGGED) tagged else notes
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    /** [canPageOlder] for the note tabs and for Tagged, for the screen to follow. */
-    val canPageOlderNotes: StateFlow<Boolean> = combine(_streamOpen, _hasMoreNotes, _profileNotes) { open, more, notes -> open && more && notes.isNotEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
-    val canPageOlderTagged: StateFlow<Boolean> = combine(_streamOpen, _hasMoreTagged, _taggedNotes) { open, more, notes -> open && more && notes.isNotEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** What the end of the tab on screen shows, and a number that moves with every page. */
+    val listEnd: StateFlow<Pair<ProfileListEnd, Int>> = combine(pager.ends, hasMoreNotes, hasMoreTagged, _selectedSection) { ends, _, _, section ->
+        pager.endOf(section) to ends.turn
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfileListEnd.LOADING to 0)
 
-    /**
-     * More may be older AND there is a note to page back from. A profile
-     * with nothing at all has no anchor, so it has nothing to look back for.
-     */
-    fun canPageOlder(section: ProfileSection): Boolean = stream != null && when {
-        section == ProfileSection.TAGGED -> _hasMoreTagged.value && _taggedNotes.value.isNotEmpty()
-        section.isNoteList -> _hasMoreNotes.value && _profileNotes.value.isNotEmpty()
-        else -> false
-    }
+    /** How many posts [section] shows. */
+    private fun visibleCount(section: ProfileSection): Int = sectionNotes(
+        section, profileNotes.value,
+        if (section == ProfileSection.TAGGED) allowedTagged(taggedNotes.value, taggedWeb, feedService.blockedHexForActiveAccount()) else emptyList(),
+    ).size
+
+    /** The page is scrolled to its top. */
+    fun setReaderAtTop(atTop: Boolean) { ownList.readerAtTop = atTop; taggedList.readerAtTop = atTop }
 
     /**
      * An empty tab is on screen with nothing in flight: page back for it, up
      * to [ProfileEmptyTabPaging.AUTO_PAGE_CAP] pages (iOS autoPageEmptyTab).
      */
     fun autoPageEmptyTab(section: ProfileSection) {
-        val empty = sectionNotes(section, _profileNotes.value, _taggedNotes.value).isEmpty()
-        if (emptyTabPaging.claim(section, empty, canPageOlder(section), _isLoadingOlder.value)) loadOlder(section)
+        val end = pager.endOf(section)
+        if (end == ProfileListEnd.NO_ANSWER) return // the tab offers Try again
+        if (emptyTabPaging.claim(section, visibleCount(section) == 0, stream != null && end != ProfileListEnd.END, end == ProfileListEnd.LOADING)) loadOlder(section)
     }
 
-    /** The older page in flight, fed the stream's EOSEs and notes. */
-    @Volatile private var olderPage: ProfileOlderPage? = null
-
-    /**
-     * Infinite-scroll: page older notes (or tagged) on the open stream
-     * sockets. The page ends when the relays answer ([ProfileOlderPage]), and
-     * only an answer with nothing new ends paging for good.
-     */
-    fun loadOlder(section: ProfileSection = _selectedSection.value) {
-        val s = stream ?: return
-        if (_isLoadingOlder.value) return
-        val tagged = section == ProfileSection.TAGGED
-        if (!section.isNoteList) return
-        val list = if (tagged) _taggedNotes else _profileNotes
-        val hasMore = if (tagged) _hasMoreTagged else _hasMoreNotes
-        if (!hasMore.value) return
-        val newest = list.value.firstOrNull() ?: return
-        _isLoadingOlder.value = true
-        val before = list.value.size
-        // Listening before the REQ goes out, so a fast EOSE can't be missed.
-        val page = ProfileOlderPage().also { olderPage = it }
-        // Each relay from its own cursor; one that sent nothing yet from the newest on screen (iOS #3497).
-        val fallback = newest.createdAt.time / 1000
-        val c = cursors.of(tagged)
-        val token = pageToken
-        viewModelScope.launch {
-            if (!tagged && engineRunning()) loadProfileFromEngine(s.pubkey, fallback) // into /feed, which the page below reads
-            val req = if (tagged) s.loadOlderTagged { c.untilFor(it, fallback) } else s.loadOlder { c.untilFor(it, fallback) }
-            val outcome = page.await(req.subId, req.relays, before, size = { list.value.size })
-            if (olderPage === page) olderPage = null
-            if (token != pageToken) return@launch
-            // Every relay out of notes (none left to ask, or all answered empty): paging ends.
-            if (outcome == ProfileOlderPage.Outcome.EMPTY || req.relays == 0) { releaseHeld(all = true); hasMore.value = false }
-            _isLoadingOlder.value = false
-        }
-    }
+    /** The end of [section]'s list came on screen: its next page of older posts. Then Try again, or Look further back. */
+    fun loadOlder(section: ProfileSection = _selectedSection.value) = pager.loadOlder(section)
+    fun retryOlder(section: ProfileSection = _selectedSection.value) = pager.retry(section)
 
     fun setSection(section: ProfileSection) {
         _selectedSection.value = section
+        pager.tabChosen(section)
     }
 
     fun toggleFollow() {
@@ -990,7 +991,7 @@ class ProfileViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         openMark.clear()
-        _pubkey.value.takeIf { it.isNotEmpty() }?.let { pageCache.saveLater(nostrService.activeHexPubkey, it, feedService.withoutDeletedNotes(_profileNotes.value)) }
+        keepPage()
         stream?.close()
         stream = null
     }

@@ -166,7 +166,7 @@ fun VaultTabScreen(
         modeInSight?.let(activity::recordVisit)
     }
 
-    // The "Vault" list (iOS #506): new follows from the follower ledger join
+    // The "Recent" list (iOS #506): new follows from the follower ledger join
     // it; while it is on screen it clears every list's dot, Followers' too;
     // arriving and leaving move its since-last-visit mark.
     val followerSnapshot by viewModel.followerSnapshot.collectAsState()
@@ -224,6 +224,7 @@ fun VaultTabScreen(
                         zapsOnly = com.nostrvault.ui.theme.LocalZapsOnlyMode.current,
                         newModes = newModes,
                         onSelect = viewModel::selectMode,
+                        // This page has no Vault button.
                         onOpenDashboard = openDashboard,
                     )
                 },
@@ -244,7 +245,7 @@ fun VaultTabScreen(
             VaultActivityScreen(
                 activity = activity,
                 zapsOnly = com.nostrvault.ui.theme.LocalZapsOnlyMode.current,
-                // Seeing "Vault" sees every list, so it marks none of them new.
+                // Seeing "Recent" sees every list, so it marks none of them new.
                 newModes = emptySet(),
                 dashboardColor = vaultButtonColor(),
                 onSelect = viewModel::selectMode,
@@ -276,7 +277,6 @@ fun VaultTabScreen(
                         zapsOnly = com.nostrvault.ui.theme.LocalZapsOnlyMode.current,
                         newModes = newModes,
                         onSelect = viewModel::selectMode,
-                        onOpenDashboard = openDashboard,
                         modifier = Modifier.tutorialAnchor(TutorialContent.VAULT_MODES),
                     )
                 },
@@ -348,9 +348,10 @@ internal val VaultMode.icon: ImageVector
  * The Vault tab's mode picker, built like the Feed tab's `Following ▾`: the
  * mode's icon with the relay's health dot, its name, and a chevron. The menu
  * lists the modes, then Messages (a full page, with its unread count; it left
- * the toolbar, Logen 2026-11-03), then the Vault Dashboard, as the feed menu
- * ends with its dashboard. Lists with something new say "New" in the menu; the bottom
- * bar's Vault tab carries the dot.
+ * the toolbar, Logen 2026-11-03). The Vault Dashboard is the page's own button
+ * (Logen, 2026-12-23); the menu ends with it only where the page has none.
+ * Lists with something new say "New" in the menu; the bottom bar's Vault tab
+ * carries the dot.
  * Port of iOS VaultModePill.
  */
 @Composable
@@ -359,8 +360,9 @@ internal fun VaultModePill(
     zapsOnly: Boolean,
     newModes: Set<VaultMode>,
     onSelect: (VaultMode) -> Unit,
-    onOpenDashboard: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Set on a page with no Vault button: the menu is the way to the dashboard. */
+    onOpenDashboard: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     // The lists' own dots, and what others sent that lit the Vault tab's dot.
@@ -401,21 +403,23 @@ internal fun VaultModePill(
                     hovered = false,
                     onClick = {
                         expanded = false
-                        // "Vault" is the tab's own list, not one of the relay
+                        // "Recent" is the tab's own list, not one of the relay
                         // half's; every other pick leaves it.
                         if (m == VaultMode.ACTIVITY) VaultSection.showActivity() else onSelect(m)
                     },
                 )
             }
-            DockMenuDivider()
-            DockHoldMenuRow(
-                spec = DockHoldRow(NostrVaultIcons.TabVault, "Vault Dashboard", current = false),
-                hovered = false,
-                onClick = {
-                    expanded = false
-                    onOpenDashboard()
-                },
-            )
+            if (onOpenDashboard != null) {
+                DockMenuDivider()
+                DockHoldMenuRow(
+                    spec = DockHoldRow(NostrVaultIcons.TabVault, "Vault Dashboard", current = false),
+                    hovered = false,
+                    onClick = {
+                        expanded = false
+                        onOpenDashboard()
+                    },
+                )
+            }
         }
     }
 }

@@ -26,11 +26,12 @@ object ShowPublishFlow {
     enum class Signer { AS_ME, OWN_KEY }
 
     /** Whether the account already has its own 10154. 10154 is replaceable: one per account. */
-    enum class AsMeSlot { FREE, TAKEN, /** No relay answered: treated as taken so nothing gets replaced. */ UNKNOWN }
+    enum class AsMeSlot { FREE, TAKEN, /** Too few relays answered to say: treated as taken so nothing gets replaced. */ UNKNOWN }
 
-    fun asMeSlot(found: Boolean, answered: Int): AsMeSlot = when {
+    /** [known]: every relay that counts answered, so finding none means there is none. */
+    fun asMeSlot(found: Boolean, known: Boolean): AsMeSlot = when {
         found -> AsMeSlot.TAKEN
-        answered > 0 -> AsMeSlot.FREE
+        known -> AsMeSlot.FREE
         else -> AsMeSlot.UNKNOWN
     }
 

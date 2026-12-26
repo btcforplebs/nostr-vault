@@ -497,33 +497,6 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     }
 
     /**
-     * Adds ([on]) or removes one bookmark on [author]'s kind 10003, built on the newest list the account's own
-     * relays agree on ([publishMergedList]): every other tag and the encrypted private part go back as they were.
-     * Nothing is signed when the list already says so. Twin of iOS NostrService.publishBookmark.
-     */
-    internal suspend fun NostrService.publishBookmarkImpl(
-        entry: BookmarkList.Entry,
-        on: Boolean,
-        author: String,
-        forceOwner: Boolean,
-    ): BookmarkList.Publish {
-        val done = CompletableDeferred<BookmarkList.Publish>()
-        if (author.isBlank()) return BookmarkList.Publish.Failed(null)
-        publishMergedList(
-            BookmarkList.KIND, author, forceOwner,
-            onRefused = { done.complete(BookmarkList.Publish.Failed(it)) },
-            onSigned = { done.complete(BookmarkList.Publish.Saved(it)) },
-            onUnchanged = { done.complete(BookmarkList.Publish.Unchanged(it)) },
-            onNotSigned = { done.complete(BookmarkList.Publish.Failed(null)) },
-        ) { published ->
-            val tags = published?.tags.orEmpty()
-            val next = BookmarkList.toggled(tags, entry, on)
-            if (next == tags) null else next to (published?.content ?: "")
-        }
-        return withTimeoutOrNull(60_000) { done.await() } ?: BookmarkList.Publish.Failed(null)
-    }
-
-    /**
      * Publishes [kind] for the owner: [local] as [name] tags, plus the
      * entries other clients added. An entry counts as added elsewhere when
      * it is published but was not in what this device last published (the

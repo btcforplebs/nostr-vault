@@ -6,6 +6,7 @@ import com.nostrvault.data.model.Draft
 import com.nostrvault.data.model.DraftEvents
 import com.nostrvault.data.model.DraftRelays
 import com.nostrvault.data.model.DraftStore
+import com.nostrvault.relay.HavenConfig
 import com.nostrvault.ui.screens.ComposeRelaysTarget
 import io.mockk.every
 import io.mockk.mockk
@@ -36,6 +37,8 @@ class DraftChosenRelaysTest {
         every { context.filesDir } returns tmp.root
         val config = mockk<ConfigStore>(relaxed = true)
         every { config.activeAccountHexPubkey } returns MutableStateFlow("alice")
+        // These services live on after the test: when a later one says the relay is ready, they have nothing to do.
+        every { config.config } returns MutableStateFlow(HavenConfig(useExternalRelay = true))
         return DraftService(context, config, mockk(relaxed = true), mockk(relaxed = true))
     }
 

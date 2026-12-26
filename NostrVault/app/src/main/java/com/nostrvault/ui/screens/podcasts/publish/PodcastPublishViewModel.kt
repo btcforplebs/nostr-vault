@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.podcast.PodcastNostrShowLoader
+import com.nostrvault.data.podcast.PodcastShowEdit
 import com.nostrvault.data.podcast.ShowDraftStore
 import com.nostrvault.data.podcast.ShowKeyBackup
 import com.nostrvault.data.podcast.ShowKeyStore
@@ -66,6 +67,27 @@ class PodcastPublishViewModel @Inject constructor(
         if (publisher.hasAsMe(o) && o !in found) found.add(0, o)
         _ownShows.value = found
         for (key in found) if (loader.show(key) == null) loader.load(key)
+    }
+
+    /**
+     * The show an editor opens: as its relays have it now, with an unfinished edit on top. Null when that can't be
+     * told, so an edit never starts from a guess or an old copy: too few of its relays answered, or a show that is out
+     * wasn't found.
+     */
+    suspend fun openShow(show: String): PodcastShowEdit.Opened? {
+        val o = owner
+        val read = publisher.readShow(show) ?: return null
+        val draft = drafts.draft(show, o)
+        val from = drafts.from(show, o)
+        if (read.event == null) {
+            val isOut = from?.isOut == true || loader.show(show)?.title != null
+            // Only a draft that says so, or every one of its relays, means it was never out.
+            val neverOut = if (draft != null && from != null) read.mostAnswered else read.known
+            if (isOut || read.ahead || !neverOut) return null
+        } else if (!read.known) {
+            return null
+        }
+        return PodcastShowEdit.open(read.event?.let(PodcastPublisher::discovered), draft?.let(PodcastShowEdit::fields), from)
     }
 
     /**

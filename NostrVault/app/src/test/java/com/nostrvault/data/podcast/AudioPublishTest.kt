@@ -211,9 +211,9 @@ class AudioPublishTest {
 
     @Test
     fun asMeIsTheDefaultOnlyWhileTheSlotIsFree() {
-        assertEquals(ShowPublishFlow.AsMeSlot.FREE, ShowPublishFlow.asMeSlot(false, 2))
-        assertEquals(ShowPublishFlow.AsMeSlot.TAKEN, ShowPublishFlow.asMeSlot(true, 1))
-        assertEquals(ShowPublishFlow.AsMeSlot.UNKNOWN, ShowPublishFlow.asMeSlot(false, 0))
+        assertEquals(ShowPublishFlow.AsMeSlot.FREE, ShowPublishFlow.asMeSlot(false, true))
+        assertEquals(ShowPublishFlow.AsMeSlot.TAKEN, ShowPublishFlow.asMeSlot(true, false))
+        assertEquals(ShowPublishFlow.AsMeSlot.UNKNOWN, ShowPublishFlow.asMeSlot(false, false))
         assertEquals(ShowPublishFlow.Signer.AS_ME, ShowPublishFlow.defaultSigner(ShowPublishFlow.AsMeSlot.FREE))
         assertEquals(ShowPublishFlow.Signer.OWN_KEY, ShowPublishFlow.defaultSigner(ShowPublishFlow.AsMeSlot.UNKNOWN))
         assertNull(ShowPublishFlow.asMeBlocked(ShowPublishFlow.AsMeSlot.FREE))

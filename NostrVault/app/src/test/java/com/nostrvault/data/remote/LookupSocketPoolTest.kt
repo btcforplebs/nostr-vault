@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -30,7 +31,10 @@ class LookupSocketPoolTest {
         val sent = mutableListOf<String>()
         var disconnected = false
 
-        override fun connect() { state.value = ConnectionState.CONNECTING }
+        /** Blocked, held or a bad address: it never dials. */
+        var refusesAtOnce = false
+
+        override fun connect() { if (!refusesAtOnce) state.value = ConnectionState.CONNECTING }
         override fun send(message: String): Boolean { sent += message; return true }
         override fun disconnect() {
             disconnected = true
@@ -44,10 +48,11 @@ class LookupSocketPoolTest {
     }
 
     private val opened = mutableListOf<FakeConnection>()
+    private var refuseAtOnce = false
 
     private fun TestScope.pool(scope: CoroutineScope = backgroundScope, maxSockets: Int = 32) = LookupSocketPool(
         scope = scope,
-        connectionFactory = { url -> FakeConnection(url).also { opened += it } },
+        connectionFactory = { url -> FakeConnection(url).also { opened += it; it.refusesAtOnce = refuseAtOnce } },
         clock = { testScheduler.currentTime },
         idleMs = 20_000,
         cooldownMs = 120_000,
@@ -298,5 +303,104 @@ class LookupSocketPoolTest {
         assertEquals("CLOSED" to "a\"b", LookupSocketPool.route("""["CLOSED","a\"b","why"]"""))
         assertNull(LookupSocketPool.route("""["NOTICE"]"""))
         assertNull(LookupSocketPool.route("not json"))
+    }
+
+    @Test
+    fun `a page someone waits on dials once past the wait, everyone else keeps waiting`() = runTest {
+        val pool = pool()
+        val first = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }
+        runCurrent(); opened.single().refuse()
+        assertEquals(Outcome.FAILED, first.await())
+        assertEquals(Outcome.SKIPPED, pool.query(relay, "s2", listOf(filter), 8_000) {})
+        // Refused again: one dial, not a loop.
+        val again = async { pool.queryPastCooldown(relay, "older-1", listOf(filter), 8_000) {} }
+        runCurrent(); assertEquals(2, opened.size)
+        opened.last().refuse(); assertEquals(Outcome.FAILED, again.await())
+        assertEquals(2, opened.size)
+        // Through this time: still only for who asked.
+        val third = async { pool.queryPastCooldown(relay, "older-2", listOf(filter), 8_000) {} }
+        runCurrent(); opened.last().open(); runCurrent()
+        assertEquals(Outcome.SKIPPED, pool.query(relay, "s3", listOf(filter), 8_000) {})
+        assertTrue(pool.isCoolingDown(relay))
+        opened.last().relay("""["EOSE","older-2"]""")
+        assertEquals(Outcome.EOSE, third.await())
+        assertEquals(3, opened.size)
+    }
+
+    @Test
+    fun `a live subscription dials past the wait on its first try only`() = runTest {
+        val pool = pool()
+        val first = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }
+        runCurrent(); opened.single().refuse(); first.await()
+        val heard = mutableListOf<Outcome>()
+        val live = launch { pool.stream(relay, "profile-1", listOf(filter), onDrop = { heard += it }, pastCooldown = true) {} }
+        runCurrent(); assertEquals(2, opened.size)
+        opened.last().refuse()
+        advanceTimeBy(60_000); runCurrent()
+        assertEquals(2, opened.size)
+        assertEquals(Outcome.FAILED, heard.first())
+        assertEquals(setOf(Outcome.SKIPPED), heard.drop(1).toSet())
+        live.cancel()
+    }
+
+    /** Tron: "never sent" kept such a relay holding a profile back for good. */
+    @Test
+    fun `a relay refused on the spot failed, a full pool never sent`() = runTest {
+        val pool = pool(maxSockets = 1)
+        refuseAtOnce = true
+        assertEquals(Outcome.FAILED, pool.queryPastCooldown(relay, "older-1", listOf(filter), 8_000) {})
+        assertEquals("everyone else hears what they always did", Outcome.SKIPPED, pool.query("wss://other.example", "s1", listOf(filter), 8_000) {})
+        val heard = mutableListOf<Outcome>()
+        val live = launch { pool.stream(relay, "profile-1", listOf(filter), onDrop = { heard += it }, pastCooldown = true) {} }
+        runCurrent(); live.cancel()
+        assertEquals(listOf(Outcome.FAILED), heard)
+        assertEquals(0, pool.openSocketCount)
+        refuseAtOnce = false
+        val busy = async { pool.query("wss://busy.example", "s2", listOf(filter), 8_000) {} }
+        runCurrent()
+        assertEquals(Outcome.SKIPPED, pool.queryPastCooldown(relay, "older-2", listOf(filter), 8_000) {})
+        busy.cancel()
+    }
+
+    @Test
+    fun `a failed dial past the wait doesn't make everyone else wait longer`() = runTest {
+        val pool = pool()
+        val first = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }
+        runCurrent(); opened.single().refuse(); first.await()
+        for (atOnce in listOf(false, true)) {
+            advanceTimeBy(50_000)
+            refuseAtOnce = atOnce
+            val again = async { pool.queryPastCooldown(relay, "older-$atOnce", listOf(filter), 8_000) {} }
+            runCurrent(); if (!atOnce) opened.last().refuse()
+            assertEquals(Outcome.FAILED, again.await())
+            assertTrue(pool.isCoolingDown(relay))
+        }
+        refuseAtOnce = false
+        advanceTimeBy(20_001) // two minutes after the first refusal
+        assertFalse(pool.isCoolingDown(relay))
+        val next = async { pool.query(relay, "s2", listOf(filter), 8_000) {} }
+        runCurrent(); assertEquals(4, opened.size)
+        // That one got through and dropped: a wait of its own.
+        opened.last().open(); runCurrent(); opened.last().refuse(); next.await()
+        assertTrue(pool.isCoolingDown(relay))
+        // So does a dial past the wait that got through and dropped later.
+        advanceTimeBy(100_000)
+        val through = async { pool.queryPastCooldown(relay, "older-3", listOf(filter), 8_000) {} }
+        runCurrent(); opened.last().open(); runCurrent(); opened.last().refuse(); through.await()
+        advanceTimeBy(100_000)
+        assertTrue(pool.isCoolingDown(relay))
+    }
+
+    @Test
+    fun `a dial past the wait, left over from the last network, costs no wait`() = runTest {
+        val pool = pool()
+        val first = async { pool.query(relay, "s1", listOf(filter), 8_000) {} }
+        runCurrent(); opened.single().refuse(); first.await()
+        val waitedOn = async { pool.queryPastCooldown(relay, "older-1", listOf(filter), 8_000) {} }
+        runCurrent(); opened.last().open(); runCurrent()
+        pool.networkReturned()
+        opened.last().refuse()
+        assertEquals(Outcome.FAILED, waitedOn.await())
+        assertFalse(pool.isCoolingDown(relay))
     }
 }

@@ -79,6 +79,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
             val edited = submit(ref, GroupAdminFrames.EDIT_METADATA, GroupAdminFrames.metadataTags(ref, details))
             if (gen != g.generation) return Created.Failed(GroupService.ACCOUNT_CHANGED)
             val store = g.store().joined(GroupList10009.Entry(ref, GroupInfo.cleanName(details.name)), g.allowLoopback)
+            if (details.closed) g.list.createdClosed += ref
             g.save(store)
             g.apply(store.shown(g.allowLoopback))
             g.reopen(ref)

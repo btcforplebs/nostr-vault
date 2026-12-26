@@ -322,7 +322,7 @@ object NostrVaultIcons {
     val At: ImageVector = Icons.Filled.AlternateEmail            // at (tagged filter)
     val OutsideNetwork: ImageVector = Icons.Filled.PersonSearch  // person.crop.circle.badge.questionmark
     val Received: ImageVector = Icons.Filled.MoveToInbox         // tray.and.arrow.down.fill
-    val Activity: ImageVector = Icons.Filled.Inbox               // tray.full.fill (the Vault tab's "Vault" list)
+    val Activity: ImageVector = Icons.Filled.Inbox               // tray.full.fill (the Vault tab's "Recent" list)
     val Given: ImageVector = Icons.Filled.Outbox                 // tray.and.arrow.up.fill
 
     // Wallet

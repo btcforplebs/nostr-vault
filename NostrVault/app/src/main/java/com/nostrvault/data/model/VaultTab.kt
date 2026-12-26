@@ -57,10 +57,11 @@ enum class VaultNoteScope {
 /** The Vault tab's modes, in menu order. */
 enum class VaultMode(val displayName: String) {
     /**
-     * "Vault": everything that came in, in one list, like a notifications
-     * page. The tab opens on it (iOS #506).
+     * "Recent": everything that came in, in one list, like a notifications
+     * page. The tab opens on it (iOS #506). Not "Vault": that is the tab
+     * (Logen, 2026-12-23).
      */
-    ACTIVITY("Vault"),
+    ACTIVITY("Recent"),
     NOTES("Notes"),
     ARTICLES("Articles"),
     HIGHLIGHTS("Highlights"),
@@ -81,7 +82,7 @@ enum class VaultMode(val displayName: String) {
             else -> null
         }
 
-    /** The relay half's list this mode shows; null for Media and Vault. */
+    /** The relay half's list this mode shows; null for Media, Emoji and Recent. */
     val viewMode: VaultViewMode?
         get() = when (this) {
             NOTES, ARTICLES, HIGHLIGHTS -> VaultViewMode.NOTES
@@ -118,10 +119,10 @@ enum class VaultMode(val displayName: String) {
         /**
          * Tapped into the Vault tab while it had a red dot ([news]): the list
          * to open, the first in menu order the dot is for. Null (stay put)
-         * when the list [showing] has news too, is "Vault", or nothing is new.
+         * when the list [showing] has news too, is "Recent", or nothing is new.
          */
         fun opening(news: Set<VaultMode>, showing: VaultMode): VaultMode? {
-            // "Vault" lists everything, so whatever lit the dot is already on it.
+            // "Recent" lists everything, so whatever lit the dot is already on it.
             if (showing == ACTIVITY || showing in news) return null
             return entries.firstOrNull { it in news }
         }
@@ -204,6 +205,15 @@ object VaultDots {
             if (createdAt > newest.getValue(list)) newest[list] = createdAt
         }
         return newest
+    }
+
+    /**
+     * Moves [list]'s seen mark in [seenAt] up to what it holds now. Nothing before the first load has settled
+     * ([seenAt] empty), nor for a list without a dot of its own ([eventLists]).
+     */
+    fun markSeen(seenAt: MutableMap<VaultViewMode, Long>, list: VaultViewMode, newest: Map<VaultViewMode, Long>) {
+        if (seenAt.isEmpty() || list !in eventLists) return
+        seenAt[list] = newest.getValue(list)
     }
 
     /**

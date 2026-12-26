@@ -15,11 +15,15 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,6 +49,7 @@ class FreshKeyClearedOnAcceptTest {
     private lateinit var nostr: NostrService
     private lateinit var context: Context
     private val outcome = slot<(BroadcastTally.Outcome) -> Unit>()
+    private val feeds = mutableListOf<FeedService>()
 
     @Before
     fun setUp() {
@@ -73,6 +78,9 @@ class FreshKeyClearedOnAcceptTest {
 
     @After
     fun tearDown() {
+        // The publish carries on after the post (to Main, for the saved list): end it while Main is still set, or it
+        // throws on the real Main and fails a later runTest test.
+        runBlocking { withTimeout(5_000) { feeds.forEach { it.scope.coroutineContext.job.cancelAndJoin() } } }
         unmockkObject(FreshAccountKeys)
         unmockkObject(DeletedNotesStore.Companion)
         Dispatchers.resetMain()
@@ -97,7 +105,7 @@ class FreshKeyClearedOnAcceptTest {
         followingBackupService = mockk(relaxed = true),
         lookupPool = mockk(relaxed = true),
         discoveryReach = mockk(relaxed = true) { every { admitted } returns com.nostrvault.data.model.DiscoveryReach.Admitted.NONE },
-    )
+    ).also { feeds += it }
 
     private fun interests() = InterestListService(
         context = context,
@@ -109,6 +117,8 @@ class FreshKeyClearedOnAcceptTest {
     private fun followOnce() {
         feed().publishContactList(listOf(bob), ContactManager.FollowEdit(add = listOf(bob)), rollback = emptyList())
         coVerify(timeout = 5_000) { nostr.postEvent(any(), any()) }
+        // mockk counts the call just before it fills the slot.
+        runBlocking { withTimeout(5_000) { while (!outcome.isCaptured) delay(5) } }
     }
 
     @Test

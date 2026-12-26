@@ -166,16 +166,17 @@ import com.nostrvault.service.NostrService.Companion.TAG
     /**
      * [hex]'s own encrypted list content, opened with its key, or null when
      * this device can't. Amber is asked silently only, so a launch never
-     * raises its approval screen; a bunker only when already connected.
+     * raises its approval screen, unless [mayAsk] (the person just tapped
+     * something that needs it); a bunker only when already connected.
      */
-    internal suspend fun NostrService.decryptOwnList(hex: String, ciphertext: String, nip04: Boolean): String? {
+    internal suspend fun NostrService.decryptOwnList(hex: String, ciphertext: String, nip04: Boolean, mayAsk: Boolean = false): String? {
         val config = configStore.config.value
         val npub = hexToNpub(hex) ?: return null
         val isActive = hex == activeHexPubkey
         return when (config.effectiveSigningMode(npub)) {
             "amber" -> if (!isActive) null
-                else if (nip04) amberSignerService.nip04Decrypt(ciphertext, hex, silentOnly = true)
-                else amberSignerService.nip44Decrypt(ciphertext, hex, silentOnly = true)
+                else if (nip04) amberSignerService.nip04Decrypt(ciphertext, hex, silentOnly = !mayAsk)
+                else amberSignerService.nip44Decrypt(ciphertext, hex, silentOnly = !mayAsk)
             "nip46" -> if (!isActive || !NIP46Service.isConnected.value || NIP46Service.connectedPubkey != hex) null
                 else if (nip04) NIP46Service.nip04Decrypt(hex, ciphertext)
                 else NIP46Service.nip44Decrypt(hex, ciphertext)
