@@ -143,7 +143,7 @@ fun GroupChatScreen(
     // A parent that is still folded is quoted as hidden, never its words.
     fun quote(parentId: String?): Pair<String, String>? = parentId?.let { id ->
         byId[id]?.let { p ->
-            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content) else GroupWebFold.QUOTE_LINE
+            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content, profiles) else GroupWebFold.QUOTE_LINE
             (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to line
         } ?: ("Earlier message" to "Not loaded")
     }
@@ -379,7 +379,7 @@ fun GroupChatScreen(
             replyingTo?.let { p ->
                 if (viewModel.canSign) GroupReplyBar(
                     name = if (p.isFromMe) "yourself" else viewModel.memberName(p.senderPubkey, profiles),
-                    line = GroupReply.preview(p.content),
+                    line = GroupReply.preview(p.content, profiles),
                     onCancel = { replyingTo = null },
                     modifier = Modifier.background(WindowBackground).padding(horizontal = 14.dp),
                 )

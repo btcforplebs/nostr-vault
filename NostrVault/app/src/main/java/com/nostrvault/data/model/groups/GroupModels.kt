@@ -93,15 +93,16 @@ data class GroupMessage(
          */
         fun from(event: GroupWireEvent, ref: GroupRef, me: String): GroupMessage? {
             if (event.kind != GroupKinds.CHAT || event.firstTagValue("h") != ref.groupId) return null
+            val replyTo = GroupReply.parentId(event.tags)
             return GroupMessage(
                 id = event.id,
                 senderPubkey = event.pubkey,
-                content = event.content,
+                content = com.nostrvault.data.model.MessageLinks.withoutReplyCode(event.content, replyTo),
                 createdAt = event.createdAt,
                 kind = event.kind,
                 isFromMe = me.isNotEmpty() && event.pubkey == me.lowercase(),
                 media = GroupImeta.list(event.tags),
-                replyTo = GroupReply.parentId(event.tags),
+                replyTo = replyTo,
             )
         }
     }

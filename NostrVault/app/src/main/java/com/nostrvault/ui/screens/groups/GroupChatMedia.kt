@@ -13,8 +13,15 @@ import com.nostrvault.ui.screens.dm.DMAttachment
  */
 internal object GroupChatMedia {
     /** The message split into words, photos and videos, `imeta` links counting by their type. */
-    fun parts(text: String, media: List<GroupImeta>): DMAttachment.Parts =
-        DMAttachment.split(text, withVideos = true, typed = media.associate { it.url to it.isVideo })
+    fun parts(text: String, media: List<GroupImeta>): DMAttachment.Parts {
+        val parts = DMAttachment.split(text, withVideos = true, typed = typed(media))
+        // A locked file pasted into a group is named among the words: a group has no file row of its own.
+        if (parts.files.isEmpty()) return parts
+        return parts.copy(text = (listOf(parts.text) + parts.files.map(DMAttachment::fileLine)).filter { it.isNotEmpty() }.joinToString("\n"))
+    }
+
+    /** The `imeta` links by type: a video (true) or a photo (false). */
+    fun typed(media: List<GroupImeta>): Map<String, Boolean> = media.associate { it.url to it.isVideo }
 
     private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm", "avi", "mkv", "m4v")
 

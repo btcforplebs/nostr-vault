@@ -14,7 +14,7 @@ internal object DMReplyQuote {
     fun quote(m: DMMessage, byRumorId: Map<String, DMMessage>, me: String, profiles: Map<String, FeedProfile>): Pair<String, String>? {
         val id = m.replyTo ?: return null
         val p = byRumorId[id] ?: return "Earlier message" to "Not loaded"
-        return (if (p.senderPubkey == me) "You" else DMRoomNames.name(p.senderPubkey, profiles)) to GroupReply.preview(p.content)
+        return (if (p.senderPubkey == me) "You" else DMRoomNames.name(p.senderPubkey, profiles)) to GroupReply.preview(p.content, profiles)
     }
 
     /** Who the bar says you're replying to. */

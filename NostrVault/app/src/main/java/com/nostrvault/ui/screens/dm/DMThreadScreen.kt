@@ -528,7 +528,7 @@ fun DMThreadScreen(
                     replyingTo?.let { p ->
                         com.nostrvault.ui.screens.groups.GroupReplyBar(
                             name = DMReplyQuote.barName(p, viewModel.myPubkey, profiles),
-                            line = com.nostrvault.data.model.groups.GroupReply.preview(p.content),
+                            line = com.nostrvault.data.model.groups.GroupReply.preview(p.content, profiles),
                             onCancel = { viewModel.replyingTo.value = null },
                             modifier = Modifier.background(SecondaryGroupedBg).padding(horizontal = 12.dp),
                         )
@@ -596,6 +596,7 @@ fun DMThreadScreen(
                         MessageBubble(
                             message = message,
                             isFromMe = message.senderPubkey == viewModel.myPubkey,
+                            holdMedia = rememberHoldsMedia(viewModel.counterpartyPubkey),
                             profiles = profiles,
                             showSender = isRoom,
                             onRetry = if (viewModel.canRetry(message)) {
