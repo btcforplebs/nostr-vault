@@ -20,14 +20,7 @@ struct GroupPresenceStrip: View {
 
     private static let maxFaces = 4
 
-    private var inVoice: [String] {
-        guard groups.voiceSupport(ref)?.hasRoom == true else { return [] }
-        // In the room: LiveKit knows first; the 39004 can lag a few seconds.
-        if voice.session.isIn(ref), voice.session.phase == .live {
-            return [groups.account] + voice.session.others
-        }
-        return groups.voiceParticipants(ref)
-    }
+    private var inVoice: [String] { groups.inVoice(ref, session: voice.session) }
 
     private var active: [String] {
         let posts = (groups.states[ref]?.timeline.messages ?? []).map { (pubkey: $0.senderPubkey, createdAt: $0.createdAt) }

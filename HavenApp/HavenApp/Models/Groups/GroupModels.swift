@@ -7,17 +7,22 @@ import Foundation
 /// are every entry after the pubkey). Pure, so `MediaLogicTests` compiles it.
 /// Android twin: data/model/groups/GroupModels.kt.
 
-/// Name, picture and about from a kind 39000.
+/// Name, picture, banner and about from a kind 39000.
 struct GroupInfo: Equatable {
     let ref: GroupRef
     var name: String
     var picture: String
     var about: String
+    /// The wide picture over the group's page; most groups have none.
+    var banner: String
     var isPrivate: Bool
     var isClosed: Bool
 
-    var pictureURL: URL? {
-        guard let url = URL(string: picture), url.scheme?.lowercased() == "https" else { return nil }
+    var pictureURL: URL? { Self.https(picture) }
+    var bannerURL: URL? { Self.https(banner) }
+
+    private static func https(_ text: String) -> URL? {
+        guard let url = URL(string: text), url.scheme?.lowercased() == "https" else { return nil }
         return url
     }
 
@@ -45,6 +50,7 @@ struct GroupInfo: Equatable {
         self.name = name.isEmpty ? ref.groupId : name
         picture = event.firstTagValue("picture") ?? ""
         about = event.firstTagValue("about") ?? ""
+        banner = event.firstTagValue("banner") ?? ""
         isPrivate = event.tags.contains { $0.first == "private" }
         isClosed = event.tags.contains { $0.first == "closed" }
     }

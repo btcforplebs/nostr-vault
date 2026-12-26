@@ -76,7 +76,7 @@ struct GroupInviteSheet: View {
         }
         var lines = ["Send the link to one person. It works once and expires \(Self.expiry(expiresAt))."]
         if code == nil, isClosed {
-            lines.append("This group is closed, so an admin still has to let them in after they ask to join.")
+            lines.append("This group is invite only, so an admin still has to let them in after they ask to join.")
         }
         return lines.joined(separator: " ")
     }

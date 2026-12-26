@@ -89,15 +89,15 @@ struct GroupChatView: View {
                         .font(.appSystem(size: 16, weight: .semibold))
                         .foregroundColor(.accentText)
                 }
-                .help("Group info")
-                .accessibilityLabel("Group info")
+                .help("Group page")
+                .accessibilityLabel("Group page")
             }
         }
         .sheet(isPresented: $showingInfo) {
-            NavigationStack { GroupInfoView(ref: ref) }
+            NavigationStack { GroupInfoView(link: GroupLink(ref: ref)) { showingInfo = false } }
                 .environmentObject(nostrService)
                 #if os(macOS)
-                .frame(minWidth: 420, minHeight: 480)
+                .frame(minWidth: 440, minHeight: 560)
                 #endif
         }
         .sheet(isPresented: $showingVoiceRoom) {

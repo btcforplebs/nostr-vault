@@ -152,7 +152,7 @@ final class GroupPagesTests: XCTestCase {
     }
 
     func testTheScreensUseTheseRules() throws {
-        for path in ["Views/Groups/GroupJoinSheet.swift", "Views/Groups/GroupPreviewView.swift"] {
+        for path in ["Views/Groups/GroupJoinSheet.swift", "Views/Groups/GroupPageActions.swift"] {
             let text = try source(path)
             XCTAssertTrue(text.contains("attempt?.cancel()"), path)
             XCTAssertTrue(text.contains("await attempt.run("), path)
