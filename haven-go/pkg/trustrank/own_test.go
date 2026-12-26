@@ -162,10 +162,13 @@ func TestOtherAccountsNeverMoveAScore(t *testing.T) {
 }
 
 // oldVault turns dir into what the build before own lists left: no record
-// of who asked for what, and globe marks from a mixed walk.
+// of who asked for what or when, and globe marks from a mixed walk.
 func oldVault(t *testing.T, s *Store, dir string, accounts ...string) *Store {
 	t.Helper()
 	s.Close()
+	if err := os.Remove(filepath.Join(dir, "wot_deep", checksFile)); err != nil {
+		t.Fatal(err)
+	}
 	for _, a := range accounts {
 		if err := os.Remove(filepath.Join(dir, "wot_deep", ownListsFile(a))); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
@@ -191,11 +194,15 @@ func oldVault(t *testing.T, s *Store, dir string, accounts ...string) *Store {
 // next daily refresh, and reads no stored list again.
 func TestMixedVaultCorrectsItselfWithoutDownloads(t *testing.T) {
 	me, other := pk(0), pk(1)
+	nextDay := func(c *Crawler) *Crawler {
+		c.Now = func() time.Time { return webDay.Add(25 * time.Hour) }
+		return c
+	}
 	alone := webNet()
 	aloneDir := t.TempDir()
 	as := openWeb(t, aloneDir)
 	pass(t, webCrawler(as, aloneDir, me, alone), false)
-	pass(t, webCrawler(as, aloneDir, me, alone), true)
+	pass(t, nextDay(webCrawler(as, aloneDir, me, alone)), true)
 	want := fileBytes(t, aloneDir, me)
 
 	n, dir := webNet(), t.TempDir()
@@ -204,7 +211,7 @@ func TestMixedVaultCorrectsItselfWithoutDownloads(t *testing.T) {
 	pass(t, webCrawler(s, dir, other, n), false)
 	s = oldVault(t, s, dir, me, other)
 	n.since, n.calls = nil, nil
-	pass(t, webCrawler(s, dir, me, n), true)
+	pass(t, nextDay(webCrawler(s, dir, me, n)), true)
 	if !bytes.Equal(fileBytes(t, dir, me), want) {
 		t.Fatal("the next refresh must give the scores of an account alone")
 	}
