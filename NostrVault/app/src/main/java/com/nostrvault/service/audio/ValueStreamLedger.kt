@@ -1,5 +1,6 @@
 package com.nostrvault.service.audio
 
+import com.nostrvault.util.WalletTransaction
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -15,6 +16,8 @@ import java.util.TimeZone
  * - settle a recipient in batches: once it is owed max(min, 50 sats), or on a flush (episode end, 10 min paused,
  *   background) once it is owed its minimum; refuse a settle whose fee reserve is over 10%;
  * - hard caps per episode and per day, fees included;
+ * - a settle the wallet never answered stays in flight until its history says how it ended, or a day has passed; one
+ *   that may have been paid is never paid again;
  * - leftovers under a minimum stay owed 30 days, then are dropped.
  * Apple twin `Models/Audio/ValueStreamLedger.swift`.
  */
@@ -29,6 +32,8 @@ data class ValueStreamLedger(
      * person's share, and most of a small share, to everyone else.
      */
     val carry: Map<String, Double> = emptyMap(),
+    /** What is in flight, under the same keys as [owed]. */
+    val sent: Map<String, Sent> = emptyMap(),
 ) {
     @Serializable
     data class Settings(
@@ -63,6 +68,30 @@ data class ValueStreamLedger(
         /** A settle went to the mint and hasn't come back (wallet §4 risk 3). */
         val inFlightMsat: Long = 0,
     )
+
+    /** A settle that is out, with what it takes to find out later how it ended (the app can stop before the answer). */
+    @Serializable
+    data class Sent(
+        val episode: String,
+        val day: String,
+        /** Unix seconds. */
+        val at: Long,
+        /** The invoice's payment hash, saved just before the wallet is asked; null means no sats have moved. */
+        val paymentHash: String? = null,
+    )
+
+    enum class Answer {
+        PAID,
+
+        /** The wallet was never asked, so nothing was paid and nothing will be: owed again. */
+        NOT_PAID,
+
+        /** Nobody can say how it ended. Cleared and not owed again, so it can't be paid twice. */
+        OVER_UNKNOWN,
+
+        /** Still out, or no answer yet. Stays in flight. */
+        UNCLEAR,
+    }
 
     data class Due(val address: String, val msat: Long)
 
@@ -107,7 +136,9 @@ data class ValueStreamLedger(
      */
     fun adopt(account: String): ValueStreamLedger {
         if (account.isEmpty() || owed.keys.none { parts(it).first.isEmpty() }) return this
-        return copy(owed = owed.mapKeys { (key, _) -> if (parts(key).first.isEmpty()) key(account, key) else key })
+        fun <V> Map<String, V>.kept() = mapKeys { (key, _) -> if (parts(key).first.isEmpty()) key(account, key) else key }
+        // What is out moves along, or nobody could find out how it ended.
+        return copy(owed = owed.kept(), sent = sent.kept())
     }
 
     /** Whole sats both limits still allow, with everything in flight counted as paid. */
@@ -135,10 +166,37 @@ data class ValueStreamLedger(
         }
     }
 
-    fun markInFlight(address: String, msat: Long): ValueStreamLedger {
+    fun markInFlight(address: String, msat: Long, out: Sent? = null): ValueStreamLedger {
         val o = owed[address] ?: return this
         if (o.msat < msat) return this
-        return copy(owed = owed + (address to o.copy(msat = o.msat - msat, inFlightMsat = o.inFlightMsat + msat)))
+        return copy(
+            owed = owed + (address to o.copy(msat = o.msat - msat, inFlightMsat = o.inFlightMsat + msat)),
+            sent = if (out == null) sent else sent + (address to out),
+        )
+    }
+
+    /** The wallet is about to be asked to pay the invoice with this payment hash. */
+    fun paying(address: String, paymentHash: String): ValueStreamLedger {
+        val out = sent[address] ?: return this
+        return copy(sent = sent + (address to out.copy(paymentHash = paymentHash)))
+    }
+
+    /** Addresses with a settle out. */
+    val inFlight: List<String> get() = owed.filter { it.value.inFlightMsat > 0 }.keys.sorted()
+
+    /** How the settle ended: applies to everything in flight for [address]. */
+    fun ended(address: String, answer: Answer, feeSat: Long = 0): ValueStreamLedger {
+        val o = owed[address] ?: return this
+        val msat = o.inFlightMsat
+        val out = sent[address]
+        return when {
+            msat <= 0 || answer == Answer.UNCLEAR -> this
+            answer == Answer.NOT_PAID -> failed(address, msat)
+            // It may have been paid, so it counts toward the caps.
+            out != null -> settled(address, msat, feeSat, out.episode, out.day)
+            // From before settles were remembered: no telling which episode it was for.
+            else -> copy(owed = if (o.msat == 0L) owed - address else owed + (address to o.copy(inFlightMsat = 0)))
+        }
     }
 
     /** The settle came back paid: count it, fees included. */
@@ -149,6 +207,7 @@ data class ValueStreamLedger(
         val sats = msat / 1000 + maxOf(feeSat, 0)
         return copy(
             owed = nextOwed,
+            sent = sent - address,
             paidPerEpisode = paidPerEpisode + (episode to (paidPerEpisode[episode] ?: 0) + sats),
             paidPerDay = paidPerDay + (day to (paidPerDay[day] ?: 0) + sats),
         )
@@ -158,7 +217,10 @@ data class ValueStreamLedger(
     fun failed(address: String, msat: Long): ValueStreamLedger {
         val o = owed[address] ?: return this
         val back = minOf(msat, o.inFlightMsat)
-        return copy(owed = owed + (address to o.copy(inFlightMsat = o.inFlightMsat - back, msat = o.msat + back)))
+        return copy(
+            owed = owed + (address to o.copy(inFlightMsat = o.inFlightMsat - back, msat = o.msat + back)),
+            sent = sent - address,
+        )
     }
 
     /** Drops what has been owed 30 days or more and is not in flight; also the dropped addresses. */
@@ -172,6 +234,22 @@ data class ValueStreamLedger(
         const val FLOOR_SATS = 50L
         const val MAX_FEE_SHARE = 0.10
         const val LEFTOVER_DAYS = 30L
+
+        /** How long a settle with no answer waits for one. */
+        const val UNANSWERED_SEC = 86_400L
+
+        /**
+         * How a settle that got no answer ended, from the wallet's history rows for its payment ([rows], empty when it
+         * isn't there or the wallet didn't say). Only for one that isn't being sent right now.
+         */
+        fun answer(sent: Sent?, rows: List<WalletTransaction>, now: Long): Answer = when {
+            sent == null -> Answer.OVER_UNKNOWN
+            sent.paymentHash == null -> Answer.NOT_PAID
+            rows.any { it.state == WalletTransaction.State.SETTLED } -> Answer.PAID
+            // A "failed" row isn't final: the wallet can still turn it into a paid one, so it is never owed again.
+            now - sent.at >= UNANSWERED_SEC -> Answer.OVER_UNKNOWN
+            else -> Answer.UNCLEAR
+        }
 
         /** What [owed] is kept under: the lightning address, and the account that listened. Only that account ever pays it. */
         fun key(account: String, address: String): String = if (account.isEmpty()) address else "${account.lowercase()}|$address"
