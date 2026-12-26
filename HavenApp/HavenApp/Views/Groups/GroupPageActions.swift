@@ -113,7 +113,7 @@ struct GroupPageActions: View {
     private var footer: some View {
         if let failure {
             Text(failure).foregroundColor(.red)
-        } else if !groups.canSign {
+        } else if !groups.canSign, !isMember {
             Text(GroupService.readOnly)
         } else if isRequested, !isMember {
             Text("The group's relay has your request. Nostr Vault can't approve requests yet, so ask an admin for an invite code.")
