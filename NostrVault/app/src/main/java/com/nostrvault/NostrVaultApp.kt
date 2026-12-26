@@ -79,6 +79,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         com.nostrvault.relay.VerifiedEvents.attach(noBackupFilesDir)
         // The saved feed is read while Hilt builds the app, for the first frame.
         com.nostrvault.service.FeedSnapshotPreload.start(this)
+        // And the shapes of pictures seen before, so its rows start at their final height.
+        com.nostrvault.ui.components.MediaAspectCache.open(cacheDir)
         super.onCreate()
         ProfileRepository.init(this)
         com.nostrvault.service.OwnListEdits.init(this)

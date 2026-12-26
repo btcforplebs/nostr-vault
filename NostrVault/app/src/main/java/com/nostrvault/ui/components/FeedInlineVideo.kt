@@ -111,6 +111,8 @@ internal fun InlineFeedVideo(
     modifier: Modifier = Modifier,
     /** Opens the viewer (the PiP button asks it to go straight into picture-in-picture, PiP plan lane C). */
     onPiP: (() -> Unit)? = null,
+    /** The clip's own shape (width / height), once the player knows it. */
+    onShape: (Float) -> Unit = {},
 ) {
     DisposableEffect(key) { onDispose { FeedVideoAutoplay.remove(key) } }
     val isWinner by remember(key) { derivedStateOf { FeedVideoAutoplay.active == key } }
@@ -154,6 +156,7 @@ internal fun InlineFeedVideo(
                     failed = true
                 },
                 onPiP = onPiP,
+                onShape = onShape,
             )
         } else {
             PlayBadge(Modifier.align(Alignment.Center))
@@ -174,7 +177,7 @@ private fun PlayBadge(modifier: Modifier) {
 /** The one live player. Leaving composition releases it. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun ActiveInlineVideo(url: String, onFailed: () -> Unit, onPiP: (() -> Unit)? = null) {
+private fun ActiveInlineVideo(url: String, onFailed: () -> Unit, onPiP: (() -> Unit)? = null, onShape: (Float) -> Unit = {}) {
     val context = LocalContext.current
     val player = remember(url) { buildInlinePlayer(context, url) }
     var muted by remember(url) { mutableStateOf(true) }
@@ -190,6 +193,7 @@ private fun ActiveInlineVideo(url: String, onFailed: () -> Unit, onPiP: (() -> U
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    onShape(aspect)
                 }
             }
 

@@ -423,6 +423,8 @@ internal fun HashtagsFeed(
         HashtagNote(note, quotedNotesCache, profiles, likedIds, repostedIds, viewModel,
             openNote, onArticleClick, onProfileClick, reply, quote)
     }
+    // The open post's pictures keep their boxes when its card is made again.
+    val openBoxes = com.nostrvault.ui.components.rememberOpenPostBoxes { openNoteId }
     val threadRow: @Composable (FeedThread) -> Unit = { thread ->
         FeedThreadCard(
             thread = thread,
@@ -439,7 +441,7 @@ internal fun HashtagsFeed(
             quoteActions = quoteActions,
             // iOS: 12pt sides in threaded mode, 12pt between rows.
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            expandedRow = { note, _ -> fullRow(note) },
+            expandedRow = { note, _ -> openBoxes.Hold(note.id, openNoteId) { fullRow(note) } },
         )
     }
 

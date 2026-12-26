@@ -61,12 +61,12 @@ class MediaAspectTest {
     }
 
     @Test
-    fun `imeta beats the cache`() {
-        // A hint that changes after the decode lands would shift the feed a
-        // second time, which is the whole thing this is here to stop.
+    fun `the picture's own shape beats imeta`() {
+        // The row on screen holds its box (HeldMediaBox), so a wrong `dim` is
+        // put right the next time the row is made, without moving anything.
         MediaAspectCache.put(URL, 1.5f)
         val tags = listOf(listOf("imeta", "url $URL", "dim 1000x1000"))
-        assertEquals(1f, knownAspectRatio(tags, URL)!!, 1e-6f)
+        assertEquals(1.5f, knownAspectRatio(tags, URL)!!, 1e-6f)
     }
 
     @Test
