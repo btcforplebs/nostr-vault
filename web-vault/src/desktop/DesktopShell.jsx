@@ -103,7 +103,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   if (!other && LABEL[view.route]) from.current = view.route
 
   const closeDetail = () => {
-    location.hash = withParam(withParam(withParam(composing ? lastList : hash, "note", null), "by", null), "dm", null)
+    location.hash = ["note", "by", "dm", "group", "code"].reduce((h, name) => withParam(h, name, null), composing ? lastList : hash)
   }
   const cameIn = useRef(false) // Compose reached by navigating here (Back closes it), not opened cold from a link
   useEffect(() => { if (!composing) cameIn.current = true }, [composing])

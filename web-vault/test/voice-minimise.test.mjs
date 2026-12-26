@@ -66,7 +66,7 @@ test("the room keeps the group's name and who joined; another account (or signin
 
 test("wiring: the chat opens the room when asked and no longer leaves it on close; the bar is mounted app-wide", () => {
   const chat = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
-  assert.match(chat, /const \[voice, setVoice\] = useState\(\(\) => takeRoomOpen\(key\)\)/)
+  assert.match(chat, /const \[voice, setVoice\] = useState\(\(\) => takeRoomOpen\(key\) \|\| voiceJoin\)/)
   assert.doesNotMatch(chat, /\(\) => \(\) => \{ leaveVoiceRoomOf/)
   const main = readFileSync(new URL("../main.jsx", import.meta.url), "utf8")
   assert.match(main, /<FloatingPlayer \/>\n\s*<GroupVoiceMiniBar ctx=\{ctx\} account=\{session\.pubkey\} \/>/)

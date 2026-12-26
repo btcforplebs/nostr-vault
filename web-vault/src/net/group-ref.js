@@ -144,14 +144,15 @@ export function joinTags(ref, code) {
 const tagValue = (ev, name) => ev?.tags?.find(t => Array.isArray(t) && t.length >= 2 && t[0] === name)?.[1]
 const HEX64 = /^[0-9a-f]{64}$/
 
-/** Name, picture and about from a 39000 of this group; null for another group's. */
+/** Name, picture, banner and about from a 39000 of this group; null for another group's. */
 export function groupInfo(ev, ref) {
   if (ev?.kind !== GROUP_KINDS.metadata || tagValue(ev, "d") !== ref.id) return null
   const name = String(tagValue(ev, "name") ?? "").trim()
-  const picture = String(tagValue(ev, "picture") ?? "")
+  const picture = String(tagValue(ev, "picture") ?? ""), banner = String(tagValue(ev, "banner") ?? "")
   return {
     name: name || ref.id,
     picture: /^https:\/\//i.test(picture) ? picture : "",
+    banner: /^https:\/\//i.test(banner) ? banner : "",
     about: String(tagValue(ev, "about") ?? ""),
     isPrivate: ev.tags.some(t => t[0] === "private"),
     isClosed: ev.tags.some(t => t[0] === "closed"),

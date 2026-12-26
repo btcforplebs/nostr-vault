@@ -92,7 +92,7 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
     Sock, stateOf,
     group(url, id, opts = {}) {
       stateOf(url).groups.set(id, opts)
-      sign(url, { kind: 39000, tags: [["d", id], ["name", `Group ${id}`], ...(opts.closed ? [["closed"]] : [])] })
+      sign(url, { kind: 39000, tags: [["d", id], ["name", `Group ${id}`], ...(opts.closed ? [["closed"]] : []), ...(opts.private ? [["private"]] : [])] })
       if (opts.members) {
         stateOf(url).members.set(id, new Set(opts.members))
         sign(url, { kind: 39002, tags: [["d", id], ...opts.members.map(pk => ["p", pk])] })

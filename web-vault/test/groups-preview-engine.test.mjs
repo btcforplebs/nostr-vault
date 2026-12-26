@@ -8,6 +8,8 @@ import { pool } from "../src/net/pool.js"
 import { isOwnRelay, resetRelayAuth, setRelayAuth } from "../src/net/relay-auth.js"
 import { cancelRequest, getGroups, groupNet, groupTimings, JOIN_PENDING, joinGroup, previewGroup, resetGroups, startGroups } from "../src/net/groups.js"
 import { groupKey, groupRef } from "../src/net/group-ref.js"
+import { groupNotices } from "../src/net/group-notify.js"
+import { unreadGroups } from "../src/net/group-seen.js"
 import { nip29Relays } from "./nip29-fake-relay.mjs"
 
 const mem = new Map()
@@ -49,7 +51,7 @@ beforeEach(() => {
 
 check("preview: the name and members load, nothing is signed or sent, no sign-in, and closing it closes the REQ", async () => {
   const friend = getPublicKey(generateSecretKey())
-  R.group(URL1, "club", { members: [friend] })
+  R.group(URL1, "club", { members: [friend], private: true })
   signIn()
   const release = previewGroup(ref("club"))
   assert.ok(await until(() => st("club")?.info?.name === "Group club" && st("club")?.members?.length === 1))
@@ -57,10 +59,42 @@ check("preview: the name and members load, nothing is signed or sent, no sign-in
   assert.equal(log.filter(e => e[0] === "AUTH").length, 0, "no AUTH: previewing isn't signing in")
   assert.ok(!isOwnRelay(URL1), "the previewed relay isn't one the account signs in to")
   assert.equal(getGroups().entries.length, 0)
-  assert.ok(!log.some(e => e[0] === "REQ" && JSON.stringify(e).includes('"#h"')), "no chat REQ")
+  assert.ok(!log.some(e => e[0] === "REQ" && JSON.stringify(e).includes('"#h"')), "no chat REQ: it is private")
   release()
   assert.ok(await until(() => log.some(e => e[0] === "CLOSE")), "its REQ closes")
   assert.equal(st("club"), undefined)
+})
+
+const chatReq = () => log.filter(e => e[0] === "REQ" && JSON.stringify(e).includes('"kinds":[9]'))
+check("preview of a group that isn't private reads its chat while the page is open: no row, no alert, nothing saved, gone after", async () => {
+  R.group(URL1, "open0")
+  R.inject(URL1, finalizeEvent({ kind: 9, created_at: Math.floor(Date.now() / 1000) - 5, tags: [["h", "open0"]], content: "hello" }, STRANGER))
+  signIn()
+  const release = previewGroup(ref("open0")), second = previewGroup(ref("open0"))
+  assert.ok(await until(() => st("open0")?.messages.length === 1 && st("open0").loaded))
+  assert.equal(chatReq().length, 1)
+  assert.equal(getGroups().entries.length, 0)
+  const g = getGroups()
+  assert.deepEqual(groupNotices(g, me, { mark: 1 }).notices, [])
+  assert.equal(unreadGroups(g).size, 0)
+  assert.equal(events().length, 0); assert.equal(log.filter(e => e[0] === "AUTH").length, 0)
+  second(); assert.equal(st("open0").messages.length, 1, "still open once")
+  release()
+  assert.equal(st("open0"), undefined)
+  resetGroups()
+  assert.ok(![...mem.values()].some(v => v.includes("open0")), "nothing kept in this browser")
+})
+
+check("a requested group's page: closing it drops the chat and its REQ, the request stays", async () => {
+  R.group(URL1, "shut", { closed: true, queue: true })
+  R.inject(URL1, finalizeEvent({ kind: 9, created_at: Math.floor(Date.now() / 1000) - 5, tags: [["h", "shut"]], content: "hello" }, STRANGER))
+  signIn()
+  const release = previewGroup(ref("shut"))
+  assert.equal((await joinGroup(ref("shut"), "")).state, "requested")
+  assert.ok(await until(() => st("shut")?.messages.length === 1))
+  release()
+  assert.equal(st("shut").messages.length, 0)
+  assert.deepEqual(requested(), ["shut"])
 })
 
 check("preview then Join on an open group: one tap, it's a row, and the page's release keeps it", async () => {

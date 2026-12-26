@@ -1,12 +1,13 @@
 // One group's chat (groups rebuild W2; Apple Views/Groups/GroupChatView.swift, A3 #2941): its kind 9 messages, oldest
-// first, the field to send one, and its info. Each message of yours shows Sending…, then sits in the chat once the
+// first, and the field to send one. A group you're not in, and one's own page (#/group/<key>/about), is GroupPage.jsx. Each message of yours shows Sending…, then sits in the chat once the
 // relay took it, or says Not sent with the relay's reason, Try again and Remove (net/groups.js). Nothing is silent.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { MessageName } from "../components/MessageName.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
-import { GroupInfo } from "../components/GroupInfo.jsx"
-import { GroupPreview } from "../components/GroupPreview.jsx"
+import { GroupPage } from "./groups/GroupPage.jsx"
+import { openPageFromChat, takeVoiceJoin } from "./groups/group-page-nav.js"
+import { groupAboutHash, placeOfKey } from "../net/group-page.js"
 import { parseHash } from "../desktop/routes.js"
 import { DeleteMessageButton } from "../components/GroupAdminTools.jsx"
 import { isGroupAdmin } from "../net/group-admin.js"
@@ -18,10 +19,9 @@ import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, 
 import { GroupMessageMedia } from "../components/GroupMessageMedia.jsx"
 import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
-import { leaveVoiceRoomOf } from "../net/groups-voice.js"
 import { takeRoomOpen } from "../net/voice-minimise.js"
 import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
-import { discardGroupMessage, previewGroup, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
+import { discardGroupMessage, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { withoutReplyCode } from "../net/message-refs.js"
 import { backToMessages, coarse, keyboardLift, sendsOnEnter } from "./ConversationScreen.jsx"
@@ -56,10 +56,7 @@ export function memberNamesWanted(st, max = MEMBER_NAMES_MAX) {
 }
 
 /** "wss://host'id" (net/group-ref.js groupKey) -> { relay, id }, or null. */
-export function refOfKey(key) {
-  const i = String(key ?? "").lastIndexOf("'")
-  return i > 0 ? { relay: key.slice(0, i), id: key.slice(i + 1) } : null
-}
+export const refOfKey = key => placeOfKey(key)?.ref ?? null
 
 /** An invite's code riding on the group's address (#/group/<key>?code=…, or ?group=…&code=… beside Messages). */
 export const inviteCodeOf = hash => (parseHash(hash).params.get("code") ?? "").trim().slice(0, 200)
@@ -72,9 +69,18 @@ export function chatRows(st, outgoing, ref) {
   return [...(st?.messages ?? []), ...mine]
 }
 
+/** What a group's address shows: its chat, or its page. */
 export function GroupChatScreen({ ctx, groupKey: key }) {
+  const g = useGroups(), place = placeOfKey(key)
+  if (!place) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
+  const at = groupKey(place.ref), inGroup = g.entries.some(e => groupKey(e.ref) === at)
+  return place.about || !inGroup
+    ? <GroupPage key={at} ctx={ctx} groupRef={place.ref} g={g} inGroup={inGroup} code={inviteCodeOf(location.hash)} />
+    : <GroupChat key={at} ctx={ctx} groupKey={at} g={g} />
+}
+
+function GroupChat({ ctx, groupKey: key, g }) {
   const ref = refOfKey(key)
-  const g = useGroups()
   const lift = keyboardLift(useKeyboardFrame(coarse()), globalThis.document?.documentElement.clientHeight ?? 0)
   // The half-written message, its photos, its reply and how its send ended outlive this screen (net/chat-drafts.js).
   const draft = useChatDraft(chatDraftKey(ctx.session.pubkey, "group", key))
@@ -82,15 +88,14 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const setStatus = status => draft.put({ status })
   const here = useRef(true)
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
-  const [info, setInfo] = useState(false)
   // The voice room in place of the chat (group audio G5); opened at once when the mini bar's Back to room brought you.
-  const [voice, setVoice] = useState(() => takeRoomOpen(key))
-  const [voiceJoin, setVoiceJoin] = useState(false) // opened from Join (joins at once), not from the presence strip (idle)
+  const [voiceJoin, setVoiceJoin] = useState(() => takeVoiceJoin(key)) // opened from Join (joins at once), here or on its page, not from the presence strip (idle)
+  const [voice, setVoice] = useState(() => takeRoomOpen(key) || voiceJoin)
   // The Linux window can't join a voice room: Join opens the room in the browser, from the tap itself (net/voice-handoff.js).
   const openVoice = () => { if (voiceNeedsBrowser()) openVoiceInBrowser(ref); setVoiceJoin(true); setVoice(true) }
   const peekVoice = () => { setVoiceJoin(false); setVoice(true) }
   // Leaving the group's chat keeps its voice room live: the app-wide mini bar (GroupVoiceMiniBar.jsx) has its Mute,
-  // Back to room and Leave (Apple #3288). Leaving the group itself (Info) leaves the room too.
+  // Back to room and Leave (Apple #3288). Leaving the group itself (its page) leaves the room too.
   // "Active recently" is re-read each minute, so someone drops off when their 10 minutes pass.
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
@@ -138,14 +143,10 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
     if (!wanted.length || !ctx.vault) return
     fetchProfiles(ctx.vault, wanted, uniq([...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
   }, [key, wanted.join()])
-  const inGroup = !!ref && g.entries.some(e => groupKey(e.ref) === groupKey(ref))
-  // Not in it: the group's details are read while this page is open (previewGroup signs and publishes nothing).
-  useEffect(() => (ref && !inGroup && g.me ? previewGroup(ref) : undefined), [key, inGroup, g.me])
-  // In it: the chat's history and reactions are read while this page is open (a group off screen reads only what's new).
-  useEffect(() => (ref && inGroup && g.me ? readGroupChat(ref) : undefined), [key, inGroup, g.me])
-  if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
+  // The chat's history and reactions are read while this page is open (a group off screen reads only what's new).
+  useEffect(() => (g.me ? readGroupChat(ref) : undefined), [key, g.me])
 
-  const admin = inGroup && g.canSign && isGroupAdmin(st, ctx.session.pubkey)
+  const admin = g.canSign && isGroupAdmin(st, ctx.session.pubkey)
   const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
   const follows = new Set(ctx.account?.follows ?? [])
   const line = rowLine(g, { ref })
@@ -199,20 +200,20 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
     if (!here.current && why !== STOPPED) showToast({ key: `group-send:${key}`, icon: "warn", tone: "error", seconds: 6, message: `Not sent to ${name}. Your message is still in the chat.` })
   }
 
+  const about = e => { e.preventDefault(); openPageFromChat(ref) }
   return (
     <main class="screen dm-screen group-screen">
       <header class="screen-head">
         <button class="small group-back" onClick={() => backToMessages()}>Back</button>
-        <h2 class="dm-title"><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></h2>
-        {inGroup && <span class="group-head-actions">
-          {!info && !voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={openVoice} />}
-          <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
-        </span>}
+        <h2 class="dm-title"><a class="group-title-link" href={groupAboutHash(ref)} onClick={about} aria-label={`About ${name}`}><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></a></h2>
+        <span class="group-head-actions">
+          {!voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={openVoice} />}
+          <button type="button" class="small" onClick={about}>Info</button>
+        </span>
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
-      {!inGroup ? <GroupPreview ctx={ctx} groupRef={ref} st={st} g={g} code={inviteCodeOf(location.hash)} /> : <>
-      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} trust={{ me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded }} name={name} nameOf={nameOf} />}
-      {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => { leaveVoiceRoomOf(ref); backToMessages() }} /> : <>
+      {!voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} trust={{ me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded }} name={name} nameOf={nameOf} />}
+      {voice ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : <>
         <div class="dm-thread" ref={thread}>
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
           {rows.map(m => {
@@ -225,8 +226,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
             const bubble = (
               <ReactBubble key={m.mine ? m.id : undefined} dataId={m.id} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
                 ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
-                react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}
-                onReply={!m.state && m.from && inGroup && g.canSign ? () => startReply(m) : null} copyText={m.text}>
+                react={!m.state && m.from && g.canSign ? a => reactTo(m, a) : null}
+                onReply={!m.state && m.from && g.canSign ? () => startReply(m) : null} copyText={m.text}>
                 {!m.mine && <span class="group-sender small"><MessageName pubkey={m.from} /></span>}
                 {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
@@ -242,7 +243,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           })}
           <div ref={end} class="dm-end" />
         </div>
-        {inGroup && g.canSign && (
+        {g.canSign && (
           <form class={`dm-compose${lift != null ? " kb" : ""}`} style={lift != null ? `--kb-lift: ${lift}px` : undefined} onSubmit={send}>
             {status && <div class="status-line error" role="status">{status}</div>}
             <GroupAttachTray items={tray.items} busy={!!uploading} onRemove={tray.remove} />
@@ -267,8 +268,7 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
         {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={chipsOf(reactorsOf)} me={ctx.session.pubkey} follows={follows}
           load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))} onClose={() => setReactorsOf("")} />}
-        {inGroup && !g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
-      </>}
+        {!g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
       </>}
     </main>
   )

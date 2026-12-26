@@ -133,7 +133,8 @@ test("voice: leaving a group leaves its room (and only its room); closing its ch
   assert.equal(currentRoom(), null); assert.equal(h.state.phase, "left")
   const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
   assert.doesNotMatch(src, /useEffect\(\(\) => \(\) => \{ leaveVoiceRoomOf\(ref\) \}/, "the chat closing keeps the room live")
-  assert.match(src, /onLeft=\{\(\) => \{ leaveVoiceRoomOf\(ref\); backToMessages\(\) \}\}/, "leaving the group leaves its room")
+  const page = readFileSync(new URL("../src/screens/groups/GroupPage.jsx", import.meta.url), "utf8")
+  assert.match(page, /const gone = \(\) => \{ leaveVoiceRoomOf\(ref\);/, "leaving the group leaves its room")
 })
 
 test("voice: the presence strip opens the room idle; only Join (by an account that can sign) joins", () => {
