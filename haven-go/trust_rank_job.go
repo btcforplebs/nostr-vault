@@ -35,9 +35,14 @@ const (
 	trustRankCap      = 500 << 20          // list store cap on a server
 	trustRankRefresh  = 24 * time.Hour     // ask for changed lists once a day
 	trustRankFullPass = 7 * 24 * time.Hour // read everything again weekly
-	trustRankIdle     = 5 * time.Minute    // between checks when nothing is due
-	trustRankPoll     = 30 * time.Second   // while waiting to be allowed
-	trustRankAfterJob = time.Minute        // stay out of the way after real work
+	// Accounts share downloads (pkg/trustrank/share.go): a list any of them
+	// checked, or read whole, within these is not asked for again. Half of
+	// each period, so an account's next refresh never counts its last one.
+	trustRankFreshCheck = trustRankRefresh / 2
+	trustRankFreshWhole = trustRankFullPass / 2
+	trustRankIdle       = 5 * time.Minute  // between checks when nothing is due
+	trustRankPoll       = 30 * time.Second // while waiting to be allowed
+	trustRankAfterJob   = time.Minute      // stay out of the way after real work
 )
 
 // trustRankHost is the Mac app's say: 1 while "Run in background" is on and
@@ -209,6 +214,8 @@ func runTrustRank(ctx context.Context, pool *nostr.SimplePool, cshared bool) {
 				OwnerBlocks: func() []string { return ownerPublicMutes(account) },
 				Wait:        func(context.Context) bool { return mayRun() },
 				Pace:        trustRankPace,
+				FreshCheck:  trustRankFreshCheck,
+				FreshWhole:  trustRankFreshWhole,
 				Progress:    vaultPassProgress,
 			}
 			start := time.Now()
