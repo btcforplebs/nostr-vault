@@ -88,17 +88,18 @@ export function links(notes) {
 }
 
 /** One account's own posts, replies, articles and media that match, newest first (Haven's NIP-50 search,
- *  haven-go/search.go, each hit re-checked here). -> { notes, cut } (`cut`: a store gave back a full page) */
+ *  haven-go/search.go, each hit re-checked here). -> { notes, cut, failed } (`cut`: a store gave back a full page;
+ *  `failed`: a store didn't answer) */
 export async function ownMatches(stores, words, me, limit = 500) {
-  let cut = false
+  let cut = false, failed = false
   const found = (await Promise.all(stores.map(async s => {
-    const evs = await s.query({ kinds: NOTE_KINDS, authors: [me], search: words.join(" "), limit }).catch(() => [])
+    const evs = await s.query({ kinds: NOTE_KINDS, authors: [me], search: words.join(" "), limit }).catch(() => { failed = true; return [] })
     if (evs.length >= limit) cut = true
     return evs
   }))).flat()
   const byId = new Map()
   for (const ev of found) if (NOTE_KINDS.includes(ev?.kind) && ev.pubkey === me && matchesNote(words, ev)) byId.set(ev.id, ev)
-  return { notes: [...byId.values()].sort(newestFirst), cut }
+  return { notes: [...byId.values()].sort(newestFirst), cut, failed }
 }
 const newestFirst = (a, b) => b.created_at - a.created_at
 
@@ -139,6 +140,22 @@ export function shapeVault(accounts, query, blocked = new Set()) {
   }
   return out
 }
+
+const keyOf = item => item.id ?? item.url ?? item
+/** `next` (shapeVault) with what `shown` already had in its old order and what is new after it, sections too, so rows
+ *  on screen stay where they are when more of your posts arrive. `next.order`: the sections as shown. */
+export function keepOrder(shown, next) {
+  const out = { ...next }
+  for (const { id } of SECTIONS) {
+    const at = new Map(shown[id].map((item, i) => [keyOf(item), i])), place = item => at.get(keyOf(item)) ?? Infinity
+    out[id] = [...next[id]].sort((a, b) => { const x = place(a), y = place(b); return x === y ? 0 : x - y }) // stable: new ones keep theirs
+  }
+  const had = sectionsOf(shown).filter(s => shown[s.id].length).map(s => s.id)
+  out.order = [...had, ...SECTIONS.map(s => s.id).filter(id => !had.includes(id))]
+  return out
+}
+/** SECTIONS in the order `found` shows them. */
+export const sectionsOf = found => found?.order ? found.order.map(id => SECTIONS.find(s => s.id === id)) : SECTIONS
 
 /** One account's Vault searched in one go: ownMatches and shapeVault. `mine`: { reposts, likes, bookmarks }. */
 export async function searchVault(stores, query, { me, blocked = new Set(), limit = 500, mine = null } = {}) {

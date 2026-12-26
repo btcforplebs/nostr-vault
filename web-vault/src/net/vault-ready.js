@@ -11,6 +11,7 @@ import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "./pool.js"
 import { followingRelays, sharedFollowingPlan } from "./feed-outbox-plan.js"
 import { ownPostRelays } from "./own-relays.js"
 import { markRan } from "./vault-history.js"
+import { ownFillStarted } from "./own-posts-loading.js"
 
 /** The steps, in the order the screen lists them. */
 export const STEPS = [
@@ -67,6 +68,7 @@ function within(p, ms) {
  */
 export async function prepareVault({ vault, pubkey, local, early, log = () => {}, onStep = () => {}, limits = STEP_LIMIT_MS, setup = null, onLate, onAccount = () => {} }) {
   // A step that has reported its end stays ended: a slow sync still counting in the background doesn't reopen it.
+  const ownIn = ownFillStarted(pubkey) // your own notes are on their way: an open Vault search says so
   const ended = new Set()
   const say = (id, s) => {
     if (ended.has(id)) return
@@ -108,6 +110,7 @@ export async function prepareVault({ vault, pubkey, local, early, log = () => {}
       log("prepare", { step: "notes", setup: j?.status, reason: j?.reason })
     })
     : run("notes", syncOwn(vault, pubkey, writeRelays).then(n => say("notes", { state: "active", count: n })))
+  notes.then(ownIn, ownIn)
   if (setup) say("notes", { state: "active" })
   if (!follows.length) {
     say("feed", { state: "done", count: 0 })
