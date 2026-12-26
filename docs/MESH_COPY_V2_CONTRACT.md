@@ -444,10 +444,11 @@ The app calls the engine when a linked device comes into reach. The engine then:
      extra reads, and is not trimmed at `floor`. A haze over its cap is left out by the writer, so it can never
      cost the copy its `people` or `globe`. Older engines and apps ignore the field (version stays 2).
    - `globe` comes from its own rank (`globewalk.go`, rank B): after the depth rule ends the feed walk, the Haven
-     reads the lists of the last ring's top 300, ring by ring, out to ring 5 (`GlobeHop`), and ranks every stored
-     list out to ring 5. A list the globe step stores for the first time is marked globe-only for that account
+     reads the lists of the last ring's top 300, ring by ring, out to ring 5 (`GlobeHop`), and ranks every list
+     that pass asked for out to ring 5. A list only the globe step asked for is marked globe-only for that account
      (each account has its own marks, `wot_deep/globe_only_<account>.bin`) and left out of the rank that makes
-     `people` (rank A); a list already in the store is never marked. So `people` and every feed score are what
+     `people` (rank A), which uses only the lists its feed walk asked for (`wot_deep/own_lists_<account>.bin`). The
+     list store is shared, but another account's lists never count in either rank. So `people` and every feed score are what
      they would be without the globe step. The marks go when the account signs out.
    - `maxHop` is the furthest ring in `people`, `globe` or `haze` (so no row is ever past it); `params.maxHop` is
      how far the feed's rank (`people`) reached.

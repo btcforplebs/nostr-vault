@@ -37,6 +37,10 @@ type State struct {
 	// full pass at once instead of leaving the globe's outer rings empty
 	// for up to a week (Logen 2026-11-24).
 	GlobeStep bool `json:"globeStep,omitempty"`
+	// OwnLists: the store keeps which lists this account asked for and when
+	// they were checked (store_own.go, store_checks.go). False on a
+	// checkpoint from before that: the next pass sets it up (seed.go).
+	OwnLists bool `json:"ownLists,omitempty"`
 	// Unix seconds: last finished full pass, last daily refresh.
 	FullAt    int64 `json:"fullAt,omitempty"`
 	RefreshAt int64 `json:"refreshAt,omitempty"`
