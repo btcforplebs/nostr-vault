@@ -8,7 +8,7 @@ package com.nostrvault.data.model.groups
  * JVM tests run it. Apple twin: Models/Groups/GroupModels.swift.
  */
 
-/** Name, picture and about from a kind 39000. */
+/** Name, picture, banner and about from a kind 39000. */
 data class GroupInfo(
     val ref: GroupRef,
     val name: String,
@@ -18,9 +18,14 @@ data class GroupInfo(
     val isClosed: Boolean,
     /** Tags an edit (9002) must send back unchanged (all but GroupAdminFrames.NOT_KEPT). */
     val kept: List<List<String>> = emptyList(),
+    /** The wide picture over the group's page; most groups have none. */
+    val banner: String = "",
 ) {
     /** The picture, https only. */
-    val pictureUrl: String? get() = picture.takeIf { it.lowercase().startsWith("https://") }
+    val pictureUrl: String? get() = https(picture)
+    val bannerUrl: String? get() = https(banner)
+
+    private fun https(url: String): String? = url.takeIf { it.lowercase().startsWith("https://") }
 
     companion object {
         const val MAX_NAME_LENGTH = 100
@@ -48,6 +53,7 @@ data class GroupInfo(
                 isPrivate = event.tags.any { it.firstOrNull() == "private" },
                 isClosed = event.tags.any { it.firstOrNull() == "closed" },
                 kept = event.tags.filter { it.isNotEmpty() && it[0] !in GroupAdminFrames.NOT_KEPT },
+                banner = event.firstTagValue("banner").orEmpty(),
             )
         }
     }

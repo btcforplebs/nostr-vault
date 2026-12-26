@@ -27,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,6 +67,8 @@ internal fun LazyListScope.groupInboxSection(
     memberName: (String, Map<String, FeedProfile>) -> String,
     onFetchProfiles: (List<String>) -> Unit,
     onGroupClick: (GroupRef) -> Unit,
+    /** A tap on a group's picture: its page. The rest of the row opens the chat. */
+    onGroupPicture: (GroupRef) -> Unit,
     /** Groups with a message newer than what was read here (MessagesTabUnread). */
     unread: Set<GroupRef> = emptySet(),
     /** Groups muted right now (GroupMute): a grey dot and a bell-slash. */
@@ -92,6 +97,7 @@ internal fun LazyListScope.groupInboxSection(
             foldOf = foldOf,
             hit = hits[entry.ref],
             onClick = { onGroupClick(entry.ref) },
+            onPicture = { onGroupPicture(entry.ref) },
         )
     }
 }
@@ -166,6 +172,7 @@ private fun GroupRow(
     foldOf: (GroupMessage) -> GroupWebFold.Fold,
     hit: GroupSearch.Hit?,
     onClick: () -> Unit,
+    onPicture: () -> Unit,
 ) {
     // A muted group's dot is grey: something new, but it won't call for you.
     val accent = if (isMuted) TertiaryText else LocalNostrVaultColors.current.primary
@@ -183,7 +190,14 @@ private fun GroupRow(
                 .padding(horizontal = 16.dp, vertical = 18.dp),
         ) {
             Box {
-                GroupPicture(state?.info?.pictureUrl, 52.dp)
+                Box(
+                    Modifier.clip(CircleShape)
+                        .combinedClickable(
+                            role = Role.Button, onClickLabel = "Open group page",
+                            onLongClickLabel = "Notifications", onLongClick = { menu = true }, onClick = onPicture,
+                        )
+                        .semantics { contentDescription = "Group page" },
+                ) { GroupPicture(state?.info?.pictureUrl, 52.dp) }
                 // The same dot the Direct rows punch into the avatar.
                 if (hasUnread) {
                     Box(

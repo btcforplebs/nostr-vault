@@ -2,6 +2,7 @@ package com.nostrvault.service.groups
 
 import android.content.Context
 import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.ui.screens.dm.MessagesTabPrefs
 import com.nostrvault.ui.screens.dm.MessagesTabUnread
@@ -120,6 +121,10 @@ class GroupUnread internal constructor(
     }
 
     companion object {
+        /** How many messages from others came after [mark], for "3 new" on the group's page. */
+        fun newCount(messages: List<GroupMessage>, mark: Long?): Int =
+            if (mark == null) 0 else messages.count { !it.isFromMe && it.createdAt > mark }
+
         /** The Messages dot's group half: an unread group that isn't muted. */
         fun anyAlerting(unread: Set<GroupRef>, muted: Set<GroupRef>): Boolean = unread.any { it !in muted }
 

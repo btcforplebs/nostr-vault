@@ -180,6 +180,8 @@ fun DMInboxScreen(
     onCreateGroup: () -> Unit = {},
     /** A group request waiting for an admin opens its preview (Cancel lives there). */
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
+    /** A tap on a group's picture opens its page. */
+    onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
     // Both collected so a pick or an account switch recomposes; the value is read live.
@@ -196,6 +198,7 @@ fun DMInboxScreen(
                     onJoinGroup = onJoinGroup,
                     onCreateGroup = onCreateGroup,
                     onGroupPreview = onGroupPreview,
+                    onGroupPage = onGroupPage,
                     viewModel = viewModel,
                     selected = selected,
                     modifier = listModifier,
@@ -209,6 +212,7 @@ fun DMInboxScreen(
                 onJoinGroup = onJoinGroup,
                 onCreateGroup = onCreateGroup,
                 onGroupPreview = onGroupPreview,
+                onGroupPage = onGroupPage,
                 viewModel = viewModel,
                 showChevrons = true,
             )
@@ -225,6 +229,7 @@ private fun DMInboxList(
     onJoinGroup: () -> Unit,
     onCreateGroup: () -> Unit,
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
+    onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
     viewModel: DMInboxViewModel,
     selected: String? = null,
     /** iOS list rows push a thread and show a chevron; the two-pane sidebar doesn't. */
@@ -312,6 +317,7 @@ private fun DMInboxList(
             memberName = groups::memberName,
             onFetchProfiles = groups::fetchProfiles,
             onGroupClick = openGroup,
+            onGroupPicture = onGroupPage,
             unread = unreadGroups,
             muted = mutedGroups,
             muteSettings = muteSettings,
