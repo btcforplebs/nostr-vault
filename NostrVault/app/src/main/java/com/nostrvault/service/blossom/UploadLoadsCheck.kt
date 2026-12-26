@@ -34,8 +34,9 @@ object UploadLoadsCheck {
      * False only when [server] says every time that [url], the link it just gave, isn't there.
      *
      * A GET for one byte, not a HEAD: a Nostr Vault answers HEAD with 404 for a file no public note names yet, which
-     * is every file here. Only the headers are read. Repeats carry a new query, since a CDN may keep its 404; the last
-     * ask is the plain link again, for a server that refuses unknown queries.
+     * is every file here. Only the headers are read. Each ask carries a new
+     * query: a CDN may keep a 404 for hours, so asking for the plain link early could break it for readers of a slow
+     * but honest server. Only the last ask is the plain link, for a server that refuses unknown queries.
      */
     internal suspend fun loads(
         client: OkHttpClient,
@@ -50,7 +51,7 @@ object UploadLoadsCheck {
         val asker = client.newBuilder().callTimeout(ASK_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
         for (attempt in 0..delaysMs.size + 1) {
             delaysMs.getOrNull(attempt - 1)?.let { delay(it) }
-            val target = if (attempt == 0 || attempt > delaysMs.size) link else link.newBuilder().addQueryParameter("check", UUID.randomUUID().toString()).build()
+            val target = if (attempt > delaysMs.size) link else link.newBuilder().addQueryParameter("check", UUID.randomUUID().toString()).build()
             val code = try {
                 asker.newCall(Request.Builder().url(target).header("Range", "bytes=0-0").build()).execute().use { it.code }
             } catch (e: java.io.IOException) {

@@ -102,6 +102,8 @@ class UploadLoadsCheckTest {
         val a = Server("a") { status(206) }
         assertEquals(PostUploadOutcome.Hosted(a.link), post(service(listOf(a))))
         assertEquals(1, a.gets.size)
+        // Not the plain link: a slow server's CDN would keep that 404 for readers.
+        assertTrue(a.gets[0].path!!.startsWith("/$sha.jpg?check="))
         assertNull(a.gets[0].getHeader("Authorization"))
     }
 
@@ -118,11 +120,13 @@ class UploadLoadsCheckTest {
         assertEquals(PostUploadOutcome.SavedOnDevice(listOf(liar.url, gone.url)), outcome)
         assertEquals("liar.example.com said it stored the file, but it isn't there", BlossomRefusals.takeReasons(sha)[liar.url])
         assertTrue(MediaPostRetry.allRefused(listOf(liar.url, gone.url), BlossomRefusals.take(sha)))
-        // Repeats get past a cached 404.
-        val paths = liar.gets.map { it.path!! }
-        assertEquals("/$sha.jpg", paths.first())
-        assertEquals(paths.count { "?check=" in it }, paths.filter { "?check=" in it }.toSet().size)
-        assertTrue(paths.any { "?check=" in it })
+        // Every ask gets past a cached 404 with its own query; only a round's last ask is the plain link.
+        val perRound = UploadLoadsCheck.RETRY_DELAYS_MS.size + 2
+        assertEquals(0, liar.gets.size % perRound)
+        liar.gets.map { it.path!! }.chunked(perRound).forEach { round ->
+            assertEquals("/$sha.jpg", round.last())
+            assertEquals(perRound - 1, round.dropLast(1).filter { it.startsWith("/$sha.jpg?check=") }.toSet().size)
+        }
     }
 
     @Test fun `the home vault never lends its link to a server that lost the file`() {
